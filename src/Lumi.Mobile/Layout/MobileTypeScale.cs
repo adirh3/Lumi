@@ -38,6 +38,11 @@ public static class MobileTypeScale
         "Font.SizeTitle",
         "Font.SizeHeadline",
         "Font.SizeDisplay",
+        "Font.SizeWorkLabel",
+        "Font.SizeWorkCardLabel",
+        "Font.SizeWorkMeta",
+        "Font.SizeWorkSmall",
+        "Font.SizeWorkThought",
         "Mobile.Sheet.TitleSize",
         "Mobile.Place.TitleSize"
     ];
@@ -49,7 +54,8 @@ public static class MobileTypeScale
     public static IReadOnlyList<(string LineHeight, string Size)> LineHeightKeys { get; } =
     [
         ("Font.LineHeightBody", "Font.SizeBody"),
-        ("Font.LineHeightMeta", "Font.SizeMeta")
+        ("Font.LineHeightMeta", "Font.SizeMeta"),
+        ("Font.LineHeightWork", "Font.SizeWorkSmall")
     ];
 
     /// <summary>

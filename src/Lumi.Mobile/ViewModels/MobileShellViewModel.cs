@@ -1872,7 +1872,7 @@ public sealed partial class MobileShellViewModel :
 
     // ── The supporting panel ──────────────────────────────────────────────────────────────────
     //
-    // With two panes the plan, sources and activity open beside the chat. Below three panes the
+    // With two panes the plan and sources open beside the chat. Below three panes the
     // chat list steps aside while one is open, as the desktop's Workspace takes the sidebar's room,
     // and returns when it closes.
 
@@ -1881,7 +1881,7 @@ public sealed partial class MobileShellViewModel :
     /// <summary>The chat keeps at least this much beside a side panel; narrower windows use sheets.</summary>
     private const double MinimumChatBesidePanel = 480;
 
-    /// <summary>The plan, sources and activity can open beside the chat rather than over it.</summary>
+    /// <summary>The plan and sources can open beside the chat rather than over it.</summary>
     public bool CanShowSidePanels =>
         IsTwoPane && Layout.Width >= SidePanelWidth + 12 + MinimumChatBesidePanel;
 
@@ -1942,7 +1942,6 @@ public sealed partial class MobileShellViewModel :
     {
         Chat.IsPlanOpen = false;
         Chat.IsSourcesSheetOpen = false;
-        Chat.IsActivitySheetOpen = false;
     }
 
     /// <summary>Raises everything that follows from the place and the window together.</summary>
@@ -4994,20 +4993,22 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
-    public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(
-        Guid chatId,
-        string activityId) => await GetActivityDetailsAsync(chatId, activityId, includeTechnicalDetails: true);
+#if DEBUG
+    /// <summary>DEBUG only: what the design preview's cards hold, as there is no PC behind it.</summary>
+    internal WorkReader? DesignPreviewWork { get; set; }
+#endif
 
-    public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(
-        Guid chatId,
-        string activityId,
-        bool includeTechnicalDetails)
+    public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
     {
+#if DEBUG
+        if (DesignPreviewWork is { } preview)
+            return await preview(cardId, stepId);
+#endif
         using var request = CreateConnectionRequest();
         try
         {
-            return await Client.GetActivityDetailsAsync(chatId, activityId, request.Token,
-                summary: Client.SupportsScopedPayloads && !includeTechnicalDetails);
+            var details = await Client.GetActivityDetailsAsync(chatId, cardId, stepId, request.Token);
+            return details is null || Client.SupportsWorkCards ? details : WorkWithoutCards.WithSteps(details);
         }
         catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
         {

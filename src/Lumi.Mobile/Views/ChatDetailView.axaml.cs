@@ -24,6 +24,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using Lumi.Mobile.Behaviors;
+using Lumi.ChatUI;
 using Lumi.Remote.Protocol;
 using Lumi.Views;
 using StrataTheme.Animation;
@@ -101,6 +102,9 @@ public partial class ChatDetailView : UserControl
     public ChatDetailView()
     {
         InitializeComponent();
+        // Lumi's work is drawn by the desktop's own templates.
+        DataTemplates.AddRange(new WorkCardTemplates());
+        DataTemplates.AddRange(new WorkRowTemplates());
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
         _transcript = this.FindControl<ItemsControl>("Transcript")!;
         // A swipe can start on the floating button. Only the transcript should own a fling.
@@ -2216,9 +2220,8 @@ public partial class ChatDetailView : UserControl
         // Streaming grows an existing row rather than adding one. That is layout growth, not new
         // content: it must not re-arm the "unseen content" badge on every token.
         if (e.PropertyName is nameof(AssistantItemViewModel.Text)
-            or nameof(ReasoningItemViewModel.Text)
-            or nameof(ActivitySummaryItemViewModel.SummaryText)
-            or nameof(ActivitySummaryItemViewModel.HasFileChanges))
+            or nameof(WorkCardViewModel.IsActive)
+            or nameof(WorkGroupViewModel.ActivityPreview))
             RequestFollow(newContent: false);
     }
 
@@ -2417,9 +2420,8 @@ public partial class ChatDetailView : UserControl
             activeTurns
                 .SelectMany(turn => turn.Items)
                 .Where(item => item is AssistantItemViewModel
-                    or ReasoningItemViewModel
                     or QuestionItemViewModel
-                    or ActivitySummaryItemViewModel),
+                    or WorkCardViewModel { IsActive: true }),
             ReferenceEqualityComparer.Instance);
 
         foreach (var item in _observedItems.Where(item => !activeItems.Contains(item)).ToArray())

@@ -33,8 +33,8 @@ public sealed class RemoteWorkTimelineTests
         Assert.False(work.IsExpanded);
         var final = Assert.Single(displayed.DisplayItems.OfType<AssistantItemViewModel>());
         Assert.Equal("Final answer", final.Text);
-        var notification = Assert.IsType<ActivitySummaryItemViewModel>(displayed.DisplayItems[^1]);
-        Assert.True(notification.HasFileChanges);
+        var notification = Assert.IsType<FileChangesItemViewModel>(displayed.DisplayItems[^1]);
+        Assert.Contains(notification.FileChanges, file => file.FileName == Path.GetFileName(path));
         Assert.Contains(updated.Items[^1].FileChanges!, file =>
             file.FileName == Path.GetFileName(path) && file.Operation == "Modified");
     }
@@ -177,7 +177,7 @@ public sealed class RemoteWorkTimelineTests
                 Assert.Equal("Still verifying", last.Text);
                 Assert.False(last.IsFinalAnswer);
             },
-            item => Assert.IsType<ActivitySummaryItemViewModel>(item));
+            item => Assert.IsAssignableFrom<WorkCardViewModel>(item));
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class RemoteWorkTimelineTests
         Assert.Collection(displayed.DisplayItems,
             item => Assert.IsType<UserTurnItemViewModel>(item),
             item => Assert.IsType<WorkSummaryItemViewModel>(item),
-            item => Assert.True(Assert.IsType<ActivitySummaryItemViewModel>(item).IsRunning),
+            item => Assert.True(Assert.IsAssignableFrom<WorkCardViewModel>(item).IsActive),
             item => Assert.Equal("Final answer", Assert.IsType<AssistantItemViewModel>(item).Text));
     }
 
@@ -265,9 +265,9 @@ public sealed class RemoteWorkTimelineTests
         if (hasWork)
         {
             var work = Assert.Single(displayed.DisplayItems.OfType<WorkSummaryItemViewModel>());
-            work.ToggleCommand.Execute(null);
+            work.IsExpanded = true;
             Assert.Equal(new[] { "Checking first", "Now verifying" },
-                work.Items.OfType<AssistantItemViewModel>().Select(item => item.Text));
+                work.InnerItems.OfType<AssistantItemViewModel>().Select(item => item.Text));
         }
     }
 
@@ -448,8 +448,8 @@ public sealed class RemoteWorkTimelineTests
             var work = Assert.IsType<WorkSummaryItemViewModel>(displayed.DisplayItems[1]);
             Assert.False(work.IsExpanded);
             Assert.IsType<AssistantItemViewModel>(displayed.DisplayItems[^1]);
-            work.ToggleCommand.Execute(null);
-            Assert.Equal(60, work.Items.Count);
+            work.IsExpanded = true;
+            Assert.Equal(60, work.InnerItems.Count);
         }
         Assert.InRange(JsonSerializer.SerializeToUtf8Bytes(
             transcript, RemoteJsonContext.Default.RemoteTranscript).Length,

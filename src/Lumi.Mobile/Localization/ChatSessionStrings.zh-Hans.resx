@@ -158,7 +158,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>将此内容添加到消息中</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>插入</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>更新计算机上的 Lumi，即可在此查看常用配置。</value></data>
-  <data name="HowLumiWorked" xml:space="preserve"><value>Lumi 的工作过程</value></data>
   <data name="JobDetails" xml:space="preserve"><value>任务详情</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>上下文用量</value></data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 点数</value></data>
@@ -256,6 +255,8 @@
   <data name="OpenJobChat" xml:space="preserve"><value>打开关联聊天</value></data>
   <data name="OpenJobChatHelp" xml:space="preserve"><value>查看发现的内容，或向它提问</value></data>
   <data name="LoadingDetails" xml:space="preserve"><value>正在加载详情…</value></data>
+  <data name="Tool_ReasoningLabel" xml:space="preserve"><value>推理</value></data>
+  <data name="ShowDiff" xml:space="preserve"><value>显示差异</value></data>
   <data name="WorkingOnPc" xml:space="preserve"><value>正在计算机上工作…</value></data>
   <data name="DiscardQuestion" xml:space="preserve"><value>放弃更改？</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>继续编辑</value></data>
@@ -355,9 +356,7 @@
   <data name="WrongChatActivity" xml:space="preserve"><value>Lumi 返回了其他聊天的活动。</value></data>
   <data name="ConnectionChangedAction" xml:space="preserve"><value>此操作完成前，计算机连接发生了变化。</value></data>
   <data name="ConnectionChangedUpload" xml:space="preserve"><value>上传期间，计算机连接发生了变化。</value></data>
-  <data name="ActivityDetailsUnavailable" xml:space="preserve"><value>此 Lumi 不提供活动详情。</value></data>
   <data name="ActivityDetailsFailed" xml:space="preserve"><value>无法加载活动详情。</value></data>
-  <data name="ActivityDetailsFailedReason" xml:space="preserve"><value>无法加载活动详情：{0}</value></data>
   <data name="ReceiveFileFailed" xml:space="preserve"><value>Lumi 无法接收该文件。</value></data>
   <data name="SendFileFailed" xml:space="preserve"><value>无法将该文件发送到计算机。</value></data>
   <data name="StarterPlanDay" xml:space="preserve"><value>规划我的一天</value></data>
@@ -430,9 +429,6 @@
   <data name="Thinking" xml:space="preserve"><value>思考</value></data>
   <data name="DurationSeconds" xml:space="preserve"><value>{0}秒</value></data>
   <data name="DurationMinutesSeconds" xml:space="preserve"><value>{0}分 {1}秒</value></data>
-  <data name="Researched" xml:space="preserve"><value>已研究</value></data>
-  <data name="Implemented" xml:space="preserve"><value>已实现</value></data>
-  <data name="Verified" xml:space="preserve"><value>已验证</value></data>
   <data name="Worked" xml:space="preserve"><value>已工作</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 项操作</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} 项操作</value></data>
@@ -441,10 +437,7 @@
   <data name="FinishedWithIssue" xml:space="preserve"><value>已完成，但存在问题</value></data>
   <data name="Stopped" xml:space="preserve"><value>已停止</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0}，用时 {1}</value></data>
-  <data name="WorkForDurationActions" xml:space="preserve"><value>{0}，用时 {1} · {2}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>工作用时 {0}</value></data>
-  <data name="HideTechnicalDetails" xml:space="preserve"><value>隐藏技术详情</value></data>
-  <data name="ShowTechnicalDetails" xml:space="preserve"><value>显示技术详情</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>已置顶</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>只读</value></data>
   <data name="ReadOnlyHeader" xml:space="preserve"><value>只读</value></data>

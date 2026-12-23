@@ -75,8 +75,7 @@ public sealed partial class MobileChatViewModel
         {
             IsPlanOpen = false;
             IsSourcesSheetOpen = false;
-            IsActivitySheetOpen = false;
-        }
+            }
         IsGitChangesOpen = false;
         CloseLiveBrowser();
         ReplaceFilePreview(preview);

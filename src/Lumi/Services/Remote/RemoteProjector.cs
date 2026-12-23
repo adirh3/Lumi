@@ -1111,7 +1111,8 @@ internal static class RemoteProjector
         bool compact = false,
         string? workingDirectory = null,
         IReadOnlyList<ChatMessage>? activitySourceMessages = null,
-        IReadOnlySet<string>? runningBackgroundToolCallIds = null)
+        IReadOnlySet<string>? runningBackgroundToolCallIds = null,
+        RemoteWorkCards? workCards = null)
         => BuildTranscript(
             chat,
             new TranscriptMessageWindow(messages, 0, messages.Count, messages.Count),
@@ -1123,7 +1124,8 @@ internal static class RemoteProjector
             compact,
             workingDirectory,
             activitySourceMessages ?? messages,
-            runningBackgroundToolCallIds);
+            runningBackgroundToolCallIds,
+            workCards: workCards);
 
     public static RemoteTranscript BuildTranscript(
         Chat chat,
@@ -1139,7 +1141,8 @@ internal static class RemoteProjector
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
         IReadOnlySet<string>? authorizedImagePaths = null,
         IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
-        bool startsInQuietJobRun = false)
+        bool startsInQuietJobRun = false,
+        RemoteWorkCards? workCards = null)
     {
         var transcript = new RemoteTranscript
         {
@@ -1185,11 +1188,13 @@ internal static class RemoteProjector
             if (!compact || compactActivity is not null)
                 return;
 
-            compactActivity = BuildCompactActivityForMessage(
-                compactSource,
-                message.Id,
-                workingDirectory,
-                runningBackgroundToolCallIds);
+            compactActivity = workCards is not null
+                ? RemoteWorkCards.PlaceFor(message)
+                : BuildCompactActivityForMessage(
+                    compactSource,
+                    message.Id,
+                    workingDirectory,
+                    runningBackgroundToolCallIds);
             if (compactActivity is null)
                 return;
 
@@ -1308,6 +1313,8 @@ internal static class RemoteProjector
 
         if (compact)
             ProjectCompletedWork(transcript, compactSource, runningBackgroundToolCallIds);
+        if (compact && workCards is not null)
+            workCards.Apply(transcript, compactSource, workingDirectory, runningBackgroundToolCallIds);
 
         // The plan is chat-level state, not a transcript row. Appending it to the last turn pinned a
         // full-size card to the bottom of every refresh, which pushed the actual conversation up and
@@ -1713,6 +1720,12 @@ internal static class RemoteProjector
             result = MergeActivityStatus(result, status);
         return result;
     }
+
+    /// <summary>Where the work and answer around a message (its id in "N" form) start and end. Null when it isn't there.</summary>
+    internal static (int Start, int End)? FindTurn(IReadOnlyList<ChatMessage> messages, string messageId) =>
+        Guid.TryParseExact(messageId, "N", out var id) && TryFindLogicalTurn(messages, id, out var start, out var end)
+            ? (start, end)
+            : null;
 
     private static bool TryFindLogicalTurn(
         IReadOnlyList<ChatMessage> messages,
@@ -2691,7 +2704,7 @@ internal static class RemoteProjector
                || command.Contains(" verify", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<RemoteFileChange> BuildFileChanges(
+    internal static List<RemoteFileChange> BuildFileChanges(
         IReadOnlyList<ChatMessage> messages,
         string? workingDirectory)
     {
@@ -2988,6 +3001,8 @@ internal static class RemoteProjector
         {
             turn.Id = BoundRequired(turn.Id, RemoteProtocol.MobileIdentifierLimit);
             turn.FinalAnswerId = BoundOptional(turn.FinalAnswerId, RemoteProtocol.MobileIdentifierLimit);
+            if (turn.FileChanges is not null)
+                turn.FileChanges = BoundFileChanges(turn.FileChanges);
             foreach (var item in turn.Items)
             {
                 item.Id = BoundRequired(item.Id, RemoteProtocol.MobileIdentifierLimit);
@@ -3268,6 +3283,9 @@ internal static class RemoteProjector
                     }
                 }
 
+                foreach (var card in item.Cards ?? [])
+                    CompactWorkCard(card, minimumLength, ref changed);
+
                 if (item.FileChanges is { } fileChanges)
                 {
                     foreach (var fileChange in fileChanges)
@@ -3346,6 +3364,23 @@ internal static class RemoteProjector
         }
 
         return changed;
+    }
+
+    private static void CompactWorkCard(RemoteWorkCard card, int minimumLength, ref bool changed)
+    {
+        card.Label = CompactOptional(card.Label, minimumLength, ref changed);
+        card.Meta = CompactOptional(card.Meta, minimumLength, ref changed);
+        foreach (var step in card.Steps ?? [])
+        {
+            step.Name = CompactOptional(step.Name, minimumLength, ref changed);
+            step.Detail = CompactOptional(step.Detail, minimumLength, ref changed);
+            step.Parameters = CompactOptional(step.Parameters, minimumLength, ref changed);
+            step.Result = CompactOptional(step.Result, minimumLength, ref changed);
+            step.Command = CompactOptional(step.Command, minimumLength, ref changed);
+        }
+
+        foreach (var planned in card.Plan ?? [])
+            planned.Title = CompactRequired(planned.Title, minimumLength, ref changed);
     }
 
     private static RemoteChatStatus CompactStatus(

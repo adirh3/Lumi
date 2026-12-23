@@ -179,7 +179,27 @@ public interface IFileChange : INotifyPropertyChanged
     string StatsAdded { get; }
     string StatsRemoved { get; }
     bool HasRemovals { get; }
+
+    /// <summary>Null where the app has no diff to open. The row is then only read.</summary>
     ICommand? ShowDiffCommand { get; }
+}
+
+/// <summary>Does nothing, for a row that opens nothing: a button without a command would be drawn as disabled.</summary>
+public sealed class NoCommand : ICommand
+{
+    public static readonly NoCommand Instance = new();
+
+    event EventHandler? ICommand.CanExecuteChanged
+    {
+        add { }
+        remove { }
+    }
+
+    public bool CanExecute(object? parameter) => true;
+
+    public void Execute(object? parameter)
+    {
+    }
 }
 
 /// <summary>An answer whose interactive blocks are live; every other text only previews them.</summary>

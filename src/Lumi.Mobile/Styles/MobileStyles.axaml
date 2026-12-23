@@ -627,7 +627,7 @@
   </Style>
 
   <!--
-    With two panes the plan, sources and activity are a glass panel beside the chat: full height on
+    With two panes the plan and sources are a glass panel beside the chat: full height on
     the trailing edge, no dimming, and the conversation stays live beside it.
   -->
   <Style Selector="sc|StrataBottomSheet.side-panel /template/ Border#PART_SheetMotion">

@@ -52,6 +52,8 @@ namespace Lumi.Remote.Protocol;
 [JsonSerializable(typeof(RemoteInlineImage))]
 [JsonSerializable(typeof(List<RemoteSource>))]
 [JsonSerializable(typeof(RemoteActivityDetails))]
+[JsonSerializable(typeof(RemoteWorkCard))]
+[JsonSerializable(typeof(RemoteWorkFold))]
 [JsonSerializable(typeof(RemoteFileChange))]
 [JsonSerializable(typeof(RemoteChatStatus))]
 [JsonSerializable(typeof(RemoteChatCopilotUsage))]

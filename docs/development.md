@@ -1042,15 +1042,47 @@ their own root before moving their styles.
 Mobile connection bandwidth is a feature boundary. A foreground subscription names the surfaces
 that need live data: covered chats stop streaming, older history gets a freshness marker, and the
 unfiltered drawer gets its first page and subsequent row patches on the same connection. The
-latest transcript sends changed rows only when the phone can identify its cached rows; otherwise it
-sends a complete bounded window. Keep UI-only plan and picker details versioned, and fetch large
-disclosures (activity inputs/outputs, source excerpts, inline images) only when shown. Changes to
+latest transcript sends only what changed when the phone can say what it holds; otherwise it
+sends a complete bounded window. The phone names each finished turn, the beginning of a long newest
+one and its last rows (`RemoteTranscriptBaseline`), the PC leaves those out (`RemoteTranscriptReuse`), and
+an answer the phone can't put back together is read again whole. Keep UI-only plan and picker details
+versioned, and fetch large disclosures (what a card of Lumi's work holds, source excerpts, inline images)
+only when shown. Changes to
 these paths must preserve the capability fallback for older peers. Measure compressed HTTP bytes
 and request counts on the same replay and visibility scopes, not the decoded diagnostic counters.
 
 Remote transcript windows combine paged SQLite history and the chat's live records, not the
 desktop view's message list. The latest window can show a streaming reply, but its read
 acknowledgement stops before that reply, even if a queued follow-up has already recorded it.
+
+### Chat pieces shared with the desktop
+
+Each app keeps its own view models, scrolling, composer behavior and navigation. What a piece of the
+chat looks like lives once, in `src/Lumi.ChatUI`, and both draw it:
+
+```mermaid
+flowchart LR
+    Builder[TranscriptBuilder] --> Desktop[Desktop items]
+    Builder --> Cards[RemoteWorkCards]
+    Cards -->|work-cards-v1| Phone[Phone items]
+    Desktop --> Contract[WorkContracts]
+    Phone --> Contract
+    Contract --> Template[Shared templates]
+```
+
+Today that is Lumi's work. To change how it looks, edit the template or style there; to change what it
+says, groups or folds, edit `TranscriptBuilder`. Both apps follow either. A size that must differ under a
+finger is a Strata token (`*.Work*`) that `Density.Touch.axaml` restates. Moving in another piece takes
+three steps, each checked on its own:
+
+1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
+   they were.
+2. Name the sizes a finger needs different, with the desktop's values as defaults.
+3. Have the phone's items implement the contract, then delete the phone's own drawing of it.
+
+`RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
+Phones from before cards get the rows they always got, and a phone with cards shows an older PC's
+rows as cards (`WorkWithoutCards`).
 
 ### The phone's copy of the PC
 

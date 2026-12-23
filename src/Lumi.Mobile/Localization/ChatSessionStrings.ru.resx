@@ -158,7 +158,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>Добавить это к вашему сообщению</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>Вставить</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Обновите Lumi на вашем компьютере, чтобы увидеть ваши обычные настройки здесь.</value></data>
-  <data name="HowLumiWorked" xml:space="preserve"><value>Как работал Lumi</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Детали задания</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>Используемый контекст</value></data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>ИИ-кредиты Copilot</value></data>
@@ -256,6 +255,8 @@
   <data name="OpenJobChat" xml:space="preserve"><value>Открыть чат задачи</value></data>
   <data name="OpenJobChatHelp" xml:space="preserve"><value>Посмотреть, что он нашел, или задать вопрос</value></data>
   <data name="LoadingDetails" xml:space="preserve"><value>Загрузка деталей…</value></data>
+  <data name="Tool_ReasoningLabel" xml:space="preserve"><value>Разум</value></data>
+  <data name="ShowDiff" xml:space="preserve"><value>Показать разницу</value></data>
   <data name="WorkingOnPc" xml:space="preserve"><value>Работа на вашем компьютере…</value></data>
   <data name="DiscardQuestion" xml:space="preserve"><value>Отменить изменения?</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>Продолжить редактирование</value></data>
@@ -355,9 +356,7 @@
   <data name="WrongChatActivity" xml:space="preserve"><value>Lumi вернула активность для другого чата.</value></data>
   <data name="ConnectionChangedAction" xml:space="preserve"><value>Изменение соединения с компьютером произошло до завершения этого действия.</value></data>
   <data name="ConnectionChangedUpload" xml:space="preserve"><value>Изменение соединения с компьютером произошло во время загрузки.</value></data>
-  <data name="ActivityDetailsUnavailable" xml:space="preserve"><value>Детали активности недоступны на этом Lumi.</value></data>
   <data name="ActivityDetailsFailed" xml:space="preserve"><value>Не удается загрузить детали активности.</value></data>
-  <data name="ActivityDetailsFailedReason" xml:space="preserve"><value>Не удалось загрузить детали активности: {0}</value></data>
   <data name="ReceiveFileFailed" xml:space="preserve"><value>Lumi не может принять этот файл.</value></data>
   <data name="SendFileFailed" xml:space="preserve"><value>Не удалось отправить этот файл на ваш компьютер.</value></data>
   <data name="StarterPlanDay" xml:space="preserve"><value>Планировать мой день</value></data>
@@ -430,9 +429,6 @@
   <data name="Thinking" xml:space="preserve"><value>Размышление</value></data>
   <data name="DurationSeconds" xml:space="preserve"><value>{0}с</value></data>
   <data name="DurationMinutesSeconds" xml:space="preserve"><value>{0}м {1}с</value></data>
-  <data name="Researched" xml:space="preserve"><value>Исследовано</value></data>
-  <data name="Implemented" xml:space="preserve"><value>Имплементировано</value></data>
-  <data name="Verified" xml:space="preserve"><value>Проверено</value></data>
   <data name="Worked" xml:space="preserve"><value>Работал</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 действие</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} действий</value></data>
@@ -441,10 +437,7 @@
   <data name="FinishedWithIssue" xml:space="preserve"><value>Завершено с проблемой</value></data>
   <data name="Stopped" xml:space="preserve"><value>Остановлено</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0} в течение {1}</value></data>
-  <data name="WorkForDurationActions" xml:space="preserve"><value>{0} в течение {1} · {2}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>Работал {0}</value></data>
-  <data name="HideTechnicalDetails" xml:space="preserve"><value>Скрыть технические детали</value></data>
-  <data name="ShowTechnicalDetails" xml:space="preserve"><value>Показать технические детали</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>Закреплено</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>Только для чтения</value></data>
   <data name="ReadOnlyHeader" xml:space="preserve"><value>Только для чтения</value></data>

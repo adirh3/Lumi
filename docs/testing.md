@@ -169,7 +169,7 @@ does not simulate an OS keyboard.
 
 `--filter scroll-reveal` specifically measures presentation hitches, not just
 motion within an already-built answer. A mixed, bounded page includes questions,
-submitted forms, tool rows, terminals, file chips and activity cards. Twelve real
+submitted forms, file chips and the cards of Lumi's work. Twelve real
 strokes must cross at least three new turns in `scroll-reveal-cold`; the retained
 case first visits the page and must return to at least three turns with no cold
 builds. Missing coverage fails the action. Each turn's cold/retained activation
@@ -296,8 +296,8 @@ For style ownership changes, render both the intended control and an unrelated c
 with the same class. The former should keep its styling, including focus or pressed states;
 the latter should keep its default styling. `ChatStyleScopeTests`, `PopulatedTemplateRenderTests`,
 and Strata's `TextBoxFocusVisualTests` cover examples on desktop, mobile, and shared templates.
-For deferred content, check that its controls are absent before use, as the mobile
-activity sheet test does. Keep documented Strata parts in their control's template
+For deferred content, check that its controls are absent before use, as
+`AWorkCardBuildsWhatItHoldsOnlyWhenOpened` does. Keep documented Strata parts in their control's template
 namescope so host `/template/` overrides and `TemplateApplied` handlers still work.
 
 Navigation regression tests also check that the pill resizes within a steady layout footprint,

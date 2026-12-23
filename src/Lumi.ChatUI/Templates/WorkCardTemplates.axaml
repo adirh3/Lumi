@@ -10,13 +10,14 @@
       <sc:StrataThink Label="{ui:Str Tool_ReasoningLabel}"
                       Icon="{x:Static sc:StrataIcons.Lightbulb}"
                       Meta="{Binding Summary}"
-                      MaxContentHeight="240"
+                      MaxContentHeight="{DynamicResource Size.WorkThoughtHeight}"
                       IsExpanded="{Binding IsExpanded}"
                       IsActive="{Binding IsActive}">
         <sc:StrataThink.Content>
           <lc:TranscriptTextContent Margin="7,0,7,4"
                                     Text="{Binding Content}"
                                     PreferPlainText="{Binding IsActive}"
+                                    PlainTextSize="{DynamicResource Font.SizeWorkThought}"
                                     RenderMarkdownWhileStreaming="True" />
         </sc:StrataThink.Content>
       </sc:StrataThink>
@@ -84,9 +85,7 @@
             </StackPanel>
           </sc:StrataThink.PreviewContent>
           <sc:StrataThink.Content>
-            <ScrollViewer MaxHeight="420"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
+            <lc:WorkScroller MaxHeight="{DynamicResource Size.WorkListHeight}">
               <ItemsControl x:Name="ToolGroupDetails" ItemsSource="{Binding ToolCalls}">
                 <ItemsControl.Styles>
                   <Style Selector="sc|StrataAiToolCall">
@@ -99,7 +98,7 @@
                   </Style>
                 </ItemsControl.Styles>
               </ItemsControl>
-            </ScrollViewer>
+            </lc:WorkScroller>
           </sc:StrataThink.Content>
         </sc:StrataThink>
       </Panel>
@@ -168,15 +167,13 @@
         <sc:StrataTurnSummary.Content>
           <!-- Long work scrolls within a bounded area, so the row's header is never far away. The
                steps appear from the top a few at a time, so opening hours of work stays instant. -->
-          <ScrollViewer MaxHeight="420"
-                        VerticalScrollBarVisibility="Auto"
-                        HorizontalScrollBarVisibility="Disabled">
+          <lc:WorkScroller MaxHeight="{DynamicResource Size.WorkListHeight}">
             <lc:ProgressiveItemsControl Source="{Binding InnerItems}">
               <lc:ProgressiveItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><StackPanel Spacing="8" /></ItemsPanelTemplate>
               </lc:ProgressiveItemsControl.ItemsPanel>
             </lc:ProgressiveItemsControl>
-          </ScrollViewer>
+          </lc:WorkScroller>
         </sc:StrataTurnSummary.Content>
       </sc:StrataTurnSummary>
     </DataTemplate>
@@ -195,7 +192,9 @@
           <ItemsControl ItemsSource="{Binding FileChanges}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="ui:IFileChange">
-                <Button Name="TranscriptRow" Classes="transcript-row" Command="{Binding ShowDiffCommand}"
+                <Button Name="TranscriptRow" Classes="transcript-row"
+                        Command="{Binding ShowDiffCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
+                        IsHitTestVisible="{Binding ShowDiffCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
                         ToolTip.Tip="{Binding FilePath}">
                   <DockPanel>
                     <sc:StrataLineIcon DockPanel.Dock="Left" Classes="row-icon"

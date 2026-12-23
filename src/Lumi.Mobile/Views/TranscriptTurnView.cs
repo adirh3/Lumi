@@ -30,6 +30,8 @@ internal sealed class TranscriptTurnView : Decorator
     private const double RealizeBand = 1;
     private const double RetainBand = 1.5;
 
+    private static readonly Thickness WorkMargin = new(0, 4);
+
     private TranscriptTurnViewModel? _turn;
     private ItemsControl? _items;
     private TranscriptMarkdown? _preparingAnswer;
@@ -353,7 +355,7 @@ internal sealed class TranscriptTurnView : Decorator
         // A hidden host keeps its last item snapshot; collection changes are applied on return.
         // Existing item properties remain live, while retained markdown defers offscreen rebuilding.
         if (_items.ItemsSource is ObservableCollection<TranscriptItemViewModel> snapshot)
-            TranscriptTurnViewModel.SynchronizeDisplayItems(snapshot, _turn.DisplayItems);
+            TranscriptTurnViewModel.Synchronize(snapshot, _turn.DisplayItems);
         InvalidateMeasure();
     }
 
@@ -361,6 +363,9 @@ internal sealed class TranscriptTurnView : Decorator
     {
         var version = _version;
         var container = e.Container;
+        // The desktop's templates leave the gap between rows to what lists them.
+        if (container.DataContext is WorkCardViewModel or WorkSummaryItemViewModel or FileChangesItemViewModel)
+            container.Margin = WorkMargin;
         if (container.DataContext is not TranscriptItemViewModel item
             || !item.TryConsumeEntranceAnimation()
             || _chat?.CanAnimateArrival != true)
@@ -435,7 +440,7 @@ internal sealed class TranscriptTurnView : Decorator
             AssistantItemViewModel answer => 10 + Math.Ceiling(answer.Text.Length / 44d) * 25
                                                 + (answer.ShowAnswerActions ? 40 : 0),
             UserTurnItemViewModel user => 66 + Math.Ceiling(user.Text.Length / 42d) * 24,
-            ActivitySummaryItemViewModel or WorkSummaryItemViewModel => 48,
+            WorkCardViewModel or WorkSummaryItemViewModel or FileChangesItemViewModel => 48,
             _ => 64d
         });
     }

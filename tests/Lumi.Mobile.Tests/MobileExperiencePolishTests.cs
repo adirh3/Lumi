@@ -1675,7 +1675,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(27, sheets.Length);
+            Assert.Equal(26, sheets.Length);
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
@@ -1698,7 +1698,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 PumpFrame(window);
                 await Task.Delay(260);
                 PumpFrame(window);
-                // Beside a two-pane chat the plan, sources and activity are a side panel with margins of their own.
+                // Beside a two-pane chat the plan and sources are a side panel with margins of their own.
                 Assert.Equal(sheet.Name is "ProjectPickerSheet" or "LaunchpadNeedsYouSheet" ? shell.ProjectPickerSheetMargin
                     : sheet.Classes.Contains("side-panel") ? shell.SidePanelSheetMargin
                     : shell.SafeAreaSheetMargin, sheet.SheetMargin);

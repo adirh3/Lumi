@@ -392,6 +392,10 @@ public sealed class RemoteActivityDetails
     public List<RemoteFileChange> FileChanges { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool TechnicalDetailsDeferred { get; set; }
+    /// <summary>What an opened <see cref="RemoteWorkCard"/> lists. Null when the request named no card.</summary>
+    public List<RemoteWorkStep>? Steps { get; set; }
+    /// <summary>What opened reasoning says.</summary>
+    public string? Text { get; set; }
 }
 
 public sealed class RemoteAttachment
@@ -490,6 +494,13 @@ public sealed class RemoteTranscriptItem
     public int? FileChangeCount { get; set; }
     public List<RemoteToolCall>? Tools { get; set; }
     public List<RemoteFileChange>? FileChanges { get; set; }
+    /// <summary>
+    /// With <see cref="RemoteProtocol.Capabilities.WorkCardsV1"/>, a run of work as the desktop's cards. Only the id,
+    /// kind and status of the row accompany them; the turn has the files the work changed.
+    /// </summary>
+    public List<RemoteWorkCard>? Cards { get; set; }
+    /// <summary>The <see cref="RemoteWorkFold"/> of the turn this row is folded behind. Null for a row in view.</summary>
+    public string? FoldId { get; set; }
     public List<RemoteAttachment>? Attachments { get; set; }
     public List<string>? RunOptions { get; set; }
     public List<RemoteSource>? Sources { get; set; }
@@ -559,9 +570,30 @@ public sealed class RemoteTranscriptTurn
     /// while it runs, and from hosts that predate it, which fold only before a final answer.
     /// </summary>
     public bool? IsSettled { get; set; }
+    /// <summary>
+    /// With <see cref="RemoteProtocol.Capabilities.WorkCardsV1"/>, the desktop's history rows over the turn's finished
+    /// work; empty when nothing folds. Null from hosts that predate it, and the phone works out its own.
+    /// </summary>
+    public List<RemoteWorkFold>? Folds { get; set; }
+    /// <summary>The files the whole turn changed, once it ends. Only with <see cref="Folds"/>.</summary>
+    public List<RemoteFileChange>? FileChanges { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int FileChangeCount { get; set; }
     public List<RemoteTranscriptItem> Items { get; set; } = [];
     /// <summary>When rows are reused, reconstructs the turn from the caller's known rows and the supplied items.</summary>
     public List<string>? ItemOrder { get; set; }
+    /// <summary>The caller has this many of the turn's first rows, which <see cref="Items"/> leaves out.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ItemsHeld { get; set; }
+    /// <summary>The caller has this whole turn, and named it by this key: only <see cref="Id"/> is current here.</summary>
+    public string? SameAs { get; set; }
+
+    internal RemoteTranscriptTurn WithId(string id)
+    {
+        var turn = (RemoteTranscriptTurn)MemberwiseClone();
+        turn.Id = id;
+        return turn;
+    }
 }
 
 public sealed class RemoteTranscript

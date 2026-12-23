@@ -410,9 +410,8 @@ public static class DesignPreview
             },
             Turns = TranscriptTurns(now, viewerImage, Guid.NewGuid())
         });
-        // The preview has no PC to load each stretch of work's steps from, so it carries them.
-        foreach (var activity in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<ActivitySummaryItemViewModel>())
-            activity.ApplyDetails(ActivityDetails(open.Id, activity.ActivityId));
+        // The preview has no PC to read what a card holds from, so it carries that.
+        shell.DesignPreviewWork = static (cardId, _) => Task.FromResult<RemoteActivityDetails?>(HeldWork(cardId));
         shell.ChatList.SelectedChatId = open.Id;
         shell.Chat.ProjectValue = lumi.Id.ToString();
         shell.Chat.ProjectName = lumi.Name;
@@ -506,7 +505,13 @@ public static class DesignPreview
             {
                 Id = "turn-1",
                 FinalAnswerId = answer1,
-                WorkDurationMs = 134_000,
+                Folds = [new() { Id = "fold-1", Label = "Worked for 2m 14s" }],
+                FileChangeCount = 2,
+                FileChanges =
+                [
+                    new() { Path = "src/Lumi.Mobile/Views/MobileShellView.axaml.cs", FileName = "MobileShellView.axaml.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 },
+                    new() { Path = "tests/Lumi.Mobile.Tests/ComposerInsetTests.cs", FileName = "ComposerInsetTests.cs", Operation = "Created", LinesAdded = 42 }
+                ],
                 Items =
                 [
                     new()
@@ -519,28 +524,16 @@ public static class DesignPreview
                             new() { FileName = "fold-resume-notes.md", Extension = ".md", MessageId = attachmentMessageId, AttachmentIndex = 1 }
                         ]
                     },
-                    new()
-                    {
-                        Id = "activity-1", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-1",
-                        Status = "Completed", ActionCount = 6, DurationMs = 74_000, Label = "2 files changed", Icon = "mixed",
-                        FileChangeCount = 2,
-                        FileChanges =
-                        [
-                            new() { Path = "src/Lumi.Mobile/Views/MobileShellView.axaml.cs", FileName = "MobileShellView.axaml.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 },
-                            new() { Path = "tests/Lumi.Mobile.Tests/ComposerInsetTests.cs", FileName = "ComposerInsetTests.cs", Operation = "Created", LinesAdded = 42 }
-                        ]
-                    },
+                    Work("fold-1",
+                        new() { Id = "thought-1", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "The gap is as tall as the keyboard, so something keeps its last inset." },
+                        new() { Id = "work-1", Label = "Finished 6 actions", Meta = "6/6 done", Icon = "mixed" }),
                     new()
                     {
                         Id = "progress-1", Kind = RemoteProtocol.ItemKinds.Assistant, Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-25),
                         Text = "Fixed: Android kept the keyboard's last inset while Lumi was in the background. Now checking it.",
-                        IsProgress = true
+                        IsProgress = true, FoldId = "fold-1"
                     },
-                    new()
-                    {
-                        Id = "activity-2", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-2",
-                        Status = "Completed", ActionCount = 4, DurationMs = 60_000, Label = "Activity", Icon = "mixed"
-                    },
+                    Work("fold-1", new RemoteWorkCard { Id = "work-2", Label = "Finished 4 actions", Meta = "4/4 done", Icon = "mixed" }),
                     new()
                     {
                         Id = answer1, Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-24),
@@ -569,20 +562,16 @@ public static class DesignPreview
             {
                 Id = "turn-2",
                 FinalAnswerId = answer2,
-                WorkDurationMs = 21_000,
+                Folds = [new() { Id = "fold-2", Label = "Worked for 21s" }],
                 Items =
                 [
                     new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-12), Text = "Also check the unfolded screen at large display size." },
                     new()
                     {
                         Id = "progress-2", Kind = RemoteProtocol.ItemKinds.Assistant,
-                        Text = "Checking the unfolded layout at large display size.", IsProgress = true
+                        Text = "Checking the unfolded layout at large display size.", IsProgress = true, FoldId = "fold-2"
                     },
-                    new()
-                    {
-                        Id = "activity-3", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-3",
-                        Status = "Completed", ActionCount = 3, DurationMs = 21_000, Label = "Activity", Icon = "mixed"
-                    },
+                    Work("fold-2", new RemoteWorkCard { Id = "work-3", Label = "Finished 3 actions", Meta = "3/3 done", Icon = "mixed" }),
                     new()
                     {
                         Id = "question-1", Kind = RemoteProtocol.ItemKinds.Question, Timestamp = now.AddMinutes(-11),
@@ -666,14 +655,25 @@ public static class DesignPreview
             new()
             {
                 Id = "turn-3",
+                Folds = [],
                 Items =
                 [
                     new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-1), Text = "Run them on my Fold now." },
-                    new()
-                    {
-                        Id = "activity-4", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "activity-4",
-                        Status = "InProgress", ActionCount = 2, DurationMs = 9_000, Label = "Running Android device tests...", Icon = "terminal"
-                    },
+                    Work(null,
+                        new()
+                        {
+                            Id = "step-1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Build the test APK", Meta = "34s", Icon = "terminal",
+                            Steps = [new() { Id = "step-1", Command = "dotnet publish -f net11.0-android", Output = "Lumi-mobile.apk" }]
+                        },
+                        new()
+                        {
+                            Id = "work-4", Label = "Working on 3 actions", Meta = "1/3 done", Icon = "mixed", IsActive = true, Progress = 33, DetailVersion = 1,
+                            Steps =
+                            [
+                                new() { Id = "at-work-0", Name = "Run the Android device tests", Detail = "adb shell am instrument -w com.lumi.mobile", Icon = "terminal", Status = "InProgress", StartedAt = now.AddSeconds(-9) },
+                                new() { Id = "at-work-1", Name = "Reading file", Detail = "ComposerInsetTests.cs", Icon = "read", Status = "InProgress", StartedAt = now.AddSeconds(-2) }
+                            ]
+                        }),
                     // A question still waiting for its answer: the options and the reply field a thumb answers.
                     new()
                     {
@@ -689,50 +689,52 @@ public static class DesignPreview
         ];
     }
 
-    private static RemoteActivityDetails ActivityDetails(Guid chatId, string activityId)
-    {
-        RemoteToolCall Step(string name, string display, string icon, string category, double seconds,
-            string? input = null, string? output = null, string status = "Completed") => new()
-        {
-            Id = $"{activityId}-{name}-{display.GetHashCode():x}", Name = name, DisplayName = display, Icon = icon,
-            Category = category, DurationMs = seconds * 1000, Input = input, Output = output, Status = status
-        };
+    private static RemoteTranscriptItem Work(string? foldId, params List<RemoteWorkCard> cards) =>
+        new() { Id = $"row-{cards[0].Id}", Kind = RemoteProtocol.ItemKinds.Activity, FoldId = foldId, Cards = cards };
 
-        return new RemoteActivityDetails
-        {
-            ChatId = chatId,
-            ActivityId = activityId,
-            Tools = activityId switch
+    private static RemoteActivityDetails HeldWork(string cardId)
+    {
+        static RemoteWorkStep Step(string name, string? detail, string icon, double seconds, string? parameters = null, string? result = null) =>
+            new() { Id = $"{name}-{detail}", Name = name, Detail = detail, Icon = icon, DurationMs = seconds * 1000, Parameters = parameters, Result = result };
+        static RemoteWorkStep Command(string name, string command, string output, double seconds) =>
+            new() { Id = command, Name = name, Icon = "terminal", DurationMs = seconds * 1000, Command = command, Output = output };
+
+        return cardId == "thought-1"
+            ? new() { Text = "The gap is as tall as the keyboard, so something keeps its last inset.\n\nAndroid reports insets while the app is in front. Coming back from the file picker, the **last value** is still cached, so the composer stays lifted." }
+            : new()
             {
-                "activity-1" =>
-                [
-                    Step("grep", "Searched the code", "search", "research", 2, "InputPane|SafeAreaBottom", "14 matches in 5 files"),
-                    Step("view", "Read MobileShellView.axaml.cs", "read", "research", 1),
-                    Step("web_search", "Searched the web", "search", "research", 6, "android ime insets after resume"),
-                    Step("view", "Read ChatDetailView.axaml.cs", "read", "research", 1),
-                    Step("edit", "Edited MobileShellView.axaml.cs", "edit", "work", 3),
-                    Step("create", "Created ComposerInsetTests.cs", "create", "work", 2)
-                ],
-                "activity-2" =>
-                [
-                    Step("powershell", "Built the mobile app", "terminal", "verify", 21, "dotnet build src\\Lumi.Mobile", "Build succeeded."),
-                    Step("powershell", "Ran the mobile tests", "terminal", "verify", 52, "dotnet test tests\\Lumi.Mobile.Tests", "Passed! 699 tests"),
-                    Step("view", "Read the test results", "read", "verify", 1),
-                    Step("ui_screenshot", "Took a screenshot", "screenshot", "verify", 4)
-                ],
-                "activity-3" =>
-                [
-                    Step("ui_do", "Unfolded the simulator", "desktop", "verify", 3),
-                    Step("ui_screenshot", "Took a screenshot", "screenshot", "verify", 2),
-                    Step("powershell", "Ran the layout tests", "terminal", "verify", 16, "dotnet test --filter Layout", "Passed! 48 tests")
-                ],
-                _ =>
-                [
-                    Step("powershell", "Built the test APK", "terminal", "verify", 34, "dotnet publish -f net10.0-android", "Lumi-mobile.apk"),
-                    Step("powershell", "Running Android device tests", "terminal", "verify", 0, "adb shell am instrument -w com.lumi.mobile", status: "InProgress")
-                ]
-            }
-        };
+                Steps = cardId switch
+                {
+                    "work-1" =>
+                    [
+                        Step("Searching code", "InputPane|SafeAreaBottom", "search", 2, "**Pattern:** InputPane|SafeAreaBottom", "14 matches in 5 files"),
+                        Step("Reading file", "MobileShellView.axaml.cs", "read", 1, "**Path:** src/Lumi.Mobile/Views/MobileShellView.axaml.cs"),
+                        Step("Searching the web", "android ime insets after resume", "web", 6, "**Query:** android ime insets after resume"),
+                        Step("Reading file", "ChatDetailView.axaml.cs", "read", 1),
+                        Step("Editing file", "MobileShellView.axaml.cs", "edit", 3),
+                        Step("Creating file", "ComposerInsetTests.cs", "create", 2)
+                    ],
+                    "work-2" =>
+                    [
+                        Command("Build the mobile app", "dotnet build src\\Lumi.Mobile", "Build succeeded.\n    0 Warning(s)\n    0 Error(s)", 21),
+                        Command("Run the mobile tests", "dotnet test tests\\Lumi.Mobile.Tests", "Passed!  - Failed: 0, Passed: 699", 52),
+                        Step("Reading file", "results.trx", "read", 1),
+                        Step("Taking a screenshot", "Galaxy Fold, cover screen", "screenshot", 4)
+                    ],
+                    "work-3" =>
+                    [
+                        Step("Using the desktop", "Unfold the simulator", "desktop", 3),
+                        Step("Taking a screenshot", "Galaxy Fold, unfolded", "screenshot", 2),
+                        Command("Run the layout tests", "dotnet test --filter Layout", "Passed!  - Failed: 0, Passed: 48", 16)
+                    ],
+                    _ =>
+                    [
+                        Step("Reading file", "device-matrix.md", "read", 1),
+                        new() { Id = "at-work-0", Name = "Run the Android device tests", Icon = "terminal", Status = "InProgress", StartedAt = DateTimeOffset.Now.AddSeconds(-9), Command = "adb shell am instrument -w com.lumi.mobile", Output = "INSTRUMENTATION_STATUS: current=12\nINSTRUMENTATION_STATUS: numtests=48" },
+                        new() { Id = "at-work-1", Name = "Reading file", Detail = "ComposerInsetTests.cs", Icon = "read", Status = "InProgress", StartedAt = DateTimeOffset.Now.AddSeconds(-2) }
+                    ]
+                }
+            };
     }
 }
 #endif

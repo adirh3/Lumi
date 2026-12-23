@@ -8,6 +8,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
+using Lumi.Services;
 using StrataTheme.Animation;
 using StrataTheme.Controls;
 
@@ -248,8 +249,8 @@ internal sealed class MobilePresenceController : IDisposable
                 // waiting on the user rather than the other way round.
                 Sync();
                 break;
-            case TerminalItemViewModel:
-            case ToolGroupItemViewModel:
+            case StepCardViewModel { IconKey: TranscriptIcons.Edit or TranscriptIcons.Create }
+                or WorkGroupViewModel { IconKey: TranscriptIcons.Edit or TranscriptIcons.Create }:
                 Pulse(PresencePulse.Edit);
                 break;
             case ErrorItemViewModel:

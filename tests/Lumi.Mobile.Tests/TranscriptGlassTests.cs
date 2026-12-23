@@ -1,4 +1,7 @@
+using Avalonia.Controls;
+using Avalonia.Markup.Xaml;
 using Avalonia.Media;
+using Lumi.Mobile.Layout;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
@@ -9,56 +12,6 @@ namespace Lumi.Mobile.Tests;
 /// <summary>What the phone's transcript chips say, and the pieces that draw them as the desktop does.</summary>
 public sealed class TranscriptGlassTests
 {
-    [Fact]
-    public void ActivityChipsSayWhatWorkIsDoingThenHowItWent()
-    {
-        var activity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
-        {
-            Id = "w", Kind = RemoteProtocol.ItemKinds.Activity, Status = "InProgress", ActionCount = 2,
-            Label = "Running device tests...", Icon = "terminal"
-        });
-        Assert.Equal("Running device tests...", activity.ChipLabel);
-        Assert.Equal("2 actions", activity.ChipMeta);
-        Assert.Equal("terminal", activity.IconKey);
-        Assert.False(activity.HasLineStats);
-
-        activity.Update(new RemoteTranscriptItem
-        {
-            Id = "w", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Completed", ActionCount = 3,
-            DurationMs = 72_000, Icon = "mixed",
-            FileChanges =
-            [
-                new RemoteFileChange { Path = "src/a.cs", FileName = "a.cs", LinesAdded = 10, LinesRemoved = 2 },
-                new RemoteFileChange { Path = "src/b.cs", FileName = "b.cs", Operation = "Created", LinesAdded = 4 }
-            ]
-        });
-        Assert.Equal("Worked for 1m 12s", activity.ChipLabel);
-        Assert.Equal("3 actions", activity.ChipMeta);
-        Assert.Equal("mixed", activity.IconKey);
-        Assert.True(activity.HasLineStats);
-        Assert.Equal("+14", activity.LinesAddedText);
-        Assert.Equal("\u22122", activity.LinesRemovedText);
-        // The work sheet keeps its whole sentence.
-        Assert.Equal("Worked for 1m 12s · 3 actions", activity.SummaryText);
-
-        activity.Update(new RemoteTranscriptItem
-        {
-            Id = "w", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Failed", ActionCount = 1, DurationMs = 3_000
-        });
-        Assert.True(activity.IsFailed);
-        Assert.Equal("Finished with an issue for 3s", activity.ChipLabel);
-        Assert.Equal("1 action", activity.ChipMeta);
-
-        // Thinking alone has no steps, keeps the desktop's own words, and wears the lightbulb.
-        var thought = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
-        {
-            Id = "t", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Completed", Label = "Thought through the response"
-        });
-        Assert.Equal("think", thought.IconKey);
-        Assert.Equal("Thought through the response", thought.ChipLabel);
-        Assert.Null(thought.ChipMeta);
-    }
-
     [Fact]
     public void FinishedWorkFoldsBehindItsDurationStepsAndFailures()
     {
@@ -78,13 +31,13 @@ public sealed class TranscriptGlassTests
         var work = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
         Assert.Equal("Worked for 3s · 3 actions", work.Label);
         Assert.True(work.HasFailures);
-        Assert.Empty(work.Items);
+        Assert.Empty(work.InnerItems);
 
         // The summary opens and closes through its own control: a two-way IsExpanded.
         work.IsExpanded = true;
-        Assert.Equal(new[] { "w1", "w2" }, work.Items.Select(item => item.Id));
+        Assert.Equal(new[] { "w1", "w2" }, work.InnerItems.Select(item => item.Id));
         work.IsExpanded = false;
-        Assert.Equal(new[] { "w1", "w2" }, work.Items.Select(item => item.Id));
+        Assert.Equal(new[] { "w1", "w2" }, work.InnerItems.Select(item => item.Id));
         Assert.Equal(new[] { "u", "work-w1", "a" }, turn.DisplayItems.Select(item => item.Id));
     }
 
@@ -146,31 +99,46 @@ public sealed class TranscriptGlassTests
         Assert.Same(shown, Assert.Single(answer.Files));
     }
 
+    /// <summary>
+    /// The cards of Lumi's work are the desktop's; only their sizes are the phone's own. A size it doesn't
+    /// restate, or restates under a name the cards no longer read, would quietly be a mouse's.
+    /// </summary>
     [Fact]
-    public async Task TranscriptGlyphsFollowTheDesktopsIconsAndDrawFilesAsLineIcons()
+    public async Task EverySizeOfLumisWorkHasATouchValueThatFollowsThePhonesFontSize()
+    {
+        using var session = HeadlessMobileSession.Start();
+        List<string> cards = [], touch = [];
+        await session.Dispatch(() =>
+        {
+            cards = [.. Sizes("StrataTheme/Tokens/Geometry.axaml").Concat(Sizes("StrataTheme/Tokens/Typography.axaml")).Order()];
+            touch = [.. Sizes("Lumi.Mobile/Styles/Density.Touch.axaml").Order()];
+        }, CancellationToken.None);
+        Assert.NotEmpty(cards);
+        Assert.Equal(cards, touch);
+        Assert.Equal(
+            touch.Where(key => key.StartsWith("Font.", StringComparison.Ordinal)),
+            MobileTypeScale.Keys.Concat(MobileTypeScale.LineHeightKeys.Select(pair => pair.LineHeight)).Where(IsOfWork).Order());
+
+        static IEnumerable<string> Sizes(string file) =>
+            ((ResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"avares://{file}"))).Keys.OfType<string>().Where(IsOfWork);
+
+        static bool IsOfWork(string key) => key.Contains("Work", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task FilesAreDrawnAsLineIconsNamedByTheirType()
     {
         Assert.Equal("PNG", FileTypeLabelConverter.Instance.Convert(".png", typeof(string), null, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal("MD", FileTypeLabelConverter.Instance.Convert("md", typeof(string), null, System.Globalization.CultureInfo.InvariantCulture));
         Assert.Null(FileTypeLabelConverter.Instance.Convert("", typeof(string), null, System.Globalization.CultureInfo.InvariantCulture));
 
-        // Geometry needs the render platform, so the icons are checked inside a headless app.
+        // A drawing needs the render platform, so the icons are checked inside a headless app.
         using var session = HeadlessMobileSession.Start();
         System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
         await session.Dispatch(() =>
         {
             try
             {
-                // Every key the desktop sends has its own line icon; an unknown or missing one is the generic step.
-                var keys = new[]
-                {
-                    "read", "create", "edit", "search", "web", "page", "terminal", "plan", "screenshot", "desktop", "memory",
-                    "skill", "project", "agent", "connector", "chat", "chats", "test", "data", "question", "mixed", "think", "deleted"
-                };
-                Assert.All(keys, key => Assert.True(TranscriptIconConverter.TryResolve(key) is not null, $"'{key}' has no icon of its own."));
-                Assert.Null(TranscriptIconConverter.TryResolve("tool"));
-                Assert.Null(TranscriptIconConverter.TryResolve(null));
-                Assert.NotNull(TranscriptIconConverter.Resolve(null));
-
                 Assert.IsType<DrawingImage>(FileTypeIconConverter.Create("chart.png"));
                 Assert.IsType<DrawingImage>(FileTypeIconConverter.Create("notes"));
             }

@@ -3,8 +3,10 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Lumi.ChatUI;
 using Lumi.Mobile.Appearance;
 using Lumi.Mobile.Layout;
+using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
@@ -29,7 +31,12 @@ public partial class App : Application
     /// <summary>The live shell, available to heads that need to drive it (form-factor simulator, tests).</summary>
     public MobileShellViewModel? Shell => _shell;
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        ChatText.Lookup = ChatSessionStrings.Get;
+        ChatText.Language = static () => ChatSessionStrings.Language;
+        AvaloniaXamlLoader.Load(this);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {

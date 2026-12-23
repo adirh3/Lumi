@@ -80,7 +80,8 @@ internal static class RemoteContentVersions
         bool showToolCalls,
         string? workingDirectory,
         IReadOnlySet<string>? runningBackgroundToolCallIds,
-        RemoteChatStatus status)
+        RemoteChatStatus status,
+        bool workCards = false)
     {
         var hash = new RemoteContentHash();
         hash.Add(chat.Title);
@@ -94,6 +95,8 @@ internal static class RemoteContentVersions
             hash.Add(profile.Personality);
         }
         hash.Add(compact);
+        if (workCards)
+            hash.Add(RemoteProtocol.Capabilities.WorkCardsV1);
         hash.Add(limit);
         hash.Add(showReasoning);
         hash.Add(showToolCalls);

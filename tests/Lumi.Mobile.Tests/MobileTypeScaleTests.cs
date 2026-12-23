@@ -51,25 +51,23 @@ public sealed class MobileTypeScaleTests
             Audit("chat list");
 
             shell.ShowPageCommand.Execute("Chat");
-            foreach (var work in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<WorkSummaryItemViewModel>())
-                work.IsExpanded = true;
             await SettleAsync(window);
             Audit("conversation");
+            foreach (var work in shell.Chat.Turns.SelectMany(turn => turn.DisplayItems).OfType<WorkSummaryItemViewModel>())
+                work.IsExpanded = true;
+            foreach (var card in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<WorkCardViewModel>())
+                card.IsExpanded = true;
+            await SettleAsync(window);
+            foreach (var step in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<WorkGroupViewModel>().SelectMany(card => card.ToolCalls))
+                step.IsExpanded = true;
+            await SettleAsync(window);
+            Audit("work, all of it open");
 
             await OpenAsync(window, () => shell.Chat.IsAddSheetOpen = true, () => shell.Chat.IsAddSheetOpen = false, "add sheet", Audit);
             await OpenAsync(window, () => shell.Chat.OpenContextPickerCommand.Execute("Skill"), () => shell.Chat.IsContextPickerOpen = false, "skill picker", Audit);
             await OpenAsync(window, () => shell.Chat.IsModelSheetOpen = true, () => shell.Chat.IsModelSheetOpen = false, "model sheet", Audit);
             await OpenAsync(window, () => shell.Chat.IsRunSettingsSheetOpen = true, () => shell.Chat.IsRunSettingsSheetOpen = false, "chat details", Audit);
 
-            var activity = shell.Chat.Turns.SelectMany(turn => turn.Items)
-                .SelectMany(item => item is WorkSummaryItemViewModel work ? work.Items : [item])
-                .OfType<ActivitySummaryItemViewModel>()
-                .First();
-            await OpenAsync(window, () =>
-            {
-                shell.Chat.SelectedActivity = activity;
-                shell.Chat.IsActivitySheetOpen = true;
-            }, () => shell.Chat.IsActivitySheetOpen = false, "activity", Audit);
 
             var answer = shell.Chat.Turns.SelectMany(turn => turn.Items)
                 .OfType<AssistantItemViewModel>()

@@ -1895,14 +1895,8 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
 
-    <!--
-      ══ Transcript work on glass ══════════════════════════════════════════════════════════════
-      The desktop transcript's language at touch size: everything Lumi did sits on Strata's glass
-      chips (Brush.Glass*), chips that open something carry a chevron, line icons say what each
-      step is, only live work takes the accent and only failures the danger colour. Chips are a
-      38dp glass pill inside a 48dp touch band, text a step larger than the desktop's (14 for 12.5).
-    -->
-    <Style Selector="Button#SourcesChip.transcript-chip, Button#ActivityChip.transcript-chip">
+    <!-- An answer's sources: the desktop's glass chip, a 38dp pill inside a 48dp touch band. -->
+    <Style Selector="Button#SourcesChip.transcript-chip">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -1917,52 +1911,43 @@
       <Setter Property="FontWeight" Value="Normal" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip /template/ Border#PART_Surface,
-                     Button#ActivityChip.transcript-chip /template/ Border#PART_Surface">
+    <Style Selector="Button#SourcesChip.transcript-chip /template/ Border#PART_Surface">
       <Setter Property="Margin" Value="0,5" />
       <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
     </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip /template/ Border#PART_Aurora,
-                     Button#ActivityChip.transcript-chip /template/ Border#PART_Aurora">
+    <Style Selector="Button#SourcesChip.transcript-chip /template/ Border#PART_Aurora">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Button#SourcesChip.transcript-chip:pointerover /template/ Border#PART_Surface,
-                     Button#SourcesChip.transcript-chip:pressed /template/ Border#PART_Surface,
-                     Button#ActivityChip.transcript-chip:pointerover /template/ Border#PART_Surface,
-                     Button#ActivityChip.transcript-chip:pressed /template/ Border#PART_Surface">
+                     Button#SourcesChip.transcript-chip:pressed /template/ Border#PART_Surface">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
       <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
     </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip:pressed /template/ Border#PART_Surface,
-                     Button#ActivityChip.transcript-chip:pressed /template/ Border#PART_Surface">
+    <Style Selector="Button#SourcesChip.transcript-chip:pressed /template/ Border#PART_Surface">
       <Setter Property="RenderTransform" Value="scale(0.98)" />
     </Style>
     <!-- Strata styles every TextBlock as body text, so a chip's words take its size and colour here. -->
-    <Style Selector="Button#SourcesChip.transcript-chip TextBlock,
-                     Button#ActivityChip.transcript-chip TextBlock">
+    <Style Selector="Button#SourcesChip.transcript-chip TextBlock">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="MaxLines" Value="1" />
     </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip TextBlock.chip-meta,
-                     Button#ActivityChip.transcript-chip TextBlock.chip-meta">
+    <Style Selector="Button#SourcesChip.transcript-chip TextBlock.chip-meta">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="Margin" Value="8,0,0,0" />
     </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip sc|StrataLineIcon.chip-icon,
-                     Button#ActivityChip.transcript-chip sc|StrataLineIcon.chip-icon">
+    <Style Selector="Button#SourcesChip.transcript-chip sc|StrataLineIcon.chip-icon">
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
       <Setter Property="Margin" Value="0,0,8,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip sc|StrataLineIcon.chip-chevron,
-                     Button#ActivityChip.transcript-chip sc|StrataLineIcon.chip-chevron">
+    <Style Selector="Button#SourcesChip.transcript-chip sc|StrataLineIcon.chip-chevron">
       <Setter Property="Width" Value="12" />
       <Setter Property="Height" Value="12" />
       <Setter Property="Margin" Value="7,0,0,0" />
@@ -1971,98 +1956,9 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="Opacity" Value="0.7" />
     </Style>
-    <!-- Live work: the accent on its icon and words, and the Strata line under the chip. -->
-    <Style Selector="Button#ActivityChip.transcript-chip.live sc|StrataLineIcon.chip-icon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Button#ActivityChip.transcript-chip.live TextBlock.chip-label">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Button#ActivityChip.transcript-chip.failed sc|StrataLineIcon.chip-icon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-    </Style>
-    <Style Selector="Border#SingleStepLine.single-step-line">
-      <Setter Property="Height" Value="1.5" />
-      <Setter Property="Margin" Value="14,0,14,5" />
-      <Setter Property="CornerRadius" Value="1" />
-      <Setter Property="VerticalAlignment" Value="Bottom" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="Background" Value="{DynamicResource Brush.StratumLine}" />
-      <Setter Property="OpacityMask">
-        <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-          <GradientStop Offset="0" Color="#00000000" />
-          <GradientStop Offset="0.15" Color="#FF000000" />
-          <GradientStop Offset="0.85" Color="#FF000000" />
-          <GradientStop Offset="1" Color="#00000000" />
-        </LinearGradientBrush>
-      </Setter>
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
-      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-    <Style Selector="TextBlock.diff-added, TextBlock.diff-removed">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="TextBlock.diff-added">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
-    </Style>
-    <Style Selector="TextBlock.diff-removed">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-    </Style>
-
-    <!-- Strata's chip-to-card controls (reasoning, the turn summary) at touch size. -->
-    <Style Selector="sc|StrataThink.touch /template/ Border#PART_Pill">
-      <Setter Property="CornerRadius" Value="19" />
-    </Style>
-    <Style Selector="sc|StrataThink.touch:expanded /template/ Border#PART_Pill,
-                     sc|StrataThink.touch:activity /template/ Border#PART_Pill">
-      <Setter Property="CornerRadius" Value="16" />
-    </Style>
-    <Style Selector="sc|StrataThink.touch /template/ Border#PART_Header">
-      <Setter Property="Padding" Value="12,10,13,10" />
-    </Style>
-    <Style Selector="sc|StrataThink.touch:expanded /template/ Border#PART_Header,
-                     sc|StrataThink.touch:activity /template/ Border#PART_Header">
-      <Setter Property="Padding" Value="14,12,13,12" />
-    </Style>
-    <Style Selector="sc|StrataThink.touch /template/ TextBlock#PART_LabelText">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="MaxWidth" Value="Infinity" />
-    </Style>
-    <Style Selector="sc|StrataThink.touch /template/ TextBlock#PART_MetaText">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-    </Style>
-    <Style Selector="sc|StrataThink.touch /template/ sc|StrataLineIcon#PART_Icon">
-      <Setter Property="Width" Value="17" />
-      <Setter Property="Height" Value="17" />
-    </Style>
-    <!-- A full touch target; the summary's negative margins keep the transcript's spacing as it was. -->
-    <Style Selector="sc|StrataTurnSummary.touch /template/ Border#PART_Header">
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Padding" Value="10,0,12,0" />
-      <Setter Property="CornerRadius" Value="24" />
-    </Style>
-    <Style Selector="sc|StrataTurnSummary.touch /template/ TextBlock#PART_Label">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-    </Style>
-    <Style Selector="sc|StrataTurnSummary.touch /template/ sc|StrataLineIcon#PART_Glyph,
-                     sc|StrataTurnSummary.touch /template/ sc|StrataLineIcon#PART_FailureGlyph">
-      <Setter Property="Width" Value="17" />
-      <Setter Property="Height" Value="17" />
-    </Style>
-    <Style Selector="sc|StrataTurnSummary.touch /template/ sc|StrataLineIcon#PART_ExpandIcon">
-      <Setter Property="Width" Value="13" />
-      <Setter Property="Height" Value="13" />
-    </Style>
-    <!-- On a phone the folded work hangs nearer the edge: the reading column is narrow. -->
-    <Style Selector="sc|StrataTurnSummary.touch /template/ #PART_ContentHost > Border">
-      <Setter Property="Margin" Value="17,2,0,0" />
-      <Setter Property="Padding" Value="12,4,0,4" />
-    </Style>
+    <!-- Everything Lumi did: the desktop's own cards and rows, at this size (Lumi.ChatUI). -->
+    <StyleInclude Source="avares://Lumi.ChatUI/Styles/WorkCards.axaml" />
+    <StyleInclude Source="avares://Lumi.ChatUI/Styles/WorkRows.axaml" />
 
     <!-- Files Lumi made or used: the glass chip, the file's type on a quiet tile, no status stripe. -->
     <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Border#PART_Root">
@@ -2133,25 +2029,6 @@
     <Style Selector="#Transcript WrapPanel.transcript-files">
       <Setter Property="ItemSpacing" Value="8" />
       <Setter Property="LineSpacing" Value="8" />
-    </Style>
-
-    <!-- A step from a host that sends steps one by one stands as its own glass chip, as a lone step
-         does on the desktop; Strata draws steps as rows of a card otherwise. -->
-    <Style Selector="sc|StrataAiToolCall.single-step /template/ Border#PART_Root,
-                     sc|StrataTerminalPreview.single-step /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="CornerRadius" Value="19" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-    </Style>
-    <Style Selector="sc|StrataAiToolCall.single-step:expanded /template/ Border#PART_Root,
-                     sc|StrataTerminalPreview.single-step:expanded /template/ Border#PART_Root">
-      <Setter Property="CornerRadius" Value="16" />
-    </Style>
-    <Style Selector="sc|StrataAiToolCall.single-step /template/ Border#PART_Header,
-                     sc|StrataTerminalPreview.single-step /template/ Border#PART_Header">
-      <Setter Property="Padding" Value="11,9,13,9" />
-      <Setter Property="Background" Value="Transparent" />
     </Style>
 
     <!-- An error: the step's glass, the danger colour only on its icon. -->
@@ -2744,90 +2621,6 @@
                              Detail="{Binding Receipt.Detail}" Status="{Binding Receipt.Status}"
                              Error="{Binding Receipt.Error}" Action="{Binding Receipt.Action}"
                              Language="{Binding Language}" TouchMode="True" />
-    </DataTemplate>
-
-    <!-- Finished work folds behind Strata's turn summary, as on the desktop: "Worked for 2m · 6 actions".
-         Tapping it opens the steps hanging from a hairline; they are built the first time it opens. -->
-    <DataTemplate DataType="vm:WorkSummaryItemViewModel">
-      <sc:StrataTurnSummary x:Name="WorkSummary" Classes="touch" Margin="-10,-2,0,-2"
-                            Label="{Binding Label}"
-                            HasFailures="{Binding HasFailures}"
-                            IsExpanded="{Binding IsExpanded, Mode=TwoWay}"
-                            AutomationProperties.Name="{Binding Label}">
-        <sc:StrataTurnSummary.Content>
-          <ItemsControl x:Name="WorkItems" ItemsSource="{Binding Items}" />
-        </sc:StrataTurnSummary.Content>
-      </sc:StrataTurnSummary>
-    </DataTemplate>
-
-    <!-- A stretch of work: one glass chip that says what Lumi is doing, or how it went, and opens its
-         steps. Live work takes the accent and carries the Strata line; a failure, the danger icon. -->
-    <DataTemplate DataType="vm:ActivitySummaryItemViewModel">
-      <Panel HorizontalAlignment="Left" Margin="0,1">
-        <Button x:Name="ActivityChip" Classes="transcript-chip"
-                Classes.live="{Binding IsRunning}"
-                Classes.failed="{Binding IsFailed}"
-                Command="{Binding OpenCommand}"
-                AutomationProperties.Name="{Binding SummaryText}">
-          <DockPanel>
-            <Panel DockPanel.Dock="Left">
-              <sc:StrataLineIcon Classes="chip-icon" IsVisible="{Binding !IsFailed}"
-                                 Data="{Binding IconKey, Converter={x:Static views:TranscriptIconConverter.Instance}}" />
-              <sc:StrataLineIcon Classes="chip-icon" IsVisible="{Binding IsFailed}"
-                                 Data="{x:Static sc:StrataIcons.Alert}" />
-            </Panel>
-            <sc:StrataLineIcon DockPanel.Dock="Right" Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4" Margin="8,0,0,0"
-                        IsVisible="{Binding HasLineStats}">
-              <TextBlock Classes="diff-added" Text="{Binding LinesAddedText}" />
-              <TextBlock Classes="diff-removed" Text="{Binding LinesRemovedText}" IsVisible="{Binding HasLinesRemoved}" />
-            </StackPanel>
-            <TextBlock DockPanel.Dock="Left" Classes="chip-label" Text="{Binding ChipLabel}" />
-            <TextBlock Classes="chip-meta" Text="{Binding ChipMeta}"
-                       IsVisible="{Binding ChipMeta, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-          </DockPanel>
-        </Button>
-        <Border x:Name="SingleStepLine" Classes="single-step-line" IsVisible="{Binding IsRunning}" />
-      </Panel>
-    </DataTemplate>
-
-    <!-- Reasoning, from a host that sends it on its own: Strata's chip that opens into a card. -->
-    <DataTemplate DataType="vm:ReasoningItemViewModel">
-      <sc:StrataThink Classes="touch" Margin="0,3" Label="{Binding Label}" Meta="{Binding Summary}"
-                      Icon="{x:Static sc:StrataIcons.Lightbulb}"
-                      IsActive="{Binding IsStreaming}" MaxContentHeight="320">
-        <sc:StrataThink.Content>
-          <TextBlock Margin="8,0,8,6" Text="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" TextWrapping="Wrap"
-                     FontSize="{DynamicResource Font.SizeMeta}" LineHeight="{DynamicResource Font.LineHeightMeta}"
-                     Foreground="{DynamicResource Brush.TextSecondary}" />
-        </sc:StrataThink.Content>
-      </sc:StrataThink>
-    </DataTemplate>
-
-    <!-- Steps, from a host that sends them one by one: each a glass step with its line icon. -->
-    <DataTemplate DataType="vm:ToolGroupItemViewModel">
-      <ItemsControl ItemsSource="{Binding Tools}" Margin="0,3">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><StackPanel Spacing="6" /></ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:ToolCallViewModel">
-            <sc:StrataAiToolCall Classes="single-step" HorizontalAlignment="Left"
-                                 ToolName="{Binding DisplayName}"
-                                 Icon="{Binding IconKey, Converter={x:Static views:TranscriptIconConverter.Instance}}"
-                                 Status="{Binding Status}"
-                                 InputParameters="{Binding Input, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                                 MoreInfo="{Binding Output, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </DataTemplate>
-
-    <!-- A command, from a host that sends it on its own. -->
-    <DataTemplate DataType="vm:TerminalItemViewModel">
-      <sc:StrataTerminalPreview Classes="single-step" Margin="0,3" HorizontalAlignment="Left" ToolName="{Binding ToolName}"
-                                Command="{Binding Command, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" Output="{Binding Output, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                                Status="{Binding Status}" />
     </DataTemplate>
 
     <!-- A question Lumi asks: Strata's glass card, folded to one line once answered. An open one waits for the
@@ -3985,7 +3778,7 @@
     </Panel>
     </layout:Island>
 
-    <!-- Plan, sources and activity are declared before the other sheets: with room beside the chat
+    <!-- The plan and sources are declared before the other sheets: with room beside the chat
          they are panels, and a picker or the chat's details must open over them.
          Plan, on demand. A sheet keeps a long plan scrollable and dismissible instead of wedging a
          full-height card into the conversation. -->
@@ -4058,198 +3851,6 @@
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
                 </ItemsControl>
-              </ScrollViewer>
-            </DataTemplate>
-          </ContentControl.ContentTemplate>
-        </ContentControl>
-      </Border>
-    </sc:StrataBottomSheet>
-
-    <sc:StrataBottomSheet x:Name="ActivitySheet"
-                          Classes="safe-area"
-                          Classes.side-panel="{Binding Chat.UseSidePanels}"
-                          IsOpen="{Binding Chat.IsActivitySheetOpen, Mode=TwoWay}"
-                          Title="{loc:Str HowLumiWorked}">
-      <sc:StrataBottomSheet.Styles>
-        <!-- Rows in the work sheet: flat until pressed, a line icon, title and detail. -->
-        <Style Selector="Border.transcript-row">
-          <Setter Property="CornerRadius" Value="12" />
-          <Setter Property="Padding" Value="10,9" />
-          <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-        </Style>
-        <Style Selector="sc|StrataLineIcon.row-icon">
-          <Setter Property="Width" Value="16" />
-          <Setter Property="Height" Value="16" />
-          <Setter Property="Margin" Value="0,0,12,0" />
-          <Setter Property="VerticalAlignment" Value="Center" />
-          <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-        </Style>
-        <Style Selector="sc|StrataLineIcon.row-icon.live">
-          <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-        </Style>
-        <Style Selector="sc|StrataLineIcon.row-icon.failed">
-          <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-        </Style>
-        <Style Selector="TextBlock.step-title">
-          <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-          <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-          <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-          <Setter Property="MaxLines" Value="1" />
-          <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style Selector="TextBlock.row-detail">
-          <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-          <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-          <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-          <Setter Property="MaxLines" Value="1" />
-          <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style Selector="TextBlock.step-title.stopped">
-          <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-        </Style>
-        <!-- Details and console output, recessed into the sheet. -->
-        <Style Selector="Border.transcript-well">
-          <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassDivider}" />
-          <Setter Property="BorderThickness" Value="1" />
-          <Setter Property="CornerRadius" Value="10" />
-          <Setter Property="Padding" Value="12,10,12,11" />
-          <Setter Property="Margin" Value="28,4,0,4" />
-        </Style>
-        <Style Selector="TextBlock.console-text">
-          <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
-          <Setter Property="FontSize" Value="13.5" />
-          <Setter Property="LineHeight" Value="20" />
-          <Setter Property="TextWrapping" Value="Wrap" />
-          <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-        </Style>
-      </sc:StrataBottomSheet.Styles>
-      <Border x:Name="ActivitySheetSideInset">
-        <ContentControl Content="{Binding Chat.SelectedActivity}">
-          <ContentControl.ContentTemplate>
-            <DataTemplate x:DataType="vm:ActivitySummaryItemViewModel">
-              <ScrollViewer Classes="mobile-scroll sheet-scroll"
-                            HorizontalScrollBarVisibility="Disabled"
-                            VerticalScrollBarVisibility="Hidden">
-                <StackPanel Margin="{DynamicResource Mobile.Sheet.ContentMargin}" Spacing="14">
-            <TextBlock Text="{Binding SummaryText}"
-                       Classes="sheet-body" />
-
-            <Button x:Name="ActivityLiveBrowserButton" Classes="sheet-item"
-                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.OpenLiveBrowserCommand}">
-              <Button.IsVisible>
-                <MultiBinding Converter="{x:Static BoolConverters.And}">
-                  <Binding Path="IsBrowsing" />
-                  <Binding Path="$parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.HasBrowser" />
-                  <Binding Path="!$parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.HasPreview" />
-                </MultiBinding>
-              </Button.IsVisible>
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" Width="20" Height="20" />
-                <TextBlock Text="{loc:Str LiveBrowserTitle}" VerticalAlignment="Center" />
-              </StackPanel>
-            </Button>
-
-            <ProgressBar IsIndeterminate="True"
-                         Height="3"
-                         IsVisible="{Binding IsLoadingDetails}" />
-
-            <TextBlock Text="{Binding DetailsError}"
-                       IsVisible="{Binding DetailsError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                       Foreground="{DynamicResource Brush.DangerDefault}"
-                       TextWrapping="Wrap" />
-
-            <!-- What changed: the desktop's file rows, with the lines each one gained and lost. -->
-            <StackPanel IsVisible="{Binding HasFileChanges}" Spacing="2">
-              <TextBlock Text="{Binding FileSummary}" Classes="sheet-label" Margin="4,0,4,4" />
-              <ItemsControl x:Name="ActivityFileChanges" ItemsSource="{Binding FileChanges}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ActivityFileChangeViewModel">
-                    <Border Classes="transcript-row">
-                      <DockPanel>
-                        <sc:StrataLineIcon DockPanel.Dock="Left" Classes="row-icon"
-                                           Data="{Binding IconKey, Converter={x:Static views:TranscriptIconConverter.Instance}}" />
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="5"
-                                    Margin="12,0,0,0" VerticalAlignment="Center">
-                          <TextBlock Classes="diff-added" Text="{Binding LinesAddedText}" IsVisible="{Binding HasLinesAdded}" />
-                          <TextBlock Classes="diff-removed" Text="{Binding LinesRemovedText}" IsVisible="{Binding HasLinesRemoved}" />
-                        </StackPanel>
-                        <StackPanel Spacing="1" VerticalAlignment="Center">
-                          <TextBlock Classes="step-title" Text="{Binding FileName}" />
-                          <TextBlock Classes="row-detail" Text="{Binding Directory}"
-                                     IsVisible="{Binding Directory, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        </StackPanel>
-                      </DockPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-
-            <!-- The steps, in order under what they were for, each with its line icon and how long it took. -->
-            <ItemsControl x:Name="ActivitySections" ItemsSource="{Binding Sections}"
-                          IsVisible="{Binding HasSections}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:ActivitySectionViewModel">
-                  <StackPanel Spacing="2" Margin="0,0,0,12">
-                    <DockPanel Margin="4,0,4,4">
-                      <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}"
-                                 FontSize="{DynamicResource Font.SizeCaption}"
-                                 Foreground="{DynamicResource Brush.TextTertiary}"
-                                 VerticalAlignment="Center" />
-                      <TextBlock Text="{Binding Label}" Classes="sheet-label" Margin="0" />
-                    </DockPanel>
-                    <ItemsControl ItemsSource="{Binding Steps}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:ActivityStepViewModel">
-                          <StackPanel>
-                            <Border Classes="transcript-row">
-                              <DockPanel>
-                                <Panel DockPanel.Dock="Left">
-                                  <sc:StrataLineIcon Classes="row-icon"
-                                                     Classes.live="{Binding IsRunning}"
-                                                     IsVisible="{Binding !IsFailed}"
-                                                     Data="{Binding IconKey, Converter={x:Static views:TranscriptIconConverter.Instance}}" />
-                                  <sc:StrataLineIcon Classes="row-icon failed" IsVisible="{Binding IsFailed}"
-                                                     Data="{x:Static sc:StrataIcons.Alert}" />
-                                </Panel>
-                                <TextBlock DockPanel.Dock="Right" Classes="row-detail" Margin="12,0,0,0"
-                                           Text="{Binding DurationText}" />
-                                <TextBlock Classes="step-title" Text="{Binding DisplayName}"
-                                           Classes.stopped="{Binding IsStopped}" />
-                              </DockPanel>
-                            </Border>
-                            <ContentControl Content="{Binding VisibleTechnicalDetails}"
-                                            HorizontalContentAlignment="Stretch">
-                              <ContentControl.DataTemplates>
-                                <DataTemplate DataType="vm:ActivityStepViewModel">
-                                  <Border Classes="transcript-well">
-                                    <StackPanel Spacing="8">
-                                      <TextBlock Classes="console-text" Text="{Binding Input, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                                                 IsVisible="{Binding Input, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                      <TextBlock Classes="console-text" Text="{Binding Output, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" MaxLines="12"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 Foreground="{DynamicResource Brush.TextTertiary}"
-                                                 IsVisible="{Binding Output, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                                    </StackPanel>
-                                  </Border>
-                                </DataTemplate>
-                              </ContentControl.DataTemplates>
-                            </ContentControl>
-                          </StackPanel>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-
-            <Button Classes="sheet-action"
-                    IsVisible="{Binding CanShowTechnicalDetails}"
-                    Command="{Binding ToggleTechnicalDetailsCommand}"
-                    Content="{Binding TechnicalDetailsLabel}" />
-                </StackPanel>
               </ScrollViewer>
             </DataTemplate>
           </ContentControl.ContentTemplate>

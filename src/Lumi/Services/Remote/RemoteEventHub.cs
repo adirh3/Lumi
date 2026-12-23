@@ -800,12 +800,17 @@ internal sealed class RemoteEventHub : IDisposable
                                   : RemoteProtocol.MobileAssistantTextLimit)
                           ?? "";
             var messageId = message.Message.Id;
+            // A phone's card names a live thought by its first line, so it hears of the thought once more, when
+            // that line is whole, instead of every word.
+            var isNamed = isReasoning && observer.NamedThoughtId != messageId && HasWholeFirstLine(message.Content);
+            if (isNamed)
+                observer.NamedThoughtId = messageId;
             foreach (var client in _clients.Values)
             {
                 if (!client.WantsStreamText(streamingChatId)
                     || (isReasoning && client.WantsCompactTranscript))
                 {
-                    if (!isReasoning && client.WantsChat(streamingChatId))
+                    if ((!isReasoning || isNamed) && client.WantsChat(streamingChatId))
                         EnqueueTranscriptChange(client, streamingChatId);
                     continue;
                 }
@@ -818,6 +823,12 @@ internal sealed class RemoteEventHub : IDisposable
         }
 
         MarkTranscriptDirty(chatId);
+    }
+
+    private static bool HasWholeFirstLine(string thought)
+    {
+        var text = thought.AsSpan().TrimStart();
+        return text.Length >= RemoteProtocol.WorkCardTextLimit || text.Contains('\n');
     }
 
     private void OnChatUpdated(SurfaceObserver observer)
@@ -1241,6 +1252,7 @@ internal sealed class RemoteEventHub : IDisposable
 
         public ChatViewModel Surface { get; }
         public Guid? CurrentChatId { get; set; }
+        public Guid NamedThoughtId { get; set; }
         public HashSet<ChatMessageViewModel> Messages { get; } =
             new(ReferenceEqualityComparer.Instance);
         public PropertyChangedEventHandler PropertyChanged { get; }

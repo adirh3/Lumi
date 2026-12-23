@@ -109,7 +109,11 @@ public partial class TranscriptBuilder
     private readonly Dictionary<string, bool> _pendingWorkspaceFileChanges = new(StringComparer.OrdinalIgnoreCase);
     private IList<TranscriptTurn>? _rebuildTarget;
     private bool _rebuildingLiveSession;
+    private bool _rebuildsAsLive;
     public bool IsRebuildingTranscript { get; set; }
+
+    /// <summary>Work folds and reports its progress as Lumi goes, which a rebuild leaves out unless it is to read as live.</summary>
+    private bool ShowsLiveWork => !IsRebuildingTranscript || _rebuildsAsLive;
 
     /// <summary>
     /// Set for builds of stored history: a run keeps what its card and index row show, and its page
@@ -284,10 +288,15 @@ public partial class TranscriptBuilder
     /// Starts a rebuild that is fed one message at a time with <see cref="ProcessMessageToTranscript"/>
     /// and finished by <see cref="EndRebuild"/>, so a long build can be spread over several frames.
     /// </summary>
-    public void BeginRebuild(ForkOrigin? forkOrigin, TranscriptSeed? seed = null)
+    /// <param name="asLive">
+    /// The turn Lumi works on reads as in a window that watched it: earlier steps have folded, and what it does now is
+    /// open and in view. For a transcript that is built again at each change instead of extended.
+    /// </param>
+    public void BeginRebuild(ForkOrigin? forkOrigin, TranscriptSeed? seed = null, bool asLive = false)
     {
         IsRebuildingTranscript = true;
         _rebuildingLiveSession = false;
+        _rebuildsAsLive = asLive;
         _rebuildTarget = new List<TranscriptTurn>();
         ResetState();
         ApplySeed(seed);
@@ -299,7 +308,8 @@ public partial class TranscriptBuilder
     public ObservableCollection<TranscriptTurn> EndRebuild(bool isWorking = false)
     {
         var tempTurns = _rebuildTarget ?? [];
-        CloseCurrentToolGroup();
+        if (!_rebuildsAsLive)
+            CloseCurrentToolGroup();
         // A turn still in progress stays open, so live messages extend it and its updates stay in view until
         // its answer or its end folds them. Its end-of-turn files, plan and model label wait for that end too.
         var workingTurn = isWorking
@@ -1047,8 +1057,10 @@ public partial class TranscriptBuilder
         toolCall.DurationMs = msgVm.Message.ToolDurationMs ?? 0;
         toolCall.RunningSince = msgVm.Message.ToolStartedAt;
         toolCall.Timestamp = msgVm.Message.ToolStartedAt ?? msgVm.Message.Timestamp;
+        // Live, a row keeps the height it started with.
         toolCall.IsCompact = ToolDisplayHelper.IsCompactEligible(toolName)
-            && initialStatus == StrataAiToolCallStatus.Completed;
+            && initialStatus == StrataAiToolCallStatus.Completed
+            && !_rebuildsAsLive;
         var imageStep = toolCall as ImageGenerationToolItem;
         imageStep?.ShowImages(msgVm.Message.GeneratedImages, _openFilePreviewAction);
 
@@ -1793,7 +1805,7 @@ public partial class TranscriptBuilder
                 : completed > 0 ? string.Format(Loc.ToolGroup_MetaDone, completed, total) : null;
 
         var done = completed + failed;
-        group.ProgressValue = IsRebuildingTranscript || total == 0 || running == 0 && done < total
+        group.ProgressValue = !ShowsLiveWork || total == 0 || running == 0 && done < total
             ? -1
             : Math.Clamp((done * 100d) / total, 0d, 100d);
     }
@@ -1972,7 +1984,7 @@ public partial class TranscriptBuilder
             msgVm.PropertyChanged += handler;
             _pendingToolHandlers.Add((msgVm, handler));
         }
-        else if (!IsRebuildingTranscript)
+        else if (ShowsLiveWork)
         {
             // A rebuild folds each turn once it is complete, when every message's role is known.
             CollapseCompletedTurnBlocks(turn, assistantItem);
@@ -2442,7 +2454,7 @@ public partial class TranscriptBuilder
                 : string.Format(Loc.ToolTodo_Meta, _currentTodoProgress.Completed, _currentTodoProgress.Total);
 
             var progress = Math.Clamp((todoDone * 100d) / _currentTodoProgress.Total, 0d, 100d);
-            group.ProgressValue = IsRebuildingTranscript && !group.IsActive ? -1 : progress;
+            group.ProgressValue = ShowsLiveWork || group.IsActive ? progress : -1;
             UpdateToolGroupActivityPreview(group);
             if (!hasBackgroundShell && (!group.IsActive || IsRebuildingTranscript))
                 group.IsExpanded = false;
@@ -2509,7 +2521,7 @@ public partial class TranscriptBuilder
         var genericProgress = toolCount > 0
             ? Math.Clamp(((completedCount + failedCount) * 100d) / toolCount, 0d, 100d)
             : -1;
-        group.ProgressValue = IsRebuildingTranscript && !group.IsActive ? -1 : genericProgress;
+        group.ProgressValue = ShowsLiveWork || group.IsActive ? genericProgress : -1;
         UpdateToolGroupActivityPreview(group);
         CompactEarlierActivity();
     }
@@ -2783,7 +2795,7 @@ public partial class TranscriptBuilder
 
     private void CompactEarlierActivity()
     {
-        if (!IsRebuildingTranscript && _currentTurn is not null)
+        if (ShowsLiveWork && _currentTurn is not null)
             CollapseActivityOnlyBlocks(_currentTurn, keepLatest: true);
     }
 
@@ -3249,10 +3261,10 @@ public partial class TranscriptBuilder
 
         foreach (var turn in turns)
         {
-            if (ReferenceEquals(turn, workingTurn))
-                CollapseWorkingTurnBlocks(turn);
-            else
+            if (!ReferenceEquals(turn, workingTurn))
                 CollapseTurnBlocks(turn);
+            else if (!_rebuildsAsLive)
+                CollapseWorkingTurnBlocks(turn);
         }
     }
 

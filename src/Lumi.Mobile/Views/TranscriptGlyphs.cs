@@ -7,54 +7,6 @@ using StrataTheme.Controls;
 namespace Lumi.Mobile.Views;
 
 /// <summary>
-/// Maps the desktop's transcript icon keys (Lumi's <c>TranscriptIcons</c>, sent on each step) onto
-/// Strata's line icons, exactly as the desktop transcript draws them. An unknown or missing key is
-/// drawn as the generic step. A geometry is parsed per conversion: Strata's icons are never shared
-/// between renderers.
-/// </summary>
-public sealed class TranscriptIconConverter : IValueConverter
-{
-    public static readonly TranscriptIconConverter Instance = new();
-
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        Resolve(value as string);
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        throw new NotSupportedException();
-
-    public static Geometry Resolve(string? key) => TryResolve(key) ?? StrataIcons.Cube;
-
-    /// <summary>The key's own icon, or null when it has none and is drawn as the generic step.</summary>
-    public static Geometry? TryResolve(string? key) => key switch
-    {
-        "read" => StrataIcons.Document,
-        "create" => StrataIcons.DocumentPlus,
-        "edit" => StrataIcons.Pencil,
-        "search" => StrataIcons.Search,
-        "web" => StrataIcons.Globe,
-        "page" => StrataIcons.Book,
-        "terminal" => StrataIcons.Terminal,
-        "plan" => StrataIcons.Checklist,
-        "screenshot" => StrataIcons.Camera,
-        "desktop" => StrataIcons.Monitor,
-        "memory" => StrataIcons.Bookmark,
-        "skill" => StrataIcons.Wand,
-        "project" => StrataIcons.Folder,
-        "agent" => StrataIcons.Person,
-        "connector" => StrataIcons.Plug,
-        "chat" => StrataIcons.Chat,
-        "chats" => StrataIcons.Chats,
-        "test" => StrataIcons.Beaker,
-        "data" => StrataIcons.Database,
-        "question" => StrataIcons.Question,
-        "mixed" => StrataIcons.Layers,
-        "think" => StrataIcons.Lightbulb,
-        "deleted" => StrataIcons.Cross,
-        _ => null
-    };
-}
-
-/// <summary>
 /// A launchpad starter's line icon, by the key the desktop sends (<see cref="Lumi.Remote.Protocol.RemoteProtocol.LaunchpadIcons"/>),
 /// as the desktop's launchpad draws it. A key this phone doesn't know is a lightbulb.
 /// </summary>

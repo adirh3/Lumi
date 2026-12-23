@@ -1030,7 +1030,7 @@ public sealed class RemoteEventHubObserverTests
     }
 
     [Fact]
-    public async Task CompactSubscribersNeverReceiveReasoningTextDeltas()
+    public async Task CompactSubscribersHearOnlyWhenAThoughtsFirstLineIsWhole()
     {
         using var session = HeadlessTestSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -1084,6 +1084,12 @@ public sealed class RemoteEventHubObserverTests
 
                 Assert.Equal(detailedBefore + 1, detailed.QueuedFrames);
                 Assert.Equal(compactBefore, compact.QueuedFrames);
+
+                // The card is named by that line, so the phone reads the chat again once, not for every word.
+                reasoning.Content += ", all of its first line\n";
+                Assert.Equal(compactBefore + 1, compact.QueuedFrames);
+                reasoning.Content += "and more\nand more";
+                Assert.Equal(compactBefore + 1, compact.QueuedFrames);
             }
             catch (Exception ex)
             {

@@ -158,7 +158,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>מוסיף את זה להודעה שלך</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>הוספה</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>יש לעדכן את Lumi במחשב כדי לראות כאן את התצורות הרגילות שלך.</value></data>
-  <data name="HowLumiWorked" xml:space="preserve"><value>איך Lumi עבד</value></data>
   <data name="JobDetails" xml:space="preserve"><value>פרטי המשימה</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>הקשר בשימוש</value></data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>קרדיטים של Copilot</value></data>
@@ -256,6 +255,8 @@
   <data name="OpenJobChat" xml:space="preserve"><value>פתיחת השיחה שלה</value></data>
   <data name="OpenJobChatHelp" xml:space="preserve"><value>לראות מה היא מצאה, או לשאול משהו</value></data>
   <data name="LoadingDetails" xml:space="preserve"><value>טוען פרטים…</value></data>
+  <data name="Tool_ReasoningLabel" xml:space="preserve"><value>חשיבה</value></data>
+  <data name="ShowDiff" xml:space="preserve"><value>הצג שינויים</value></data>
   <data name="WorkingOnPc" xml:space="preserve"><value>עובד במחשב שלך…</value></data>
   <data name="DiscardQuestion" xml:space="preserve"><value>לוותר על השינויים?</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>המשך עריכה</value></data>
@@ -355,9 +356,7 @@
   <data name="WrongChatActivity" xml:space="preserve"><value>Lumi החזיר פעילות של שיחה אחרת.</value></data>
   <data name="ConnectionChangedAction" xml:space="preserve"><value>החיבור למחשב השתנה לפני שהפעולה הושלמה.</value></data>
   <data name="ConnectionChangedUpload" xml:space="preserve"><value>החיבור למחשב השתנה במהלך ההעלאה.</value></data>
-  <data name="ActivityDetailsUnavailable" xml:space="preserve"><value>פרטי הפעילות אינם זמינים בגרסת Lumi הזו.</value></data>
   <data name="ActivityDetailsFailed" xml:space="preserve"><value>לא ניתן לטעון את פרטי הפעילות.</value></data>
-  <data name="ActivityDetailsFailedReason" xml:space="preserve"><value>לא ניתן לטעון את פרטי הפעילות: {0}</value></data>
   <data name="ReceiveFileFailed" xml:space="preserve"><value>Lumi לא הצליח לקבל את הקובץ הזה.</value></data>
   <data name="SendFileFailed" xml:space="preserve"><value>לא ניתן לשלוח את הקובץ הזה למחשב.</value></data>
   <data name="StarterPlanDay" xml:space="preserve"><value>תכנון היום שלי</value></data>
@@ -430,9 +429,6 @@
   <data name="Thinking" xml:space="preserve"><value>חושב</value></data>
   <data name="DurationSeconds" xml:space="preserve"><value>{0} שנ׳</value></data>
   <data name="DurationMinutesSeconds" xml:space="preserve"><value>{0} דק׳ {1} שנ׳</value></data>
-  <data name="Researched" xml:space="preserve"><value>מחקר</value></data>
-  <data name="Implemented" xml:space="preserve"><value>מימוש</value></data>
-  <data name="Verified" xml:space="preserve"><value>אימות</value></data>
   <data name="Worked" xml:space="preserve"><value>עבד</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>פעולה אחת</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} פעולות</value></data>
@@ -441,10 +437,7 @@
   <data name="FinishedWithIssue" xml:space="preserve"><value>הסתיים עם בעיה</value></data>
   <data name="Stopped" xml:space="preserve"><value>נעצר</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0} במשך {1}</value></data>
-  <data name="WorkForDurationActions" xml:space="preserve"><value>{0} במשך {1} · {2}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>עבד במשך {0}</value></data>
-  <data name="HideTechnicalDetails" xml:space="preserve"><value>הסתרת פרטים טכניים</value></data>
-  <data name="ShowTechnicalDetails" xml:space="preserve"><value>הצגת פרטים טכניים</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>מוצמדים</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>לקריאה בלבד</value></data>
   <data name="ReadOnlyHeader" xml:space="preserve"><value>לקריאה בלבד</value></data>

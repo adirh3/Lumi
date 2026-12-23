@@ -2603,20 +2603,7 @@ public partial class FileChangeItem : ObservableObject, IFileChange
     public IReadOnlyList<(string? OldText, string? NewText)> ReadEdits() => _readStoredEdits?.Invoke() ?? Edits;
 
     /// <summary>The folder, shortened to its last two levels for the row; the row's tooltip has the full path.</summary>
-    public string? DirectoryHint => CompactDirectory(Directory);
-
-    internal static string? CompactDirectory(string? directory)
-    {
-        if (string.IsNullOrWhiteSpace(directory))
-            return null;
-
-        var parts = directory.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length <= 2)
-            return directory;
-
-        var separator = directory.Contains('\\') ? "\\" : "/";
-        return "\u2026" + separator + string.Join(separator, parts[^2..]);
-    }
+    public string? DirectoryHint => FilePaths.CompactDirectory(Directory);
 
     /// <summary>Created or edited, drawn as the row's line icon.</summary>
     public string IconKey => IsCreate ? TranscriptIcons.Create : TranscriptIcons.Edit;

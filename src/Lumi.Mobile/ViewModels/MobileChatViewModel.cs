@@ -135,26 +135,21 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
     private bool _isPlanOpen;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
-    private bool _isActivitySheetOpen;
-
-    [ObservableProperty] private ActivitySummaryItemViewModel? _selectedActivity;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
     private bool _isSourcesSheetOpen;
 
     /// <summary>
-    /// With room for two panes, the plan, sources and activity open as a panel beside the chat rather
-    /// than a sheet over it, so the conversation stays readable and the composer usable.
+    /// With room for two panes, the plan and sources open as a panel beside the chat rather than a sheet
+    /// over it, so the conversation stays readable and the composer usable.
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
     private bool _useSidePanels;
 
     /// <summary>A supporting panel is open beside the chat.</summary>
-    public bool HasSidePanelOpen => UseSidePanels && (IsPlanOpen || IsSourcesSheetOpen || IsActivitySheetOpen);
+    public bool HasSidePanelOpen => UseSidePanels && (IsPlanOpen || IsSourcesSheetOpen);
 
     // Beside the chat there is room for one supporting panel, as on the desktop: opening one
     // replaces the other, so it never lands hidden underneath. A file preview is one of them too.
@@ -163,7 +158,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (!value || !UseSidePanels)
             return;
         IsSourcesSheetOpen = false;
-        IsActivitySheetOpen = false;
         CloseFilePreview();
     }
 
@@ -172,16 +166,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (!value || !UseSidePanels)
             return;
         IsPlanOpen = false;
-        IsActivitySheetOpen = false;
-        CloseFilePreview();
-    }
-
-    partial void OnIsActivitySheetOpenChanged(bool value)
-    {
-        if (!value || !UseSidePanels)
-            return;
-        IsPlanOpen = false;
-        IsSourcesSheetOpen = false;
         CloseFilePreview();
     }
 
@@ -210,67 +194,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsPlanOpen = false;
     }
 
-    private async Task OpenActivityAsync(ActivitySummaryItemViewModel activity)
-    {
-        SelectedActivity = activity;
-        IsActivitySheetOpen = true;
-        var includeTechnicalDetails = activity.IsTechnicalDetailsVisible;
-        if (activity.IsLoadingDetails
-            || (activity.DetailsLoaded && (!includeTechnicalDetails || !activity.TechnicalDetailsDeferred)))
-            return;
-
-        if (_sink is not IRemoteActivityDetailSink detailsSink)
-        {
-            activity.DetailsError = Strings.Get("ActivityDetailsUnavailable");
-            return;
-        }
-
-        var chatId = ChatId;
-        var activityId = activity.ActivityId;
-        var activation = Volatile.Read(ref _surfaceActivationGeneration);
-        var detailsVersion = activity.DetailsVersion;
-        var retry = false;
-        activity.IsLoadingDetails = true;
-        try
-        {
-            var details = await detailsSink.GetActivityDetailsAsync(chatId, activityId, includeTechnicalDetails);
-            if (ChatId != chatId
-                || activation != Volatile.Read(ref _surfaceActivationGeneration)
-                || !string.Equals(activity.ActivityId, activityId, StringComparison.Ordinal))
-            {
-                return;
-            }
-            if (activity.DetailsVersion != detailsVersion)
-            {
-                retry = true;
-                return;
-            }
-
-            if (details is null)
-            {
-                activity.DetailsError = Strings.Get("ActivityDetailsFailed");
-                return;
-            }
-
-            activity.ApplyDetails(details);
-        }
-        catch (Exception ex)
-        {
-            activity.DetailsError = Strings.Get("ActivityDetailsFailedReason", ex.Message);
-        }
-        finally
-        {
-            activity.IsLoadingDetails = false;
-            if ((retry || (!includeTechnicalDetails && activity.TechnicalDetailsDeferred
-                            && activity.IsTechnicalDetailsVisible))
-                && IsActivitySheetOpen
-                && ReferenceEquals(SelectedActivity, activity))
-            {
-                _ = OpenActivityAsync(activity);
-            }
-        }
-    }
-
+    private Task<RemoteActivityDetails?> ReadWorkAsync(string cardId, string? stepId) =>
+        _sink is IRemoteActivityDetailSink sink
+            ? sink.GetActivityDetailsAsync(ChatId, cardId, stepId)
+            : Task.FromResult<RemoteActivityDetails?>(null);
     private void OpenSources(AssistantItemViewModel answer)
     {
         if (!answer.HasSources)
@@ -1580,7 +1507,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsInteractivePickerOpen ||
         IsGitChangesOpen ||
         IsJobWakeSheetOpen ||
-        (!UseSidePanels && (IsSourcesSheetOpen || IsActivitySheetOpen || IsPlanOpen)) ||
+        (!UseSidePanels && (IsSourcesSheetOpen || IsPlanOpen)) ||
         IsRunSettingsSheetOpen ||
         IsCompanionCardOpen ||
         IsModelSheetOpen ||
@@ -1591,7 +1518,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsVoiceSheetOpen;
 
     /// <summary>
-    /// Closes the visually topmost chat sheet. Plan, sources and activity come after the pickers:
+    /// Closes the visually topmost chat sheet. Plan and sources come after the pickers:
     /// beside the chat they are panels that a picker can open over.
     /// </summary>
     internal bool DismissTopmostSheet()
@@ -1683,12 +1610,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (IsSourcesSheetOpen)
         {
             IsSourcesSheetOpen = false;
-            return true;
-        }
-
-        if (IsActivitySheetOpen)
-        {
-            IsActivitySheetOpen = false;
             return true;
         }
 
@@ -2595,8 +2516,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsAddSheetOpen = false;
             IsContextPickerOpen = false;
             ContextOptions.Clear();
-            IsActivitySheetOpen = false;
-            SelectedActivity = null;
             IsSourcesSheetOpen = false;
             SelectedSourceAnswer = null;
             IsJobWakeSheetOpen = false;
@@ -2809,9 +2728,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             : null;
         var keepPendingEchoInPlace = pendingEcho is not null
                                      && Turns.IndexOf(pendingEcho) == transcript.Turns.Count;
-        var selectedActivityId = IsActivitySheetOpen ? SelectedActivity?.ActivityId : null;
-        var technicalDetailsWereVisible =
-            SelectedActivity?.IsTechnicalDetailsVisible == true;
         var selectedSourceAnswerId =
             IsSourcesSheetOpen ? SelectedSourceAnswer?.Id : null;
         var selectedJobWakeId = IsJobWakeSheetOpen ? SelectedJobWake?.Id : null;
@@ -2878,7 +2794,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
             var created = new TranscriptTurnViewModel(
                 incoming.Id,
-                OpenActivityAsync,
+                ReadWorkAsync,
                 OpenSources,
                 resolveInlineImages,
                 releaseInlineImages,
@@ -2913,36 +2829,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (pendingEcho is not null && !keepPendingEchoInPlace)
             Turns.Add(pendingEcho);
 
-        if (selectedActivityId is { Length: > 0 })
-        {
-            var reconciledActivity = Turns
-                .SelectMany(turn => turn.Items)
-                .OfType<ActivitySummaryItemViewModel>()
-                .FirstOrDefault(activity => string.Equals(
-                    activity.ActivityId,
-                    selectedActivityId,
-                    StringComparison.Ordinal));
-            if (reconciledActivity is null)
-            {
-                IsActivitySheetOpen = false;
-                SelectedActivity = null;
-            }
-            else
-            {
-                if (!ReferenceEquals(SelectedActivity, reconciledActivity))
-                {
-                    reconciledActivity.IsTechnicalDetailsVisible =
-                        technicalDetailsWereVisible;
-                    SelectedActivity = reconciledActivity;
-                }
-
-                if (!reconciledActivity.DetailsLoaded
-                    && !reconciledActivity.IsLoadingDetails)
-                {
-                    _ = OpenActivityAsync(reconciledActivity);
-                }
-            }
-        }
         if (selectedSourceAnswerId is { Length: > 0 })
         {
             var reconciledAnswer = Turns
@@ -3888,21 +3774,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
                         MarkVisibleResponseActivity();
                         return outcome;
                     }
-                    case ReasoningItemViewModel reasoning:
-                    {
-                        var outcome = MergeStreamChunk(
-                            reasoning.Text,
-                            delta,
-                            RemoteProtocol.MobileReasoningTextLimit,
-                            out var reasoningText);
-                        if (outcome != StreamDeltaOutcome.Applied)
-                            return outcome;
-                        reasoning.Text = reasoningText;
-                        reasoning.IsStreaming = true;
-                        turn.ResumeStreaming();
-                        MarkVisibleResponseActivity();
-                        return outcome;
-                    }
                     default:
                         return StreamDeltaOutcome.Missing;
                 }
@@ -4428,7 +4299,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             latestTurn.Id,
             _visibleActivityBaselineTurnId,
             StringComparison.Ordinal);
-        foreach (var item in latestTurn.Items)
+        foreach (var (item, _) in TurnRows.Of(latestTurn).Rows)
         {
             if (!IsVisibleResponseActivity(item))
                 continue;
@@ -4447,7 +4318,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (item.Kind == RemoteProtocol.ItemKinds.User)
             return item.IsSeen;
 
-        return item.Kind is not (RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.Reasoning)
+        return item.Kind != RemoteProtocol.ItemKinds.Assistant
                || item.IsStreaming
                || !string.IsNullOrWhiteSpace(item.Text);
     }
@@ -4457,7 +4328,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         UserTurnItemViewModel => false,
         CompanionBubbleItemViewModel bubble => bubble.IsIncoming || bubble.IsSeen,
         AssistantItemViewModel assistant => assistant.IsStreaming || assistant.Text.Length > 0,
-        ReasoningItemViewModel reasoning => reasoning.IsStreaming || reasoning.Text.Length > 0,
         _ => true
     };
 
@@ -4495,7 +4365,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         var imageChatId = surface.ChatId;
         var turn = new TranscriptTurnViewModel(
             EchoTurnId,
-            OpenActivityAsync,
+            ReadWorkAsync,
             OpenSources,
             (messageId, markdown, images, cancellationToken) =>
             {
@@ -5356,9 +5226,8 @@ public interface IRemoteCatalogRefreshSink
 
 public interface IRemoteActivityDetailSink
 {
-    Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string activityId);
-    Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string activityId, bool includeTechnicalDetails) =>
-        GetActivityDetailsAsync(chatId, activityId);
+    /// <summary>What a work card holds, or one of its steps whole. Null when it can't be read.</summary>
+    Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId);
 }
 
 public interface IRemoteMarkdownImageSink

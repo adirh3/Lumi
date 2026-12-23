@@ -355,58 +355,52 @@ public sealed class PopulatedTemplateRenderTests
     private static Border Rim(TextBox field) => field.GetVisualDescendants()
         .OfType<Border>().Single(border => border.Name == "PART_Border");
 
+    /// <summary>What a card and its steps hold is built when they open, by the desktop's own templates.</summary>
     [Fact]
-    public Task ActivitySheetBuildsTechnicalDetailsOnlyWhenShown()
-    {
-        const string input = "The search query";
-        const string output = "The search result";
-        return Run(
+    public Task AWorkCardBuildsWhatItHoldsOnlyWhenOpened() =>
+        Run(
             shell =>
             {
-                var activity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
+                shell.IsPaired = true;
+                shell.DesignPreviewWork = static (_, _) => Task.FromResult<RemoteActivityDetails?>(new()
                 {
-                    Id = "work", Kind = RemoteProtocol.ItemKinds.Activity, ActionCount = 1
+                    Steps = [new() { Id = "search", Name = "Searching code", Icon = "search", Parameters = "**Pattern:** the search query", Result = "The search result" }]
                 });
-                activity.ApplyDetails(new RemoteActivityDetails
+                shell.Chat.Reset(Guid.NewGuid(), "Work");
+                shell.Chat.ApplyTranscript(new RemoteTranscript
                 {
-                    Tools = [new RemoteToolCall
-                    {
-                        Id = "search", Name = "search", DisplayName = "Searched", Input = input, Output = output
-                    }]
+                    ChatId = shell.Chat.ChatId, Revision = 1,
+                    Turns =
+                    [
+                        new()
+                        {
+                            Id = "turn", Folds = [],
+                            Items = [new() { Id = "row", Kind = RemoteProtocol.ItemKinds.Activity, Cards = [new() { Id = "work", Label = "Finished 1 action", Icon = "search" }] }]
+                        }
+                    ]
                 });
-                shell.Chat.SelectedActivity = activity;
-                shell.Chat.IsActivitySheetOpen = true;
             },
             shell => new ChatDetailView { DataContext = shell },
             (window, shell) =>
             {
-                var sheet = window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataBottomSheet>()
-                    .Single(control => control.Name == "ActivitySheet");
-                var activity = shell.Chat.SelectedActivity!;
-                var button = sheet.GetVisualDescendants().OfType<Button>()
-                    .Single(control => ReferenceEquals(control.Command, activity.ToggleTechnicalDetailsCommand));
-                Assert.Contains("Searched", Texts());
-                Assert.DoesNotContain(input, Texts());
-                Assert.DoesNotContain(output, Texts());
+                var card = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>());
+                Assert.Empty(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataAiToolCall>());
 
-                ClickToggle();
-                Assert.True(activity.IsTechnicalDetailsVisible);
-                Assert.Contains(input, Texts());
-                Assert.Contains(output, Texts());
-                ClickToggle();
-                Assert.False(activity.IsTechnicalDetailsVisible);
-                Assert.DoesNotContain(output, Texts());
+                card.IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
+                var step = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataAiToolCall>());
+                Assert.Equal("Searching code", step.ToolName);
+                // A row in a card is a whole touch target.
+                Assert.True(step.Bounds.Height >= 44, $"A step is {step.Bounds.Height:0.#} dp tall.");
+                Assert.DoesNotContain("The search result", Texts());
+                step.IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Contains("The search result", Texts());
 
-                IEnumerable<string?> Texts() => sheet.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text);
-                void ClickToggle()
-                {
-                    new Avalonia.Automation.Peers.ButtonAutomationPeer(button).Invoke();
-                    Dispatcher.UIThread.RunJobs();
-                    window.UpdateLayout();
-                }
+                IEnumerable<string?> Texts() => card.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible)
+                    .Select(text => text.Inlines is { Count: > 0 } inlines ? inlines.Text : text.Text);
             });
-    }
-
     [Fact]
     public async Task LibraryRowsRenderAndBindTheOpenCommand()
     {
@@ -454,32 +448,28 @@ public sealed class PopulatedTemplateRenderTests
                 var summary = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataTurnSummary>(),
                     control => ReferenceEquals(control.DataContext, work));
                 Assert.Equal("Worked for 58s · 2 actions", summary.Label);
-                Assert.Contains("touch", summary.Classes);
                 var label = Assert.Single(summary.GetVisualDescendants().OfType<TextBlock>(), text => text.Name == "PART_Label");
                 // The meta rung: quieter than the answer, still phone-readable.
                 Assert.Equal(14.5, label.FontSize);
                 Assert.Equal(new[] { finalId }, VisibleAnswers());
 
-                work.ToggleCommand.Execute(null);
+                work.IsExpanded = !work.IsExpanded;
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(preambleIds.Append(finalId), VisibleAnswers());
                 Assert.True(work.IsExpanded);
                 Assert.True(summary.IsExpanded);
-                var workItems = Assert.Single(window.GetVisualDescendants().OfType<ItemsControl>(),
-                    control => control.Name == "WorkItems");
-                Assert.Same(work.Items, workItems.ItemsSource);
                 Assert.Equal(preambleIds,
-                    workItems.GetVisualDescendants().OfType<StrataTheme.Controls.StrataMarkdown>()
+                    summary.GetVisualDescendants().OfType<StrataTheme.Controls.StrataMarkdown>()
                         .Select(control => ((AssistantItemViewModel)control.DataContext!).Id));
                 Assert.Equal(3, turn.DisplayItems.Count);
                 Assert.Equal(finalId, turn.DisplayItems[^1].Id);
-                Assert.Contains(window.GetVisualDescendants().OfType<Button>(),
-                    control => control.DataContext is ActivitySummaryItemViewModel && control.IsEffectivelyVisible);
-                foreach (var activity in window.GetVisualDescendants().OfType<Button>()
-                             .Where(control => control.DataContext is ActivitySummaryItemViewModel))
-                    AssertChatCardSurface(activity, "PART_Surface");
+                var cards = summary.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>()
+                    .Where(control => control.IsEffectivelyVisible).ToList();
+                Assert.Equal(3, cards.Count);
+                foreach (var card in cards)
+                    AssertChatCardSurface(card, "PART_Pill");
 
-                work.ToggleCommand.Execute(null);
+                work.IsExpanded = !work.IsExpanded;
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(summary.IsExpanded);
                 Assert.Equal(new[] { finalId }, VisibleAnswers());
@@ -535,13 +525,13 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.False(summary.IsExpanded);
                 Assert.Equal(new[] { "answer-1", "answer-2" }, VisibleAnswers());
 
-                work.ToggleCommand.Execute(null);
+                work.IsExpanded = !work.IsExpanded;
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(summary.IsExpanded);
                 Assert.Equal(new[] { "progress", "answer-1", "answer-2" }, VisibleAnswers());
-                Assert.Equal(new[] { "progress", "activity" }, work.Items.Select(item => item.Id));
+                Assert.Equal(new[] { "progress", "activity" }, work.InnerItems.Select(item => item.Id));
 
-                work.ToggleCommand.Execute(null);
+                work.IsExpanded = !work.IsExpanded;
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(new[] { "answer-1", "answer-2" }, VisibleAnswers());
 
@@ -586,7 +576,10 @@ public sealed class PopulatedTemplateRenderTests
                     [
                         new RemoteTranscriptTurn
                         {
-                            Id = "t1", FinalAnswerId = "a1", WorkDurationMs = 12_000,
+                            Id = "t1", FinalAnswerId = "a1",
+                            Folds = [new() { Id = "fold", Label = "Worked for 12s" }],
+                            FileChangeCount = 1,
+                            FileChanges = [new RemoteFileChange { Path = "src/A.cs", FileName = "A.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 }],
                             Items =
                             [
                                 new RemoteTranscriptItem
@@ -597,9 +590,8 @@ public sealed class PopulatedTemplateRenderTests
                                 },
                                 new RemoteTranscriptItem
                                 {
-                                    Id = "w1", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "w1", Status = "Completed",
-                                    ActionCount = 3, DurationMs = 12_000, Icon = "edit", FileChangeCount = 1,
-                                    FileChanges = [new RemoteFileChange { Path = "src/A.cs", FileName = "A.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 }]
+                                    Id = "row1", Kind = RemoteProtocol.ItemKinds.Activity, FoldId = "fold",
+                                    Cards = [new() { Id = "w1", Label = "Finished 3 actions", Meta = "3/3 done", Icon = "edit" }]
                                 },
                                 new RemoteTranscriptItem
                                 {
@@ -616,14 +608,21 @@ public sealed class PopulatedTemplateRenderTests
                         new RemoteTranscriptTurn
                         {
                             Id = "t2",
+                            Folds = [],
                             Items =
                             [
                                 new RemoteTranscriptItem { Id = "u2", Kind = RemoteProtocol.ItemKinds.User, Timestamp = answered,
                                     Author = "Lumi Manager · Device checks", Text = "Run them on my Fold." },
                                 new RemoteTranscriptItem
                                 {
-                                    Id = "w2", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "w2", Status = "InProgress",
-                                    ActionCount = 2, Label = "Running device tests...", Icon = "terminal"
+                                    Id = "row2", Kind = RemoteProtocol.ItemKinds.Activity,
+                                    Cards =
+                                    [
+                                        new() { Id = "w2", Label = "Working on 2 actions", Meta = "1/2 done", Icon = "terminal", IsActive = true, Progress = 50,
+                                            Steps = [new() { Id = "at-work-0", Name = "Run the device tests", Detail = "adb shell", Icon = "terminal", Status = "InProgress" }] },
+                                        new() { Id = "w3", Kind = RemoteProtocol.WorkCardKinds.StepAtWork, Label = "Reading file", IsActive = true,
+                                            Steps = [new() { Id = "w3", Name = "Reading file", Detail = "a.cs", Icon = "read", Status = "InProgress" }] }
+                                    ]
                                 }
                             ]
                         }
@@ -680,34 +679,45 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.Equal($"Claude Opus 5.5 · {Time(answered)}", footer.Text);
                 AssertChatCardSurface(sources, "PART_Surface");
 
-                // Finished work folds behind one line; live work is a glass chip in a full touch band,
-                // in the accent, with the Strata line under it.
-                var fold = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataTurnSummary>());
-                Assert.Equal("Worked for 12s · 3 actions", fold.Label);
-                var live = window.GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Name == "ActivityChip" && button.DataContext is ActivitySummaryItemViewModel { ActivityId: "w2" });
-                Assert.Contains("live", live.Classes);
-                Assert.Equal(48, live.Bounds.Height, 1);
-                var chip = live.GetVisualDescendants().OfType<Border>().First(border => border.Name == "PART_Surface");
-                Assert.Equal(38, chip.Bounds.Height, 1);
-                AssertChatCardSurface(live, "PART_Surface");
-                Assert.Contains(live.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Running device tests...");
-                Assert.Contains(live.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "2 actions");
-                Assert.True(((Panel)live.Parent!).Children.OfType<Border>()
-                    .Single(border => border.Classes.Contains("single-step-line")).IsEffectivelyVisible);
+                // Live work is the desktop's card: what it is doing now, and how far along it is. A lone step at
+                // work stands as its own chip with the Strata line under it.
+                StrataTheme.Controls.StrataThink Card(string id) => window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>()
+                    .Single(card => card.IsEffectivelyVisible && card.DataContext is WorkCardViewModel work && work.Id == id
+                                    || card.IsEffectivelyVisible && card.DataContext is FileChangesItemViewModel && id == "files");
+                var live = Card("w2");
+                Assert.True(live.IsActive);
+                // Its steps wait a moment, so work that ends at once never opens the card. No timer runs here.
+                live.ActivityRevealDelay = TimeSpan.Zero;
+                var work = (WorkCardViewModel)live.DataContext!;
+                work.IsActive = false;
+                work.IsActive = true;
+                Dispatcher.UIThread.RunJobs();
+                AssertChatCardSurface(live, "PART_Pill");
+                foreach (var words in new[] { "Working on 2 actions", "1/2 done", "Run the device tests", "adb shell" })
+                    Assert.Contains(live.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == words && text.IsEffectivelyVisible);
+                var lone = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataAiToolCall>(), row => row.IsEffectivelyVisible);
+                AssertChatCardSurface(lone, "PART_Root");
+                Assert.True(window.GetVisualDescendants().OfType<Border>()
+                    .Single(border => border.Classes.Contains("single-step-line") && border.DataContext is WorkGroupViewModel { Id: "w3" }).IsVisible);
 
-                // Opened, the fold shows the finished chip with the lines it changed, and no Strata line.
+                // The files a turn changed follow its answer, with the lines they gained and lost.
+                var changed = Card("files");
+                Assert.True(Top(changed) >= Bottom(footer) - 0.5);
+                foreach (var words in new[] { "1 file changed", "+14", "\u22125" })
+                    Assert.Contains(changed.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == words && text.IsEffectivelyVisible);
+
+                // Finished work folds behind one line. Opened, its cards are 40 dp pills, 48 dp apart.
+                var fold = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataTurnSummary>());
+                Assert.Equal("Worked for 12s", fold.Label);
+                Assert.True(fold.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_Header").Bounds.Height >= 44);
                 fold.IsExpanded = true;
                 Thread.Sleep(100);
                 Dispatcher.UIThread.RunJobs();
-                var done = window.GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Name == "ActivityChip" && button.DataContext is ActivitySummaryItemViewModel { ActivityId: "w1" });
-                Assert.DoesNotContain("live", done.Classes);
-                Assert.Contains(done.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "+14" && text.IsEffectivelyVisible);
-                Assert.Contains(done.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "\u22125" && text.IsEffectivelyVisible);
-                Assert.Contains(done.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "Worked for 12s");
-                Assert.False(((Panel)done.Parent!).Children.OfType<Border>()
-                    .Single(border => border.Classes.Contains("single-step-line")).IsVisible);
+                var done = Card("w1");
+                Assert.False(done.IsActive);
+                Assert.InRange(done.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_Pill").Bounds.Height, 38, 42);
+                // Touch has no pointer to bring the chevron out, so it rests in view.
+                Assert.True(done.GetVisualDescendants().OfType<StrataTheme.Controls.StrataLineIcon>().Single(icon => icon.Name == "PART_ExpandIcon").Opacity > 0.5);
             });
     }
 
@@ -731,55 +741,23 @@ public sealed class PopulatedTemplateRenderTests
                         new RemoteTranscriptTurn
                         {
                             Id = "t1",
+                            Folds = [],
                             Items =
                             [
                                 new RemoteTranscriptItem { Id = "u1", Kind = RemoteProtocol.ItemKinds.User, Text = "hi" },
-                                new RemoteTranscriptItem { Id = "r1", Kind = RemoteProtocol.ItemKinds.Reasoning, Text = "thinking" },
                                 new RemoteTranscriptItem
                                 {
-                                    Id = "g1",
-                                    Kind = RemoteProtocol.ItemKinds.ToolGroup,
-                                    Label = "Ran 2 tools",
-                                    Tools =
-                                    [
-                                        new RemoteToolCall { Id = "c1", Name = "powershell", DisplayName = "Ran a command", Status = "Completed" },
-                                        new RemoteToolCall { Id = "c2", Name = "view", DisplayName = "Read a file", Status = "InProgress" }
-                                    ]
-                                },
-                                new RemoteTranscriptItem
-                                {
-                                    Id = "term1",
-                                    Kind = RemoteProtocol.ItemKinds.Terminal,
-                                    Label = "powershell",
-                                    Tools =
-                                    [
-                                        new RemoteToolCall
-                                        {
-                                            Id = "term-call",
-                                            Name = "powershell",
-                                            Input = "Get-Date",
-                                            Output = "Tuesday",
-                                            Status = "Completed"
-                                        }
-                                    ]
-                                },
-                                new RemoteTranscriptItem
-                                {
-                                    Id = "activity1",
+                                    Id = "row",
                                     Kind = RemoteProtocol.ItemKinds.Activity,
-                                    ActivityId = "activity1",
-                                    Status = "Completed",
-                                    ActionCount = 4,
-                                    DurationMs = 4_800,
-                                    FileChanges =
+                                    Cards =
                                     [
-                                        new RemoteFileChange
+                                        new() { Id = "r1", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "thinking" },
+                                        new() { Id = "g1", Label = "Finished 2 actions", Icon = "mixed" },
+                                        new() { Id = "s1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Reading file", Icon = "read", Steps = [new() { Id = "s1" }] },
+                                        new()
                                         {
-                                            Path = "src/Auth.cs",
-                                            FileName = "Auth.cs",
-                                            Operation = "Modified",
-                                            LinesAdded = 8,
-                                            LinesRemoved = 2
+                                            Id = "term1", Kind = RemoteProtocol.WorkCardKinds.StepAtWork, Label = "Check the date", IsActive = true,
+                                            Steps = [new() { Id = "term1", Name = "Check the date", Command = "Get-Date", Status = "InProgress" }]
                                         }
                                     ]
                                 },
@@ -853,8 +831,8 @@ public sealed class PopulatedTemplateRenderTests
 
                 Assert.Single(shell.Chat.Turns);
                 Assert.Equal(9, shell.Chat.Turns[0].Items.Count);
-                Assert.Contains(shell.Chat.Turns[0].Items, item => item is ActivitySummaryItemViewModel);
-                Assert.Contains(shell.Chat.Turns[0].Items, item => item is TerminalItemViewModel);
+                Assert.Contains(shell.Chat.Turns[0].Items, item => item is ReasoningCardViewModel);
+                Assert.Contains(shell.Chat.Turns[0].Items, item => item is WorkGroupViewModel { IsSingleTool: true });
                 Assert.Contains(shell.Chat.Turns[0].Items, item => item is QuestionItemViewModel);
                 Assert.Contains(shell.Chat.Turns[0].Items, item => item is FileItemViewModel);
                 Assert.Contains(shell.Chat.Turns[0].Items, item => item is ErrorItemViewModel);
@@ -886,11 +864,11 @@ public sealed class PopulatedTemplateRenderTests
                     .Single(markdown => markdown.DataContext is AssistantItemViewModel);
                 Assert.True(fileOrigin.Y >= answer.TranslatePoint(new Point(0, answer.Bounds.Height), window)!.Value.Y);
                 foreach (var card in window.GetVisualDescendants().OfType<Control>()
-                             .Where(control => control is StrataTheme.Controls.StrataAiToolCall
+                             .Where(control => control.IsEffectivelyVisible && control is StrataTheme.Controls.StrataAiToolCall
                                  or StrataTheme.Controls.StrataTerminalPreview))
                     AssertChatCardSurface(card, "PART_Root");
-                foreach (var reasoning in window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>())
-                    AssertChatCardSurface(reasoning, "PART_Pill");
+                foreach (var card in window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>().Where(control => control.IsEffectivelyVisible))
+                    AssertChatCardSurface(card, "PART_Pill");
                 var sourcesChip = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
                     button => button.Name == "SourcesChip" && button.IsEffectivelyVisible);
                 AssertChatCardSurface(sourcesChip, "PART_Surface");
@@ -928,23 +906,32 @@ public sealed class PopulatedTemplateRenderTests
             {
                 shell.IsPaired = true;
                 shell.Chat.Reset(Guid.NewGuid(), "Scope");
-                var activity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
+                shell.Chat.ApplyTranscript(new RemoteTranscript
                 {
-                    Id = "w1", Kind = RemoteProtocol.ItemKinds.Activity, ActionCount = 1
+                    ChatId = shell.Chat.ChatId, Revision = 1,
+                    Turns =
+                    [
+                        new()
+                        {
+                            Id = "turn", Folds = [],
+                            Items =
+                            [
+                                new()
+                                {
+                                    Id = "row", Kind = RemoteProtocol.ItemKinds.Activity,
+                                    Cards = [new() { Id = "w1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Reading file", Steps = [new() { Id = "w1", Parameters = "**Path:** a.cs" }] }]
+                                }
+                            ]
+                        }
+                    ]
                 });
-                activity.ApplyDetails(new RemoteActivityDetails
-                {
-                    Tools = [new RemoteToolCall { Id = "t1", Name = "view", DisplayName = "Read file", Input = "a.cs" }]
-                });
-                activity.ToggleTechnicalDetailsCommand.Execute(null);
-                shell.Chat.SelectedActivity = activity;
-                shell.Chat.IsActivitySheetOpen = true;
+                ((WorkCardViewModel)shell.Chat.Turns[0].Items[0]).IsExpanded = true;
             },
             shell =>
             {
                 var view = new ChatDetailView { DataContext = shell };
                 // Put decoys for ChatDetailView-internal styles inside ChatDetailView itself (outside
-                // ActivitySheet and without #SourcesChip/#ActivityChip) so the assertions prove the tighter scope.
+                // the transcript and without #SourcesChip) so the assertions prove the tighter scope.
                 var chatRoot = view.FindControl<Panel>("ChatRoot")!;
                 chatRoot.Children.Add(new Border { Name = "ForeignWell", Classes = { "transcript-well" } });
                 chatRoot.Children.Add(new Button { Name = "ForeignTranscriptChip", Classes = { "transcript-chip" }, Content = "Other" });
@@ -973,12 +960,10 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.NotEqual(new Thickness(10, 0, 8, 0), foreignModel.Padding);
                 Assert.NotEqual(new CornerRadius(19), foreignChip.CornerRadius);
 
-                // Intended controls inside ChatDetailView and ActivitySheet keep their styling.
+                // Intended controls inside ChatDetailView and its transcript keep their styling.
                 var modelBtn = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ComposerModelButton");
                 Assert.Equal(new Thickness(10, 0, 8, 0), modelBtn.Padding);
-                var sheet = view.GetVisualDescendants().OfType<StrataTheme.Controls.StrataBottomSheet>()
-                    .Single(s => s.Name == "ActivitySheet");
-                var well = sheet.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("transcript-well"));
+                var well = view.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SingleToolDetails");
                 Assert.Equal(new CornerRadius(10), well.CornerRadius);
                 Assert.Equal(new Thickness(12, 10, 12, 11), well.Padding);
             });

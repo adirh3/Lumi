@@ -1141,8 +1141,8 @@ public class RemoteClientEndToEndTests
                         new RemoteTranscriptItem
                         {
                             Id = "reasoning-1",
-                            Kind = RemoteProtocol.ItemKinds.Reasoning,
-                            Text = "Checking the request"
+                            Kind = RemoteProtocol.ItemKinds.Activity,
+                            Label = "Checking the request"
                         }
                     ]
                 }
@@ -1234,8 +1234,8 @@ public class RemoteClientEndToEndTests
                         new RemoteTranscriptItem
                         {
                             Id = "new-reasoning",
-                            Kind = RemoteProtocol.ItemKinds.Reasoning,
-                            Text = "New work"
+                            Kind = RemoteProtocol.ItemKinds.Activity,
+                            Label = "New work"
                         }
                     ]
                 }

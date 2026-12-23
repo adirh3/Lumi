@@ -1760,7 +1760,7 @@ list and island; the list's header shares its line with the island's. Alone (on 
 Fold, or with the chat list hidden) it is the whole screen in the island's colour, and hiding or
 showing the list settles the chat into the screen, or lifts it out again, as the list slides. A
 book-posture fold splits at the crease, and a phone held sideways keeps one pane with one-line chrome.
-Where the chat keeps 480 dp beside it, the plan, sources and activity open as a panel on the right, one
+Where the chat keeps 480 dp beside it, the plan and sources open as a panel on the right, one
 gap from the chat's island, with the chat and composer still live; below 1200 dp the chat list steps
 aside while the panel is open.
 With a keyboard, Ctrl+K searches, Ctrl+N starts a chat, Ctrl+B shows or hides the list,
@@ -1784,16 +1784,20 @@ suggestions on or off. These settings are shared with the connected PC. The mode
 defaults apply to new chats; existing chats keep their model. You can still pick a different
 model for an individual chat in its composer.
 
-A conversation on the phone wears the desktop's transcript glass at touch size. Lumi's work
-shows as line-icon glass chips, with the desktop's icon for each tool, that say what it is doing
-and then how long it took, how many actions it ran and the lines it added and removed; a turn's
-finished work folds behind **Worked for … · N actions**, updates included, as on the desktop: once
+A conversation on the phone wears the desktop's transcript glass at touch size, and so does one
+with another computer in a desktop window, at the desktop's own size. Lumi's work is the desktop's own
+cards: thinking, steps and groups are line-icon glass chips that say what Lumi is doing, then what it
+did and how long it took, and a card at work lists the steps under way or the plan as it advances. While
+Lumi goes on, earlier steps fold behind **Earlier work**, except a card you have open, which stays where it is. A
+turn's finished work folds behind **Worked for …**, updates included, as on the desktop: once
 Lumi stops, a turn without an answer (steered, stopped or cut off) folds up to its last update,
 work still running in the background stays in view, and the thinking behind an answer folds with
 the work even when it was recorded after it. Among assistant messages, only progress updates fold;
 every recorded part of an answer stays visible, even when a turn contains several assistant messages.
-A chip opens a sheet with every
-step, file change and technical detail. An answer ends with its sources as one chip, the files
+A chip opens where it stands, onto its steps, and each step onto its details or its console output;
+work scrolls with the page, so a finger that starts a scroll on a card opens nothing. The files a turn
+changed are listed under it, with the lines each gained and lost. With a PC that hasn't been updated yet,
+the phone shows the same cards from what that PC sends. An answer ends with its sources as one chip, the files
 it made as file chips, and its model and time beside copy and share, whose glyphs sit a short
 step apart as the desktop's do while each keeps a full touch target. A question Lumi asks is the
 desktop's question card in touch mode: each option, the reply field and its send button are full
@@ -2008,7 +2012,7 @@ so sheets carry no redundant Done buttons. Rows are calm and consistent: an opti
 icon, a trailing check for the current choice, a chevron with the current value for
 navigation, and red only for destructive actions; confirmations use pill buttons. Chat details
 is titled by its chat ("New chat" before the first message). Projects, models, chat
-preferences/actions, Library confirmations, job details, plans, sources, activity and
+preferences/actions, Library confirmations, job details, plans, sources and
 interactive-answer pickers share this light/dark-aware design. Sheets retain their system-bar
 and keyboard insets, project choices stay in the navigation pane on hinged Fold layouts, and
 project lists remain virtualized. Date pickers use readable, rounded day cells with 48-DIP row

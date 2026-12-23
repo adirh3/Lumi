@@ -2082,15 +2082,43 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
-    public Task CompactTranscriptAndActivityDetailsRoundTripThroughTheRealServer() =>
+    public Task WorkRoundTripsThroughTheRealServerForThisPhoneAndAnOlderOne() =>
         RunAsync(
             async rig =>
             {
                 await PairAsync(rig);
                 var chat = Assert.Single(rig.DataStore.Data.Chats);
 
-                var transcript = Assert.IsType<RemoteTranscript>(
-                    await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None));
+                // This phone gets the desktop's cards, and reads what they hold as they open.
+                var current = Assert.Single(Assert.IsType<RemoteTranscript>(
+                    await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None)).Turns);
+                var row = Assert.Single(current.Items, item => item.Cards is not null);
+                Assert.Equal(Assert.Single(current.Folds!).Id, row.FoldId);
+                Assert.Equal("Auth.cs", Assert.Single(current.FileChanges!).FileName);
+                Assert.Equal([RemoteProtocol.WorkCardKinds.Reasoning, RemoteProtocol.WorkCardKinds.Group], row.Cards!.Select(card => card.Kind));
+                var thought = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards![0].Id, null, CancellationToken.None);
+                Assert.Equal("private reasoning", thought!.Text);
+                var held = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards[1].Id, null, CancellationToken.None);
+                Assert.Equal([TranscriptIcons.Search, TranscriptIcons.Edit], held!.Steps!.Select(step => step.Icon));
+                Assert.Contains("mobile transcript UX", held.Steps![0].Parameters);
+                var whole = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards[1].Id, held.Steps[0].Id, CancellationToken.None);
+                Assert.Equal(held.Steps[0].Id, Assert.Single(whole!.Steps!).Id);
+                Assert.Null(await rig.Client.GetActivityDetailsAsync(chat.Id, Guid.NewGuid().ToString("N"), null, CancellationToken.None));
+
+                // What the phone holds already stays there when the chat is read again.
+                Task<RemoteTranscript?> Read(RemoteTranscript? held) => rig.Client.GetTranscriptAsync(chat.Id, null, 40,
+                    knownVersion: held is null ? null : "an-older-one", CancellationToken.None, scoped: true, held: held);
+                var first = await Read(null);
+                Assert.Same(first!.Turns[0], (await Read(first))!.Turns[0]);
+
+                // An older phone asks as it always did, and gets what it always got.
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+                http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
+                async Task<string> Older(string query) => await http.GetStringAsync($"{rig.BaseUrl}{query}");
+                var json = await Older($"{RemoteProtocol.Routes.Transcript}?chatId={chat.Id}&limit=40&mode=compact");
+                foreach (var added in new[] { "\"cards\"", "\"folds\"", "\"foldId\"", "\"sameAs\"", "\"itemsHeld\"" })
+                    Assert.DoesNotContain(added, json, StringComparison.Ordinal);
+                var transcript = JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteTranscript)!;
                 var items = Assert.Single(transcript.Turns).Items;
                 var activity = Assert.Single(
                     items,
@@ -2104,18 +2132,16 @@ public sealed class RemoteEndToEndTests
                 Assert.Equal(2, activity.ActionCount);
                 Assert.Single(activity.FileChanges!);
 
-                var details = Assert.IsType<RemoteActivityDetails>(
-                    await rig.Client.GetActivityDetailsAsync(
-                        chat.Id,
-                        activity.ActivityId!,
-                        CancellationToken.None));
+                async Task<RemoteActivityDetails> OlderDetails(string query = "") => JsonSerializer.Deserialize(
+                    await Older($"{RemoteProtocol.Routes.Activity}?chatId={chat.Id}&activityId={activity.ActivityId}{query}"),
+                    RemoteJsonContext.Default.RemoteActivityDetails)!;
+                var details = await OlderDetails();
+                Assert.Null(details.Steps);
                 Assert.Equal(["web_search", "edit"], details.Tools.Select(tool => tool.Name));
                 Assert.Equal(["research", "work"], details.Tools.Select(tool => tool.Category));
                 Assert.Single(details.FileChanges);
 
-                var summary = Assert.IsType<RemoteActivityDetails>(
-                    await rig.Client.GetActivityDetailsAsync(chat.Id, activity.ActivityId!,
-                        CancellationToken.None, summary: true));
+                var summary = await OlderDetails("&summary=true");
                 Assert.True(summary.TechnicalDetailsDeferred);
                 Assert.Equal(details.Tools.Select(tool => tool.Id), summary.Tools.Select(tool => tool.Id));
                 Assert.All(summary.Tools, tool =>
@@ -4132,7 +4158,7 @@ public sealed class RemoteEndToEndTests
         Assert.Equal("What's the weather?", Assert.IsType<UserTurnItemViewModel>(items[0]).Text);
         Assert.Contains(
             items,
-            i => i is ActivitySummaryItemViewModel { ActionCount: 1 });
+            i => i is StepCardViewModel { IconKey: TranscriptIcons.Search });
         Assert.Contains(items, i => i is AssistantItemViewModel a && a.Text == "It's sunny.");
     },
     seed: data =>

@@ -43,6 +43,12 @@ public sealed class TranscriptTextContent : ContentControl
     public static readonly StyledProperty<bool> CanSubmitInteractionsProperty =
         AvaloniaProperty.Register<TranscriptTextContent, bool>(nameof(CanSubmitInteractions));
 
+    /// <summary>The size of text without formatting. Formatted text takes the app's own body size.</summary>
+    public static readonly StyledProperty<double> PlainTextSizeProperty =
+        AvaloniaProperty.Register<TranscriptTextContent, double>(nameof(PlainTextSize), 14);
+
+    private const double PlainTextLineHeightRatio = 21.3 / 14;
+
     private static long _diagnosticInstanceCount;
     private static long _diagnosticMarkdownBranchCount;
     private static long _diagnosticPlainTextCount;
@@ -55,6 +61,7 @@ public sealed class TranscriptTextContent : ContentControl
         RenderMarkdownWhileStreamingProperty.Changed.AddClassHandler<TranscriptTextContent>((control, _) => control.UpdateContent());
         InteractionStatesProperty.Changed.AddClassHandler<TranscriptTextContent>((control, _) => control.UpdateInteractions());
         CanSubmitInteractionsProperty.Changed.AddClassHandler<TranscriptTextContent>((control, _) => control.UpdateInteractions());
+        PlainTextSizeProperty.Changed.AddClassHandler<TranscriptTextContent>((control, _) => control.SizePlainText(control.Content as SelectableTextBlock));
     }
 
     public TranscriptTextContent()
@@ -106,6 +113,15 @@ public sealed class TranscriptTextContent : ContentControl
 
     public IReadOnlyDictionary<string, string>? InteractionStates { get => GetValue(InteractionStatesProperty); set => SetValue(InteractionStatesProperty, value); }
     public bool CanSubmitInteractions { get => GetValue(CanSubmitInteractionsProperty); set => SetValue(CanSubmitInteractionsProperty, value); }
+
+    public double PlainTextSize { get => GetValue(PlainTextSizeProperty); set => SetValue(PlainTextSizeProperty, value); }
+
+    private void SizePlainText(SelectableTextBlock? block)
+    {
+        if (block is null) return;
+        block.FontSize = PlainTextSize;
+        block.LineHeight = PlainTextSize * PlainTextLineHeightRatio;
+    }
 
     private void UpdateInteractions()
     {
@@ -172,13 +188,12 @@ public sealed class TranscriptTextContent : ContentControl
 
         System.Threading.Interlocked.Add(ref _diagnosticPlainTextCharacterCount, text.Length);
         System.Threading.Interlocked.Increment(ref _diagnosticPlainTextCount);
-        var block = Content as SelectableTextBlock ?? new SelectableTextBlock
+        var block = Content as SelectableTextBlock;
+        if (block is null)
         {
-            TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            FontSize = 14,
-            LineHeight = 21.3,
-        };
+            block = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Stretch };
+            SizePlainText(block);
+        }
         block.Text = text;
         block.FlowDirection = textDirection;
         if (block.TextAlignment != targetAlignment)

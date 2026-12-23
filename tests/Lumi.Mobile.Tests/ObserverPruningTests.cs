@@ -51,19 +51,19 @@ public sealed class ObserverPruningTests
                 turn.Items.Add(replaced);
                 Dispatcher.UIThread.RunJobs();
 
-                var replacement = Reasoning("reasoning-1", "replacement target");
+                var replacement = WorkAtHand("Searching code");
                 turn.Items[0] = replacement;
                 Dispatcher.UIThread.RunJobs();
                 replaced.Text = "stale replacement";
                 Assert.False(IsFollowQueued(view), "the old side of a collection replacement must be unsubscribed");
 
-                replacement.Text = "live reasoning";
+                replacement.Update(WorkRow("Reading file"));
                 Assert.True(IsFollowQueued(view), "the new side of a collection replacement must be observed");
                 Dispatcher.UIThread.RunJobs();
 
                 shell.Chat.Turns.Clear();
                 Dispatcher.UIThread.RunJobs();
-                replacement.Text = "stale after reset";
+                replacement.Update(WorkRow("Editing file"));
                 Assert.False(IsFollowQueued(view), "a collection reset must release rows from removed turns");
             }
             catch (Exception ex)
@@ -178,13 +178,14 @@ public sealed class ObserverPruningTests
             Text = text
         });
 
-    private static ReasoningItemViewModel Reasoning(string id, string text) =>
-        new(new RemoteTranscriptItem
-        {
-            Id = id,
-            Kind = RemoteProtocol.ItemKinds.Reasoning,
-            Text = text
-        });
+    private static WorkCardViewModel WorkAtHand(string step) => WorkCardViewModel.Create(WorkRow(step), read: null);
+
+    private static RemoteTranscriptItem WorkRow(string step) => new()
+    {
+        Id = "work",
+        Kind = RemoteProtocol.ItemKinds.Activity,
+        Cards = [new() { Id = "work", Label = "Working on 2 actions", IsActive = true, Steps = [new() { Id = "at-work-0", Name = step }] }]
+    };
 
     private static QuestionItemViewModel Question(string id) =>
         new(new RemoteTranscriptItem

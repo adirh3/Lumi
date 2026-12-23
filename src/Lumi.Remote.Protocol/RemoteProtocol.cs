@@ -115,6 +115,17 @@ public static class RemoteProtocol
     public const int MobileFileChangeCountLimit = 64;
     public const int MobileActivityToolInputLimit = 4 * 1024;
     public const int MobileActivityToolOutputLimit = 12 * 1024;
+    /// <summary>
+    /// A card's words in a transcript (more than a line of the widest card), the cards one run of work shows, the
+    /// steps an opened card lists, and what a step was given or reported: in that list, then read alone. A console
+    /// shows its last characters, as many as the desktop's does.
+    /// </summary>
+    public const int WorkCardTextLimit = 120;
+    public const int WorkCardCountLimit = 80;
+    public const int WorkStepCountLimit = 120;
+    public const int WorkStepListedTextLimit = 1024;
+    public const int WorkStepTextLimit = 8 * 1024;
+    public const int WorkConsoleTextLimit = 8 * 1024;
     public const int MobileStatusCollectionCountLimit = 32;
     /// <summary>Most comments one message carries.</summary>
     public const int MobileCommentCountLimit = 32;
@@ -400,6 +411,15 @@ public static class RemoteProtocol
         /// </summary>
         public const string DevicesV1 = "devices-v1";
 
+        /// <summary>
+        /// Lumi's work reaches the phone as the desktop's own cards: a compact transcript asked for with
+        /// <c>work=cards</c> gives each run of work its <see cref="RemoteTranscriptItem.Cards"/> and each turn its
+        /// <see cref="RemoteTranscriptTurn.Folds"/>, and <see cref="Routes.Activity"/> asked the same way reads what one
+        /// card holds, or one of its steps with all of it (<c>step=</c>). A refresh can also leave out whole turns and the
+        /// first rows of a long one (<see cref="RemoteTranscriptBaseline"/>).
+        /// </summary>
+        public const string WorkCardsV1 = "work-cards-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -428,7 +448,8 @@ public static class RemoteProtocol
             VoiceInputV1,
             ChatDefaultsV1,
             RepliesCommentsV1,
-            DevicesV1
+            DevicesV1,
+            WorkCardsV1
         ];
     }
 
@@ -806,6 +827,18 @@ public static class RemoteProtocol
         public const string Mcps = "mcps";
         public const string Memories = "memories";
         public const string Jobs = "jobs";
+    }
+
+    /// <summary>What a <see cref="RemoteWorkCard"/> is.</summary>
+    public static class WorkCardKinds
+    {
+        public const string Reasoning = "reasoning";
+        /// <summary>One finished step, or an agent, as a chip that opens onto its details.</summary>
+        public const string Step = "step";
+        /// <summary>One step while it is at work, as its own row (<see cref="RemoteWorkCard.Steps"/>).</summary>
+        public const string StepAtWork = "step-at-work";
+        /// <summary>Steps taken together.</summary>
+        public const string Group = "group";
     }
 
     /// <summary>Discriminators for <see cref="RemoteTranscriptItem.Kind"/>.</summary>

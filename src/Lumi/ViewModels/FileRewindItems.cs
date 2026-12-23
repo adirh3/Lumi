@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Lumi.ChatUI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -15,7 +16,7 @@ public sealed class RewindFileItem
     {
         FilePath = file.Path;
         FileName = ToolDisplayHelper.GetDisplayFileName(file.Path) ?? file.Path;
-        DirectoryHint = FileChangeItem.CompactDirectory(Path.GetDirectoryName(file.Path));
+        DirectoryHint = FilePaths.CompactDirectory(Path.GetDirectoryName(file.Path));
         IconKey = file.Change switch
         {
             RewindFileChange.Created => TranscriptIcons.Create,

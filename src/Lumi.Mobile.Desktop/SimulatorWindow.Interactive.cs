@@ -80,11 +80,6 @@ public partial class SimulatorWindow
                 new() { Title = "Accessible interaction patterns", Snippet = "Visible dismissal and consistent selection states." }
             ]
         });
-        shell.Chat.SelectedActivity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
-        {
-            Id = "preview-work", Status = "Completed", ActionCount = 3, DurationMs = 8400,
-            FileChanges = [new() { Path = @"Views\Popup.axaml", FileName = "Popup.axaml", LinesAdded = 24, LinesRemoved = 8 }]
-        });
         shell.Chat.SelectedJobWake = new JobWakeItemViewModel(new RemoteTranscriptItem
         {
             Id = "preview-job", Author = "Lumi Job - Morning briefing",
@@ -116,7 +111,6 @@ public partial class SimulatorWindow
             (Strings.Get("ChatActions"), "ChatActionsSheet", MobilePage.Chat),
             (Strings.Get("Plan"), "PlanSheet", MobilePage.Chat),
             (Strings.Get("Sources"), "SourcesSheet", MobilePage.Chat),
-            (Strings.Get("Activity"), "ActivitySheet", MobilePage.Chat),
             (Strings.Get("JobDetails"), "JobWakeSheet", MobilePage.Chat),
             (Strings.Get("LibraryActions"), "LibraryActionsSheet", MobilePage.Library),
             (Strings.Get("DiscardChanges"), "LibraryDiscardSheet", MobilePage.Library),

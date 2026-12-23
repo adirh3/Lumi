@@ -1,9 +1,11 @@
 namespace Lumi.Remote.Protocol;
 
+using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
-/// <summary>Reuses complete, immutable wire rows. The desktop never has to remember what a phone received.</summary>
+/// <summary>Reuses complete, immutable wire rows and turns. The desktop never has to remember what a phone received.</summary>
 public static class RemoteTranscriptReuse
 {
     private const int KeyLength = 16;
@@ -11,6 +13,13 @@ public static class RemoteTranscriptReuse
 
     public static string Key(RemoteTranscriptItem item) =>
         Key(JsonSerializer.SerializeToUtf8Bytes(item, RemoteJsonContext.Default.RemoteTranscriptItem));
+
+    /// <summary>Names a turn by all it shows. Its id only numbers it within one window, so that is left out.</summary>
+    internal static string Key(RemoteTranscriptTurn turn) =>
+        Key(JsonSerializer.SerializeToUtf8Bytes(turn.WithId(""), RemoteJsonContext.Default.RemoteTranscriptTurn));
+
+    /// <summary>Names a run of rows as one.</summary>
+    internal static string Key(IEnumerable<string> rowKeys) => Key(Encoding.ASCII.GetBytes(string.Concat(rowKeys)));
 
     private static string Key(ReadOnlySpan<byte> json) =>
         Convert.ToBase64String(SHA256.HashData(json)
@@ -26,6 +35,39 @@ public static class RemoteTranscriptReuse
             && key.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))
             ? new HashSet<string>(keys, StringComparer.Ordinal)
             : null;
+    }
+
+    /// <summary>
+    /// Leaves out what a phone says it holds (<see cref="RemoteTranscriptBaseline.Query"/>): whole turns, the first
+    /// rows of the newest one, and single rows. So a refresh costs what changed, however long the chat or the turn is.
+    /// </summary>
+    public static void OmitKnown(RemoteTranscript transcript, Func<string, string?> query)
+    {
+        if (Parse(query("turns")) is { } turns)
+        {
+            for (var index = 0; index < transcript.Turns.Count; index++)
+            {
+                var turn = transcript.Turns[index];
+                var key = Key(turn);
+                if (turns.Contains(key))
+                    transcript.Turns[index] = new RemoteTranscriptTurn { Id = turn.Id, SameAs = key };
+            }
+        }
+
+        if (query("first") is { } first
+            && first.Split('.') is [var countText, var firstKey]
+            && int.TryParse(countText, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            && transcript.Turns is [.., var newest]
+            && count > 0
+            && count <= newest.Items.Count
+            && Key(newest.Items.Take(count).Select(Key)) == firstKey)
+        {
+            newest.ItemsHeld = count;
+            newest.Items = newest.Items.Skip(count).ToList();
+        }
+
+        if (Parse(query("rows")) is { } rows)
+            OmitKnownItems(transcript, rows);
     }
 
     public static void OmitKnownItems(RemoteTranscript transcript, IReadOnlySet<string> known)

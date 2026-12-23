@@ -179,6 +179,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         _capabilities.Contains(RemoteProtocol.Capabilities.InteractiveResponsesV1);
     public bool SupportsCompactTranscript =>
         _capabilities.Contains(RemoteProtocol.Capabilities.CompactTranscriptV1);
+    public bool SupportsWorkCards =>
+        SupportsCompactTranscript && _capabilities.Contains(RemoteProtocol.Capabilities.WorkCardsV1);
     public bool SupportsFileSuggestions =>
         _capabilities.Contains(RemoteProtocol.Capabilities.FileSuggestionsV1);
     public bool SupportsConditionalTranscript =>
@@ -625,7 +627,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 : RemoteProtocol.TranscriptWindowRawMessageLimit;
             route += $"&limit={Math.Clamp(maxItems, 1, maximum)}";
             if (SupportsCompactTranscript)
-                route += "&mode=compact";
+                route += SupportsWorkCards ? "&mode=compact&work=cards" : "&mode=compact";
             if (SupportsScopedPayloads && scoped)
             {
                 route += "&scoped=true";
@@ -639,23 +641,19 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 route += $"&known={Uri.EscapeDataString(knownVersion)}";
             }
 
-            Dictionary<string, RemoteTranscriptItem>? baseline = null;
-            if (scoped && beforeMessageIndex is null && SupportsScopedPayloads && knownVersion is not null
-                && held?.ChatId == chatId)
-            {
-                baseline = new Dictionary<string, RemoteTranscriptItem>(StringComparer.Ordinal);
-                foreach (var item in held.Turns.SelectMany(turn => turn.Items).Take(RemoteTranscriptReuse.MaxKeys))
-                    baseline.TryAdd(RemoteTranscriptReuse.Key(item), item);
-            }
+            var baseline = scoped && beforeMessageIndex is null && SupportsScopedPayloads && knownVersion is not null
+                           && held?.ChatId == chatId
+                ? new RemoteTranscriptBaseline(held, SupportsWorkCards)
+                : null;
             void NotFound() => ChatMissing?.Invoke(chatId);
             var transcript = await GetAsync(
-                    baseline is { Count: > 0 } ? $"{route}&rows={string.Join(',', baseline.Keys)}" : route,
+                    route + baseline?.Query,
                     RemoteJsonContext.Default.RemoteTranscript,
                     cancellationToken,
                     NotFound)
                 .ConfigureAwait(false);
-            if (transcript?.Turns.Exists(turn => turn.ItemOrder is not null) == true
-                && (baseline is null || !RemoteTranscriptReuse.TryRestore(transcript, baseline)))
+            if (transcript is not null && RemoteTranscriptBaseline.IsNeededFor(transcript)
+                && baseline?.TryRestore(transcript) != true)
             {
                 Trace.TraceWarning("[Mobile] The transcript delta did not match its baseline; fetching the complete window.");
                 transcript = await GetAsync(
@@ -675,16 +673,20 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         }
     }
 
+    /// <summary>What a card of Lumi's work holds, or one of its steps whole.</summary>
     public Task<RemoteActivityDetails?> GetActivityDetailsAsync(
         Guid chatId,
-        string activityId,
-        CancellationToken cancellationToken,
-        bool summary = false) =>
-        GetAsync(
-            $"{RemoteProtocol.Routes.Activity}?chatId={chatId}" +
-            $"&activityId={Uri.EscapeDataString(activityId)}" + (summary ? "&summary=true" : ""),
-            RemoteJsonContext.Default.RemoteActivityDetails,
-            cancellationToken);
+        string cardId,
+        string? stepId,
+        CancellationToken cancellationToken)
+    {
+        var route = $"{RemoteProtocol.Routes.Activity}?chatId={chatId}&activityId={Uri.EscapeDataString(cardId)}";
+        if (SupportsWorkCards)
+            route += "&work=cards";
+        if (SupportsWorkCards && stepId is not null)
+            route += $"&step={Uri.EscapeDataString(stepId)}";
+        return GetAsync(route, RemoteJsonContext.Default.RemoteActivityDetails, cancellationToken);
+    }
 
     public Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken) =>
         GetAsync($"{RemoteProtocol.Routes.Sources}?chatId={chatId}&messageId={messageId}",

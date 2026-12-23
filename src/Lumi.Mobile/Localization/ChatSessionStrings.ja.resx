@@ -392,9 +392,6 @@
   <data name="SetupsRequireUpdate" xml:space="preserve">
     <value>よく使う設定をここに表示するには、端末の Lumi を更新してください。</value>
   </data>
-  <data name="HowLumiWorked" xml:space="preserve">
-    <value>Lumi の作業内容</value>
-  </data>
   <data name="JobDetails" xml:space="preserve">
     <value>ジョブの詳細</value>
   </data>
@@ -677,6 +674,12 @@
   </data>
   <data name="LoadingDetails" xml:space="preserve">
     <value>詳細を読み込み中…</value>
+  </data>
+  <data name="Tool_ReasoningLabel" xml:space="preserve">
+    <value>推論</value>
+  </data>
+  <data name="ShowDiff" xml:space="preserve">
+    <value>差分を表示</value>
   </data>
   <data name="WorkingOnPc" xml:space="preserve">
     <value>端末で作業中…</value>
@@ -973,14 +976,8 @@
   <data name="ConnectionChangedUpload" xml:space="preserve">
     <value>アップロード中に端末との接続が変わりました。</value>
   </data>
-  <data name="ActivityDetailsUnavailable" xml:space="preserve">
-    <value>この Lumi ではアクティビティの詳細を利用できません。</value>
-  </data>
   <data name="ActivityDetailsFailed" xml:space="preserve">
     <value>アクティビティの詳細を読み込めませんでした。</value>
-  </data>
-  <data name="ActivityDetailsFailedReason" xml:space="preserve">
-    <value>アクティビティの詳細を読み込めませんでした: {0}</value>
   </data>
   <data name="ReceiveFileFailed" xml:space="preserve">
     <value>ファイルを受信できませんでした。</value>
@@ -1198,15 +1195,6 @@
   <data name="DurationMinutesSeconds" xml:space="preserve">
     <value>{0} 分 {1} 秒</value>
   </data>
-  <data name="Researched" xml:space="preserve">
-    <value>調査済み</value>
-  </data>
-  <data name="Implemented" xml:space="preserve">
-    <value>実装済み</value>
-  </data>
-  <data name="Verified" xml:space="preserve">
-    <value>検証済み</value>
-  </data>
   <data name="Worked" xml:space="preserve">
     <value>作業完了</value>
   </data>
@@ -1231,17 +1219,8 @@
   <data name="WorkForDuration" xml:space="preserve">
     <value>{0} · {1}</value>
   </data>
-  <data name="WorkForDurationActions" xml:space="preserve">
-    <value>{0} · {1} · {2}</value>
-  </data>
   <data name="WorkedForDuration" xml:space="preserve">
     <value>作業時間 {0}</value>
-  </data>
-  <data name="HideTechnicalDetails" xml:space="preserve">
-    <value>技術的な詳細を非表示</value>
-  </data>
-  <data name="ShowTechnicalDetails" xml:space="preserve">
-    <value>技術的な詳細を表示</value>
   </data>
   <data name="PinnedModels" xml:space="preserve">
     <value>ピン留め</value>

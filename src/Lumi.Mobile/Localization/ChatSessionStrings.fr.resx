@@ -158,7 +158,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>Ajoute cet élément à votre message</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>Insérer</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Mettez Lumi à jour sur votre ordinateur pour retrouver vos configurations habituelles ici.</value></data>
-  <data name="HowLumiWorked" xml:space="preserve"><value>Comment Lumi a travaillé</value></data>
   <data name="JobDetails" xml:space="preserve"><value>Détails de la tâche</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>Contexte utilisé</value></data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>Crédits IA Copilot</value></data>
@@ -256,6 +255,8 @@
   <data name="OpenJobChat" xml:space="preserve"><value>Ouvrir sa conversation</value></data>
   <data name="OpenJobChatHelp" xml:space="preserve"><value>Voir ses résultats ou lui poser une question</value></data>
   <data name="LoadingDetails" xml:space="preserve"><value>Chargement des détails…</value></data>
+  <data name="Tool_ReasoningLabel" xml:space="preserve"><value>Raisonnement</value></data>
+  <data name="ShowDiff" xml:space="preserve"><value>Afficher les différences</value></data>
   <data name="WorkingOnPc" xml:space="preserve"><value>Au travail sur votre ordinateur…</value></data>
   <data name="DiscardQuestion" xml:space="preserve"><value>Abandonner les modifications ?</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>Continuer à modifier</value></data>
@@ -355,9 +356,7 @@
   <data name="WrongChatActivity" xml:space="preserve"><value>Lumi a renvoyé l’activité d’une autre conversation.</value></data>
   <data name="ConnectionChangedAction" xml:space="preserve"><value>La connexion à l’ordinateur a changé avant la fin de cette action.</value></data>
   <data name="ConnectionChangedUpload" xml:space="preserve"><value>La connexion à l’ordinateur a changé pendant le téléversement.</value></data>
-  <data name="ActivityDetailsUnavailable" xml:space="preserve"><value>Les détails d’activité ne sont pas disponibles depuis cette version de Lumi.</value></data>
   <data name="ActivityDetailsFailed" xml:space="preserve"><value>Les détails d’activité n’ont pas pu être chargés.</value></data>
-  <data name="ActivityDetailsFailedReason" xml:space="preserve"><value>Les détails d’activité n’ont pas pu être chargés : {0}</value></data>
   <data name="ReceiveFileFailed" xml:space="preserve"><value>Lumi n’a pas pu recevoir ce fichier.</value></data>
   <data name="SendFileFailed" xml:space="preserve"><value>Impossible d’envoyer ce fichier à votre ordinateur.</value></data>
   <data name="StarterPlanDay" xml:space="preserve"><value>Planifier ma journée</value></data>
@@ -430,9 +429,6 @@
   <data name="Thinking" xml:space="preserve"><value>Réflexion</value></data>
   <data name="DurationSeconds" xml:space="preserve"><value>{0}s</value></data>
   <data name="DurationMinutesSeconds" xml:space="preserve"><value>{0}m {1}s</value></data>
-  <data name="Researched" xml:space="preserve"><value>Recherche effectuée</value></data>
-  <data name="Implemented" xml:space="preserve"><value>Implémentation réalisée</value></data>
-  <data name="Verified" xml:space="preserve"><value>Vérifié</value></data>
   <data name="Worked" xml:space="preserve"><value>Travail effectué</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 action</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} actions</value></data>
@@ -441,10 +437,7 @@
   <data name="FinishedWithIssue" xml:space="preserve"><value>Terminé avec un problème</value></data>
   <data name="Stopped" xml:space="preserve"><value>Arrêté</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0} pendant {1}</value></data>
-  <data name="WorkForDurationActions" xml:space="preserve"><value>{0} pendant {1} · {2}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>Travail pendant {0}</value></data>
-  <data name="HideTechnicalDetails" xml:space="preserve"><value>Masquer les détails techniques</value></data>
-  <data name="ShowTechnicalDetails" xml:space="preserve"><value>Afficher les détails techniques</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>Épinglés</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>Lecture seule</value></data>
   <data name="ReadOnlyHeader" xml:space="preserve"><value>LECTURE SEULE</value></data>

@@ -3,9 +3,11 @@ using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -94,7 +96,9 @@ public sealed class ProgressiveItemsControl : ItemsControl
     {
         base.OnAttachedToVisualTree(e);
         _isAttached = true;
-        _scroller = this.FindAncestorOfType<ScrollViewer>();
+        // One that doesn't scroll leaves that to the scroll area around it.
+        _scroller = this.GetVisualAncestors().OfType<ScrollViewer>()
+            .FirstOrDefault(static scroller => scroller.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled);
         if (_scroller is not null)
             _scroller.ScrollChanged += OnScrollChanged;
         Observe(Source);

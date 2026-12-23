@@ -72,6 +72,39 @@
   <x:Double x:Key="Touch.MinTarget">48</x:Double>
   <x:Double x:Key="Touch.IconSize">24</x:Double>
 
+  <!-- ── Lumi's work ───────────────────────────────────────────────────────────────────────────
+    The desktop's own cards (Lumi.ChatUI) at touch size: a chip is a 40dp pill whose gaps make it a 48dp
+    target, and a card's rows are 48dp. Words take this scale's rungs.
+  -->
+  <x:Double x:Key="Font.SizeWorkLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeWorkCardLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeWorkMeta">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkSmall">13</x:Double>
+  <x:Double x:Key="Font.LineHeightWork">20</x:Double>
+  <x:Double x:Key="Font.SizeWorkThought">16</x:Double>
+  <CornerRadius x:Key="Radius.WorkChip">20</CornerRadius>
+  <CornerRadius x:Key="Radius.WorkSummary">24</CornerRadius>
+  <Thickness x:Key="Padding.WorkChip">12,10,13,10</Thickness>
+  <Thickness x:Key="Padding.WorkCardHeader">14,12,13,12</Thickness>
+  <Thickness x:Key="Padding.WorkLiveHeader">14,12,13,12</Thickness>
+  <Thickness x:Key="Padding.WorkRow">8,13,10,13</Thickness>
+  <Thickness x:Key="Padding.WorkRowCompact">8,13,10,13</Thickness>
+  <Thickness x:Key="Padding.WorkRowDetail">33,0,8,8</Thickness>
+  <Thickness x:Key="Padding.WorkSummary">10,14,12,14</Thickness>
+  <Thickness x:Key="Padding.WorkSummaryLine">18,2,0,0</Thickness>
+  <Thickness x:Key="Padding.WorkSummaryContent">12,4,0,4</Thickness>
+  <x:Double x:Key="Size.WorkIcon">17</x:Double>
+  <x:Double x:Key="Size.WorkChevron">13</x:Double>
+  <x:Double x:Key="Opacity.WorkChevron">0.7</x:Double>
+  <x:Double x:Key="Size.WorkRowIcon">17</x:Double>
+  <x:Double x:Key="Size.WorkRowChevron">13</x:Double>
+  <x:Double x:Key="Size.WorkPreviewRow">40</x:Double>
+  <x:Double x:Key="Size.WorkPlanStep">40</x:Double>
+  <x:Double x:Key="Size.WorkFileRow">48</x:Double>
+  <!-- Long work scrolls with the page: a thumb is never caught in a page within the page. -->
+  <x:Double x:Key="Size.WorkListHeight">Infinity</x:Double>
+  <x:Double x:Key="Size.WorkThoughtHeight">Infinity</x:Double>
+
   <!-- The composer chips' remove affordances are 16dp on desktop, which is under half a fingertip. -->
   <x:Double x:Key="Size.IconButtonXS">28</x:Double>
 

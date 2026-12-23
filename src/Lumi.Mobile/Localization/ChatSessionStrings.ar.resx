@@ -392,9 +392,6 @@
   <data name="SetupsRequireUpdate" xml:space="preserve">
     <value>حدّث Lumi على حاسوبك لرؤية إعداداتك المعتادة هنا.</value>
   </data>
-  <data name="HowLumiWorked" xml:space="preserve">
-    <value>كيف عمل Lumi</value>
-  </data>
   <data name="JobDetails" xml:space="preserve">
     <value>تفاصيل المهمة</value>
   </data>
@@ -677,6 +674,12 @@
   </data>
   <data name="LoadingDetails" xml:space="preserve">
     <value>جارٍ تحميل التفاصيل…</value>
+  </data>
+  <data name="Tool_ReasoningLabel" xml:space="preserve">
+    <value>الاستدلال</value>
+  </data>
+  <data name="ShowDiff" xml:space="preserve">
+    <value>إظهار الفروقات</value>
   </data>
   <data name="WorkingOnPc" xml:space="preserve">
     <value>جارٍ العمل على حاسوبك…</value>
@@ -973,14 +976,8 @@
   <data name="ConnectionChangedUpload" xml:space="preserve">
     <value>تغير اتصال الحاسوب أثناء الرفع.</value>
   </data>
-  <data name="ActivityDetailsUnavailable" xml:space="preserve">
-    <value>تفاصيل النشاط غير متاحة من نسخة Lumi هذه.</value>
-  </data>
   <data name="ActivityDetailsFailed" xml:space="preserve">
     <value>تعذّر تحميل تفاصيل النشاط.</value>
-  </data>
-  <data name="ActivityDetailsFailedReason" xml:space="preserve">
-    <value>تعذّر تحميل تفاصيل النشاط: {0}</value>
   </data>
   <data name="ReceiveFileFailed" xml:space="preserve">
     <value>تعذّر على Lumi استلام هذا الملف.</value>
@@ -1198,15 +1195,6 @@
   <data name="DurationMinutesSeconds" xml:space="preserve">
     <value>{0} د {1} ث</value>
   </data>
-  <data name="Researched" xml:space="preserve">
-    <value>بُحث</value>
-  </data>
-  <data name="Implemented" xml:space="preserve">
-    <value>نُفّذ</value>
-  </data>
-  <data name="Verified" xml:space="preserve">
-    <value>تُحقق منه</value>
-  </data>
   <data name="Worked" xml:space="preserve">
     <value>عمل</value>
   </data>
@@ -1231,17 +1219,8 @@
   <data name="WorkForDuration" xml:space="preserve">
     <value>{0} لمدة {1}</value>
   </data>
-  <data name="WorkForDurationActions" xml:space="preserve">
-    <value>{0} لمدة {1} · {2}</value>
-  </data>
   <data name="WorkedForDuration" xml:space="preserve">
     <value>عمل لمدة {0}</value>
-  </data>
-  <data name="HideTechnicalDetails" xml:space="preserve">
-    <value>إخفاء التفاصيل التقنية</value>
-  </data>
-  <data name="ShowTechnicalDetails" xml:space="preserve">
-    <value>إظهار التفاصيل التقنية</value>
   </data>
   <data name="PinnedModels" xml:space="preserve">
     <value>المثبتة</value>

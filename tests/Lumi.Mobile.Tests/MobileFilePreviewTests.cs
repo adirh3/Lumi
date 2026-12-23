@@ -1181,14 +1181,11 @@ public sealed class MobileFilePreviewTests
             await shell.Client.HelloAsync(desktop.BaseUrl, token);
             Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", token)).Ok);
             shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true });
-            shell.Chat.SelectedActivity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
-                { Id = "step", Kind = RemoteProtocol.ItemKinds.Activity, Icon = "web", Status = "InProgress", ActionCount = 1 });
-            shell.Chat.IsActivitySheetOpen = true;
-            var live = await WaitForSheetButtonAsync(window, b => b.Name == "ActivityLiveBrowserButton");
+            await SettleAsync(window);
+            var live = Find<Button>(view, "LiveBrowserButton");
             AssertTouchTarget(live, window);
             Assert.False(desktop.BrowserSocket.Task.IsCompleted);
             Tap(window, live);
-            Assert.False(shell.Chat.IsActivitySheetOpen);
             using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
             var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
             var state = new RemoteBrowserState { TabId = "tab-A", Epoch = 7, Tabs = [new("tab-A", "Sample")] };

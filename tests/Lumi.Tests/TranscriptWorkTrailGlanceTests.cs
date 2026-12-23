@@ -12,6 +12,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.ChatUI;
 using Lumi.Converters;
 using Lumi.Models;
 using Lumi.Services;
@@ -427,7 +428,7 @@ public sealed class TranscriptWorkTrailGlanceTests
     [InlineData(@"src\Views", @"src\Views")]
     [InlineData(null, null)]
     public void ChangedFile_ShowsTheLastTwoFoldersOfItsDirectory(string? directory, string? expected)
-        => Assert.Equal(expected, FileChangeItem.CompactDirectory(directory));
+        => Assert.Equal(expected, FilePaths.CompactDirectory(directory));
 
     [Theory]
     [InlineData("Reasoned · 2 actions", "reasoned · 2 actions")]

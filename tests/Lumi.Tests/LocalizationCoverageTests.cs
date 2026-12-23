@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
@@ -77,6 +78,20 @@ public sealed class LocalizationCoverageTests
             }
         }
         Assert.True(references > 0);
+    }
+
+    /// <summary>Both apps draw the shared chat pieces, each with the words of its own catalogs.</summary>
+    [Fact]
+    public void SharedChatMarkupReferencesOnlyKeysThePhoneHasToo()
+    {
+        var source = Path.Combine(RepositoryRoot(), "src");
+        var phone = XDocument.Load(Path.Combine(source, "Lumi.Mobile", "Localization", "ChatSessionStrings.resx"))
+            .Descendants("data").Select(entry => (string)entry.Attribute("name")!).ToHashSet(StringComparer.Ordinal);
+        var shared = Directory.EnumerateFiles(Path.Combine(source, "Lumi.ChatUI", "Templates"), "*.axaml")
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"\{\w+:Str\s+([A-Za-z_]\w*)"))
+            .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        Assert.NotEmpty(shared);
+        Assert.Subset(phone, shared);
     }
 
     [Fact]
