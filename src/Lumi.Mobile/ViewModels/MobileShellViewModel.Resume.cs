@@ -124,27 +124,27 @@ public sealed partial class MobileShellViewModel
     private RemoteChatReference[] TakeRecoveryChatReferences(Guid chatId) =>
         _recoveryChatReferences?.Remove(chatId, out var references) == true ? references : [];
 
-    internal void RememberTranscriptPosition(double offset, bool isPinnedToBottom)
+    internal void RememberTranscriptPosition(double offset, string? messageId, double pastMessage, bool isPinnedToBottom)
     {
         if (!KeepsReadingPosition || !CanReadChatTranscript || _restoringViewport
             || Chat.ChatId == Guid.Empty || Chat.WindowEndMessageIndex <= 0 || !double.IsFinite(offset))
             return;
 
         var position = Chat.IsLatestWindow && isPinnedToBottom ? null :
-            new MobileResumePosition(Chat.WindowEndMessageIndex, Chat.IsLatestWindow, Math.Round(Math.Max(0, offset)));
+            new MobileResumePosition(Chat.WindowEndMessageIndex, Chat.IsLatestWindow, Math.Round(Math.Max(0, offset)),
+                messageId, Math.Round(pastMessage));
         if (_resumePosition == position)
             return;
         _resumePosition = position;
         QueueResumeSave();
     }
 
-    internal double? TakeRestoredTranscriptOffset()
+    internal MobileResumePosition? TakeRestoredTranscriptPosition()
     {
         if (!HasRestoredTranscriptOffset || Chat.IsLoading)
             return null;
         _restoringViewport = false;
-        return _resumePosition is { } position && Chat.WindowEndMessageIndex == position.EndMessageIndex
-            ? position.Offset : null;
+        return Chat.WindowEndMessageIndex == _resumePosition?.EndMessageIndex ? _resumePosition : null;
     }
 
     private void ResetResumedTranscript()

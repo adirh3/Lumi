@@ -157,7 +157,8 @@ public partial class ChatDetailView : UserControl
         _wasWorking = _shell?.Chat.IsWorking == true;
         Dispatcher.UIThread.Post(AttachComposerChipObserver, DispatcherPriority.Loaded);
         Dispatcher.UIThread.Post(AttachNativeComposerEditor, DispatcherPriority.Loaded);
-        if (_shell?.Chat.IsInitialLoading == true)
+        // One that opened before the first layout arrives like any other, then where the user was reading.
+        if (_shell is { Chat.IsInitialLoading: true } or { HasRestoredTranscriptOffset: true })
             OnChatSurfaceReset();
     }
 
@@ -1473,8 +1474,6 @@ public partial class ChatDetailView : UserControl
         _presence?.Attach(shell);
 
         _shell = shell;
-        if (shell.KeepsReadingPosition && Shell is { } transcriptShell)
-            transcriptShell.TranscriptViewportChanged += OnResumeViewportChanged;
         _wasWorking = shell.Chat.IsWorking;
         _followUpsShown = shell.Chat.ShowFollowUpSuggestions;
         shell.PropertyChanged += OnShellPropertyChanged;
@@ -1493,6 +1492,9 @@ public partial class ChatDetailView : UserControl
         SetTouchSelectionActions(shell.Chat);
         SynchronizeObservers();
         UpdateNativeComposerVisibility();
+        // The chat of a computer switched to opens like any other, not where the last one was scrolled to.
+        if (this.IsAttachedToVisualTree())
+            OnChatSurfaceReset();
     }
 
     private void Detach()
@@ -1503,8 +1505,6 @@ public partial class ChatDetailView : UserControl
         if (_shell is null)
             return;
 
-        if (_shell.KeepsReadingPosition && Shell is { } transcriptShell)
-            transcriptShell.TranscriptViewportChanged -= OnResumeViewportChanged;
         _shell.Chat.Turns.CollectionChanged -= OnTurnsChanged;
         _shell.Chat.PropertyChanged -= OnChatPropertyChanged;
         _shell.Chat.ChatActivitySubmitted -= OnChatActivitySubmitted;
@@ -1703,10 +1703,28 @@ public partial class ChatDetailView : UserControl
             Shell?.JumpToLatest();
     }
 
-    private void OnResumeViewportChanged(object? sender, StrataTranscriptViewportChangedEventArgs args)
+    private void RememberReadingPlace(StrataChatShell shell)
     {
-        if (!_awaitingChatEntrance && args.ViewportHeight > 0)
-            _shell?.RememberTranscriptPosition(args.VerticalOffset, args.IsPinnedToBottom);
+        if (_awaitingChatEntrance || _transcript.ItemsPanelRoot is not { } panel)
+            return;
+
+        // Turns not built yet only have estimated heights, so the place is a message more than a distance from the top.
+        // It is the first that shows more than its margin or a rounded pixel, because only one in view can be the anchor.
+        var top = shell.VerticalOffset - TopInTranscript(panel);
+        if (panel.Children.FirstOrDefault(turn => turn is ContentPresenter { Child: { } content }
+                && turn.Bounds.Top + content.Bounds.Bottom > top + 1) is { } reading)
+            _shell?.RememberTranscriptPosition(shell.VerticalOffset, FirstMessageOf(reading), top - reading.Bounds.Top, shell.IsPinnedToBottom);
+    }
+
+    private static string? FirstMessageOf(Control turn) => (turn.DataContext as TranscriptTurnViewModel)?.Items.FirstOrDefault()?.Id;
+
+    /// <summary>Where this part of the transcript is laid out in it, wherever its entrance shows it.</summary>
+    private double TopInTranscript(Visual part)
+    {
+        var top = 0d;
+        for (var at = part; at is not null && at != Shell?.TranscriptScrollViewer?.Content; at = at.GetVisualParent())
+            top += at.Bounds.Top;
+        return top;
     }
 
     private void OnTranscriptScrollChanged(object? sender, ScrollChangedEventArgs e)
@@ -1715,6 +1733,7 @@ public partial class ChatDetailView : UserControl
             return;
 
         _lastTranscriptOffset = shell.VerticalOffset;
+        RememberReadingPlace(shell);
         // Reflow and anchor compensation can move the offset without a gesture.
         var layout = e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0;
         if (!layout && e.OffsetDelta.Y != 0)
@@ -1911,8 +1930,22 @@ public partial class ChatDetailView : UserControl
 
     private void RestoreTranscriptViewport()
     {
-        if (Shell is not { } shell || _shell?.TakeRestoredTranscriptOffset() is not { } offset)
+        if (Shell is not { } shell || _shell?.TakeRestoredTranscriptPosition() is not { } position)
             return;
+
+        var offset = position.Offset;
+        if (position.MessageId is { } messageId
+            && _transcript.ItemsPanelRoot?.Children.FirstOrDefault(turn => FirstMessageOf(turn) == messageId)
+                is ContentPresenter { Child: TranscriptTurnView reading } turn)
+        {
+            // Built first, it is as tall as the place inside it needs. As the only anchor, it stays put while the turns
+            // around it take their real heights.
+            reading.Realize(anywhere: true);
+            foreach (var host in TranscriptHosts())
+                host.SetAnchor(host == reading);
+            UpdateLayout();
+            offset = TopInTranscript(turn) + position.PastMessage;
+        }
         PositionTranscript(shell, offset);
     }
 

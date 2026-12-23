@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.ExceptionServices;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -578,6 +579,100 @@ public sealed class MobileShellViewTests
         again.Session.NewListedChatCommand.Execute(null);
         Assert.Equal(studio.NewChatDraft, again.Session.Chat.PromptText);
         Assert.Empty(ChatsKeptIn(folder));
+    });
+
+    [Theory]
+    [InlineData(412, false, "i20")]
+    [InlineData(412, true, "i20")]
+    [InlineData(1180, false, "i20")]
+    [InlineData(412, false, "tall")]
+    [InlineData(412, true, "i20", true)]
+    public Task AKeptChatReopensWhereTheUserWasReading(double width, bool restarts, string message, bool hasLeftThePage = false) => RunAsync(async (_, window) =>
+    {
+        await using var studio = StartKeptComputer("Studio", "Ship on Friday", "");
+        await using var laptop = StartKeptComputer("Laptop", "Three open points", "");
+        // Far taller than its few words suggest, and just above the last screenful.
+        laptop.Pc.Transcript.Turns.Insert(30, new RemoteTranscriptTurn
+        {
+            Id = "tall", Items = [new RemoteTranscriptItem { Id = "tall", Kind = RemoteProtocol.ItemKinds.User, Text = string.Join("\n", Enumerable.Repeat("x", 120)) }]
+        });
+        var folder = Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N"));
+        window.Width = width;
+        StrataChatShell Transcript() => window.GetVisualDescendants().OfType<StrataChatShell>().Single();
+        // Where each message is on the screen, from the first one in view.
+        (string Id, double Y)[] InView()
+        {
+            var scroll = Transcript().TranscriptScrollViewer!;
+            return [.. scroll.GetVisualDescendants().OfType<TranscriptTurnView>()
+                .Select(turn => (((TranscriptTurnViewModel)turn.DataContext!).Items[0].Id, turn.TranslatePoint(default, scroll)!.Value.Y, turn.Bounds.Height))
+                .Where(turn => turn.Y + turn.Height > 0 && turn.Y < scroll.Viewport.Height)
+                .Select(turn => (turn.Id, turn.Y))];
+        }
+        async Task SettleAsync()
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                Pump(window);
+                await Task.Delay(20);
+            }
+        }
+        (string Id, double Y) reading;
+        async Task ReadsWhereLeftAsync()
+        {
+            await SettleAsync();
+            var now = InView();
+            var found = now.FirstOrDefault(turn => turn.Id == reading.Id);
+            Assert.True(found.Id is not null && Math.Abs(found.Y - reading.Y) <= 1,
+                $"left {reading.Id} at {reading.Y:F1}, came back to {string.Join(", ", now.Take(3).Select(turn => $"{turn.Id} at {turn.Y:F1}"))}");
+        }
+        await using (var hub = await KeepChatsOfAsync(folder, studio, laptop))
+        {
+            var view = new MobileShellView { DataContext = hub.Session };
+            hub.SessionChanged += next => view.DataContext = next;
+            window.Content = view;
+            await WaitUntilAsync(() =>
+            {
+                Pump(window);
+                return Transcript() is { VerticalOffset: > 1000, CurrentDistanceFromBottom: < 1 };
+            });
+            while (InView().All(turn => turn.Id != message))
+            {
+                Transcript().PreserveViewport();
+                Transcript().ScrollToVerticalOffset(Transcript().VerticalOffset - 600);
+                await SettleAsync();
+            }
+            reading = InView()[0];
+
+            studio.Pc.IsUnreachable = laptop.Pc.IsUnreachable = true;
+            if (!restarts)
+            {
+                await SwitchToAsync(hub, studio);
+                await SettleAsync();
+                Assert.True(Transcript().CurrentDistanceFromBottom < 1, $"{Transcript().CurrentDistanceFromBottom:F0} px above the end it was left at");
+                await SwitchToAsync(hub, laptop);
+                await ReadsWhereLeftAsync();
+                Assert.False(hub.Session!.HasRestoredTranscriptOffset);
+                return;
+            }
+        }
+
+        if (hasLeftThePage)
+        {
+            foreach (var saved in Directory.GetFiles(folder, "resume*"))
+                File.WriteAllText(saved, Regex.Replace(File.ReadAllText(saved), "(\"messageId\": )\"[^\"]+\"", "$1\"gone\""));
+        }
+        var store = new MobileSettingsStore(folder);
+        await using var again = new HubViewModel(new PhoneHubDeviceStore(store));
+        window.Content = new MobileShellView { DataContext = again.StartPhone(store.Load()) };
+        if (hasLeftThePage)
+        {
+            // Near it, then, and not at the end.
+            await SettleAsync();
+            Assert.Contains(InView(), turn => turn.Id == reading.Id);
+        }
+        else
+            await ReadsWhereLeftAsync();
+        Assert.False(again.Session!.HasRestoredTranscriptOffset);
     });
 
     [Fact]

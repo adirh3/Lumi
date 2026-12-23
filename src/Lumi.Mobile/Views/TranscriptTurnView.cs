@@ -278,11 +278,12 @@ internal sealed class TranscriptTurnView : Decorator
         chat?.QueueChatEntrance();
     }
 
+
     /// <summary>Builds or restores this turn's content; false when there was nothing to do.</summary>
-    internal bool Realize(bool ahead = false)
+    internal bool Realize(bool ahead = false, bool anywhere = false)
     {
         if (!_attached || _turn is null || IsRealized
-            || (_turn.Id != MobileChatViewModel.EchoTurnId && !IsWithin(RealizeBand)
+            || (!anywhere && _turn.Id != MobileChatViewModel.EchoTurnId && !IsWithin(RealizeBand)
                 && !(ahead && _chat?.CanWarm(this) == true))
             || _chat?.ShouldDeferTranscriptRealization == true)
             return false;
@@ -412,7 +413,7 @@ internal sealed class TranscriptTurnView : Decorator
         Dispatcher.UIThread.Post(() => Reveal(null, EventArgs.Empty), DispatcherPriority.Loaded);
     }
 
-    private void SetAnchor(bool active)
+    internal void SetAnchor(bool active)
     {
         if (_registeredAnchor == active || _scroll is null)
             return;

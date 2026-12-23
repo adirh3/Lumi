@@ -163,8 +163,8 @@ public sealed class TranscriptRefreshStateMachineTests
 
         Assert.Equal("Restored chat", shell.Chat.Title);
         Assert.Equal("Unsent on this phone", shell.Chat.PromptText);
-        Assert.Equal(280, shell.TakeRestoredTranscriptOffset());
-        Assert.Null(shell.TakeRestoredTranscriptOffset());
+        Assert.Equal(280, shell.TakeRestoredTranscriptPosition()?.Offset);
+        Assert.Null(shell.TakeRestoredTranscriptPosition());
         Assert.Equal(1, handler.TranscriptRequestCount);
     }
 

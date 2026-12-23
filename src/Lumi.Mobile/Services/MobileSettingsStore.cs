@@ -45,7 +45,13 @@ internal sealed record MobileResumeState(
     Dictionary<Guid, string>? RecoveryDrafts = null,
     Dictionary<Guid, RemoteChatReference[]>? DraftChatReferences = null);
 
-internal sealed record MobileResumePosition(int EndMessageIndex, bool WasLatestWindow, double Offset);
+/// <summary>
+/// Where the user was reading: <paramref name="PastMessage"/> below the top of the turn that starts with
+/// <paramref name="MessageId"/>. <paramref name="Offset"/> counts from the transcript's top and is only near it. It
+/// serves a page that no longer has the message, and what earlier versions saved.
+/// </summary>
+internal sealed record MobileResumePosition(
+    int EndMessageIndex, bool WasLatestWindow, double Offset, string? MessageId = null, double PastMessage = 0);
 
 /// <summary>
 /// A queued message's Edit that holds the phone's copy until the PC confirms taking the message out,

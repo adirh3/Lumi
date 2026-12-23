@@ -553,7 +553,8 @@ When switching desktop chats, compare the message's position relative to the rea
 not the scroll offset of the whole transcript. The window keeps just a message ID and a vertical
 offset. Check returning after work folds above the message or its exchange returns to storage.
 Text reflow inside a message can change which words occupy that offset. New input wins over a
-pending restore, and a chat left at the bottom still follows new text.
+pending restore, and a chat left at the bottom still follows new text. Phones, and another
+computer's chats in a window, come back the same way (`MobileResumePosition`), after a restart too.
 
 The index records which subtrees contain messages, receipts or cards. A dense rail coalesces
 overlapping marks for drawing only. `DenseRail_AnUndrawnMessageCanStillBePreviewedAndClicked`
