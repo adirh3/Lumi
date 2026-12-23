@@ -47,6 +47,7 @@ public sealed class MobileMotionRenderTests
             model.IsPaired = model.IsConnected = model.IsHostReady = true;
             model.Glow = MobileShellViewModel.GlowPreference.Off;
             var view = new ChatDetailView { DataContext = model };
+            view.Resources["Brush.ChatUserSurfaceFill"] = Brushes.White;
             var window = new Window { Width = 412, Height = 892, Content = view };
             Task? send = null;
             try
@@ -74,16 +75,22 @@ public sealed class MobileMotionRenderTests
                 foreach (var frost in view.GetVisualDescendants().OfType<StrataBackdropBlur>())
                     frost.BlurRadius = 0;
 
-                var hiddenBeforePaint = false;
                 ContentPresenter? preparedHost = null;
+                Task? capture = null;
                 var sinceHidden = new Stopwatch();
                 using var observation = Visual.OpacityProperty.Changed.AddClassHandler<ContentPresenter>((control, _) =>
                 {
                     if (control.DataContext is UserTurnItemViewModel { Text: "Smooth send" } && control.Opacity == 0)
                     {
-                        hiddenBeforePaint = true;
                         preparedHost = control;
                         sinceHidden.Restart();
+                    }
+                    else if (control == preparedHost && control.Opacity == 1)
+                    {
+                        // The entrance restores logical opacity in its composition update. Sample immediately
+                        // after that commit, before more layout and dispatcher work can consume the short fade.
+                        capture ??= Dispatcher.UIThread.InvokeAsync(
+                            () => CaptureEntrance(window, control, sinceHidden), DispatcherPriority.Send).GetTask();
                     }
                 });
                 model.Chat.PromptText = "Smooth send";
@@ -116,54 +123,13 @@ public sealed class MobileMotionRenderTests
                 var turn = model.Chat.Turns[^1];
                 var user = Assert.Single(turn.Items);
                 var host = Assert.IsType<ContentPresenter>(preparedHost);
+                Assert.NotNull(capture);
+                await capture;
                 Assert.Same(user, host.DataContext);
                 Assert.Contains(host.GetVisualDescendants(), control => control is StrataChatMessage);
-                Assert.True(hiddenBeforePaint, "The sent bubble must be hidden before its first paint.");
                 var bubble = host.GetVisualDescendants().OfType<Border>()
                     .Single(control => control.Name == "PART_Bubble");
-                bubble.Background = Brushes.White;
-                Dispatcher.UIThread.RunJobs();
-                var origin = host.TranslatePoint(default, window)!.Value;
-                var region = new Rect(origin, host.Bounds.Size);
-                var bounds = host.Bounds;
-                var compositionVisual = Avalonia.Rendering.Composition.ElementComposition.GetElementVisual(host);
-                Assert.NotNull(compositionVisual);
-                // A queued animation is not yet a rendered one. Flush this host's pending composition
-                // batch(es) synchronously before occupying the UI thread so playback is committed
-                // without waiting on real-time DispatcherTimer ticks while the short fade runs out.
-                var committed = compositionVisual.Compositor.RequestCommitAsync();
-                var commitWait = Stopwatch.StartNew();
-                while (!committed.IsCompleted && commitWait.Elapsed < TimeSpan.FromSeconds(5))
-                {
-                    Dispatcher.UIThread.RunJobs();
-                    if (!committed.IsCompleted)
-                        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                }
-                await committed.WaitAsync(TimeSpan.FromSeconds(5));
-                var transitionCount = host.Transitions?.Count ?? 0;
-                var samples = new List<(double Brightness, double Y)>();
-                var elapsed = Stopwatch.StartNew();
-                var captureStartedAt = sinceHidden.ElapsedMilliseconds;
-                var dispatcherWorkRan = false;
-                Dispatcher.UIThread.Post(() => dispatcherWorkRan = true, DispatcherPriority.Background);
-                while (elapsed.ElapsedMilliseconds < 380)
-                {
-                    // CaptureRenderedFrame drains UI jobs and renders extra frames before returning.
-                    // Take this tick's pixels directly so measurement cannot skip the short entrance.
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    using var frame = window.GetLastRenderedFrame()!;
-                    samples.Add(Measure(frame, region));
-                    Assert.Equal(bounds, host.Bounds);
-                    Thread.Sleep(16);
-                }
-                Assert.False(dispatcherWorkRan, "Frame sampling must not service queued UI work.");
-                Assert.True(samples.Any(sample =>
-                    sample.Brightness > samples[^1].Brightness * 0.08
-                    && sample.Brightness < samples[^1].Brightness * 0.92),
-                    "The actual sent bubble must paint intermediate entrance frames while the UI thread is occupied. " +
-                    $"Region {region}; composition visual {compositionVisual is not null}; transitions {transitionCount}; " +
-                    $"capture started {captureStartedAt}ms after preparation; visible fractions: {string.Join(", ", samples.Select(sample =>
-                        (sample.Brightness / samples[^1].Brightness).ToString("F2")))}.");
+                Assert.Same(Brushes.White, bubble.Background);
 
                 var detached = false;
                 host.DetachedFromVisualTree += (_, _) => detached = true;
@@ -207,6 +173,32 @@ public sealed class MobileMotionRenderTests
             return true;
         }, CancellationToken.None);
         failure?.Throw();
+    }
+
+    private static void CaptureEntrance(Window window, ContentPresenter host, Stopwatch sinceHidden)
+    {
+        var region = new Rect(host.TranslatePoint(default, window)!.Value, host.Bounds.Size);
+        var bounds = host.Bounds;
+        Assert.NotNull(Avalonia.Rendering.Composition.ElementComposition.GetElementVisual(host));
+        var samples = new List<double>();
+        var elapsed = Stopwatch.StartNew();
+        var captureStartedAt = sinceHidden.ElapsedMilliseconds;
+        var dispatcherWorkRan = false;
+        Dispatcher.UIThread.Post(() => dispatcherWorkRan = true, DispatcherPriority.Background);
+        while (elapsed.ElapsedMilliseconds < 380)
+        {
+            // CaptureRenderedFrame drains UI jobs and renders extra frames before returning.
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using var frame = window.GetLastRenderedFrame()!;
+            samples.Add(Measure(frame, region).Brightness);
+            Assert.Equal(bounds, host.Bounds);
+            Thread.Sleep(16);
+        }
+        Assert.False(dispatcherWorkRan, "Frame sampling must not service queued UI work.");
+        Assert.True(samples.Any(sample => sample > samples[^1] * 0.08 && sample < samples[^1] * 0.92),
+            "The actual sent bubble must paint intermediate entrance frames while the UI thread is occupied. " +
+            $"Region {region}; capture started {captureStartedAt}ms after preparation; " +
+            $"visible fractions: {string.Join(", ", samples.Select(sample => (sample / samples[^1]).ToString("F2")))}.");
     }
 
     [Fact]
