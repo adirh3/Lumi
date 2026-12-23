@@ -24,8 +24,8 @@ jobs:
   validate:
     name: Validate (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # Nightly/full Windows batches can take about half an hour.
-    timeout-minutes: 45
+    # Full Windows runs can spend 40 minutes on setup and desktop batches alone, before mobile and CoreQA.
+    timeout-minutes: ${{ startsWith(matrix.os, 'windows-') && (github.event_name == 'schedule' || inputs.full_suite == true) && 75 || 45 }}
     strategy:
       fail-fast: false
       matrix:

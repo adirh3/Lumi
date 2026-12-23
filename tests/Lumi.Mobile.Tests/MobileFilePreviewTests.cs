@@ -1184,8 +1184,7 @@ public sealed class MobileFilePreviewTests
             shell.Chat.SelectedActivity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
                 { Id = "step", Kind = RemoteProtocol.ItemKinds.Activity, Icon = "web", Status = "InProgress", ActionCount = 1 });
             shell.Chat.IsActivitySheetOpen = true;
-            await SettleAsync(window);
-            var live = Find<Button>(view, "ActivityLiveBrowserButton");
+            var live = await WaitForSheetButtonAsync(window, b => b.Name == "ActivityLiveBrowserButton");
             AssertTouchTarget(live, window);
             Assert.False(desktop.BrowserSocket.Task.IsCompleted);
             Tap(window, live);
@@ -1212,8 +1211,7 @@ public sealed class MobileFilePreviewTests
             await SettleAsync(window, () => viewer.HasError && !shell.IsFilePreviewMoving && !shell.IsModalSheetPresented);
             Assert.False(Find<Button>(view, "BrowserAddress").IsEnabled);
             Tap(window, Find<Button>(view, "BrowserTabsButton"));
-            await SettleAsync(window);
-            Tap(window, view.GetVisualDescendants().OfType<Button>().Single(b =>
+            Tap(window, await WaitForSheetButtonAsync(window, b =>
                 b.Command == viewer.ActivateTabCommand && b.CommandParameter is RemoteBrowserTab { Id: "tab-A" }));
             var change = await Input();
             Assert.Equal(("switch", "tab-A"), (change.Action, change.Value));
@@ -1241,8 +1239,7 @@ public sealed class MobileFilePreviewTests
             var calendar = Assert.IsType<Calendar>(Find<ContentControl>(view, "BrowserDateHost").Content);
             Assert.Equal(new DateTime(2027, 1, 16), calendar.SelectedDate);
             calendar.SelectedDate = new DateTime(2027, 1, 18);
-            await SettleAsync(window);
-            Tap(window, Find<Button>(view, "BrowserDateDone"));
+            Tap(window, await WaitForSheetButtonAsync(window, b => b.Name == "BrowserDateDone"));
             var choice = await Input();
             Assert.Equal(("date", "2027-01-18"), (choice.Action, choice.Value));
 
@@ -1694,12 +1691,29 @@ public sealed class MobileFilePreviewTests
     private static T Find<T>(Visual root, string name) where T : Control =>
         root.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 
+    // A sheet can be laid out before its entrance animation brings the button under the tap.
+    private static async Task<Button> WaitForSheetButtonAsync(Window window, Func<Button, bool> match)
+    {
+        Button? button = null;
+        await SettleAsync(window, () =>
+        {
+            button = window.GetVisualDescendants().OfType<Button>().SingleOrDefault(match);
+            return button is not null && TapCentre(window, button) is not null;
+        });
+        return button!;
+    }
+
+    private static Point? TapCentre(Window window, Control control)
+    {
+        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
+        return centre is { } point && window.InputHitTest(point) is Visual hit
+            && hit.GetSelfAndVisualAncestors().Contains(control) ? point : null;
+    }
+
     /// <summary>A real tap at the control's centre, so hit testing decides what receives it.</summary>
     private static void Tap(Window window, Control control)
     {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(centre));
-        Assert.True(ReferenceEquals(hit, control) || hit.GetVisualAncestors().Contains(control), $"{control.Name} is covered");
+        var centre = TapCentre(window, control) ?? throw new Xunit.Sdk.XunitException($"{control.Name} is covered");
         window.MouseDown(centre, MouseButton.Left);
         window.MouseUp(centre, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
