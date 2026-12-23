@@ -76,7 +76,7 @@ public sealed class MobileMotionRenderTests
                     frost.BlurRadius = 0;
 
                 ContentPresenter? preparedHost = null;
-                Task? capture = null;
+                var capture = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var sinceHidden = new Stopwatch();
                 using var observation = Visual.OpacityProperty.Changed.AddClassHandler<ContentPresenter>((control, _) =>
                 {
@@ -85,12 +85,12 @@ public sealed class MobileMotionRenderTests
                         preparedHost = control;
                         sinceHidden.Restart();
                     }
-                    else if (control == preparedHost && control.Opacity == 1)
+                    else if (control == preparedHost && control.Opacity == 1 && !capture.Task.IsCompleted)
                     {
                         // The entrance restores logical opacity in its composition update. Sample immediately
                         // after that commit, before more layout and dispatcher work can consume the short fade.
-                        capture ??= Dispatcher.UIThread.InvokeAsync(
-                            () => CaptureEntrance(window, control, sinceHidden), DispatcherPriority.Send).GetTask();
+                        capture.SetResult(Dispatcher.UIThread.InvokeAsync(
+                            () => CaptureEntrance(window, control, sinceHidden), DispatcherPriority.Send).GetTask());
                     }
                 });
                 model.Chat.PromptText = "Smooth send";
@@ -115,16 +115,11 @@ public sealed class MobileMotionRenderTests
                 Assert.NotNull(send);
                 Assert.True(model.Chat.ShowThinking);
                 Assert.Empty(model.Chat.PromptText);
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
-                Dispatcher.UIThread.RunJobs();
-                window.UpdateLayout();
+                await capture.Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(5));
 
                 var turn = model.Chat.Turns[^1];
                 var user = Assert.Single(turn.Items);
                 var host = Assert.IsType<ContentPresenter>(preparedHost);
-                Assert.NotNull(capture);
-                await capture;
                 Assert.Same(user, host.DataContext);
                 Assert.Contains(host.GetVisualDescendants(), control => control is StrataChatMessage);
                 var bubble = host.GetVisualDescendants().OfType<Border>()

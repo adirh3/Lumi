@@ -435,16 +435,20 @@ public sealed class MobileDesktopParityTests
         await using var shell = new MobileShellViewModel(
             store: new MobileSettingsStore(Path.Combine(Path.GetTempPath(), "lumi-mobile-tests", Guid.NewGuid().ToString("N"))),
             post: action => action());
-        var changed = new List<string?>();
-        shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var greetingChanged = false;
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MobileShellViewModel.GreetingParts))
+                greetingChanged = true;
+        };
 
         shell.UserName = "Adir";
-        Assert.Contains(nameof(MobileShellViewModel.GreetingParts), changed);
+        Assert.True(greetingChanged);
         Assert.Equal("Adir", shell.GreetingParts.Name);
 
-        changed.Clear();
+        greetingChanged = false;
         shell.ApplyNewChatExperience(new RemoteNewChatExperience { Greeting = "Working late, Adir?" });
-        Assert.Contains(nameof(MobileShellViewModel.GreetingParts), changed);
+        Assert.True(greetingChanged);
         Assert.Equal(new WelcomeGreeting("Working late, ", "Adir", "?"), shell.GreetingParts);
     }
 
