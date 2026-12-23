@@ -365,12 +365,15 @@ public partial class DataStore : IChatContentSearch
         lock (_remoteSecuritySync)
         {
             _data.Settings.RemoteAccessEnabled = persisted.RemoteAccessEnabled;
+            _data.Settings.HubEnabled = persisted.HubEnabled;
+            _data.Settings.HubDiscoverable = persisted.HubDiscoverable;
             _data.Settings.RemoteAccessPort = persisted.RemoteAccessPort;
             _data.Settings.RemoteAllowInsecureLan = persisted.RemoteAllowInsecureLan;
             _data.Settings.RemoteUseDevTunnel = persisted.RemoteUseDevTunnel;
             _data.Settings.RemoteTailscaleHttpsEnabled = persisted.RemoteTailscaleHttpsEnabled;
             _data.Settings.RemoteDevTunnelId = persisted.RemoteDevTunnelId;
             _data.Settings.RemoteWebPushKey = persisted.RemoteWebPushKey;
+            _data.Settings.RemoteHostId = persisted.RemoteHostId;
             _data.Settings.RemotePairedDevices = persisted.RemotePairedDevices
                 .Select(CloneRemotePairedDevice)
                 .ToList();
@@ -455,6 +458,7 @@ public partial class DataStore : IChatContentSearch
                 existing.DeviceName = device.DeviceName;
                 existing.AllowLiveBrowser = device.AllowLiveBrowser;
                 existing.Token = device.Token;
+                existing.IsComputer = device.IsComputer;
                 existing.PairedAt = device.PairedAt;
                 existing.LastSeenAt = device.LastSeenAt;
                 existing.WebPush = device.WebPush;
@@ -484,7 +488,7 @@ public partial class DataStore : IChatContentSearch
         {
             var device = _data.Settings.RemotePairedDevices.FirstOrDefault(d =>
                 d.DeviceId == deviceId && d.PairedAt == pairedAt);
-            if (device is null)
+            if (device is null || (allowed && device.IsComputer))
                 return false;
             device.AllowLiveBrowser = allowed;
         }
@@ -761,6 +765,7 @@ public partial class DataStore : IChatContentSearch
             DeviceName = device.DeviceName,
             AllowLiveBrowser = device.AllowLiveBrowser,
             Token = device.Token,
+            IsComputer = device.IsComputer,
             PairedAt = device.PairedAt,
             LastSeenAt = device.LastSeenAt,
             WebPush = device.WebPush

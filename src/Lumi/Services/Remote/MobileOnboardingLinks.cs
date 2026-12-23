@@ -5,25 +5,18 @@ using Lumi.Remote.Protocol;
 
 namespace Lumi.Services.Remote;
 
-internal enum MobileOnboardingTransport
-{
-    Tailscale,
-    LocalNetwork,
-    DevTunnel
-}
-
 internal sealed record MobileOnboardingEndpoint(
     string BaseUrl,
-    MobileOnboardingTransport Transport);
+    RemoteNetwork Transport);
 
 internal static class MobileOnboardingLinks
 {
     public static MobileOnboardingEndpoint? SelectEndpoint(
         IReadOnlyList<string> addresses,
-        MobileOnboardingTransport transport,
+        RemoteNetwork transport,
         IReadOnlySet<IPAddress>? preferredLocalAddresses = null)
     {
-        if (transport == MobileOnboardingTransport.DevTunnel)
+        if (transport == RemoteNetwork.DevTunnel)
         {
             var origin = addresses.FirstOrDefault(static address =>
                 Uri.TryCreate(address, UriKind.Absolute, out var uri)
@@ -49,7 +42,7 @@ internal static class MobileOnboardingLinks
             .DistinctBy(static uri => uri.AbsoluteUri, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        if (transport == MobileOnboardingTransport.Tailscale)
+        if (transport == RemoteNetwork.Tailscale)
         {
             var tailscale = parsed.FirstOrDefault(static uri =>
                 IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address)
@@ -58,7 +51,7 @@ internal static class MobileOnboardingLinks
                 ? null
                 : new MobileOnboardingEndpoint(
                     tailscale.GetLeftPart(UriPartial.Authority),
-                    MobileOnboardingTransport.Tailscale);
+                    RemoteNetwork.Tailscale);
         }
 
         var localAddress = SelectLocalAddress(
@@ -71,7 +64,7 @@ internal static class MobileOnboardingLinks
             IPAddress.Parse(uri.Host.Trim('[', ']')).Equals(localAddress));
         return new MobileOnboardingEndpoint(
             local.GetLeftPart(UriPartial.Authority),
-            MobileOnboardingTransport.LocalNetwork);
+            RemoteNetwork.LocalNetwork);
     }
 
     public static string BuildWebAppUrl(string baseUrl) =>

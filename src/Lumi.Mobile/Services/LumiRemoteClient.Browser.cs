@@ -10,7 +10,7 @@ namespace Lumi.Mobile.Services;
 
 public sealed partial class LumiRemoteClient
 {
-    internal bool SupportsLiveBrowser => _capabilities.Contains(RemoteProtocol.Capabilities.LiveBrowserV1);
+    internal bool SupportsLiveBrowser => WindowId is null && _capabilities.Contains(RemoteProtocol.Capabilities.LiveBrowserV1);
 
     internal async Task RunBrowserAsync(Guid chatId, BrowserConnection connection, CancellationToken token)
     {

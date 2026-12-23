@@ -2,17 +2,33 @@ using System.Text.Json.Serialization;
 
 namespace Lumi.Remote.Protocol;
 
+/// <summary>The private networks the user's devices reach each other over.</summary>
+public enum RemoteNetwork
+{
+    Tailscale,
+    LocalNetwork,
+    DevTunnel
+}
+
 /// <summary>Unauthenticated handshake payload returned by <c>/lumi/hello</c>.</summary>
 public sealed class RemoteHello
 {
     public int ProtocolVersion { get; set; } = RemoteProtocol.Version;
     public List<string> Capabilities { get; set; } = [];
     public string InstanceId { get; set; } = "";
+    /// <summary>Unlike the stream epoch, persists for this desktop profile across restarts.</summary>
+    public Guid? HostId { get; set; }
     public string HostName { get; set; } = "";
     public string UserName { get; set; } = "";
     public string AppVersion { get; set; } = "";
     /// <summary>True when the calling device already holds a valid token.</summary>
     public bool IsPaired { get; set; }
+    /// <summary>Absent for computers that accept paired connections but opted out of discovery.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteNetwork? DiscoveryNetwork { get; set; }
+    /// <summary>The advertised web app's origin, preferring the computer's private HTTPS address.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebAppOrigin { get; set; }
 }
 
 /// <summary>
@@ -22,6 +38,8 @@ public sealed class RemoteHello
 public sealed class RemoteEventSubscription
 {
     public long Generation { get; set; }
+    /// <summary>Which of a desktop client's windows this is. They share one pairing, but not what they show.</summary>
+    public Guid? WindowId { get; set; }
     public Guid? ChatId { get; set; }
     public bool IncludeChatList { get; set; }
     public bool IncludeLibrary { get; set; }
@@ -66,7 +84,8 @@ public sealed class RemoteEventSubscription
 
     /// <summary>True when every scope that decides what the desktop pushes, or notifies about, matches.</summary>
     public bool HasSameScope(RemoteEventSubscription other) =>
-        ChatId == other.ChatId
+        WindowId == other.WindowId
+        && ChatId == other.ChatId
         && IncludeChatList == other.IncludeChatList
         && IncludeLibrary == other.IncludeLibrary
         && CompactTranscript == other.CompactTranscript
@@ -83,6 +102,7 @@ public sealed class RemoteEventSubscription
     public RemoteEventSubscription Copy() => new()
     {
         Generation = Generation,
+        WindowId = WindowId,
         ChatId = ChatId,
         IncludeChatList = IncludeChatList,
         IncludeLibrary = IncludeLibrary,
@@ -109,6 +129,12 @@ public enum RemoteTranscriptInterest
 /// <summary>What a Lumi desktop broadcasts over UDP so phones can find it.</summary>
 public sealed class RemoteBeacon
 {
+    /// <summary>The computer's owner made it available to Devices. A Lumi from before Devices never says so.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Discoverable { get; set; }
+    /// <summary>It serves the web app too, from <see cref="BaseUrl"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasWebApp { get; set; }
     public int ProtocolVersion { get; set; } = RemoteProtocol.Version;
     public string InstanceId { get; set; } = "";
     public string HostName { get; set; } = "";
@@ -119,16 +145,50 @@ public sealed class RemoteBeacon
     public string BaseUrl => $"http://{Address}:{Port}";
 }
 
+/// <summary>How a device asks for its token. All but <see cref="Code"/> need <see cref="RemoteProtocol.Capabilities.DevicesV1"/>.</summary>
+public enum RemotePairMethod
+{
+    /// <summary>It has the code shown on the computer.</summary>
+    Code,
+    /// <summary>It asks the computer's owner, who compares a number.</summary>
+    Request,
+    /// <summary>It waits for the owner's answer to its request.</summary>
+    Wait,
+    /// <summary>It withdraws its request.</summary>
+    Cancel,
+    /// <summary>It has the invitation in a phone's QR.</summary>
+    Invitation
+}
+
 public sealed class RemotePairRequest
 {
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public string Code { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemotePairMethod Method { get; set; }
+    /// <summary>The invitation, or a secret the device made for its request: only who holds it can wait for the answer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ticket { get; set; }
+    /// <summary>Another Lumi computer asks to work here, rather than a phone or browser.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsComputer { get; set; }
+}
+
+/// <summary>A connection suggestion, never a pairing or an authorization grant.</summary>
+public sealed record RemoteComputer(string HostName, string BaseUrl)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebAppOrigin { get; init; }
 }
 
 public sealed class RemotePairResponse
 {
     public bool Ok { get; set; }
+    /// <summary>Present only while waiting. This is for comparison, never a pairing code.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MatchNumber { get; set; }
+    public Guid? HostId { get; set; }
     public string? Token { get; set; }
     public string? Error { get; set; }
     public string HostName { get; set; } = "";
@@ -155,6 +215,9 @@ public sealed class RemoteCommand
     /// <summary>Set by the authenticated desktop endpoint; never accepted from client JSON.</summary>
     [JsonIgnore]
     public string? AuthenticatedDeviceId { get; set; }
+    /// <summary>Run against a chat session without selecting that chat in the host window.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepHostInBackground { get; set; }
     public Dictionary<string, string?> Arguments { get; set; } = new();
     public RemoteChatReference[]? ChatReferences { get; set; }
 

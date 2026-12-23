@@ -21,6 +21,47 @@ public sealed class RemoteRouteSecurityTests
         Assert.Equal(allowed, LumiRemoteClient.IsProtectedBrowserRoute(new Uri(address)));
 
     [Fact]
+    public async Task HubIgnoresARevocationQueuedBeforeSwitchingComputers()
+    {
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        var first = store.Load();
+        first.BaseUrl = "http://127.0.0.1:54371";
+        first.Token = "first";
+        store.Save(first);
+        var pending = new Queue<Action>();
+        var client = new LumiRemoteClient(first.DeviceId, first.DeviceName, new RevokedPairingHandler());
+        var shell = new MobileShellViewModel(client, store: store, post: pending.Enqueue);
+        await client.GetSnapshotAsync(default);
+        Assert.Equal(RemoteLinkState.Unauthorized, client.State);
+        Assert.NotEmpty(pending);
+
+        var next = store.Load();
+        next.BaseUrl = "http://127.0.0.1:54372";
+        next.Token = "second";
+        store.Save(next);
+        await shell.DisposeAsync();
+        while (pending.TryDequeue(out var apply))
+            apply();
+
+        Assert.Equal(next.BaseUrl, store.Load().BaseUrl);
+        Assert.Equal(next.Token, store.Load().Token);
+    }
+
+    [Fact]
+    public async Task HubChecksTheSavedComputerBeforeReconnectingToAReassignedAddress()
+    {
+        var inner = new CountingHandler();
+        await using var client = new LumiRemoteClient("device", "Laptop", inner);
+        const string address = "http://192.168.1.50:47653";
+        client.Configure(address, "fixture", Guid.NewGuid());
+
+        Assert.Null(await client.HelloAsync(address, default));
+        Assert.Equal(RemoteLinkState.Unauthorized, client.State);
+        Assert.Equal(1, inner.RequestCount);
+        Assert.False(inner.ReceivedToken);
+    }
+
+    [Fact]
     public void DefaultTransportDisablesProxiesAndRedirects()
     {
         using var handler = LumiRemoteClient.CreateDefaultHandler();
@@ -158,6 +199,32 @@ public sealed class RemoteRouteSecurityTests
     }
 
     [Fact]
+    public async Task WebInvitationPairsOnFirstLaunchWithoutBlockingStreamStartup()
+    {
+        var previous = MobilePlatformServices.HostEnvironment;
+        var invitation = new string('A', 64);
+        await using var desktop = new FakeLumiDesktop { Invitation = invitation, PairingCode = null };
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.DevicesV1);
+        desktop.Start();
+        try
+        {
+            MobilePlatformServices.HostEnvironment = new FixedHostEnvironment(desktop.BaseUrl);
+            var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+            await using var shell = new MobileShellViewModel(store: store, post: action => action());
+            shell.Connect.SetWebInvitation(invitation);
+            await shell.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(shell.IsPaired, shell.Connect.ErrorText);
+            await desktop.SubscriberConnected.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(desktop.IssuedToken, store.Load().Token);
+            Assert.Null(desktop.Invitation);
+        }
+        finally
+        {
+            MobilePlatformServices.HostEnvironment = previous;
+        }
+    }
+
+    [Fact]
     public async Task UnpairedHelloRestartsFixedEndpointOnboarding()
     {
         var previousHostEnvironment = MobilePlatformServices.HostEnvironment;
@@ -209,12 +276,14 @@ public sealed class RemoteRouteSecurityTests
     private sealed class CountingHandler : HttpMessageHandler
     {
         public int RequestCount { get; private set; }
+        public bool ReceivedToken { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
             RequestCount++;
+            ReceivedToken |= request.Headers.Contains(RemoteProtocol.DeviceTokenHeader);
             var json = JsonSerializer.Serialize(
                 new RemoteSnapshot
                 {

@@ -89,11 +89,21 @@ public partial class ConnectView : UserControl
                 _stepEntrance = new MobileEntrance(step, offsetY: 0);
                 _stepEntrance.Play();
             }
-            FocusPairingCodeIfNeeded();
         }
+
+        if (e.PropertyName is nameof(ConnectViewModel.Step) or nameof(ConnectViewModel.CanRequestApproval))
+            FocusPairingCodeIfNeeded();
 
         if (e.PropertyName is nameof(ConnectViewModel.ErrorText) or nameof(ConnectViewModel.Step))
             RevealErrorIfNeeded();
+    }
+
+    private void OnSetupViewportSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        // The keyboard brings the field into view, but not the button just below it.
+        if (e.NewSize.Height < e.PreviousSize.Height && _viewModel is { IsCodeStep: true, CanRequestApproval: false }
+            && this.FindControl<Border>("PairingPanel") is { } panel && panel.Bounds.Height <= e.NewSize.Height)
+            panel.BringIntoView();
     }
 
     private void RevealErrorIfNeeded()
@@ -106,7 +116,9 @@ public partial class ConnectView : UserControl
                     && !string.IsNullOrEmpty(model.ErrorText))
                 {
                     // The error sits immediately above the retry action; keep both above the IME.
-                    this.FindControl<Button>(model.IsCodeStep ? "PairButton" : "ManualConnectButton")?.BringIntoView();
+                    var target = !model.IsCodeStep ? "ManualConnectButton"
+                        : model.CanRequestApproval ? "RequestPairingButton" : "PairButton";
+                    this.FindControl<Button>(target)?.BringIntoView();
                 }
             }, DispatcherPriority.Background);
         }
@@ -114,13 +126,13 @@ public partial class ConnectView : UserControl
 
     private void FocusPairingCodeIfNeeded()
     {
-        if (_viewModel?.IsCodeStep != true)
+        if (_viewModel?.IsCodeStep != true || _viewModel.CanRequestApproval)
             return;
 
         Dispatcher.UIThread.Post(
             () =>
             {
-                if (_viewModel?.IsCodeStep == true
+                if (_viewModel is { IsCodeStep: true, CanRequestApproval: false }
                     && this.FindControl<TextBox>("PairingCodeBox") is { } textBox)
                 {
                     if (NativeTextInputOverlay.TryFocus(textBox))

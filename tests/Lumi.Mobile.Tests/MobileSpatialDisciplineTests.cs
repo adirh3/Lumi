@@ -104,11 +104,21 @@ public sealed class MobileSpatialDisciplineTests
                     Bottom(Required<Control>(connect, "ManualConnectButton"), window));
 
                 shell.Connect.TargetHostName = "STUDIO-DESKTOP";
-                shell.Connect.PairingCode = "123456";
+                shell.Connect.CanRequestApproval = true;
                 shell.Connect.Step = ConnectStep.EnterCode;
                 Pump(window);
 
                 var pairingCodeBox = Required<TextBox>(connect, "PairingCodeBox");
+                Assert.False(pairingCodeBox.IsEffectivelyVisible);
+                Assert.True(Required<Button>(connect, "RequestPairingButton").IsEffectivelyVisible);
+                var fallback = Required<Button>(connect, "EnterPairingCodeButton");
+                AssertInsideViewport(fallback, window);
+                AssertInteractiveMinimum(connect, 48);
+                var point = fallback.TranslatePoint(new Point(fallback.Bounds.Width / 2, fallback.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Pump(window);
+                shell.Connect.PairingCode = "123456";
                 Assert.True(pairingCodeBox.IsEffectivelyVisible);
                 Assert.Equal(TextInputContentType.Number, TextInputOptions.GetContentType(pairingCodeBox));
                 Assert.Equal(TextInputReturnKeyType.Done, TextInputOptions.GetReturnKeyType(pairingCodeBox));

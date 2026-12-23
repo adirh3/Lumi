@@ -1,0 +1,86 @@
+<!-- The desktop's and the Android app's picker: it switches in place, and pairs with a new computer here. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:remote="using:Lumi.Remote.Protocol"
+             xmlns:loc="using:Lumi.Mobile.Localization"
+             xmlns:textInput="using:Avalonia.Input.TextInput"
+             x:Class="Lumi.Mobile.Views.HubPickerView"
+             x:DataType="vm:HubViewModel"
+             FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Lumi.Mobile/Styles/HubStyles.axaml" />
+  </UserControl.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="HubOptions" Spacing="{DynamicResource Space.XS}">
+      <StackPanel IsVisible="{Binding IsChoosing}" Spacing="{DynamicResource Space.XXS}" IsEnabled="{Binding !IsBusy}">
+        <Button x:Name="HubLocalButton" Classes="subtle hub-row" Classes.selected="{Binding !IsRemote}"
+                IsVisible="{Binding IsDesktop}" Command="{Binding LocalCommand}">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource Space.S}">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" />
+            <TextBlock Grid.Column="1" Text="{loc:Str HubThisPc}" VerticalAlignment="Center" />
+            <sc:StrataLineIcon Grid.Column="2" IsVisible="{Binding !IsRemote}" FlowDirection="LeftToRight"
+                               Data="{x:Static sc:StrataIcons.Check}" Foreground="{DynamicResource Brush.AccentDefault}" />
+          </Grid>
+        </Button>
+        <TextBlock x:Name="HubNetworkName" Text="{Binding NetworkName}" Classes="hub-detail"
+                   IsVisible="{Binding !CanChooseNetwork}" Margin="10,8,10,3" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="4" IsVisible="{Binding CanChooseNetwork}">
+          <Button x:Name="HubTailscaleButton" Classes="subtle hub-row" Classes.selected="{Binding IsTailscale}"
+                  Command="{Binding SelectNetworkCommand}" CommandParameter="{x:Static remote:RemoteNetwork.Tailscale}"
+                  HorizontalContentAlignment="Center" Content="{loc:Str HubTailscale}" />
+          <Button x:Name="HubWifiButton" Grid.Column="1" Classes="subtle hub-row" Classes.selected="{Binding IsLocalNetwork}"
+                  Command="{Binding SelectNetworkCommand}" CommandParameter="{x:Static remote:RemoteNetwork.LocalNetwork}"
+                  HorizontalContentAlignment="Center" Content="{loc:Str HubWifi}" />
+        </Grid>
+        <views:HubComputersView />
+        <Button x:Name="HubTunnelButton" Classes="subtle hub-row" IsVisible="{Binding IsDevTunnel}"
+                AutomationProperties.Name="{Binding TunnelAction}" Command="{Binding SignInCommand}">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Space.S}">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" />
+            <TextBlock Grid.Column="1" Text="{Binding TunnelAction}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          </Grid>
+        </Button>
+      </StackPanel>
+      <StackPanel IsVisible="{Binding PairTarget, Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="10">
+        <TextBlock Text="{Binding TargetName}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                   IsVisible="{Binding !Approval.IsWaiting}" />
+        <TextBlock Classes="hub-detail hub-address" Text="{Binding PairAddress}" />
+        <views:PairingApprovalView DataContext="{Binding Approval}" IsVisible="{Binding IsWaiting}" />
+        <StackPanel Spacing="10" IsVisible="{Binding !Approval.IsWaiting}">
+          <TextBlock Text="{Binding PairInstructions}" TextWrapping="Wrap" />
+          <TextBox x:Name="HubCodeBox" Classes="mobile" Text="{Binding Code, Mode=TwoWay}" MaxLength="6" FlowDirection="LeftToRight"
+                   textInput:TextInputOptions.ContentType="Number" textInput:TextInputOptions.ReturnKeyType="Done"
+                   textInput:TextInputOptions.IsSensitive="True" textInput:TextInputOptions.ShowSuggestions="False"
+                   AutomationProperties.Name="{loc:Str PairCodeAccessible}" FontSize="{DynamicResource Font.SizeTitle}" TextAlignment="Center"
+                   LetterSpacing="5" MinHeight="{DynamicResource Size.ControlHeightM}" KeyDown="OnCodeKeyDown" />
+          <Button x:Name="HubPairButton" Classes="accent" IsEnabled="{Binding !IsBusy}"
+                  Content="{loc:Str HubConnect}" Command="{Binding PairCommand}" HorizontalAlignment="Stretch"
+                  MinHeight="{DynamicResource Size.ControlHeightS}" />
+        </StackPanel>
+      </StackPanel>
+      <StackPanel IsVisible="{Binding ForgetTarget, Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="10">
+        <TextBlock Text="{Binding TargetName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{loc:Str HubForget}" TextWrapping="Wrap" />
+        <Button Content="{loc:Str QueuedRemove}" Command="{Binding ForgetCommand}" HorizontalAlignment="Stretch"
+                MinHeight="{DynamicResource Size.ControlHeightS}" />
+      </StackPanel>
+      <Button x:Name="HubCancelButton" IsVisible="{Binding !IsChoosing}" Classes="subtle"
+              Content="{loc:Str Cancel}" Command="{Binding BackCommand}" HorizontalAlignment="Stretch"
+              MinHeight="{DynamicResource Size.ControlHeightS}" />
+      <ProgressBar IsIndeterminate="{Binding IsBusy}" Height="3" MinHeight="2">
+        <ProgressBar.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.And}">
+            <Binding Path="IsBusy" />
+            <Binding Path="!Approval.IsWaiting" />
+          </MultiBinding>
+        </ProgressBar.IsVisible>
+      </ProgressBar>
+      <TextBlock x:Name="HubError" Text="{Binding Error}" TextWrapping="Wrap"
+                 IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Foreground="{DynamicResource Brush.DangerDefault}" Margin="8,0" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

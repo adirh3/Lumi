@@ -149,6 +149,10 @@ internal static class AppDataSnapshotFactory
                 RemoteUseDevTunnel = settings.RemoteUseDevTunnel,
                 RemoteTailscaleHttpsEnabled = settings.RemoteTailscaleHttpsEnabled,
                 RemoteDevTunnelId = settings.RemoteDevTunnelId,
+                HubEnabled = settings.HubEnabled,
+                HubDiscoverable = settings.HubDiscoverable,
+                RemoteHostId = settings.RemoteHostId,
+                HubComputers = [.. settings.HubComputers],
                 RemotePairedDevices = settings.RemotePairedDevices
                     .Select(CloneRemotePairedDevice)
                     .ToList(),
@@ -318,12 +322,15 @@ internal static class AppDataSnapshotFactory
             if (!remotePairedDevicesDirty)
             {
                 currentSnapshot.Settings.RemoteAccessEnabled = persistedSnapshot.Settings.RemoteAccessEnabled;
+                currentSnapshot.Settings.HubEnabled = persistedSnapshot.Settings.HubEnabled;
+                currentSnapshot.Settings.HubDiscoverable = persistedSnapshot.Settings.HubDiscoverable;
                 currentSnapshot.Settings.RemoteAccessPort = persistedSnapshot.Settings.RemoteAccessPort;
                 currentSnapshot.Settings.RemoteAllowInsecureLan = persistedSnapshot.Settings.RemoteAllowInsecureLan;
                 currentSnapshot.Settings.RemoteUseDevTunnel = persistedSnapshot.Settings.RemoteUseDevTunnel;
                 currentSnapshot.Settings.RemoteTailscaleHttpsEnabled = persistedSnapshot.Settings.RemoteTailscaleHttpsEnabled;
                 currentSnapshot.Settings.RemoteDevTunnelId = persistedSnapshot.Settings.RemoteDevTunnelId;
                 currentSnapshot.Settings.RemoteWebPushKey = persistedSnapshot.Settings.RemoteWebPushKey;
+                currentSnapshot.Settings.RemoteHostId = persistedSnapshot.Settings.RemoteHostId;
                 currentSnapshot.Settings.RemotePairedDevices = persistedSnapshot.Settings.RemotePairedDevices
                     .Select(CloneRemotePairedDevice)
                     .ToList();
@@ -371,12 +378,15 @@ internal static class AppDataSnapshotFactory
         if (!remotePairedDevicesDirty)
         {
             currentSnapshot.Settings.RemoteAccessEnabled = persistedSnapshot.Settings.RemoteAccessEnabled;
+            currentSnapshot.Settings.HubEnabled = persistedSnapshot.Settings.HubEnabled;
+            currentSnapshot.Settings.HubDiscoverable = persistedSnapshot.Settings.HubDiscoverable;
             currentSnapshot.Settings.RemoteAccessPort = persistedSnapshot.Settings.RemoteAccessPort;
             currentSnapshot.Settings.RemoteAllowInsecureLan = persistedSnapshot.Settings.RemoteAllowInsecureLan;
             currentSnapshot.Settings.RemoteUseDevTunnel = persistedSnapshot.Settings.RemoteUseDevTunnel;
             currentSnapshot.Settings.RemoteTailscaleHttpsEnabled = persistedSnapshot.Settings.RemoteTailscaleHttpsEnabled;
             currentSnapshot.Settings.RemoteDevTunnelId = persistedSnapshot.Settings.RemoteDevTunnelId;
             currentSnapshot.Settings.RemoteWebPushKey = persistedSnapshot.Settings.RemoteWebPushKey;
+            currentSnapshot.Settings.RemoteHostId = persistedSnapshot.Settings.RemoteHostId;
             currentSnapshot.Settings.RemotePairedDevices = persistedSnapshot.Settings.RemotePairedDevices
                 .Select(CloneRemotePairedDevice)
                 .ToList();
@@ -420,6 +430,7 @@ internal static class AppDataSnapshotFactory
             DeviceName = source.DeviceName,
             AllowLiveBrowser = source.AllowLiveBrowser,
             Token = source.Token,
+            IsComputer = source.IsComputer,
             PairedAt = source.PairedAt,
             LastSeenAt = source.LastSeenAt,
             WebPush = source.WebPush

@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mobile="using:Lumi.Mobile.Views"
+             xmlns:sc="using:StrataTheme.Controls"
+             x:Class="Lumi.Views.RemoteChatHost"
+             FontFamily="{DynamicResource Font.Family}" FontSize="{DynamicResource Font.SizeBody}"
+             TextOptions.TextRenderingMode="Antialias">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Lumi.Mobile/Styles/Icons.Mobile.axaml" />
+        <ResourceDictionary>
+          <ResourceDictionary.ThemeDictionaries>
+            <ResourceInclude x:Key="Dark" Source="avares://Lumi.Mobile/Styles/Colors.Mobile.Dark.axaml" />
+            <ResourceInclude x:Key="Light" Source="avares://Lumi.Mobile/Styles/Colors.Mobile.Light.axaml" />
+          </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- Inherit Strata's desktop type, spacing and controls. Only the companion shell's own
+           measurements need desktop values; importing Density.Touch would override both. -->
+      <x:Double x:Key="Font.SizeMeta">12.5</x:Double>
+      <x:Double x:Key="Font.LineHeightBody">18.62</x:Double>
+      <x:Double x:Key="Font.LineHeightMeta">17.5</x:Double>
+      <x:Double x:Key="Touch.MinTarget">38</x:Double>
+      <x:Double x:Key="Touch.RowHeight">38</x:Double>
+      <x:Double x:Key="Touch.IconSize">18</x:Double>
+      <x:Double x:Key="Mobile.Place.TitleSize">17</x:Double>
+      <x:Double x:Key="Mobile.Place.IconSize">18</x:Double>
+      <Thickness x:Key="Mobile.Place.Padding">10,0</Thickness>
+      <Thickness x:Key="Mobile.Navigation.HeaderMargin">12,8,12,6</Thickness>
+      <Thickness x:Key="Mobile.Page.HeaderMargin">14,10,14,8</Thickness>
+      <Thickness x:Key="Mobile.Page.ContentMargin">14,0,14,14</Thickness>
+      <Thickness x:Key="Mobile.Page.FormContentMargin">14,0,14,18</Thickness>
+      <Thickness x:Key="Mobile.Setup.ContentMargin">18,20,18,18</Thickness>
+      <!-- The sidebar's two lines, as beside local chats: words and glyphs start and end 18 px from its
+           edges, and surfaces 8 px. -->
+      <Thickness x:Key="Mobile.Drawer.HeaderMargin">18,8,18,6</Thickness>
+      <Thickness x:Key="Mobile.Drawer.ChatHeaderMargin">0,8,-14,0</Thickness>
+      <Thickness x:Key="Mobile.Drawer.RowMargin">8,1</Thickness>
+      <Thickness x:Key="Mobile.Drawer.RowPadding">10,6,8,6</Thickness>
+      <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">18,14,18,4</Thickness>
+      <CornerRadius x:Key="Mobile.Island.CornerRadius">18</CornerRadius>
+      <x:Double x:Key="Chat.ReadingColumnWidth">900</x:Double>
+      <Thickness x:Key="Mobile.Chat.ComposerHostPadding">16,8,16,16</Thickness>
+      <Thickness x:Key="Mobile.Chat.TranscriptPadding">16,10,16,16</Thickness>
+      <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-16,0,-16,-16</Thickness>
+      <x:Double x:Key="Mobile.Sheet.MaxWidth">460</x:Double>
+      <CornerRadius x:Key="Mobile.Sheet.CornerRadius">16</CornerRadius>
+      <x:Double x:Key="Mobile.Sheet.TitleSize">16</x:Double>
+      <Thickness x:Key="Mobile.Sheet.HeaderMargin">16,12,8,6</Thickness>
+      <x:Double x:Key="Mobile.Sheet.RowHeight">38</x:Double>
+      <Thickness x:Key="Mobile.Sheet.ItemMargin">6,1</Thickness>
+      <Thickness x:Key="Mobile.Sheet.ItemPadding">10,6</Thickness>
+      <Thickness x:Key="Mobile.Sheet.LabelMargin">16,10,16,4</Thickness>
+      <Thickness x:Key="Mobile.Sheet.ContentMargin">16,2,16,6</Thickness>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Lumi.Mobile/Styles/MobileStyles.axaml" />
+    <Style Selector="Button.touch:not(.icon)">
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <Style Selector="sc|StrataLineIcon.header-glyph">
+      <Setter Property="Width" Value="{DynamicResource Touch.IconSize}" />
+      <Setter Property="Height" Value="{DynamicResource Touch.IconSize}" />
+    </Style>
+    <Style Selector="ScrollViewer.mobile-scroll">
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+    <Style Selector="sc|StrataChatShell.mobile">
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet.safe-area /template/ Border#PART_Grip">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet Button.sheet-close">
+      <Setter Property="Margin" Value="8,-5,0,0" />
+    </Style>
+    <Style Selector="sc|StrataChatComposer.mobile /template/ Button#PART_SendButton,
+                     sc|StrataChatComposer.mobile /template/ Button#PART_VoiceButton">
+      <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
+    </Style>
+    <Style Selector="sc|StrataChatComposer.mobile /template/ Border#PART_Root">
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Padding" Value="6" />
+    </Style>
+    <Style Selector="sc|StrataChatComposer.mobile /template/ TextBox#PART_Input">
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+  </UserControl.Styles>
+  <mobile:MobileShellView x:Name="HubShell" />
+</UserControl>

@@ -176,7 +176,7 @@
   <data name="ConnectTitle" xml:space="preserve"><value>어디서나 나의 Lumi.</value></data>
   <data name="ConnectDescription" xml:space="preserve"><value>휴대폰에서 대화를 이어가고 컴퓨터의 작업을 처리하세요.</value></data>
   <data name="ConnectFirstOpen" xml:space="preserve"><value>먼저 컴퓨터에서 Lumi를 여세요</value></data>
-  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>설정 → 모바일에서 휴대폰 접근을 켜세요. 설정 링크를 열거나 아래에 주소를 입력하세요.</value></data>
+  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>설정 → 기기에서 네트워크를 선택하고 이 컴퓨터에 연결을 허용하세요. QR 코드를 스캔하거나 주소를 입력하세요.</value></data>
   <data name="PcAddress" xml:space="preserve"><value>컴퓨터 주소</value></data>
   <data name="PcAddressHelp" xml:space="preserve"><value>Lumi Desktop에 표시된 주소를 사용하세요.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>예: 100.100.20.10</value></data>
@@ -187,7 +187,7 @@
   <data name="FindNearby" xml:space="preserve"><value>주변 Lumi 찾기</value></data>
   <data name="Nearby" xml:space="preserve"><value>주변</value></data>
   <data name="OneLastStep" xml:space="preserve"><value>마지막 한 단계예요.</value></data>
-  <data name="PairCodeInstructions" xml:space="preserve"><value>컴퓨터의 설정 → 모바일에 있는 6자리 코드를 입력해 휴대폰을 페어링하세요.</value></data>
+  <data name="PairCodeInstructions" xml:space="preserve"><value>컴퓨터의 설정 → 기기에 있는 6자리 코드를 입력해 휴대폰을 페어링하세요.</value></data>
   <data name="PairCodeAccessible" xml:space="preserve"><value>6자리 페어링 코드</value></data>
   <data name="DifferentPc" xml:space="preserve"><value>다른 컴퓨터 사용</value></data>
   <data name="BackToChat" xml:space="preserve"><value>채팅으로 돌아가기</value></data>
@@ -295,7 +295,7 @@
   <data name="AddressReady" xml:space="preserve"><value>컴퓨터 주소가 준비됐어요. 아래에서 확인하고 계속을 누르세요.</value></data>
   <data name="ConfirmLanSearch" xml:space="preserve"><value>LAN 검색 전에 신뢰할 수 있는 네트워크 접근을 확인하세요.</value></data>
   <data name="LookingForLumi" xml:space="preserve"><value>네트워크에서 Lumi 찾는 중…</value></data>
-  <data name="NoLumiFound" xml:space="preserve"><value>Lumi를 찾지 못했어요. 컴퓨터에서 Lumi를 열고 휴대폰 접근을 켰는지 확인하거나 아래에 주소를 입력하세요.</value></data>
+  <data name="NoLumiFound" xml:space="preserve"><value>컴퓨터를 찾지 못했습니다. 다른 컴퓨터에서 같은 네트워크를 선택하고 ‘이 컴퓨터에 연결 허용’을 켜세요.</value></data>
   <data name="EnableLanBeforeContinuing" xml:space="preserve"><value>로컬 네트워크 연결은 암호화되지 않아요. 계속하기 전에 LAN 옵션을 켜세요.</value></data>
   <data name="DirectLanWarning" xml:space="preserve"><value>직접 LAN 연결은 암호화되지 않아요. 신뢰하는 네트워크에서만 LAN 옵션을 켜세요.</value></data>
   <data name="SayingHello" xml:space="preserve"><value>인사하는 중…</value></data>
@@ -652,7 +652,6 @@
   <data name="AndroidInstallHint" xml:space="preserve"><value>다운로드가 끝나면 APK를 열고 설치를 누르세요. Android가 이 브라우저의 설치 허용을 한 번 요청할 수 있어요.</value></data>
   <data name="OpenLumi" xml:space="preserve"><value>Lumi 열기</value></data>
   <data name="AndroidOpenHint" xml:space="preserve"><value>설치 후 이 페이지로 돌아와 계속하세요. Lumi가 없으면 앱 스토어 대신 공식 APK 다운로드가 열려요.</value></data>
-  <data name="AndroidEnterPairingCode" xml:space="preserve"><value>페어링 코드 입력</value></data>
   <data name="AndroidPairingHint" xml:space="preserve"><value>Lumi Desktop의 6자리 코드를 사용하세요. 한 번만 하면 돼요.</value></data>
   <data name="UseWebApp" xml:space="preserve"><value>대신 웹 앱 사용</value></data>
   <data name="AndroidVersionMatching" xml:space="preserve"><value>Lumi {0}, 이 데스크톱 릴리스와 일치해요.</value></data>
@@ -744,8 +743,8 @@
   <data name="Notifications" xml:space="preserve"><value>알림</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>이 휴대폰으로 알림 받기</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>{0}을(를) 떠나 있는 동안의 답변과 질문</value></data>
-  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0}이(가) 잠겨 있거나 {1}분 동안 키보드와 마우스 입력이 없으면 자리 비움으로 봐요. 컴퓨터의 설정 → 모바일에서 바꿀 수 있어요.</value></data>
-  <data name="NotificationsOffOnPc" xml:space="preserve"><value>{0}에서 휴대폰 알림이 꺼져 있어요. 컴퓨터의 Lumi에서 설정 → 모바일로 켜 주세요.</value></data>
+  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0}이(가) 잠겨 있거나 {1}분 동안 키보드와 마우스 입력이 없으면 자리 비움으로 봐요. 컴퓨터의 설정 → 기기에서 바꿀 수 있어요.</value></data>
+  <data name="NotificationsOffOnPc" xml:space="preserve"><value>{0}에서 휴대폰 알림이 꺼져 있어요. 컴퓨터의 Lumi에서 설정 → 기기로 켜 주세요.</value></data>
   <data name="NotificationsPcUpdateNeeded" xml:space="preserve"><value>알림을 받으려면 {0}의 Lumi를 업데이트하세요.</value></data>
   <data name="NotificationsBlocked" xml:space="preserve"><value>Android가 Lumi의 알림을 차단하고 있어요.</value></data>
   <data name="OpenSystemSettings" xml:space="preserve"><value>설정 열기</value></data>
@@ -777,7 +776,7 @@
   <data name="TurnOnNotifications" xml:space="preserve"><value>알림 켜기</value></data>
   <data name="NotNow" xml:space="preserve"><value>나중에</value></data>
   <data name="NotificationsBackgroundNote" xml:space="preserve"><value>바로 알려 드리기 위해 Lumi는 컴퓨터와 조용한 연결을 유지해요. Android에는 숨길 수 있는 무음 '연결됨' 알림으로 표시돼요.</value></data>
-  <data name="NotificationsNeedHttps" xml:space="preserve"><value>브라우저는 보안 주소(https)에서만 알림을 허용해요. 여기서 알림을 받으려면 {0}의 설정 → 모바일에서 Microsoft Dev Tunnel을 선택한 다음, 표시되는 코드로 Lumi를 여세요.</value></data>
+  <data name="NotificationsNeedHttps" xml:space="preserve"><value>브라우저는 보안 주소(https)에서만 알림을 허용해요. 여기서 알림을 받으려면 {0}의 설정 → 기기에서 Microsoft Dev Tunnel을 선택한 다음, 표시되는 코드로 Lumi를 여세요.</value></data>
   <data name="NotificationsNeedHomeScreen" xml:space="preserve"><value>iPhone과 iPad에서는 Lumi를 홈 화면에 추가하면 알림을 받을 수 있어요. 공유를 탭하고 홈 화면에 추가를 선택한 다음, 거기서 Lumi를 여세요.</value></data>
   <data name="NotificationsBrowserUnsupported" xml:space="preserve"><value>이 브라우저는 알림을 받을 수 없어요. Chrome, Edge, Firefox 또는 Safari를 사용해 보세요.</value></data>
   <data name="NotificationsBlockedWeb" xml:space="preserve"><value>브라우저가 Lumi의 알림을 차단하고 있어요. 사이트 설정에서 허용한 다음 Lumi로 돌아오세요.</value></data>
@@ -887,7 +886,7 @@
   <data name="ChatDefaults" xml:space="preserve"><value>채팅 기본 설정</value></data>
   <data name="ChatDefaultsModel" xml:space="preserve"><value>기본 AI 모델</value></data>
   <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>모델 처리 수준</value></data>
-  <data name="ChatDefaultsShared" xml:space="preserve"><value>이 설정은 컴퓨터에도 적용돼요.</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>이 기본 설정은 {0}의 채팅에 적용돼요.</value></data>
   <data name="ChatDefaultsNewChats" xml:space="preserve"><value>새 채팅</value></data>
   <data name="ChatDefaultsReplies" xml:space="preserve"><value>답변</value></data>
   <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>답변 길이</value></data>
@@ -965,7 +964,7 @@
   <data name="ShowOneChat" xml:space="preserve"><value>채팅 1개 표시</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>채팅 {0:N0}개 표시</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>실시간 브라우저</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>PC에서 설정 → 모바일로 이동하여 이 기기의 브라우저 접근을 허용한 후 다시 시도하세요.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>PC에서 설정 → 기기로 이동하여 이 기기의 브라우저 접근을 허용한 후 다시 시도하세요.</value></data>
   <data name="LiveBrowserUnavailable" xml:space="preserve"><value>브라우저를 사용할 수 없습니다. 탭이 열려 있고 다른 휴대폰에서 보고 있지 않은지 확인하세요.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>실시간 보기가 종료되었습니다. 작업을 반복하기 전에 페이지를 확인하세요.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>탭에 연결 중…</value></data>
@@ -1005,4 +1004,26 @@
   <data name="SourceFinish" xml:space="preserve"><value>PC에서 완료하세요</value></data>
   <data name="SourceConnected" xml:space="preserve"><value>연결됨: {0}</value></data>
   <data name="SourceNote" xml:space="preserve"><value>채팅에서 검색 또는 모니터링을 요청하세요. PC에서 로그인하세요.</value></data>
+  <data name="HubTailscale" xml:space="preserve"><value>Tailscale</value></data>
+  <data name="HubWifi" xml:space="preserve"><value>로컬 Wi-Fi</value></data>
+  <data name="HubWrongNetwork" xml:space="preserve"><value>다른 네트워크의 주소입니다. 먼저 네트워크를 전환하세요.</value></data>
+  <data name="HubLocalSettings" xml:space="preserve"><value>모양이나 네트워크 설정을 변경하려면 제목 표시줄에서 ‘이 PC’를 선택하세요.</value></data>
+  <data name="HubDevices" xml:space="preserve"><value>기기</value></data>
+  <data name="HubThisPc" xml:space="preserve"><value>이 PC</value></data>
+  <data name="HubConnect" xml:space="preserve"><value>연결</value></data>
+  <data name="HubMissing" xml:space="preserve"><value>컴퓨터를 찾을 수 없나요?</value></data>
+  <data name="HubWebAddress" xml:space="preserve"><value>이 네트워크에 있는 다른 컴퓨터의 Lumi 웹 주소를 입력하세요.</value></data>
+  <data name="HubWebDraft" xml:space="preserve"><value>아직 보내지 않은 내용 중 일부를 복원할 수 없어요. 컴퓨터를 전환하기 전에 작업을 마치거나 해당 내용을 지우세요.</value></data>
+  <data name="HubWebOpenFailed" xml:space="preserve"><value>해당 컴퓨터의 웹 앱을 열 수 없어요. 다시 시도하세요.</value></data>
+  <data name="HubScan" xml:space="preserve"><value>휴대폰 카메라로 Android 설정 QR 코드를 스캔하거나 컴퓨터 주소를 입력하세요.</value></data>
+  <data name="HubForget" xml:space="preserve"><value>저장된 연결을 삭제할까요? 액세스도 취소하려면 다른 컴퓨터에서도 이 기기를 삭제하세요.</value></data>
+  <data name="HubPair" xml:space="preserve"><value>다른 컴퓨터에서 설정 → 기기 → 이 컴퓨터에 액세스 → 컴퓨터 페어링을 열고 여섯 자리 코드를 입력하세요.</value></data>
+  <data name="HubBusy" xml:space="preserve"><value>컴퓨터를 전환하기 전에 현재 작업을 마치거나 변경 사항을 저장하세요.</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>{0}에서 승인 대기 중…</value></data>
+  <data name="PairCompare" xml:space="preserve"><value>번호가 같은지 확인한 다음 컴퓨터에서 허용 및 기억을 선택하세요.</value></data>
+  <data name="PairUseCode" xml:space="preserve"><value>코드 사용</value></data>
+  <data name="PairRequest" xml:space="preserve"><value>승인 요청</value></data>
+  <data name="PairRequestBusy" xml:space="preserve"><value>다른 요청이 진행 중이거나 방금 닫혔어요. 잠시 후 다시 시도하세요.</value></data>
+  <data name="PairNotApproved" xml:space="preserve"><value>요청이 거절되었거나 만료됐어요. 액세스가 허용되지 않았어요.</value></data>
+  <data name="PairInvitationExpired" xml:space="preserve"><value>초대가 만료되었거나 이미 사용됐어요. 컴퓨터에서 새 QR 코드를 스캔하세요.</value></data>
 </root>

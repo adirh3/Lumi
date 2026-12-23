@@ -123,6 +123,41 @@ public sealed class RemoteEventDeliveryTests
     }
 
     [Fact]
+    public async Task WebKitBootstrapPingFlushesSeparatelyOnceAndSkipsBackgroundStreams()
+    {
+        var time = new ManualTimeProvider();
+        var visible = new RecordingStream();
+        var hidden = new RecordingStream();
+        using var foreground = new RemoteEventClient(visible, "foreground", time: time);
+        using var background = new RemoteEventClient(hidden, "background", time: time);
+        using var cancellation = new CancellationTokenSource();
+        var snapshot = new RemoteEventFrame(RemoteProtocol.Events.Snapshot, "{}");
+        foreground.Enqueue(snapshot);
+        background.Enqueue(snapshot);
+        var writers = Task.WhenAll(
+            foreground.RunAsync(cancellation.Token, pingAfterBootstrap: true),
+            background.RunAsync(cancellation.Token, pingAfterBootstrap: true));
+        try
+        {
+            await WaitUntilAsync(() => foreground.FlushCount == 1 && background.FlushCount == 1);
+            Assert.Equal(snapshot.ToWire(), visible.Text);
+            background.TryUpdateSubscription(new() { IsForeground = false }, out _, out _);
+            time.Advance(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => foreground.FlushCount == 2);
+            time.Advance(TimeSpan.FromMinutes(1));
+            await BarrierAsync(foreground, visible);
+            await BarrierAsync(background, hidden);
+            Assert.Single(Frames(visible.Text, RemoteProtocol.Events.Ping));
+            Assert.Empty(Frames(hidden.Text, RemoteProtocol.Events.Ping));
+        }
+        finally
+        {
+            cancellation.Cancel();
+            await writers;
+        }
+    }
+
+    [Fact]
     public async Task PhoneCadenceSendsEachBatchWithOneFlush()
     {
         var chatId = Guid.NewGuid();

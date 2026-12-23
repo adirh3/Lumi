@@ -180,7 +180,7 @@
   <data name="ConnectTitle" xml:space="preserve"><value>随时随地，使用你的 Lumi。</value></data>
   <data name="ConnectDescription" xml:space="preserve"><value>在手机上继续对话，远程操作计算机完成任务。</value></data>
   <data name="ConnectFirstOpen" xml:space="preserve"><value>首先，在计算机上打开 Lumi</value></data>
-  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>前往设置 → 移动端并开启手机访问。打开设置链接，或在下方输入地址。</value></data>
+  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>在“设置”→“设备”中选择网络并允许连接此电脑。请扫描二维码或输入地址。</value></data>
   <data name="PcAddress" xml:space="preserve"><value>计算机地址</value></data>
   <data name="PcAddressHelp" xml:space="preserve"><value>使用 Lumi 桌面端显示的地址。</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>例如：100.100.20.10</value></data>
@@ -191,7 +191,7 @@
   <data name="FindNearby" xml:space="preserve"><value>查找附近的 Lumi</value></data>
   <data name="Nearby" xml:space="preserve"><value>附近</value></data>
   <data name="OneLastStep" xml:space="preserve"><value>最后一步。</value></data>
-  <data name="PairCodeInstructions" xml:space="preserve"><value>输入计算机上设置 → 移动端中的 6 位代码，即可配对此手机。</value></data>
+  <data name="PairCodeInstructions" xml:space="preserve"><value>输入计算机上设置 → 设备中的 6 位代码，即可配对此手机。</value></data>
   <data name="PairCodeAccessible" xml:space="preserve"><value>六位配对码</value></data>
   <data name="DifferentPc" xml:space="preserve"><value>使用其他计算机</value></data>
   <data name="BackToChat" xml:space="preserve"><value>返回聊天</value></data>
@@ -299,7 +299,7 @@
   <data name="AddressReady" xml:space="preserve"><value>计算机地址已就绪。检查下方地址后，点击“继续”。</value></data>
   <data name="ConfirmLanSearch" xml:space="preserve"><value>搜索局域网前，请确认允许访问可信网络。</value></data>
   <data name="LookingForLumi" xml:space="preserve"><value>正在网络中查找 Lumi…</value></data>
-  <data name="NoLumiFound" xml:space="preserve"><value>未找到 Lumi。请确保计算机上的 Lumi 已打开并启用手机访问，或在下方输入地址。</value></data>
+  <data name="NoLumiFound" xml:space="preserve"><value>未找到电脑。在另一台电脑上选择相同的网络并开启“允许连接此电脑”。</value></data>
   <data name="EnableLanBeforeContinuing" xml:space="preserve"><value>本地网络连接未加密。继续前，请启用局域网选项。</value></data>
   <data name="DirectLanWarning" xml:space="preserve"><value>直连局域网不会加密。请仅在可信网络中启用局域网选项。</value></data>
   <data name="SayingHello" xml:space="preserve"><value>正在打招呼…</value></data>
@@ -656,7 +656,6 @@
   <data name="AndroidInstallHint" xml:space="preserve"><value>下载完成后，打开 APK 并点击安装。Android 可能会要求你允许此浏览器安装应用一次。</value></data>
   <data name="OpenLumi" xml:space="preserve"><value>打开 Lumi</value></data>
   <data name="AndroidOpenHint" xml:space="preserve"><value>安装后返回此页面并继续。如果未安装 Lumi，此按钮会打开官方 APK 下载，而非应用商店。</value></data>
-  <data name="AndroidEnterPairingCode" xml:space="preserve"><value>输入配对码</value></data>
   <data name="AndroidPairingHint" xml:space="preserve"><value>使用 Lumi 桌面端显示的 6 位代码。只需操作一次。</value></data>
   <data name="UseWebApp" xml:space="preserve"><value>改用网页版</value></data>
   <data name="AndroidVersionMatching" xml:space="preserve"><value>Lumi {0}，与此桌面版匹配。</value></data>
@@ -748,8 +747,8 @@
   <data name="Notifications" xml:space="preserve"><value>通知</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>在这部手机上通知我</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>离开 {0} 时收到的回复和问题</value></data>
-  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} 锁定时，或 {1} 分钟没有键盘和鼠标操作后，会视为你已离开。可以在电脑上的 设置 → 移动端 中更改。</value></data>
-  <data name="NotificationsOffOnPc" xml:space="preserve"><value>{0} 上的手机通知已关闭。请在电脑上的 Lumi 中通过 设置 → 移动端 开启。</value></data>
+  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} 锁定时，或 {1} 分钟没有键盘和鼠标操作后，会视为你已离开。可以在电脑上的 设置 → 设备 中更改。</value></data>
+  <data name="NotificationsOffOnPc" xml:space="preserve"><value>{0} 上的手机通知已关闭。请在电脑上的 Lumi 中通过 设置 → 设备 开启。</value></data>
   <data name="NotificationsPcUpdateNeeded" xml:space="preserve"><value>请更新 {0} 上的 Lumi 以接收通知。</value></data>
   <data name="NotificationsBlocked" xml:space="preserve"><value>Android 正在阻止 Lumi 的通知。</value></data>
   <data name="OpenSystemSettings" xml:space="preserve"><value>打开设置</value></data>
@@ -781,7 +780,7 @@
   <data name="TurnOnNotifications" xml:space="preserve"><value>开启通知</value></data>
   <data name="NotNow" xml:space="preserve"><value>暂不</value></data>
   <data name="NotificationsBackgroundNote" xml:space="preserve"><value>为了即时通知你，Lumi 会与你的电脑保持一个静默连接。Android 会将其显示为一条可隐藏的静默“已连接”通知。</value></data>
-  <data name="NotificationsNeedHttps" xml:space="preserve"><value>浏览器只允许在安全地址（https）上显示通知。要在这里接收通知，请在 {0} 的 设置 → 移动端 中选择 Microsoft Dev Tunnel，然后通过显示的二维码打开 Lumi。</value></data>
+  <data name="NotificationsNeedHttps" xml:space="preserve"><value>浏览器只允许在安全地址（https）上显示通知。要在这里接收通知，请在 {0} 的 设置 → 设备 中选择 Microsoft Dev Tunnel，然后通过显示的二维码打开 Lumi。</value></data>
   <data name="NotificationsNeedHomeScreen" xml:space="preserve"><value>在 iPhone 和 iPad 上，将 Lumi 添加到主屏幕后即可使用通知：轻点“分享”，再轻点“添加到主屏幕”，然后从主屏幕打开 Lumi。</value></data>
   <data name="NotificationsBrowserUnsupported" xml:space="preserve"><value>此浏览器无法接收通知。请试试 Chrome、Edge、Firefox 或 Safari。</value></data>
   <data name="NotificationsBlockedWeb" xml:space="preserve"><value>你的浏览器正在阻止 Lumi 的通知。请在网站设置中允许通知，然后返回 Lumi。</value></data>
@@ -891,7 +890,7 @@
   <data name="ChatDefaults" xml:space="preserve"><value>聊天默认设置</value></data>
   <data name="ChatDefaultsModel" xml:space="preserve"><value>默认 AI 模型</value></data>
   <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>模型处理强度</value></data>
-  <data name="ChatDefaultsShared" xml:space="preserve"><value>这些偏好设置也会应用到你的电脑。</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>这些默认设置适用于 {0} 上的聊天。</value></data>
   <data name="ChatDefaultsNewChats" xml:space="preserve"><value>新聊天</value></data>
   <data name="ChatDefaultsReplies" xml:space="preserve"><value>回复</value></data>
   <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>回复长度</value></data>
@@ -969,7 +968,7 @@
   <data name="ShowOneChat" xml:space="preserve"><value>显示 1 个聊天</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>显示 {0:N0} 个聊天</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>实时浏览器</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>在电脑上打开设置 → 移动设备，允许此设备访问浏览器，然后重试。</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>在电脑上打开设置 → 设备，允许此设备访问浏览器，然后重试。</value></data>
   <data name="LiveBrowserUnavailable" xml:space="preserve"><value>浏览器不可用。请确认此聊天有打开的标签页且没有其他手机正在查看。</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>实时视图已结束。重复操作前请先检查页面。</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>正在连接标签页…</value></data>
@@ -1009,4 +1008,26 @@
   <data name="SourceFinish" xml:space="preserve"><value>在电脑上完成</value></data>
   <data name="SourceConnected" xml:space="preserve"><value>已连接：{0}</value></data>
   <data name="SourceNote" xml:space="preserve"><value>在聊天中要求搜索或关注此来源。在电脑上管理登录。</value></data>
+  <data name="HubTailscale" xml:space="preserve"><value>Tailscale</value></data>
+  <data name="HubWifi" xml:space="preserve"><value>本地 Wi-Fi</value></data>
+  <data name="HubWrongNetwork" xml:space="preserve"><value>此地址属于其他网络。请先切换网络。</value></data>
+  <data name="HubLocalSettings" xml:space="preserve"><value>如需更改外观或网络设置，请在标题栏中选择“此电脑”。</value></data>
+  <data name="HubDevices" xml:space="preserve"><value>设备</value></data>
+  <data name="HubThisPc" xml:space="preserve"><value>此电脑</value></data>
+  <data name="HubConnect" xml:space="preserve"><value>连接</value></data>
+  <data name="HubMissing" xml:space="preserve"><value>找不到电脑？</value></data>
+  <data name="HubWebAddress" xml:space="preserve"><value>输入此网络中另一台电脑的 Lumi 网址。</value></data>
+  <data name="HubWebDraft" xml:space="preserve"><value>部分未发送的内容无法恢复。请先完成或清除这些内容，再切换电脑。</value></data>
+  <data name="HubWebOpenFailed" xml:space="preserve"><value>无法打开该电脑的网页应用。请重试。</value></data>
+  <data name="HubScan" xml:space="preserve"><value>用手机相机扫描电脑上的 Android 设置二维码，或输入电脑地址。</value></data>
+  <data name="HubForget" xml:space="preserve"><value>移除已保存的连接？如需同时撤销访问权限，请在另一台电脑上移除此设备。</value></data>
+  <data name="HubPair" xml:space="preserve"><value>在另一台电脑上打开“设置 → 设备 → 访问此电脑 → 配对电脑”，然后输入六位数代码。</value></data>
+  <data name="HubBusy" xml:space="preserve"><value>请先完成当前操作或保存更改，再切换电脑。</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>正在等待 {0} 批准…</value></data>
+  <data name="PairCompare" xml:space="preserve"><value>核对数字是否相同，然后在电脑上选择“允许并记住”。</value></data>
+  <data name="PairUseCode" xml:space="preserve"><value>改用配对码</value></data>
+  <data name="PairRequest" xml:space="preserve"><value>请求批准</value></data>
+  <data name="PairRequestBusy" xml:space="preserve"><value>另一条请求仍在处理或刚刚关闭。请稍后重试。</value></data>
+  <data name="PairNotApproved" xml:space="preserve"><value>请求已被拒绝或已过期。未授予访问权限。</value></data>
+  <data name="PairInvitationExpired" xml:space="preserve"><value>邀请已过期或已使用。请扫描电脑上的新二维码。</value></data>
 </root>

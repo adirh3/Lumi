@@ -240,6 +240,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(ShowMenuButton))]
     [NotifyPropertyChangedFor(nameof(ShowHeaderNewChat))]
     [NotifyPropertyChangedFor(nameof(ShowBackToChats))]
+    [NotifyPropertyChangedFor(nameof(HasOtherComputers))]
     [NotifyPropertyChangedFor(nameof(CanManageOpenChat))]
     [NotifyPropertyChangedFor(nameof(ShowOpenChatReadStateAction))]
     [NotifyPropertyChangedFor(nameof(CanChangeProjectScope))]
@@ -349,18 +350,22 @@ public sealed partial class MobileShellViewModel :
     /// The phone's copy, already opened. A host whose storage answers only later opens it before the app starts;
     /// otherwise it is read here.
     /// </param>
+    /// <param name="hub">What switches this session to another computer, in the desktop and Android apps.</param>
     internal MobileShellViewModel(
         LumiRemoteClient? client,
         ILumiDiscoveryClient? discovery,
         IMobileSettingsStore? store,
         Action<Action>? post,
         RemoteConnectionOptions? connection,
-        PhoneCopy? copy)
+        PhoneCopy? copy,
+        HubViewModel? hub = null)
     {
         _store = store ?? new MobileSettingsStore();
         _settings = _store.Load();
         _copy = copy ?? PhoneCopy.OpenAsync(_store, _settings).GetAwaiter().GetResult();
-        Strings.Load(_settings.Language);
+        Hub = hub;
+        if (!IsDesktopHub)
+            Strings.Load(_settings.Language);
         _language = Strings.Language;
         ChatScopeTitle = ChatScopeDescription = Strings.Get("AllChats");
         PickerStatuses = Enum.GetValues<ChatFilterStatus>().Select(status => new ChatFilterChoice(status)).ToArray();
@@ -623,10 +628,14 @@ public sealed partial class MobileShellViewModel :
 
         if (_settings is { BaseUrl.Length: > 0, Token.Length: > 0 })
         {
-            Client.Configure(_settings.BaseUrl, _settings.Token);
+            Client.Configure(_settings.BaseUrl, _settings.Token, _settings.HostId);
             HostName = _settings.HostName;
             IsPaired = true;
         }
+
+        ComputerPicker = Hub is not null ? IsDesktopHub ? null : Hub
+            : _openComputerWebApp is null ? null
+            : WebHubViewModel.TryCreate(this, MobilePlatformServices.HostEnvironment.FixedBaseUrl);
 
         InitializeNotifications();
     }
@@ -975,13 +984,13 @@ public sealed partial class MobileShellViewModel :
     /// New chat is the top right of the chat's title bar in every layout, balancing the back or sidebar
     /// button at its left. A docked list beside the chat leaves it to the chat's bar.
     /// </summary>
-    public bool ShowHeaderNewChat => IsPaired;
+    public bool ShowHeaderNewChat => IsPaired && !HasDesktopSidebar;
 
     /// <summary>
     /// The chat list carries New chat beside search only when it is a screen of its own; docked beside
     /// a chat, the chat's title bar has it.
     /// </summary>
-    public bool ShowListNewChat => !CanDockDrawer || HasPendingShare;
+    public bool ShowListNewChat => HasDesktopSidebar || !CanDockDrawer || HasPendingShare;
 
     private void NotifyProjectSwitcherChanged()
     {
@@ -1003,6 +1012,8 @@ public sealed partial class MobileShellViewModel :
     {
         if (!value)
         {
+            if (ComputerPicker is WebHubViewModel picker)
+                picker.IsOpen = false;
             Chat.CloseLiveBrowser();
             IsProjectPickerOpen = false;
             IsWebAppInstallPromptOpen = false;
@@ -1076,6 +1087,8 @@ public sealed partial class MobileShellViewModel :
     {
         if (!catalogOnly || !_hasFullLibrary)
             Library.Apply(library);
+        else if (library.CatalogMemoryCount is { } count)
+            Library.MemoryCount = count;
         _hasFullLibrary |= !catalogOnly;
         SyncProjects(library.Projects);
         Chat.ApplyLibraryCatalogs(library, reconcileSelections);
@@ -1095,7 +1108,7 @@ public sealed partial class MobileShellViewModel :
 
     public bool CanReloadWebApp => _reloadWebApp is not null;
 
-    public bool ShowGatewaySignInAction => IsGatewaySignInRequired && _signInToGateway is not null;
+    public bool ShowGatewaySignInAction => IsGatewaySignInRequired && (_signInToGateway is not null || IsDesktopHub);
 
     private bool CanStartWebAppUpdate =>
         _applyWebAppUpdate is not null
@@ -1232,6 +1245,12 @@ public sealed partial class MobileShellViewModel :
     {
         if (!ShowGatewaySignInAction)
             return;
+        if (Hub is { IsDesktop: true } hub)
+        {
+            hub.Open();
+            hub.SignInCommand.Execute(null);
+            return;
+        }
         SaveResumeState();
         _signInToGateway?.Invoke();
     }
@@ -1671,7 +1690,9 @@ public sealed partial class MobileShellViewModel :
     /// Phones use the full screen. Larger layouts keep a readable pane width or honour the hinge.
     /// </summary>
     public double DrawerWidth => CanDockDrawer
-        ? Layout.ListPaneWidth
+        ? PreferredDrawerWidth is { } width
+            ? Math.Min(width, Layout.Width - MobileLayoutState.MinimumDetailPaneWidth)
+            : Layout.ListPaneWidth
         : IsPhoneLayout ? Layout.Width + SafeArea.Left + SafeArea.Right : Math.Min(360, Layout.Width);
 
     /// <summary>Final reserved width. The view follows drawer progress between these endpoints.</summary>
@@ -1680,7 +1701,7 @@ public sealed partial class MobileShellViewModel :
         : IsDrawerDocked ? DrawerWidth : 0;
 
     /// <summary>The shared expander lives beside the chat title in both phone and tablet layouts.</summary>
-    public bool ShowMenuButton => IsPaired;
+    public bool ShowMenuButton => IsPaired && !HasDesktopSidebar;
 
     /// <summary>One pane: the button returns to the list. Two panes: it shows or hides the list.</summary>
     public bool ShowBackToChats => IsPaired && !CanDockDrawer;
@@ -1799,9 +1820,9 @@ public sealed partial class MobileShellViewModel :
             SettingsSection = parsed;
     }
 
-    /// <summary>The page a wide Settings shows beside its list: the chosen one, or Appearance.</summary>
+    /// <summary>The page a wide Settings shows beside its list: the chosen one, or the first.</summary>
     public SettingsSection VisibleSettingsSection => SettingsSection == SettingsSection.None && IsTwoPane
-        ? SettingsSection.Appearance
+        ? FirstSettingsSection
         : SettingsSection;
 
     public bool ShowSettingsDetail => VisibleSettingsSection != SettingsSection.None;
@@ -1942,6 +1963,7 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(CanDockDrawer));
         OnPropertyChanged(nameof(NavigationToggleLabel));
         OnPropertyChanged(nameof(IsDrawerDocked));
+        OnPropertyChanged(nameof(HasDesktopSidebar));
         OnPropertyChanged(nameof(IsNavigationCoveringContent));
         OnPropertyChanged(nameof(CanDragDrawer));
         OnPropertyChanged(nameof(IsDrawerOverlay));
@@ -2073,6 +2095,11 @@ public sealed partial class MobileShellViewModel :
     [RelayCommand]
     private void GoBack()
     {
+        if (ComputerPicker is { IsOpen: true } picker)
+        {
+            picker.IsOpen = false;
+            return;
+        }
         if (IsWebAppInstallPromptOpen)
         {
             DismissWebAppInstall();
@@ -2171,6 +2198,7 @@ public sealed partial class MobileShellViewModel :
 
     /// <summary>True when the system back gesture has something of ours to dismiss.</summary>
     public bool CanGoBack =>
+        ComputerPicker?.IsOpen == true ||
         IsWebAppInstallPromptOpen ||
         IsKeepChatsPromptOpen ||
         (!IsPaired && Connect.IsCodeStep) ||
@@ -2485,17 +2513,18 @@ public sealed partial class MobileShellViewModel :
     /// </summary>
     public async Task StartAsync()
     {
+        // A web invitation can complete pairing here and start the authenticated stream in turn.
+        if (!IsPaired)
+        {
+            await Connect.InitializeAsync();
+            return;
+        }
+
         var restartOnboarding = false;
         await _startGate.WaitAsync();
         try
         {
-            if (!IsPaired)
-            {
-                await Connect.InitializeAsync();
-                return;
-            }
-
-            if (!_isApplicationActive
+            if (!IsPaired || !_isApplicationActive
                 || Client.BaseUrl is not { Length: > 0 } baseUrl)
             {
                 return;
@@ -2543,7 +2572,7 @@ public sealed partial class MobileShellViewModel :
                         await _connection.WaitAsync(delay, request.Token);
                     }
                 }
-                catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
+                catch (OperationCanceledException) when (request.IsCancellationRequested)
                 {
                     return;
                 }
@@ -2556,8 +2585,11 @@ public sealed partial class MobileShellViewModel :
                     return;
                 }
 
-                if (!Client.SupportsScopedEvents)
+                if (!Client.SupportsScopedEvents || IsDesktopHub && !Client.SupportsDevices)
+                {
+                    ConnectionMessage = Strings.Get("VersionMismatch");
                     return;
+                }
 
                 if (!hello.IsPaired)
                 {
@@ -2600,21 +2632,28 @@ public sealed partial class MobileShellViewModel :
         if (string.Equals(current, request.BaseUrl, StringComparison.OrdinalIgnoreCase))
             return Task.CompletedTask;
 
-        ConnectionMessage =
-            Strings.Get("AlreadyPaired", HostName);
+        if (Hub is not null)
+            Hub.OpenAddress(request);
+        else
+            ConnectionMessage = Strings.Get("AlreadyPaired", HostName);
         return Task.CompletedTask;
     }
 
     private async Task OnPairedAsync(string baseUrl, string hostName)
     {
+        if (_lifetime.IsCancellationRequested)
+            return;
         await Client.StopEventStreamAsync();
         BeginConnectionGeneration();
         BeginHostGeneration();
-        Client.Configure(baseUrl, Client.Token);
+        _settings.HostId = Client.PairedHostId;
+        Client.Configure(baseUrl, Client.Token, _settings.HostId);
         ResetHostScopedState();
         _settings.BaseUrl = baseUrl;
         _settings.Token = Client.Token ?? "";
         _settings.HostName = hostName;
+        if (Hub is { IsDesktop: false })
+            _settings.DiscoverOnLocalNetwork = HubPickerViewModel.NetworkOf(baseUrl) == RemoteNetwork.LocalNetwork;
         await _store.SavePairingAsync(_settings);
 
         // A phone that keeps its chats keeps the new PC's too.
@@ -2654,10 +2693,13 @@ public sealed partial class MobileShellViewModel :
         // A live stream on a desktop that keeps background subscriptions quiet survives a short app
         // switch: a file picker, the share sheet or a glance elsewhere resumes without reconnecting.
         // A handshake, a retry pause or an older desktop stops at once, as before.
-        var keepStream = _connection.BackgroundGrace > TimeSpan.Zero
+        // A page navigating to another computer is unloading, not pausing. WebKit rejects a
+        // background subscription POST during that navigation; release this stream instead.
+        var keepStream = !_leavingForAnotherComputer && _connection.BackgroundGrace > TimeSpan.Zero
                          && Client.SupportsResumePing
                          && Client.IsEventStreamActive
                          && Client.State == RemoteLinkState.Connected;
+        _leavingForAnotherComputer = false;
         if (!keepStream)
             BeginConnectionGeneration();
         Task transport;
@@ -2931,6 +2973,7 @@ public sealed partial class MobileShellViewModel :
 
     private RemoteEventSubscription BuildEventSubscription(bool receiveLatest = false) => new()
     {
+        WindowId = Client.WindowId,
         Generation = Interlocked.Increment(ref _subscriptionGeneration),
         ChatId = Page == MobilePage.Chat && Chat.ChatId != Guid.Empty
             ? Chat.ChatId
@@ -3101,10 +3144,12 @@ public sealed partial class MobileShellViewModel :
 
     private void ClearPairedState()
     {
+        var previous = new RemoteComputer(HostName, _settings.BaseUrl);
         BeginConnectionGeneration();
         BeginHostGeneration();
 
         _settings.BaseUrl = "";
+        _settings.HostId = null;
         _settings.Token = "";
         _settings.HostName = "";
         _store.Save(_settings);
@@ -3120,6 +3165,8 @@ public sealed partial class MobileShellViewModel :
         ApplyNotificationConnection();
         Connect.Reset();
         ResetHostScopedState();
+        if (previous.BaseUrl.Length > 0)
+            _ = Hub?.OnRevokedAsync(this, previous);
     }
 
     private Task RestartOnboardingAsync()
@@ -4735,7 +4782,12 @@ public sealed partial class MobileShellViewModel :
 
     public async Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command)
     {
-        BeginPendingRemoteAction();
+        if (Hub is not null)
+            command.KeepHostInBackground = true;
+        // A read receipt belongs to the old connection and is safe to cancel on a Hub switch.
+        var trackAction = Hub is null || command.Action != RemoteProtocol.Actions.OpenChat;
+        if (trackAction)
+            BeginPendingRemoteAction();
         try
         {
             var generation = Volatile.Read(ref _connectionGeneration);
@@ -4764,7 +4816,8 @@ public sealed partial class MobileShellViewModel :
         }
         finally
         {
-            EndPendingRemoteAction();
+            if (trackAction)
+                EndPendingRemoteAction();
         }
     }
 
@@ -4967,13 +5020,19 @@ public sealed partial class MobileShellViewModel :
 
     public async ValueTask DisposeAsync()
     {
+        if (ComputerPicker is WebHubViewModel picker)
+            await picker.DisposeAsync();
+        Connect.Approval.UseCode();
         SaveResumeState();
         Chat.CloseLiveBrowser();
+        Client.StreamFrameReceived -= OnFrameReceived;
+        Client.StateChanged -= OnClientStateChanged;
         YieldReadAhead();
         StoreChatList();
         await _copy.FlushAsync();
         _connectionSlowDue?.Dispose();
         await _lifetime.CancelAsync();
+        await _startGate.WaitAsync();
 
         Task? transcriptLoop;
         lock (_transcriptRefreshSync)
@@ -5067,7 +5126,7 @@ public sealed partial class MobileShellViewModel :
     private void PostForConnection(long generation, Action action) =>
         _post(() =>
         {
-            if (generation == Volatile.Read(ref _connectionGeneration))
+            if (!_lifetime.IsCancellationRequested && generation == Volatile.Read(ref _connectionGeneration))
                 action();
         });
 }

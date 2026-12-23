@@ -379,6 +379,8 @@ public interface IMobileHostEnvironment
 
     Action? ReloadWebApp => null;
 
+    Func<string, bool>? OpenComputerWebApp => null;
+
     Action? SignInToGateway => null;
 
     Action? ApplyWebAppUpdate => null;

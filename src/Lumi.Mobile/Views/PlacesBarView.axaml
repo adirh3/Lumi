@@ -45,10 +45,10 @@
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
     <Style Selector="Button.place">
-      <Setter Property="Height" Value="52" />
-      <Setter Property="MinHeight" Value="52" />
+      <Setter Property="Height" Value="{DynamicResource Size.ControlHeightM}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightM}" />
       <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Padding" Value="13,0" />
+      <Setter Property="Padding" Value="{DynamicResource Mobile.Place.Padding}" />
       <Setter Property="CornerRadius" Value="26" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -71,8 +71,8 @@
     </Style>
     <!-- As on the desktop, the places you are not in are quiet glyphs, and the open one takes the accent. -->
     <Style Selector="Button.place PathIcon">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
+      <Setter Property="Width" Value="{DynamicResource Mobile.Place.IconSize}" />
+      <Setter Property="Height" Value="{DynamicResource Mobile.Place.IconSize}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="Opacity" Value="0.8" />
@@ -113,8 +113,8 @@
          layer's paint, which would show a brighter knob where it overlaps its track, so the group is dimmed
          by an opacity mask, which composites it as a single layer. -->
     <Style Selector="Button.place Panel.place-tune">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
+      <Setter Property="Width" Value="{DynamicResource Mobile.Place.IconSize}" />
+      <Setter Property="Height" Value="{DynamicResource Mobile.Place.IconSize}" />
       <Setter Property="OpacityMask" Value="#CCFFFFFF" />
       <Setter Property="Transitions">
         <Transitions>

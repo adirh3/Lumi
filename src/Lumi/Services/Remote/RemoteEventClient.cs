@@ -84,6 +84,7 @@ internal sealed class RemoteEventClient : IDisposable
     internal long WrittenFrames => Interlocked.Read(ref _writtenFrames);
     internal long FlushCount => Interlocked.Read(ref _flushCount);
     internal bool IsForeground => Volatile.Read(ref _subscription).IsForeground;
+    internal Guid? WindowId => Volatile.Read(ref _subscription).WindowId;
     internal bool WantsNewChatExperience
     {
         get
@@ -382,8 +383,17 @@ internal sealed class RemoteEventClient : IDisposable
     }
 
     /// <summary>Writes batches until the client disconnects or the server shuts down.</summary>
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task RunAsync(CancellationToken cancellationToken, bool pingAfterBootstrap = false)
     {
+        // A busy WebKit reader can withhold the last chunk until another write (WebKit 330332).
+        // Arm one ping only after the snapshot flush, so it cannot share the snapshot's batch.
+        using var bootstrapPing = pingAfterBootstrap
+            ? _time.CreateTimer(_ =>
+            {
+                if (IsForeground && !Enqueue(new RemoteEventFrame(RemoteProtocol.Events.Ping, "{}"), RemoteProtocol.Events.Ping))
+                    Dispose();
+            }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan)
+            : null;
         var batch = new List<byte[]>();
         try
         {
@@ -434,6 +444,8 @@ internal sealed class RemoteEventClient : IDisposable
 
                 await _stream.FlushAsync(deadline.Token).ConfigureAwait(false);
                 _lastFlushTimestamp = _time.GetTimestamp();
+                if (!_hasFlushed)
+                    bootstrapPing?.Change(TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
                 _hasFlushed = true;
                 Interlocked.Add(ref _writtenFrames, batch.Count);
                 Interlocked.Increment(ref _flushCount);

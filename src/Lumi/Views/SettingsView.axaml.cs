@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
@@ -73,21 +74,20 @@ public partial class SettingsView : UserControl, IDisposable
 
     private void OnMobileTransportSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (sender is not Grid choices)
-            return;
+        if (sender is UniformGrid choices)
+            choices.Columns = e.NewSize.Width < 400 ? 2 : 4;
+    }
 
-        var stacked = e.NewSize.Width < 500;
-        if (choices.ColumnDefinitions.Count == (stacked ? 1 : 3))
+    private void OnInvitationSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is not Grid panel)
             return;
-
-        choices.Classes.Set("stacked", stacked);
-        choices.ColumnDefinitions = ColumnDefinitions.Parse(stacked ? "*" : "*,*,*");
-        choices.RowDefinitions = RowDefinitions.Parse(stacked ? "Auto,Auto,Auto" : "Auto");
-        for (var index = 0; index < choices.Children.Count; index++)
-        {
-            Grid.SetColumn(choices.Children[index], stacked ? 0 : index);
-            Grid.SetRow(choices.Children[index], stacked ? index : 0);
-        }
+        var stacked = e.NewSize.Width < 390;
+        Grid.SetColumnSpan(panel.Children[0], stacked ? 2 : 1);
+        Grid.SetColumn(panel.Children[1], stacked ? 0 : 1);
+        Grid.SetColumnSpan(panel.Children[1], stacked ? 2 : 1);
+        Grid.SetRow(panel.Children[1], stacked ? 1 : 0);
+        panel.RowSpacing = stacked ? 12 : 0;
     }
 
     private async void OnByokApiKeyModeSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -522,8 +522,10 @@ public partial class SettingsView : UserControl, IDisposable
             ApplySearch(vm.SearchQuery);
         else if (args.PropertyName == nameof(SettingsViewModel.GlobalHotkey))
             UpdateHotkeyButtonText();
-        else if (args.PropertyName == nameof(SettingsViewModel.IsMobileSetupReady))
+        else if (args.PropertyName == nameof(SettingsViewModel.ShowPhoneInvitation))
             RevealMobileSetup();
+        else if (args.PropertyName is nameof(SettingsViewModel.HubEnabled) or nameof(SettingsViewModel.DeviceNetwork))
+            RefreshDeviceList();
         else if (args.PropertyName == nameof(SettingsViewModel.PendingRevealSetting))
             RevealPendingSetting();
         else if (args.PropertyName == nameof(SettingsViewModel.IsAddingApprovalRule) && vm.IsAddingApprovalRule)
@@ -587,9 +589,23 @@ public partial class SettingsView : UserControl, IDisposable
             page.IsVisible = true;
 
         _mainScrollViewer?.ScrollToHome();
-        if (index == 2)
+        if (index == SettingsViewModel.MobilePageIndex)
+        {
+            RefreshDeviceList();
             RevealMobileSetup();
+        }
         RevealPendingSetting();
+    }
+
+    private void RefreshDeviceList()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isDisposed && IsEffectivelyVisible && _viewModel is
+                { IsSearching: false, SelectedPageIndex: SettingsViewModel.MobilePageIndex, HubEnabled: true,
+                    Devices: { IsOpen: false } devices })
+                devices.RefreshCommand.Execute(null);
+        }, DispatcherPriority.Loaded);
     }
 
     /// <summary>
@@ -623,11 +639,15 @@ public partial class SettingsView : UserControl, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_isDisposed && IsEffectivelyVisible
-                && DataContext is SettingsViewModel
-                    { SelectedPageIndex: 2, UseDevTunnelForMobile: true, IsMobileSetupReady: true } vm
-                && string.IsNullOrWhiteSpace(vm.SearchQuery))
-                FindSettingsControl<Border>("MobileSetupPanel")?.BringIntoView();
+            if (_isDisposed || !IsEffectivelyVisible
+                || _viewModel is not { SelectedPageIndex: SettingsViewModel.MobilePageIndex, ShowPhoneInvitation: true, IsSearching: false }
+                || FindSettingsControl<Border>("MobileSetupPanel") is not { } panel)
+                return;
+
+            if (panel.Bounds.Height > _mainScrollViewer?.Viewport.Height)
+                FindSettingsControl<Control>("MobileSetupQrCode")?.BringIntoView();
+            else
+                panel.BringIntoView();
         }, DispatcherPriority.Loaded);
     }
 
@@ -723,7 +743,13 @@ public partial class SettingsView : UserControl, IDisposable
 
                     bool matches = groupHeaderMatches || MatchesSetting(item, terms);
                     item.IsHighlighted = matches;
-                    if (matches) { groupHasResults = true; matchCount++; }
+                    if (matches)
+                    {
+                        groupHasResults = true;
+                        matchCount++;
+                        if (item.FindLogicalAncestorOfType<Expander>() is { } parent)
+                            OpenForSearch(parent, openedBySearch);
+                    }
                     else HideForSearch(item);
                 }
 

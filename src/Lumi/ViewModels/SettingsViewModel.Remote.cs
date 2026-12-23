@@ -7,6 +7,8 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
+using Lumi.Mobile.ViewModels;
+using Lumi.Remote.Protocol;
 using Lumi.Services.Remote;
 
 namespace Lumi.ViewModels;
@@ -20,6 +22,7 @@ public sealed record RemotePairedDeviceItem(
     public DateTimeOffset PairedAt { get; init; }
     public bool AllowLiveBrowser { get; init; }
     public bool ShowLiveBrowser { get; init; }
+    public string? ComputerAccess { get; init; }
 }
 
 internal enum MobileSetupKind
@@ -34,6 +37,115 @@ internal enum MobileSetupKind
 /// </summary>
 public partial class SettingsViewModel
 {
+    /// <summary>This window's switcher, which also lists the computers on this page.</summary>
+    public HubViewModel? Devices { get; internal set; }
+    internal string? RemoteInstanceId => _remoteServer?.InstanceId;
+
+    /// <summary>The one network Devices uses, for finding computers and for incoming connections.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMobileTailscaleSelected), nameof(IsMobileLocalNetworkSelected), nameof(IsMobileDevTunnelSelected))]
+    [NotifyPropertyChangedFor(nameof(IsMobileExperienceSectionVisible), nameof(IsDevTunnelSetupVisible), nameof(ShowViewerTunnelSignIn))]
+    private RemoteNetwork _deviceNetwork;
+    /// <summary>The network picked while devices may be connected. Changing to it waits for the user to confirm.</summary>
+    [ObservableProperty] private RemoteNetwork? _pendingDeviceNetwork;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDeviceNetwork), nameof(ShowComputerAccess), nameof(ShowAvailability), nameof(ShowViewerTunnelSignIn))]
+    [NotifyPropertyChangedFor(nameof(IsMobileTailscaleSelected), nameof(IsMobileLocalNetworkSelected), nameof(IsMobileDevTunnelSelected))]
+    private bool _hubEnabled;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasLegacyPhoneAccess), nameof(ShowAvailability))]
+    private bool _hubDiscoverable;
+    [ObservableProperty] private bool _isPairingComputer;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowComputerAccess))] private bool _showIncomingDevices;
+    [ObservableProperty] private DeviceConnectionRequest? _deviceRequest;
+
+    /// <summary>Phones paired before Devices still connect, though this computer was never made available.</summary>
+    public bool HasLegacyPhoneAccess => RemoteAccessEnabled && !HubDiscoverable;
+    public bool ShowAvailability => HubEnabled && !HasLegacyPhoneAccess;
+    public bool ShowDeviceNetwork => HubEnabled || RemoteAccessEnabled;
+    public bool ShowComputerAccess => HubEnabled || ShowIncomingDevices;
+    public bool ShowViewerTunnelSignIn => HubEnabled && UsesDevTunnel && !RemoteAccessEnabled;
+    private bool UsesDevTunnel => DeviceNetwork == RemoteNetwork.DevTunnel;
+
+    [RelayCommand]
+    private void AllowDevice(DeviceConnectionRequest? request) => _remoteServer?.AnswerPairing(request, true);
+
+    [RelayCommand]
+    private void RejectDevice(DeviceConnectionRequest? request) => _remoteServer?.AnswerPairing(request, false);
+
+    [RelayCommand]
+    private void ShareThisComputer()
+    {
+        HubEnabled = true;
+        HubDiscoverable = true;
+    }
+
+    [RelayCommand]
+    private void PausePhoneAccess() => RemoteAccessEnabled = false;
+
+    [RelayCommand]
+    private void TurnDevicesOff()
+    {
+        if (HubEnabled)
+            HubEnabled = false;
+        else if (HasLegacyPhoneAccess)
+            PausePhoneAccess();
+    }
+
+    partial void OnHubEnabledChanged(bool value)
+    {
+        if (_attachingRemoteServer)
+            return;
+        if (!CanManageRemoteSecurity)
+        {
+            RefreshRemoteState();
+            return;
+        }
+        _dataStore.Data.Settings.HubEnabled = value;
+        if (!value && RemoteAccessEnabled)
+        {
+            RemoteAccessEnabled = false;
+            return;
+        }
+        SaveDeviceVisibility();
+    }
+
+    partial void OnHubDiscoverableChanged(bool value)
+    {
+        if (_attachingRemoteServer)
+            return;
+        if (!CanManageRemoteSecurity || !HubEnabled)
+        {
+            RefreshRemoteState();
+            return;
+        }
+        _dataStore.Data.Settings.HubDiscoverable = value;
+        if (value != RemoteAccessEnabled)
+            RemoteAccessEnabled = value;
+        else
+            SaveDeviceVisibility();
+    }
+
+    private void SaveDeviceVisibility()
+    {
+        _dataStore.MarkRemoteSecurityChanged();
+        _ = PersistRemoteSettingsAsync();
+        if (_remoteServer is { } server)
+            server.RefreshDevices();
+        else
+            RefreshRemoteState();
+    }
+
+    [RelayCommand]
+    private void PairComputer()
+    {
+        if (_remoteServer is not { IsRunning: true } server)
+            return;
+        if (server.IsPairingComputer)
+            server.CancelPairing();
+        else
+            server.BeginComputerPairing();
+    }
+
     private LumiRemoteServer? _remoteServer;
     private IDisposable? _remotePairingExpiryRegistration;
     private bool _attachingRemoteServer;
@@ -42,15 +154,12 @@ public partial class SettingsViewModel
     private string? _openedDevTunnelSignInCode;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowDeviceNetwork), nameof(ShowViewerTunnelSignIn))]
+    [NotifyPropertyChangedFor(nameof(IsMobileTailscaleSelected), nameof(IsMobileLocalNetworkSelected), nameof(IsMobileDevTunnelSelected))]
+    [NotifyPropertyChangedFor(nameof(HasLegacyPhoneAccess), nameof(ShowAvailability))]
     [NotifyPropertyChangedFor(nameof(IsMobileExperienceSectionVisible))]
     [NotifyPropertyChangedFor(nameof(IsDevTunnelSetupVisible))]
     private bool _remoteAccessEnabled;
-    [ObservableProperty] private bool _useLocalNetworkForMobile;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMobileExperienceSectionVisible))]
-    [NotifyPropertyChangedFor(nameof(IsDevTunnelSetupVisible))]
-    [NotifyPropertyChangedFor(nameof(MobileExperienceTitle))]
-    private bool _useDevTunnelForMobile;
     [ObservableProperty] private string _devTunnelStatusText = "";
     [ObservableProperty] private string _devTunnelSetupTitle = "";
     [ObservableProperty]
@@ -64,13 +173,15 @@ public partial class SettingsViewModel
     [ObservableProperty] private string _devTunnelSignInUrl = "";
     [ObservableProperty] private string _devTunnelBrowserMessage = "";
     [ObservableProperty] private string _remotePairingCode = "";
-    [ObservableProperty] private bool _isRemotePairing;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowPhoneInvitation))] private bool _isRemotePairing;
     [ObservableProperty] private string _remotePairActionText = Loc.Get("Remote_PairButton");
     [ObservableProperty] private string _remoteStatusText = "";
     [ObservableProperty] private string _remoteDevicesText = "";
     [ObservableProperty] private bool _canManageRemoteSecurity = true;
     [ObservableProperty] private bool _isMobileSetupActive;
-    [ObservableProperty] private bool _isMobileSetupChoiceEnabled;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMobileAppChoices))] private bool _isMobileSetupChoiceEnabled;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMobileAppChoices))] private bool _isMobileAndroidSetupChoiceEnabled;
+    [ObservableProperty] private string _phoneSetupIssue = "";
     [ObservableProperty] private bool _isMobileWebSetup;
     [ObservableProperty] private bool _isMobileAndroidSetup;
     [ObservableProperty]
@@ -78,13 +189,10 @@ public partial class SettingsViewModel
     [NotifyPropertyChangedFor(nameof(IsDevTunnelSetupVisible))]
     private bool _isMobileSetupReady;
     [ObservableProperty] private bool _isMobileTailscaleAvailable;
-    [ObservableProperty] private string _mobileTransportDescription = "";
-    [ObservableProperty] private string _mobileSetupTitle = "";
     [ObservableProperty] private string _mobileSetupDescription = "";
-    [ObservableProperty] private string _mobileSetupConnectionText = "";
     [ObservableProperty] private string _mobileSetupInstructions = "";
     [ObservableProperty] private string _mobileSetupUrl = "";
-    [ObservableProperty] private string _mobileSetupQrValue = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowPhoneInvitation))] private string _mobileSetupQrValue = "";
     [ObservableProperty] private bool _isTailscaleHttpsBusy;
     [ObservableProperty] private bool _isTailscaleHttpsPromptVisible;
     [ObservableProperty] private bool _isTailscaleHttpsManagedByLumi;
@@ -98,37 +206,28 @@ public partial class SettingsViewModel
 
     public ObservableCollection<RemotePairedDeviceItem> RemoteDevices { get; } = [];
 
-    public bool IsMobileTailscaleSelected =>
-        IsMobileTailscaleAvailable && !UseLocalNetworkForMobile && !UseDevTunnelForMobile;
-
-    public bool IsMobileLocalNetworkSelected => UseLocalNetworkForMobile && !UseDevTunnelForMobile;
-
-    public bool IsMobileAndroidSetupChoiceEnabled => IsMobileSetupChoiceEnabled && !UseDevTunnelForMobile;
-
-    public string MobileExperienceDescription => UseDevTunnelForMobile ? "" : Loc.Get("SettingDesc_MobileChoose");
-    public string MobileExperienceTitle => Loc.Get(
-        UseDevTunnelForMobile ? "Remote_DevTunnelPhoneTitle" : "Setting_MobileChoose");
+    public bool IsMobileTailscaleSelected => ShowDeviceNetwork && DeviceNetwork == RemoteNetwork.Tailscale;
+    public bool IsMobileLocalNetworkSelected => ShowDeviceNetwork && DeviceNetwork == RemoteNetwork.LocalNetwork;
+    public bool IsMobileDevTunnelSelected => ShowDeviceNetwork && UsesDevTunnel;
+    public bool ShowMobileAppChoices => IsMobileSetupChoiceEnabled || IsMobileAndroidSetupChoiceEnabled;
+    public bool ShowPhoneInvitation => IsRemotePairing && MobileSetupQrValue.Length != 0;
     public bool IsMobileExperienceSectionVisible =>
-        RemoteAccessEnabled && (!UseDevTunnelForMobile || IsMobileSetupReady);
+        RemoteAccessEnabled && (!UsesDevTunnel || IsMobileSetupReady);
     public bool IsDevTunnelSetupVisible =>
-        RemoteAccessEnabled && UseDevTunnelForMobile && !IsMobileSetupReady;
+        RemoteAccessEnabled && UsesDevTunnel && !IsMobileSetupReady;
     public bool HasDevTunnelErrorDetails => DevTunnelErrorDetails.Length > 0;
 
-    private MobileOnboardingTransport SelectedMobileTransport => UseDevTunnelForMobile
-        ? MobileOnboardingTransport.DevTunnel
-        : UseLocalNetworkForMobile ? MobileOnboardingTransport.LocalNetwork : MobileOnboardingTransport.Tailscale;
-
     public bool CanRetryMobileDevTunnel =>
-        RemoteAccessEnabled && UseDevTunnelForMobile
+        RemoteAccessEnabled && UsesDevTunnel
         && _remoteServer is { RequiresDevTunnelSignIn: false, RequiresDevTunnelSignInReset: false } server
         && (!server.IsDevTunnelStarting || server.IsDevTunnelReconnecting);
 
     public bool CanSignInMobileDevTunnel =>
-        RemoteAccessEnabled && UseDevTunnelForMobile
+        RemoteAccessEnabled && UsesDevTunnel
         && _remoteServer is { IsRunning: true, IsDevTunnelStarting: false, RequiresDevTunnelSignIn: true };
 
     public bool CanResetMobileDevTunnelSignIn =>
-        RemoteAccessEnabled && UseDevTunnelForMobile
+        RemoteAccessEnabled && UsesDevTunnel
         && _remoteServer is { IsRunning: true, IsDevTunnelStarting: false, RequiresDevTunnelSignInReset: true };
 
     public bool CanCancelMobileDevTunnelSetup =>
@@ -137,7 +236,7 @@ public partial class SettingsViewModel
     public bool HasDevTunnelSignInCode => DevTunnelSignInCode.Length > 0;
 
     public bool CanUseDevTunnelBrowserSignIn =>
-        RemoteAccessEnabled && UseDevTunnelForMobile && _remoteServer is { IsRunning: true } server
+        RemoteAccessEnabled && UsesDevTunnel && _remoteServer is { IsRunning: true } server
         && (server.RequiresDevTunnelSignIn && !server.IsDevTunnelStarting
             || server.IsDevTunnelSigningIn && server.DevTunnelSignInCode is null);
 
@@ -152,19 +251,6 @@ public partial class SettingsViewModel
         _remotePairingExpiryRegistration?.Dispose();
         _remotePairingExpiryRegistration = null;
         _remoteServer = server;
-        // App startup owns the guarded listener start. Reflect persisted state without letting the
-        // generated setter callback start the server before that guard.
-        _attachingRemoteServer = true;
-        try
-        {
-            RemoteAccessEnabled = _dataStore.Data.Settings.RemoteAccessEnabled;
-            UseLocalNetworkForMobile = _dataStore.Data.Settings.RemoteAllowInsecureLan;
-            UseDevTunnelForMobile = _dataStore.Data.Settings.RemoteUseDevTunnel;
-        }
-        finally
-        {
-            _attachingRemoteServer = false;
-        }
         server.StateChanged += OnRemoteServerStateChanged;
         RefreshRemoteState();
     }
@@ -199,25 +285,22 @@ public partial class SettingsViewModel
         _attachingRemoteServer = true;
         try
         {
+            HubEnabled = _dataStore.Data.Settings.HubEnabled;
+            HubDiscoverable = _dataStore.Data.Settings.IsDiscoverable;
             RemoteAccessEnabled = _dataStore.Data.Settings.RemoteAccessEnabled;
-            UseLocalNetworkForMobile = _dataStore.Data.Settings.RemoteAllowInsecureLan;
-            UseDevTunnelForMobile = _dataStore.Data.Settings.RemoteUseDevTunnel;
+            DeviceNetwork = _dataStore.Data.Settings.DeviceNetwork;
         }
         finally
         {
             _attachingRemoteServer = false;
         }
         IsMobileTailscaleAvailable = server is { IsRunning: true, IsTailscaleAvailable: true };
-        MobileTransportDescription = Loc.Get(
-            IsMobileTailscaleAvailable
-                ? "Remote_TransportDetected"
-                : "Remote_TransportUnavailable");
         IsDevTunnelSetupBusy = server is { IsDevTunnelStarting: true, RequiresDevTunnelInstallConfirmation: false };
         DevTunnelSetupTitle = Loc.Get(server switch
         {
             { DevTunnelError: not null } or { StartError: not null } or { RequiresDevTunnelSignInReset: true } =>
                 "Remote_DevTunnelErrorTitle",
-            { DevTunnelOrigin: not null, IsWebAppAvailable: false } => "Remote_DevTunnelErrorTitle",
+            { DevTunnelOrigin: not null, IsWebAppAvailable: false } => "Status_Connected",
             { RequiresDevTunnelInstallConfirmation: true } => "Remote_DevTunnelInstallTitle",
             { RequiresDevTunnelSignIn: true } or { IsDevTunnelSigningIn: true } => "Remote_DevTunnelSignInTitle",
             { IsDevTunnelReconnecting: true } => "Remote_DevTunnelReconnect",
@@ -262,14 +345,14 @@ public partial class SettingsViewModel
         var pairing = server is null
             ? (Code: (string?)null, ExpiresAt: (DateTimeOffset?)null)
             : server.GetPairingDisplayState(now);
+        DeviceRequest = server?.PendingPairing(now);
+        ShowIncomingDevices = RemoteAccessEnabled || devices.Count != 0;
 
         RemoteStatusText = server switch
         {
             { StartError: { } error } => error,
             { IsRunning: true } when server.ListenAddresses.Count > 0 =>
-                Loc.Get(
-                    "Remote_ListeningOn",
-                    PreferredRemoteAddress(server, UseLocalNetworkForMobile)),
+                Loc.Get("Remote_ListeningOn", PreferredRemoteAddress(server, DeviceNetwork)),
             { IsRunning: true } => Loc.Get("Remote_WaitingForConnection"),
             _ => Loc.Get("Remote_NotRunning")
         };
@@ -291,22 +374,36 @@ public partial class SettingsViewModel
             {
                 PairedAt = device.PairedAt,
                 AllowLiveBrowser = device.AllowLiveBrowser,
-                ShowLiveBrowser = RemoteProjector.OffersLiveBrowser(_dataStore)
+                ShowLiveBrowser = !device.IsComputer && RemoteProjector.OffersLiveBrowser(_dataStore),
+                ComputerAccess = device.IsComputer ? Loc.Get("Hub_Managed") : null
             });
         }
         RefreshPhoneNotificationStatus();
 
         RemotePairingCode = pairing.Code ?? "";
-        IsRemotePairing = RemotePairingCode.Length > 0;
-        RemotePairActionText = Loc.Get(IsRemotePairing ? "Remote_PairStop" : "Remote_PairButton");
-        IsMobileSetupChoiceEnabled =
-            RemoteAccessEnabled
-            && server is { IsRunning: true }
-            && server.ListenAddresses.Count > 0;
-        ScheduleRemotePairingExpiry(pairing.ExpiresAt, now);
-        if (RemoteAccessEnabled && UseDevTunnelForMobile && !IsMobileSetupActive
+        IsPairingComputer = RemotePairingCode.Length > 0 && server is { IsPairingComputer: true };
+        IsRemotePairing = RemotePairingCode.Length > 0 && !IsPairingComputer;
+        RemotePairActionText = Loc.Get(IsRemotePairing ? "Remote_PairStop"
+            : HubDiscoverable ? "Devices_ShowInvite" : "Remote_PairButton");
+        var reachable = RemoteAccessEnabled && server is { IsRunning: true } && server.ListenAddresses.Count > 0;
+        IsMobileSetupChoiceEnabled = reachable && server is { IsWebAppAvailable: true };
+        IsMobileAndroidSetupChoiceEnabled = reachable && !UsesDevTunnel && server is { HasAndroidInstaller: true };
+        PhoneSetupIssue = server switch
+        {
+            _ when !RemoteAccessEnabled => "",
+            { StartError: { } error } => error,
+            _ when !reachable && IsMobileTailscaleSelected => Loc.Get("Remote_TransportUnavailable"),
+            _ when !reachable => Loc.Get("Remote_SetupNoAddress"),
+            _ when !ShowMobileAppChoices => Loc.Get("Remote_WebAppUnavailable"),
+            _ => ""
+        };
+        var expiry = pairing.ExpiresAt;
+        if (DeviceRequest is { } prompt && (expiry is null || prompt.ExpiresAt < expiry))
+            expiry = prompt.ExpiresAt;
+        ScheduleRemotePairingExpiry(expiry, now);
+        if (RemoteAccessEnabled && UsesDevTunnel && !IsMobileSetupActive
             && server is { IsRunning: true })
-            StartMobileSetup(MobileSetupKind.Web);
+            StartMobileSetup(MobileSetupKind.Web, requested: false);
         else
             RefreshMobileOnboarding(server);
     }
@@ -316,7 +413,7 @@ public partial class SettingsViewModel
         _remotePairingExpiryRegistration?.Dispose();
         _remotePairingExpiryRegistration = null;
 
-        if (!IsRemotePairing || expiresAt is not { } expiry)
+        if (expiresAt is not { } expiry)
             return;
 
         var delay = expiry - now;
@@ -333,16 +430,10 @@ public partial class SettingsViewModel
             DispatcherPriority.Background);
     }
 
-    private static string PreferredRemoteAddress(
-        LumiRemoteServer server,
-        bool useLocalNetwork) =>
+    private static string PreferredRemoteAddress(LumiRemoteServer server, RemoteNetwork network) =>
         server.DevTunnelOrigin
-        ?? (!useLocalNetwork ? server.TailscaleHttps.Origin : null)
-        ?? MobileOnboardingLinks.SelectEndpoint(
-            server.ListenAddresses,
-            useLocalNetwork
-                ? MobileOnboardingTransport.LocalNetwork
-                : MobileOnboardingTransport.Tailscale)?.BaseUrl
+        ?? (network == RemoteNetwork.Tailscale ? server.TailscaleHttps.Origin : null)
+        ?? MobileOnboardingLinks.SelectEndpoint(server.ListenAddresses, network)?.BaseUrl
         ?? "http://127.0.0.1";
 
     partial void OnRemoteAccessEnabledChanged(bool value)
@@ -359,7 +450,12 @@ public partial class SettingsViewModel
             return;
 
         _dataStore.Data.Settings.RemoteAccessEnabled = value;
-        if (value && UseDevTunnelForMobile)
+        if (!value)
+        {
+            _dataStore.Data.Settings.HubDiscoverable = false;
+            PendingDeviceNetwork = null;
+        }
+        if (value && UsesDevTunnel)
             _remoteServer?.EnsureDevTunnelId();
         _dataStore.MarkRemoteSecurityChanged();
         _ = PersistRemoteSettingsAsync();
@@ -376,10 +472,8 @@ public partial class SettingsViewModel
         RefreshRemoteState();
     }
 
-    partial void OnUseLocalNetworkForMobileChanged(bool value)
+    partial void OnDeviceNetworkChanged(RemoteNetwork oldValue, RemoteNetwork newValue)
     {
-        OnPropertyChanged(nameof(IsMobileTailscaleSelected));
-        OnPropertyChanged(nameof(IsMobileLocalNetworkSelected));
         if (_attachingRemoteServer)
             return;
         if (_remoteServer is { CanManageSecurityState: false })
@@ -388,66 +482,34 @@ public partial class SettingsViewModel
             return;
         }
 
-        var leavingTunnel = _dataStore.Data.Settings.RemoteUseDevTunnel;
-        if (_dataStore.Data.Settings.RemoteAllowInsecureLan == value && !leavingTunnel)
-            return;
-
-        if (leavingTunnel)
+        // The tunnel has a listener of its own, so changing to or from it starts the server again. Between
+        // Tailscale and Wi-Fi, only the callers it accepts change.
+        var restart = RemoteAccessEnabled && (oldValue == RemoteNetwork.DevTunnel || newValue == RemoteNetwork.DevTunnel);
+        if (restart)
         {
             _remoteServer?.Stop();
             ResetMobileOnboarding();
         }
-        _dataStore.Data.Settings.RemoteUseDevTunnel = false;
-        _dataStore.Data.Settings.RemoteAllowInsecureLan = value;
-        if (value)
+        var settings = _dataStore.Data.Settings;
+        settings.RemoteUseDevTunnel = newValue == RemoteNetwork.DevTunnel;
+        settings.RemoteAllowInsecureLan = newValue == RemoteNetwork.LocalNetwork;
+        if (RemoteAccessEnabled && newValue != RemoteNetwork.Tailscale)
             _remoteServer?.DisableTailscaleHttps();
+        if (RemoteAccessEnabled && newValue == RemoteNetwork.DevTunnel)
+            _remoteServer?.EnsureDevTunnelId();
         _dataStore.MarkRemoteSecurityChanged();
         _ = PersistRemoteSettingsAsync();
-        if (leavingTunnel && RemoteAccessEnabled)
+        if (!RemoteAccessEnabled)
+            _remoteServer?.RefreshDevices();
+        else if (restart)
             _remoteServer?.Start();
         else
             _remoteServer?.RefreshNetworkPolicy();
         RefreshRemoteState();
     }
 
-    partial void OnUseDevTunnelForMobileChanged(bool value)
-    {
-        OnPropertyChanged(nameof(IsMobileTailscaleSelected));
-        OnPropertyChanged(nameof(IsMobileLocalNetworkSelected));
-        OnPropertyChanged(nameof(IsMobileAndroidSetupChoiceEnabled));
-        OnPropertyChanged(nameof(MobileExperienceDescription));
-        if (_attachingRemoteServer)
-            return;
-        if (_remoteServer is { CanManageSecurityState: false })
-        {
-            RefreshRemoteState();
-            return;
-        }
-        if (_dataStore.Data.Settings.RemoteUseDevTunnel == value)
-            return;
-
-        _remoteServer?.Stop();
-        ResetMobileOnboarding();
-        _dataStore.Data.Settings.RemoteUseDevTunnel = value;
-        if (value)
-        {
-            _dataStore.Data.Settings.RemoteAllowInsecureLan = false;
-            _remoteServer?.DisableTailscaleHttps();
-            _remoteServer?.EnsureDevTunnelId();
-        }
-        _dataStore.MarkRemoteSecurityChanged();
-        _ = PersistRemoteSettingsAsync();
-        if (RemoteAccessEnabled)
-            _remoteServer?.Start();
-        RefreshRemoteState();
-    }
-
-    partial void OnIsMobileSetupChoiceEnabledChanged(bool value) =>
-        OnPropertyChanged(nameof(IsMobileAndroidSetupChoiceEnabled));
-
     partial void OnIsMobileTailscaleAvailableChanged(bool value)
     {
-        OnPropertyChanged(nameof(IsMobileTailscaleSelected));
         if (value && IsMobileWebSetup && _remoteServer is { } server)
             _ = server.CheckTailscaleHttpsAsync();
     }
@@ -471,7 +533,7 @@ public partial class SettingsViewModel
     [RelayCommand]
     private void StartMobileAndroidSetup()
     {
-        if (UseDevTunnelForMobile)
+        if (UsesDevTunnel)
         {
             MobileSetupDescription = Loc.Get("Remote_DevTunnelWebOnly");
             return;
@@ -479,16 +541,18 @@ public partial class SettingsViewModel
         StartMobileSetup(MobileSetupKind.Android);
     }
 
-    private void StartMobileSetup(MobileSetupKind kind)
+    private void StartMobileSetup(MobileSetupKind kind, bool requested = true)
     {
         if (!RemoteAccessEnabled || _remoteServer is not { IsRunning: true } server)
             return;
 
+        if (requested && server.IsPairingComputer)
+            server.CancelPairing();
         _activeMobileSetupKind = kind;
         IsMobileSetupActive = true;
         IsMobileWebSetup = kind == MobileSetupKind.Web;
         IsMobileAndroidSetup = kind == MobileSetupKind.Android;
-        _mobileSetupNeedsPairing = true;
+        _mobileSetupNeedsPairing = requested || !HubEnabled;
         RefreshMobileOnboarding(server);
         if (kind == MobileSetupKind.Web)
             _ = server.CheckTailscaleHttpsAsync();
@@ -498,7 +562,7 @@ public partial class SettingsViewModel
     private void EnableTailscaleHttps()
     {
         if (!RemoteAccessEnabled
-            || SelectedMobileTransport != MobileOnboardingTransport.Tailscale
+            || DeviceNetwork != RemoteNetwork.Tailscale
             || !IsMobileWebSetup
             || _remoteServer is not { IsRunning: true } server)
         {
@@ -531,32 +595,42 @@ public partial class SettingsViewModel
     }
 
     [RelayCommand]
-    private void SelectMobileTailscale()
+    private void SelectMobileTailscale() => SelectDeviceNetwork(RemoteNetwork.Tailscale);
+
+    [RelayCommand]
+    private void SelectMobileLocalNetwork() => SelectDeviceNetwork(RemoteNetwork.LocalNetwork);
+
+    [RelayCommand]
+    private void SelectMobileDevTunnel() => SelectDeviceNetwork(RemoteNetwork.DevTunnel);
+
+    private void SelectDeviceNetwork(RemoteNetwork network)
     {
-        if (RemoteAccessEnabled && IsMobileTailscaleAvailable)
+        if (!CanManageRemoteSecurity)
+            return;
+        if (HubDiscoverable && network != DeviceNetwork)
         {
-            UseLocalNetworkForMobile = false;
-            UseDevTunnelForMobile = false;
-            if (IsMobileWebSetup && _remoteServer is { } server)
-                _ = server.CheckTailscaleHttpsAsync();
+            PendingDeviceNetwork = network;
+            return;
         }
+        PendingDeviceNetwork = null;
+        DeviceNetwork = network;
+        if (network == RemoteNetwork.Tailscale && IsMobileWebSetup && _remoteServer is { } server)
+            _ = server.CheckTailscaleHttpsAsync();
+        // Selecting a network turns on the picker, never the listener.
+        if (!RemoteAccessEnabled)
+            HubEnabled = true;
     }
 
     [RelayCommand]
-    private void SelectMobileLocalNetwork()
-    {
-        if (RemoteAccessEnabled)
-            UseLocalNetworkForMobile = true;
-    }
+    private void CancelDeviceNetworkChange() => PendingDeviceNetwork = null;
 
     [RelayCommand]
-    private void SelectMobileDevTunnel()
+    private void ChangeDeviceNetwork()
     {
-        if (RemoteAccessEnabled)
-        {
-            UseDevTunnelForMobile = true;
-            StartMobileSetup(MobileSetupKind.Web);
-        }
+        if (PendingDeviceNetwork is not { } network)
+            return;
+        HubDiscoverable = false;
+        SelectDeviceNetwork(network);
     }
 
     [RelayCommand(CanExecute = nameof(CanRetryMobileDevTunnel))]
@@ -651,7 +725,7 @@ public partial class SettingsViewModel
     private void RefreshMobileOnboarding(LumiRemoteServer? server)
     {
         var tailscaleWeb = IsMobileSetupActive && _activeMobileSetupKind == MobileSetupKind.Web
-            && SelectedMobileTransport == MobileOnboardingTransport.Tailscale;
+            && DeviceNetwork == RemoteNetwork.Tailscale;
         var https = tailscaleWeb ? server?.TailscaleHttps : null;
         IsTailscaleHttpsBusy = https?.IsBusy == true;
         IsTailscaleHttpsPromptVisible = tailscaleWeb && https?.Origin is null
@@ -668,17 +742,11 @@ public partial class SettingsViewModel
         if (!IsMobileSetupActive)
             return;
 
-        MobileSetupTitle = Loc.Get(
-            UseDevTunnelForMobile
-                ? "Remote_DevTunnelPhonePanelTitle"
-                : _activeMobileSetupKind == MobileSetupKind.Web
-                ? "Remote_SetupWebPanelTitle"
-                : "Remote_SetupAndroidPanelTitle");
         MobileSetupInstructions = Loc.Get(
             _activeMobileSetupKind == MobileSetupKind.Web
                 ? "Remote_SetupWebInstructions"
                 : "Remote_SetupAndroidInstructions");
-        if (UseDevTunnelForMobile)
+        if (UsesDevTunnel)
             MobileSetupInstructions = Loc.Get("Remote_DevTunnelInstructions");
 
         if (server is not { IsRunning: true })
@@ -687,18 +755,18 @@ public partial class SettingsViewModel
             return;
         }
 
-        if (!server.IsWebAppAvailable)
+        if (_activeMobileSetupKind == MobileSetupKind.Web ? !server.IsWebAppAvailable : !server.HasAndroidInstaller)
         {
             SetMobileSetupUnavailable(Loc.Get("Remote_WebAppUnavailable"));
             return;
         }
 
         var endpoint = https?.Origin is { } origin
-            ? new MobileOnboardingEndpoint(origin, MobileOnboardingTransport.Tailscale)
-            : MobileOnboardingLinks.SelectEndpoint(server.ListenAddresses, SelectedMobileTransport);
+            ? new MobileOnboardingEndpoint(origin, RemoteNetwork.Tailscale)
+            : MobileOnboardingLinks.SelectEndpoint(server.ListenAddresses, DeviceNetwork);
         if (endpoint is null)
         {
-            SetMobileSetupUnavailable(UseDevTunnelForMobile
+            SetMobileSetupUnavailable(UsesDevTunnel
                 ? DevTunnelStatusText
                 : Loc.Get("Remote_SetupNoAddress"));
             return;
@@ -709,27 +777,23 @@ public partial class SettingsViewModel
             : MobileOnboardingLinks.BuildAndroidInstallUrl(
                 endpoint.BaseUrl,
                 AppVersion);
-        MobileSetupQrValue = MobileSetupUrl;
-        MobileSetupDescription = Loc.Get(
-            UseDevTunnelForMobile
-                ? "Remote_DevTunnelPhoneDescription"
-                : _activeMobileSetupKind == MobileSetupKind.Web
-                ? "Remote_SetupWebPanelDesc"
-                : "Remote_SetupAndroidPanelDesc");
-        MobileSetupConnectionText = Loc.Get(
-            endpoint.Transport switch
-            {
-                MobileOnboardingTransport.DevTunnel => "Remote_DevTunnelAccount",
-                MobileOnboardingTransport.LocalNetwork => "Remote_SetupUsingWifi",
-                _ when https?.Origin is not null => "Remote_SetupUsingTailscaleHttps",
-                _ => "Remote_SetupUsingTailscale"
-            },
-            server.DevTunnelAccount ?? "");
+        // The one-use invitation goes only into the QR fragment, never the copyable address.
+        MobileSetupQrValue = server.PhoneInvitation is { } invitation
+            ? MobileSetupUrl + RemoteProtocol.InvitationFragment + invitation
+            : HubDiscoverable ? "" : MobileSetupUrl;
+        MobileSetupDescription = Loc.Get("Remote_SetupScan");
         IsMobileSetupReady = true;
         if (_mobileSetupNeedsPairing)
         {
             _mobileSetupNeedsPairing = false;
-            server.BeginPairing();
+            // A slow tunnel setup must not replace a computer code already on screen.
+            if (!server.IsPairingComputer)
+            {
+                if (HubDiscoverable)
+                    server.BeginPhoneInvitation();
+                else
+                    server.BeginPairing();
+            }
         }
     }
 
@@ -737,7 +801,6 @@ public partial class SettingsViewModel
     {
         IsMobileSetupReady = false;
         MobileSetupDescription = description;
-        MobileSetupConnectionText = "";
         MobileSetupUrl = "";
         MobileSetupQrValue = "";
     }
@@ -747,14 +810,12 @@ public partial class SettingsViewModel
         _mobileSetupNeedsPairing = false;
         IsMobileSetupActive = false;
         IsMobileSetupChoiceEnabled = false;
+        IsMobileAndroidSetupChoiceEnabled = false;
         IsMobileWebSetup = false;
         IsMobileAndroidSetup = false;
         IsMobileSetupReady = false;
         IsMobileTailscaleAvailable = false;
-        MobileTransportDescription = "";
-        MobileSetupTitle = "";
         MobileSetupDescription = "";
-        MobileSetupConnectionText = "";
         MobileSetupInstructions = "";
         MobileSetupUrl = "";
         MobileSetupQrValue = "";
@@ -774,6 +835,8 @@ public partial class SettingsViewModel
 
         if (IsRemotePairing)
             server.CancelPairing();
+        else if (HubDiscoverable)
+            server.BeginPhoneInvitation();
         else
             server.BeginPairing();
     }

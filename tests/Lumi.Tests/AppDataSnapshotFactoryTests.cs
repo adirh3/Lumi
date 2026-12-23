@@ -244,6 +244,8 @@ public class AppDataSnapshotFactoryTests
             Settings = new UserSettings
             {
                 RemoteAccessEnabled = true,
+                HubEnabled = true,
+                HubDiscoverable = true,
                 RemoteAllowInsecureLan = true,
                 RemoteAccessPort = 47653,
                 RemoteDevTunnelId = "lumi-11111111111111111111111111111111",
@@ -259,6 +261,7 @@ public class AppDataSnapshotFactoryTests
             RemoteAccessEnabled = false,
             RemoteAllowInsecureLan = false,
             RemoteAccessPort = 49000,
+            RemoteHostId = Guid.NewGuid(),
             RemoteDevTunnelId = "lumi-22222222222222222222222222222222",
             RemoteWebPushKey = "current-key",
             RemotePairedDevices =
@@ -267,6 +270,7 @@ public class AppDataSnapshotFactoryTests
                 {
                     DeviceId = "current",
                     Token = "current-token",
+                    IsComputer = true,
                     WebPush = new RemoteWebPushSubscription { Endpoint = "https://fcm.googleapis.com/fcm/send/a", P256dh = "p", Auth = "a" }
                 }
             ]
@@ -275,13 +279,38 @@ public class AppDataSnapshotFactoryTests
         store.ApplyRemoteSecuritySnapshot(persisted);
 
         Assert.False(store.Data.Settings.RemoteAccessEnabled);
+        Assert.False(store.Data.Settings.HubEnabled);
+        Assert.False(store.Data.Settings.HubDiscoverable);
         Assert.False(store.Data.Settings.RemoteAllowInsecureLan);
         Assert.Equal(49000, store.Data.Settings.RemoteAccessPort);
+        Assert.Equal(persisted.RemoteHostId, store.Data.Settings.RemoteHostId);
         Assert.Equal(persisted.RemoteDevTunnelId, store.Data.Settings.RemoteDevTunnelId);
         Assert.Equal("current-key", store.Data.Settings.RemoteWebPushKey);
         var device = Assert.Single(store.Data.Settings.RemotePairedDevices);
         Assert.Equal("current", device.DeviceId);
+        Assert.True(device.IsComputer);
         Assert.Equal(persisted.RemotePairedDevices[0].WebPush, device.WebPush);
+    }
+
+    [Fact]
+    public void ComputerVisibilityAndGrantsFollowTheRemoteSettingsOwner()
+    {
+        var host = new AppData();
+        host.Settings.RemoteAccessEnabled = true;
+        host.Settings.HubEnabled = true;
+        host.Settings.HubDiscoverable = true;
+        host.Settings.RemotePairedDevices.Add(new RemotePairedDevice { DeviceId = "laptop", IsComputer = true });
+        var saved = AppDataSnapshotFactory.CreateIndexSnapshot(host);
+        var merged = AppDataSnapshotFactory.MergeChatIndexChanges(new AppData(), saved,
+            new HashSet<Guid>(), new HashSet<Guid>(), backgroundJobsDirty: false);
+        Assert.True(merged.Settings.IsDiscoverable);
+        Assert.True(Assert.Single(merged.Settings.RemotePairedDevices).IsComputer);
+        var store = new DataStore(new AppData());
+        store.ApplyRemoteSecuritySnapshot(merged.Settings);
+        Assert.True(store.Data.Settings.IsDiscoverable);
+        Assert.True(Assert.Single(store.SnapshotRemotePairedDevices()).IsComputer);
+        store.Data.Settings.HubEnabled = false;
+        Assert.False(store.Data.Settings.IsDiscoverable);
     }
 
     [Fact]

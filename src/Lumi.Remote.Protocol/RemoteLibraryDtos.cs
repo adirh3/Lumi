@@ -430,6 +430,9 @@ public sealed class RemoteLibrary
     public List<RemoteProject> Projects { get; set; } = [];
     public List<RemoteSkill> Skills { get; set; } = [];
     public List<RemoteLumi> Lumis { get; set; } = [];
+    /// <summary>Settings can show the count before the user opens Memories and requests the rows.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CatalogMemoryCount { get; set; }
     public List<RemoteMemory> Memories { get; set; } = [];
     public List<RemoteMcpServer> McpServers { get; set; } = [];
     public List<RemoteJob> Jobs { get; set; } = [];

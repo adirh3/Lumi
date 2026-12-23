@@ -92,6 +92,16 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     private bool _disposed;
 
     public bool SupportsScopedPayloads => _capabilities.Contains(RemoteProtocol.Capabilities.ScopedPayloadsV1);
+    public bool SupportsDevices => _capabilities.Contains(RemoteProtocol.Capabilities.DevicesV1);
+    internal bool OffersPairingApproval(RemoteHello hello) => SupportsDevices && hello.DiscoveryNetwork.HasValue;
+
+    /// <summary>Another Lumi desktop, rather than a phone or browser: it pairs as a computer, one window at a time.</summary>
+    public bool IsDesktop { get; init; }
+    private readonly Guid _windowId = Guid.NewGuid();
+    internal Guid? WindowId => IsDesktop ? _windowId : null;
+
+    /// <summary>The Lumi this client paired with. Its address can change or pass to another computer.</summary>
+    internal Guid? PairedHostId { get; private set; }
 
     public LumiRemoteClient(
         string deviceId,
@@ -254,8 +264,9 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     /// <summary>Where pictures brought from the PC are looked for first, and kept.</summary>
     internal PhoneCopy? Pictures { get; set; }
 
-    public void Configure(string baseUrl, string? token)
+    public void Configure(string baseUrl, string? token, Guid? hostId = null)
     {
+        PairedHostId = hostId;
         BaseUrl = NormalizeBaseUrl(baseUrl);
         Token = token;
         lock (_subscriptionRequestGate)
@@ -327,9 +338,19 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         return hello;
     }
 
-    public async Task<RemotePairResponse> PairAsync(string baseUrl, string code, CancellationToken cancellationToken)
+    public Task<RemotePairResponse> PairAsync(string baseUrl, string code, CancellationToken cancellationToken) =>
+        ExchangePairingAsync(baseUrl, RemotePairMethod.Code, code, cancellationToken);
+
+    internal async Task<RemotePairResponse> ExchangePairingAsync(
+        string baseUrl, RemotePairMethod method, string value, CancellationToken cancellationToken)
     {
-        var payload = new RemotePairRequest { DeviceId = DeviceId, DeviceName = DeviceName, Code = code };
+        var payload = new RemotePairRequest
+        {
+            DeviceId = DeviceId, DeviceName = DeviceName, Method = method,
+            Code = method == RemotePairMethod.Code ? value : "",
+            Ticket = method == RemotePairMethod.Code ? null : value,
+            IsComputer = IsDesktop
+        };
         using var request = new HttpRequestMessage(HttpMethod.Post, NormalizeBaseUrl(baseUrl) + RemoteProtocol.Routes.Pair)
         {
             Content = JsonContent(payload, RemoteJsonContext.Default.RemotePairRequest)
@@ -347,11 +368,25 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                     deadline.Token)
                 .ConfigureAwait(false);
             var parsed = JsonSerializer.Deserialize(body, RemoteJsonContext.Default.RemotePairResponse);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (parsed is { Ok: false })
+            {
+                // The receiving computer may use a different language from the requester.
+                parsed.Error = (method, response.StatusCode) switch
+                {
+                    (RemotePairMethod.Request, HttpStatusCode.TooManyRequests) => Strings.Get("PairRequestBusy"),
+                    (RemotePairMethod.Request or RemotePairMethod.Wait, HttpStatusCode.Unauthorized) => Strings.Get("PairNotApproved"),
+                    (RemotePairMethod.Invitation, HttpStatusCode.Unauthorized) => Strings.Get("PairInvitationExpired"),
+                    _ => parsed.Error
+                };
+            }
 
             if (parsed is { Ok: true, Token: { Length: > 0 } token })
             {
                 BaseUrl = NormalizeBaseUrl(baseUrl);
                 Token = token;
+                PairedHostId = parsed.HostId;
             }
 
             return parsed ?? new RemotePairResponse { Error = Strings.Get("UnreadableResponse") };
@@ -369,6 +404,17 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         {
             return new RemotePairResponse { Error = Describe(ex) };
         }
+    }
+
+    internal async Task<List<RemoteComputer>> GetComputersAsync(CancellationToken cancellationToken)
+    {
+        if (!SupportsDevices || BaseUrl is not { Length: > 0 })
+            return [];
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + RemoteProtocol.Routes.Computers);
+        ApplyAuth(request);
+        return await SendJsonAsync(request, RemoteJsonContext.Default.ListRemoteComputer, cancellationToken, isSideRequest: true)
+            .ConfigureAwait(false) ?? throw new InvalidOperationException(StateMessage ?? Strings.Get("CantReachLumi"));
     }
 
     public Task<RemoteSnapshot?> GetSnapshotAsync(CancellationToken cancellationToken) =>
@@ -882,6 +928,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         };
         if (subscription.ChatId is { } chatId && chatId != Guid.Empty)
             query.Add($"chatId={chatId}");
+        if (subscription.WindowId is { } windowId)
+            query.Add($"windowId={windowId}");
         if (subscription.StreamIntervalMs > 0)
             query.Add($"streamMs={subscription.StreamIntervalMs}");
         if (subscription.CompactStatus)
@@ -1116,7 +1164,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         var safeName = SafeDownloadFileName(fileName);
         var target = Path.Combine(
             folder,
-            $"{chatId:N}-{messageId:N}-{imageIndex}-{safeName}");
+            $"{chatId:N}-{messageId:N}-{imageIndex}-{CacheScope}-{safeName}");
         if (TryUseCachedMarkdownImage(target))
             return target;
 
@@ -2328,12 +2376,14 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         }
     }
 
+    /// <param name="isSideRequest">Its failure says nothing about the live connection, which stays as it is.</param>
     private async Task<T?> SendJsonAsync<T>(
         HttpRequestMessage request,
         JsonTypeInfo<T> typeInfo,
         CancellationToken cancellationToken,
         bool firstAttempt = false,
-        Action? notFound = null)
+        Action? notFound = null,
+        bool isSideRequest = false)
     {
         using var deadline = CreateDeadline(cancellationToken, _requestDeadline);
         try
@@ -2376,16 +2426,41 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            SetExceptionFailure(ex);
+            if (isSideRequest && ex is not RemoteGatewaySignInException)
+                SetRequestFailure(Describe(ex));
+            else
+                SetExceptionFailure(ex);
             return default;
         }
     }
 
+    // Two computers can hold copies of one chat, so a downloaded file is kept apart by where it came from.
+    private string CacheScope => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+        Encoding.UTF8.GetBytes($"{BaseUrl}\n{PairedHostId}\n{DeviceId}")))[..16];
+
+    private static readonly HttpRequestOptionsKey<Guid> ExpectedHost = new("Lumi.ExpectedHost");
+
     private void ApplyAuth(HttpRequestMessage request)
     {
         if (Token is { Length: > 0 } token)
+        {
+            if (request.RequestUri is not { } uri || uri.GetLeftPart(UriPartial.Authority) != new Uri(BaseUrl!).GetLeftPart(UriPartial.Authority))
+                throw new InvalidOperationException(Strings.Get("InvalidPcAddress"));
+            if (PairedHostId is { } hostId && MayReachAnotherComputer(uri))
+                request.Options.Set(ExpectedHost, hostId);
             request.Headers.TryAddWithoutValidation(RemoteProtocol.DeviceTokenHeader, token);
+        }
     }
+
+    /// <summary>
+    /// A new connection to a LAN address, which the network may have handed to another computer. Tailscale and
+    /// HTTPS addresses stay with their computer, and a browser only ever talks to the one that served its page.
+    /// </summary>
+    private bool MayReachAnotherComputer(Uri address) =>
+        !OperatingSystem.IsBrowser() && address.Scheme == Uri.UriSchemeHttp
+        && IPAddress.TryParse(address.Host.Trim('[', ']'), out var ip) && !RemoteProtocol.IsTailscaleAddress(ip)
+        && (State != RemoteLinkState.Connected || address.AbsolutePath is RemoteProtocol.Routes.Hello
+            or RemoteProtocol.Routes.Events or RemoteProtocol.Routes.Notifications);
 
     private static StringContent JsonContent<T>(T value, JsonTypeInfo<T> typeInfo) =>
         new(JsonSerializer.Serialize(value, typeInfo), Encoding.UTF8, "application/json");
@@ -2479,9 +2554,27 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             {
                 RemoteRouteSecurity.EnsureTrusted(uri, routeVerifier);
                 stats.RecordRequest(uri.AbsolutePath);
+                if (request.Options.TryGetValue(ExpectedHost, out var hostId))
+                    return SendToKnownComputerAsync(request, hostId, cancellationToken);
             }
 
             return base.SendAsync(request, cancellationToken);
+        }
+
+        // Asks who answers before sending the stored pairing there. This catches an address that moved
+        // to another Lumi; it does not protect against someone listening on an untrusted LAN.
+        private async Task<HttpResponseMessage> SendToKnownComputerAsync(
+            HttpRequestMessage request, Guid hostId, CancellationToken cancellationToken)
+        {
+            using var probe = new HttpRequestMessage(HttpMethod.Get, new Uri(request.RequestUri!, RemoteProtocol.Routes.Hello));
+            stats.RecordRequest(RemoteProtocol.Routes.Hello);
+            using var reply = await base.SendAsync(probe, cancellationToken).ConfigureAwait(false);
+            reply.EnsureSuccessStatusCode();
+            var body = await ReadLimitedStringAsync(reply.Content, RemoteProtocol.MaxHandshakeJsonBytes, cancellationToken)
+                .ConfigureAwait(false);
+            if (JsonSerializer.Deserialize(body, RemoteJsonContext.Default.RemoteHello)?.HostId != hostId)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { RequestMessage = request };
+            return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
         }
     }
 

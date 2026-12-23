@@ -21,6 +21,7 @@
     "Lumi.Tests.AppDataSnapshotFactoryTests.AppearanceAndChatCustomization_SurvivesSnapshotAndJsonRoundTrip",
     "Lumi.Tests.AppDataSnapshotFactoryTests.BackgroundModel_SurvivesIndexSnapshotsAndJsonRoundTrip",
     "Lumi.Tests.AppDataSnapshotFactoryTests.BriefsAndTheirSetting_SurviveSnapshotAndJsonRoundTrip",
+    "Lumi.Tests.AppDataSnapshotFactoryTests.ComputerVisibilityAndGrantsFollowTheRemoteSettingsOwner",
     "Lumi.Tests.AppDataSnapshotFactoryTests.CreateIndexSnapshot_AndJsonContext_PreserveChatPinState",
     "Lumi.Tests.AppDataSnapshotFactoryTests.CreateIndexSnapshot_DeepCopiesByokEndpointsAndModels",
     "Lumi.Tests.AppDataSnapshotFactoryTests.CreateIndexSnapshot_DeepCopiesPairedDevices",

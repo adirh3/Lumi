@@ -1,3 +1,4 @@
+using Lumi.Remote.Protocol;
 using Lumi.Services.Remote;
 using Lumi.Views.Controls;
 using System.Net;
@@ -7,6 +8,13 @@ namespace Lumi.Tests;
 
 public sealed class MobileOnboardingTests
 {
+    internal static void WritePhoneAssets(string root)
+    {
+        Directory.CreateDirectory(Path.Combine(root, "_framework"));
+        foreach (var name in new[] { "index.html", "main.js", "android.html", "android-install.js", Path.Combine("_framework", "dotnet.js") })
+            File.WriteAllText(Path.Combine(root, name), "fixture");
+    }
+
     [Fact]
     public void ConnectionChoiceSelectsOnlyTheRequestedTransport()
     {
@@ -19,17 +27,17 @@ public sealed class MobileOnboardingTests
 
         var tailscaleEndpoint = MobileOnboardingLinks.SelectEndpoint(
             addresses,
-            MobileOnboardingTransport.Tailscale);
+            RemoteNetwork.Tailscale);
         var wifiEndpoint = MobileOnboardingLinks.SelectEndpoint(
             addresses,
-            MobileOnboardingTransport.LocalNetwork);
+            RemoteNetwork.LocalNetwork);
 
         Assert.NotNull(tailscaleEndpoint);
-        Assert.Equal(MobileOnboardingTransport.Tailscale, tailscaleEndpoint.Transport);
+        Assert.Equal(RemoteNetwork.Tailscale, tailscaleEndpoint.Transport);
         Assert.Equal("http://100.64.12.34:62145", tailscaleEndpoint.BaseUrl);
 
         Assert.NotNull(wifiEndpoint);
-        Assert.Equal(MobileOnboardingTransport.LocalNetwork, wifiEndpoint.Transport);
+        Assert.Equal(RemoteNetwork.LocalNetwork, wifiEndpoint.Transport);
         Assert.Equal("http://192.168.1.42:62145", wifiEndpoint.BaseUrl);
     }
 
@@ -38,7 +46,7 @@ public sealed class MobileOnboardingTests
     {
         var endpoint = MobileOnboardingLinks.SelectEndpoint(
             ["http://192.168.1.42:62145"],
-            MobileOnboardingTransport.Tailscale);
+            RemoteNetwork.Tailscale);
 
         Assert.Null(endpoint);
     }
@@ -49,14 +57,14 @@ public sealed class MobileOnboardingTests
         const string origin = "https://private-47654.uks1.devtunnels.ms";
         var endpoint = MobileOnboardingLinks.SelectEndpoint(
             ["http://192.168.1.42:47654", "http://100.64.0.10:47654", origin],
-            MobileOnboardingTransport.DevTunnel);
+            RemoteNetwork.DevTunnel);
         Assert.NotNull(endpoint);
-        Assert.Equal(MobileOnboardingTransport.DevTunnel, endpoint.Transport);
+        Assert.Equal(RemoteNetwork.DevTunnel, endpoint.Transport);
         Assert.Equal(origin + "/app/", MobileOnboardingLinks.BuildWebAppUrl(endpoint.BaseUrl));
         Assert.Null(MobileOnboardingLinks.SelectEndpoint(
             ["http://192.168.1.42:47654", "http://private-47654.uks1.devtunnels.ms",
                 "https://private-47654.uks1.devtunnels.ms.attacker.test"],
-            MobileOnboardingTransport.DevTunnel));
+            RemoteNetwork.DevTunnel));
     }
 
     [Fact]
@@ -90,7 +98,7 @@ public sealed class MobileOnboardingTests
 
         var endpoint = MobileOnboardingLinks.SelectEndpoint(
             addresses,
-            MobileOnboardingTransport.LocalNetwork,
+            RemoteNetwork.LocalNetwork,
             gatewayBacked);
 
         Assert.NotNull(endpoint);

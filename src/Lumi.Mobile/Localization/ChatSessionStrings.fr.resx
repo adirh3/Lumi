@@ -180,7 +180,7 @@
   <data name="ConnectTitle" xml:space="preserve"><value>Votre Lumi, partout avec vous.</value></data>
   <data name="ConnectDescription" xml:space="preserve"><value>Reprenez vos conversations et agissez sur votre ordinateur depuis votre téléphone.</value></data>
   <data name="ConnectFirstOpen" xml:space="preserve"><value>Ouvrez d’abord Lumi sur votre ordinateur</value></data>
-  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>Dans Paramètres → Mobile, activez l’accès mobile. Ouvrez le lien de configuration ou saisissez l’adresse ci-dessous.</value></data>
+  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>Dans Paramètres → Appareils, choisissez un réseau et autorisez les connexions à cet ordinateur. Scannez le code QR ou saisissez son adresse.</value></data>
   <data name="PcAddress" xml:space="preserve"><value>Adresse de l’ordinateur</value></data>
   <data name="PcAddressHelp" xml:space="preserve"><value>Utilisez l’adresse affichée par Lumi sur le bureau.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>ex. 100.100.20.10</value></data>
@@ -191,7 +191,7 @@
   <data name="FindNearby" xml:space="preserve"><value>Trouver Lumi à proximité</value></data>
   <data name="Nearby" xml:space="preserve"><value>À proximité</value></data>
   <data name="OneLastStep" xml:space="preserve"><value>Une dernière étape.</value></data>
-  <data name="PairCodeInstructions" xml:space="preserve"><value>Saisissez le code à 6 chiffres de Paramètres → Mobile sur votre ordinateur pour associer ce téléphone.</value></data>
+  <data name="PairCodeInstructions" xml:space="preserve"><value>Saisissez le code à 6 chiffres de Paramètres → Appareils sur votre ordinateur pour associer ce téléphone.</value></data>
   <data name="PairCodeAccessible" xml:space="preserve"><value>Code d’association à six chiffres</value></data>
   <data name="DifferentPc" xml:space="preserve"><value>Utiliser un autre ordinateur</value></data>
   <data name="BackToChat" xml:space="preserve"><value>Retour à la conversation</value></data>
@@ -299,7 +299,7 @@
   <data name="AddressReady" xml:space="preserve"><value>L’adresse de votre ordinateur est prête. Vérifiez-la ci-dessous, puis touchez Continuer.</value></data>
   <data name="ConfirmLanSearch" xml:space="preserve"><value>Confirmez l’accès au réseau de confiance avant de rechercher sur votre réseau local.</value></data>
   <data name="LookingForLumi" xml:space="preserve"><value>Recherche de Lumi sur votre réseau…</value></data>
-  <data name="NoLumiFound" xml:space="preserve"><value>Lumi introuvable. Vérifiez qu’il est ouvert sur l’ordinateur avec l’accès mobile activé, ou saisissez son adresse ci-dessous.</value></data>
+  <data name="NoLumiFound" xml:space="preserve"><value>Aucun ordinateur trouvé. Sur l’autre ordinateur, choisissez le même réseau et activez « Autoriser les connexions à cet ordinateur ».</value></data>
   <data name="EnableLanBeforeContinuing" xml:space="preserve"><value>Les connexions locales ne sont pas chiffrées. Activez l’option LAN avant de continuer.</value></data>
   <data name="DirectLanWarning" xml:space="preserve"><value>Les connexions LAN directes ne sont pas chiffrées. Activez l’option uniquement sur un réseau de confiance.</value></data>
   <data name="SayingHello" xml:space="preserve"><value>Premier contact…</value></data>
@@ -656,7 +656,6 @@
   <data name="AndroidInstallHint" xml:space="preserve"><value>À la fin du téléchargement, ouvrez l’APK et touchez Installer. Android peut vous demander d’autoriser une fois les installations depuis ce navigateur.</value></data>
   <data name="OpenLumi" xml:space="preserve"><value>Ouvrir Lumi</value></data>
   <data name="AndroidOpenHint" xml:space="preserve"><value>Après l’installation, revenez sur cette page et continuez. Si Lumi n’est pas installé, ce bouton ouvre le téléchargement officiel de l’APK, pas une boutique.</value></data>
-  <data name="AndroidEnterPairingCode" xml:space="preserve"><value>Saisissez le code d’association</value></data>
   <data name="AndroidPairingHint" xml:space="preserve"><value>Utilisez le code à 6 chiffres affiché dans Lumi sur ordinateur. Une seule fois suffit.</value></data>
   <data name="UseWebApp" xml:space="preserve"><value>Utiliser plutôt l’application web</value></data>
   <data name="AndroidVersionMatching" xml:space="preserve"><value>Lumi {0}, correspondant à cette version bureau.</value></data>
@@ -748,8 +747,8 @@
   <data name="Notifications" xml:space="preserve"><value>Notifications</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>Me prévenir sur ce téléphone</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>Réponses et questions de {0} quand vous n’êtes pas devant</value></data>
-  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} vous considère absent quand il est verrouillé ou après {1} min sans clavier ni souris. Modifiable sur l’ordinateur, dans Paramètres → Mobile.</value></data>
-  <data name="NotificationsOffOnPc" xml:space="preserve"><value>Les notifications sur téléphone sont désactivées sur {0}. Activez-les dans Lumi sur l’ordinateur, dans Paramètres → Mobile.</value></data>
+  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} vous considère absent quand il est verrouillé ou après {1} min sans clavier ni souris. Modifiable sur l’ordinateur, dans Paramètres → Appareils.</value></data>
+  <data name="NotificationsOffOnPc" xml:space="preserve"><value>Les notifications sur téléphone sont désactivées sur {0}. Activez-les dans Lumi sur l’ordinateur, dans Paramètres → Appareils.</value></data>
   <data name="NotificationsPcUpdateNeeded" xml:space="preserve"><value>Mettez à jour Lumi sur {0} pour recevoir des notifications.</value></data>
   <data name="NotificationsBlocked" xml:space="preserve"><value>Android bloque les notifications de Lumi.</value></data>
   <data name="OpenSystemSettings" xml:space="preserve"><value>Ouvrir les réglages</value></data>
@@ -781,7 +780,7 @@
   <data name="TurnOnNotifications" xml:space="preserve"><value>Activer les notifications</value></data>
   <data name="NotNow" xml:space="preserve"><value>Pas maintenant</value></data>
   <data name="NotificationsBackgroundNote" xml:space="preserve"><value>Pour vous prévenir instantanément, Lumi garde une connexion discrète avec votre ordinateur. Android l’affiche sous forme d’une notification silencieuse « Connecté » que vous pouvez masquer.</value></data>
-  <data name="NotificationsNeedHttps" xml:space="preserve"><value>Les navigateurs n’autorisent les notifications que sur des adresses sécurisées (https). Pour les recevoir ici, choisissez Microsoft Dev Tunnel dans Paramètres → Mobile sur {0}, puis ouvrez Lumi depuis le code affiché.</value></data>
+  <data name="NotificationsNeedHttps" xml:space="preserve"><value>Les navigateurs n’autorisent les notifications que sur des adresses sécurisées (https). Pour les recevoir ici, choisissez Microsoft Dev Tunnel dans Paramètres → Appareils sur {0}, puis ouvrez Lumi depuis le code affiché.</value></data>
   <data name="NotificationsNeedHomeScreen" xml:space="preserve"><value>Sur iPhone et iPad, les notifications fonctionnent une fois Lumi sur votre écran d’accueil : touchez Partager, puis Sur l’écran d’accueil, et ouvrez Lumi depuis là.</value></data>
   <data name="NotificationsBrowserUnsupported" xml:space="preserve"><value>Ce navigateur ne peut pas recevoir de notifications. Essayez Chrome, Edge, Firefox ou Safari.</value></data>
   <data name="NotificationsBlockedWeb" xml:space="preserve"><value>Votre navigateur bloque les notifications de Lumi. Autorisez-les dans les paramètres du site, puis revenez dans Lumi.</value></data>
@@ -891,7 +890,7 @@
   <data name="ChatDefaults" xml:space="preserve"><value>Préférences de conversation</value></data>
   <data name="ChatDefaultsModel" xml:space="preserve"><value>Modèle d’IA par défaut</value></data>
   <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Effort du modèle</value></data>
-  <data name="ChatDefaultsShared" xml:space="preserve"><value>Ces préférences s’appliquent aussi sur ton ordinateur.</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Ces paramètres par défaut s’appliquent aux discussions sur {0}.</value></data>
   <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Nouvelles conversations</value></data>
   <data name="ChatDefaultsReplies" xml:space="preserve"><value>Réponses</value></data>
   <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Longueur des réponses</value></data>
@@ -969,7 +968,7 @@
   <data name="ShowOneChat" xml:space="preserve"><value>Voir 1 discussion</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Voir {0:N0} discussions</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Navigateur en direct</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>Sur votre PC, ouvrez Paramètres → Mobile et autorisez cet appareil à accéder au navigateur. Réessayez ensuite.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>Sur votre PC, ouvrez Paramètres → Appareils et autorisez cet appareil à accéder au navigateur. Réessayez ensuite.</value></data>
   <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Navigateur indisponible. Vérifiez que l’onglet est ouvert et qu’aucun autre téléphone ne l’affiche.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>La vue en direct a pris fin. Vérifiez la page avant de répéter une action.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>Connexion à l’onglet…</value></data>
@@ -1009,4 +1008,26 @@
   <data name="SourceFinish" xml:space="preserve"><value>Terminer sur votre PC</value></data>
   <data name="SourceConnected" xml:space="preserve"><value>Connectés : {0}</value></data>
   <data name="SourceNote" xml:space="preserve"><value>Demandez une recherche ou un suivi dans un chat. Connectez-vous sur le PC.</value></data>
+  <data name="HubTailscale" xml:space="preserve"><value>Tailscale</value></data>
+  <data name="HubWifi" xml:space="preserve"><value>Wi-Fi local</value></data>
+  <data name="HubWrongNetwork" xml:space="preserve"><value>Cette adresse appartient à un autre réseau. Changez d’abord de réseau.</value></data>
+  <data name="HubLocalSettings" xml:space="preserve"><value>Pour modifier l’apparence ou le réseau, choisissez « Ce PC » dans la barre de titre.</value></data>
+  <data name="HubDevices" xml:space="preserve"><value>Appareils</value></data>
+  <data name="HubThisPc" xml:space="preserve"><value>Ce PC</value></data>
+  <data name="HubConnect" xml:space="preserve"><value>Connexion</value></data>
+  <data name="HubMissing" xml:space="preserve"><value>Ordinateur introuvable ?</value></data>
+  <data name="HubWebAddress" xml:space="preserve"><value>Saisissez l’adresse web de Lumi sur l’autre ordinateur de ce réseau.</value></data>
+  <data name="HubWebDraft" xml:space="preserve"><value>Certains brouillons ne pourront pas être restaurés. Terminez-les ou effacez-les avant de changer d’ordinateur.</value></data>
+  <data name="HubWebOpenFailed" xml:space="preserve"><value>Impossible d’ouvrir l’application web de cet ordinateur. Réessayez.</value></data>
+  <data name="HubScan" xml:space="preserve"><value>Avec l’appareil photo du téléphone, scannez le code QR de configuration Android ou saisissez l’adresse de l’ordinateur.</value></data>
+  <data name="HubForget" xml:space="preserve"><value>Supprimer cette connexion enregistrée ? Pour révoquer l’accès, supprimez également cet appareil sur l’autre ordinateur.</value></data>
+  <data name="HubPair" xml:space="preserve"><value>Sur l’autre ordinateur, ouvrez Paramètres → Appareils → Accès à cet ordinateur → Associer un ordinateur, puis saisissez le code à six chiffres.</value></data>
+  <data name="HubBusy" xml:space="preserve"><value>Terminez l’action en cours ou enregistrez vos modifications avant de changer d’ordinateur.</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>En attente d’approbation sur {0}…</value></data>
+  <data name="PairCompare" xml:space="preserve"><value>Vérifiez que les numéros sont identiques, puis choisissez Autoriser et mémoriser sur l’ordinateur.</value></data>
+  <data name="PairUseCode" xml:space="preserve"><value>Utiliser un code</value></data>
+  <data name="PairRequest" xml:space="preserve"><value>Demander l’accès</value></data>
+  <data name="PairRequestBusy" xml:space="preserve"><value>Une autre demande est en cours ou vient d’être fermée. Réessayez dans un instant.</value></data>
+  <data name="PairNotApproved" xml:space="preserve"><value>La demande a été refusée ou a expiré. Aucun accès n’a été accordé.</value></data>
+  <data name="PairInvitationExpired" xml:space="preserve"><value>Cette invitation a expiré ou a déjà servi. Scannez un nouveau code QR sur l’ordinateur.</value></data>
 </root>

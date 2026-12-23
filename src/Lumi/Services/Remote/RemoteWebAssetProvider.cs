@@ -22,6 +22,9 @@ internal sealed class RemoteWebAssetProvider
 
     public string Root { get; }
     public bool HasRenderWorker => _assets.ContainsKey("render-worker-entry.json");
+    public bool HasWebApp => _assets.ContainsKey("index.html") && _assets.ContainsKey("main.js")
+        && _assets.ContainsKey("_framework/dotnet.js");
+    public bool HasAndroidInstaller => _assets.ContainsKey("android.html") && _assets.ContainsKey("android-install.js");
 
     public static RemoteWebAssetProvider? TryCreate()
     {

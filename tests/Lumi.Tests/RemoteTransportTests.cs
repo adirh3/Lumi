@@ -79,7 +79,7 @@ public sealed class RemoteTransportTests
             IPAddress.Loopback,
             () => 47653,
             () => "Adir",
-            discoveryPort);
+            discoveryPort) { HasWebApp = true };
         responder.Start();
         var responderSocket = Assert.IsType<UdpClient>(
             typeof(RemoteDiscoveryResponder)
@@ -105,6 +105,8 @@ public sealed class RemoteTransportTests
             text[RemoteProtocol.DiscoveryBeacon.Length..],
             RemoteJsonContext.Default.RemoteBeacon);
         Assert.NotNull(beacon);
+        Assert.True(beacon.Discoverable);
+        Assert.True(beacon.HasWebApp);
         Assert.Equal(IPAddress.Loopback.ToString(), beacon.Address);
         Assert.Equal(47653, beacon.Port);
     }

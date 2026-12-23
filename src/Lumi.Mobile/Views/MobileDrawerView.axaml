@@ -83,9 +83,28 @@
     <Border x:Name="DrawerTopInset" Padding="{Binding CanvasHeaderInset}">
       <Border x:Name="DrawerHeaderSideInset" Padding="{Binding SafeAreaSides}">
         <Grid x:Name="DrawerBrandHeader" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
-              Margin="{DynamicResource Mobile.Navigation.HeaderMargin}">
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" MinHeight="{DynamicResource Touch.MinTarget}">
-            <TextBlock x:Name="DrawerTitle" Text="Lumi" Classes="place-title" />
+              Margin="{DynamicResource Mobile.Drawer.HeaderMargin}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinHeight="{DynamicResource Touch.MinTarget}">
+            <TextBlock x:Name="DrawerTitle" Text="Lumi" Classes="place-title" IsVisible="{Binding ShowDrawerTitle}" />
+            <!-- In a desktop window: the glyph of the button that hides the window's own sidebar. -->
+            <Button x:Name="DrawerCollapseButton" Classes="chat-header-action subtle" HorizontalAlignment="Left"
+                    Margin="-10,0,0,0" IsVisible="{Binding HasDesktopSidebar}" Command="{Binding ToggleDrawerCommand}"
+                    AutomationProperties.Name="{Binding NavigationToggleLabel}">
+              <Panel Width="18" Height="15">
+                <Border BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="1.4" CornerRadius="4" />
+                <Border BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="0,0,1.4,0"
+                        Width="6.4" Margin="0,1.4" HorizontalAlignment="Left" />
+              </Panel>
+            </Button>
+            <Button x:Name="DrawerComputerButton" Classes="subtle touch" Margin="-10,0,0,0" Padding="10,0,8,0"
+                    IsVisible="{Binding HasComputerPicker}" Command="{Binding OpenHubCommand}"
+                    HorizontalAlignment="Left" AutomationProperties.Name="{Binding HostName}"
+                    AutomationProperties.HelpText="{loc:Str HubDevices}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Text="{Binding HostName}" Classes="place-title" TextTrimming="CharacterEllipsis" />
+                <sc:StrataLineIcon Grid.Column="1" Data="{x:Static sc:StrataIcons.ChevronDown}" Width="15" Height="15" />
+              </Grid>
+            </Button>
             <Button x:Name="DrawerInboxButton" Grid.Column="1" Classes="subtle touch"
                     Padding="10,0" Margin="0,0,-10,0" CornerRadius="14" BorderThickness="0" HorizontalAlignment="Right"
                     Content="{Binding DrawerInbox}" Command="{Binding OpenDrawerInboxCommand}"
@@ -217,8 +236,9 @@
                        IsVisible="{Binding MyLumiError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
 
-          <!-- The heading opens the same filter sheet as before. Docked lists leave New chat to the chat bar. -->
-          <Grid x:Name="DrawerChatHeader" Grid.Row="2" ColumnDefinitions="*,Auto,Auto" Margin="0,8,-15,0">
+          <!-- The heading opens the filter sheet. Docked lists leave New chat to the chat bar, except in the desktop's sidebar. -->
+          <Grid x:Name="DrawerChatHeader" Grid.Row="2" ColumnDefinitions="*,Auto,Auto"
+                Margin="{DynamicResource Mobile.Drawer.ChatHeaderMargin}">
             <DockPanel HorizontalAlignment="Left">
               <Button x:Name="DrawerClearScopeButton" DockPanel.Dock="Right" Classes="chat-header-action subtle"
                       IsVisible="{Binding HasChatScope}" Command="{Binding ClearChatFiltersCommand}"

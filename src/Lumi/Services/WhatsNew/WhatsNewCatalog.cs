@@ -13,7 +13,7 @@ public enum WhatsNewDestination
 {
     None,
 
-    /// <summary>Settings → Mobile, where a phone is connected and paired.</summary>
+    /// <summary>Settings → Devices, where a phone is connected and paired.</summary>
     PhoneSettings,
 
     /// <summary>Settings → AI &amp; Models, at Image generation.</summary>

@@ -833,13 +833,13 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (Section == LibrarySection.Sources && library.Sources.Count == 0)
             Section = LibrarySection.Lumis;
         OnPropertyChanged(nameof(ScopeSectionIndex));
-        OnPropertyChanged(nameof(MemoryCount));
-        OnPropertyChanged(nameof(MemoryCountLabel));
+        MemoryCount = library.CatalogMemoryCount ?? library.Memories.Count;
         Rebuild();
     }
 
     /// <summary>How many memories Lumi keeps, shown with the profile in Settings.</summary>
-    public int MemoryCount => _library.Memories.Count;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(MemoryCountLabel))]
+    private int _memoryCount;
 
     public string MemoryCountLabel => MemoryCount == 1 ? Strings.Get("MemoryCountOne") : Strings.Get("MemoryCountMany", MemoryCount);
 

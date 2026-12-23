@@ -29,6 +29,15 @@ public sealed class LumiDiscoveryClient : ILumiDiscoveryClient
         _discoveryPort = discoveryPort;
     }
 
+    /// <summary>The computers on this Wi-Fi that are available to Devices, other than the caller's own.</summary>
+    public static async Task<List<RemoteComputer>> FindComputersAsync(string? ownInstance, CancellationToken cancellationToken)
+    {
+        var beacons = await new LumiDiscoveryClient().DiscoverAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+        return beacons.Where(b => b.Discoverable && b.InstanceId != ownInstance)
+            .Select(b => new RemoteComputer(b.HostName, b.BaseUrl) { WebAppOrigin = b.HasWebApp ? b.BaseUrl : null })
+            .ToList();
+    }
+
     /// <summary>
     /// Broadcasts a probe and gathers every desktop that answers within <paramref name="timeout"/>.
     /// Results are de-duplicated by instance id, newest answer wins.

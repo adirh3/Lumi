@@ -170,6 +170,7 @@ internal sealed class RemoteEventHub : IDisposable
         foreach (var client in _clients.Values)
         {
             if (string.Equals(client.DeviceId, deviceId, StringComparison.Ordinal)
+                && client.WindowId == subscription.WindowId
                 && client.TryUpdateSubscription(subscription, out var previous, out var current))
             {
                 changes.Add(new SubscriptionChange(client, previous, current));
@@ -405,11 +406,11 @@ internal sealed class RemoteEventHub : IDisposable
 
     /// <summary>A phone has the chat on screen, rather than only keeping it current behind its list.</summary>
     internal bool IsChatOnPhoneScreen(Guid chatId) =>
-        _clients.Values.Any(client => client.IsShowingChat(chatId));
+        _clients.Values.Any(client => client.WindowId is null && client.IsShowingChat(chatId));
 
     /// <summary>Lumi is open on a phone: one of its streams is in the foreground.</summary>
     internal bool HasForegroundClient() =>
-        _clients.Values.Any(static client => client.IsForeground);
+        _clients.Values.Any(static client => client.WindowId is null && client.IsForeground);
 
     internal bool HasChatListSubscriber() =>
         _clients.Values.Any(static client => client.WantsChatList);

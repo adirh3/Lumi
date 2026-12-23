@@ -1,0 +1,320 @@
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Services;
+using Lumi.Remote.Protocol;
+using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
+
+namespace Lumi.Mobile.ViewModels;
+
+/// <summary>
+/// Switches the Android app, or one desktop window, between the user's computers. Each computer gets a session of
+/// its own (<see cref="MobileShellViewModel"/>), so a client and its commands never change computers; a session
+/// that is left keeps only its unsent work, for when the user returns to it.
+/// </summary>
+public sealed partial class HubViewModel : HubPickerViewModel
+{
+    private readonly HubDeviceStore _store;
+    private readonly Dictionary<string, MobileShellViewModel.HubState> _parked = new(StringComparer.OrdinalIgnoreCase);
+    private SessionSettings? _sessionSettings;
+    private (MobileConnectionSettings Settings, LumiRemoteClient Client)? _pairing;
+    private MobileConnectionLaunchRequest? _invitation;
+
+    public HubViewModel(HubDeviceStore store)
+    {
+        _store = store;
+        Network = store.Network;
+    }
+
+    /// <summary>What one session saves. A session the user left can still finish a change, but no longer saves it.</summary>
+    private sealed class SessionSettings(HubViewModel hub, MobileConnectionSettings settings) : IMobileSettingsStore
+    {
+        public MobileConnectionSettings Load() => settings;
+        public void Save(MobileConnectionSettings value)
+        {
+            if (hub._sessionSettings == this)
+                hub._store.SavePreferences(value);
+        }
+        public Task SavePairingAsync(MobileConnectionSettings value) => hub._store.RememberAsync(value);
+    }
+
+    public bool IsDesktop => _store.IsDesktop;
+    /// <summary>The desktop chooses its network in Settings, where it also applies to incoming connections.</summary>
+    public bool CanChooseNetwork => !IsDesktop;
+    public string TunnelAction => _store.TunnelAction;
+    public PairingApprovalViewModel Approval { get; } = new();
+    public string PairInstructions => Strings.Get(IsDesktop ? "HubPair" : "PairCodeInstructions");
+    public override string OpenLabel => Strings.Get("HubConnect");
+    public override string? AddressHint => IsDesktop ? null : Strings.Get("HubScan");
+    // Computers behind a Dev Tunnel are found through the user's account, never by address.
+    public override bool ShowAddressEntry => !IsDevTunnel;
+
+    protected override string WrongNetworkMessage => Strings.Get("HubWrongNetwork");
+    protected override MobileShellViewModel? CurrentSession => Session;
+    protected override RemoteNetwork CurrentNetwork => _store.Network;
+    protected override IEnumerable<RemoteComputer> SavedComputers => _store.Computers;
+    protected override Task<List<RemoteComputer>> FindComputersAsync(CancellationToken cancellationToken) =>
+        _store.DiscoverAsync(Session?.Client is { BaseUrl: { } address } client && IsOnNetwork(address) ? client : null, cancellationToken);
+
+    /// <summary>Raised with the new session, or null for this PC, before the one it replaces ends.</summary>
+    public event Action<MobileShellViewModel?>? SessionChanged;
+
+    /// <summary>The computer in use; null while a desktop window shows its own.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsRemote), nameof(SelectedName))]
+    private MobileShellViewModel? _session;
+    public bool IsRemote => Session is not null;
+    public string SelectedName => Session is null ? Strings.Get("HubThisPc")
+        : Session.HostName.Length > 0 ? Session.HostName : Strings.Get("HubDevices");
+
+    [ObservableProperty] private string _code = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsChoosing), nameof(TargetName), nameof(PairAddress))]
+    private RemoteComputer? _pairTarget;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsChoosing), nameof(TargetName))]
+    private RemoteComputer? _forgetTarget;
+    public bool IsChoosing => PairTarget is null && ForgetTarget is null;
+    public string? TargetName => (PairTarget ?? ForgetTarget)?.HostName;
+    public string? PairAddress => PairTarget?.BaseUrl;
+
+    // ── Sessions ────────────────────────────────────────────────────────────────────────────
+
+    internal MobileShellViewModel StartPhone(MobileConnectionSettings settings)
+    {
+        var shell = CreateSession(settings);
+        Session = shell;
+        return shell;
+    }
+
+    private MobileShellViewModel CreateSession(MobileConnectionSettings settings, LumiRemoteClient? pairedClient = null)
+    {
+        _sessionSettings = new SessionSettings(this, settings);
+        var shell = new MobileShellViewModel(pairedClient ?? _store.CreateClient(settings), discovery: null, _sessionSettings,
+            post: null, connection: null, copy: null, hub: this);
+        _parked.Remove(settings.BaseUrl, out var previous);
+        shell.RestoreHubState(previous?.HostId == settings.HostId ? previous : null);
+        return shell;
+    }
+
+    partial void OnSessionChanged(MobileShellViewModel? oldValue, MobileShellViewModel? newValue)
+    {
+        oldValue?.PropertyChanged -= OnSessionPropertyChanged;
+        newValue?.PropertyChanged += OnSessionPropertyChanged;
+        ShowRows();
+    }
+
+    protected override void OnSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MobileShellViewModel.HostName))
+            OnPropertyChanged(nameof(SelectedName));
+        base.OnSessionPropertyChanged(sender, e);
+    }
+
+    private void EnsureCanSwitch()
+    {
+        if (Session?.CanSwitchComputer == false)
+            throw new InvalidOperationException(Strings.Get("HubBusy"));
+    }
+
+    private async Task ActivateAsync(MobileConnectionSettings? settings, CancellationToken cancellationToken, LumiRemoteClient? pairedClient = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        EnsureCanSwitch();
+        // The Android app also saves which computer is in use: its notifications come from that one.
+        if (settings is not null && (pairedClient is not null || !IsDesktop))
+        {
+            await _store.RememberAsync(settings);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        var previous = Session;
+        if (previous is { IsPaired: true, Client.BaseUrl: { Length: > 0 } address })
+            _parked[address] = previous.ParkHubState();
+        var next = settings is null ? null : CreateSession(settings, pairedClient);
+        if (pairedClient is not null)
+            _pairing = null;
+        Session = next;
+        SessionChanged?.Invoke(next);
+        IsOpen = false;
+        if (previous is not null)
+            await previous.DisposeAsync();
+        if (next is not null && !IsDisposed)
+            _ = next.StartAsync();
+    }
+
+    /// <summary>Returns a desktop window to its own computer.</summary>
+    [RelayCommand]
+    private Task LocalAsync() => RunAsync(cancellationToken => ActivateAsync(null, cancellationToken));
+
+    // ── Connecting and pairing ──────────────────────────────────────────────────────────────
+
+    protected override async Task OpenComputerAsync(RemoteComputer computer, CancellationToken cancellationToken)
+    {
+        Back();
+        EnsureCanSwitch();
+        var settings = await _store.LoadAsync(computer);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (settings.Token.Length > 0)
+        {
+            await ActivateAsync(settings, cancellationToken);
+            return;
+        }
+
+        // The same client says hello, pairs and then serves the session, so its device identity and its way
+        // through a private gateway stay the ones that were approved.
+        var client = _store.CreateClient(settings);
+        try
+        {
+            var hello = await client.HelloAsync(settings.BaseUrl, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (hello is null)
+                throw new InvalidOperationException(client.StateMessage ?? Strings.Get("AddressNoAnswer"));
+            if (!RemoteProtocol.IsCompatibleVersion(hello.ProtocolVersion) || !RemoteProtocol.HasRequiredCapabilities(hello.Capabilities)
+                || IsDesktop && !client.SupportsDevices)
+                throw new InvalidOperationException(Strings.Get("VersionMismatch"));
+            _pairing = (settings, client);
+            PairTarget = computer with { HostName = hello.HostName };
+            if (!client.OffersPairingApproval(hello))
+                return;
+
+            // An invitation works once, so an attempt that never got this far keeps it.
+            var invitation = _invitation;
+            _invitation = null;
+            var response = invitation?.BaseUrl == computer.BaseUrl && invitation.Invitation is { } ticket
+                ? await client.ExchangePairingAsync(computer.BaseUrl, RemotePairMethod.Invitation, ticket, cancellationToken)
+                : await Approval.RequestAsync(client, computer.BaseUrl, hello.HostName, cancellationToken);
+            if (response is not null && _pairing?.Client == client)
+                await CompletePairingAsync(settings, client, response, cancellationToken);
+        }
+        finally
+        {
+            if (_pairing?.Client != client && Session?.Client != client)
+                await client.DisposeAsync();
+        }
+    }
+
+    [RelayCommand]
+    private Task PairAsync() => RunAsync(async cancellationToken =>
+    {
+        EnsureCanSwitch();
+        if (PairTarget is not { } target || _pairing is not { } pairing
+            || Code.Trim() is not { Length: 6 } code || !code.All(char.IsAsciiDigit))
+            throw new InvalidOperationException(Strings.Get("PairCodeAccessible"));
+        var response = await pairing.Client.PairAsync(target.BaseUrl, code, cancellationToken);
+        await CompletePairingAsync(pairing.Settings, pairing.Client, response, cancellationToken);
+    });
+
+    private async Task CompletePairingAsync(MobileConnectionSettings settings, LumiRemoteClient client,
+        RemotePairResponse response, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!response.Ok || string.IsNullOrEmpty(response.Token))
+            throw new InvalidOperationException(response.Error ?? Strings.Get("PairingFailed"));
+        settings.Token = response.Token;
+        settings.HostId = response.HostId;
+        if (response.HostName.Length > 0)
+            settings.HostName = response.HostName;
+        await ActivateAsync(settings, cancellationToken, client);
+    }
+
+    /// <summary>Leaves pairing or removing a computer for the list. A request already on the other computer is withdrawn.</summary>
+    [RelayCommand]
+    private void Back()
+    {
+        if (_pairing is { } pending)
+        {
+            _pairing = null;
+            if (Approval.IsWaiting)
+                Approval.UseCode();
+            else
+                _ = pending.Client.DisposeAsync();
+        }
+        Error = null;
+        Code = "";
+        PairTarget = null;
+        ForgetTarget = null;
+    }
+
+    protected override void Reset()
+    {
+        _invitation = null;
+        Back();
+    }
+
+    /// <summary>An Android setup link or QR for another computer, which the user still has to confirm.</summary>
+    internal void OpenAddress(MobileConnectionLaunchRequest request)
+    {
+        Open();
+        if (IsBusy)
+            return;
+        Reset();
+        _invitation = request;
+        ShowAddress = true;
+        Address = request.BaseUrl;
+        if (!IsOnNetwork(Address))
+            Error = WrongNetworkMessage;
+    }
+
+    [RelayCommand]
+    private void SelectNetwork(RemoteNetwork network)
+    {
+        if (!CanChooseNetwork || Session is null || IsBusy || network == Network || network == RemoteNetwork.DevTunnel)
+            return;
+        Session.SetDiscoveryNetwork(network);
+        Address = _invitation?.BaseUrl ?? "";
+        Error = null;
+        RefreshCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private Task SignInAsync() => RunAsync(async cancellationToken =>
+    {
+        await _store.SignInAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (Session is { IsGatewaySignInRequired: true } session)
+            await session.RetryConnectionCommand.ExecuteAsync(null);
+        await RefreshCommand.ExecuteAsync(null);
+    });
+
+    // ── Forgetting ──────────────────────────────────────────────────────────────────────────
+
+    protected override void AskForget(HubRow row) => ForgetTarget = row.Computer;
+
+    [RelayCommand]
+    private Task ForgetAsync() => RunAsync(async _ =>
+    {
+        if (ForgetTarget is not { } target || target.BaseUrl == Session?.Client.BaseUrl)
+            return;
+        await _store.ForgetAsync(target);
+        _parked.Remove(target.BaseUrl);
+        Back();
+        ShowRows();
+    });
+
+    /// <summary>The computer in use no longer accepts this device.</summary>
+    internal async Task OnRevokedAsync(MobileShellViewModel shell, RemoteComputer target)
+    {
+        if (Session != shell || IsDisposed)
+            return;
+        _parked.Remove(target.BaseUrl);
+        Open();
+        Error = Strings.Get("NoLongerPaired");
+        try
+        {
+            await _store.ForgetAsync(target);
+            ShowRows();
+        }
+        catch (Exception ex) when (IsConnectionError(ex))
+        {
+            Error = Describe(ex);
+        }
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync();
+        Back();
+        if (Session is not null)
+            await Session.DisposeAsync();
+    }
+}

@@ -29,7 +29,8 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
                 "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
         };
 
-    public bool IsAvailable => assets is not null;
+    public bool IsAvailable => assets is { HasWebApp: true };
+    public bool HasAndroidInstaller => assets is { HasAndroidInstaller: true };
 
     public static bool IsWebPath(string path) =>
         path is "/" or "/app"

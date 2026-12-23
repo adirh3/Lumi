@@ -25,7 +25,7 @@ internal sealed class RemoteBrowserSession
                 surface.GetBrowserServiceForChat(chatId) is not { } browser ||
                 !browser.TryStartLiveView(chat, device, session.Publish, lifetime.Cancel, lifetime.Token, out session._view))
                 return null;
-            main.RetainBrowserOwner(surface);
+            main.RetainChatSurface(surface);
             return surface;
         });
         if (owner is null)
@@ -46,7 +46,7 @@ internal sealed class RemoteBrowserSession
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 session._view?.Dispose();
-                main.ReleaseBrowserOwner(owner);
+                main.ReleaseChatSurface(owner);
             });
         }
 #else

@@ -21,6 +21,49 @@ namespace Lumi.Mobile.Tests;
 
 public sealed class MobileLocalizationTests
 {
+    [Theory]
+    [InlineData("en", "Devices", "Can’t find a computer?", FlowDirection.LeftToRight)]
+    [InlineData("he", "מכשירים", "המחשב לא מופיע?", FlowDirection.RightToLeft)]
+    public async Task HubLocalizesThePickerWithoutChangingComputerNamesOrAddresses(
+        string language, string title, string missing, FlowDirection direction)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var cultures = new CultureScope();
+            var store = session.NewStore();
+            var settings = store.Load();
+            settings.Language = language;
+            settings.HostName = "My PC";
+            settings.BaseUrl = "http://127.0.0.1:54371";
+            settings.Token = "fixture";
+            store.Save(settings);
+            await using var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+            var shell = hub.StartPhone(settings);
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 412, Height = 800, Content = view };
+            try
+            {
+                window.Show();
+                hub.Open();
+                Dispatcher.UIThread.RunJobs();
+                var sheet = view.GetVisualDescendants().OfType<StrataBottomSheet>().Single(s => s.Name == "HubSheet");
+                Assert.Equal(title, sheet.Title);
+                Assert.Contains(title, ChatSessionStrings.Get("HubPair"));
+                Assert.Contains(title, ChatSessionStrings.Get("LiveBrowserPermission"));
+                Assert.Equal(direction, sheet.FlowDirection);
+                Assert.Equal(direction, sheet.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet").FlowDirection);
+                Assert.Equal(missing, sheet.GetVisualDescendants().OfType<Expander>().Single().Header);
+                Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == "My PC");
+                Assert.Equal(settings.BaseUrl, Assert.Single(hub.Rows).Computer.BaseUrl);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task HebrewChatFiltersStayInTheConversationPaneWhenThePhoneUnfolds()
     {
@@ -772,6 +815,23 @@ public sealed class MobileLocalizationTests
         var file = new RemoteGitFile { Kind = kind };
         Assert.Equal(expected, MobileChatViewModel.GitKindDisplay(file.Kind));
         Assert.Equal(kind, file.Kind);
+    }
+
+    [Theory]
+    [InlineData("en", "The request was declined", "This invitation has expired")]
+    [InlineData("he", "הבקשה נדחתה", "תוקף ההזמנה פג")]
+    public async Task PairingFailuresUseTheRequestingDevicesLanguage(string language, string declined, string expired)
+    {
+        using var cultures = new CultureScope();
+        ChatSessionStrings.Load(language);
+        await using var desktop = new FakeLumiDesktop { PairingCode = null };
+        desktop.Start();
+        await using var client = new LumiRemoteClient("phone", "Test phone");
+        var response = await client.ExchangePairingAsync(desktop.BaseUrl, RemotePairMethod.Wait, new string('A', 64), default);
+        Assert.StartsWith(declined, response.Error);
+        response = await client.ExchangePairingAsync(desktop.BaseUrl, RemotePairMethod.Invitation, new string('B', 64), default);
+        Assert.StartsWith(expired, response.Error);
+        Assert.Null(client.Token);
     }
 
     [Theory]

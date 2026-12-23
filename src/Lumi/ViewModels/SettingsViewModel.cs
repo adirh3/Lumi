@@ -735,6 +735,10 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         var s = dataStore.Data.Settings;
 
         // General
+        _hubEnabled = s.HubEnabled;
+        _hubDiscoverable = s.IsDiscoverable;
+        _remoteAccessEnabled = s.RemoteAccessEnabled;
+        _deviceNetwork = s.DeviceNetwork;
         _userName = s.UserName ?? "";
         _userSexIndex = s.UserSex switch { "male" => 0, "female" => 1, _ => 2 };
         _launchAtStartup = s.LaunchAtStartup;
@@ -2630,6 +2634,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         };
 
         // Apply defaults to this VM
+        HubEnabled = defaults.HubEnabled;
         LaunchAtStartup = defaults.LaunchAtStartup;
         StartMinimized = defaults.StartMinimized;
         MinimizeToTray = defaults.MinimizeToTray;

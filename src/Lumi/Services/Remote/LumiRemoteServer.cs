@@ -30,8 +30,8 @@ namespace Lumi.Services.Remote;
 /// Security model, in order of defence:
 /// <list type="number">
 /// <item>Opt-in. The listener only starts when <see cref="UserSettings.RemoteAccessEnabled"/> is on.</item>
-/// <item>Pairing. A device must present a short-lived code that the desktop shows on screen, and
-/// exchanges it once for a long-lived random token.</item>
+/// <item>Pairing. The owner allows a request, or a device presents the short-lived code or phone
+/// invitation shown on this screen, once, for a long-lived random token.</item>
 /// <item>Token auth. Every non-handshake request needs that token, compared in constant time.</item>
 /// <item>User-selected transport. Tailscale sockets are verified against the local Tailscale
 /// interface; private-LAN callers are accepted only after the user selects Local Wi-Fi.</item>
@@ -39,7 +39,6 @@ namespace Lumi.Services.Remote;
 /// </remarks>
 public sealed partial class LumiRemoteServer : IAsyncDisposable
 {
-    internal const int PairingFailedAttemptLimit = 5;
     internal const int MaxTrackedCommandRequestsPerDevice = 512;
     internal const int MaxTrackedCommandRequestsTotal = 4096;
     internal static readonly TimeSpan MobileUploadRetention = TimeSpan.FromDays(7);
@@ -61,7 +60,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, RemoteEventClient> _streams = new();
     private readonly CancellationTokenSource _cts = new();
     private volatile string _instanceId = "";
-    private readonly object _pairingGate = new();
     private readonly object _deviceAuthorizationGate = new();
     private readonly object _commandGate = new();
     private readonly object _tailscaleAddressGate = new();
@@ -79,9 +77,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     private bool _isWatchingNetworkChanges;
     private FileStream? _serverOwnershipLock;
     private readonly bool _ownsPersistentSecurityState;
-    private string? _pairingCode;
-    private DateTimeOffset _pairingCodeExpiresAt;
-    private int _pairingFailedAttempts;
     private volatile bool _securityStateReady;
     private volatile bool _isRunning;
     private volatile bool _disposed;
@@ -150,6 +145,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
     public int Port { get; private set; }
     internal RemoteEventHub? EventHub => _hub;
+    internal string InstanceId => _instanceId;
     internal PhoneNotificationCenter PhoneNotifications => _phoneNotifications;
 
     /// <summary>Paired devices that can hear notifications now: a stream is open, or the browser subscribed.</summary>
@@ -174,6 +170,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     public bool CanManageSecurityState => _ownsPersistentSecurityState;
     public bool IsSecurityStateReady => _securityStateReady;
     public bool IsWebAppAvailable => _webApp.IsAvailable;
+    internal bool HasAndroidInstaller => _webApp.HasAndroidInstaller;
     public bool IsDevTunnelStarting => _devTunnel.State.IsStarting;
     public bool IsDevTunnelSigningIn => _devTunnel.State.IsSigningIn;
     public bool IsDevTunnelReconnecting => _devTunnel.State.IsReconnecting;
@@ -253,21 +250,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     {
         lock (_commandGate)
             return _commandRequests.ContainsKey(new CommandDedupKey(deviceId, requestId));
-    }
-
-    /// <summary>The pairing code currently displayed to the user, if one is active.</summary>
-    public string? ActivePairingCode
-    {
-        get => GetPairingDisplayState(DateTimeOffset.UtcNow).Code;
-    }
-
-    internal (string? Code, DateTimeOffset? ExpiresAt) GetPairingDisplayState(DateTimeOffset now)
-    {
-        lock (_pairingGate)
-        {
-            var code = GetActivePairingCodeLocked(now);
-            return (code, code is null ? null : _pairingCodeExpiresAt);
-        }
     }
 
     internal IPAddress? SelectedLocalNetworkAddress =>
@@ -364,6 +346,11 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
         Port = _listener.Port;
         RefreshSelectedLocalNetworkAddress();
+        if (_dataStore.Data.Settings.RemoteHostId == Guid.Empty)
+        {
+            _dataStore.Data.Settings.RemoteHostId = Guid.NewGuid();
+            _dataStore.MarkRemoteSecurityChanged();
+        }
         EnsureWebPushKey();
         _hub = new RemoteEventHub(
             _dataStore,
@@ -467,6 +454,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             wasRunning = IsRunning;
             IsRunning = false;
         }
+        InvalidatePairing();
         if (!wasRunning)
         {
             StateChanged?.Invoke();
@@ -527,10 +515,18 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
     public void RefreshNetworkPolicy()
     {
+        InvalidatePairing();
         if (!IsRunning)
             return;
 
         _ = RefreshNetworkPolicyAsync();
+    }
+
+    internal void RefreshDevices()
+    {
+        if (IsRunning)
+            RefreshDiscovery();
+        StateChanged?.Invoke();
     }
 
     private async Task InitializeRuntimeStateAsync(string epoch)
@@ -712,8 +708,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     {
         _discovery?.Dispose();
         _discovery = null;
-        if (_dataStore.Data.Settings.RemoteUseDevTunnel
-            || !_dataStore.Data.Settings.RemoteAllowInsecureLan
+        if (_dataStore.Data.Settings is not { IsDiscoverable: true, DeviceNetwork: RemoteNetwork.LocalNetwork }
             || SelectedLocalNetworkAddress is not { } localAddress)
         {
             return;
@@ -723,39 +718,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             _instanceId,
             localAddress,
             () => Port,
-            () => _dataStore.Data.Settings.UserName ?? "");
+            () => _dataStore.Data.Settings.UserName ?? "") { HasWebApp = IsWebAppAvailable };
         _discovery.Start();
-    }
-
-    /// <summary>Issues (or reuses) the short-lived code the user types on their phone.</summary>
-    public string BeginPairing()
-    {
-        string code;
-        lock (_pairingGate)
-        {
-            if (GetActivePairingCodeLocked(DateTimeOffset.UtcNow) is { } active)
-                return active;
-
-            code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
-            _pairingCode = code;
-            _pairingCodeExpiresAt = DateTimeOffset.UtcNow + RemoteProtocol.PairingCodeLifetime;
-            _pairingFailedAttempts = 0;
-        }
-
-        StateChanged?.Invoke();
-        return code;
-    }
-
-    public void CancelPairing()
-    {
-        lock (_pairingGate)
-        {
-            _pairingCode = null;
-            _pairingCodeExpiresAt = default;
-            _pairingFailedAttempts = 0;
-        }
-
-        StateChanged?.Invoke();
     }
 
     // ── Request handling ────────────────────────────────────────────────────────────────────
@@ -938,6 +902,13 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             }
             _dataStore.TouchRemotePairedDevice(device.DeviceId, DateTimeOffset.Now);
 
+            if (device.IsComputer && path is RemoteProtocol.Routes.TunnelAccess or RemoteProtocol.Routes.Notifications
+                    or RemoteProtocol.Routes.Computers or RemoteProtocol.Routes.BrowserTicket or RemoteProtocol.Routes.BrowserDownload)
+            {
+                await WriteErrorAsync(context, 403, Loc.Get("Hub_NotAllowed"), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             switch (path)
             {
                 case RemoteProtocol.Routes.BrowserTicket:
@@ -945,6 +916,15 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     return;
                 case RemoteProtocol.Routes.BrowserDownload:
                     await HandleBrowserDownloadAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
+                case RemoteProtocol.Routes.Computers:
+                    // The phone's list of computers comes from the network its connected computer is on.
+                    var computers = _dataStore.Data.Settings.IsDiscoverable
+                        ? await HubDiscovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken).ConfigureAwait(false)
+                        : [];
+                    await context.WriteJsonAsync(
+                        JsonSerializer.Serialize(computers, RemoteJsonContext.Default.ListRemoteComputer),
+                        cancellationToken).ConfigureAwait(false);
                     return;
                 case RemoteProtocol.Routes.TunnelAccess:
                     await HandleTunnelAccessAsync(context, device, cancellationToken).ConfigureAwait(false);
@@ -1119,86 +1099,25 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
     private async Task HandleHelloAsync(RemoteHttpContext context, CancellationToken cancellationToken)
     {
+        var settings = _dataStore.Data.Settings;
         var hello = new RemoteHello
         {
             Capabilities = RemoteProjector.ServerCapabilities(_dataStore),
             InstanceId = _instanceId,
-            HostName = Environment.MachineName,
-            UserName = _dataStore.Data.Settings.UserName ?? "",
+            HostId = settings.RemoteHostId,
+            HostName = Program.RemoteDeviceName,
+            UserName = settings.UserName ?? "",
             AppVersion = typeof(LumiRemoteServer).Assembly.GetName().Version?.ToString() ?? "",
-            IsPaired = TryAuthorize(context.Request, out _)
+            IsPaired = TryAuthorize(context.Request, out _),
+            DiscoveryNetwork = settings.IsDiscoverable ? settings.DeviceNetwork : null,
+            WebAppOrigin = settings.IsDiscoverable && IsWebAppAvailable
+                ? TailscaleHttps.Origin ?? ListenAddresses.FirstOrDefault()
+                : null
         };
 
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(hello, RemoteJsonContext.Default.RemoteHello),
             cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task HandlePairAsync(RemoteHttpContext context, CancellationToken cancellationToken)
-    {
-        var request = Deserialize(context.Request.Body, RemoteJsonContext.Default.RemotePairRequest);
-        var response = new RemotePairResponse
-        {
-            HostName = Environment.MachineName,
-            UserName = _dataStore.Data.Settings.UserName ?? ""
-        };
-        var status = 401;
-        var pairingStateChanged = false;
-
-        if (request is null || string.IsNullOrWhiteSpace(request.DeviceId))
-        {
-            response.Error = Loc.Get("Remote_ArgumentRequired", "deviceId");
-        }
-        else
-        {
-            switch (TryConsumePairingCode(request.Code))
-            {
-                case PairingCodeResult.NoActiveCode:
-                    response.Error = Loc.Remote_NoActivePairingCode;
-                    break;
-                case PairingCodeResult.Incorrect:
-                    response.Error = Loc.Remote_IncorrectPairingCode;
-                    break;
-                case PairingCodeResult.AttemptsExhausted:
-                    response.Error = Loc.Remote_PairingAttemptsExhausted;
-                    status = 429;
-                    pairingStateChanged = true;
-                    break;
-                case PairingCodeResult.Accepted:
-                {
-                    var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-                    lock (_deviceAuthorizationGate)
-                    {
-                        DisposeDeviceStreamsLocked(request.DeviceId);
-                        _dataStore.UpsertRemotePairedDevice(new RemotePairedDevice
-                        {
-                            DeviceId = request.DeviceId,
-                            DeviceName = string.IsNullOrWhiteSpace(request.DeviceName) ? Loc.Remote_UnknownDevice : request.DeviceName,
-                            Token = token,
-                            PairedAt = DateTimeOffset.Now,
-                            LastSeenAt = DateTimeOffset.Now
-                        });
-                    }
-                    await _dataStore.SaveAsync(cancellationToken).ConfigureAwait(false);
-
-                    response.Ok = true;
-                    response.Token = token;
-                    status = 200;
-                    pairingStateChanged = true;
-                    break;
-                }
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
-        }
-
-        if (pairingStateChanged)
-            StateChanged?.Invoke();
-
-        await context.WriteJsonAsync(
-            JsonSerializer.Serialize(response, RemoteJsonContext.Default.RemotePairResponse),
-            cancellationToken,
-            status).ConfigureAwait(false);
     }
 
     private async Task HandleTunnelAccessAsync(
@@ -2596,6 +2515,15 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             return;
         }
         command.AuthenticatedDeviceId = device.DeviceId;
+        if (device.IsComputer)
+        {
+            if (RemoteProtocol.Actions.IsPhoneOnly(command.Action))
+            {
+                await WriteErrorAsync(context, 403, Loc.Get("Hub_NotAllowed"), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            command.KeepHostInBackground = true;
+        }
         if (!IsCompatibleCommand(command))
         {
             var mismatch = new RemoteCommandResult
@@ -3176,7 +3104,10 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             }
 
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
-            await client.RunAsync(linked.Token).ConfigureAwait(false);
+            var webKit = context.Request.Header("User-Agent") is { } agent
+                && agent.Contains("AppleWebKit/", StringComparison.Ordinal)
+                && !agent.Contains("Chrome/", StringComparison.Ordinal);
+            await client.RunAsync(linked.Token, pingAfterBootstrap: webKit).ConfigureAwait(false);
         }
 
         finally
@@ -3442,6 +3373,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         }
         if (Guid.TryParse(request.QueryValue("chatId"), out var chatId))
             subscription.ChatId = chatId;
+        if (Guid.TryParse(request.QueryValue("windowId"), out var windowId))
+            subscription.WindowId = windowId;
         subscription.StreamIntervalMs = ParseBoundedInt(
             request.QueryValue("streamMs"),
             0,
@@ -3487,47 +3420,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 : RemoteProtocol.TranscriptWindowRawMessageLimit);
 
     // ── Auth ────────────────────────────────────────────────────────────────────────────────
-
-    private string? GetActivePairingCodeLocked(DateTimeOffset now)
-    {
-        if (_pairingCode is not null && now < _pairingCodeExpiresAt)
-            return _pairingCode;
-
-        _pairingCode = null;
-        _pairingCodeExpiresAt = default;
-        _pairingFailedAttempts = 0;
-        return null;
-    }
-
-    private PairingCodeResult TryConsumePairingCode(string? submittedCode)
-    {
-        lock (_pairingGate)
-        {
-            var expected = GetActivePairingCodeLocked(DateTimeOffset.UtcNow);
-            if (expected is null)
-                return PairingCodeResult.NoActiveCode;
-
-            if (!CryptographicOperations.FixedTimeEquals(
-                    Encoding.UTF8.GetBytes(expected),
-                    Encoding.UTF8.GetBytes(submittedCode ?? "")))
-            {
-                _pairingFailedAttempts++;
-                if (_pairingFailedAttempts < PairingFailedAttemptLimit)
-                    return PairingCodeResult.Incorrect;
-
-                _pairingCode = null;
-                _pairingCodeExpiresAt = default;
-                return PairingCodeResult.AttemptsExhausted;
-            }
-
-            // Validation and consumption happen under the same lock: concurrent connections can
-            // observe at most one successful exchange for a single-use code.
-            _pairingCode = null;
-            _pairingCodeExpiresAt = default;
-            _pairingFailedAttempts = 0;
-            return PairingCodeResult.Accepted;
-        }
-    }
 
     internal static string GetMobileUploadRoot() =>
         DataStore.UsesIsolatedProfile
@@ -3635,14 +3527,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         public Task<RemoteCommandResult> Task { get; } = task;
         public DateTimeOffset CreatedAt { get; } = createdAt;
         public DateTimeOffset? CompletedAt { get; set; }
-    }
-
-    private enum PairingCodeResult
-    {
-        NoActiveCode,
-        Incorrect,
-        AttemptsExhausted,
-        Accepted
     }
 
     private bool TryAuthorize(RemoteHttpRequest request, out RemotePairedDevice device)

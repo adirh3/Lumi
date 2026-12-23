@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Lumi.Localization;
+using Lumi.Remote.Protocol;
 
 namespace Lumi.Models;
 
@@ -2693,6 +2694,27 @@ public class UserSettings
     /// </summary>
     public bool RemoteAccessEnabled { get; set; }
 
+    // Devices ("Hub" in code): Lumi on the user's other computers.
+    /// <summary>The user chose a network for Devices, so the title bar offers their other computers.</summary>
+    public bool HubEnabled { get; set; }
+
+    /// <summary>The user made this computer available: listed on the network, and open to connection requests.</summary>
+    public bool HubDiscoverable { get; set; }
+
+    [JsonIgnore]
+    public bool IsDiscoverable => HubEnabled && HubDiscoverable && RemoteAccessEnabled;
+
+    /// <summary>The one network Devices uses, for finding computers and for incoming connections.</summary>
+    [JsonIgnore]
+    public RemoteNetwork DeviceNetwork => RemoteUseDevTunnel ? RemoteNetwork.DevTunnel
+        : RemoteAllowInsecureLan ? RemoteNetwork.LocalNetwork : RemoteNetwork.Tailscale;
+
+    /// <summary>Tells paired devices this is still the same Lumi after a restart or an address change.</summary>
+    public Guid RemoteHostId { get; set; }
+
+    /// <summary>The computers this one can switch to.</summary>
+    public List<HubComputer> HubComputers { get; set; } = [];
+
     /// <summary>TCP port for the remote listener. 0 means "use the protocol default".</summary>
     public int RemoteAccessPort { get; set; }
 
@@ -2806,9 +2828,14 @@ public sealed class MyLumiSettings
     }
 }
 
-/// <summary>A phone or tablet that has been authorized to control this Lumi desktop.</summary>
+/// <summary>An outgoing desktop pairing. Its credential lives in the OS key store.</summary>
+public sealed record HubComputer(string HostName, string BaseUrl, string DeviceId, Guid HostId);
+
+/// <summary>A device authorized to use this desktop.</summary>
 public class RemotePairedDevice
 {
+    /// <summary>Another Lumi computer, rather than a phone or browser.</summary>
+    public bool IsComputer { get; set; }
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public bool AllowLiveBrowser { get; set; }

@@ -1,0 +1,28 @@
+<!-- The web app's picker: choosing a computer opens that computer's own page. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:loc="using:Lumi.Mobile.Localization"
+             x:Class="Lumi.Mobile.Views.WebHubPickerView"
+             x:DataType="vm:WebHubViewModel"
+             FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Lumi.Mobile/Styles/HubStyles.axaml" />
+  </UserControl.Styles>
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <StackPanel x:Name="HubOptions" Spacing="{DynamicResource Space.XS}">
+      <Grid ColumnDefinitions="*,Auto">
+        <TextBlock x:Name="HubNetworkName" Text="{Binding NetworkName}" Classes="hub-detail"
+                   VerticalAlignment="Center" Margin="10,8,10,3" />
+        <Button x:Name="HubWebRefreshButton" Grid.Column="1" Classes="subtle"
+                MinHeight="{DynamicResource Size.ControlHeightS}"
+                Content="{loc:Str Refresh}" Command="{Binding RefreshCommand}" IsEnabled="{Binding !IsSearching}" />
+      </Grid>
+      <views:HubComputersView />
+      <TextBlock x:Name="HubError" Text="{Binding Error}" TextWrapping="Wrap"
+                 IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                 Foreground="{DynamicResource Brush.DangerDefault}" Margin="8,0" />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

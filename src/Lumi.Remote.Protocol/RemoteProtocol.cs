@@ -54,6 +54,15 @@ public static class RemoteProtocol
 
     /// <summary>How long a pairing code stays valid.</summary>
     public static readonly TimeSpan PairingCodeLifetime = TimeSpan.FromMinutes(5);
+    /// <summary>How long a request to connect waits for the computer's owner.</summary>
+    public static readonly TimeSpan PairingRequestLifetime = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// What a phone QR's link ends with, before its one-use invitation. A fragment never reaches a server, and the
+    /// link the user can copy doesn't have it. The setup pages' scripts read it too.
+    /// </summary>
+    public const string InvitationFragment = "#lumi-pair=";
+    public static bool IsPairingTicket(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
 
     /// <summary>
     /// Detailed transcripts page by raw messages because every selected row can be rendered. Compact
@@ -199,6 +208,9 @@ public static class RemoteProtocol
     {
         /// <summary>Unauthenticated: reports protocol version, host name and pairing state.</summary>
         public const string Hello = "/lumi/hello";
+
+        /// <summary>The user's other available computers, which only a computer can look up on some networks.</summary>
+        public const string Computers = "/lumi/computers";
 
         /// <summary>Unauthenticated: exchanges a pairing code for a long-lived device token.</summary>
         public const string Pair = "/lumi/pair";
@@ -380,6 +392,14 @@ public static class RemoteProtocol
         /// </summary>
         public const string RepliesCommentsV1 = "replies-comments-v1";
 
+        /// <summary>
+        /// The desktop can be one of the user's devices: it keeps one <see cref="RemoteHello.HostId"/>, can be listed on
+        /// the network, lets its owner allow a connection by comparing a number (<see cref="RemotePairMethod.Request"/>),
+        /// and works with another desktop, whose windows each hold their own subscription
+        /// (<see cref="RemoteEventSubscription.WindowId"/>).
+        /// </summary>
+        public const string DevicesV1 = "devices-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -407,7 +427,8 @@ public static class RemoteProtocol
             BulkChatPauseV1,
             VoiceInputV1,
             ChatDefaultsV1,
-            RepliesCommentsV1
+            RepliesCommentsV1,
+            DevicesV1
         ];
     }
 
@@ -554,6 +575,13 @@ public static class RemoteProtocol
     /// <summary>Command verbs accepted by <see cref="Routes.Command"/>.</summary>
     public static class Actions
     {
+        /// <summary>
+        /// Notifications reach a phone itself, and the speech model is downloaded for a phone's dictation.
+        /// A paired computer may send every other action.
+        /// </summary>
+        public static bool IsPhoneOnly(string action) => action is
+            TestNotification or RegisterWebPush or UnregisterWebPush or InstallVoice or CancelVoiceInstall;
+
         public const string CreateChat = "create_chat";
         /// <summary>
         /// Acknowledges a visible transcript without activating the desktop surface.

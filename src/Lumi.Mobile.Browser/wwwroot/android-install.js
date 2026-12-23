@@ -1,5 +1,10 @@
 const parameters = new URLSearchParams(globalThis.location.search);
 const version = parameters.get('version')?.trim() || '';
+const invitation = /^#lumi-pair=([0-9a-f]{64})$/i.exec(globalThis.location.hash)?.[1];
+if (invitation) {
+    history.replaceState(history.state, '', location.pathname + location.search);
+    document.querySelector('#code-step').remove();
+}
 await globalThis.lumiLocalization?.ready;
 
 const validVersion = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(version);
@@ -21,4 +26,5 @@ const server = globalThis.location.origin;
 openLumi.href =
     `intent://connect?server=${encodeURIComponent(server)}` +
     '#Intent;scheme=lumi;package=com.lumi.mobile;' +
+    (invitation ? `S.lumiInvitation=${invitation};` : '') +
     `S.browser_fallback_url=${encodeURIComponent(apkUrl)};end`;

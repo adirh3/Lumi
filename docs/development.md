@@ -1115,7 +1115,24 @@ The Debug-only `--design-preview` and `--popup-preview` fixtures use synthetic
 data without pairing or model calls. See the
 [mobile UI reference](user-guide.md#mobile-conversations) for device and popup
 options. Add `--model-switch-preview` to `--design-preview` to see a queued model change
-in the chat. Omit the preview flag to test an actual paired connection.
+in the chat.
+
+To try **Devices**, start two Debug desktops with `--devices-preview`, each with an isolated
+`LUMI_APPDATA_DIR` and a listener port of its own (`remoteAccessPort` in its `data.json`). It opens
+Settings → Devices without the debug overlay, onboarding or background jobs, and makes a temporary
+profile when none is given. `LUMI_DEBUG_DEVICE_NAME` (such as `Studio`) names the computer, and
+`--debug-needs-you` adds sample chats.
+
+Set `LUMI_DEBUG_DEVICE_PORTS` to the ports of all the previews (such as `54751,54752`), and they and
+the phones paired with them find each other over Tailscale, on this machine and on others running a
+preview on those ports. The normal Lumi port is not accepted, and Release builds ignore both
+variables. Without it an isolated profile never searches the network; enter the other preview's
+loopback address and port under **Can’t find a computer?** instead.
+
+On both, choose **Tailscale** and turn on **Make this computer available**. Choose the other computer in
+the title bar, compare the four digits and allow it there. For the web app, bundle its assets as
+described below, scan the **Web app** QR of one, tap the computer's name over the chats and
+choose the other; allow the browser there once, then switch back without being asked again.
 
 Mobile sends clear the composer and show the user bubble and Thinking before
 waiting for pending configuration requests. A send measures the local bubble
@@ -1297,15 +1314,73 @@ destroys the child before releasing the container's JNI peer. Avalonia 12.1.4
 disposes that peer before calling `DestroyNativeControlCore`, so cleanup there
 is too late.
 
-For a source-built desktop serving the PWA, set `LUMI_REMOTE_WEB_ROOT` to the
-published `wwwroot` directory in the terminal that launches the isolated desktop:
+Both phone setup links are served by the desktop: the Android installer needs
+`android.html` and `android-install.js`, and the web app needs the published
+WebAssembly runtime. For a reusable Windows Debug build, stage the browser
+publish next to the app **before** launching it. Use a fresh output folder.
+
+```powershell
+dotnet build src\Lumi\Lumi.csproj -c Debug
+dotnet publish src\Lumi.Mobile.Browser\Lumi.Mobile.Browser.csproj -c Debug -o .mcp-run\pwa-publish
+$desktop = dotnet msbuild src\Lumi\Lumi.csproj -nologo -p:Configuration=Debug -getProperty:TargetDir
+Copy-Item .mcp-run\pwa-publish\wwwroot (Join-Path $desktop 'remote-web') -Recurse
+```
+
+For a single run instead, set `LUMI_REMOTE_WEB_ROOT` to the published `wwwroot`
+in the terminal that launches the isolated desktop. This does not survive
+reopening the executable from Explorer:
 
 ```powershell
 $env:LUMI_REMOTE_WEB_ROOT = (Resolve-Path .mcp-run\pwa-publish\wwwroot).Path
 ```
 
 The shipped desktop packages already include the PWA. Native Android and the PWA
-both need the reachable, running desktop; Microsoft Dev Tunnel remains PWA-only.
+both need the reachable, running desktop. Microsoft Dev Tunnel is supported by
+the web and desktop clients, not the native Android client.
+
+### Devices
+
+Devices (`Hub` in code) shows another of the user's computers through the mobile companion: the shell,
+view models and protocol a phone uses. A chat runs on the computer it belongs to, nothing is relayed,
+and there is no second implementation of a chat.
+
+**Choosing a computer.** `HubPickerViewModel` holds what every picker shares: the computers on the
+network, the search and the address field. Choosing one depends on the client:
+
+- `HubViewModel` (desktop and Android) switches in place. Each computer gets a session of its own, a
+  `MobileShellViewModel` with its part in Devices in `MobileShellViewModel.Hub.cs`. Switching replaces the
+  session and keeps only its unsent work for the way back, so no command can reach the wrong computer.
+- `WebHubViewModel` (web app) saves the page's text draft and opens the other computer's `/app/`, without
+  a query, fragment or credential: a page only talks to the origin that served it
+  (`BrowserSameOriginHandler`), and every origin keeps its own pairing.
+
+`HubDeviceStore` is where a client keeps its pairings with other computers: `DesktopHubDeviceStore` has
+their tokens in the system's credential store, `PhoneHubDeviceStore` in the phone's settings.
+
+**In a desktop window.** `HubSwitcher` is the title bar's picker. While a session is open,
+`MainWindow.Hub.cs` shows it in `RemoteChatHost` over the window's own chats, which stay as they were.
+`RemoteChatHost` gives the shared shell desktop type and measurements instead of `Density.Touch`, and
+`IsDesktopHub` leaves out what belongs to This PC, such as appearance.
+
+**On the computer being used.** `UserSettings.DeviceNetwork` is the one network Devices uses, for
+finding computers and for incoming connections. Choosing one sets `HubEnabled`; making the computer
+available sets `HubDiscoverable` and `RemoteAccessEnabled`. Only an available computer answers
+discovery (`HubDiscovery`, which phones reach through `/lumi/computers`) and requests to connect, and being
+found grants nothing. `LumiRemoteServer.Pairing.cs` hands out a token in one of three ways, each once:
+
+- a code typed on the device, or the invitation in a phone's QR, which expire together after five
+  minutes. The invitation is in the link's fragment, so it never reaches a server, and the link to
+  copy doesn't have it.
+- a request the owner allows in `DeviceRequestDialog` after comparing four digits, within two minutes.
+
+A `RemotePairedDevice` with `IsComputer` reaches chats, jobs, the library and chat defaults, but not what
+only a phone uses: its notifications, the live browser and tunnel access. Its commands never change the
+chat this computer's owner has open. Phones paired before Devices keep working, unlisted, until the
+owner shares the computer (`HasLegacyPhoneAccess`).
+
+**Dev Tunnel.** `HubDevTunnel` lists only the user's online tunnels that carry Lumi's ID and description, and
+opens them with the official CLI's Microsoft sign-in, which is separate from the device token. The
+desktop needs no web assets for this; only phones do.
 
 ## Architecture
 

@@ -141,6 +141,11 @@ const notify = callback => (...args) => {
 };
 
 async function start() {
+    // Keep the invitation only for this launch, even while the WebAssembly runtime downloads.
+    const invitedEntry = /^#lumi-pair=[0-9a-f]{64}$/i.test(location.hash) ? location.href : null;
+    if (invitedEntry)
+        history.replaceState(history.state, '', location.pathname + location.search);
+
     if (location.protocol === 'http:' && !window.isSecureContext && globalThis.crypto?.subtle === undefined) {
         const { installHttpDigest } = await import('./httpDigest.js');
         installHttpDigest(globalThis.crypto);
@@ -266,7 +271,7 @@ async function start() {
     configureMicrophone(notify(interop.MicrophoneAudio));
 
     try {
-        const exitCode = await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);
+        const exitCode = await runtime.runMain(config.mainAssemblyName, [invitedEntry ?? location.href, runtimeAssets.pathname]);
         if (exitCode) {
             console.error('[Lumi PWA] The app exited with code', exitCode);
             showRuntimeRecovery();

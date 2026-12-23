@@ -133,7 +133,15 @@ public partial class MainWindow : DpiAwareWindow
     private const double NavTipResumeDistance = 12;
     private Point? _navTipsPausedAt;
 
-    public bool IsPrimaryWindow { get; set; } = true;
+    public static readonly StyledProperty<bool> IsPrimaryWindowProperty =
+        AvaloniaProperty.Register<MainWindow, bool>(nameof(IsPrimaryWindow), true);
+
+    public bool IsPrimaryWindow
+    {
+        get => GetValue(IsPrimaryWindowProperty);
+        set => SetValue(IsPrimaryWindowProperty, value);
+    }
+
     public int SecondaryWindowCascadeIndex { get; set; }
     public PixelPoint? SecondaryWindowAnchorPosition { get; set; }
 
@@ -809,6 +817,8 @@ public partial class MainWindow : DpiAwareWindow
             }
             return;
         }
+        if (TryHandleHubKey(vm, e))
+            return;
 
         // Don't intercept shortcuts while recording a global hotkey
         var settingsPage = _settingsView;
@@ -1090,7 +1100,8 @@ public partial class MainWindow : DpiAwareWindow
         if (UnreadRevealHost.IsVisible && !IsWithinUnreadInbox(e.Source))
             CloseUnreadPanel();
 
-        if (e.Handled || DataContext is not MainViewModel vm || !CanHandleHistoryNavigationInput(vm, e.Source))
+        if (e.Handled || DataContext is not MainViewModel vm || vm.Hub.IsRemote || vm.Hub.IsOpen
+            || !CanHandleHistoryNavigationInput(vm, e.Source))
             return;
 
         var point = e.GetCurrentPoint(this);
@@ -1220,6 +1231,7 @@ public partial class MainWindow : DpiAwareWindow
 
             ApplyUiScaleToChrome(vm.SettingsVM.UiScalePercent);
             AttachChatWorkspace(vm);
+            vm.Hub.SessionChanged += ShowHubSession;
 
             // Sync initial browser theme
             vm.SettingsBrowserService.SetTheme(vm.IsDarkTheme);

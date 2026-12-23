@@ -2383,6 +2383,35 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task HubSendUsesAnOffscreenOwnerWithoutChangingTheHostsDraftOrDefaults() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        settings.PreferredModel = "gpt-6.1-sol";
+        var store = new DataStore(new AppData { Settings = settings });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+        main.ChatVM.PromptText = "Visible draft";
+        var originalModel = settings.PreferredModel;
+        var router = new RemoteCommandRouter(store, main, (owner, chat, message, _, _, _) =>
+        {
+            Assert.NotSame(main.ChatVM, owner);
+            Assert.Same(chat, owner.CurrentChat);
+            Assert.False(owner.IsDisplayedSurface);
+            Assert.Equal("Remote message", message);
+            return Task.FromResult<string?>(null);
+        });
+        var command = new RemoteCommand(RemoteProtocol.Actions.SendMessage) { KeepHostInBackground = true };
+        var result = await router.ExecuteAsync(command.With("newChat", "true").With("message", "Remote message")
+            .With("model", "gpt-6-luna"), default);
+        Assert.True(result.Ok, result.Error);
+        Assert.Null(main.ChatVM.CurrentChat);
+        Assert.Equal("Visible draft", main.ChatVM.PromptText);
+        Assert.Equal(originalModel, settings.PreferredModel);
+        var ambiguous = new RemoteCommand(RemoteProtocol.Actions.SendMessage) { KeepHostInBackground = true };
+        Assert.False((await router.ExecuteAsync(ambiguous.With("message", "No destination"), default)).Ok);
+        Assert.Single(store.Data.Chats);
+    });
+
+    [Fact]
     public Task InvalidProjectDefaultDoesNotBreakTheFirstSend() => RunAsync(async () =>
     {
         MainViewModel? main = null;

@@ -70,7 +70,7 @@ internal static class RemoteProjector
         {
             Capabilities = ServerCapabilities(dataStore),
             IsPartial = isPartial,
-            HostName = Environment.MachineName,
+            HostName = Program.RemoteDeviceName,
             IsConnected = main.IsConnected,
             ConnectionStatus = main.ConnectionStatus,
             ActiveChatId = activeChat?.Id,
@@ -737,6 +737,7 @@ internal static class RemoteProjector
                 SkillCount = agent.SkillIds.Count,
                 ToolCount = agent.ToolNames.Count
             }).ToList(),
+            CatalogMemoryCount = catalogOnly ? data.Memories.Count : null,
             Memories = catalogOnly ? [] : data.Memories.Select(memory => new RemoteMemory
             {
                 Id = memory.Id,

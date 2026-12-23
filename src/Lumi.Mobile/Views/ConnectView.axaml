@@ -78,7 +78,8 @@
     <Border x:Name="ConnectTopInset" Padding="{Binding #ConnectSafeAreaTopProxy.Padding}">
       <Border x:Name="ConnectBottomInset" Padding="{Binding #ConnectSafeAreaBottomProxy.Padding}">
         <Border x:Name="ConnectSideInset" Padding="{Binding #ConnectSafeAreaSidesProxy.Padding}">
-          <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
+          <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled"
+                        SizeChanged="OnSetupViewportSizeChanged">
             <StackPanel x:Name="ConnectContent"
                         MaxWidth="480"
                         HorizontalAlignment="Stretch"
@@ -130,6 +131,8 @@
                 </sc:StrataComboBox>
                 <TextBlock Text="{loc:Str LanguageRestart}" Classes="supporting"
                            TextWrapping="Wrap" IsVisible="{Binding LanguageRestartRequired}" />
+                <Button Classes="touch subtle" IsVisible="{Binding HasOtherComputers}"
+                        Content="{loc:Str HubDevices}" Command="{Binding OpenHubCommand}" />
               </StackPanel>
 
               <Grid x:Name="SetupProgress" ColumnDefinitions="*,*" ColumnSpacing="8">
@@ -268,9 +271,10 @@
                 </StackPanel>
               </StackPanel>
 
-              <!-- ═══ Step 2: pairing code ═══ -->
+              <!-- ═══ Step 2: local approval or code ═══ -->
               <StackPanel x:Name="PairingStep" Spacing="20" IsVisible="{Binding IsCodeStep}">
-                <StackPanel Spacing="8">
+                <views:PairingApprovalView DataContext="{Binding Approval}" IsVisible="{Binding IsWaiting}" />
+                <StackPanel Spacing="8" IsVisible="{Binding !CanRequestApproval}">
                   <TextBlock Text="{loc:Str OneLastStep}"
                              FontSize="{DynamicResource Font.SizeHeadline}"
                              FontWeight="SemiBold" TextWrapping="Wrap" />
@@ -279,7 +283,7 @@
                              TextWrapping="Wrap" />
                 </StackPanel>
 
-                <Border Classes="setup-pairing-panel">
+                <Border x:Name="PairingPanel" Classes="setup-pairing-panel" IsVisible="{Binding !Approval.IsWaiting}">
                   <StackPanel Spacing="12">
                     <Border HorizontalAlignment="Left"
                             Padding="10,5"
@@ -297,6 +301,7 @@
 
                     <TextBox x:Name="PairingCodeBox"
                              Classes="mobile pairing-code"
+                             IsVisible="{Binding !CanRequestApproval}"
                              AutomationProperties.Name="{loc:Str PairCodeAccessible}"
                              FlowDirection="LeftToRight"
                              PlaceholderText="000000"
@@ -318,8 +323,17 @@
                       <TextBlock Text="{Binding ErrorText}" Classes="supporting"
                                  Foreground="{DynamicResource Brush.DangerDefault}" />
                     </Border>
+                    <Button x:Name="RequestPairingButton" Classes="touch accent"
+                            IsVisible="{Binding CanRequestApproval}" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center" Command="{Binding RequestApprovalCommand}"
+                            Content="{loc:Str PairRequest}" />
+                    <Button x:Name="EnterPairingCodeButton" Classes="touch subtle"
+                            IsVisible="{Binding CanRequestApproval}" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Center" Command="{Binding UseCodeCommand}"
+                            Content="{loc:Str PairUseCode}" />
                     <Button x:Name="PairButton"
                             Classes="touch accent"
+                            IsVisible="{Binding !CanRequestApproval}"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Center"
                             Content="{Binding PairActionText}"

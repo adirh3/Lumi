@@ -71,7 +71,7 @@ internal static class LumiNotificationChannels
 /// reply can be answered from the notification: Reply to write one, and each of Lumi's suggestions as a
 /// chip, which a watch shows as a button.
 /// </summary>
-internal sealed class AndroidNotificationPresenter(Context context, Func<string> hostName) : IPhoneNotificationPresenter
+internal sealed class AndroidNotificationPresenter(Context context, Func<string> hostName, string hostKey) : IPhoneNotificationPresenter
 {
     /// <summary>Every chat notification shares one id; its tag is the PC's notification id.</summary>
     public const int ChatNotificationId = 1;
@@ -237,7 +237,7 @@ internal sealed class AndroidNotificationPresenter(Context context, Func<string>
         var label = Strings.Get("NotificationActionReply");
         var send = PendingIntent.GetForegroundService(
             context,
-            RequestCode(notification.Id),
+            RequestCode($"{hostKey}\n{notification.Id}"),
             AnswerIntent(notification),
             PendingIntentFlags.Mutable | PendingIntentFlags.UpdateCurrent)!;
         return new NotificationCompat.Action.Builder(Resource.Drawable.ic_stat_lumi, label, send)
@@ -261,7 +261,7 @@ internal sealed class AndroidNotificationPresenter(Context context, Func<string>
         var suggestion = notification.Suggestions[index];
         var send = PendingIntent.GetForegroundService(
             context,
-            RequestCode($"{notification.Id}\n{index}"),
+            RequestCode($"{hostKey}\n{notification.Id}\n{index}"),
             AnswerIntent(notification).PutExtra(LumiNotificationService.SuggestionExtra, suggestion)!,
             PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
         // A chip shows its action's icon as it is: Lumi's mark in its accent, not the status bar's white.
@@ -279,6 +279,7 @@ internal sealed class AndroidNotificationPresenter(Context context, Func<string>
     private Intent AnswerIntent(RemoteNotification notification) =>
         new Intent(context, typeof(LumiNotificationService))
             .SetAction(LumiNotificationService.ActionReply)!
+            .PutExtra(MainActivity.HostKeyExtra, hostKey)!
             .PutExtra(
                 LumiNotificationService.NotificationExtra,
                 JsonSerializer.Serialize(notification, RemoteJsonContext.Default.RemoteNotification))!;
@@ -298,13 +299,14 @@ internal sealed class AndroidNotificationPresenter(Context context, Func<string>
     private Intent OpenChat(RemoteNotification notification) =>
         new Intent(context, typeof(MainActivity))
             .SetAction(MainActivity.OpenChatAction)!
+            .PutExtra(MainActivity.HostKeyExtra, hostKey)!
             .PutExtra(MainActivity.ChatIdExtra, notification.ChatId.ToString("D"))!
             .PutExtra(MainActivity.ChatTitleExtra, notification.ChatTitle)!
             .AddFlags(ActivityFlags.NewTask | ActivityFlags.SingleTop)!;
 
     private PendingIntent OpenChatIntent(RemoteNotification notification) => PendingIntent.GetActivity(
         context,
-        RequestCode(notification.Id),
+        RequestCode($"{hostKey}\n{notification.Id}"),
         OpenChat(notification),
         PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
 

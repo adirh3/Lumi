@@ -564,6 +564,13 @@ public partial class App : Application
                 }
 #endif
 #if DEBUG
+                if (Program.OpenDevicesPreview)
+                {
+                    window.Title = $"Lumi {Loc.Preview_Title} — {Program.RemoteDeviceName} · {Loc.Settings_Mobile}";
+                    vm.IsAgentDebugMapDismissed = true;
+                    vm.SettingsVM.ShowSetting(SettingsViewModel.MobilePageIndex);
+                    vm.SelectedNavIndex = 7;
+                }
                 if (Program.QaSmokeOptions is { Enabled: true } qaOptions)
                 {
                     Qa.QaSmokeHarness.Start(desktop, vm, dataStore, copilotService, qaOptions);

@@ -60,6 +60,15 @@ internal sealed record MobileResumeQueuedEdit(
 /// <summary>What the phone remembers between launches.</summary>
 public sealed class MobileConnectionSettings
 {
+    /// <summary>The computers this phone is paired with but not using. The one in use is in the fields below.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RememberedComputer>? OtherComputers { get; set; }
+    /// <summary>Devices looks for computers on the Wi-Fi, rather than on Tailscale.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DiscoverOnLocalNetwork { get; set; }
+    /// <summary>The computer in use, whatever its address becomes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? HostId { get; set; }
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public string BaseUrl { get; set; } = "";
@@ -109,6 +118,14 @@ public sealed class MobileConnectionSettings
 
     /// <summary>The user answered the offer to keep chats on this device, either way; it is not offered again.</summary>
     public bool KeepChatsPromptAnswered { get; set; }
+}
+
+public sealed class RememberedComputer
+{
+    public Guid? HostId { get; set; }
+    public string BaseUrl { get; set; } = "";
+    public string HostName { get; set; } = "";
+    public string Token { get; set; } = "";
 }
 
 /// <summary>The saved screen and drafts, with the pairing they belong to.</summary>
@@ -175,20 +192,25 @@ public sealed class MobileSettingsStore : IMobileSettingsStore, IMobileResumeSto
     {
         try
         {
-            if (_token is null)
-                Load();
-            File.WriteAllText(
-                _path,
-                JsonSerializer.Serialize(settings, MobileSettingsJsonContext.Default.MobileConnectionSettings));
-            // The screen and drafts belong to the pairing that ended.
-            if (_token != settings.Token)
-                File.Delete(_resumePath);
-            _token = settings.Token;
+            SaveConnection(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"[Mobile] Could not save settings: {ex.Message}");
         }
+    }
+
+    internal void SaveConnection(MobileConnectionSettings settings)
+    {
+        if (_token is null)
+            Load();
+        var temporary = _path + ".new";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(settings, MobileSettingsJsonContext.Default.MobileConnectionSettings));
+        File.Move(temporary, _path, overwrite: true);
+        // The screen and drafts belong to the pairing that ended.
+        if (_token != settings.Token)
+            File.Delete(_resumePath);
+        _token = settings.Token;
     }
 
     MobileResumeState? IMobileResumeStore.LoadResume(string pairingToken)

@@ -236,6 +236,202 @@ public sealed class MobileShellViewTests
     private static void OpenChat(MobileShellViewModel shell) =>
         shell.Chat.Reset(Guid.NewGuid(), "Hello");
 
+    private static async Task<MobileShellViewModel> PairPhoneAsync(HubViewModel hub, MobileSettingsStore store, FakeLumiDesktop pc)
+    {
+        var shell = hub.StartPhone(store.Load());
+        shell.Connect.ManualAddress = pc.BaseUrl;
+        await shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
+        shell.Connect.PairingCode = "123456";
+        await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
+        await pc.SubscriberConnected.WaitAsync(TimeSpan.FromSeconds(10));
+        return shell;
+    }
+
+    [Fact]
+    public Task HubWaitsForActionsButNotForAutomaticReadReceipts() => RunAsync(async (_, _) =>
+    {
+        await using var pc = new FakeLumiDesktop();
+        pc.Start();
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        await using var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+        var shell = await PairPhoneAsync(hub, store, pc);
+
+        foreach (var action in new[] { RemoteProtocol.Actions.OpenChat, RemoteProtocol.Actions.RenameChat })
+        {
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var reply = new TaskCompletionSource<RemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            pc.CommandResponseFactory = _ =>
+            {
+                started.TrySetResult();
+                return reply.Task;
+            };
+            var pending = shell.SendCommandAsync(new RemoteCommand(action).With("chatId", Guid.NewGuid().ToString()));
+            try
+            {
+                await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                Assert.Equal(action == RemoteProtocol.Actions.OpenChat, shell.CanSwitchComputer);
+            }
+            finally
+            {
+                reply.TrySetResult(new RemoteCommandResult { Ok = true });
+                await pending;
+            }
+            Assert.True(shell.CanSwitchComputer);
+        }
+    });
+
+    [Fact]
+    public Task PhoneHubCanSwitchRightAfterOnboardingAndPairWithASuggestedComputer() => RunAsync(async (_, window) =>
+    {
+        await using var desktop = new FakeLumiDesktop { HostName = "Development workstation with a long name" };
+        await using var laptop = new FakeLumiDesktop { HostName = "Laptop", PairingCode = "654321" };
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.DevicesV1);
+        desktop.Start();
+        laptop.Start();
+        desktop.Computers.Add(new(laptop.HostName, laptop.BaseUrl));
+        desktop.Computers.Add(new("Other network", "http://192.168.2.4:47653"));
+        desktop.Computers.Add(new("Cloud PC", "https://lumi-22222222222222222222222222222222-47653.uks1.devtunnels.ms"));
+
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        await using var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+        var view = Assert.IsType<MobileShellView>(window.Content);
+        hub.SessionChanged += next => view.DataContext = next;
+        var first = await PairPhoneAsync(hub, store, desktop);
+        view.DataContext = first;
+        first.Chat.PromptText = "Keep on desktop";
+        first.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(1, 1, []) { RunningCount = 2 } });
+        Layout(window, first, 320, 812);
+        Pump(window);
+        var switcher = Named(window, "DrawerComputerButton");
+        var inbox = Named(window, "DrawerInboxButton");
+        Assert.True(inbox.IsEffectivelyVisible);
+        Assert.True(switcher.Bounds.Width >= 48 && switcher.Bounds.Height >= 48);
+        Assert.True(switcher.Bounds.Right <= inbox.Bounds.Left);
+        Tap(window, switcher);
+        Assert.True(hub.IsOpen);
+        Assert.False(Named(window, "HubLocalButton").IsEffectivelyVisible);
+        await hub.RefreshCommand.ExecuteAsync(null);
+        Assert.True(hub.IsTailscale);
+        var suggested = Assert.Single(hub.Rows, r => !r.IsSaved);
+        await hub.ChooseCommand.ExecuteAsync(suggested);
+        Assert.True(hub.PairTarget?.BaseUrl == laptop.BaseUrl, hub.Error);
+        Assert.Null(laptop.IssuedToken);
+        hub.Code = "654321";
+        await hub.PairCommand.ExecuteAsync(null);
+        Assert.Null(hub.Error);
+        await laptop.SubscriberConnected.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(laptop.BaseUrl, store.Load().BaseUrl);
+        Assert.False(first.Client.IsEventStreamActive);
+        Assert.Empty(hub.Session!.Chat.PromptText);
+        hub.Open();
+        await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows, r => r.Computer.BaseUrl == desktop.BaseUrl));
+        Assert.Equal("Keep on desktop", hub.Session!.Chat.PromptText);
+        Assert.Equal(desktop.IssuedToken, store.Load().Token);
+    });
+
+    [Fact]
+    public Task AnInvitationOutlastsAnAttemptThatNeverReachedItsComputer() => RunAsync(async (_, _) =>
+    {
+        await using var current = new FakeLumiDesktop();
+        await using var invited = new FakeLumiDesktop { PairingCode = null, Invitation = new string('a', 64) };
+        invited.Capabilities.Add(RemoteProtocol.Capabilities.DevicesV1);
+        current.Start();
+        invited.Start();
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        await using var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+        var shell = await PairPhoneAsync(hub, store, current);
+
+        // The other computer's QR is scanned while the phone still waits for the one it is on.
+        var reply = new TaskCompletionSource<RemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        current.CommandResponseFactory = _ => reply.Task;
+        var pending = shell.SendCommandAsync(
+            new RemoteCommand(RemoteProtocol.Actions.RenameChat).With("chatId", Guid.NewGuid().ToString()));
+        await shell.HandleConnectionLaunchAsync(new MobileConnectionLaunchRequest(invited.BaseUrl, invited.Invitation));
+        await hub.ConnectCommand.ExecuteAsync(null);
+        Assert.NotNull(hub.Error);
+
+        reply.SetResult(new RemoteCommandResult { Ok = true });
+        await pending;
+        await hub.ConnectCommand.ExecuteAsync(null);
+        Assert.Null(hub.Error);
+        Assert.Equal(invited.BaseUrl, store.Load().BaseUrl);
+        Assert.Equal(invited.IssuedToken, store.Load().Token);
+    });
+
+    private sealed class WebPickerHost(string origin) : IMobileHostEnvironment
+    {
+        public bool HasFixedEndpoint => true;
+        public string FixedBaseUrl => origin;
+        public string FixedEndpointName => "Studio";
+        public List<string> Opened { get; } = [];
+        public Func<string, bool> OpenComputerWebApp => address => { Opened.Add(address); return true; };
+    }
+
+    [Fact]
+    public Task WebPickerUsesThePairedDesktopAndOpensOnlyPublishedWebApps() => RunAsync(async (_, window) =>
+    {
+        await using var desktop = new FakeLumiDesktop
+        {
+            HostName = "Studio", Invitation = new string('a', 64),
+            Snapshot = new RemoteSnapshot { HostName = "Studio", IsConnected = true }
+        };
+        desktop.Capabilities.AddRange([RemoteProtocol.Capabilities.DevicesV1, RemoteProtocol.Capabilities.ResumePingV1]);
+        desktop.Start();
+        const string web = "https://laptop.example.ts.net:8443";
+        desktop.Computers.AddRange([
+            new("Laptop", "http://100.75.0.2:47653") { WebAppOrigin = web },
+            new("Duplicate", web) { WebAppOrigin = web },
+            new("Studio", desktop.BaseUrl) { WebAppOrigin = desktop.BaseUrl },
+            new("No web app", "http://100.75.0.3:47653"),
+            new("Not an origin", web) { WebAppOrigin = web + "/app/?lumi-chat=old" },
+            new("Other network", "http://192.168.2.4:47653") { WebAppOrigin = "http://192.168.2.4:47653" }
+        ]);
+        var previous = MobilePlatformServices.HostEnvironment;
+        var host = new WebPickerHost(desktop.BaseUrl);
+        MobilePlatformServices.HostEnvironment = host;
+        try
+        {
+            var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+            await using var page = new MobileShellViewModel(store: store);
+            page.ShowStartupSurface();
+            var view = Assert.IsType<MobileShellView>(window.Content);
+            view.DataContext = page;
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.Client.FrameReceived += _ => ready.TrySetResult();
+            page.Connect.SetWebInvitation(desktop.Invitation!);
+            await page.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Layout(window, page, 390, 844);
+            Tap(window, Named(window, "DrawerComputerButton"));
+            var picker = Assert.IsType<WebHubViewModel>(page.ComputerPicker);
+            Assert.True(picker.IsOpen && page.CanGoBack);
+            await picker.RefreshCommand.ExecuteAsync(null);
+            Pump(window);
+            Assert.DoesNotContain(window.GetVisualDescendants(), control => control.Name == "HubWifiButton");
+            Assert.True(Named(window, "HubWebRefreshButton").IsEffectivelyVisible);
+            Assert.Equal(["Studio", "Laptop"], picker.Rows.Select(row => row.Name));
+            Assert.True(picker.Rows[0].IsCurrent);
+            Assert.Empty(host.Opened);
+            page.GoBackCommand.Execute(null);
+            Assert.False(picker.IsOpen);
+
+            picker.Open();
+            await picker.RefreshCommand.ExecuteAsync(null);
+            await picker.ChooseCommand.ExecuteAsync(Assert.Single(picker.Rows, row => !row.IsCurrent));
+            Assert.Equal([web], host.Opened);
+            Assert.False(picker.IsOpen);
+            Assert.Equal(desktop.BaseUrl, page.Client.BaseUrl);
+            Assert.Equal(desktop.IssuedToken, store.Load().Token);
+            Assert.True(page.Client.IsEventStreamActive);
+            await page.NotifyApplicationDeactivatedAsync();
+            Assert.False(page.Client.IsEventStreamActive);
+        }
+        finally
+        {
+            MobilePlatformServices.HostEnvironment = previous;
+        }
+    });
+
     private static RemoteTranscript LongTranscript(Guid chatId) => new()
     {
         ChatId = chatId,
@@ -700,6 +896,10 @@ public sealed class MobileShellViewTests
                 Assert.True(pairingSession.Bounds.Top >= viewport.Top - 1
                     && pairingSession.Bounds.Bottom <= viewport.Bottom + 1,
                     $"Pairing field {pairingSession.Bounds} must stay inside the keyboard-reduced viewport {viewport}.");
+                var submit = Named(window, "PairButton");
+                var submitBottom = submit.TranslatePoint(new Point(0, submit.Bounds.Height), window)!.Value.Y;
+                Assert.True(submitBottom <= viewport.Bottom + 1,
+                    $"The pairing button ends at {submitBottom}, below the keyboard-reduced viewport {viewport}.");
                 pairingSession.SimulateText("123456");
                 Pump(window);
                 Assert.Equal("123456", shell.Connect.PairingCode);

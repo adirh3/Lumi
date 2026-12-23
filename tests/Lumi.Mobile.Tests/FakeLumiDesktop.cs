@@ -43,6 +43,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
     public string UserName { get; set; } = "Adir";
 
     public string? PairingCode { get; set; } = "123456";
+    public string? Invitation { get; set; }
 
     public string? IssuedToken { get; private set; }
 
@@ -58,6 +59,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
     public TaskCompletionSource? ReleaseFileBody { get; set; }
     public TaskCompletionSource<WebSocket>? BrowserSocket { get; init; }
     public List<string> Capabilities { get; } = [RemoteProtocol.Capabilities.ScopedEventsV1];
+    public List<RemoteComputer> Computers { get; } = [];
     public Func<Guid, RemoteGitChanges>? GitChangesFactory { get; set; }
     public Func<Guid, string, string, RemoteGitDiff>? GitDiffFactory { get; set; }
 
@@ -185,6 +187,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
                         HostName = HostName,
                         UserName = UserName,
                         AppVersion = "test",
+                        DiscoveryNetwork = Invitation is null ? null : RemoteNetwork.Tailscale,
                         IsPaired = IssuedToken is not null && token == IssuedToken
                     },
                     RemoteJsonContext.Default.RemoteHello));
@@ -196,13 +199,16 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
                 var request = JsonSerializer.Deserialize(body, RemoteJsonContext.Default.RemotePairRequest);
                 var response = new RemotePairResponse { HostName = HostName, UserName = UserName };
 
-                if (PairingCode is null)
+                var invited = request?.Method == RemotePairMethod.Invitation && Invitation is not null
+                    && request.Ticket == Invitation && !request.IsComputer;
+                if (!invited && PairingCode is null)
                     response.Error = "No pairing code is active.";
-                else if (request?.Code != PairingCode)
+                else if (!invited && request?.Code != PairingCode)
                     response.Error = "That pairing code is not correct.";
                 else
                 {
                     IssuedToken = "token-" + Guid.NewGuid().ToString("n");
+                    Invitation = null;
                     PairingCode = null;
                     response.Ok = true;
                     response.Token = IssuedToken;
@@ -240,6 +246,10 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
             case RemoteProtocol.Routes.BrowserTicket when BrowserSocket is not null:
                 await WriteJsonAsync(context, JsonSerializer.Serialize(
                     new RemoteBrowserTicket { Ticket = new string('A', 64) }, RemoteJsonContext.Default.RemoteBrowserTicket));
+                return;
+
+            case RemoteProtocol.Routes.Computers:
+                await WriteJsonAsync(context, JsonSerializer.Serialize(Computers, RemoteJsonContext.Default.ListRemoteComputer));
                 return;
 
             case RemoteProtocol.Routes.Snapshot:

@@ -393,15 +393,16 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingSend
         || IsDictating;
 
-    internal bool HasUnsentWork =>
-        PromptText.Length > 0
-        || HasAttachments
+    internal bool HasUnsentWork => PromptText.Length > 0 || HasUnfinishedQueuedEdits || HasWorkOutsideWebResume;
+
+    // The browser restores this chat's text, references and queued edits, not the other draft state.
+    internal bool HasWorkOutsideWebResume =>
+        HasAttachments
         || HasPendingReply
         || HasPendingComments
         || HasPendingOperation
         || HasPendingConfiguration
         || HasPendingReplay
-        || HasUnfinishedQueuedEdits
         || Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>()
             .Any(question => question.HasAnswerDraft && question.IsPending)
         || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasUnsentWork);
@@ -2222,6 +2223,28 @@ public sealed partial class MobileChatViewModel : ObservableObject
             .Where(draft => draft.Value.PromptText.Length > 0 && !IsCurrentSurface(draft.Key)
                 && (!draft.Key.IsBlank || draft.Key.BlankGeneration == _blankSurfaceGeneration))
             .Select(static draft => (draft.Key.ChatId, draft.Value.PromptText, draft.Value.ChatReferences));
+
+    /// <summary>Only unsent work crosses a Hub switch, never a transcript or its live client.</summary>
+    internal sealed class ParkedDrafts
+    {
+        private readonly Dictionary<ChatSurfaceIdentity, DraftState> _saved;
+        private readonly long _blank;
+
+        internal ParkedDrafts(MobileChatViewModel source)
+        {
+            source.SaveDraft(source.CurrentSurface);
+            _saved = new(source._drafts);
+            _blank = source._blankSurfaceGeneration;
+        }
+
+        internal void Restore(MobileChatViewModel chat)
+        {
+            chat._blankSurfaceGeneration = _blank;
+            foreach (var (surface, draft) in _saved)
+                chat._drafts[surface] = draft;
+            chat.RestoreDraft(chat.CurrentSurface);
+        }
+    }
 
     private DraftState CaptureCurrentDraft() =>
         new(

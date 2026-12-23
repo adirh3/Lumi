@@ -30,6 +30,8 @@ internal sealed class RemoteDiscoveryResponder : IDisposable
     private UdpClient? _udp;
     private Task? _loop;
 
+    internal bool HasWebApp { get; init; }
+
     public RemoteDiscoveryResponder(
         string instanceId,
         IPAddress localAddress,
@@ -100,8 +102,10 @@ internal sealed class RemoteDiscoveryResponder : IDisposable
     {
         var beacon = new RemoteBeacon
         {
+            Discoverable = true,
+            HasWebApp = HasWebApp,
             InstanceId = _instanceId,
-            HostName = Environment.MachineName,
+            HostName = Program.RemoteDeviceName,
             UserName = _userNameProvider(),
             Address = _localAddress.ToString(),
             Port = _portProvider()

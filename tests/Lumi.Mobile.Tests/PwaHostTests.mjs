@@ -628,6 +628,7 @@ function startup(failedModule, {
     let culture;
     let runtimeConfig = {};
     const location = new URL(`${secure ? 'https' : 'http'}://lumi.test/app/${renderThread ? workerEntry : ''}${search}`);
+    const launchUrl = location.href;
     location.reload = () => reloads++;
     location.replace = url => navigations.push(url);
     const window = eventTarget({
@@ -645,7 +646,7 @@ function startup(failedModule, {
         getConfig: () => ({ mainAssemblyName: 'Lumi.Mobile.Browser' }),
         getAssemblyExports: async () => ({ Lumi: { Mobile: { Browser: { BrowserInterop: interop } } } }),
         runMain: async (_, [appUrl, assets]) => {
-            assert.equal(appUrl, location.href);
+            assert.equal(appUrl, launchUrl);
             lifecycle.push('app-start');
             started = true;
             if (mainError)
@@ -671,6 +672,7 @@ function startup(failedModule, {
     const context = vm.createContext({
         window, location, URL, URLSearchParams, Event, mainUrl, navigator: { onLine: true, userAgent },
         lumiGatewayLaunch: gateway,
+        history: { replaceState(_, __, href) { location.href = new URL(href, location).href; } },
         crypto: secure ? { subtle: {} } : { getRandomValues() {} },
         AbortSignal, WebAssembly, setTimeout, clearTimeout,
         Worker: class {}, OffscreenCanvas: supported ? class {} : undefined,
@@ -761,6 +763,36 @@ function startup(failedModule, {
         get runtimeConfig() { return runtimeConfig; }
     };
 }
+
+test('a web invitation reaches the app without remaining in history, even if startup fails', async () => {
+    const search = `?lumi-home=1#lumi-pair=${'a'.repeat(64)}`;
+    for (const failure of [null, './_framework/dotnet.js']) {
+        const app = startup(failure, { search });
+        await app.ready;
+        assert.equal(app.window.location.href, 'https://lumi.test/app/?lumi-home=1');
+        assert.equal(app.started, !failure);
+    }
+});
+
+test('the Android setup page puts a QR invitation only in the Lumi intent, never in the APK link', async () => {
+    const ticket = 'F'.repeat(64);
+    const location = new URL(`https://lumi.test/app/android.html?version=1.2.3#lumi-pair=${ticket}`);
+    const open = {}, download = {};
+    let codeStep = true;
+    const controls = {
+        '#open-lumi': open, '#download-apk': download, '#version-label': {},
+        '#code-step': { remove() { codeStep = false; } }
+    };
+    await vm.runInNewContext(`(async () => { ${source('android-install.js')} })()`, {
+        location, URLSearchParams, document: { querySelector: id => controls[id] },
+        history: { replaceState(_, __, href) { location.href = new URL(href, location).href; } }
+    });
+    assert.equal(location.href, 'https://lumi.test/app/android.html?version=1.2.3');
+    assert.equal(codeStep, false);
+    assert.ok(!download.href.includes(ticket));
+    assert.ok(open.href.includes(`package=com.lumi.mobile;S.lumiInvitation=${ticket};`));
+    assert.ok(open.href.endsWith(`S.browser_fallback_url=${encodeURIComponent(download.href)};end`));
+});
 
 test('a failed PWA host import exposes the startup error and a working retry without that module', async () => {
     const app = startup('./pwaHost.js');
@@ -2844,6 +2876,23 @@ test('a failed native install prompt reports the failure and cannot reuse its co
     await assert.rejects(app.context.installWebApp(), /browser refused/);
     assert.equal(app.context.getWebAppInstallMode(), 'android');
     assert.equal(await app.context.installWebApp(), 'unavailable');
+});
+
+test('switching computers opens a bare web app, not the source invitation or notification', () => {
+    const { context } = viewportHost();
+    const navigations = [];
+    context.URL = URL;
+    context.location = {
+        origin: 'http://100.75.0.2:54741',
+        href: 'http://100.75.0.2:54741/app/?lumi-chat=old&lumi-pick=old#lumi-pair=old',
+        assign: url => navigations.push(url)
+    };
+    const other = 'http://100.75.0.2:54742';
+    for (const invalid of [context.location.origin, `${other}/another`, `${other}?chat=1`,
+        `${other}#lumi-pair=old`, 'http://user@100.75.0.2:54742', 'file:///app/'])
+        assert.equal(context.openComputerWebApp(invalid), false);
+    assert.equal(context.openComputerWebApp(other), true);
+    assert.deepEqual(navigations, [`${other}/app/`]);
 });
 
 test('each browser pairs under its own name, so the PC can tell side-by-side browsers apart', () => {

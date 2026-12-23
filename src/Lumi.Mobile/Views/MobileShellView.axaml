@@ -41,6 +41,9 @@
     <Style Selector="sc|StrataBottomSheet.safe-area.beside-list /template/ Border#PART_SheetMotion">
       <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
+    <Style Selector="sc|StrataBottomSheet#HubSheet /template/ Border#PART_SheetMotion">
+      <Setter Property="MaxWidth" Value="450" />
+    </Style>
     <Style Selector="PathIcon#OpenChatReadStateIcon, PathIcon#ListChatReadStateIcon">
       <Setter Property="Data" Value="F0 M3.5 3h9A2.5 2.5 0 0 1 15 5.5v5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 10.5v-5A2.5 2.5 0 0 1 3.5 3z M3.5 4A1.5 1.5 0 0 0 2 5.5v.2l6 3.6 6-3.6v-.2A1.5 1.5 0 0 0 12.5 4h-9z M2 6.87v3.63A1.5 1.5 0 0 0 3.5 12h9a1.5 1.5 0 0 0 1.5-1.5V6.87l-5.74 3.44a.5.5 0 0 1-.52 0L2 6.87z" />
     </Style>
@@ -1250,5 +1253,23 @@
         </ScrollViewer>
       </Border>
     </sc:StrataBottomSheet>
+
+    <ContentControl x:Name="ComputerPickerHost" DataContext="{Binding ComputerPicker}" x:DataType="vm:HubPickerViewModel"
+                    Content="{Binding Picker}" IsVisible="{Binding IsOpen, FallbackValue=False}"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:HubPickerViewModel">
+          <sc:StrataBottomSheet x:Name="HubSheet" Classes="safe-area" Title="{loc:Str HubDevices}"
+                                IsOpen="{Binding IsOpen, Mode=TwoWay}">
+            <ContentControl Content="{Binding}" Margin="14,0,14,16" MaxHeight="520" HorizontalContentAlignment="Stretch">
+              <ContentControl.DataTemplates>
+                <DataTemplate DataType="vm:HubViewModel"><views:HubPickerView /></DataTemplate>
+                <DataTemplate DataType="vm:WebHubViewModel"><views:WebHubPickerView /></DataTemplate>
+              </ContentControl.DataTemplates>
+            </ContentControl>
+          </sc:StrataBottomSheet>
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
   </Panel>
 </UserControl>

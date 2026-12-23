@@ -452,10 +452,72 @@ public sealed class BrowserSameOriginTests
         }
     }
 
+    [Theory]
+    [InlineData("https://studio.example.ts.net:8443", "100.75.0.1:54742", "http://100.75.0.1:54742")]
+    [InlineData("http://192.168.0.1:47653", "http://192.168.0.2:47653/app/", "http://192.168.0.2:47653")]
+    [InlineData("https://studio-47653.uks1.devtunnels.ms", "https://laptop-47653.uks1.devtunnels.ms/app/", "https://laptop-47653.uks1.devtunnels.ms")]
+    public async Task WebSwitchKeepsDraftAtSourceAndRefusesToLoseUnrestorableWork(
+        string origin, string address, string destination)
+    {
+        var previous = MobilePlatformServices.HostEnvironment;
+        var opened = new List<string>();
+        MobilePlatformServices.HostEnvironment = new RecoverableWebHost(origin)
+        {
+            OpenComputerWebApp = url => { opened.Add(url); return true; }
+        };
+        try
+        {
+            var store = new ResumablePairedStore(new MobileConnectionSettings
+            {
+                DeviceId = "browser", DeviceName = "Web", BaseUrl = origin, HostName = "Studio", Token = "source"
+            });
+            var transport = new CaptureHandler();
+            await using var client = new LumiRemoteClient("browser", "Web",
+                new BrowserSameOriginHandler(new Uri(origin), transport));
+            await using var page = new MobileShellViewModel(client, store: store, post: action => action());
+            page.ShowStartupSurface();
+            var picker = Assert.IsType<WebHubViewModel>(page.ComputerPicker);
+            picker.Open();
+            page.Chat.PromptText = "Stay on Studio";
+            picker.Address = destination + "/app/?lumi-chat=old";
+            await picker.ConnectCommand.ExecuteAsync(null);
+            Assert.Empty(opened);
+            picker.Address = address;
+            page.Chat.Attachments.Add(new PendingAttachment("notes.txt", "notes.txt"));
+            await picker.ConnectCommand.ExecuteAsync(null);
+            Assert.NotEmpty(picker.Error!);
+            Assert.Empty(opened);
+            page.Chat.Attachments.Clear();
+            store.CanSave = false;
+            await picker.ConnectCommand.ExecuteAsync(null);
+            Assert.Empty(opened);
+            store.CanSave = true;
+            await picker.ConnectCommand.ExecuteAsync(null);
+            Assert.Equal([destination], opened);
+            Assert.Equal("Stay on Studio", store.LoadResume("source")?.Draft);
+            Assert.Equal(origin, store.Load().BaseUrl);
+            Assert.Equal(0, transport.RequestCount);
+
+            // From a phone's list, the pencil creates a fresh blank. It must still recover the
+            // draft the user left behind that list when they switched computers.
+            await using var returning = new MobileShellViewModel(
+                new LumiRemoteClient("browser", "Web", new CaptureHandler()), store: store, post: action => action());
+            returning.ShowStartupSurface();
+            Assert.True(returning.IsDrawerOpen);
+            returning.NewListedChatCommand.Execute(null);
+            Assert.Equal("Stay on Studio", returning.Chat.PromptText);
+        }
+        finally
+        {
+            MobilePlatformServices.HostEnvironment = previous;
+        }
+    }
+
     /// <summary>Keeps the screen and draft the way the web app does, as JSON in the browser's storage.</summary>
     private sealed class ResumablePairedStore(MobileConnectionSettings settings) : IMobileSettingsStore, IMobileResumeStore
     {
         private string? _resume;
+        public bool CanSave { get; set; } = true;
 
         public MobileConnectionSettings Load() => settings;
 
@@ -467,6 +529,8 @@ public sealed class BrowserSameOriginTests
 
         public bool SaveResume(string pairingToken, MobileResumeState state)
         {
+            if (!CanSave)
+                return false;
             _resume = JsonSerializer.Serialize(state, MobileSettingsJsonContext.Default.MobileResumeState);
             return true;
         }
@@ -488,6 +552,7 @@ public sealed class BrowserSameOriginTests
         public string? FixedBaseUrl => origin;
         public string FixedEndpointName => "Fixture PC";
         public Action? ReloadWebApp => () => { };
+        public Func<string, bool>? OpenComputerWebApp { get; init; }
         public Action? SignInToGateway => () => SignIns++;
         public Action? ApplyWebAppUpdate => () => { };
     }

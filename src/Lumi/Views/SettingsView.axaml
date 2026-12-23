@@ -2,6 +2,7 @@
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Lumi.ViewModels"
+             xmlns:mvm="using:Lumi.Mobile.ViewModels"
              xmlns:m="using:Lumi.Models"
              xmlns:conv="using:Lumi.Converters"
              xmlns:sc="using:StrataTheme.Controls"
@@ -289,28 +290,27 @@
 
     </ControlTemplate>
     <ControlTemplate x:Key="PageMobile" x:DataType="vm:SettingsViewModel">
-    <!-- ═══ Page 2: Mobile ═══ -->
+    <!-- ═══ Page 2: Devices ═══ -->
     <StackPanel x:Name="PageMobile" Classes="st-page motion-surface" IsVisible="False">
       <StackPanel.Styles>
-        <Style Selector="Button.mobile-transport">
-          <Setter Property="Padding" Value="14" />
-          <Setter Property="MinHeight" Value="156" />
-          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-          <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        <Style Selector="sc|StrataSettingGroup.plain /template/ Border#PART_GroupCard">
+          <Setter Property="Padding" Value="6,5" />
         </Style>
-        <Style Selector="Button.mobile-transport /template/ Border#PART_Surface">
-          <Setter Property="Background" Value="{DynamicResource Mg.CardBackground}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource Mg.CardBorder}" />
+        <Style Selector="Button.device-choice">
+          <Setter Property="MinWidth" Value="0" />
+          <Setter Property="MinHeight" Value="38" />
+          <Setter Property="Padding" Value="8,6" />
+          <Setter Property="FontWeight" Value="Normal" />
+          <Setter Property="CornerRadius" Value="8" />
+          <Setter Property="HorizontalAlignment" Value="Stretch" />
+          <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
-        <Style Selector="Button.mobile-transport.selected /template/ Border#PART_Surface, Button.mobile-experience.selected /template/ Border#PART_Surface">
-          <Setter Property="Background" Value="{DynamicResource Mg.SelectedBackground}" />
-          <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
-        </Style>
-        <Style Selector="Button.mobile-transport.selected TextBlock.mobile-transport-title">
+        <Style Selector="Button.device-choice.selected">
           <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+          <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
-        <Style Selector="Grid#MobileTransportChoices.stacked Button.mobile-transport">
-          <Setter Property="MinHeight" Value="0" />
+        <Style Selector="Button.device-choice.selected /template/ Border#PART_Surface">
+          <Setter Property="Background" Value="{DynamicResource Mg.SelectedBackground}" />
         </Style>
       </StackPanel.Styles>
       <Grid Classes="st-header" ColumnDefinitions="Auto,*">
@@ -323,116 +323,45 @@
         </StackPanel>
       </Grid>
 
-      <sc:StrataSettingGroup Header="{loc:Str SettingsGroup_Phone}"
-                             st:SettingsChrome.Icon="{StaticResource St.Icon.Mobile}"
-                             IsEnabled="{Binding CanManageRemoteSecurity}">
-          <sc:StrataSetting Header="{loc:Str Setting_RemoteAccess}" Description="{loc:Str SettingDesc_RemoteAccess}">
-            <ToggleSwitch x:Name="RemoteAccessToggle"
-                          IsEnabled="{Binding CanManageRemoteSecurity}"
-                          IsChecked="{Binding RemoteAccessEnabled}" />
-          </sc:StrataSetting>
-          <sc:StrataSetting Classes="stacked-content"
-                            Header="{loc:Str Setting_MobileConnection}"
-                            Description="{Binding MobileTransportDescription}"
-                            IsVisible="{Binding RemoteAccessEnabled}">
-            <StackPanel Spacing="12">
-            <Grid x:Name="MobileTransportChoices"
-                  ColumnDefinitions="*,*,*" RowDefinitions="Auto"
-                  ColumnSpacing="10" RowSpacing="10"
-                  SizeChanged="OnMobileTransportSizeChanged">
-              <Button x:Name="MobileUseTailscaleButton"
-                      Grid.Column="0"
-                      Classes="subtle motion-action mobile-transport"
-                      Classes.selected="{Binding IsMobileTailscaleSelected}"
-                      AutomationProperties.Name="{loc:Str Remote_TransportTailscaleTitle}"
-                      IsEnabled="{Binding IsMobileTailscaleAvailable}"
-                      Command="{Binding SelectMobileTailscaleCommand}">
-                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
-                  <Grid ColumnDefinitions="24,*,20" Height="24">
-                    <PathIcon Width="22" Height="22"
-                              Foreground="{DynamicResource Brush.AccentDefault}"
-                              Data="M12 2 4 6v6c0 4.42 3.05 8.44 8 9.8 4.95-1.36 8-5.38 8-9.8V6l-8-4zm0 4.5 4 2v3.5c0 2.5-1.7 4.8-4 5.7-2.3-.9-4-3.2-4-5.7V8.5l4-2z" />
-                    <PathIcon Grid.Column="2" Width="16" Height="16"
-                              IsVisible="{Binding IsMobileTailscaleSelected}"
-                              Foreground="{DynamicResource Brush.AccentDefault}"
-                              Data="M9 16.2 4.8 12 3.4 13.4 9 19 21 7 19.6 5.6z" />
-                  </Grid>
-                  <TextBlock Grid.Row="1" Classes="mobile-transport-title"
-                             Text="{loc:Str Remote_TransportTailscaleTitle}"
-                             TextWrapping="Wrap" FontWeight="SemiBold" />
-                  <TextBlock Grid.Row="2" Text="{loc:Str Remote_TransportTailscaleDesc}"
-                             MinHeight="32" TextWrapping="Wrap"
-                             FontSize="{DynamicResource Font.SizeCaption}"
-                             Foreground="{DynamicResource Brush.TextSecondary}" />
-                  <Panel Grid.Row="3">
-                    <TextBlock Text="{loc:Str Remote_TransportWebAndAndroid}"
-                               IsVisible="{Binding IsMobileTailscaleAvailable}"
-                               FontSize="{DynamicResource Font.SizeCaption}"
-                               Foreground="{DynamicResource Brush.TextTertiary}" />
-                    <TextBlock Text="{loc:Str Remote_TransportNotConnected}"
-                               IsVisible="{Binding !IsMobileTailscaleAvailable}"
-                               FontSize="{DynamicResource Font.SizeCaption}"
-                               Foreground="{DynamicResource Brush.TextTertiary}" />
-                  </Panel>
-                </Grid>
-              </Button>
-              <Button x:Name="MobileUseDevTunnelButton"
-                      Grid.Column="1"
-                      Classes="subtle motion-action mobile-transport"
-                      Classes.selected="{Binding UseDevTunnelForMobile}"
-                      AutomationProperties.Name="{loc:Str Remote_TransportDevTunnelTitle}"
-                      Command="{Binding SelectMobileDevTunnelCommand}">
-                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
-                  <Grid ColumnDefinitions="24,*,20" Height="24">
-                    <PathIcon Width="22" Height="22"
-                              Foreground="{DynamicResource Brush.AccentDefault}"
-                              Data="M2 2h9v9H2V2zm11 0h9v9h-9V2zM2 13h9v9H2v-9zm11 0h9v9h-9v-9z" />
-                    <PathIcon Grid.Column="2" Width="16" Height="16"
-                              IsVisible="{Binding UseDevTunnelForMobile}"
-                              Foreground="{DynamicResource Brush.AccentDefault}"
-                              Data="M9 16.2 4.8 12 3.4 13.4 9 19 21 7 19.6 5.6z" />
-                  </Grid>
-                  <TextBlock Grid.Row="1" Classes="mobile-transport-title"
-                             Text="{loc:Str Remote_TransportDevTunnelShortTitle}"
-                             TextWrapping="Wrap" FontWeight="SemiBold" />
-                  <TextBlock Grid.Row="2" Text="{loc:Str Remote_TransportDevTunnelDesc}"
-                             MinHeight="32" TextWrapping="Wrap"
-                             FontSize="{DynamicResource Font.SizeCaption}"
-                             Foreground="{DynamicResource Brush.TextSecondary}" />
-                  <TextBlock Grid.Row="3" Text="{loc:Str Remote_TransportWebOnly}"
-                             FontSize="{DynamicResource Font.SizeCaption}"
-                             Foreground="{DynamicResource Brush.TextTertiary}" />
-                </Grid>
-              </Button>
-              <Button x:Name="MobileUseLocalNetworkButton"
-                      Grid.Column="2"
-                      Classes="subtle motion-action mobile-transport"
-                      Classes.selected="{Binding IsMobileLocalNetworkSelected}"
-                      AutomationProperties.Name="{loc:Str Remote_TransportLocalTitle}"
-                      Command="{Binding SelectMobileLocalNetworkCommand}">
-                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
-                  <Grid ColumnDefinitions="24,*,20" Height="24">
-                    <PathIcon Width="22" Height="22"
-                              Foreground="{DynamicResource Brush.AccentDefault}"
-                              Data="M1 9l2 2c5-5 13-5 18 0l2-2C16.85 2.85 7.15 2.85 1 9zm4 4 2 2c2.76-2.76 7.24-2.76 10 0l2-2c-3.87-3.87-10.13-3.87-14 0zm4 4 3 3 3-3c-1.66-1.66-4.34-1.66-6 0z" />
-                    <PathIcon Grid.Column="2" Width="16" Height="16"
-                              IsVisible="{Binding IsMobileLocalNetworkSelected}"
-                              Foreground="{DynamicResource Brush.AccentDefault}"
-                              Data="M9 16.2 4.8 12 3.4 13.4 9 19 21 7 19.6 5.6z" />
-                  </Grid>
-                  <TextBlock Grid.Row="1" Classes="mobile-transport-title"
-                             Text="{loc:Str Remote_TransportLocalTitle}"
-                             TextWrapping="Wrap" FontWeight="SemiBold" />
-                  <TextBlock Grid.Row="2" Text="{loc:Str Remote_TransportLocalDesc}"
-                             MinHeight="32" TextWrapping="Wrap"
-                             FontSize="{DynamicResource Font.SizeCaption}"
-                             Foreground="{DynamicResource Brush.TextSecondary}" />
-                  <TextBlock Grid.Row="3" Text="{loc:Str Remote_TransportWebAndAndroid}"
-                             FontSize="{DynamicResource Font.SizeCaption}"
-                             Foreground="{DynamicResource Brush.TextTertiary}" />
-                </Grid>
-              </Button>
-            </Grid>
+      <sc:StrataSettingGroup Classes="plain" IsEnabled="{Binding CanManageRemoteSecurity}">
+        <sc:StrataSetting Classes="stacked-content"
+                          Header="{loc:Str Setting_MobileConnection}"
+                          st:SettingsChrome.SearchText="{loc:Str Settings_MobileDesc}">
+          <StackPanel Spacing="12">
+            <Border Classes="st-rows" Padding="4">
+              <UniformGrid x:Name="MobileTransportChoices" Columns="4" ColumnSpacing="4" RowSpacing="4"
+                           SizeChanged="OnMobileTransportSizeChanged">
+                <Button x:Name="DevicesOffButton" Classes="subtle device-choice"
+                        Classes.selected="{Binding !ShowDeviceNetwork}" Content="{loc:Str Devices_Off}"
+                        Command="{Binding TurnDevicesOffCommand}" />
+                <Button x:Name="MobileUseTailscaleButton" Classes="subtle device-choice"
+                        Classes.selected="{Binding IsMobileTailscaleSelected}"
+                        Content="{loc:Str Remote_TransportTailscaleTitle}"
+                        AutomationProperties.HelpText="{loc:Str Remote_TransportTailscaleDesc}"
+                        Command="{Binding SelectMobileTailscaleCommand}" />
+                <Button x:Name="MobileUseDevTunnelButton" Classes="subtle device-choice"
+                        Classes.selected="{Binding IsMobileDevTunnelSelected}"
+                        Content="{loc:Str Remote_TransportDevTunnelShortTitle}"
+                        AutomationProperties.Name="{loc:Str Remote_TransportDevTunnelTitle}"
+                        AutomationProperties.HelpText="{loc:Str Remote_TransportWebOnly}"
+                        Command="{Binding SelectMobileDevTunnelCommand}" />
+                <Button x:Name="MobileUseLocalNetworkButton" Classes="subtle device-choice"
+                        Classes.selected="{Binding IsMobileLocalNetworkSelected}"
+                        Content="{loc:Str Remote_TransportLocalTitle}"
+                        AutomationProperties.HelpText="{loc:Str Remote_TransportLocalDesc}"
+                        Command="{Binding SelectMobileLocalNetworkCommand}" />
+              </UniformGrid>
+            </Border>
+            <StackPanel Spacing="8"
+                        IsVisible="{Binding PendingDeviceNetwork, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Text="{loc:Str Devices_NetworkChange}" TextWrapping="Wrap" />
+              <WrapPanel>
+                <Button x:Name="CancelDeviceNetworkButton" Command="{Binding CancelDeviceNetworkChangeCommand}"
+                        Content="{loc:Str Common_Cancel}" Margin="0,0,8,0" />
+                <Button x:Name="ChangeDeviceNetworkButton" Command="{Binding ChangeDeviceNetworkCommand}"
+                        Content="{loc:Str Devices_SwitchNetwork}" Classes="accent" />
+              </WrapPanel>
+            </StackPanel>
             <Border x:Name="MobileDevTunnelSetupCard"
                     IsVisible="{Binding IsDevTunnelSetupVisible}"
                     Background="{DynamicResource Brush.Surface2}"
@@ -518,297 +447,298 @@
                 </Expander>
               </StackPanel>
             </Border>
+            <TextBlock IsVisible="{Binding IsMobileDevTunnelSelected}" Classes="st-row-caption"
+                       Text="{loc:Str Remote_SetupWebOnlyDescription}" />
             <TextBlock IsVisible="{Binding IsMobileLocalNetworkSelected}"
                        Text="{loc:Str Remote_TransportLocalWarning}"
                        TextWrapping="Wrap" FontSize="{DynamicResource Font.SizeCaption}"
-                       Foreground="{DynamicResource Brush.TextSecondary}" />
-            </StackPanel>
+                       Foreground="{DynamicResource Brush.WarningDefault}" />
+            <Button x:Name="HubViewerSignInButton" IsVisible="{Binding ShowViewerTunnelSignIn}"
+                    HorizontalAlignment="Left" Command="{Binding Devices.SignInCommand}"
+                    Content="{loc:Str Hub_ConnectTunnel}" />
+          </StackPanel>
+        </sc:StrataSetting>
+        <sc:StrataSetting Header="{loc:Str Hub_Computers}" IsVisible="{Binding HubEnabled}">
+          <Button x:Name="HubManageButton" Command="{Binding Devices.OpenCommand}" Content="{loc:Str Hub_Manage}" />
+        </sc:StrataSetting>
+        <StackPanel IsVisible="{Binding HubEnabled}" Margin="16,0" Spacing="4">
+          <ItemsControl x:Name="HubAvailableComputers" ItemsSource="{Binding Devices.Rows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="mvm:HubRow">
+                <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        Command="{Binding $parent[ItemsControl].((vm:SettingsViewModel)DataContext).Devices.ChooseCommand}"
+                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <sc:StrataLineIcon Width="16" Height="16" Data="{x:Static sc:StrataIcons.Monitor}" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Detail}" FontSize="{DynamicResource Font.SizeCaption}"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <sc:StrataLineIcon Grid.Column="2" Width="16" Height="16" Data="{x:Static sc:StrataIcons.ChevronRight}" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <ProgressBar IsIndeterminate="True" Height="2" IsVisible="{Binding Devices.IsSearching, FallbackValue=False}" />
+          <TextBlock Text="{Binding Devices.DiscoveryIssue}"
+                     IsVisible="{Binding Devices.DiscoveryIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}"
+                     TextWrapping="Wrap" FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.TextSecondary}" />
+        </StackPanel>
+      </sc:StrataSettingGroup>
+
+      <sc:StrataSettingGroup Classes="plain" IsVisible="{Binding ShowComputerAccess}"
+                             IsEnabled="{Binding CanManageRemoteSecurity}">
+        <Panel>
+          <sc:StrataSetting Header="{loc:Str Devices_ExistingTitle}" Description="{loc:Str Devices_ExistingDesc}"
+                            Classes="stacked-content" IsVisible="{Binding HasLegacyPhoneAccess}">
+            <WrapPanel>
+              <Button x:Name="ShareThisComputerButton" Content="{loc:Str Hub_Discoverable}" Classes="accent"
+                      Margin="0,0,8,6" Command="{Binding ShareThisComputerCommand}" />
+              <Button x:Name="PausePhoneAccessButton" Content="{loc:Str Devices_PauseAccess}" Margin="0,0,0,6"
+                      Command="{Binding PausePhoneAccessCommand}" />
+            </WrapPanel>
           </sc:StrataSetting>
-          <sc:StrataSetting Classes="stacked-content"
-                           Header="{Binding MobileExperienceTitle}"
-                           Description="{Binding MobileExperienceDescription}"
-                           IsVisible="{Binding IsMobileExperienceSectionVisible}">
-            <StackPanel Spacing="14">
-              <Grid x:Name="MobileAppChoices" ColumnDefinitions="*,*" ColumnSpacing="10"
-                    IsVisible="{Binding !UseDevTunnelForMobile}">
-                <Button x:Name="MobileWebSetupButton"
-                        Grid.Column="0"
-                        Classes="subtle motion-action mobile-experience"
-                        Classes.selected="{Binding IsMobileWebSetup}"
-                        MinHeight="112"
-                        Padding="14"
-                        HorizontalContentAlignment="Stretch"
-                        VerticalContentAlignment="Stretch"
-                        IsEnabled="{Binding IsMobileSetupChoiceEnabled}"
-                        Command="{Binding StartMobileWebSetupCommand}">
-                  <StackPanel Spacing="8">
-                    <PathIcon Width="24" Height="24"
-                             Foreground="{DynamicResource Brush.AccentDefault}"
-                             Data="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.92 6h-3.03a15.7 15.7 0 0 0-1.38-3.56A8.06 8.06 0 0 1 18.92 8zM12 4c.83 1.2 1.54 2.53 1.93 4h-3.86C10.46 6.53 11.17 5.2 12 4zM4.26 14a7.8 7.8 0 0 1 0-4h3.39a16.4 16.4 0 0 0 0 4H4.26zm.82 2h3.03c.3 1.27.77 2.47 1.38 3.56A8.06 8.06 0 0 1 5.08 16zm3.03-8H5.08a8.06 8.06 0 0 1 4.41-3.56A15.7 15.7 0 0 0 8.11 8zM12 20c-.83-1.2-1.54-2.53-1.93-4h3.86c-.39 1.47-1.1 2.8-1.93 4zm2.34-6H9.66a14.4 14.4 0 0 1 0-4h4.68a14.4 14.4 0 0 1 0 4zm.17 5.56A15.7 15.7 0 0 0 15.89 16h3.03a8.06 8.06 0 0 1-4.41 3.56zM16.35 14a16.4 16.4 0 0 0 0-4h3.39a7.8 7.8 0 0 1 0 4h-3.39z" />
-                    <TextBlock Text="{loc:Str Remote_SetupWebTitle}"
-                              FontWeight="SemiBold" />
-                    <TextBlock Text="{loc:Str Remote_SetupWebDesc}"
-                              TextWrapping="Wrap"
-                              FontSize="{DynamicResource Font.SizeCaption}"
-                              Foreground="{DynamicResource Brush.TextSecondary}" />
-                  </StackPanel>
-                </Button>
-                <Button x:Name="MobileAndroidSetupButton"
-                        Grid.Column="1"
-                        Classes="subtle motion-action mobile-experience"
-                        Classes.selected="{Binding IsMobileAndroidSetup}"
-                        MinHeight="112"
-                        Padding="14"
-                        HorizontalContentAlignment="Stretch"
-                        VerticalContentAlignment="Stretch"
-                        IsEnabled="{Binding IsMobileAndroidSetupChoiceEnabled}"
-                        Command="{Binding StartMobileAndroidSetupCommand}">
-                  <StackPanel Spacing="8">
-                    <PathIcon Width="24" Height="24"
-                             Foreground="{DynamicResource Brush.AccentDefault}"
-                             Data="M7.2 5.3 5.8 2.9 6.7 2.4 8.1 4.8A8.5 8.5 0 0 1 12 3.9c1.4 0 2.7.3 3.9.9l1.4-2.4.9.5-1.4 2.4A7.4 7.4 0 0 1 20 11H4a7.4 7.4 0 0 1 3.2-5.7zM8 8.5A1 1 0 1 0 8 6.5a1 1 0 0 0 0 2zm8 0a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM4 12h16v7a2 2 0 0 1-2 2h-1v2h-2v-2H9v2H7v-2H6a2 2 0 0 1-2-2v-7z" />
-                    <TextBlock Text="{loc:Str Remote_SetupAndroidTitle}"
-                              FontWeight="SemiBold" />
-                    <TextBlock Text="{loc:Str Remote_SetupAndroidDesc}"
-                              TextWrapping="Wrap"
-                              FontSize="{DynamicResource Font.SizeCaption}"
-                              Foreground="{DynamicResource Brush.TextSecondary}" />
-                  </StackPanel>
-                </Button>
+          <sc:StrataSetting Header="{loc:Str Hub_Discoverable}" Description="{loc:Str Hub_DiscoverableDesc}"
+                            IsVisible="{Binding ShowAvailability}">
+            <ToggleSwitch x:Name="HubDiscoverableToggle" IsChecked="{Binding HubDiscoverable}"
+                          AutomationProperties.Name="{loc:Str Hub_Discoverable}" />
+          </sc:StrataSetting>
+        </Panel>
+        <sc:StrataSetting Header="{loc:Str Setting_MobileChoose}" Classes="stacked-content"
+                          st:SettingsChrome.SearchText="{loc:Str SettingDesc_MobileChoose}"
+                          IsVisible="{Binding IsMobileExperienceSectionVisible}">
+          <StackPanel Spacing="10">
+            <TextBlock x:Name="PhoneSetupIssue" Text="{Binding PhoneSetupIssue}" Classes="st-row-caption"
+                       IsVisible="{Binding PhoneSetupIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <UniformGrid x:Name="MobileAppChoices" Rows="1" ColumnSpacing="8" IsVisible="{Binding ShowMobileAppChoices}">
+              <Button x:Name="MobileWebSetupButton"
+                      Classes="device-choice motion-action"
+                      Classes.selected="{Binding IsMobileWebSetup}"
+                      IsVisible="{Binding IsMobileSetupChoiceEnabled}"
+                      AutomationProperties.Name="{loc:Str Remote_SetupWebTitle}"
+                      AutomationProperties.HelpText="{loc:Str Remote_SetupWebDesc}"
+                      Command="{Binding StartMobileWebSetupCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" Width="16" Height="16" />
+                  <TextBlock Text="{loc:Str Remote_SetupWebTitle}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="MobileAndroidSetupButton"
+                      Classes="device-choice motion-action"
+                      Classes.selected="{Binding IsMobileAndroidSetup}"
+                      IsVisible="{Binding IsMobileAndroidSetupChoiceEnabled}"
+                      AutomationProperties.Name="{loc:Str Remote_SetupAndroidTitle}"
+                      AutomationProperties.HelpText="{loc:Str Remote_SetupAndroidDesc}"
+                      Command="{Binding StartMobileAndroidSetupCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Phone}" Width="16" Height="16" />
+                  <TextBlock Text="{loc:Str Remote_SetupAndroidTitle}" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </UniformGrid>
+
+            <Border x:Name="MobileSetupPanel" Classes="st-rows" IsVisible="{Binding ShowPhoneInvitation}" Padding="12">
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="12"
+                    SizeChanged="OnInvitationSizeChanged">
+                <Border Width="184" Height="184" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="White" CornerRadius="12" Padding="4">
+                  <ctrl:QrCodeControl x:Name="MobileSetupQrCode" Value="{Binding MobileSetupQrValue}"
+                                      FlowDirection="LeftToRight" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                  <TextBlock Text="{Binding MobileSetupDescription}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock x:Name="MobileSetupInstructionsText" Text="{Binding MobileSetupInstructions}"
+                             Classes="st-row-caption" />
+                  <TextBlock Text="{loc:Str Remote_SetupPairCode}" Classes="st-row-caption" />
+                  <TextBlock x:Name="RemotePairCodeText" Text="{Binding RemotePairingCode}" FlowDirection="LeftToRight"
+                             AutomationProperties.Name="{loc:Str Remote_SetupPairCode}"
+                             FontSize="{DynamicResource Font.SizeHeadline}" FontWeight="SemiBold" LetterSpacing="4" />
+                  <TextBlock Text="{loc:Str Remote_SetupCodeHelp}" Classes="st-row-caption" />
+                  <WrapPanel>
+                    <Button x:Name="MobileSetupCopyButton" Classes="motion-action" Margin="0,0,6,0" Padding="10,4"
+                            Command="{Binding CopyMobileSetupLinkCommand}" Content="{loc:Str Remote_SetupCopyLink}" />
+                    <Button x:Name="RemotePairButton" Classes="subtle motion-action" Padding="10,4"
+                            Command="{Binding ToggleRemotePairingCommand}" Content="{loc:Str Common_Cancel}" />
+                  </WrapPanel>
+                </StackPanel>
               </Grid>
-
-              <Border x:Name="MobileSetupPanel"
-                      IsVisible="{Binding IsMobileSetupActive}"
-                      Background="{DynamicResource Brush.Surface2}"
-                      BorderBrush="{DynamicResource Brush.BorderSubtle}"
-                      BorderThickness="1"
-                      CornerRadius="{DynamicResource Radius.Interactive}"
-                      Padding="16">
-                <StackPanel Spacing="12">
-                  <StackPanel Spacing="3">
-                    <TextBlock Text="{Binding MobileSetupTitle}"
-                              FontSize="{DynamicResource Font.SizeSubtitle}"
-                              FontWeight="SemiBold" />
-                    <TextBlock Text="{Binding MobileSetupDescription}"
-                              TextWrapping="Wrap"
-                              Foreground="{DynamicResource Brush.TextSecondary}" />
-                  </StackPanel>
-
-                  <StackPanel IsVisible="{Binding IsMobileSetupReady}"
-                             Spacing="10">
-                    <TextBlock IsVisible="{Binding !UseDevTunnelForMobile}"
-                              Text="{loc:Str Remote_SetupScan}"
-                              HorizontalAlignment="Center"
-                              FontWeight="SemiBold" />
-                    <Border Width="216" Height="216"
-                           HorizontalAlignment="Center"
-                           Background="White"
-                           CornerRadius="12"
-                           Padding="4">
-                      <ctrl:QrCodeControl x:Name="MobileSetupQrCode"
-                                         Value="{Binding MobileSetupQrValue}"
-                                         HorizontalAlignment="Stretch"
-                                         VerticalAlignment="Stretch" />
-                    </Border>
-                    <TextBlock Text="{Binding MobileSetupConnectionText}"
-                              TextAlignment="Center"
-                              TextWrapping="Wrap"
-                              FontSize="{DynamicResource Font.SizeCaption}"
-                              Foreground="{DynamicResource Brush.TextTertiary}" />
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                      <TextBlock Text="{Binding MobileSetupUrl}"
-                                TextWrapping="Wrap"
-                                VerticalAlignment="Center"
-                                FontSize="{DynamicResource Font.SizeCaption}"
-                                Foreground="{DynamicResource Brush.AccentDefault}" />
-                      <Button x:Name="MobileSetupCopyButton"
-                             Grid.Column="1"
+            </Border>
+            <StackPanel IsVisible="{Binding IsMobileSetupReady}" Spacing="8">
+              <Button x:Name="MobileDisableTailscaleHttpsButton" Classes="subtle motion-action"
+                      HorizontalAlignment="Left" IsVisible="{Binding IsTailscaleHttpsManagedByLumi}"
+                      Command="{Binding DisableTailscaleHttpsCommand}"
+                      Content="{loc:Str Remote_TailscaleHttpsDisableButton}" />
+              <Expander x:Name="MobileTailscaleHttpsPanel"
+                        IsVisible="{Binding IsTailscaleHttpsPromptVisible}"
+                        Header="{loc:Str Remote_TailscaleHttpsOptional}">
+                <StackPanel Spacing="8" Margin="0,8,0,0">
+                  <TextBlock Text="{Binding TailscaleHttpsDescription}"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
+                  <ProgressBar IsIndeterminate="True"
+                               IsVisible="{Binding IsTailscaleHttpsBusy}" />
+                  <WrapPanel>
+                    <Button x:Name="MobileOpenTailscaleAdminButton"
+                            Classes="subtle motion-action"
+                            Margin="0,0,8,0"
+                            IsVisible="{Binding NeedsTailscaleHttpsAdminEnable}"
+                            Command="{Binding OpenTailscaleAdminSettingsCommand}"
+                            Content="{loc:Str Remote_TailscaleHttpsOpenAdmin}" />
+                    <Button x:Name="MobileEnableTailscaleHttpsButton"
+                            Classes="subtle motion-action"
+                            IsEnabled="{Binding !IsTailscaleHttpsBusy}"
+                            Command="{Binding EnableTailscaleHttpsCommand}"
+                            Content="{loc:Str Remote_TailscaleHttpsEnableButton}" />
+                  </WrapPanel>
+                  <SelectableTextBlock IsVisible="{Binding HasTailscaleHttpsError}"
+                                       Text="{Binding TailscaleHttpsError}"
+                                       TextWrapping="Wrap"
+                                       FontSize="{DynamicResource Font.SizeCaption}"
+                                       Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </Expander>
+              <Expander x:Name="MobileDevTunnelPhoneTips"
+                        IsVisible="{Binding IsMobileDevTunnelSelected}"
+                        Header="{loc:Str Remote_DevTunnelPhoneTips}">
+                <TextBlock Text="{loc:Str Remote_DevTunnelPhoneTipsDescription}"
+                           Margin="0,8,0,0" TextWrapping="Wrap"
+                           FontSize="{DynamicResource Font.SizeCaption}"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+              </Expander>
+            </StackPanel>
+          </StackPanel>
+        </sc:StrataSetting>
+        <Expander x:Name="DeviceAccessDetails" Classes="st-disclosure" IsVisible="{Binding ShowIncomingDevices}"
+                  st:SettingsChrome.SearchText="{loc:Str Hub_PairComputer}">
+          <Expander.Header>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" Width="16" Height="16" />
+              <TextBlock Classes="st-row-title" Text="{loc:Str SettingsGroup_Phone}" />
+              <TextBlock Classes="st-row-caption" Text="{Binding RemoteDevices.Count}" VerticalAlignment="Center"
+                         IsVisible="{Binding !!RemoteDevices.Count}" />
+            </StackPanel>
+          </Expander.Header>
+          <StackPanel Spacing="6">
+            <SelectableTextBlock Text="{Binding RemoteStatusText}" TextWrapping="Wrap"
+                                 FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.TextSecondary}" />
+            <sc:StrataSetting Header="{loc:Str Hub_PairComputer}" Description="{loc:Str Hub_PairDesc}"
+                              IsVisible="{Binding HubDiscoverable}">
+              <StackPanel Spacing="6">
+                <TextBlock x:Name="HubPairCode" Text="{Binding RemotePairingCode}" IsVisible="{Binding IsPairingComputer}"
+                           FontWeight="SemiBold" FontSize="19" LetterSpacing="3" FlowDirection="LeftToRight" HorizontalAlignment="Center" />
+                <Button x:Name="HubShowCodeButton" Command="{Binding PairComputerCommand}">
+                  <Panel>
+                    <TextBlock Text="{loc:Str Remote_PairButton}" IsVisible="{Binding !IsPairingComputer}" />
+                    <TextBlock Text="{loc:Str Remote_PairStop}" IsVisible="{Binding IsPairingComputer}" />
+                  </Panel>
+                </Button>
+              </StackPanel>
+            </sc:StrataSetting>
+            <sc:StrataSetting Classes="stacked-content"
+                              Header="{Binding RemoteDevicesText}"
+                              st:SettingsChrome.SearchText="{loc:Str Remote_AllowBrowser}"
+                              IsVisible="{Binding !!RemoteDevices.Count}">
+              <ItemsControl ItemsSource="{Binding RemoteDevices}"
+                            HorizontalAlignment="Stretch">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:RemotePairedDeviceItem">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" Margin="0,4">
+                      <StackPanel Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding ComputerAccess}" TextWrapping="Wrap"
+                                  IsVisible="{Binding ComputerAccess, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                  FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.TextSecondary}" />
+                        <TextBlock Text="{Binding LastSeenText}"
+                                  FontSize="{DynamicResource Font.SizeCaption}"
+                                  Foreground="{DynamicResource Brush.TextTertiary}" />
+                        <StackPanel Orientation="Horizontal" Spacing="5"
+                                    IsVisible="{Binding IsReceivingNotifications}">
+                          <PathIcon Data="{StaticResource St.Icon.Bell}" Width="11" Height="11"
+                                    Foreground="{DynamicResource Brush.AccentDefault}" />
+                          <TextBlock Text="{loc:Str Remote_DeviceNotificationsOn}"
+                                     FontSize="{DynamicResource Font.SizeCaption}"
+                                     Foreground="{DynamicResource Brush.AccentDefault}" />
+                        </StackPanel>
+                      </StackPanel>
+                      <Button Grid.Column="1"
                              Classes="subtle motion-action"
                              Padding="12,5"
                              MinHeight="0"
-                             Command="{Binding CopyMobileSetupLinkCommand}"
-                             Content="{loc:Str Remote_SetupCopyLink}" />
+                             Content="{loc:Str Remote_RevokeDevice}"
+                             IsEnabled="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).CanManageRemoteSecurity}"
+                             Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).RevokeRemoteDeviceCommand}"
+                             CommandParameter="{Binding}" />
+                      <ToggleSwitch x:Name="AllowRemoteBrowser" Grid.Row="1" Grid.ColumnSpan="2"
+                                    Margin="0,6,0,2" IsVisible="{Binding ShowLiveBrowser}"
+                                    IsChecked="{Binding AllowLiveBrowser, Mode=OneWay}"
+                                    IsEnabled="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).CanManageRemoteSecurity}"
+                                    AutomationProperties.Name="{loc:Str Remote_AllowBrowser}"
+                                    Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).ToggleRemoteBrowserCommand}"
+                                    CommandParameter="{Binding}">
+                        <TextBlock Text="{loc:Str Remote_AllowBrowser}" TextWrapping="Wrap" />
+                      </ToggleSwitch>
                     </Grid>
-                    <TextBlock x:Name="MobileSetupInstructionsText"
-                              Text="{Binding MobileSetupInstructions}"
-                              TextWrapping="Wrap"
-                              FontSize="{DynamicResource Font.SizeCaption}"
-                              Foreground="{DynamicResource Brush.TextSecondary}" />
-                    <Button x:Name="MobileDisableTailscaleHttpsButton"
-                            Classes="subtle motion-action"
-                            HorizontalAlignment="Left"
-                            Padding="10,4"
-                            MinHeight="0"
-                            IsVisible="{Binding IsTailscaleHttpsManagedByLumi}"
-                            Command="{Binding DisableTailscaleHttpsCommand}"
-                            Content="{loc:Str Remote_TailscaleHttpsDisableButton}" />
-                  </StackPanel>
-
-                  <Border IsVisible="{Binding IsMobileSetupReady}"
-                          Background="{DynamicResource Brush.Surface1}"
-                          CornerRadius="{DynamicResource Radius.Interactive}"
-                          Padding="12">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                      <StackPanel Spacing="2">
-                        <TextBlock Text="{loc:Str Remote_SetupPairCode}"
-                                  FontSize="{DynamicResource Font.SizeCaption}"
-                                  Foreground="{DynamicResource Brush.TextTertiary}" />
-                        <TextBlock x:Name="RemotePairCodeText"
-                                  Text="{Binding RemotePairingCode}"
-                                  IsVisible="{Binding IsRemotePairing}"
-                                  FontSize="{DynamicResource Font.SizeHeadline}"
-                                  FontWeight="SemiBold"
-                                  LetterSpacing="4" />
-                        <TextBlock Text="{loc:Str Remote_SetupCodeHelp}"
-                                  FontSize="{DynamicResource Font.SizeCaption}"
-                                  Foreground="{DynamicResource Brush.TextTertiary}" />
-                      </StackPanel>
-                      <Button x:Name="RemotePairButton"
-                             Grid.Column="1"
-                             Classes="subtle motion-action"
-                             Padding="12,6"
-                             MinHeight="0"
-                             VerticalAlignment="Center"
-                             IsEnabled="{Binding RemoteAccessEnabled}"
-                             Command="{Binding ToggleRemotePairingCommand}"
-                             Content="{Binding RemotePairActionText}" />
-                    </Grid>
-                  </Border>
-                  <Expander x:Name="MobileTailscaleHttpsPanel"
-                            IsVisible="{Binding IsTailscaleHttpsPromptVisible}"
-                            Header="{loc:Str Remote_TailscaleHttpsOptional}">
-                    <StackPanel Spacing="8" Margin="0,8,0,0">
-                      <TextBlock Text="{Binding TailscaleHttpsDescription}"
-                                 TextWrapping="Wrap"
-                                 Foreground="{DynamicResource Brush.TextSecondary}" />
-                      <ProgressBar IsIndeterminate="True"
-                                   IsVisible="{Binding IsTailscaleHttpsBusy}" />
-                      <WrapPanel>
-                        <Button x:Name="MobileOpenTailscaleAdminButton"
-                                Classes="subtle motion-action"
-                                Margin="0,0,8,0"
-                                IsVisible="{Binding NeedsTailscaleHttpsAdminEnable}"
-                                Command="{Binding OpenTailscaleAdminSettingsCommand}"
-                                Content="{loc:Str Remote_TailscaleHttpsOpenAdmin}" />
-                        <Button x:Name="MobileEnableTailscaleHttpsButton"
-                                Classes="subtle motion-action"
-                                IsEnabled="{Binding !IsTailscaleHttpsBusy}"
-                                Command="{Binding EnableTailscaleHttpsCommand}"
-                                Content="{loc:Str Remote_TailscaleHttpsEnableButton}" />
-                      </WrapPanel>
-                      <SelectableTextBlock IsVisible="{Binding HasTailscaleHttpsError}"
-                                           Text="{Binding TailscaleHttpsError}"
-                                           TextWrapping="Wrap"
-                                           FontSize="{DynamicResource Font.SizeCaption}"
-                                           Foreground="{DynamicResource Brush.TextSecondary}" />
-                    </StackPanel>
-                  </Expander>
-                  <Expander x:Name="MobileDevTunnelPhoneTips"
-                            IsVisible="{Binding UseDevTunnelForMobile}"
-                            Header="{loc:Str Remote_DevTunnelPhoneTips}">
-                    <TextBlock Text="{loc:Str Remote_DevTunnelPhoneTipsDescription}"
-                               Margin="0,8,0,0" TextWrapping="Wrap"
-                               FontSize="{DynamicResource Font.SizeCaption}"
-                               Foreground="{DynamicResource Brush.TextSecondary}" />
-                  </Expander>
-                </StackPanel>
-              </Border>
-            </StackPanel>
-          </sc:StrataSetting>
-          <sc:StrataSetting Classes="stacked-content"
-                            Header="{Binding RemoteDevicesText}"
-                            Description="{Binding RemoteStatusText}">
-            <ItemsControl ItemsSource="{Binding RemoteDevices}"
-                          HorizontalAlignment="Stretch">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:RemotePairedDeviceItem">
-                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12" Margin="0,4">
-                    <StackPanel Spacing="2" VerticalAlignment="Center">
-                      <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" />
-                      <TextBlock Text="{Binding LastSeenText}"
-                                FontSize="{DynamicResource Font.SizeCaption}"
-                                Foreground="{DynamicResource Brush.TextTertiary}" />
-                      <StackPanel Orientation="Horizontal" Spacing="5"
-                                  IsVisible="{Binding IsReceivingNotifications}">
-                        <PathIcon Data="{StaticResource St.Icon.Bell}" Width="11" Height="11"
-                                  Foreground="{DynamicResource Brush.AccentDefault}" />
-                        <TextBlock Text="{loc:Str Remote_DeviceNotificationsOn}"
-                                   FontSize="{DynamicResource Font.SizeCaption}"
-                                   Foreground="{DynamicResource Brush.AccentDefault}" />
-                      </StackPanel>
-                    </StackPanel>
-                    <Button Grid.Column="1"
-                           Classes="subtle motion-action"
-                           Padding="12,5"
-                           MinHeight="0"
-                           Content="{loc:Str Remote_RevokeDevice}"
-                           IsEnabled="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).CanManageRemoteSecurity}"
-                           Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).RevokeRemoteDeviceCommand}"
-                           CommandParameter="{Binding}" />
-                    <ToggleSwitch x:Name="AllowRemoteBrowser" Grid.Row="1" Grid.ColumnSpan="2"
-                                  Margin="0,6,0,2" IsVisible="{Binding ShowLiveBrowser}"
-                                  IsChecked="{Binding AllowLiveBrowser, Mode=OneWay}"
-                                  IsEnabled="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).CanManageRemoteSecurity}"
-                                  AutomationProperties.Name="{loc:Str Remote_AllowBrowser}"
-                                  Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).ToggleRemoteBrowserCommand}"
-                                  CommandParameter="{Binding}">
-                      <TextBlock Text="{loc:Str Remote_AllowBrowser}" TextWrapping="Wrap" />
-                    </ToggleSwitch>
-                  </Grid>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </sc:StrataSetting>
-      </sc:StrataSettingGroup>
-
-      <!-- Paired phones hear about replies and questions only while the user is away from this PC. -->
-      <sc:StrataSettingGroup x:Name="PhoneNotificationsGroup"
-                             Header="{loc:Str SettingsGroup_PhoneNotifications}"
-                             Description="{loc:Str SettingsGroupDesc_PhoneNotifications}"
-                             st:SettingsChrome.Icon="{StaticResource St.Icon.Bell}"
-                             IsVisible="{Binding RemoteAccessEnabled}">
-        <sc:StrataSetting x:Name="PhoneNotificationsSetting"
-                          Header="{loc:Str Setting_PhoneNotifications}"
-                          Description="{loc:Str SettingDesc_PhoneNotifications}"
-                          IsModified="{Binding IsPhoneNotificationsEnabledModified}">
-          <ToggleSwitch x:Name="PhoneNotificationsToggle"
-                        IsChecked="{Binding PhoneNotificationsEnabled}"
-                        AutomationProperties.Name="{loc:Str Setting_PhoneNotifications}" />
-        </sc:StrataSetting>
-        <sc:StrataSetting x:Name="PhoneNotificationAwaySetting"
-                          Header="{loc:Str Setting_PhoneNotificationAway}"
-                          Description="{loc:Str SettingDesc_PhoneNotificationAway}"
-                          IsModified="{Binding IsPhoneNotificationAwayModified}"
-                          IsEnabled="{Binding PhoneNotificationsEnabled}">
-          <ComboBox x:Name="PhoneNotificationAwayPicker"
-                    ItemsSource="{Binding PhoneAwayChoices}"
-                    SelectedItem="{Binding SelectedPhoneAwayChoice, Mode=TwoWay}"
-                    MinWidth="132"
-                    AutomationProperties.Name="{loc:Str Setting_PhoneNotificationAway}">
-            <ComboBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:PhoneAwayChoice">
-                <TextBlock Text="{Binding Label}" />
-              </DataTemplate>
-            </ComboBox.ItemTemplate>
-          </ComboBox>
-        </sc:StrataSetting>
-        <sc:StrataSetting x:Name="PhoneNotificationTestSetting"
-                          Header="{loc:Str Setting_PhoneNotificationTest}"
-                          Description="{Binding PhoneNotificationStatusText}"
-                          IsEnabled="{Binding PhoneNotificationsEnabled}">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <TextBlock x:Name="PhoneNotificationTestResultText"
-                       Text="{Binding PhoneNotificationTestResult}"
-                       IsVisible="{Binding PhoneNotificationTestResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                       VerticalAlignment="Center"
-                       FontSize="{DynamicResource Font.SizeCaption}"
-                       Foreground="{DynamicResource Brush.TextSecondary}" />
-            <Button x:Name="SendTestPhoneNotificationButton"
-                    Classes="mg-button motion-action"
-                    Content="{loc:Str Button_SendTestNotification}"
-                    Command="{Binding SendTestPhoneNotificationCommand}" />
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </sc:StrataSetting>
           </StackPanel>
-        </sc:StrataSetting>
+        </Expander>
+        <Expander x:Name="PhoneNotificationsGroup" Classes="st-disclosure" IsVisible="{Binding RemoteAccessEnabled}"
+                  st:SettingsChrome.SearchText="{loc:Str SettingsGroupDesc_PhoneNotifications}">
+          <Expander.Header>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <PathIcon Data="{StaticResource St.Icon.Bell}" Width="16" Height="16" />
+              <TextBlock Classes="st-row-title" Text="{loc:Str SettingsGroup_PhoneNotifications}" />
+            </StackPanel>
+          </Expander.Header>
+          <StackPanel>
+            <sc:StrataSetting x:Name="PhoneNotificationsSetting"
+                              Header="{loc:Str Setting_PhoneNotifications}"
+                              Description="{loc:Str SettingDesc_PhoneNotifications}"
+                              IsModified="{Binding IsPhoneNotificationsEnabledModified}">
+              <ToggleSwitch x:Name="PhoneNotificationsToggle"
+                            IsChecked="{Binding PhoneNotificationsEnabled}"
+                            AutomationProperties.Name="{loc:Str Setting_PhoneNotifications}" />
+            </sc:StrataSetting>
+            <sc:StrataSetting x:Name="PhoneNotificationAwaySetting"
+                              Header="{loc:Str Setting_PhoneNotificationAway}"
+                              Description="{loc:Str SettingDesc_PhoneNotificationAway}"
+                              IsModified="{Binding IsPhoneNotificationAwayModified}"
+                              IsEnabled="{Binding PhoneNotificationsEnabled}">
+              <ComboBox x:Name="PhoneNotificationAwayPicker"
+                        ItemsSource="{Binding PhoneAwayChoices}"
+                        SelectedItem="{Binding SelectedPhoneAwayChoice, Mode=TwoWay}"
+                        MinWidth="132"
+                        AutomationProperties.Name="{loc:Str Setting_PhoneNotificationAway}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:PhoneAwayChoice">
+                    <TextBlock Text="{Binding Label}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </sc:StrataSetting>
+            <sc:StrataSetting x:Name="PhoneNotificationTestSetting"
+                              Header="{loc:Str Setting_PhoneNotificationTest}"
+                              Description="{Binding PhoneNotificationStatusText}"
+                              IsEnabled="{Binding PhoneNotificationsEnabled}">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock x:Name="PhoneNotificationTestResultText"
+                           Text="{Binding PhoneNotificationTestResult}"
+                           IsVisible="{Binding PhoneNotificationTestResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           VerticalAlignment="Center"
+                           FontSize="{DynamicResource Font.SizeCaption}"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+                <Button x:Name="SendTestPhoneNotificationButton"
+                        Classes="mg-button motion-action"
+                        Content="{loc:Str Button_SendTestNotification}"
+                        Command="{Binding SendTestPhoneNotificationCommand}" />
+              </StackPanel>
+            </sc:StrataSetting>
+          </StackPanel>
+        </Expander>
       </sc:StrataSettingGroup>
     </StackPanel>
 

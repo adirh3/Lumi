@@ -1422,6 +1422,75 @@ install starts with the welcome tour instead, and builds you run from source nev
 (`--whats-new`, or `--whats-new-from 1.0.1` to start from a version, previews it without changing what
 you've seen).
 
+### Devices
+
+Open **Settings → Devices** on each computer and choose the same network.
+This choice applies both to finding computers and to incoming access,
+including from phones. Looking for other computers doesn't turn on incoming access.
+
+- **Tailscale:** connect both computers to the same tailnet. Lumi checks online
+  computers on its default port, 47653.
+- **Dev Tunnel:** use the same Microsoft account on both computers and keep the
+  tunnel private. On a computer you only use to connect, select **Dev Tunnel:
+  install if needed and sign in** below the connection choice or in the
+  switcher. This doesn't start a second tunnel.
+- **Local Wi-Fi:** use only a trusted private network. Traffic is unencrypted.
+
+Turn on **Make this computer available** on the computer you want to reach.
+This both lists it and lets other devices request a connection. Turn it off
+to stop incoming connections, including phones, without forgetting pairings.
+You can still use this PC to connect to others. Choosing **Off** instead of a network
+also stops discovery and removes the switcher. Switching a shared PC to another
+network asks first, disconnects its devices and leaves sharing off on the new network.
+
+If you already allowed phone access before Devices, your paired devices can
+still connect privately. Choose **Make this computer available** to list it or
+**Pause incoming access** to disconnect them. Neither choice deletes the pairings.
+
+Choose the destination under **My computers** or open **This PC** in the
+title bar. Only computers on the selected network appear. Saved connections stay
+available even when the computer is hidden or offline. For a direct connection
+on Tailscale or Wi-Fi, **Can’t find a computer?** accepts the address and port.
+
+The first time you select a computer, its main Lumi window shows a **Connection request**.
+You can switch windows or use Remote Desktop to approve it without losing
+the pairing screen. Use **Cancel** or **Esc** to stop pairing.
+Compare the four digits on both screens. Only if you started the connection
+and the numbers match, choose **Allow & remember** on the destination. You don't
+type this number. Rejecting, dismissing, or letting the request expire after
+two minutes grants nothing. Discovery by itself never asks for access.
+
+If needed, choose **Use a code instead** and enter the six-digit code from
+**Access this computer → Pair a computer → Show pairing code** on the destination. The code is
+single-use and expires after five minutes. Either method grants access to
+chats, jobs, customization, memories and chat defaults.
+
+The title bar shows the selected computer. **Jobs**, **Customize** and **Settings**
+stay on that computer. So do the chat's projects, agents, models, workspaces and
+uploaded files. Select **This PC** to return to local settings such as appearance
+and device connectivity. Drafts stay with each computer, work keeps running,
+and an unavailable computer never redirects your message to another one.
+
+On Android, keep your existing pairing or use the Android setup below. Tap the
+computer name above your chats to switch. Choose **Tailscale** or **Local Wi-Fi**
+in the picker. A connected Tailscale PC with Devices enabled can suggest other
+available Lumi computers. Select another computer and approve there once, or
+scan its own phone invitation. Each connection works directly afterwards.
+Notifications follow the selected PC.
+Removing a saved connection from the switcher only forgets it on this device.
+To revoke access, expand **Access this computer** on the computer you connected
+to and choose **Revoke** beside the device.
+
+In the **web app**, tap the computer name above the chats. The connected
+computer looks for other available Lumi web apps on its selected network.
+Tap **Refresh** to look again, or **Can’t find a computer?** to enter its
+Lumi web address. Choosing a computer opens its own web app. A Home Screen
+installation may open it in a browser tab. The new computer handles its own
+sign-in and pairing; the browser reuses a pairing saved at that address.
+The first computer doesn't relay chats or need to stay online afterwards.
+Your current text draft stays with the computer you left. Finish actions or
+clear work the browser can't restore, such as unsent attachments, before switching.
+
 ### Mobile conversations
 
 On Android and the mobile web app, scroll up through a long reply and tap **↑ Back to your message**
@@ -1505,10 +1574,18 @@ text selection.
 
 Lumi's native Android app is distributed as an official APK on
 [GitHub Releases](https://github.com/adirh3/Lumi/releases/latest), not through Google Play
-or any other app store. In **Settings > Mobile**, choose **Android app** and scan the
-setup code to download the APK matching your desktop release. Install it, return to
-the setup page, and tap **Open Lumi**. If the app is not installed, **Open Lumi**
-falls back to the official APK download, never an app-store listing.
+or any other app store. In **Settings > Devices**, make the PC available, choose
+**Android app** and scan the QR on a phone you trust. Install the matching APK
+if needed, return to the setup page and tap **Open Lumi**. Check the address
+and continue in Lumi. On local Wi-Fi, confirm you trust the network first.
+The invitation pairs the phone without entering a code or approving a second
+time on the PC. **Open Lumi** falls back to the official APK download if the
+app isn't installed, never an app-store listing.
+
+The QR and fallback code work only once between them and expire together
+after five minutes. If installation takes longer, show a new QR. The copied
+setup link contains only the address, not the invitation. You can also enter
+the PC's address manually and approve the request on the PC.
 
 From another Android app, choose **Share > Lumi** to bring one or more files, a link,
 or text into Lumi. Choose an existing conversation from the list (or search for it),
@@ -2018,7 +2095,7 @@ adb shell am start -n com.lumi.mobile/crc6470d511f2159c9bd9.MainActivity --ez lu
 
 ### Use the PC’s browser from your phone
 
-On a Windows PC, open **Settings → Mobile** and enable **Allow viewing and controlling
+On a Windows PC, open **Settings → Devices → Access this computer** and enable **Allow viewing and controlling
 signed-in browser tabs** under the paired device you trust. This gives that device access to
 the websites and accounts open in Lumi, not to the rest of the desktop. Use Tailscale (Android
 app or web app) or a private Microsoft Dev Tunnel (web app only). The option isn’t available
@@ -2117,7 +2194,7 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   they're on but not allowed — as for a web app installed from the browser, which the browser
   may treat as a new app — Lumi asks again with one tap each time it opens, or, when they're
   blocked, says where to allow them. The phone's Settings also says when the PC can't send them:
-  its own switch is off, or its Lumi is too old. On the PC, **Settings → Mobile → Phone
+  its own switch is off, or its Lumi is too old. On the PC, **Settings → Devices → Phone
   notifications** turns them off for every phone, sets **Away after** (1, 2, 5 or 10 minutes
   without keyboard or mouse; 2 by default) and sends a test; a paired phone that can hear them
   shows **Notifications on** in the device list.
@@ -2165,7 +2242,7 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   standard Web Push: encrypted so only that browser can read it, signed with a key the PC keeps,
   and delivered even with Lumi closed. Nothing runs on the phone meanwhile, and Lumi runs no
   server or account of its own. Browsers allow this only on secure (https) addresses, so it needs
-  either **Tailscale HTTPS** (opt-in from **Settings → Mobile → Web app** when using Tailscale) or
+  either **Tailscale HTTPS** (opt-in from **Settings → Devices → Web app** when using Tailscale) or
   **Microsoft Dev Tunnel** (plain Wi-Fi addresses are http); on
   iPhone and iPad, Lumi must first be added to the Home Screen. **Settings → Notifications** says
   which applies. Turning notifications off forgets the browser on the PC. Some browsers accept a
@@ -2223,17 +2300,17 @@ keep their own restricted tool lists.
 ### Private mobile web app with Microsoft Dev Tunnels
 
 The existing Avalonia mobile PWA also works over a **private Microsoft Dev
-Tunnel**, without Tailscale on the phone. In **Settings > Mobile**, turn on phone
-access and select **Microsoft Dev Tunnel**, then **Web app**.
+Tunnel**, without Tailscale on the phone. In **Settings > Devices**, choose
+**Dev Tunnel** and make the computer available.
 
-Setup presents the three connection methods as matching choices: Tailscale,
-Dev Tunnel (Microsoft sign-in), and local Wi-Fi. They share one row on wider
-windows and all stack together on narrow windows. Each choice identifies its
-supported apps; Dev Tunnel explains the web-only restriction, and Retry appears
-only when a private tunnel actually needs attention.
+The connection selector has **Off**, **Tailscale**, **Dev Tunnel** (Microsoft
+sign-in) and **Local Wi-Fi**. Dev Tunnel supports the web app and desktop switcher, not the native
+Android app. Retry appears only when a private tunnel actually needs attention.
 
-With **Tailscale → Web app**, scan the QR code or copy the link and pair right
-away. The default HTTP link travels inside Tailscale's encrypted connection;
+With **Tailscale → Web app**, scan the single-use QR code to pair. A copied
+link opens Lumi without granting access: tap **Request approval** and compare
+the numbers, or choose **Use a code instead**.
+The default HTTP link travels inside Tailscale's encrypted connection;
 both devices need Tailscale. If Tailscale isn't ready when Lumi starts, Lumi
 retries detection in the background without changing existing pairings.
 If Lumi finds a private HTTPS route already serving it, it uses that instead.
@@ -2285,22 +2362,21 @@ Desktop setup is guided after selecting **Dev Tunnel**:
    The visible sign-in flow allows up to 15 minutes for account selection and MFA,
    rather than canceling a still-valid Microsoft code after five minutes.
    **Cancel setup** cancels the owned operation without closing your browser.
-3. Setup continues automatically and displays the verified account, HTTPS link,
-   and QR code. The Web app setup opens automatically when you select Dev Tunnel.
-   Lumi generates its separate pairing code only once the link is ready.
-4. Open that link on your phone, sign in with **the same account**, and enter the
-   separate, single-use Lumi pairing code displayed on the PC.
+3. When the tunnel is ready, choose **Web app** under **Connect your phone**
+   to issue a single-use invitation for the phone.
+4. Scan the QR and sign in with **the same account**. If sign-in returns you
+   to the plain address, request approval on the PC or use the fallback code.
 
 Only the current setup step is shown. Browser fallbacks and error details stay
-collapsed until needed. Once connected, the setup card is replaced by the phone
-QR code and pairing code; the redundant Web/Android chooser is hidden for this
-web-only transport. This handoff is automatic on startup and when phone access
+collapsed until needed. Once connected, the setup card is replaced by the
+**Web app** button; the Android app is hidden because only the web app can
+use this transport on a phone. This happens on startup and when remote access
 is re-enabled, not only when the connection method is first selected.
-The open Mobile settings page brings the QR and pairing-code panel into view
+The open Devices settings page brings the QR and pairing-code panel into view
 when it is ready; background setup does not navigate away from another page.
-If the web assets are missing, setup shows that error rather than hiding the
-panel behind a connected relay state. Installation and connection tips are
-available on demand.
+If the web assets are missing, setup says that the tunnel is connected but
+browser access needs the web app package. Desktop switching still works.
+Installation and connection tips are available on demand.
 
 Downloads use fixed HTTPS URLs from Microsoft's official Dev Tunnel distribution
 account, with redirects disabled, size/time limits, and an executable-format check.
@@ -2310,7 +2386,7 @@ security module, not inherited PowerShell Core or user module paths.
 Other platforms authenticate the distribution
 through Microsoft's HTTPS endpoint; they do not claim Windows signature verification.
 The executable is published only after verification; canceled or failed downloads
-are discarded. Turning off phone access cancels download/sign-in, without closing
+are discarded. Turning off remote access cancels download/sign-in, without closing
 the user's browser. Credentials remain in the CLI's standard platform credential
 store, not Lumi settings. Existing installed versions are not silently upgraded.
 Automatic acquisition supports Microsoft's Windows x64 binary (including Windows
@@ -2472,8 +2548,9 @@ redirects with Lumi credentials. Host-header validation is not relaxed to allow
 arbitrary public hostnames.
 
 The URL is reachable at Microsoft's public gateway, but Lumi is **not publicly
-accessible**: Microsoft requires the owner's browser session or the short-lived
-connect credential issued for a paired browser.
+accessible**: Microsoft requires the owner's browser session or a short-lived
+connect credential. The desktop app obtains its own credential through the owner's
+Microsoft CLI sign-in; it doesn't use a browser's session.
 HTTPS terminates at Microsoft's gateway and the relay connection to the PC is
 encrypted; this is not Tailscale's device-to-device WireGuard trust model.
 Do not manually broaden the managed tunnel's access rules or issue/share tunnel
@@ -2486,7 +2563,7 @@ conflict is shown explicitly instead of silently publishing a different URL.
 Lumi enables the access link only after saving the route and port. A local save
 failure asks you to check disk space and folder access; it is not treated as a
 relay outage, and a manual retry saves again before hosting.
-Turning off phone access or switching transport stops the owned relay immediately
+Turning off remote access or switching transport stops the owned relay immediately
 but retains the private tunnel resource for reuse. Its idle expiration is configured
 to 30 days. Microsoft automatically extends this inactivity window with activity;
 Lumi does not run a separate renewal timer. If the PC remains inactive long enough

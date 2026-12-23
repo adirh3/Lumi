@@ -262,7 +262,7 @@ internal sealed class RemoteCommandRouter
                 : null;
         }
 
-        return _main.ChatVM.CurrentChat;
+        return command.KeepHostInBackground ? null : _main.ChatVM.CurrentChat;
     }
 
     private Chat? ResolveExplicitChat(RemoteCommand command) =>
@@ -270,20 +270,39 @@ internal sealed class RemoteCommandRouter
 
     private bool IsSleepingCompanion(Chat? chat) => _dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
-    /// <summary>
-    /// Finds the surface that owns a chat without disturbing another window. Only chats with no
-    /// registered owner are acquired into the main surface.
-    /// </summary>
-    private async Task<ChatViewModel?> ResolveChatOwnerAsync(Chat chat)
+    /// <summary>A chat's surface, held for one command. One that no window shows could otherwise be evicted meanwhile.</summary>
+    private readonly record struct ChatOwner(ChatViewModel? Surface, MainViewModel? RetainedBy = null) : IDisposable
     {
-        if (TryResolveRegisteredOwner(chat.Id) is { } existingOwner)
-            return existingOwner;
+        public void Dispose()
+        {
+            if (Surface is not null)
+                RetainedBy?.ReleaseChatSurface(Surface);
+        }
+    }
 
+    /// <summary>
+    /// Finds the surface that owns a chat without disturbing another window. A chat with no registered owner is
+    /// acquired into the main surface, or into one no window shows when the command keeps to the background.
+    /// </summary>
+    private async Task<ChatOwner> ResolveChatOwnerAsync(Chat chat, RemoteCommand command)
+    {
+        var owner = TryResolveRegisteredOwner(chat.Id);
+        if (command.KeepHostInBackground)
+        {
+            if (owner is null)
+                owner = await _main.AcquireChatSurfaceAsync(chat).ConfigureAwait(true);
+            else
+                _main.RetainChatSurface(owner);
+            return new(owner, _main);
+        }
+
+        if (owner is not null)
+            return new(owner);
         if (!await _main.OpenChatByIdAsync(chat.Id).ConfigureAwait(true))
-            return null;
+            return default;
 
-        return TryResolveRegisteredOwner(chat.Id)
-               ?? (_main.ChatVM.CurrentChat?.Id == chat.Id ? _main.ChatVM : null);
+        return new(TryResolveRegisteredOwner(chat.Id)
+                   ?? (_main.ChatVM.CurrentChat?.Id == chat.Id ? _main.ChatVM : null));
     }
 
     private ChatViewModel? TryResolveRegisteredOwner(Guid chatId)
@@ -341,7 +360,7 @@ internal sealed class RemoteCommandRouter
             await _dataStore.SaveAsync().ConfigureAwait(true);
             _main.RefreshChatList();
 
-            if (command.GetBool("open") ?? true)
+            if (!command.KeepHostInBackground && (command.GetBool("open") ?? true))
                 await _main.OpenChatByIdAsync(chat.Id).ConfigureAwait(true);
 
             return Success(Loc.Remote_ChatCreated, chat.Id);
@@ -757,7 +776,8 @@ internal sealed class RemoteCommandRouter
             && chat.LastRemoteDeviceId == deviceId && chat.LastRemoteRequestId == requestId)
             return Success(Loc.Remote_MessageAlreadyAccepted, chat.Id);
 
-        var owner = await ResolveChatOwnerAsync(chat).ConfigureAwait(true);
+        using var lease = await ResolveChatOwnerAsync(chat, command).ConfigureAwait(true);
+        var owner = lease.Surface;
         if (owner is null)
             return Fail(Loc.Remote_ChatOpenFailed, chat.Id);
         var result = await owner.StartExternalMessageEditAsync(
@@ -886,7 +906,7 @@ internal sealed class RemoteCommandRouter
         // conversation, so the intent is explicit rather than inferred from a missing field.
         var startsNewChat = !queue && command.GetBool("newChat") == true;
         var chat = startsNewChat ? null : ResolveChat(command);
-        if (!startsNewChat && command.Arguments.ContainsKey("chatId") && chat is null)
+        if (!startsNewChat && (command.KeepHostInBackground || command.Arguments.ContainsKey("chatId")) && chat is null)
             return Fail(Loc.Remote_ChatNotFound);
         // My Lumi turned off keeps its conversation, but takes no new messages until it is back.
         if (IsSleepingCompanion(chat))
@@ -910,7 +930,7 @@ internal sealed class RemoteCommandRouter
                 .With("projectName", command.Get("projectName") ?? command.Get("project"))
                 .With("agentId", command.Get("agentId"))
                 .With("model", command.Get("model"))
-                .With("open", "true")).ConfigureAwait(true);
+                .With("open", command.KeepHostInBackground ? "false" : "true")).ConfigureAwait(true);
             if (!created.Ok || created.ChatId is not { } createdId)
                 return created;
             chat = _dataStore.Data.Chats.First(candidate => candidate.Id == createdId);
@@ -926,7 +946,8 @@ internal sealed class RemoteCommandRouter
             if (!TryParseRunOptions(command, out _, out var runOptions, out var runOptionsError))
                 return Fail(runOptionsError, chat.Id);
 
-            var owner = await ResolveChatOwnerAsync(chat).ConfigureAwait(true);
+            using var lease = await ResolveChatOwnerAsync(chat, command).ConfigureAwait(true);
+            var owner = lease.Surface;
             if (owner is null)
                 return Fail(Loc.Remote_ChatOpenFailed, chat.Id);
             if (owner.CurrentChat?.Id != chat.Id)
@@ -1246,7 +1267,8 @@ internal sealed class RemoteCommandRouter
         if (ResolveChat(command) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
 
-        var owner = await ResolveChatOwnerAsync(chat).ConfigureAwait(true);
+        using var lease = await ResolveChatOwnerAsync(chat, command).ConfigureAwait(true);
+        var owner = lease.Surface;
         if (owner is null || owner.CurrentChat?.Id != chat.Id)
             return Fail(Loc.Remote_ChatLiveSurfaceActivationFailed, chat.Id);
 
@@ -1432,7 +1454,8 @@ internal sealed class RemoteCommandRouter
         if (ResolveChat(command) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
 
-        var owner = await ResolveChatOwnerAsync(chat).ConfigureAwait(true);
+        using var lease = await ResolveChatOwnerAsync(chat, command).ConfigureAwait(true);
+        var owner = lease.Surface;
         if (owner is null)
             return Fail(Loc.Remote_ChatLiveSurfaceNotFound, chat.Id);
 
@@ -1478,7 +1501,8 @@ internal sealed class RemoteCommandRouter
             return Success(Loc.Get("Remote_ConfigurationUpdated", Loc.Chat_ContextWindow_Model), chat.Id);
         }
 
-        var chatVm = await ResolveChatOwnerAsync(chat).ConfigureAwait(true);
+        using var lease = await ResolveChatOwnerAsync(chat, command).ConfigureAwait(true);
+        var chatVm = lease.Surface;
         if (chatVm is null || chatVm.CurrentChat?.Id != chat.Id)
             return Fail(Loc.Remote_ChatSurfaceActivationFailed, chat.Id);
 
@@ -1544,8 +1568,8 @@ internal sealed class RemoteCommandRouter
         AgentSelection agentSelection)
     {
         var applied = new List<string>();
-        var setupChat = command.GetBool("useChatSetup") == true
-                        && chatVm.CurrentChat is { Messages.Count: 0 } emptyChat
+        var setupChat = (command.KeepHostInBackground || command.GetBool("useChatSetup") == true)
+                        && chatVm.CurrentChat is { MessageCount: 0, Messages.Count: 0 } emptyChat
             ? emptyChat
             : null;
         var requestedModel = command.Get("model");

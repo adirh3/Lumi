@@ -451,7 +451,7 @@
     <value>まず端末で Lumi を開いてください</value>
   </data>
   <data name="ConnectDesktopInstructions" xml:space="preserve">
-    <value>設定 → モバイルでスマートフォンのアクセスをオンにします。設定リンクを開くか、下にアドレスを入力してください。</value>
+    <value>「設定」→「デバイス」でネットワークを選び、このコンピューターへの接続を許可します。QR コードをスキャンするか、アドレスを入力してください。</value>
   </data>
   <data name="PcAddress" xml:space="preserve">
     <value>端末のアドレス</value>
@@ -484,7 +484,7 @@
     <value>あと一歩です。</value>
   </data>
   <data name="PairCodeInstructions" xml:space="preserve">
-    <value>端末の設定 → モバイルに表示される 6 桁のコードを入力して、このスマートフォンをペアリングします。</value>
+    <value>端末の設定 → デバイスに表示される 6 桁のコードを入力して、このスマートフォンをペアリングします。</value>
   </data>
   <data name="PairCodeAccessible" xml:space="preserve">
     <value>6 桁のペアリングコード</value>
@@ -806,7 +806,7 @@
     <value>ネットワーク上の Lumi を検索中…</value>
   </data>
   <data name="NoLumiFound" xml:space="preserve">
-    <value>Lumi が見つかりません。端末で Lumi を開き、スマートフォンのアクセスをオンにするか、下にアドレスを入力してください。</value>
+    <value>コンピューターが見つかりません。接続先で同じネットワークを選択し、「このコンピューターへの接続を許可」をオンにしてください。</value>
   </data>
   <data name="EnableLanBeforeContinuing" xml:space="preserve">
     <value>ローカル接続は暗号化されません。続ける前に LAN オプションを有効にしてください。</value>
@@ -1874,9 +1874,6 @@
   <data name="AndroidOpenHint" xml:space="preserve">
     <value>インストール後、このページに戻って続けてください。未インストールの場合は、アプリストアではなく公式 APK のダウンロードを開きます。</value>
   </data>
-  <data name="AndroidEnterPairingCode" xml:space="preserve">
-    <value>ペアリングコードを入力</value>
-  </data>
   <data name="AndroidPairingHint" xml:space="preserve">
     <value>Lumi Desktop の 6 桁のコードを使います。この操作は初回のみ必要です。</value>
   </data>
@@ -2076,8 +2073,8 @@
   <data name="Notifications" xml:space="preserve"><value>通知</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>このスマートフォンに通知</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>{0} から離れている間の返信と質問</value></data>
-  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} はロック中、またはキーボードとマウスの操作が {1} 分ないと離席とみなします。変更は PC の 設定 → モバイル で行えます。</value></data>
-  <data name="NotificationsOffOnPc" xml:space="preserve"><value>{0} ではスマートフォンへの通知がオフです。PC の Lumi で 設定 → モバイル からオンにしてください。</value></data>
+  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} はロック中、またはキーボードとマウスの操作が {1} 分ないと離席とみなします。変更は PC の 設定 → デバイス で行えます。</value></data>
+  <data name="NotificationsOffOnPc" xml:space="preserve"><value>{0} ではスマートフォンへの通知がオフです。PC の Lumi で 設定 → デバイス からオンにしてください。</value></data>
   <data name="NotificationsPcUpdateNeeded" xml:space="preserve"><value>通知を受け取るには {0} の Lumi を更新してください。</value></data>
   <data name="NotificationsBlocked" xml:space="preserve"><value>Android が Lumi の通知をブロックしています。</value></data>
   <data name="OpenSystemSettings" xml:space="preserve"><value>設定を開く</value></data>
@@ -2109,7 +2106,7 @@
   <data name="TurnOnNotifications" xml:space="preserve"><value>通知をオンにする</value></data>
   <data name="NotNow" xml:space="preserve"><value>後で</value></data>
   <data name="NotificationsBackgroundNote" xml:space="preserve"><value>すぐに届けるため、Lumi は PC との静かな接続を保ちます。Android では無音の「接続中」通知として表示され、非表示にできます。</value></data>
-  <data name="NotificationsNeedHttps" xml:space="preserve"><value>ブラウザーでは、通知は安全なアドレス (https) でのみ許可されます。ここで受け取るには、{0} の 設定 → モバイル で Microsoft Dev Tunnel を選び、表示されるコードから Lumi を開いてください。</value></data>
+  <data name="NotificationsNeedHttps" xml:space="preserve"><value>ブラウザーでは、通知は安全なアドレス (https) でのみ許可されます。ここで受け取るには、{0} の 設定 → デバイス で Microsoft Dev Tunnel を選び、表示されるコードから Lumi を開いてください。</value></data>
   <data name="NotificationsNeedHomeScreen" xml:space="preserve"><value>iPhone と iPad では、Lumi をホーム画面に追加すると通知が使えます。共有 をタップし、ホーム画面に追加 を選んで、そこから Lumi を開いてください。</value></data>
   <data name="NotificationsBrowserUnsupported" xml:space="preserve"><value>このブラウザーは通知を受け取れません。Chrome、Edge、Firefox、Safari をお試しください。</value></data>
   <data name="NotificationsBlockedWeb" xml:space="preserve"><value>ブラウザーが Lumi の通知をブロックしています。サイトの設定で許可してから、Lumi に戻ってください。</value></data>
@@ -2219,7 +2216,7 @@
   <data name="ChatDefaults" xml:space="preserve"><value>チャットの既定設定</value></data>
   <data name="ChatDefaultsModel" xml:space="preserve"><value>既定のAIモデル</value></data>
   <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>モデルの処理レベル</value></data>
-  <data name="ChatDefaultsShared" xml:space="preserve"><value>この設定はパソコンにも適用されます。</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>この既定の設定は {0} のチャットに適用されます。</value></data>
   <data name="ChatDefaultsNewChats" xml:space="preserve"><value>新しいチャット</value></data>
   <data name="ChatDefaultsReplies" xml:space="preserve"><value>返信</value></data>
   <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>返信の長さ</value></data>
@@ -2297,7 +2294,7 @@
   <data name="ShowOneChat" xml:space="preserve"><value>1 件のチャットを表示</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>{0:N0} 件のチャットを表示</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>ライブブラウザー</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>PC の設定 → モバイルで、この端末にブラウザーへのアクセスを許可してからもう一度お試しください。</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>PC の設定 → デバイスで、この端末にブラウザーへのアクセスを許可してからもう一度お試しください。</value></data>
   <data name="LiveBrowserUnavailable" xml:space="preserve"><value>ブラウザーが利用できません。タブが開いていて、他の端末で表示されていないことを確認してください。</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>ライブ表示が終了しました。操作を繰り返す前にページを確認してください。</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>タブに接続中…</value></data>
@@ -2337,4 +2334,26 @@
   <data name="SourceFinish" xml:space="preserve"><value>PC で完了してください</value></data>
   <data name="SourceConnected" xml:space="preserve"><value>接続済み：{0}</value></data>
   <data name="SourceNote" xml:space="preserve"><value>チャットで検索や監視を依頼できます。ログインは PC で管理します。</value></data>
+  <data name="HubTailscale" xml:space="preserve"><value>Tailscale</value></data>
+  <data name="HubWifi" xml:space="preserve"><value>ローカル Wi-Fi</value></data>
+  <data name="HubWrongNetwork" xml:space="preserve"><value>別のネットワークのアドレスです。先にネットワークを切り替えてください。</value></data>
+  <data name="HubLocalSettings" xml:space="preserve"><value>外観やネットワーク設定の変更は、タイトルバーで「この PC」を選択してください。</value></data>
+  <data name="HubDevices" xml:space="preserve"><value>デバイス</value></data>
+  <data name="HubThisPc" xml:space="preserve"><value>この PC</value></data>
+  <data name="HubConnect" xml:space="preserve"><value>接続</value></data>
+  <data name="HubMissing" xml:space="preserve"><value>コンピューターが見つからない場合</value></data>
+  <data name="HubWebAddress" xml:space="preserve"><value>このネットワーク上にある別のコンピューターの Lumi のウェブアドレスを入力してください。</value></data>
+  <data name="HubWebDraft" xml:space="preserve"><value>復元できない未送信の内容があります。コンピューターを切り替える前に、作業を完了するか内容を消去してください。</value></data>
+  <data name="HubWebOpenFailed" xml:space="preserve"><value>そのコンピューターのウェブアプリを開けませんでした。もう一度お試しください。</value></data>
+  <data name="HubScan" xml:space="preserve"><value>スマートフォンのカメラで Android 設定用 QR コードを読み取るか、アドレスを入力します。</value></data>
+  <data name="HubForget" xml:space="preserve"><value>保存した接続を削除しますか？ アクセスの取り消しには接続先でもこのデバイスを削除してください。</value></data>
+  <data name="HubPair" xml:space="preserve"><value>接続先で設定 → デバイス → このコンピューターへのアクセス → コンピューターをペアリングを開き、6 桁のコードを入力してください。</value></data>
+  <data name="HubBusy" xml:space="preserve"><value>切り替える前に操作を完了するか変更を保存してください。</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>{0} での承認を待っています…</value></data>
+  <data name="PairCompare" xml:space="preserve"><value>番号が一致することを確認し、コンピューターで「許可して記憶」を選んでください。</value></data>
+  <data name="PairUseCode" xml:space="preserve"><value>コードを使用</value></data>
+  <data name="PairRequest" xml:space="preserve"><value>承認をリクエスト</value></data>
+  <data name="PairRequestBusy" xml:space="preserve"><value>ほかのリクエストが進行中か、閉じられた直後です。しばらくしてからお試しください。</value></data>
+  <data name="PairNotApproved" xml:space="preserve"><value>リクエストが拒否されたか期限切れです。アクセスは許可されていません。</value></data>
+  <data name="PairInvitationExpired" xml:space="preserve"><value>招待は期限切れか使用済みです。コンピューターの新しい QR コードをスキャンしてください。</value></data>
 </root>

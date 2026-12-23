@@ -81,7 +81,7 @@ public partial class MainViewModel
     /// <summary>Cap on unread rows in the notification card; the rest are summarized by a "+N more" line.</summary>
     private const int UnreadListLimit = 8;
 
-    internal bool IsChatPageUncovered => IsOnboarded && SelectedNavIndex == 0
+    internal bool IsChatPageUncovered => IsOnboarded && SelectedNavIndex == 0 && !Hub.IsRemote && !Hub.IsOpen
         && RenamingChat is null && !IsWorktreeDeleteDialogOpen && !IsSubChatDeleteDialogOpen
         && !ChatTagsVM.IsDialogOpen && !ShareVM.IsOpen && !ImportVM.IsOpen
         && !SearchOverlayVM.IsOpen && !WhatsNewVM.IsOpen && !MyLumi.IsSetupOpen;

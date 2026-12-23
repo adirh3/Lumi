@@ -534,7 +534,7 @@
                   </Button>
                   <Border Classes="row-divider inset" VerticalAlignment="Bottom" IsHitTestVisible="False" />
                 </Panel>
-                <Button x:Name="SettingsAppearanceRow" Classes="list-row"
+                <Button x:Name="SettingsAppearanceRow" Classes="list-row" IsVisible="{Binding !IsDesktopHub}"
                         Classes.selected="{Binding IsAppearanceSectionVisible}"
                         AutomationProperties.Name="{loc:Str Appearance}"
                         Command="{Binding OpenSettingsSectionCommand}" CommandParameter="Appearance">
@@ -630,8 +630,10 @@
               </StackPanel>
             </Border>
 
-            <TextBlock Classes="section-label" Text="{loc:Str Chat}" />
-            <Border Classes="group-card">
+            <TextBlock x:Name="HubLocalSettingsHint" Classes="section-footnote" Text="{loc:Str HubLocalSettings}"
+                       TextWrapping="Wrap" IsVisible="{Binding IsDesktopHub}" Margin="6,12" />
+            <TextBlock Classes="section-label" Text="{loc:Str Chat}" IsVisible="{Binding !IsDesktopHub}" />
+            <Border Classes="group-card" IsVisible="{Binding !IsDesktopHub}">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="16,12">
                 <StackPanel Spacing="3" VerticalAlignment="Center">
                   <TextBlock Text="{loc:Str SendWithEnter}" Classes="row-title" TextWrapping="Wrap" />
@@ -643,7 +645,7 @@
               </Grid>
             </Border>
 
-            <Border x:Name="SettingsAboutCard" Classes="group-card" Margin="0,12,0,0">
+            <Border x:Name="SettingsAboutCard" Classes="group-card" Margin="0,12,0,0" IsVisible="{Binding !IsDesktopHub}">
               <Button x:Name="SettingsAboutRow" Classes="list-row"
                       Classes.selected="{Binding IsAboutSectionVisible}"
                       AutomationProperties.Name="{loc:Str About}"
@@ -1092,7 +1094,7 @@
                 </Border>
               </StackPanel>
 
-              <StackPanel Spacing="8" Margin="0,24,0,0">
+              <StackPanel Spacing="8" Margin="0,24,0,0" IsVisible="{Binding !IsDesktopHub}">
                 <Button x:Name="ForgetButton" Classes="touch subtle"
                         Foreground="{DynamicResource Brush.DangerDefault}"
                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
@@ -1228,7 +1230,8 @@
             </StackPanel>
 
             <StackPanel x:Name="ChatDefaultsSettings" IsVisible="{Binding IsChatDefaultsSectionVisible}">
-              <TextBlock Classes="section-footnote" Margin="6,0,6,12" Text="{loc:Str ChatDefaultsShared}" />
+              <TextBlock x:Name="ChatDefaultsHost" Classes="section-footnote" Margin="6,0,6,12" TextWrapping="Wrap"
+                         Text="{Binding HostName, StringFormat={loc:Str ChatDefaultsShared}}" />
               <TextBlock Classes="section-label" Text="{loc:Str ChatDefaultsNewChats}" />
               <Border Classes="group-card" IsEnabled="{Binding CanEditChatDefaults}">
                 <StackPanel>

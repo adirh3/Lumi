@@ -1,0 +1,66 @@
+<!-- A device asks to connect. It opens in the main window only, and rejecting is the answer in focus. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:remote="using:Lumi.Services.Remote"
+             xmlns:views="using:Lumi.Views"
+             xmlns:loc="using:Lumi.Localization"
+             x:Class="Lumi.Views.DeviceRequestDialog"
+             x:DataType="vm:SettingsViewModel">
+  <sc:StrataDialog x:Name="RequestDialog" Title="{loc:Str Devices_RequestTitle}" MaxDialogWidth="430"
+                   CloseCommand="{Binding RejectDeviceCommand}" CloseCommandParameter="{Binding DeviceRequest}"
+                   PropertyChanged="OnDialogPropertyChanged">
+    <sc:StrataDialog.IsDialogOpen>
+      <MultiBinding Converter="{x:Static BoolConverters.And}">
+        <Binding Path="$parent[views:MainWindow].IsPrimaryWindow" />
+        <Binding Path="DeviceRequest" Converter="{x:Static ObjectConverters.IsNotNull}" />
+      </MultiBinding>
+    </sc:StrataDialog.IsDialogOpen>
+    <sc:StrataDialog.DialogContent>
+      <ContentControl Content="{Binding DeviceRequest}" HorizontalContentAlignment="Stretch">
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="remote:DeviceConnectionRequest">
+            <StackPanel Spacing="16">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Border Width="42" Height="42" Background="{DynamicResource Brush.AccentSubtle}" CornerRadius="12">
+                  <Panel>
+                    <sc:StrataLineIcon Width="22" Height="22" Data="{x:Static sc:StrataIcons.Monitor}"
+                                       IsVisible="{Binding IsComputer}" Foreground="{DynamicResource Brush.AccentDefault}" />
+                    <sc:StrataLineIcon Width="22" Height="22" Data="{x:Static sc:StrataIcons.Phone}"
+                                       IsVisible="{Binding !IsComputer}" Foreground="{DynamicResource Brush.AccentDefault}" />
+                  </Panel>
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                  <TextBlock x:Name="DeviceRequestName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                             Text="{Binding DeviceName}" />
+                  <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </Grid>
+              <Border Background="{DynamicResource Brush.Surface2}" CornerRadius="{DynamicResource Radius.Interactive}" Padding="14">
+                <StackPanel Spacing="6">
+                  <TextBlock x:Name="DeviceRequestNumber" Text="{Binding MatchNumber}"
+                             LetterSpacing="5" FlowDirection="LeftToRight" HorizontalAlignment="Center"
+                             FontSize="{DynamicResource Font.SizeHeadline}" FontWeight="SemiBold" />
+                  <TextBlock Text="{loc:Str Devices_CheckNumber}" TextWrapping="Wrap" TextAlignment="Center"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
+                </StackPanel>
+              </Border>
+              <TextBlock Text="{loc:Str Devices_RequestAccess}" TextWrapping="Wrap" />
+              <Grid ColumnDefinitions="*,1.5*" ColumnSpacing="10">
+                <Button x:Name="DeviceRejectButton" Classes="subtle" Content="{loc:Str Devices_Reject}"
+                        Command="{Binding $parent[views:DeviceRequestDialog].((vm:SettingsViewModel)DataContext).RejectDeviceCommand}"
+                        CommandParameter="{Binding}" MinHeight="42" HorizontalContentAlignment="Center" IsCancel="True" />
+                <Button x:Name="DeviceAllowButton" Grid.Column="1" Classes="accent"
+                        Command="{Binding $parent[views:DeviceRequestDialog].((vm:SettingsViewModel)DataContext).AllowDeviceCommand}"
+                        CommandParameter="{Binding}" MinHeight="42" HorizontalContentAlignment="Center">
+                  <TextBlock Text="{loc:Str Devices_Allow}" TextWrapping="Wrap" TextAlignment="Center" />
+                </Button>
+              </Grid>
+            </StackPanel>
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+    </sc:StrataDialog.DialogContent>
+  </sc:StrataDialog>
+</UserControl>

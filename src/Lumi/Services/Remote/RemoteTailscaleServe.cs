@@ -343,7 +343,7 @@ internal sealed class RemoteTailscaleServe(
         return Process.Start(info) ?? throw new InvalidOperationException(Loc.Get("Remote_TailscaleHttpsStartFailed"));
     }
 
-    private static async Task<string> ReadCliAsync(IReadOnlyList<string> args, CancellationToken ct)
+    internal static async Task<string> ReadCliAsync(IReadOnlyList<string> args, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

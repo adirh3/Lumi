@@ -1,0 +1,61 @@
+<!-- The title bar's switch between This PC and the user's other computers. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:st="using:StrataTheme"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:mvm="using:Lumi.Mobile.ViewModels"
+             xmlns:mobile="using:Lumi.Mobile.Views"
+             xmlns:loc="using:Lumi.Localization"
+             x:Class="Lumi.Views.HubSwitcher"
+             x:DataType="vm:MainViewModel">
+  <!-- Keep the outer quarters free for the native title and caption buttons even at high UI zoom. -->
+  <Grid ColumnDefinitions="*,2*,*" Height="38">
+    <Button x:Name="HubButton" Grid.Column="1" Classes="subtle" Command="{Binding Hub.OpenCommand}"
+            HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="208"
+            MinHeight="0" Height="28" Padding="10,0" CornerRadius="14"
+            ToolTip.Tip="{loc:Str Settings_Mobile}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="5"
+            AutomationProperties.Name="{loc:Str Settings_Mobile}" AutomationProperties.HelpText="{Binding Hub.SelectedName}">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" Width="14" Height="14"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+        <TextBlock x:Name="HubSelectedName" Grid.Column="1" Text="{Binding Hub.SelectedName}"
+                   FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+        <sc:StrataLineIcon Grid.Column="2" Data="{x:Static sc:StrataIcons.ChevronDown}" Width="11" Height="11"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+      </Grid>
+    </Button>
+    <Popup x:Name="HubPickerHost" IsOpen="{Binding Hub.IsOpen, Mode=TwoWay}"
+           PlacementTarget="{Binding #HubButton}" Placement="Bottom" PlacementConstraintAdjustment="SlideX,ResizeY"
+           ShouldUseOverlayLayer="True" WindowManagerAddShadowHint="False"
+           st:PopupAnimationHelper.EnableOverlayAnimation="{Binding SettingsVM.ShowAnimations}"
+           st:PopupAnimationHelper.OpenAnimationDuration="0:0:0.16">
+      <!-- Switching to the other computer to approve or read a code must not cancel pairing. -->
+      <Popup.IsLightDismissEnabled>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="!Hub.IsBusy" />
+          <Binding Path="Hub.PairTarget" Converter="{x:Static ObjectConverters.IsNull}" />
+        </MultiBinding>
+      </Popup.IsLightDismissEnabled>
+      <ContentControl Content="{Binding Hub}" HorizontalContentAlignment="Stretch">
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="mvm:HubViewModel">
+            <Panel Margin="16,6,16,20" Width="320" TextOptions.TextRenderingMode="Antialias">
+              <sc:StrataBackdropBlur CornerRadius="14" BlurRadius="28" Saturation="1.5" />
+              <Border CornerRadius="14" Padding="7" BorderThickness="1"
+                      Background="{DynamicResource Brush.GlassFillHover}" BorderBrush="{DynamicResource Brush.GlassRim}"
+                      BoxShadow="0 16 36 -10 #4D000000, 0 4 12 0 #1A000000">
+                <DockPanel>
+                  <TextBlock x:Name="HubPickerTitle" DockPanel.Dock="Top" Text="{loc:Str Settings_Mobile}"
+                             Margin="10,5,10,7" FontWeight="SemiBold" FontSize="{DynamicResource Font.SizeCaption}"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
+                  <mobile:HubPickerView MaxHeight="440" />
+                </DockPanel>
+              </Border>
+            </Panel>
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+    </Popup>
+  </Grid>
+</UserControl>

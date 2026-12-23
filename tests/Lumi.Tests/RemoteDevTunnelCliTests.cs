@@ -3,12 +3,61 @@ using System.Net;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Lumi.Services.Remote;
+using Lumi.Mobile.Services;
+using Lumi.Remote.Protocol;
 using Xunit;
 
 namespace Lumi.Tests;
 
 public sealed class RemoteDevTunnelCliTests
 {
+    [Fact]
+    public void HubDiscoverySkipsDormantTunnelsAndThisComputersOwnTunnel()
+    {
+        const string local = "lumi-11111111111111111111111111111111.uks1";
+        const string online = "lumi-22222222222222222222222222222222.uks1";
+        var tunnels = HubDevTunnel.OnlineTunnels($$"""
+            {"tunnels":[
+              {"tunnelId":"{{local}}","description":"Lumi private web app","hostConnections":1},
+              {"tunnelId":"{{online}}","description":"Lumi private web app","hostConnections":1},
+              {"tunnelId":"lumi-33333333333333333333333333333333.uks1","description":"Lumi private web app","hostConnections":0},
+              {"tunnelId":"lumi-44444444444444444444444444444444.uks1","description":"Other project","hostConnections":1}
+            ]}
+            """, local);
+        Assert.Equal(online, Assert.Single(tunnels));
+    }
+
+    [Fact]
+    public async Task HubTunnelUsesOnlyTheSelectedOriginAndDistinguishesGatewayFromPairing()
+    {
+        const string origin = "https://lumi-0123456789abcdef0123456789abcdef-47653.uks1.devtunnels.ms";
+        var issued = 0;
+        var ownerChecks = 0;
+        var requests = 0;
+        using var client = new HttpClient(new HubDevTunnel(origin, _ =>
+        {
+            issued++;
+            var access = new RemoteTunnelAccess { Token = "fixture", ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
+            return Task.FromResult(new HubDevTunnel.Grant(access, _ => { ownerChecks++; return Task.CompletedTask; }));
+        }, new Handler(request =>
+        {
+            requests++;
+            Assert.Equal("tunnel fixture", Assert.Single(request.Headers.GetValues("X-Tunnel-Authorization")));
+            var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            if (requests == 1)
+                response.Headers.Add(RemoteProtocol.ServerResponseHeader, RemoteProtocol.ServerResponseValue);
+            return response;
+        })));
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("https://example.org/lumi/hello"));
+        Assert.Equal(0, issued);
+        using var pairedResponse = await client.GetAsync(origin + RemoteProtocol.Routes.Hello);
+        Assert.Equal(HttpStatusCode.Unauthorized, pairedResponse.StatusCode);
+        await Assert.ThrowsAsync<RemoteGatewaySignInException>(() => client.GetAsync(origin + RemoteProtocol.Routes.Events));
+        Assert.Equal(1, issued);
+        Assert.Equal(1, ownerChecks);
+        Assert.Equal(2, requests);
+    }
+
     private const string MicrosoftIdentity =
         """{"status":"Logged in","provider":"microsoft","username":"owner@example.com","objectId":"owner-id","tenantId":"tenant-id"}""";
     private static readonly Uri OfficialSource = RemoteDevTunnelCli.GetDownloadUri("windows", Architecture.X64);

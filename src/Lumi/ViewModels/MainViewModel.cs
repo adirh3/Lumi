@@ -429,6 +429,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnIsOnboardedChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowSidebarRail));
+        OnPropertyChanged(nameof(ShowHub));
         SetupsVM.IsWelcome = !value;
     }
 
@@ -619,7 +620,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             ProgrammaticAccess = _chatSessionStore.ProgrammaticAccess
         };
-
+        Hub = new(new Lumi.Services.Remote.DesktopHubDeviceStore(dataStore, _secureKeyStore, () => SettingsVM.RemoteInstanceId));
+        ConnectHub();
         _chatSessionStore.SettingsWindows.Add(SettingsVM);
         SettingsVM.LoginVM = LoginVM;
         MyLumi = new MyLumiViewModel(
@@ -937,12 +939,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void ApplyPresenceBrightnessSetting(double brightness)
         => _chatSessionStore.ApplyToSurfaces(surface => surface.PresenceBrightness = brightness);
 
-    private Task<ChatViewModel> AcquireChatSurfaceAsync(Chat chat)
+    internal Task<ChatViewModel> AcquireChatSurfaceAsync(Chat chat)
         => _chatSessionStore.AcquireChatAsync(chat, PrepareChatSurface);
 
-    // A remote view keeps the existing surface out of the idle LRU, without selecting or loading a chat.
-    internal void RetainBrowserOwner(ChatViewModel owner) => _chatSessionStore.Retain(owner);
-    internal void ReleaseBrowserOwner(ChatViewModel owner) => _chatSessionStore.Release(owner);
+    // A device's view or command keeps the existing surface out of the idle LRU, without selecting or loading a chat.
+    internal void RetainChatSurface(ChatViewModel surface) => _chatSessionStore.Retain(surface);
+    internal void ReleaseChatSurface(ChatViewModel surface) => _chatSessionStore.Release(surface);
 
     internal async Task GreetMyLumiFromPhoneAsync(Chat chat)
     {
@@ -1123,8 +1125,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AttachChatViewModel(surface);
         // Display hosts are counted, so hand this window's host over to the new surface — the old one may
         // still be on screen in another window.
-        surface.AddDisplayHost();
-        previous.RemoveDisplayHost();
+        if (!_isLocalChatCovered)
+        {
+            surface.AddDisplayHost();
+            previous.RemoveDisplayHost();
+        }
         ActiveChatId = surface.CurrentChat?.Id;
         surface.RefreshComposerCatalogs();
         // Cached surfaces are reused without re-running LoadChatAsync, so re-establish the browser panel
@@ -1346,7 +1351,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _backgroundJobService.Dispose();
         LoginVM.CancelSignIn();
         DetachChatViewModel(ChatVM);
-        ChatVM.RemoveDisplayHost();
+        if (!_isLocalChatCovered)
+            ChatVM.RemoveDisplayHost();
+        DisposeHub();
         _chatSessionStore.Release(ChatVM);
         if (_ownsChatSessionStore)
             _chatSessionStore.Dispose();

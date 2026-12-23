@@ -1,0 +1,29 @@
+<!-- The Devices picker, wherever it opens: a desktop's title bar, or a sheet on a phone. -->
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls">
+  <Style Selector="#HubOptions Button.hub-row">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Interactive}" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightS}" />
+    <Setter Property="FontWeight" Value="Normal" />
+  </Style>
+  <Style Selector="#HubOptions Button.hub-row.selected">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
+  <Style Selector="#HubOptions sc|StrataLineIcon">
+    <Setter Property="Width" Value="{DynamicResource Font.SizeSubtitle}" />
+    <Setter Property="Height" Value="{DynamicResource Font.SizeSubtitle}" />
+  </Style>
+  <Style Selector="#HubOptions TextBlock.hub-detail">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="#HubOptions TextBlock.hub-address">
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="FlowDirection" Value="LeftToRight" />
+  </Style>
+</Styles>

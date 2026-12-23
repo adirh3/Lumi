@@ -10,6 +10,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -403,6 +404,49 @@ public sealed class NavigationBarTests
             Assert.False(vm.ChatFilter.HasTags);
             Assert.Equal(ChatFilterStatus.NeedsYou, vm.ChatFilter.Status);
             Assert.Contains(form, vm.ChatGroups.SelectMany(g => g.Chats));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(250)]
+    public async Task Devices_LongNamesLeaveTheCaptionClearAndOpenThePickerBelow(int zoom)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            using var vm = CreateMainViewModel(new AppData
+            {
+                Settings = new UserSettings { HubEnabled = true, ShowAnimations = false, WindowWidth = 720, WindowHeight = 480 }
+            });
+            UiScaleService.Apply(zoom);
+            var window = new MainWindow { DataContext = vm, Width = 720, Height = 480 };
+            try
+            {
+                window.Show();
+                var switcher = window.FindControl<HubSwitcher>("HubSwitcher")!;
+                switcher.FindControl<TextBlock>("HubSelectedName")!.Text = "Engineering workstation in the home office";
+                window.UpdateLayout();
+                var button = switcher.FindControl<Button>("HubButton")!;
+                var topLeft = button.TranslatePoint(default, window)!.Value;
+                var bottomRight = button.TranslatePoint(new Point(button.Bounds.Width, button.Bounds.Height), window)!.Value;
+                Assert.True(topLeft.X >= 160 && bottomRight.X <= window.Bounds.Width - 144);
+                var point = new Point((topLeft.X + bottomRight.X) / 2, (topLeft.Y + bottomRight.Y) / 2);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                window.UpdateLayout();
+                Assert.True(vm.Hub.IsOpen);
+                var choice = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HubLocalButton");
+                Assert.True(choice.TranslatePoint(default, window)!.Value.Y >= bottomRight.Y);
+                Assert.InRange(choice.Bounds.Height, 24, 40);
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+                Assert.False(vm.Hub.IsOpen);
+            }
+            finally
+            {
+                window.Close();
+                UiScaleService.Apply(100);
+            }
         }, CancellationToken.None);
     }
 

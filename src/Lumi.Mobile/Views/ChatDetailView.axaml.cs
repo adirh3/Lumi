@@ -461,7 +461,8 @@ public partial class ChatDetailView : UserControl
                       || _nativeComposerEditor?.IsInputFocused == true
                       || _sharedComposerInput?.Classes.Contains("native-input-focused") == true
                       || _composer is { IsCompact: false, IsKeyboardFocusWithin: true };
-        _composer.IsCompact = !focused && string.IsNullOrEmpty(_composer.PromptText)
+        _composer.IsCompact = (_shell?.IsDesktopHub != true || _shell.Chat.IsCompanion)
+                              && !focused && string.IsNullOrEmpty(_composer.PromptText)
                               && _shell?.Chat.HasAttachments != true;
         _promptCompletion?.Refresh();
     }
@@ -809,8 +810,8 @@ public partial class ChatDetailView : UserControl
         return height;
     }
 
-    /// <summary>A starter capsule's line: its 48 dp target.</summary>
-    private const double StarterLineHeight = 48;
+    /// <summary>What a finger aims for, and a starter capsule's line: 48 dp, or less for a mouse in a desktop window.</summary>
+    private double ActionSize => this.FindResource("Touch.MinTarget") is double size ? size : 48;
 
     private (double Width, double FontSize, IReadOnlyList<IReadOnlyList<string>>? Texts) _starterRoomKey;
     private TextBlock? _starterMeasure;
@@ -849,7 +850,7 @@ public partial class ChatDetailView : UserControl
             lines = starters.ItemCount;
         }
 
-        var room = lines * StarterLineHeight;
+        var room = lines * ActionSize;
         if (starters.MinHeight != room)
             starters.MinHeight = room;
     }
@@ -1119,6 +1120,7 @@ public partial class ChatDetailView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             if (tabs.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault() is not { } scroller
+                || scroller.Extent.Width <= scroller.Viewport.Width
                 || tabs.ContainerFromItem(selected) is not Control container
                 || scroller.Content is not Visual content
                 || container.TranslatePoint(new Point(container.Bounds.Width / 2, 0), content) is not { } middle)
@@ -1294,15 +1296,14 @@ public partial class ChatDetailView : UserControl
         if (this.FindControl<StrataChatComposer>("Composer") is not { } composer)
             return;
 
+        var size = ActionSize;
         foreach (var button in composer.GetVisualDescendants()
                      .OfType<Button>()
                      .Where(candidate => candidate.Classes.Contains("chip-remove")))
         {
-            button.Width = 48;
-            button.Height = 48;
-            button.MinWidth = 48;
-            button.MinHeight = 48;
-            button.CornerRadius = new CornerRadius(24);
+            button.Width = button.Height = size;
+            button.MinWidth = button.MinHeight = size;
+            button.CornerRadius = new CornerRadius(size / 2);
         }
     }
 
@@ -1472,7 +1473,7 @@ public partial class ChatDetailView : UserControl
         _presence?.Attach(shell);
 
         _shell = shell;
-        if (shell.KeepsResume && Shell is { } transcriptShell)
+        if (shell.KeepsReadingPosition && Shell is { } transcriptShell)
             transcriptShell.TranscriptViewportChanged += OnResumeViewportChanged;
         _wasWorking = shell.Chat.IsWorking;
         _followUpsShown = shell.Chat.ShowFollowUpSuggestions;
@@ -1502,7 +1503,7 @@ public partial class ChatDetailView : UserControl
         if (_shell is null)
             return;
 
-        if (_shell.KeepsResume && Shell is { } transcriptShell)
+        if (_shell.KeepsReadingPosition && Shell is { } transcriptShell)
             transcriptShell.TranscriptViewportChanged -= OnResumeViewportChanged;
         _shell.Chat.Turns.CollectionChanged -= OnTurnsChanged;
         _shell.Chat.PropertyChanged -= OnChatPropertyChanged;

@@ -326,7 +326,7 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         }
     }
 
-    private static async Task RequireSameIdentityAsync(
+    internal static async Task RequireSameIdentityAsync(
         Func<string[], CancellationToken, Task<string>> runCli,
         (string Username, string ObjectId, string TenantId) owner,
         CancellationToken cancellationToken)

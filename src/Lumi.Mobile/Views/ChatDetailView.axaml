@@ -136,7 +136,8 @@
     </Style>
 
     <!-- The title pill fills the bar between its buttons, so the bar is symmetrical; on a wide screen it
-         stops at a comfortable width, centred between them. The chevron sits at its far end. -->
+         stops at a comfortable width, centred between them. The chevron sits at its far end. In a desktop
+         window it starts the bar, as beside local chats. -->
     <Style Selector="Button#HeaderDetailsButton.chat-controls">
       <Setter Property="Padding" Value="8,0,15,0" />
       <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
@@ -147,6 +148,9 @@
     </Style>
     <Style Selector="Button#HeaderDetailsButton.chat-controls.no-mark">
       <Setter Property="Padding" Value="16,0,14,0" />
+    </Style>
+    <Style Selector="Button#HeaderDetailsButton.desktop">
+      <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
     <Style Selector="TextBlock#HeaderTitleText.chat-header-title">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
@@ -922,13 +926,53 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
 
-    <!-- The tabs: quiet words in a strip that runs to the screen's edges and scrolls, centred when it fits. -->
+    <!-- The launchpad, wider in a desktop window, with the mark in the window's accent. -->
+    <Style Selector="StackPanel#WelcomeLaunch">
+      <Setter Property="MaxWidth" Value="560" />
+    </Style>
+    <Style Selector="StackPanel#WelcomeLaunch.desktop">
+      <Setter Property="MaxWidth" Value="680" />
+    </Style>
+    <Style Selector="Border#WelcomeMark Image">
+      <Setter Property="Source" Value="{x:Static views:LumiAppIcon.Image}" />
+    </Style>
+    <Style Selector="StackPanel#WelcomeLaunch.desktop Border#WelcomeMark Image">
+      <Setter Property="Source" Value="{DynamicResource Image.LumiMark}" />
+    </Style>
+    <Style Selector="StackPanel#WelcomeLaunch.desktop TextBlock#GreetingText">
+      <Setter Property="FontSize" Value="30" />
+    </Style>
+    <!-- The tabs: quiet words in a strip that runs to the screen's edges and scrolls, centred when it fits.
+         In a desktop window they wrap instead, so a mouse reaches each of them. -->
     <Style Selector="ListBox#WelcomeTabs">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Hidden" />
       <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,0" />
+        </ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs">
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate>
+          <WrapPanel ItemsAlignment="Center" Margin="12,0" />
+        </ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs ListBoxItem">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs ListBoxItem /template/ Border#PART_SelectedPipe">
+      <Setter Property="Margin" Value="0,1" />
+    </Style>
+    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs ListBoxItem:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
     </Style>
 
     <!-- A starter: a glass capsule like the setups below it, a 40 dp pill in its 48 dp target, its line icon then its
@@ -2910,6 +2954,7 @@
           <!-- The chat itself, as the desktop's title pill: its mark, its title, and its project in the
                room the title leaves. It opens the chat's details. -->
           <Button x:Name="HeaderDetailsButton" Grid.Column="1" Classes="chat-controls floating-action"
+                  Classes.desktop="{Binding IsDesktopHub}"
                   Classes.no-mark="{Binding !HasChatHeaderMark}"
                   AutomationProperties.Name="{Binding ChatDetailsTitle, StringFormat={loc:Str ChatDetailsNamed}}"
                   AutomationProperties.HelpText="{loc:Str ChatDetailsHelp}"
@@ -3685,20 +3730,17 @@
         </Button>
 
         <StackPanel x:Name="WelcomeLaunch" Grid.Row="1" Margin="12,24"
-                    VerticalAlignment="Center" MaxWidth="560">
+                    VerticalAlignment="Center" Classes.desktop="{Binding IsDesktopHub}">
           <StackPanel x:Name="WelcomeHero">
             <!-- Lumi's own app icon, as the desktop's launchpad and the pairing screen show it. -->
             <Border x:Name="WelcomeMark" Classes="welcome-mark" IsHitTestVisible="False">
-              <Image Source="{x:Static views:LumiAppIcon.Image}"
-                     Stretch="Uniform"
-                     RenderOptions.BitmapInterpolationMode="HighQuality" />
+              <Image Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
             </Border>
             <TextBlock x:Name="GreetingText" Classes="welcome-greeting"><Run Text="{Binding GreetingParts.Lead}" /><Run Text="{Binding GreetingParts.Name}" Foreground="{DynamicResource Brush.AccentText}" /><Run Text="{Binding GreetingParts.Trail}" /></TextBlock>
             <TextBlock x:Name="WelcomeBrief" Classes="welcome-brief" Text="{Binding NewChatBrief}" />
           </StackPanel>
 
-          <!-- For you, then a tab per kind of task. The strip runs to the screen's edges and scrolls; it centres
-               when it fits. -->
+          <!-- For you, then a tab per kind of task. -->
           <ListBox x:Name="WelcomeTabs"
                    Margin="-12,18,-12,0"
                    AutoScrollToSelectedItem="False"
@@ -3710,11 +3752,6 @@
                    st:SelectionIndicatorAnimationHelper.Enable="True"
                    st:SelectionIndicatorAnimationHelper.MatchSize="True"
                    AutomationProperties.Name="{loc:Str LaunchpadIdeas}">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="12,0" />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
             <ListBox.ItemTemplate>
               <DataTemplate x:DataType="vm:LaunchpadTab">
                 <!-- The tab's own colour (quiet, primary when open), which a TextBlock style would otherwise replace. -->

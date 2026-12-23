@@ -180,7 +180,7 @@
   <data name="ConnectTitle" xml:space="preserve"><value>Your Lumi, on the go.</value></data>
   <data name="ConnectDescription" xml:space="preserve"><value>Pick up your conversations and get things done on your computer, from your phone.</value></data>
   <data name="ConnectFirstOpen" xml:space="preserve"><value>First, open Lumi on your computer</value></data>
-  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>Go to Settings → Mobile and turn on phone access. Open its setup link, or enter the address below.</value></data>
+  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>In Settings → Devices, choose a network and make this computer available. Scan the QR code or enter its address.</value></data>
   <data name="PcAddress" xml:space="preserve"><value>Computer address</value></data>
   <data name="PcAddressHelp" xml:space="preserve"><value>Use the address shown by Lumi Desktop.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>e.g. 100.100.20.10</value></data>
@@ -191,7 +191,7 @@
   <data name="FindNearby" xml:space="preserve"><value>Find Lumi nearby</value></data>
   <data name="Nearby" xml:space="preserve"><value>Nearby</value></data>
   <data name="OneLastStep" xml:space="preserve"><value>One last step.</value></data>
-  <data name="PairCodeInstructions" xml:space="preserve"><value>Enter the 6-digit code from Settings → Mobile on your computer to pair this phone.</value></data>
+  <data name="PairCodeInstructions" xml:space="preserve"><value>Enter the 6-digit code from Settings → Devices on your computer to pair this phone.</value></data>
   <data name="PairCodeAccessible" xml:space="preserve"><value>Six-digit pairing code</value></data>
   <data name="DifferentPc" xml:space="preserve"><value>Use a different computer</value></data>
   <data name="BackToChat" xml:space="preserve"><value>Back to chat</value></data>
@@ -299,7 +299,7 @@
   <data name="AddressReady" xml:space="preserve"><value>Your computer address is ready. Review it below, then tap Continue.</value></data>
   <data name="ConfirmLanSearch" xml:space="preserve"><value>Confirm trusted-network access before searching your LAN.</value></data>
   <data name="LookingForLumi" xml:space="preserve"><value>Looking for Lumi on your network…</value></data>
-  <data name="NoLumiFound" xml:space="preserve"><value>No Lumi found. Make sure Lumi is open on your computer with phone access turned on, or type its address below.</value></data>
+  <data name="NoLumiFound" xml:space="preserve"><value>No computers found. On the other computer, select the same network and turn on “Make this computer available”.</value></data>
   <data name="EnableLanBeforeContinuing" xml:space="preserve"><value>Local-network connections are unencrypted. Enable the LAN option before continuing.</value></data>
   <data name="DirectLanWarning" xml:space="preserve"><value>Direct LAN connections are unencrypted. Enable the LAN option only on a network you trust.</value></data>
   <data name="SayingHello" xml:space="preserve"><value>Saying hello…</value></data>
@@ -656,7 +656,6 @@
   <data name="AndroidInstallHint" xml:space="preserve"><value>When the download finishes, open the APK and tap Install. Android may ask you to allow installations from this browser once.</value></data>
   <data name="OpenLumi" xml:space="preserve"><value>Open Lumi</value></data>
   <data name="AndroidOpenHint" xml:space="preserve"><value>After installation, return to this page and continue. If Lumi is not installed, this button opens the official APK download instead of an app store.</value></data>
-  <data name="AndroidEnterPairingCode" xml:space="preserve"><value>Enter the pairing code</value></data>
   <data name="AndroidPairingHint" xml:space="preserve"><value>Use the 6-digit code shown in Lumi Desktop. You only do this once.</value></data>
   <data name="UseWebApp" xml:space="preserve"><value>Use the web app instead</value></data>
   <data name="AndroidVersionMatching" xml:space="preserve"><value>Lumi {0}, matching this desktop release.</value></data>
@@ -748,8 +747,8 @@
   <data name="Notifications" xml:space="preserve"><value>Notifications</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>Notify me on this phone</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>Replies and questions from {0} while you're away from it</value></data>
-  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} counts you as away when it's locked or after {1} min without keyboard or mouse. Change this on the computer in Settings → Mobile.</value></data>
-  <data name="NotificationsOffOnPc" xml:space="preserve"><value>Phone notifications are off on {0}. Turn them on in Lumi on the computer, in Settings → Mobile.</value></data>
+  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} counts you as away when it's locked or after {1} min without keyboard or mouse. Change this on the computer in Settings → Devices.</value></data>
+  <data name="NotificationsOffOnPc" xml:space="preserve"><value>Phone notifications are off on {0}. Turn them on in Lumi on the computer, in Settings → Devices.</value></data>
   <data name="NotificationsPcUpdateNeeded" xml:space="preserve"><value>Update Lumi on {0} to get notifications.</value></data>
   <data name="NotificationsBlocked" xml:space="preserve"><value>Android is blocking notifications from Lumi.</value></data>
   <data name="OpenSystemSettings" xml:space="preserve"><value>Open settings</value></data>
@@ -781,7 +780,7 @@
   <data name="TurnOnNotifications" xml:space="preserve"><value>Turn on notifications</value></data>
   <data name="NotNow" xml:space="preserve"><value>Not now</value></data>
   <data name="NotificationsBackgroundNote" xml:space="preserve"><value>To reach you instantly, Lumi keeps a quiet connection to your computer. Android shows it as a silent “Connected” notification you can hide.</value></data>
-  <data name="NotificationsNeedHttps" xml:space="preserve"><value>Browsers allow notifications only on secure (https) addresses. To get them here, choose Microsoft Dev Tunnel in Settings → Mobile on {0}, then open Lumi from the code it shows.</value></data>
+  <data name="NotificationsNeedHttps" xml:space="preserve"><value>Browsers allow notifications only on secure (https) addresses. To get them here, choose Microsoft Dev Tunnel in Settings → Devices on {0}, then open Lumi from the code it shows.</value></data>
   <data name="NotificationsNeedHomeScreen" xml:space="preserve"><value>On iPhone and iPad, notifications work once Lumi is on your Home Screen: tap Share, then Add to Home Screen, and open Lumi from there.</value></data>
   <data name="NotificationsBrowserUnsupported" xml:space="preserve"><value>This browser can't receive notifications. Try Chrome, Edge, Firefox or Safari.</value></data>
   <data name="NotificationsBlockedWeb" xml:space="preserve"><value>Your browser is blocking notifications from Lumi. Allow them in the site's settings, then come back to Lumi.</value></data>
@@ -891,7 +890,7 @@
   <data name="ChatDefaults" xml:space="preserve"><value>Chat defaults</value></data>
   <data name="ChatDefaultsModel" xml:space="preserve"><value>Default AI model</value></data>
   <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Model effort</value></data>
-  <data name="ChatDefaultsShared" xml:space="preserve"><value>These preferences are shared with your PC.</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>These defaults apply to chats on {0}.</value></data>
   <data name="ChatDefaultsNewChats" xml:space="preserve"><value>New chats</value></data>
   <data name="ChatDefaultsReplies" xml:space="preserve"><value>Replies</value></data>
   <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Response length</value></data>
@@ -969,7 +968,7 @@
   <data name="ShowOneChat" xml:space="preserve"><value>Show 1 chat</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Show {0:N0} chats</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Live browser</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>On your PC, go to Settings → Mobile and allow browser access for this device. Then try again.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>On your PC, go to Settings → Devices and allow browser access for this device. Then try again.</value></data>
   <data name="LiveBrowserUnavailable" xml:space="preserve"><value>This browser isn’t available. Check that the chat still has an open tab and isn’t being viewed on another phone.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>The live view ended. Check the page before repeating an action.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>Connecting to the tab…</value></data>
@@ -1009,4 +1008,26 @@
   <data name="SourceFinish" xml:space="preserve"><value>Finish on your PC</value></data>
   <data name="SourceConnected" xml:space="preserve"><value>Connected: {0}</value></data>
   <data name="SourceNote" xml:space="preserve"><value>Ask in a chat to search or watch this source. Manage sign-in on your PC.</value></data>
+  <data name="HubTailscale" xml:space="preserve"><value>Tailscale</value></data>
+  <data name="HubWifi" xml:space="preserve"><value>Local Wi-Fi</value></data>
+  <data name="HubWrongNetwork" xml:space="preserve"><value>This address is on a different network. Switch networks first.</value></data>
+  <data name="HubLocalSettings" xml:space="preserve"><value>To change appearance or network settings, select This PC in the title bar.</value></data>
+  <data name="HubDevices" xml:space="preserve"><value>Devices</value></data>
+  <data name="HubThisPc" xml:space="preserve"><value>This PC</value></data>
+  <data name="HubConnect" xml:space="preserve"><value>Connect</value></data>
+  <data name="HubMissing" xml:space="preserve"><value>Can’t find a computer?</value></data>
+  <data name="HubWebAddress" xml:space="preserve"><value>Enter the other computer’s Lumi web address on this network.</value></data>
+  <data name="HubWebDraft" xml:space="preserve"><value>Some unsent work can’t be restored. Finish or clear it before switching computers.</value></data>
+  <data name="HubWebOpenFailed" xml:space="preserve"><value>Couldn’t open that computer’s web app. Try again.</value></data>
+  <data name="HubScan" xml:space="preserve"><value>Scan the computer’s Android setup QR code with your phone camera, or enter its address.</value></data>
+  <data name="HubForget" xml:space="preserve"><value>Remove this saved connection? To revoke access too, remove this device on the other computer.</value></data>
+  <data name="HubPair" xml:space="preserve"><value>On that computer, open Settings → Devices → Access this computer → Pair a computer, then enter the six-digit code.</value></data>
+  <data name="HubBusy" xml:space="preserve"><value>Finish the current action or save your changes before switching computers.</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>Waiting for approval on {0}…</value></data>
+  <data name="PairCompare" xml:space="preserve"><value>Check that the numbers match, then choose Allow &amp; remember on the computer.</value></data>
+  <data name="PairUseCode" xml:space="preserve"><value>Use a code instead</value></data>
+  <data name="PairRequest" xml:space="preserve"><value>Request approval</value></data>
+  <data name="PairRequestBusy" xml:space="preserve"><value>Another request is active or was just dismissed. Try again in a moment.</value></data>
+  <data name="PairNotApproved" xml:space="preserve"><value>The request was declined or expired. No access was granted.</value></data>
+  <data name="PairInvitationExpired" xml:space="preserve"><value>This invitation has expired or was already used. Scan a new QR code from the computer.</value></data>
 </root>

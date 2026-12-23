@@ -8,6 +8,22 @@
         xmlns:textInput="using:Avalonia.Input.TextInput"
         xmlns:sc="using:StrataTheme.Controls">
 
+  <!-- The shell uses the same glass on every host, independently of touch or desktop density.
+       The scroll-edge veil fades past the header, floating controls use the composer's frost,
+       and popups frost only the card so the page around it stays sharp. -->
+  <Styles.Resources>
+    <Thickness x:Key="Mobile.Chat.TopEdgeMargin">0,0,0,-28</Thickness>
+    <x:Double x:Key="Mobile.Chat.EdgeFadeLength">36</x:Double>
+    <x:Double x:Key="Mobile.Chat.EdgeScrimExtent">20</x:Double>
+    <x:Double x:Key="Glass.BlurRadius">12</x:Double>
+    <x:Double x:Key="Glass.Saturation">1.15</x:Double>
+    <x:Double x:Key="Glass.FloatingBlurRadius">8</x:Double>
+    <x:Double x:Key="Glass.FloatingSaturation">1.8</x:Double>
+    <x:Double x:Key="Glass.SheetBlurRadius">28</x:Double>
+    <x:Double x:Key="Glass.SheetSaturation">1.5</x:Double>
+    <x:Double x:Key="Mobile.SidePanel.Width">400</x:Double>
+  </Styles.Resources>
+
   <!--
     Every root the phone draws in (Android's view, the browser's canvas, the simulator's window) starts
     text at the body rung, as the desktop's window does, so text no style sizes reads at the phone's
@@ -94,8 +110,8 @@
   </Style>
 
   <Style Selector="Button.touch">
-    <Setter Property="MinHeight" Value="48" />
-    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
     <Setter Property="Padding" Value="14,12" />
   </Style>
 

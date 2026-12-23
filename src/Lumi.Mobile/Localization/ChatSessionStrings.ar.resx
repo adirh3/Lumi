@@ -451,7 +451,7 @@
     <value>أولًا، افتح Lumi على حاسوبك</value>
   </data>
   <data name="ConnectDesktopInstructions" xml:space="preserve">
-    <value>انتقل إلى الإعدادات → الهاتف وفعّل وصول الهاتف. افتح رابط الإعداد أو أدخل العنوان أدناه.</value>
+    <value>في الإعدادات ← الأجهزة، اختر شبكة واسمح بالاتصال بهذا الكمبيوتر. امسح رمز QR أو أدخل عنوانه.</value>
   </data>
   <data name="PcAddress" xml:space="preserve">
     <value>عنوان الحاسوب</value>
@@ -484,7 +484,7 @@
     <value>خطوة أخيرة.</value>
   </data>
   <data name="PairCodeInstructions" xml:space="preserve">
-    <value>أدخل الرمز المكوّن من 6 أرقام من الإعدادات → الهاتف على حاسوبك لإقران هذا الهاتف.</value>
+    <value>أدخل الرمز المكوّن من 6 أرقام من الإعدادات ← الأجهزة على حاسوبك لإقران هذا الهاتف.</value>
   </data>
   <data name="PairCodeAccessible" xml:space="preserve">
     <value>رمز إقران من ستة أرقام</value>
@@ -806,7 +806,7 @@
     <value>جارٍ البحث عن Lumi على شبكتك…</value>
   </data>
   <data name="NoLumiFound" xml:space="preserve">
-    <value>لم يُعثر على Lumi. تأكد من فتحه على حاسوبك وتفعيل وصول الهاتف، أو اكتب عنوانه أدناه.</value>
+    <value>لم يتم العثور على أجهزة كمبيوتر. اختر الشبكة نفسها على الكمبيوتر الآخر وفعّل «السماح بالاتصال بهذا الكمبيوتر».</value>
   </data>
   <data name="EnableLanBeforeContinuing" xml:space="preserve">
     <value>اتصالات الشبكة المحلية غير مشفّرة. فعّل خيار LAN قبل المتابعة.</value>
@@ -1874,9 +1874,6 @@
   <data name="AndroidOpenHint" xml:space="preserve">
     <value>بعد التثبيت، عد إلى هذه الصفحة وتابع. إن لم يكن Lumi مثبتًا، يفتح هذا الزر تنزيل APK الرسمي بدل متجر تطبيقات.</value>
   </data>
-  <data name="AndroidEnterPairingCode" xml:space="preserve">
-    <value>أدخل رمز الإقران</value>
-  </data>
   <data name="AndroidPairingHint" xml:space="preserve">
     <value>استخدم الرمز المكوّن من 6 أرقام المعروض في Lumi لسطح المكتب. تفعل هذا مرة واحدة فقط.</value>
   </data>
@@ -2076,8 +2073,8 @@
   <data name="Notifications" xml:space="preserve"><value>الإشعارات</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>أرسل إشعارات إلى هذا الهاتف</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>الردود والأسئلة من {0} عندما تكون بعيدًا عنه</value></data>
-  <data name="NotificationsAwayRule" xml:space="preserve"><value>يعدّك {0} بعيدًا عندما يكون مقفلًا أو بعد {1} د دون لوحة مفاتيح أو ماوس. يمكنك تغيير ذلك على الحاسوب من الإعدادات → الهاتف.</value></data>
-  <data name="NotificationsOffOnPc" xml:space="preserve"><value>إشعارات الهاتف متوقفة على {0}. فعّلها في Lumi على الحاسوب من الإعدادات → الهاتف.</value></data>
+  <data name="NotificationsAwayRule" xml:space="preserve"><value>يعدّك {0} بعيدًا عندما يكون مقفلًا أو بعد {1} د دون لوحة مفاتيح أو ماوس. يمكنك تغيير ذلك على الحاسوب من الإعدادات ← الأجهزة.</value></data>
+  <data name="NotificationsOffOnPc" xml:space="preserve"><value>إشعارات الهاتف متوقفة على {0}. فعّلها في Lumi على الحاسوب من الإعدادات ← الأجهزة.</value></data>
   <data name="NotificationsPcUpdateNeeded" xml:space="preserve"><value>حدّث Lumi على {0} لتلقي الإشعارات.</value></data>
   <data name="NotificationsBlocked" xml:space="preserve"><value>يحظر Android الإشعارات من Lumi.</value></data>
   <data name="OpenSystemSettings" xml:space="preserve"><value>افتح الإعدادات</value></data>
@@ -2109,7 +2106,7 @@
   <data name="TurnOnNotifications" xml:space="preserve"><value>تفعيل الإشعارات</value></data>
   <data name="NotNow" xml:space="preserve"><value>ليس الآن</value></data>
   <data name="NotificationsBackgroundNote" xml:space="preserve"><value>ليصلك فورًا، يحافظ Lumi على اتصال هادئ بحاسوبك. يعرضه Android كإشعار صامت «متصل» يمكنك إخفاؤه.</value></data>
-  <data name="NotificationsNeedHttps" xml:space="preserve"><value>تسمح المتصفحات بالإشعارات على العناوين الآمنة (https) فقط. لتلقيها هنا، اختر Microsoft Dev Tunnel من الإعدادات → الهاتف على {0}، ثم افتح Lumi من الرمز الذي يظهر.</value></data>
+  <data name="NotificationsNeedHttps" xml:space="preserve"><value>تسمح المتصفحات بالإشعارات على العناوين الآمنة (https) فقط. لتلقيها هنا، اختر Microsoft Dev Tunnel من الإعدادات ← الأجهزة على {0}، ثم افتح Lumi من الرمز الذي يظهر.</value></data>
   <data name="NotificationsNeedHomeScreen" xml:space="preserve"><value>على iPhone وiPad، تعمل الإشعارات بعد إضافة Lumi إلى الشاشة الرئيسية: اضغط مشاركة، ثم إضافة إلى الشاشة الرئيسية، وافتح Lumi من هناك.</value></data>
   <data name="NotificationsBrowserUnsupported" xml:space="preserve"><value>لا يستطيع هذا المتصفح تلقي الإشعارات. جرّب Chrome أو Edge أو Firefox أو Safari.</value></data>
   <data name="NotificationsBlockedWeb" xml:space="preserve"><value>يحظر متصفحك الإشعارات من Lumi. اسمح بها من إعدادات الموقع، ثم عُد إلى Lumi.</value></data>
@@ -2219,7 +2216,7 @@
   <data name="ChatDefaults" xml:space="preserve"><value>إعدادات المحادثة الافتراضية</value></data>
   <data name="ChatDefaultsModel" xml:space="preserve"><value>نموذج الذكاء الاصطناعي الافتراضي</value></data>
   <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>مستوى جهد النموذج</value></data>
-  <data name="ChatDefaultsShared" xml:space="preserve"><value>تُشارك هذه التفضيلات مع جهاز الكمبيوتر.</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>تنطبق هذه الإعدادات الافتراضية على المحادثات على جهاز {0}.</value></data>
   <data name="ChatDefaultsNewChats" xml:space="preserve"><value>المحادثات الجديدة</value></data>
   <data name="ChatDefaultsReplies" xml:space="preserve"><value>الردود</value></data>
   <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>طول الرد</value></data>
@@ -2297,7 +2294,7 @@
   <data name="ShowOneChat" xml:space="preserve"><value>عرض محادثة واحدة</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>عرض المحادثات ({0:N0})</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>المتصفح المباشر</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>على الكمبيوتر، افتح الإعدادات ← الهاتف واسمح لهذا الجهاز باستخدام المتصفح ثم أعد المحاولة.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>على الكمبيوتر، افتح الإعدادات ← الأجهزة واسمح لهذا الجهاز باستخدام المتصفح ثم أعد المحاولة.</value></data>
   <data name="LiveBrowserUnavailable" xml:space="preserve"><value>المتصفح غير متاح. تحقق من فتح علامة التبويب وعدم عرضها على هاتف آخر.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>انتهى العرض. تحقق من الصفحة قبل تكرار أي إجراء.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>جارٍ الاتصال بعلامة التبويب…</value></data>
@@ -2337,4 +2334,26 @@
   <data name="SourceFinish" xml:space="preserve"><value>أكمل على الكمبيوتر</value></data>
   <data name="SourceConnected" xml:space="preserve"><value>متصل: {0}</value></data>
   <data name="SourceNote" xml:space="preserve"><value>اطلب في المحادثة البحث أو المراقبة. سجّل الدخول على الكمبيوتر.</value></data>
+  <data name="HubTailscale" xml:space="preserve"><value>Tailscale</value></data>
+  <data name="HubWifi" xml:space="preserve"><value>Wi-Fi محلي</value></data>
+  <data name="HubWrongNetwork" xml:space="preserve"><value>العنوان على شبكة أخرى. بدّل الشبكة أولًا.</value></data>
+  <data name="HubLocalSettings" xml:space="preserve"><value>لتغيير المظهر أو إعدادات الشبكة، اختر «هذا الكمبيوتر» من شريط العنوان.</value></data>
+  <data name="HubDevices" xml:space="preserve"><value>الأجهزة</value></data>
+  <data name="HubThisPc" xml:space="preserve"><value>هذا الكمبيوتر</value></data>
+  <data name="HubConnect" xml:space="preserve"><value>اتصال</value></data>
+  <data name="HubMissing" xml:space="preserve"><value>لا تجد الكمبيوتر؟</value></data>
+  <data name="HubWebAddress" xml:space="preserve"><value>أدخل عنوان ويب Lumi للكمبيوتر الآخر على هذه الشبكة.</value></data>
+  <data name="HubWebDraft" xml:space="preserve"><value>لا يمكن استعادة بعض المحتوى الذي لم يُرسل. أكمله أو امسحه قبل تبديل الكمبيوتر.</value></data>
+  <data name="HubWebOpenFailed" xml:space="preserve"><value>تعذّر فتح تطبيق الويب على ذلك الكمبيوتر. حاول مرة أخرى.</value></data>
+  <data name="HubScan" xml:space="preserve"><value>امسح رمز QR لإعداد Android بكاميرا الهاتف أو أدخل عنوان الكمبيوتر.</value></data>
+  <data name="HubForget" xml:space="preserve"><value>إزالة الاتصال المحفوظ؟ لإلغاء الوصول أيضًا أزل هذا الجهاز من الكمبيوتر الآخر.</value></data>
+  <data name="HubPair" xml:space="preserve"><value>على الكمبيوتر الآخر، افتح الإعدادات ← الأجهزة ← الوصول إلى هذا الكمبيوتر ← إقران كمبيوتر ثم أدخل الرمز المكوّن من ستة أرقام.</value></data>
+  <data name="HubBusy" xml:space="preserve"><value>أكمل الإجراء الحالي أو احفظ التغييرات قبل تبديل الكمبيوتر.</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>بانتظار الموافقة على {0}…</value></data>
+  <data name="PairCompare" xml:space="preserve"><value>تأكد من تطابق الرقمين، ثم اختر السماح والتذكر على الكمبيوتر.</value></data>
+  <data name="PairUseCode" xml:space="preserve"><value>استخدام رمز بدلًا من ذلك</value></data>
+  <data name="PairRequest" xml:space="preserve"><value>طلب الموافقة</value></data>
+  <data name="PairRequestBusy" xml:space="preserve"><value>يوجد طلب آخر نشط أو أُغلق للتو. حاول مجددًا بعد قليل.</value></data>
+  <data name="PairNotApproved" xml:space="preserve"><value>رُفض الطلب أو انتهت صلاحيته. لم يُمنح الوصول.</value></data>
+  <data name="PairInvitationExpired" xml:space="preserve"><value>انتهت صلاحية الدعوة أو استُخدمت بالفعل. امسح رمز QR جديدًا من الكمبيوتر.</value></data>
 </root>

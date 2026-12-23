@@ -180,7 +180,7 @@
   <data name="ConnectTitle" xml:space="preserve"><value>Ваш Lumi всегда с вами.</value></data>
   <data name="ConnectDescription" xml:space="preserve"><value>Продолжайте разговоры и выполняйте задачи на компьютере с телефона.</value></data>
   <data name="ConnectFirstOpen" xml:space="preserve"><value>Сначала откройте Lumi на вашем компьютере</value></data>
-  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>На компьютере откройте «Настройки → Мобильная версия» и включите доступ с телефона. Откройте ссылку для настройки или введите адрес ниже.</value></data>
+  <data name="ConnectDesktopInstructions" xml:space="preserve"><value>В разделе Настройки → Устройства выберите сеть и разрешите подключение к компьютеру. Отсканируйте QR-код или введите адрес.</value></data>
   <data name="PcAddress" xml:space="preserve"><value>Адрес компьютера</value></data>
   <data name="PcAddressHelp" xml:space="preserve"><value>Используйте адрес, отображаемый в Lumi Desktop.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>например, 100.100.20.10</value></data>
@@ -191,7 +191,7 @@
   <data name="FindNearby" xml:space="preserve"><value>Найти Lumi рядом</value></data>
   <data name="Nearby" xml:space="preserve"><value>Вблизи</value></data>
   <data name="OneLastStep" xml:space="preserve"><value>Последний шаг.</value></data>
-  <data name="PairCodeInstructions" xml:space="preserve"><value>Введите 6-значный код из раздела «Настройки → Мобильная версия» на компьютере, чтобы подключить этот телефон.</value></data>
+  <data name="PairCodeInstructions" xml:space="preserve"><value>Введите 6-значный код из раздела «Настройки → Устройства» на компьютере, чтобы подключить этот телефон.</value></data>
   <data name="PairCodeAccessible" xml:space="preserve"><value>Шестизначный код подключения</value></data>
   <data name="DifferentPc" xml:space="preserve"><value>Используйте другой компьютер</value></data>
   <data name="BackToChat" xml:space="preserve"><value>Назад в чат</value></data>
@@ -299,7 +299,7 @@
   <data name="AddressReady" xml:space="preserve"><value>Ваш адрес компьютера готов. Проверьте его ниже, затем нажмите Продолжить.</value></data>
   <data name="ConfirmLanSearch" xml:space="preserve"><value>Подтвердите доступ к доверенной сети перед поиском на вашей локальной сети.</value></data>
   <data name="LookingForLumi" xml:space="preserve"><value>Поиск Lumi на вашей сети…</value></data>
-  <data name="NoLumiFound" xml:space="preserve"><value>Lumi не найдена. Убедитесь, что Lumi открыта на вашем компьютере с включенным доступом к телефону, или введите её адрес ниже.</value></data>
+  <data name="NoLumiFound" xml:space="preserve"><value>Компьютеры не найдены. На другом компьютере выберите ту же сеть и включите «Разрешить подключение к этому компьютеру».</value></data>
   <data name="EnableLanBeforeContinuing" xml:space="preserve"><value>Локальные сети не зашифрованы. Включите опцию локальной сети перед продолжением.</value></data>
   <data name="DirectLanWarning" xml:space="preserve"><value>Прямые подключения к локальной сети не зашифрованы. Включайте опцию локальной сети только на доверенной сети.</value></data>
   <data name="SayingHello" xml:space="preserve"><value>Здравствуйте…</value></data>
@@ -656,7 +656,6 @@
   <data name="AndroidInstallHint" xml:space="preserve"><value>После завершения загрузки откройте APK и нажмите Установить. Android может запросить разрешение на установку из этого браузера один раз.</value></data>
   <data name="OpenLumi" xml:space="preserve"><value>Открыть Lumi</value></data>
   <data name="AndroidOpenHint" xml:space="preserve"><value>После установки вернитесь на эту страницу и продолжите. Если Lumi не установлена, этот кнопка откроет страницу загрузки официального APK вместо магазина приложений.</value></data>
-  <data name="AndroidEnterPairingCode" xml:space="preserve"><value>Введите код соединения</value></data>
   <data name="AndroidPairingHint" xml:space="preserve"><value>Используйте 6-значный код, отображаемый в Lumi Desktop. Вы делаете это только один раз.</value></data>
   <data name="UseWebApp" xml:space="preserve"><value>Используйте веб-приложение вместо этого</value></data>
   <data name="AndroidVersionMatching" xml:space="preserve"><value>Lumi {0}, совместимое с этой версией для настольных компьютеров.</value></data>
@@ -748,8 +747,8 @@
   <data name="Notifications" xml:space="preserve"><value>Уведомления</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>Уведомлять меня на этом телефоне</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>Уведомления: ответы и вопросы от {0} во время отсутствия</value></data>
-  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} считает вас отсутствующим, когда компьютер заблокирован или если клавиатура и мышь не использовались {1} мин. Изменить это можно на компьютере в разделе «Настройки → Мобильная версия».</value></data>
-  <data name="NotificationsOffOnPc" xml:space="preserve"><value>Уведомления на телефон отключены на {0}. Включите их в Lumi на компьютере в разделе «Настройки → Мобильная версия».</value></data>
+  <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} считает вас отсутствующим, когда компьютер заблокирован или если клавиатура и мышь не использовались {1} мин. Изменить это можно на компьютере в разделе «Настройки → Устройства».</value></data>
+  <data name="NotificationsOffOnPc" xml:space="preserve"><value>Уведомления на телефон отключены на {0}. Включите их в Lumi на компьютере в разделе «Настройки → Устройства».</value></data>
   <data name="NotificationsPcUpdateNeeded" xml:space="preserve"><value>Обновите Lumi на {0}, чтобы получать уведомления.</value></data>
   <data name="NotificationsBlocked" xml:space="preserve"><value>Android блокирует уведомления от Lumi.</value></data>
   <data name="OpenSystemSettings" xml:space="preserve"><value>Открыть настройки</value></data>
@@ -781,7 +780,7 @@
   <data name="TurnOnNotifications" xml:space="preserve"><value>Включить уведомления</value></data>
   <data name="NotNow" xml:space="preserve"><value>Не сейчас</value></data>
   <data name="NotificationsBackgroundNote" xml:space="preserve"><value>Чтобы мгновенно добраться до вас, Lumi поддерживает тихое соединение с вашим компьютером. Android показывает это как тихое уведомление «Подключено», которое можно спрятать.</value></data>
-  <data name="NotificationsNeedHttps" xml:space="preserve"><value>Браузеры разрешают уведомления только для защищённых адресов (https). Чтобы получать их здесь, выберите Microsoft Dev Tunnel в разделе «Настройки → Мобильная версия» на {0}, затем откройте Lumi с помощью показанного кода.</value></data>
+  <data name="NotificationsNeedHttps" xml:space="preserve"><value>Браузеры разрешают уведомления только для защищённых адресов (https). Чтобы получать их здесь, выберите Microsoft Dev Tunnel в разделе «Настройки → Устройства» на {0}, затем откройте Lumi с помощью показанного кода.</value></data>
   <data name="NotificationsNeedHomeScreen" xml:space="preserve"><value>На iPhone и iPad уведомления работают, когда Lumi находится на вашем Главном экране: нажмите Поделиться, затем Добавить на Главный экран, и откройте Lumi оттуда.</value></data>
   <data name="NotificationsBrowserUnsupported" xml:space="preserve"><value>Этот браузер не может получать уведомления. Попробуйте Chrome, Edge, Firefox или Safari.</value></data>
   <data name="NotificationsBlockedWeb" xml:space="preserve"><value>Ваш браузер блокирует уведомления от Lumi. Разрешите их в настройках сайта, затем вернитесь к Lumi.</value></data>
@@ -891,7 +890,7 @@
   <data name="ChatDefaults" xml:space="preserve"><value>Настройки чатов по умолчанию</value></data>
   <data name="ChatDefaultsModel" xml:space="preserve"><value>Модель ИИ по умолчанию</value></data>
   <data name="ChatDefaultsModelEffort" xml:space="preserve"><value>Уровень усилий модели</value></data>
-  <data name="ChatDefaultsShared" xml:space="preserve"><value>Эти настройки действуют и на компьютере.</value></data>
+  <data name="ChatDefaultsShared" xml:space="preserve"><value>Эти настройки по умолчанию применяются к чатам на компьютере {0}.</value></data>
   <data name="ChatDefaultsNewChats" xml:space="preserve"><value>Новые чаты</value></data>
   <data name="ChatDefaultsReplies" xml:space="preserve"><value>Ответы</value></data>
   <data name="ChatDefaultsResponseDetail" xml:space="preserve"><value>Длина ответа</value></data>
@@ -969,7 +968,7 @@
   <data name="ShowOneChat" xml:space="preserve"><value>Показать 1 чат</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Показать чаты ({0:N0})</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Браузер в реальном времени</value></data>
-  <data name="LiveBrowserPermission" xml:space="preserve"><value>На ПК откройте Настройки → Мобильное приложение и разрешите этому устройству доступ к браузеру. Затем повторите попытку.</value></data>
+  <data name="LiveBrowserPermission" xml:space="preserve"><value>На ПК откройте Настройки → Устройства и разрешите этому устройству доступ к браузеру. Затем повторите попытку.</value></data>
   <data name="LiveBrowserUnavailable" xml:space="preserve"><value>Браузер недоступен. Убедитесь, что вкладка открыта и не показывается на другом телефоне.</value></data>
   <data name="LiveBrowserDisconnected" xml:space="preserve"><value>Показ завершён. Проверьте страницу, прежде чем повторять действие.</value></data>
   <data name="LiveBrowserConnecting" xml:space="preserve"><value>Подключение к вкладке…</value></data>
@@ -1009,4 +1008,26 @@
   <data name="SourceFinish" xml:space="preserve"><value>Завершите на ПК</value></data>
   <data name="SourceConnected" xml:space="preserve"><value>Подключено: {0}</value></data>
   <data name="SourceNote" xml:space="preserve"><value>Попросите в чате найти данные или следить за источником. Войдите на ПК.</value></data>
+  <data name="HubTailscale" xml:space="preserve"><value>Tailscale</value></data>
+  <data name="HubWifi" xml:space="preserve"><value>Локальная Wi-Fi</value></data>
+  <data name="HubWrongNetwork" xml:space="preserve"><value>Этот адрес относится к другой сети. Сначала смените сеть.</value></data>
+  <data name="HubLocalSettings" xml:space="preserve"><value>Чтобы изменить оформление или сеть, выберите «Этот компьютер» в строке заголовка.</value></data>
+  <data name="HubDevices" xml:space="preserve"><value>Устройства</value></data>
+  <data name="HubThisPc" xml:space="preserve"><value>Этот компьютер</value></data>
+  <data name="HubConnect" xml:space="preserve"><value>Подключить</value></data>
+  <data name="HubMissing" xml:space="preserve"><value>Не видите компьютер?</value></data>
+  <data name="HubWebAddress" xml:space="preserve"><value>Введите веб-адрес Lumi на другом компьютере в этой сети.</value></data>
+  <data name="HubWebDraft" xml:space="preserve"><value>Часть неотправленных данных нельзя восстановить. Перед сменой компьютера завершите работу с ними или удалите их.</value></data>
+  <data name="HubWebOpenFailed" xml:space="preserve"><value>Не удалось открыть веб-приложение на этом компьютере. Попробуйте ещё раз.</value></data>
+  <data name="HubScan" xml:space="preserve"><value>Отсканируйте QR-код настройки Android камерой телефона или введите адрес компьютера.</value></data>
+  <data name="HubForget" xml:space="preserve"><value>Удалить сохранённое подключение? Чтобы отозвать доступ, удалите это устройство и на другом компьютере.</value></data>
+  <data name="HubPair" xml:space="preserve"><value>На другом компьютере откройте Настройки → Устройства → Доступ к этому компьютеру → Привязать компьютер и введите здесь шестизначный код.</value></data>
+  <data name="HubBusy" xml:space="preserve"><value>Завершите действие или сохраните изменения перед переключением.</value></data>
+  <data name="PairWaiting" xml:space="preserve"><value>Ожидание подтверждения на {0}…</value></data>
+  <data name="PairCompare" xml:space="preserve"><value>Убедитесь, что номера совпадают, и выберите «Разрешить и запомнить» на компьютере.</value></data>
+  <data name="PairUseCode" xml:space="preserve"><value>Ввести код</value></data>
+  <data name="PairRequest" xml:space="preserve"><value>Запросить доступ</value></data>
+  <data name="PairRequestBusy" xml:space="preserve"><value>Другой запрос активен или только что закрыт. Повторите попытку чуть позже.</value></data>
+  <data name="PairNotApproved" xml:space="preserve"><value>Запрос отклонён или истёк. Доступ не предоставлен.</value></data>
+  <data name="PairInvitationExpired" xml:space="preserve"><value>Приглашение уже использовано или истекло. Отсканируйте новый QR-код на компьютере.</value></data>
 </root>

@@ -156,6 +156,22 @@ export function getOrigin() {
     return globalThis.location.origin;
 }
 
+export function openComputerWebApp(origin) {
+    // Start a new document. Never carry a pairing fragment, chat, notification or renderer choice.
+    try {
+        const url = new URL(origin);
+        if (url.origin !== origin || !['http:', 'https:'].includes(url.protocol)
+            || origin === getOrigin() || hasPendingNativeInput())
+            return false;
+        url.pathname = '/app/';
+        globalThis.location.assign(url.href);
+        return true;
+    } catch (error) {
+        console.warn('[Lumi PWA] Could not open the selected computer.', error.name);
+        return false;
+    }
+}
+
 export function getLanguage() {
     return globalThis.lumiLocalization?.language ?? 'en';
 }

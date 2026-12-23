@@ -10,7 +10,11 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Mobile.Services;
@@ -21,6 +25,8 @@ using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.Services.Storage;
 using Lumi.ViewModels;
+using Lumi.Views;
+using StrataTheme.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -414,6 +420,623 @@ public sealed class RemoteEndToEndTests
     }
 
     [Fact]
+    public Task HubSwitchKeepsDesktopDensityAndTheWindowsSidebarWidth() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(data => data.Chats.Add(new Chat { Title = "Remote design notes" }), null);
+        var hub = viewer.Main.Hub;
+        var window = new MainWindow { Width = 820, Height = 720, DataContext = viewer.Main };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var sidebarWidth = window.FindControl<Border>("SidebarBorder")!.Bounds.Width;
+            var local = window.GetVisualDescendants().OfType<StrataChatComposer>().Single(c => c.IsEffectivelyVisible);
+            var localInput = local.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_Input");
+            viewer.Main.SettingsVM.Devices!.OpenCommand.Execute(null);
+            Assert.True(hub.IsOpen);
+            hub.Address = host.BaseUrl;
+            await hub.ConnectCommand.ExecuteAsync(null);
+            hub.Code = host.Server.BeginComputerPairing();
+            await hub.PairCommand.ExecuteAsync(null);
+            Assert.Null(hub.Error);
+            await WaitAsync(() => hub.Session is { IsConnected: true, HasLaunchpadTabs: true },
+                "the remote launchpad to arrive");
+            window.UpdateLayout();
+            var remote = Assert.Single(window.GetVisualDescendants().OfType<RemoteChatHost>());
+            var drawer = remote.GetVisualDescendants().OfType<StrataNavigationDrawer>().Single();
+            Assert.Equal(sidebarWidth, drawer.PanelWidth, 1);
+            var categories = remote.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WelcomeTabs");
+            Assert.NotEmpty(categories.GetRealizedContainers());
+            Assert.All(categories.GetRealizedContainers(), tab =>
+                Assert.InRange(tab.TranslatePoint(new Point(tab.Bounds.Width, 0), categories)!.Value.X, 0, categories.Bounds.Width + 1));
+            var actions = remote.GetVisualDescendants().OfType<Button>().Where(b => b.Name is
+                "DrawerCollapseButton" or "DrawerNewChatButton" or "MenuButton" or "NewChatButton").ToArray();
+            Assert.Equal(["DrawerCollapseButton", "DrawerNewChatButton"],
+                actions.Where(b => b.IsEffectivelyVisible).Select(b => b.Name).Order());
+            hub.Session!.ToggleDrawerCommand.Execute(null);
+            Assert.Equal(["MenuButton", "NewChatButton"],
+                actions.Where(b => b.IsEffectivelyVisible).Select(b => b.Name).Order());
+            var composer = remote.GetVisualDescendants().OfType<StrataChatComposer>().Single(c => c.IsEffectivelyVisible);
+            var remoteInput = composer.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_Input");
+            Assert.Equal(localInput.FontSize, remoteInput.FontSize);
+            Assert.Equal(localInput.FontFamily, remoteInput.FontFamily);
+            Assert.False(composer.IsCompact);
+            Assert.False(local.IsEffectivelyVisible);
+            var shell = hub.Session;
+            shell.SelectPlace(MobilePlace.Settings);
+            window.UpdateLayout();
+            var settings = remote.GetVisualDescendants().OfType<Lumi.Mobile.Views.MobileSettingsView>().Single();
+            Assert.True(settings.IsEffectivelyVisible);
+            Assert.True(settings.FindControl<StackPanel>("ChatDefaultsSettings")!.IsEffectivelyVisible);
+            Assert.Contains(shell.HostName, settings.FindControl<TextBlock>("ChatDefaultsHost")!.Text);
+            Assert.False(settings.FindControl<Button>("SettingsAppearanceRow")!.IsEffectivelyVisible);
+            Assert.False(settings.FindControl<ToggleSwitch>("SendWithEnterSwitch")!.IsEffectivelyVisible);
+            Assert.True(settings.FindControl<TextBlock>("HubLocalSettingsHint")!.IsEffectivelyVisible);
+            Assert.Same(shell, hub.Session);
+            Assert.Equal(0, viewer.Main.SelectedNavIndex);
+            await hub.LocalCommand.ExecuteAsync(null);
+            Assert.True(local.IsEffectivelyVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.HubEnabled = true;
+        data.Settings.SidebarWidth = 308;
+        data.Settings.ShowAnimations = false;
+    });
+
+    [Fact]
+    public Task HubSwitchRestoresDraftOnEachComputerWithoutFollowingTheHostWindow() => RunAsync(async viewer =>
+    {
+        var sharedId = Guid.NewGuid();
+        await using var first = CreateRig(data => data.Chats.Add(new Chat { Id = sharedId, Title = "First" }), null);
+        await using var second = CreateRig(data => data.Chats.Add(new Chat { Id = sharedId, Title = "Second" }), null);
+        var hub = viewer.Main.Hub;
+        viewer.Main.ChatVM.PromptText = "Local draft";
+        first.Main.ChatVM.PromptText = "Do not replace this";
+        await PairComputer(first);
+        var firstShell = Assert.IsType<MobileShellViewModel>(hub.Session);
+        Assert.True(firstShell.IsDesktopHub);
+        Assert.Equal("First", firstShell.ChatList.FindChat(sharedId)!.Title);
+        firstShell.OpenLinkedChat(sharedId);
+        await WaitAsync(() => firstShell.Chat.ChatId == sharedId && !firstShell.Chat.IsLoading, "first chat");
+        firstShell.Chat.PromptText = "Only for the first PC";
+        await firstShell.Chat.AttachFileAsync("hub-draft.txt", "Draft on the first PC"u8.ToArray());
+        var upload = Assert.Single(firstShell.Chat.Attachments);
+        Assert.StartsWith(TestProfile.Root, upload.Path, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Draft on the first PC", await File.ReadAllTextAsync(upload.Path));
+        Assert.False(viewer.Main.ChatVM.IsDisplayedSurface);
+
+        await PairComputer(second);
+        var secondShell = Assert.IsType<MobileShellViewModel>(hub.Session);
+        Assert.Equal("Second", secondShell.ChatList.FindChat(sharedId)!.Title);
+        secondShell.OpenLinkedChat(sharedId);
+        await WaitAsync(() => secondShell.Chat.ChatId == sharedId && !secondShell.Chat.IsLoading, "second chat");
+        Assert.Empty(secondShell.Chat.PromptText);
+        Assert.Empty(secondShell.Chat.Attachments);
+        Assert.False(firstShell.Client.IsEventStreamActive);
+        secondShell.Chat.PromptText = "Only for the second PC";
+
+        hub.Open();
+        var row = Assert.Single(hub.Rows, r => r.Computer.BaseUrl == first.BaseUrl);
+        await hub.ChooseCommand.ExecuteAsync(row);
+        await WaitAsync(() => hub.Session?.Chat.ChatId == sharedId && hub.Session?.IsConnected == true, "return to first PC");
+        Assert.Equal("Only for the first PC", hub.Session!.Chat.PromptText);
+        Assert.Equal(upload, Assert.Single(hub.Session.Chat.Attachments));
+        Assert.Equal("Do not replace this", first.Main.ChatVM.PromptText);
+        hub.Session.SelectPlace(MobilePlace.Settings);
+        Assert.True(hub.Session.IsSettingsPage);
+        Assert.Equal(0, viewer.Main.SelectedNavIndex);
+        hub.Session.SelectPlace(MobilePlace.Chats);
+        Assert.Equal("Only for the first PC", hub.Session.Chat.PromptText);
+        await hub.LocalCommand.ExecuteAsync(null);
+        Assert.Null(hub.Session);
+        Assert.True(viewer.Main.ChatVM.IsDisplayedSurface);
+        Assert.Equal("Local draft", viewer.Main.ChatVM.PromptText);
+        Assert.Equal(0, first.Main.SelectedNavIndex);
+
+        async Task PairComputer(Rig host)
+        {
+            hub.Open();
+            hub.Address = host.BaseUrl;
+            await hub.ConnectCommand.ExecuteAsync(null);
+            Assert.True(hub.PairTarget is not null, hub.Error);
+            hub.Code = host.Server.BeginComputerPairing();
+            await hub.PairCommand.ExecuteAsync(null);
+            Assert.Null(hub.Error);
+            await WaitAsync(() => hub.Session?.Client.BaseUrl == host.BaseUrl &&
+                hub.Session.ChatList.FindChat(sharedId) is not null, "new host bootstrap");
+        }
+    });
+
+    [Fact]
+    public Task HubRemembersOutgoingComputersSeparatelyFromTheirCredentialsAndIncomingGrants() => RunAsync(async viewer =>
+    {
+        var keys = new FakeSecureKeyStore();
+        var devices = new DesktopHubDeviceStore(viewer.DataStore, keys, () => null);
+        var target = new RemoteComputer("Other PC", "http://100.75.1.2:47653");
+        var pairing = await devices.LoadAsync(target);
+        pairing.HostId = Guid.NewGuid();
+        pairing.Token = "outgoing-test-credential";
+        await devices.RememberAsync(pairing);
+        var snapshot = AppDataSnapshotFactory.CreateIndexSnapshot(viewer.DataStore.Data);
+        Assert.DoesNotContain(pairing.Token, JsonSerializer.Serialize(snapshot.Settings, AppDataJsonContext.Default.UserSettings));
+        Assert.Empty(snapshot.Settings.RemotePairedDevices);
+        var reopened = new DesktopHubDeviceStore(new DataStore(snapshot), keys, () => null);
+        var saved = await reopened.LoadAsync(Assert.Single(reopened.Computers));
+        Assert.Equal(pairing.HostId, saved.HostId);
+        Assert.Equal(pairing.Token, saved.Token);
+        Assert.Empty((await reopened.LoadAsync(target with { BaseUrl = "http://100.75.1.3:47653" })).Token);
+        await reopened.ForgetAsync(target);
+        Assert.Empty(reopened.Computers);
+        Assert.Equal(0, keys.Count);
+    });
+
+    [Fact]
+    public Task HubCanLeaveAnOfflineHostAndReconnectButRevocationRequiresPairingAgain() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(null, null);
+        var hub = viewer.Main.Hub;
+        viewer.Main.ChatVM.PromptText = "Local only";
+        var address = host.BaseUrl;
+        Assert.Null(await HubDiscovery.FindComputerAsync(address, null, default));
+        host.Main.SettingsVM.HubEnabled = true;
+        Assert.Null(await HubDiscovery.FindComputerAsync(address, null, default));
+        host.Main.SettingsVM.RemoteAccessEnabled = false;
+        Assert.False(host.Server.IsRunning);
+        host.Main.SettingsVM.HubDiscoverable = true;
+        Assert.True(host.Server.IsRunning);
+        Assert.True(host.Main.SettingsVM.RemoteAccessEnabled);
+        Assert.Null(await HubDiscovery.FindComputerAsync(address, null, default, RemoteNetwork.DevTunnel));
+        Assert.Null(await HubDiscovery.FindComputerAsync(address, null, default, ownInstance: host.Server.InstanceId));
+        var found = await HubDiscovery.FindComputerAsync(address, null, default);
+        Assert.Equal(address, found?.BaseUrl);
+        Assert.Null(host.Main.SettingsVM.DeviceRequest);
+        hub.Open();
+        hub.Address = address;
+        var connecting = hub.ConnectCommand.ExecuteAsync(null);
+        await WaitAsync(() => host.Main.SettingsVM.DeviceRequest is not null && hub.Approval.MatchNumber.Length != 0,
+            "the two screens to show the same request");
+        var request = host.Main.SettingsVM.DeviceRequest!;
+        Assert.True(request.IsComputer);
+        Assert.Equal(request.MatchNumber, hub.Approval.MatchNumber);
+        Assert.Empty(host.DataStore.SnapshotRemotePairedDevices());
+        Assert.Null(hub.Session);
+        host.Main.SettingsVM.AllowDeviceCommand.Execute(request);
+        await connecting;
+        await WaitAsync(() => hub.Session?.IsConnected == true, "the paired computer");
+        var device = Assert.Single(host.DataStore.SnapshotRemotePairedDevices());
+        Assert.True(device.IsComputer);
+        hub.Session!.Chat.PromptText = "Never for this PC";
+        host.Main.SettingsVM.HubDiscoverable = false;
+        Assert.False(host.Server.IsRunning);
+        Assert.False(host.Main.SettingsVM.RemoteAccessEnabled);
+        Assert.Null(await HubDiscovery.FindComputerAsync(address, null, default));
+        Assert.Single(host.DataStore.SnapshotRemotePairedDevices());
+        await hub.LocalCommand.ExecuteAsync(null);
+
+        hub.Open();
+        await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows));
+        await WaitAsync(() => hub.Session?.Client.State is RemoteLinkState.Error or RemoteLinkState.Offline,
+            "the saved destination to be unreachable");
+        Assert.True(hub.IsRemote);
+        Assert.False(hub.Session!.IsConnected);
+        Assert.Equal("Local only", viewer.Main.ChatVM.PromptText);
+        await hub.LocalCommand.ExecuteAsync(null);
+        Assert.Null(hub.Session);
+
+        host.Main.SettingsVM.HubDiscoverable = true;
+        hub.Open();
+        await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows));
+        await WaitAsync(() => hub.Session?.IsConnected == true, "reconnecting after the host restart");
+        Assert.Equal("Never for this PC", hub.Session!.Chat.PromptText);
+        Assert.Null(host.Main.SettingsVM.DeviceRequest);
+        Assert.True(await host.Server.RevokeDeviceAsync(device.DeviceId));
+        await WaitAsync(() => hub.IsOpen && hub.Session?.IsPaired == false && hub.Rows.Count == 0,
+            "a revoked grant to leave the saved computers");
+        Assert.NotEmpty(hub.Error!);
+        Assert.Equal("Local only", viewer.Main.ChatVM.PromptText);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task HubPairingSurvivesSwitchingWindowsToApproveOnTheOtherComputer(bool useCode) => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(null, null);
+        var settings = host.Main.SettingsVM;
+        settings.ShareThisComputerCommand.Execute(null);
+        var hub = viewer.Main.Hub;
+        var window = new MainWindow { DataContext = viewer.Main };
+        window.Show();
+        try
+        {
+            var popup = window.FindControl<HubSwitcher>("HubSwitcher")!.FindControl<Popup>("HubPickerHost")!;
+            hub.Open();
+            window.UpdateLayout();
+            Assert.True(popup.IsOpen);
+            // The headless window posts Deactivated from Hide; activating a second window alone
+            // does not notify the first one.
+            window.Hide();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(hub.IsOpen);
+
+            window.Show();
+            hub.Open();
+            window.UpdateLayout();
+            hub.Address = host.BaseUrl;
+            var connecting = hub.ConnectCommand.ExecuteAsync(null);
+            await WaitAsync(() => settings.DeviceRequest is not null && hub.Approval.MatchNumber.Length == 4, "the match number");
+            var prompt = settings.DeviceRequest!;
+            if (useCode)
+            {
+                hub.Approval.UseCodeCommand.Execute(null);
+                await connecting;
+                await WaitAsync(() => settings.DeviceRequest is null, "the request to be withdrawn");
+            }
+
+            window.Hide();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.True(popup.IsOpen);
+            if (useCode)
+            {
+                var code = host.Server.BeginComputerPairing();
+                window.Show();
+                hub.Code = code;
+                await hub.PairCommand.ExecuteAsync(null);
+            }
+            else
+            {
+                Assert.Equal(prompt.MatchNumber, hub.Approval.MatchNumber);
+                settings.AllowDeviceCommand.Execute(prompt);
+                await connecting;
+            }
+            Assert.False(popup.IsOpen);
+            await WaitAsync(() => hub.Session?.IsConnected == true, "the pairing to complete");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.HubEnabled = true;
+        data.Settings.ShowAnimations = false;
+    });
+
+    [Fact]
+    public Task DeviceRequestFollowsThePrimaryWindowAndStartsFocusedOnReject() => RunAsync(async rig =>
+    {
+        var settings = rig.Main.SettingsVM;
+        settings.ShareThisComputerCommand.Execute(null);
+        var window = new MainWindow { IsPrimaryWindow = false, DataContext = rig.Main };
+        window.Show();
+        try
+        {
+            var phone = rig.Shell.Connect;
+            phone.ManualAddress = rig.BaseUrl;
+            var connecting = phone.ConnectManuallyCommand.ExecuteAsync(null);
+            await WaitAsync(() => settings.DeviceRequest is not null && phone.Approval.MatchNumber.Length == 4, "request");
+            var dialog = window.FindControl<DeviceRequestDialog>("DeviceRequestDialog")!.FindControl<StrataDialog>("RequestDialog")!;
+            T? InDialog<T>(string name) where T : Control =>
+                dialog.GetVisualDescendants().OfType<T>().FirstOrDefault(control => control.Name == name);
+            Assert.False(dialog.IsDialogOpen);
+            window.IsPrimaryWindow = true;
+            await WaitAsync(() => dialog.IsDialogOpen && InDialog<Button>("DeviceRejectButton")?.IsFocused == true,
+                "one focused approval dialog after promotion");
+            Assert.Equal(phone.Approval.MatchNumber, InDialog<TextBlock>("DeviceRequestNumber")!.Text);
+            var reject = InDialog<Button>("DeviceRejectButton")!;
+            reject.Command!.Execute(reject.CommandParameter);
+            await connecting;
+            Assert.False(dialog.IsDialogOpen);
+            Assert.Empty(rig.DataStore.SnapshotRemotePairedDevices());
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.ShowAnimations = false;
+    });
+
+    [Fact]
+    public Task DeviceRequestRejectCancelAndExpiryNeverGrantAccess() => RunAsync(async rig =>
+    {
+        var settings = rig.Main.SettingsVM;
+        settings.ShareThisComputerCommand.Execute(null);
+        var phone = rig.Shell.Connect;
+        phone.ManualAddress = rig.BaseUrl;
+        var first = phone.ConnectManuallyCommand.ExecuteAsync(null);
+        await WaitAsync(() => settings.DeviceRequest is not null && phone.Approval.MatchNumber.Length > 0, "phone request");
+        var cancelled = settings.DeviceRequest!;
+        Assert.False(cancelled.IsComputer);
+        Assert.Equal(cancelled.MatchNumber, phone.Approval.MatchNumber);
+        phone.BackCommand.Execute(null);
+        await first;
+        await WaitAsync(() => settings.DeviceRequest is null, "cancel to dismiss the computer prompt");
+        Assert.True(phone.IsFindStep);
+
+        var second = phone.ConnectManuallyCommand.ExecuteAsync(null);
+        await WaitAsync(() => settings.DeviceRequest is not null && phone.Approval.MatchNumber.Length > 0, "second request");
+        settings.AllowDeviceCommand.Execute(cancelled);
+        Assert.NotNull(settings.DeviceRequest);
+        settings.RefreshRemoteState(DateTimeOffset.UtcNow + RemoteProtocol.PairingRequestLifetime + TimeSpan.FromSeconds(1));
+        await second;
+        Assert.Null(settings.DeviceRequest);
+        Assert.False(rig.Shell.IsPaired);
+
+        var third = phone.RequestApprovalCommand.ExecuteAsync(null);
+        await WaitAsync(() => settings.DeviceRequest is not null, "a fresh approval request");
+        settings.RejectDeviceCommand.Execute(settings.DeviceRequest);
+        await third;
+        Assert.NotEmpty(phone.ErrorText!);
+        Assert.False(phone.Approval.IsWaiting);
+        Assert.Null(settings.DeviceRequest);
+        Assert.Empty(rig.DataStore.SnapshotRemotePairedDevices());
+
+        phone.UseCodeCommand.Execute(null);
+        Assert.False(phone.CanRequestApproval);
+        phone.PairingCode = rig.Server.BeginPairing();
+        await phone.SubmitCodeCommand.ExecuteAsync(null);
+        Assert.True(rig.Shell.IsPaired);
+        Assert.False(Assert.Single(rig.DataStore.SnapshotRemotePairedDevices()).IsComputer);
+    });
+
+    [Fact]
+    public Task DeviceRequestCanUseCodeInsteadWithoutLeavingAnApprovalBehind() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(null, null);
+        var settings = host.Main.SettingsVM;
+        settings.ShareThisComputerCommand.Execute(null);
+        var hub = viewer.Main.Hub;
+        hub.Open();
+        hub.Address = host.BaseUrl;
+        var connecting = hub.ConnectCommand.ExecuteAsync(null);
+        await WaitAsync(() => hub.Approval.MatchNumber.Length == 4 && settings.DeviceRequest is not null, "approval");
+        hub.Approval.UseCodeCommand.Execute(null);
+        await connecting;
+        await WaitAsync(() => settings.DeviceRequest is null, "fallback to withdraw its request");
+        Assert.NotNull(hub.PairTarget);
+        Assert.False(hub.Approval.IsWaiting);
+        Assert.Empty(host.DataStore.SnapshotRemotePairedDevices());
+        hub.Code = host.Server.BeginComputerPairing();
+        await hub.PairCommand.ExecuteAsync(null);
+        await WaitAsync(() => hub.Session?.IsConnected == true, "pairing with the fallback code");
+    });
+
+    [Fact]
+    public Task DeviceAvailabilityKeepsLegacyPhonesPrivateUntilTheOwnerChooses() => RunAsync(async rig =>
+    {
+        var settings = rig.Main.SettingsVM;
+        var pair = await rig.Client.PairAsync(rig.BaseUrl, rig.Server.BeginPairing(), default);
+        Assert.True(pair.Ok);
+        Assert.True(settings.HasLegacyPhoneAccess);
+        Assert.Null((await rig.Client.HelloAsync(rig.BaseUrl, default))!.DiscoveryNetwork);
+        settings.PausePhoneAccessCommand.Execute(null);
+        Assert.False(rig.Server.IsRunning);
+        Assert.False(settings.HasLegacyPhoneAccess);
+        Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+        settings.ShareThisComputerCommand.Execute(null);
+        Assert.True(rig.Server.IsRunning);
+        Assert.False(settings.HasLegacyPhoneAccess);
+        var hello = await rig.Client.HelloAsync(rig.BaseUrl, default);
+        Assert.True(hello!.IsPaired);
+        Assert.Equal(RemoteNetwork.Tailscale, hello.DiscoveryNetwork);
+        // Isolated profiles don't enumerate real peers without an explicit preview port list.
+        Assert.Empty(await HubDiscovery.FindAsync(rig.DataStore.Data.Settings, hello.InstanceId, default));
+        settings.SelectMobileDevTunnelCommand.Execute(null);
+        Assert.Equal(RemoteNetwork.DevTunnel, settings.PendingDeviceNetwork);
+        Assert.Equal(RemoteNetwork.Tailscale, rig.DataStore.Data.Settings.DeviceNetwork);
+        settings.CancelDeviceNetworkChangeCommand.Execute(null);
+        Assert.True(rig.Server.IsRunning);
+        settings.SelectMobileDevTunnelCommand.Execute(null);
+        settings.ChangeDeviceNetworkCommand.Execute(null);
+        Assert.False(rig.Server.IsRunning);
+        Assert.Equal(RemoteNetwork.DevTunnel, rig.DataStore.Data.Settings.DeviceNetwork);
+        Assert.False(settings.HubDiscoverable);
+        Assert.Empty(rig.DataStore.Data.Settings.RemoteDevTunnelId);
+        settings.SelectMobileTailscaleCommand.Execute(null);
+        settings.HubDiscoverable = true;
+        settings.HubEnabled = false;
+        Assert.False(rig.Server.IsRunning);
+        Assert.False(settings.HubDiscoverable);
+        Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+    });
+
+    [Fact]
+    public Task DevicesManageOnlyTheSelectedHostAndRequireAComputerCode() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(data =>
+        {
+            var chat = new Chat { Title = "Host job chat" };
+            data.Chats.Add(chat);
+            data.BackgroundJobs.Add(new BackgroundJob
+            {
+                Name = "Host job", ChatId = chat.Id, Prompt = "Fixture", NextRunAt = DateTimeOffset.Now.AddDays(1)
+            });
+            data.Memories.Add(new Memory { Key = "Host memory", Content = "On the other computer" });
+        }, null);
+        var hub = viewer.Main.Hub;
+        var local = viewer.DataStore.Data;
+        var peer = host.DataStore.Data;
+        var localSuggestions = local.Settings.SuggestFollowUps;
+        var originalSuggestions = peer.Settings.SuggestFollowUps;
+        host.Main.ChatVM.PromptText = "Host draft";
+        hub.Open();
+        hub.Address = host.BaseUrl;
+        await hub.ConnectCommand.ExecuteAsync(null);
+        hub.Code = host.Server.BeginPairing();
+        await hub.PairCommand.ExecuteAsync(null);
+        Assert.NotNull(hub.Error);
+        Assert.Null(hub.Session);
+        Assert.Empty(peer.Settings.RemotePairedDevices);
+
+        host.Main.SettingsVM.PairComputerCommand.Execute(null);
+        hub.Code = host.Main.SettingsVM.RemotePairingCode;
+        Assert.False((await host.Client.PairAsync(host.BaseUrl, hub.Code, default)).Ok);
+        await hub.PairCommand.ExecuteAsync(null);
+        Assert.Null(hub.Error);
+        var shell = Assert.IsType<MobileShellViewModel>(hub.Session);
+        await WaitAsync(() => shell.IsConnected && shell.HasChatDefaults, "computer settings on the client");
+        Assert.Equal(1, shell.Library.MemoryCount);
+        var catalog = await shell.Client.GetSnapshotAsync(null, default, new RemoteEventSubscription { ScopedPayloads = true });
+        Assert.Equal(1, catalog!.Library.CatalogMemoryCount);
+        Assert.Empty(catalog.Library.Memories);
+        Assert.Empty(catalog.Library.Jobs);
+        var grant = Assert.Single(peer.Settings.RemotePairedDevices);
+        Assert.True(grant.IsComputer);
+        Assert.False(await host.Server.SetBrowserAccessAsync(grant.DeviceId, grant.PairedAt, true));
+        Assert.False(host.Server.EventHub!.HasForegroundClient());
+        shell.Chat.PromptText = "Visiting draft";
+        shell.SelectPlace(MobilePlace.Jobs);
+        await WaitAsync(() => shell.Library.Entries.Any(e => e.Name == "Host job"), "host jobs");
+        await shell.Library.ToggleEntryCommand.ExecuteAsync(Assert.Single(shell.Library.Entries));
+        Assert.False(Assert.Single(peer.BackgroundJobs).IsEnabled);
+
+        shell.SelectPlace(MobilePlace.Customize);
+        shell.Library.Section = LibrarySection.Skills;
+        shell.Library.BeginCreateCommand.Execute(null);
+        shell.Library.EditName = "Remote notes";
+        shell.Library.EditBody = "Read the notes.";
+        await hub.LocalCommand.ExecuteAsync(null);
+        Assert.Same(shell, hub.Session);
+        Assert.NotEmpty(hub.Error!);
+        hub.IsOpen = false;
+        await shell.Library.SaveCommand.ExecuteAsync(null);
+        Assert.Contains(peer.Skills, s => s.Name == "Remote notes");
+
+        shell.SelectPlace(MobilePlace.Settings);
+        shell.OpenChatDefaultPickerCommand.Execute(RemoteProtocol.ChatDefaults.SuggestFollowUps);
+        await shell.PickChatDefaultCommand.ExecuteAsync(Assert.Single(shell.ChatDefaultChoices, c => !c.IsSelected));
+        Assert.Equal(!originalSuggestions, peer.Settings.SuggestFollowUps);
+        shell.ShowMemoriesCommand.Execute(null);
+        await WaitAsync(() => shell.Library.Entries.Any(e => e.Name == "Host memory"), "host memories");
+        shell.Library.BeginCreateCommand.Execute(null);
+        shell.Library.EditName = "From the laptop";
+        shell.Library.EditBody = "Belongs to the desktop.";
+        await shell.Library.SaveCommand.ExecuteAsync(null);
+        Assert.Contains(peer.Memories, m => m.Key == "From the laptop");
+
+        shell.SelectPlace(MobilePlace.Chats);
+        Assert.Same(shell, hub.Session);
+        Assert.Equal("Visiting draft", shell.Chat.PromptText);
+        Assert.Equal("Host draft", host.Main.ChatVM.PromptText);
+        Assert.Null(host.Main.ChatVM.CurrentChat);
+        Assert.Empty(local.Memories);
+        Assert.Empty(local.Skills);
+        Assert.Empty(local.BackgroundJobs);
+        Assert.Equal(localSuggestions, local.Settings.SuggestFollowUps);
+    });
+
+    [Fact]
+    public Task HubGrantReachesNeitherPhoneOnlyFeaturesNorTheHostsOwnWindow() => RunAsync(async rig =>
+    {
+        var code = rig.Server.BeginComputerPairing();
+        Assert.False((await rig.Client.PairAsync(rig.BaseUrl, code, default)).Ok);
+        await using var client = new LumiRemoteClient("hub-test", "Test PC") { IsDesktop = true };
+        var pair = await client.PairAsync(rig.BaseUrl, code, default);
+        Assert.True(pair.Ok, pair.Error);
+        Assert.True((await client.HelloAsync(rig.BaseUrl, default))!.IsPaired);
+        var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+        Assert.True(device.IsComputer);
+        Assert.False(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+        rig.Main.SettingsVM.RefreshRemoteState(DateTimeOffset.UtcNow);
+        Assert.False(Assert.Single(rig.Main.SettingsVM.RemoteDevices).ShowLiveBrowser);
+        var denied = await client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.InstallVoice), default);
+        Assert.False(denied.Ok);
+        Assert.Equal(Loc.Get("Hub_NotAllowed"), denied.Error);
+        rig.Main.ChatVM.PromptText = "Visible PC draft";
+        var created = await client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.CreateChat)
+            .With("title", "Remote only").With("open", "true"), default);
+        Assert.True(created.Ok, created.Error);
+        Assert.Null(rig.Main.ChatVM.CurrentChat);
+        Assert.Equal("Visible PC draft", rig.Main.ChatVM.PromptText);
+        Assert.Equal(created.ChatId, Assert.Single(rig.DataStore.Data.Chats).Id);
+        await rig.Server.RevokeDeviceAsync(client.DeviceId);
+        Assert.False((await client.HelloAsync(rig.BaseUrl, default))!.IsPaired);
+    });
+
+    [Fact]
+    public Task HubTunnelCarriesPairingEventsCommandsAndUploadsWithoutSharingTheGatewayGrant() => RunAsync(async host =>
+    {
+        const string origin = "https://lumi-0123456789abcdef0123456789abcdef-47653.uks1.devtunnels.ms";
+        var gateway = new TestTunnelGateway(host.BaseUrl);
+        var transport = new HubDevTunnel(origin, _ => Task.FromResult(new HubDevTunnel.Grant(
+            new RemoteTunnelAccess { Token = "fixture", ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) },
+            _ => Task.CompletedTask)), gateway);
+        await using var client = new LumiRemoteClient("laptop", "Laptop", transport) { IsDesktop = true };
+        var pair = await client.PairAsync(origin, host.Server.BeginComputerPairing(), default);
+        Assert.True(pair.Ok, pair.Error);
+        Assert.True((await client.HelloAsync(origin, default))!.IsPaired);
+
+        var snapshots = 0;
+        client.FrameReceived += frame =>
+        {
+            if (frame.Event == RemoteProtocol.Events.Snapshot)
+                Interlocked.Increment(ref snapshots);
+        };
+        await client.StartEventStreamAsync();
+        await WaitAsync(() => Volatile.Read(ref snapshots) > 0, "the tunnel's initial snapshot");
+        var created = await client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.CreateChat)
+            .With("title", "From the laptop"), default);
+        Assert.True(created.Ok, created.Error);
+        var uploaded = await client.UploadAsync("draft.txt", "Hub"u8.ToArray(), default);
+        Assert.True(uploaded.Ok, uploaded.Error);
+        Assert.StartsWith(TestProfile.Root, uploaded.Path!, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("Hub", await File.ReadAllTextAsync(uploaded.Path!));
+        await client.StopEventStreamAsync();
+        var before = Volatile.Read(ref snapshots);
+        await client.StartEventStreamAsync();
+        await WaitAsync(() => Volatile.Read(ref snapshots) > before, "the tunnel's second snapshot");
+        var page = await client.GetChatsAsync(0, 10, "laptop", null, default);
+        Assert.Equal(created.ChatId, Assert.Single(page!.Groups.SelectMany(g => g.Chats)).Id);
+        Assert.Null(host.Main.ChatVM.CurrentChat);
+    });
+
+    // Stand in only for Microsoft's HTTPS hop. The request still goes through the real client,
+    // the native tunnel handler, the loopback listener and Lumi's own pairing/authorization.
+    private sealed class TestTunnelGateway(string address) : DelegatingHandler(
+        new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false })
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("tunnel fixture", Assert.Single(request.Headers.GetValues("X-Tunnel-Authorization")));
+            request.Headers.Remove("X-Tunnel-Authorization");
+            request.RequestUri = new Uri(address + request.RequestUri!.PathAndQuery);
+            return base.SendAsync(request, ct);
+        }
+    }
+
+    [Fact]
+    public Task HubWindowsUsingTheSamePairingKeepIndependentChats() => RunAsync(async rig =>
+    {
+        using var events = new RemoteEventHub(rig.DataStore, rig.Main, () => []);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var original = Guid.NewGuid();
+        var destination = Guid.NewGuid();
+        using var a = events.AddClient(Stream.Null, "laptop", subscription: new() { WindowId = first, ChatId = original });
+        using var b = events.AddClient(Stream.Null, "laptop", subscription: new() { WindowId = second, ChatId = original });
+        await events.UpdateSubscriptionAsync("laptop", new() { WindowId = second, Generation = 1, ChatId = destination });
+        Assert.True(a.WantsChat(original));
+        Assert.False(a.WantsChat(destination));
+        Assert.True(b.WantsChat(destination));
+        Assert.False(b.WantsChat(original));
+        Assert.False(events.IsChatOnPhoneScreen(destination));
+        Assert.False(events.HasForegroundClient());
+        using var phone = events.AddClient(Stream.Null, "phone", subscription: new() { ChatId = destination });
+        Assert.True(events.IsChatOnPhoneScreen(destination));
+        Assert.True(events.HasForegroundClient());
+    });
+
+    [Fact]
     public Task DevTunnelWithoutVerifiedHostRejectsAssetsHandshakeAndPairedApi() => RunAsync(async rig =>
     {
         await PairAsync(rig);
@@ -532,11 +1155,11 @@ public sealed class RemoteEndToEndTests
                 Assert.True(rig.Main.SettingsVM.IsMobileTailscaleSelected);
 
                 rig.Main.SettingsVM.SelectMobileLocalNetworkCommand.Execute(null);
-                Assert.True(rig.Main.SettingsVM.UseLocalNetworkForMobile);
+                Assert.Equal(RemoteNetwork.LocalNetwork, rig.Main.SettingsVM.DeviceNetwork);
                 Assert.True(rig.Main.SettingsVM.IsMobileLocalNetworkSelected);
 
                 rig.Main.SettingsVM.SelectMobileTailscaleCommand.Execute(null);
-                Assert.False(rig.Main.SettingsVM.UseLocalNetworkForMobile);
+                Assert.Equal(RemoteNetwork.Tailscale, rig.Main.SettingsVM.DeviceNetwork);
                 Assert.True(rig.Main.SettingsVM.IsMobileTailscaleSelected);
             },
             tailscaleAddressProvider: Provider);
@@ -628,6 +1251,8 @@ public sealed class RemoteEndToEndTests
                     await rig.Client.GetTranscriptAsync(chatId, CancellationToken.None));
 
                 Assert.NotEqual(firstHello.InstanceId, secondHello.InstanceId);
+                Assert.NotNull(firstHello.HostId);
+                Assert.Equal(firstHello.HostId, secondHello.HostId);
                 Assert.Equal(secondHello.InstanceId, secondTranscript.RevisionEpoch);
                 Assert.NotEqual(firstTranscript.RevisionEpoch, secondTranscript.RevisionEpoch);
             },
@@ -2385,6 +3010,113 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public async Task DeviceSetupOffersOnlyPhoneLinksThatTheDesktopCanServe()
+    {
+        var webRoot = NewTempDir();
+        Directory.CreateDirectory(webRoot);
+        var previous = Environment.GetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT");
+        Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", webRoot);
+        try
+        {
+            IReadOnlySet<IPAddress> Addresses() => new HashSet<IPAddress> { IPAddress.Parse("100.64.0.10") };
+            File.WriteAllText(Path.Combine(webRoot, "index.html"), "unpublished source");
+            await RunAsync(async rig =>
+            {
+                var settings = rig.Main.SettingsVM;
+                settings.ShareThisComputerCommand.Execute(null);
+                await WaitAsync(() => settings.IsMobileTailscaleAvailable, "the Tailscale address in Settings");
+                Assert.False(settings.ShowMobileAppChoices);
+                Assert.Equal(Loc.Get("Remote_WebAppUnavailable"), settings.PhoneSetupIssue);
+                settings.StartMobileWebSetupCommand.Execute(null);
+                Assert.False(settings.ShowPhoneInvitation);
+                Assert.Null(rig.Server.ActivePairingCode);
+            }, tailscaleAddressProvider: Addresses);
+
+            File.WriteAllText(Path.Combine(webRoot, "android.html"), "installer");
+            File.WriteAllText(Path.Combine(webRoot, "android-install.js"), "script");
+            await RunAsync(async rig =>
+            {
+                var settings = rig.Main.SettingsVM;
+                settings.ShareThisComputerCommand.Execute(null);
+                await WaitAsync(() => settings.IsMobileTailscaleAvailable, "the Tailscale address in Settings");
+                Assert.False(settings.IsMobileSetupChoiceEnabled);
+                Assert.True(settings.IsMobileAndroidSetupChoiceEnabled);
+                settings.StartMobileAndroidSetupCommand.Execute(null);
+                Assert.True(settings.ShowPhoneInvitation);
+                Assert.Contains("/app/android.html?", settings.MobileSetupQrValue);
+            }, tailscaleAddressProvider: Addresses);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", previous);
+            Directory.Delete(webRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DevicePhoneQrIsIntentionalSingleUseAndCannotGrantComputerAccess()
+    {
+        var webRoot = NewTempDir();
+        MobileOnboardingTests.WritePhoneAssets(webRoot);
+        var previous = Environment.GetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT");
+        Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", webRoot);
+        try
+        {
+            await RunAsync(async rig =>
+            {
+                var settings = rig.Main.SettingsVM;
+                settings.ShareThisComputerCommand.Execute(null);
+                await rig.Server.RefreshNetworkAddressesNowAsync();
+                Assert.Null(rig.Server.PhoneInvitation);
+                settings.StartMobileAndroidSetupCommand.Execute(null);
+                var invitation = Assert.IsType<string>(rig.Server.PhoneInvitation);
+                Assert.Equal($"{settings.MobileSetupUrl}#lumi-pair={invitation}", settings.MobileSetupQrValue);
+                Assert.DoesNotContain(invitation, settings.MobileSetupUrl);
+                var code = settings.RemotePairingCode;
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+                async Task<bool> RedeemAsync(string ticket, bool asComputer = false)
+                {
+                    var request = new RemotePairRequest
+                    {
+                        DeviceId = "other", DeviceName = "Other", Method = RemotePairMethod.Invitation,
+                        Ticket = ticket, IsComputer = asComputer
+                    };
+                    using var reply = await http.PostAsync(rig.BaseUrl + RemoteProtocol.Routes.Pair, new StringContent(
+                        JsonSerializer.Serialize(request, RemoteJsonContext.Default.RemotePairRequest), Encoding.UTF8, "application/json"));
+                    return reply.IsSuccessStatusCode;
+                }
+                Assert.False(await RedeemAsync(invitation, asComputer: true));
+                Assert.Empty(rig.DataStore.SnapshotRemotePairedDevices());
+                await rig.Shell.HandleConnectionLaunchAsync(new MobileConnectionLaunchRequest(rig.BaseUrl, invitation));
+                Assert.False(rig.Shell.IsPaired);
+                await rig.Shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
+                await WaitAsync(() => rig.Shell.IsConnected, "QR pairing without code entry or an approval");
+                Assert.False(Assert.Single(rig.DataStore.SnapshotRemotePairedDevices()).IsComputer);
+                Assert.Null(settings.DeviceRequest);
+                Assert.Null(rig.Server.PhoneInvitation);
+                Assert.False(await RedeemAsync(invitation));
+                await using var other = new LumiRemoteClient("other", "Other");
+                Assert.False((await other.PairAsync(rig.BaseUrl, code, default)).Ok);
+                settings.StartMobileWebSetupCommand.Execute(null);
+                var next = Assert.IsType<string>(rig.Server.PhoneInvitation);
+                Assert.NotEqual(invitation, next);
+                Assert.True((await other.PairAsync(rig.BaseUrl, settings.RemotePairingCode, default)).Ok);
+                Assert.False(await RedeemAsync(next));
+                settings.StartMobileAndroidSetupCommand.Execute(null);
+                var expired = Assert.IsType<string>(rig.Server.PhoneInvitation);
+                settings.RefreshRemoteState(DateTimeOffset.UtcNow + RemoteProtocol.PairingCodeLifetime + TimeSpan.FromSeconds(1));
+                Assert.False(await RedeemAsync(expired));
+                Assert.Empty(settings.MobileSetupQrValue);
+            }, tailscaleAddressProvider: () => new HashSet<IPAddress> { IPAddress.Parse("100.64.0.10") });
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", previous);
+            Directory.Delete(webRoot, recursive: true);
+        }
+    }
+
+    [Fact]
     public Task PairingFailedAttemptLimitIsResetByANewCode() => RunAsync(async rig =>
     {
         var firstCode = rig.Server.BeginPairing();
@@ -2436,8 +3168,7 @@ public sealed class RemoteEndToEndTests
     public async Task DeferredMobileSetupKeepsItsPairingExpiryTimer()
     {
         var webRoot = NewTempDir();
-        Directory.CreateDirectory(webRoot);
-        File.WriteAllText(Path.Combine(webRoot, "index.html"), "<html>Lumi test</html>");
+        MobileOnboardingTests.WritePhoneAssets(webRoot);
         var previousWebRoot = Environment.GetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT");
         Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", webRoot);
         IReadOnlySet<IPAddress> available = new HashSet<IPAddress>();
@@ -2458,9 +3189,10 @@ public sealed class RemoteEndToEndTests
                     if (shortened || rig.Server.ActivePairingCode is null)
                         return;
                     shortened = true;
-                    typeof(LumiRemoteServer).GetField("_pairingCodeExpiresAt",
-                            BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .SetValue(rig.Server, DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(500));
+                    var offer = typeof(LumiRemoteServer).GetField("_pairingOffer",
+                        BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Server)!;
+                    offer.GetType().GetProperty("ExpiresAt")!
+                        .SetValue(offer, DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(500));
                     settings.RefreshRemoteState(DateTimeOffset.UtcNow);
                 };
                 available = new HashSet<IPAddress> { IPAddress.Parse("100.64.0.10") };
@@ -2483,8 +3215,7 @@ public sealed class RemoteEndToEndTests
     public async Task TailscaleWebSetupKeepsHttpReadyUntilAnExplicitUpgradeAndCanSwitchBack()
     {
         var webRoot = NewTempDir();
-        Directory.CreateDirectory(webRoot);
-        File.WriteAllText(Path.Combine(webRoot, "index.html"), "<!doctype html><title>Lumi</title>");
+        MobileOnboardingTests.WritePhoneAssets(webRoot);
         var previousWebRoot = Environment.GetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT");
         Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", webRoot);
         var hasCertificates = false;
@@ -2496,6 +3227,7 @@ public sealed class RemoteEndToEndTests
                 return Task.FromResult(args[0] == "status"
                     ? JsonSerializer.Serialize(new
                     {
+                        Version = "1.104.0",
                         BackendState = "Running",
                         Self = new { DNSName = "desktop.example.ts.net." },
                         CertDomains = hasCertificates ? new[] { "desktop.example.ts.net" } : []
@@ -2539,12 +3271,22 @@ public sealed class RemoteEndToEndTests
                 Assert.Equal($"http://127.0.0.1:{port}", calls[^1][^1]);
                 Assert.DoesNotContain("--bg", calls[^1]);
 
+                Assert.Null((await rig.Client.HelloAsync(rig.BaseUrl, default))!.WebAppOrigin);
+                rig.DataStore.Data.Settings.HubEnabled = rig.DataStore.Data.Settings.HubDiscoverable = true;
+                var advertised = await HubDiscovery.FindComputerAsync(rig.BaseUrl, null, default);
+                Assert.Equal(rig.BaseUrl, advertised?.BaseUrl);
+                Assert.Equal(new Uri(settings.MobileSetupUrl).GetLeftPart(UriPartial.Authority), advertised!.WebAppOrigin);
+                rig.DataStore.Data.Settings.HubEnabled = rig.DataStore.Data.Settings.HubDiscoverable = false;
+
                 var callCount = calls.Count;
                 settings.DisableTailscaleHttpsCommand.Execute(null);
                 Assert.Equal(callCount, calls.Count);
                 Assert.Equal(http, settings.MobileSetupQrValue);
                 Assert.True(settings.IsMobileSetupReady);
                 Assert.False(rig.DataStore.Data.Settings.RemoteTailscaleHttpsEnabled);
+                settings.ShareThisComputerCommand.Execute(null);
+                var direct = await HubDiscovery.FindComputerAsync(rig.BaseUrl, null, default);
+                Assert.Equal(http, direct?.WebAppOrigin + "/app/");
             }, tailscaleAddressProvider: () => new HashSet<IPAddress> { IPAddress.Parse("100.64.0.10") },
                 tailscaleServe: serve);
         }
@@ -3761,9 +4503,9 @@ public sealed class RemoteEndToEndTests
         Assert.True(secondary.SettingsVM.RemoteAccessEnabled);
         Assert.Equal(Loc.Get("Remote_WaitingForConnection"), secondary.SettingsVM.RemoteStatusText);
 
-        rig.Main.SettingsVM.UseLocalNetworkForMobile = true;
+        rig.Main.SettingsVM.DeviceNetwork = RemoteNetwork.LocalNetwork;
         await WaitAsync(
-            () => secondary.SettingsVM.UseLocalNetworkForMobile
+            () => secondary.SettingsVM.DeviceNetwork == RemoteNetwork.LocalNetwork
                   && secondary.SettingsVM.RemoteStatusText.Contains("Listening", StringComparison.Ordinal),
             "the shared local-network transport selection");
     });
@@ -3777,6 +4519,32 @@ public sealed class RemoteEndToEndTests
 
         Assert.NotNull(hello);
         Assert.True(hello!.IsPaired);
+    });
+
+    [Fact]
+    public Task IdleWebKitStreamFollowsTheSnapshotWithAPing() => RunAsync(async rig =>
+    {
+        var pair = await rig.Client.PairAsync(rig.BaseUrl, rig.Server.BeginPairing(), default);
+        Assert.True(pair.Ok, pair.Error);
+        using var http = new HttpClient(new HttpClientHandler
+        {
+            UseProxy = false, AutomaticDecompression = DecompressionMethods.GZip
+        });
+        using var request = new HttpRequestMessage(HttpMethod.Get, rig.BaseUrl + RemoteProtocol.Routes.Events);
+        request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1");
+        request.Headers.Add(RemoteProtocol.DeviceIdHeader, rig.Client.DeviceId);
+        request.Headers.Add(RemoteProtocol.DeviceTokenHeader, pair.Token);
+
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        response.EnsureSuccessStatusCode();
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(deadline.Token));
+        var frames = new RemoteEventFrame.Reader();
+        var events = new List<string>();
+        while (events.Count < 2 && await reader.ReadLineAsync(deadline.Token) is { } line)
+            if (frames.Push(line) is { } frame)
+                events.Add(frame.Event);
+        Assert.Equal([RemoteProtocol.Events.Snapshot, RemoteProtocol.Events.Ping], events);
     });
 
     [Fact]

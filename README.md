@@ -122,18 +122,31 @@ The portable archive does not need FUSE, but still needs the platform's normal
 native runtime libraries. See the [platform reference](docs/development.md#embedded-browser)
 for the current source branch's browser dependencies and differences.
 
+### Devices
+
+In **Settings > Devices**, choose Tailscale, Dev Tunnel or
+local Wi-Fi. Turn on **Make this computer available** only on computers you
+want to reach. On first use, compare the numbers and approve on the destination
+computer. Then use the title bar to switch between computers. Choose **Off**
+to stop sharing and hide the switcher without forgetting pairings.
+On Android and in the web app, tap the computer name above the chat list.
+The web app opens the selected computer’s own page and uses its separate pairing.
+Chats, jobs, customization, memories and chat defaults follow the selected
+computer. See [Switching devices](docs/user-guide.md#devices).
+
 ### Mobile conversations
 
 Install the **Android APK from GitHub Releases**, not an app store, or use the
 mobile web/PWA on iPhone or Android. There is **no native iOS app**. On the
-desktop, open **Settings > Mobile** to enable access and pair the phone.
+desktop, open **Settings > Devices**, make the computer available and choose
+the phone app. Scan its single-use QR invitation to pair without typing a code.
 The desktop must stay running, awake and reachable: the phone is a companion,
 not a standalone AI host.
 
 Use Tailscale or an explicitly configured local-network connection for native
 Android. On macOS, Lumi also detects Tailscale directly from `Tailscale.app` in
 `/Applications` or `~/Applications`; installing its command on PATH is not required.
-**Microsoft Dev Tunnel mode is for the PWA only.** The owner signs in and pairs
+**Microsoft Dev Tunnel works with the desktop client and the web app, not native Android.** The owner signs in and pairs
 the browser once; a paired browser can reconnect after it closes without
 showing Microsoft again while its tunnel credential is current. See the
 [mobile reference](docs/user-guide.md#mobile-conversations) and

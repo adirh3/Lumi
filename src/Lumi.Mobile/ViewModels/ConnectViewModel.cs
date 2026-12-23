@@ -39,6 +39,7 @@ public sealed partial class ConnectViewModel : ObservableObject
     private readonly string? _fixedBaseUrl;
     private readonly string _fixedEndpointName;
     private CancellationTokenSource? _searchCts;
+    private MobileConnectionLaunchRequest? _invitation;
 
     [ObservableProperty] private ConnectStep _step = ConnectStep.FindPc;
     [ObservableProperty] private bool _isSearching;
@@ -49,6 +50,8 @@ public sealed partial class ConnectViewModel : ObservableObject
     [ObservableProperty] private DiscoveredHostViewModel? _selectedHost;
     [ObservableProperty] private string _targetHostName = "";
     [ObservableProperty] private bool _allowInsecureLanDiscovery;
+    [ObservableProperty] private bool _canRequestApproval;
+    public PairingApprovalViewModel Approval { get; } = new();
 
     public ConnectViewModel(
         LumiRemoteClient client,
@@ -104,13 +107,22 @@ public sealed partial class ConnectViewModel : ObservableObject
 
     public Task ApplyLaunchRequestAsync(MobileConnectionLaunchRequest request)
     {
+        if (IsBusy || Approval.IsWaiting)
+            return Task.CompletedTask;
         ErrorText = null;
+        _invitation = request;
         ManualAddress = request.BaseUrl;
         Step = ConnectStep.FindPc;
         StatusText = RequiresTrustedAddressConfirmation(request.BaseUrl)
             ? Strings.Get("AddressReadyTrust")
             : Strings.Get("AddressReady");
         return Task.CompletedTask;
+    }
+
+    internal void SetWebInvitation(string invitation)
+    {
+        if (_fixedBaseUrl is not null)
+            _invitation = new(_fixedBaseUrl, invitation);
     }
 
     partial void OnPairingCodeChanged(string value)
@@ -280,7 +292,19 @@ public sealed partial class ConnectViewModel : ObservableObject
 
             StatusText = null;
             PairingCode = "";
+            CanRequestApproval = _client.OffersPairingApproval(hello);
+            var invitation = _invitation;
+            _invitation = null;
+            if (invitation?.BaseUrl == _targetBaseUrl && invitation.Invitation is { } ticket && CanRequestApproval)
+            {
+                await CompletePairingAsync(await _client.ExchangePairingAsync(
+                    _targetBaseUrl, RemotePairMethod.Invitation, ticket, timeout.Token));
+                return;
+            }
             Step = ConnectStep.EnterCode;
+            // Opening a normal web link isn't a request to interrupt the computer's owner.
+            if (CanRequestApproval && !HasFixedEndpoint)
+                await RequestApprovalAsync();
         }
         catch (UriFormatException)
         {
@@ -300,9 +324,32 @@ public sealed partial class ConnectViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task RequestApprovalAsync()
+    {
+        if (!CanRequestApproval || !IsCodeStep || Approval.IsWaiting)
+            return;
+
+        ErrorText = null;
+        var response = await Approval.RequestAsync(_client, _targetBaseUrl, TargetHostName);
+        if (!IsCodeStep)
+            return;
+        if (response is null)
+            UseCode();
+        else
+            await CompletePairingAsync(response);
+    }
+
+    [RelayCommand]
+    private void UseCode()
+    {
+        ErrorText = null;
+        CanRequestApproval = false;
+    }
+
+    [RelayCommand]
     private async Task SubmitCodeAsync()
     {
-        if (!CanSubmitCode)
+        if (!CanSubmitCode || Approval.IsWaiting)
             return;
 
         ErrorText = null;
@@ -312,18 +359,7 @@ public sealed partial class ConnectViewModel : ObservableObject
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var response = await _client.PairAsync(_targetBaseUrl, PairingCode.Trim(), timeout.Token);
-
-            if (!response.Ok)
-            {
-                ErrorText = response.Error ?? Strings.Get("PairingFailed");
-                Step = ConnectStep.EnterCode;
-                return;
-            }
-
-            TargetHostName = string.IsNullOrWhiteSpace(response.HostName) ? TargetHostName : response.HostName;
-            StatusText = null;
-            await _onPaired(_targetBaseUrl, TargetHostName);
+            await CompletePairingAsync(await _client.PairAsync(_targetBaseUrl, PairingCode.Trim(), timeout.Token));
         }
         catch (OperationCanceledException)
         {
@@ -331,6 +367,29 @@ public sealed partial class ConnectViewModel : ObservableObject
             Step = ConnectStep.EnterCode;
         }
         catch (Exception ex)
+        {
+            ErrorText = ex.Message;
+            Step = ConnectStep.EnterCode;
+        }
+    }
+
+    private async Task CompletePairingAsync(RemotePairResponse response)
+    {
+        if (!response.Ok || string.IsNullOrEmpty(response.Token))
+        {
+            ErrorText = response.Error ?? Strings.Get("PairingFailed");
+            Step = ConnectStep.EnterCode;
+            return;
+        }
+
+        Step = ConnectStep.Connecting;
+        TargetHostName = string.IsNullOrWhiteSpace(response.HostName) ? TargetHostName : response.HostName;
+        StatusText = null;
+        try
+        {
+            await _onPaired(_targetBaseUrl, TargetHostName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ErrorText = ex.Message;
             Step = ConnectStep.EnterCode;
@@ -345,6 +404,8 @@ public sealed partial class ConnectViewModel : ObservableObject
 
     internal void Reset()
     {
+        Approval.UseCode();
+        _invitation = null;
         _searchCts?.Cancel();
         Hosts.Clear();
         PairingCode = "";
@@ -359,6 +420,7 @@ public sealed partial class ConnectViewModel : ObservableObject
     [RelayCommand]
     private void Back()
     {
+        Approval.UseCode();
         ErrorText = null;
         StatusText = null;
         Step = ConnectStep.FindPc;

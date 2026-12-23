@@ -443,7 +443,7 @@
 
       <!-- ═══ The open item: an island on the canvas, beside its list or on its own, as the chat is ═══ -->
       <layout:Island x:Name="LibraryDetailIsland"
-                     Frame="{Binding #LibraryIslandShapeProxy.Tag}"
+                     Frame="{Binding #LibraryIslandShapeProxy.Tag, TargetNullValue=0}"
                      Margin="{Binding #LibraryIslandMarginProxy.Padding}"
                      Padding="{Binding #LibraryIslandShapeProxy.Padding}">
       <Grid x:Name="LibraryDetailPane" RowDefinitions="Auto,*"

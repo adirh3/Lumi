@@ -30,6 +30,8 @@ internal sealed class BrowserHostEnvironment(string origin) : IMobileHostEnviron
 
     public Action? ReloadWebApp => BrowserInterop.ReloadWebApp;
 
+    public Func<string, bool> OpenComputerWebApp => BrowserInterop.OpenComputerWebApp;
+
     public Action? SignInToGateway => BrowserInterop.SignInToGateway;
 
     public Action? ApplyWebAppUpdate => BrowserInterop.RequestAppUpdate;
@@ -542,6 +544,9 @@ internal static partial class BrowserInterop
 
     [JSImport("reloadWebApp", "./pwaHost.js")]
     internal static partial void ReloadWebApp();
+
+    [JSImport("openComputerWebApp", "./browserHost.js")]
+    internal static partial bool OpenComputerWebApp(string origin);
 
     [JSImport("signInToGateway", "./pwaHost.js")]
     internal static partial void SignInToGateway();

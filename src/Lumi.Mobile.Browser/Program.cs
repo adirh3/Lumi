@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
+using Lumi.Remote.Protocol;
 using System.Runtime.InteropServices.JavaScript;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -21,6 +22,8 @@ internal static class Program
             && url.Query.Split('&', '?').Contains("smoothness=1", StringComparer.Ordinal));
 #endif
         var entry = new Uri(args[0], UriKind.Absolute);
+        var invitation = entry.Fragment.StartsWith(RemoteProtocol.InvitationFragment, StringComparison.Ordinal)
+            ? entry.Fragment[RemoteProtocol.InvitationFragment.Length..] : null;
         var hostAssets = new Uri(entry, ".").AbsolutePath;
 #if LUMI_PWA_RENDER_WORKER
         BrowserRenderWorker.ConfigureSkia();
@@ -87,6 +90,9 @@ internal static class Program
             {
                 RecoverToChatList = entry.Query.Split('?', '&').Contains("lumi-home=1", StringComparer.Ordinal)
             };
+            if (!shell.IsPaired && invitation is not null)
+                shell.Connect.SetWebInvitation(invitation);
+            invitation = null;
             scriptFonts?.EnsureLoadedForLanguage(shell.Language);
             var lastTheme = (Theme: shell.Theme, Elevated: shell.UsesElevatedTopChrome);
             BrowserInterop.SetTheme(lastTheme.Theme.ToString(), lastTheme.Elevated);

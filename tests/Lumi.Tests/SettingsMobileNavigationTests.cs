@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -8,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
@@ -21,6 +23,101 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class SettingsMobileNavigationTests
 {
+    [Fact]
+    public async Task DevicesSelectsOneNetworkWithoutHostingAndRequiresSeparateVisibilityOptIn()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var data = new AppData { Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, ShowAnimations = false } };
+            data.Settings.HubComputers =
+            [
+                new("Desktop", "http://100.90.1.2:47653", "desktop", Guid.NewGuid()),
+                new("Dev box", "https://lumi-22222222222222222222222222222222-47653.uks1.devtunnels.ms", "box", Guid.NewGuid()),
+                new("Laptop", "http://192.168.1.3:47653", "laptop", Guid.NewGuid())
+            ];
+            var store = new DataStore(data);
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                initializeCopilotOnStartup: false, startBackgroundJobs: false);
+            main.IsAgentDebugMapDismissed = true;
+            await using var server = new LumiRemoteServer(store, main);
+            var settings = main.SettingsVM;
+            settings.AttachRemoteServer(server);
+            var window = new MainWindow { DataContext = main, Width = 1220, Height = 900 };
+            window.Show();
+            try
+            {
+                main.SelectedNavIndex = 7;
+                settings.SelectedPageIndex = SettingsViewModel.MobilePageIndex;
+                await PumpAsync();
+                window.UpdateLayout();
+                var view = window.GetVisualDescendants().OfType<SettingsView>().Single();
+                var choices = view.FindSettingsControl<UniformGrid>("MobileTransportChoices")!;
+                Assert.True(choices.IsEffectivelyVisible);
+                Assert.Contains("selected", view.FindSettingsControl<Button>("DevicesOffButton")!.Classes);
+                Assert.Null(view.FindSettingsControl<ToggleSwitch>("HubEnableToggle"));
+                var availability = view.FindSettingsControl<ToggleSwitch>("HubDiscoverableToggle")!;
+                Assert.False(availability.IsAttachedToVisualTree() && availability.IsEffectivelyVisible);
+                var enable = view.FindSettingsControl<Button>("MobileUseTailscaleButton")!;
+                var point = enable.TranslatePoint(new Point(enable.Bounds.Width / 2, enable.Bounds.Height / 2), window)!.Value;
+                var hit = window.InputHitTest(point);
+                Assert.True(ReferenceEquals(hit, enable) || hit is Visual visual && visual.GetVisualAncestors().Contains(enable),
+                    $"Network selection at {point} hit {hit}.");
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                await PumpAsync();
+                window.UpdateLayout();
+                Assert.True(data.Settings.HubEnabled);
+                Assert.True(choices.IsAttachedToVisualTree());
+                Assert.True(choices.IsEffectivelyVisible);
+                Assert.Null(view.FindSettingsControl<ToggleSwitch>("RemoteAccessToggle"));
+                Assert.True(availability.IsAttachedToVisualTree() && availability.IsEffectivelyVisible);
+                Assert.True(window.FindControl<HubSwitcher>("HubSwitcher")!.IsEffectivelyVisible);
+                Assert.True(settings.IsMobileTailscaleSelected);
+                var computers = view.FindSettingsControl<ItemsControl>("HubAvailableComputers")!;
+                string ListedName() => Assert.Single(computers.Items.OfType<Lumi.Mobile.ViewModels.HubRow>()).Name;
+                Assert.Equal("Desktop", ListedName());
+                settings.SelectMobileDevTunnelCommand.Execute(null);
+                await PumpAsync();
+                Assert.Equal(RemoteNetwork.DevTunnel, data.Settings.DeviceNetwork);
+                Assert.Equal("Dev box", ListedName());
+                Assert.False(settings.IsMobileTailscaleSelected);
+                Assert.True(view.FindSettingsControl<Button>("HubViewerSignInButton")!.IsEffectivelyVisible);
+                Assert.False(settings.IsDevTunnelSetupVisible);
+                Assert.Empty(data.Settings.RemoteDevTunnelId);
+                settings.SelectMobileLocalNetworkCommand.Execute(null);
+                await PumpAsync();
+                Assert.Equal(RemoteNetwork.LocalNetwork, data.Settings.DeviceNetwork);
+                Assert.Equal("Laptop", ListedName());
+                Assert.True(settings.IsMobileLocalNetworkSelected);
+                Assert.False(view.FindSettingsControl<Button>("HubViewerSignInButton")!.IsEffectivelyVisible);
+                Assert.False(settings.IsMobileDevTunnelSelected);
+                settings.SelectMobileTailscaleCommand.Execute(null);
+                await PumpAsync();
+                Assert.Equal(RemoteNetwork.Tailscale, data.Settings.DeviceNetwork);
+                Assert.Equal("Desktop", ListedName());
+                Assert.True(settings.IsMobileTailscaleSelected);
+                Assert.False(settings.RemoteAccessEnabled);
+                Assert.False(data.Settings.HubDiscoverable);
+                Assert.False(server.IsRunning);
+                settings.TurnDevicesOffCommand.Execute(null);
+                await PumpAsync();
+                Assert.False(window.FindControl<HubSwitcher>("HubSwitcher")!.IsEffectivelyVisible);
+                Assert.False(settings.ShowComputerAccess);
+                Assert.Contains("selected", view.FindSettingsControl<Button>("DevicesOffButton")!.Classes);
+                settings.SelectMobileDevTunnelCommand.Execute(null);
+                Assert.True(settings.HubEnabled);
+                Assert.True(settings.ShowViewerTunnelSignIn);
+                Assert.False(server.IsRunning);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task MobileSidebarItemMatchesTheMobileSettingsPage()
     {
@@ -101,9 +198,9 @@ public sealed class SettingsMobileNavigationTests
     }
 
     [Theory]
-    [InlineData(1100, 3, false)]
-    [InlineData(800, 1, false)]
-    [InlineData(1100, 3, true)]
+    [InlineData(1100, 4, false)]
+    [InlineData(800, 2, false)]
+    [InlineData(1100, 4, true)]
     public async Task TransportChoicesStayPeersAndExplainAppCompatibility(
         int width, int expectedColumns, bool rightToLeft)
     {
@@ -125,6 +222,7 @@ public sealed class SettingsMobileNavigationTests
             using var viewModel = new MainViewModel(
                 new DataStore(data), TestCopilot.Shared, new UpdateService(),
                 initializeCopilotOnStartup: false, startBackgroundJobs: false);
+            viewModel.IsAgentDebugMapDismissed = true;
             var window = new MainWindow
             {
                 DataContext = viewModel,
@@ -144,44 +242,34 @@ public sealed class SettingsMobileNavigationTests
                 await PumpAsync();
 
                 var view = window.GetVisualDescendants().OfType<SettingsView>().Single();
-                var choices = view.FindSettingsControl<Grid>("MobileTransportChoices")!;
+                var choices = view.FindSettingsControl<UniformGrid>("MobileTransportChoices")!;
                 var buttons = choices.Children.OfType<Button>().ToArray();
-                Assert.Equal(3, buttons.Length);
-                Assert.True(expectedColumns == choices.ColumnDefinitions.Count,
+                Assert.True(expectedColumns == choices.Columns,
                     $"Expected {expectedColumns} columns; window={window.Bounds}, " +
                     $"page={view.FindSettingsControl<Control>("PageMobile")!.Bounds}, choices={choices.Bounds}, " +
-                    $"actualColumns={choices.ColumnDefinitions.Count}.");
+                    $"actualColumns={choices.Columns}.");
                 Assert.Equal(
-                    ["MobileUseTailscaleButton", "MobileUseDevTunnelButton", "MobileUseLocalNetworkButton"],
+                    ["DevicesOffButton", "MobileUseTailscaleButton", "MobileUseDevTunnelButton", "MobileUseLocalNetworkButton"],
                     buttons.Select(button => Assert.IsType<string>(button.Name)).ToArray());
                 Assert.All(buttons, button =>
                 {
-                    Assert.InRange(button.Bounds.Width, 140, 680);
-                    Assert.True(button.Bounds.Height >= 48);
+                    Assert.InRange(button.Bounds.Width, 100, 350);
+                    Assert.InRange(button.Bounds.Height, 36, 48);
                     Assert.InRange(Math.Abs(buttons[0].Bounds.Width - button.Bounds.Width), 0, 1);
                 });
-                if (expectedColumns == 3)
-                {
-                    Assert.All(buttons, button =>
-                    {
-                        Assert.Equal(buttons[0].Bounds.Y, button.Bounds.Y);
-                        Assert.Equal(buttons[0].Bounds.Height, button.Bounds.Height);
-                        Assert.Equal(0, Grid.GetRow(button));
-                    });
-                }
+                Assert.Equal(buttons[0].Bounds.Y, buttons[1].Bounds.Y);
+                if (expectedColumns == 4)
+                    Assert.Equal(buttons[0].Bounds.Y, buttons[3].Bounds.Y);
                 else
-                {
-                    Assert.All(buttons, button => Assert.Equal(0, Grid.GetColumn(button)));
-                    Assert.True(buttons[0].Bounds.Bottom < buttons[1].Bounds.Top);
                     Assert.True(buttons[1].Bounds.Bottom < buttons[2].Bounds.Top);
-                }
 
-                var microsoft = buttons[1];
+                var microsoft = buttons[2];
                 var point = microsoft.TranslatePoint(
                     new Point(microsoft.Bounds.Width / 2, microsoft.Bounds.Height / 2), window)!.Value;
                 var hit = window.InputHitTest(point);
                 Assert.True(ReferenceEquals(hit, microsoft)
-                    || hit is Visual visual && visual.GetVisualAncestors().Contains(microsoft));
+                    || hit is Visual visual && visual.GetVisualAncestors().Contains(microsoft),
+                    $"Dev Tunnel at {point} hit {hit}.");
                 window.MouseDown(point, MouseButton.Left);
                 window.MouseUp(point, MouseButton.Left);
                 await PumpAsync();
@@ -189,12 +277,9 @@ public sealed class SettingsMobileNavigationTests
                 Assert.False(data.Settings.RemoteAllowInsecureLan);
                 Assert.Contains("selected", microsoft.Classes);
 
-                viewModel.SettingsVM.IsMobileSetupChoiceEnabled = true;
-                await PumpAsync();
-                Assert.True(view.FindSettingsControl<Button>("MobileWebSetupButton")!.IsEffectivelyEnabled);
-                Assert.False(view.FindSettingsControl<Button>("MobileAndroidSetupButton")!.IsEffectivelyEnabled);
+                Assert.False(view.FindSettingsControl<Button>("MobileAndroidSetupButton")!.IsEffectivelyVisible);
                 Assert.False(view.FindSettingsControl<Button>("MobileDevTunnelRetryButton")!.IsVisible);
-                Assert.Empty(viewModel.SettingsVM.MobileExperienceDescription);
+                Assert.False(view.FindSettingsControl<Expander>("PhoneNotificationsGroup")!.IsExpanded);
             }
             finally
             {
@@ -274,7 +359,7 @@ public sealed class SettingsMobileNavigationTests
         using var session = HeadlessTestSession.Start();
         var root = Path.Combine(Path.GetTempPath(), "LumiTunnelSetupUiTests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        File.WriteAllText(Path.Combine(root, "index.html"), "<html>Fixture</html>");
+        MobileOnboardingTests.WritePhoneAssets(root);
         var previousRoot = Environment.GetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT");
         Environment.SetEnvironmentVariable("LUMI_REMOTE_WEB_ROOT", root);
         try
@@ -324,11 +409,11 @@ public sealed class SettingsMobileNavigationTests
 
                     SetState(new RemoteDevTunnelState(RequiresSignIn: true,
                         SetupMessage: Loc.Get("Remote_DevTunnelSignInRequired")));
-                    Assert.True(settings.UseDevTunnelForMobile);
+                    Assert.Equal(RemoteNetwork.DevTunnel, settings.DeviceNetwork);
                     Assert.Same(settings, view.DataContext);
                     Assert.False(settings.IsMobileExperienceSectionVisible);
                     Assert.True(view.FindSettingsControl<Border>("MobileDevTunnelSetupCard")!.IsVisible);
-                    var appChoices = view.FindSettingsControl<Grid>("MobileAppChoices")!;
+                    var appChoices = view.FindSettingsControl<UniformGrid>("MobileAppChoices")!;
                     Assert.DoesNotContain(appChoices, window.GetVisualDescendants());
                     Assert.True(view.FindSettingsControl<Button>("MobileDevTunnelSignInButton")!.IsVisible);
                     Assert.False(view.FindSettingsControl<Expander>("MobileDevTunnelSignInHelp")!.IsExpanded);
@@ -370,7 +455,8 @@ public sealed class SettingsMobileNavigationTests
                     Assert.False(view.FindSettingsControl<Border>("MobileDevTunnelSetupCard")!.IsVisible);
                     Assert.True(settings.IsMobileExperienceSectionVisible);
                     Assert.True(settings.IsMobileSetupReady);
-                    Assert.False(view.FindSettingsControl<Grid>("MobileAppChoices")!.IsVisible);
+                    Assert.True(view.FindSettingsControl<Button>("MobileWebSetupButton")!.IsEffectivelyVisible);
+                    Assert.False(view.FindSettingsControl<Button>("MobileAndroidSetupButton")!.IsEffectivelyVisible);
                     Assert.False(view.FindSettingsControl<Expander>("MobileDevTunnelPhoneTips")!.IsExpanded);
                     Assert.True(settings.MobileSetupInstructions.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 15);
                     Assert.True(settings.IsRemotePairing);
@@ -385,11 +471,16 @@ public sealed class SettingsMobileNavigationTests
                     Assert.False(settings.IsMobileSetupReady);
                     Assert.Empty(settings.MobileSetupQrValue);
                     typeof(LumiRemoteServer).GetProperty(nameof(LumiRemoteServer.IsRunning))!.SetValue(server, true);
+                    SetState(new RemoteDevTunnelState(IsStarting: true));
                     settings.RemoteAccessEnabled = true;
+                    var computerCode = server.BeginComputerPairing();
                     SetState(new RemoteDevTunnelState(Account: "fixture@example.test",
                         Origin: "https://bright-river-47653.uks1.devtunnels.ms"));
                     Assert.True(settings.IsMobileSetupActive);
                     Assert.True(settings.IsMobileSetupReady);
+                    Assert.True(settings.IsPairingComputer);
+                    Assert.False(settings.IsRemotePairing);
+                    Assert.Equal(computerCode, settings.RemotePairingCode);
                     Assert.False(settings.IsDevTunnelSetupVisible);
                     Assert.Equal(setupUrl, settings.MobileSetupQrValue);
                     Assert.Equal(setupUrl, view.FindSettingsControl<QrCodeControl>("MobileSetupQrCode")!.Value);
@@ -410,6 +501,7 @@ public sealed class SettingsMobileNavigationTests
                         Dispatcher.UIThread.RunJobs();
                         Assert.False(settings.IsMobileSetupReady);
                         Assert.True(settings.IsDevTunnelSetupVisible);
+                        Assert.Equal(Loc.Get("Status_Connected"), view.FindSettingsControl<TextBlock>("MobileDevTunnelSetupTitle")!.Text);
                         Assert.Equal(Loc.Get("Remote_WebAppUnavailable"), settings.DevTunnelStatusText);
                         Assert.Empty(settings.MobileSetupQrValue);
                     }

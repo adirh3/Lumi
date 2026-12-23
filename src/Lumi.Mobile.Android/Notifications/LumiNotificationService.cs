@@ -79,7 +79,8 @@ public sealed class LumiNotificationService : Service
     {
         var settings = new MobileSettingsStore().Load();
         _hostName = string.IsNullOrWhiteSpace(settings.HostName) ? Strings.Get("YourPc") : settings.HostName;
-        _presenter ??= CreatePresenter();
+        var hostKey = settings.HostId?.ToString("N") ?? settings.BaseUrl;
+        _presenter ??= CreatePresenter(hostKey);
 
         // Android requires the foreground promise to be kept at once, whatever comes next.
         if (!PromoteToForeground())
@@ -88,7 +89,7 @@ public sealed class LumiNotificationService : Service
             return StartCommandResult.NotSticky;
         }
 
-        if (intent?.Action == ActionReply)
+        if (intent?.Action == ActionReply && intent.GetStringExtra(MainActivity.HostKeyExtra) == hostKey)
             Reply(intent, settings);
 
         if (!CanRun(this, settings))
@@ -98,7 +99,7 @@ public sealed class LumiNotificationService : Service
             return StartCommandResult.NotSticky;
         }
 
-        Listen(settings);
+        Listen(settings, hostKey);
         return StartCommandResult.Sticky;
     }
 
@@ -109,9 +110,9 @@ public sealed class LumiNotificationService : Service
         base.OnDestroy();
     }
 
-    private AndroidNotificationPresenter CreatePresenter()
+    private AndroidNotificationPresenter CreatePresenter(string hostKey)
     {
-        var presenter = new AndroidNotificationPresenter(this, () => _hostName);
+        var presenter = new AndroidNotificationPresenter(this, () => _hostName, hostKey);
         presenter.LinkChanged += OnLinkChanged;
         return presenter;
     }
@@ -136,7 +137,7 @@ public sealed class LumiNotificationService : Service
     }
 
     /// <summary>Starts the stream for the paired PC, or restarts it when the PC changed.</summary>
-    private void Listen(MobileConnectionSettings settings)
+    private void Listen(MobileConnectionSettings settings, string hostKey)
     {
         var configuration = $"{settings.BaseUrl}\n{settings.Token}\n{settings.DeviceId}";
         if (_listener is not null && configuration == _configuration)
@@ -145,13 +146,15 @@ public sealed class LumiNotificationService : Service
         // Another PC's notifications, and its chats, have nothing to do with the new one.
         if (_configuration is not null)
         {
+            _presenter!.LinkChanged -= OnLinkChanged;
             StopListening(clearShown: true);
             LumiConversations.ForgetAll(this);
+            _presenter = CreatePresenter(hostKey);
         }
 
         _configuration = configuration;
         _client = new LumiRemoteClient(settings.DeviceId, settings.DeviceName);
-        _client.Configure(settings.BaseUrl, settings.Token);
+        _client.Configure(settings.BaseUrl, settings.Token, settings.HostId);
         _listener = new PhoneNotificationListener(
             _client,
             _presenter!,
@@ -184,6 +187,7 @@ public sealed class LumiNotificationService : Service
         {
             // Taken down meanwhile (the PC moved on, or notifications went off) needs no failure shown.
             if (!await SendAsync(settings, chatId, text).ConfigureAwait(false)
+                && ReferenceEquals(_presenter, presenter)
                 && AndroidPhoneNotificationPlatform.Ledger.Contains(notification.Id))
             {
                 presenter.ShowReplyFailed(notification, text);
@@ -211,14 +215,14 @@ public sealed class LumiNotificationService : Service
         var client = new LumiRemoteClient(settings.DeviceId, settings.DeviceName);
         try
         {
-            client.Configure(settings.BaseUrl, settings.Token);
+            client.Configure(settings.BaseUrl, settings.Token, settings.HostId);
             using var timeout = new CancellationTokenSource(ReplyTimeout);
             await client.HelloAsync(settings.BaseUrl, timeout.Token).ConfigureAwait(false);
             if (!client.HasCompatibleBootstrap)
                 return false;
 
             var result = await client.SendCommandAsync(
-                    new RemoteCommand(RemoteProtocol.Actions.SendMessage)
+                    new RemoteCommand(RemoteProtocol.Actions.SendMessage) { KeepHostInBackground = true }
                         .With("message", text)
                         .With("chatId", chatId.ToString("D")),
                     timeout.Token)
@@ -279,8 +283,11 @@ public sealed class LumiNotificationService : Service
         // The PC forgot this phone: nothing will come until it is paired again.
         if (state == PhoneNotificationLinkState.Unpaired)
         {
+            var revoked = _listener;
             new Handler(Looper.MainLooper!).Post(() =>
             {
+                if (!ReferenceEquals(_listener, revoked))
+                    return;
                 StopListening(clearShown: true);
                 LumiConversations.ForgetAll(this);
                 StopSelf();

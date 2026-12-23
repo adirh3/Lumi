@@ -60,6 +60,7 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     /// <summary>A notification's tap: open the chat it is about.</summary>
     internal const string OpenChatAction = "com.lumi.mobile.OPEN_CHAT";
     internal const string ChatIdExtra = "lumi.notification.chatId";
+    internal const string HostKeyExtra = "lumi.notification.host";
     internal const string ChatTitleExtra = "lumi.notification.chatTitle";
 
     private const string FoldableTag = "LumiFoldable";
@@ -139,7 +140,7 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
             return false;
         }, TimeSpan.FromMilliseconds(100));
 #endif
-        if (launchRequest is not null)
+        if (launchRequest is not null && savedInstanceState is null)
             DispatchConnectionRequest(launchRequest);
         // A recreated activity keeps its launching intent; only a fresh launch opens the chat.
         if (savedInstanceState is null)
@@ -295,9 +296,11 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         }
 
         var title = intent.GetStringExtra(ChatTitleExtra);
+        var host = intent.GetStringExtra(HostKeyExtra);
         Dispatcher.UIThread.Post(() =>
         {
-            if (Avalonia.Application.Current is App { Shell: { } shell })
+            if (Avalonia.Application.Current is App { Shell: { IsPaired: true } shell }
+                && host == (shell.Client.PairedHostId?.ToString("N") ?? shell.Client.BaseUrl))
                 shell.OpenChatFromNotification(chatId, title);
         });
         return true;
@@ -426,8 +429,16 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
 
     private static bool TryGetConnectionRequest(
         Intent? intent,
-        out MobileConnectionLaunchRequest? request) =>
-        MobileConnectionLaunchRequest.TryParse(intent?.DataString, out request);
+        out MobileConnectionLaunchRequest? request)
+    {
+        if (!MobileConnectionLaunchRequest.TryParse(intent?.DataString, out request) || request is null)
+            return false;
+
+        var invitation = intent?.GetStringExtra("lumiInvitation");
+        intent?.RemoveExtra("lumiInvitation");
+        request = new MobileConnectionLaunchRequest(request.BaseUrl, invitation);
+        return true;
+    }
 
     /// <summary>
     /// A size in sp as dp, exactly as Android converts its own text: by the font size, and from Android

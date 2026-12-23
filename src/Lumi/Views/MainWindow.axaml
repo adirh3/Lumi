@@ -1642,6 +1642,7 @@
     </Border>
 
     <!-- ═══ Main App ═══ -->
+    <Panel x:Name="LocalExperience" IsVisible="{Binding !Hub.IsRemote}">
     <DockPanel x:Name="MainPanel" IsVisible="False">
 
       <!-- ═══ ALWAYS-VISIBLE LEFT SIDEBAR ═══ -->
@@ -4680,6 +4681,13 @@
                                 Margin="0"
                                 Label="{loc:Str Chat_Duplicating}" />
     </Border>
+    </Panel>
+
+    <ContentControl x:Name="RemoteExperience" Margin="0,38,0,0"
+                    IsVisible="{Binding Hub.IsRemote}"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    <views:HubSwitcher x:Name="HubSwitcher" VerticalAlignment="Top" IsVisible="{Binding ShowHub}" />
+    <views:DeviceRequestDialog x:Name="DeviceRequestDialog" DataContext="{Binding SettingsVM}" ZIndex="300" />
   </Panel>
   </Border>
   </LayoutTransformControl>

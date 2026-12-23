@@ -1,0 +1,63 @@
+<!-- The computers on the network and a way to reach one that isn't listed: the part every picker shares. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:loc="using:Lumi.Mobile.Localization"
+             xmlns:textInput="using:Avalonia.Input.TextInput"
+             x:Class="Lumi.Mobile.Views.HubComputersView"
+             x:DataType="vm:HubPickerViewModel">
+  <StackPanel Spacing="{DynamicResource Space.XXS}">
+    <TextBlock Classes="hub-detail" Text="{loc:Str LocalWifiWarning}" IsVisible="{Binding IsLocalNetwork}" Margin="10,2,10,6" />
+    <ItemsControl x:Name="HubComputers" ItemsSource="{Binding Rows}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:HubRow">
+          <Grid ColumnDefinitions="*,Auto">
+            <Button x:Name="HubComputerButton" Classes="subtle hub-row" Classes.selected="{Binding IsCurrent}"
+                    Command="{Binding $parent[ItemsControl].((vm:HubPickerViewModel)DataContext).ChooseCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="{DynamicResource Space.S}">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="Medium" />
+                  <TextBlock Text="{Binding Detail}" Classes.hub-address="{Binding !IsCurrent}"
+                             FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.TextSecondary}"
+                             TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <sc:StrataLineIcon Grid.Column="2" Data="{x:Static sc:StrataIcons.Check}" IsVisible="{Binding IsCurrent}"
+                                   FlowDirection="LeftToRight" Foreground="{DynamicResource Brush.AccentDefault}" />
+                <TextBlock Grid.Column="2" Text="{Binding $parent[ItemsControl].((vm:HubPickerViewModel)DataContext).OpenLabel}"
+                           IsVisible="{Binding IsNew}" VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentDefault}" />
+              </Grid>
+            </Button>
+            <Button Grid.Column="1" Classes="subtle" IsVisible="{Binding CanForget}" Padding="0"
+                    MinWidth="{DynamicResource Size.ControlHeightS}" MinHeight="{DynamicResource Size.ControlHeightS}"
+                    Command="{Binding $parent[ItemsControl].((vm:HubPickerViewModel)DataContext).AskForgetCommand}"
+                    CommandParameter="{Binding}" AutomationProperties.Name="{loc:Str QueuedRemove}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="14" Height="14" />
+            </Button>
+          </Grid>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <TextBlock Classes="hub-detail" Text="{loc:Str LookingForLumi}" IsVisible="{Binding IsSearching}" Margin="10,4" />
+    <TextBlock Classes="hub-detail" Text="{Binding DiscoveryIssue}" Margin="10,4"
+               IsVisible="{Binding DiscoveryIssue, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <TextBlock Classes="hub-detail" Text="{loc:Str NoLumiFound}" IsVisible="{Binding IsEmpty}" Margin="10,4" />
+    <Separator Margin="6,4" />
+    <Expander x:Name="HubAddressExpander" Header="{loc:Str HubMissing}" IsExpanded="{Binding ShowAddress, Mode=TwoWay}"
+              IsVisible="{Binding ShowAddressEntry}">
+      <StackPanel Spacing="8">
+        <TextBlock Classes="hub-detail" Text="{Binding AddressHint}"
+                   IsVisible="{Binding AddressHint, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <TextBox x:Name="HubAddressBox" Classes="mobile" Text="{Binding Address, Mode=TwoWay}" FlowDirection="LeftToRight"
+                 textInput:TextInputOptions.ContentType="Url" textInput:TextInputOptions.ReturnKeyType="Go"
+                 textInput:TextInputOptions.AutoCapitalization="False" textInput:TextInputOptions.ShowSuggestions="False"
+                 PlaceholderText="{loc:Str PcAddress}" AutomationProperties.Name="{loc:Str PcAddress}"
+                 MinHeight="{DynamicResource Size.ControlHeightS}" KeyDown="OnAddressKeyDown" />
+        <Button x:Name="HubConnectButton" Classes="accent" HorizontalAlignment="Stretch"
+                MinHeight="{DynamicResource Size.ControlHeightS}" Content="{loc:Str Continue}" Command="{Binding ConnectCommand}" />
+      </StackPanel>
+    </Expander>
+  </StackPanel>
+</UserControl>

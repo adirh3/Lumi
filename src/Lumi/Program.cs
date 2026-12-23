@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Velopack;
 #if DEBUG
@@ -42,6 +43,10 @@ class Program
 
     internal static CrashReportData? PendingCrashReport { get; private set; }
     internal static SingleInstanceCoordinator? SingleInstance { get; private set; }
+    /// <summary>What other devices call this computer. A Devices preview can go by a name of its own.</summary>
+    internal static string RemoteDeviceName { get; private set; } = Environment.MachineName;
+    /// <summary>Where a Devices preview looks for the others; empty in every normal run.</summary>
+    internal static int[] DevicePreviewPorts { get; private set; } = [];
     internal static bool IsMemoryCheck
     {
         get
@@ -62,6 +67,7 @@ class Program
     public static bool OpenAgentDebugHarness { get; private set; }
     public static bool OpenInteractiveControlsFixture { get; private set; }
     public static bool OpenAttentionFixture { get; private set; }
+    internal static bool OpenDevicesPreview { get; private set; }
 
     /// <summary>When true, debug automation starts in the main app without first-run onboarding.</summary>
     public static bool SkipOnboarding { get; private set; }
@@ -173,10 +179,21 @@ class Program
         }
         OpenInteractiveControlsFixture = args.Any(DebugAgentHarness.IsInteractiveControlsFlag);
         OpenAttentionFixture = args.Contains("--debug-needs-you", StringComparer.OrdinalIgnoreCase);
+        OpenDevicesPreview = args.Contains("--devices-preview", StringComparer.OrdinalIgnoreCase);
+        if (OpenDevicesPreview)
+        {
+            EnsureIsolatedHarnessAppDataDir("devices-preview");
+            if (Environment.GetEnvironmentVariable("LUMI_DEBUG_DEVICE_NAME") is { Length: > 0 and <= 64 } name)
+                RemoteDeviceName = name;
+            // Where the other previews listen: never the default port, where the user's own Lumi may be.
+            DevicePreviewPorts = (Environment.GetEnvironmentVariable("LUMI_DEBUG_DEVICE_PORTS") ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(int.Parse).Where(port => port != RemoteProtocol.DefaultPort).ToArray();
+        }
         OpenAgentDebugHarness = OpenAttentionFixture || OpenInteractiveControlsFixture || args.Any(DebugAgentHarness.IsUiHarnessFlag);
-        SkipOnboarding = QaSmokeOptions.Enabled || args.Contains("--skip-onboarding", StringComparer.OrdinalIgnoreCase)
+        SkipOnboarding = QaSmokeOptions.Enabled || OpenDevicesPreview || args.Contains("--skip-onboarding", StringComparer.OrdinalIgnoreCase)
             || args.Contains("--no-onboarding", StringComparer.OrdinalIgnoreCase);
-        NoBackgroundJobs = args.Contains("--no-background-jobs", StringComparer.OrdinalIgnoreCase);
+        NoBackgroundJobs = OpenDevicesPreview || args.Contains("--no-background-jobs", StringComparer.OrdinalIgnoreCase);
         RunBackgroundJobs = !NoBackgroundJobs && args.Contains("--run-background-jobs", StringComparer.OrdinalIgnoreCase);
         if (OpenAgentDebugHarness)
         {
