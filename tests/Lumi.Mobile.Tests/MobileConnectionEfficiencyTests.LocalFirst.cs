@@ -292,14 +292,19 @@ public sealed partial class MobileConnectionEfficiencyTests
         await shell.StartAsync();
         await WaitUntilAsync(() => shell.IsLive && !shell.Chat.AwaitsPc);
 
+        pc.Reads.Chats[pc.Notes.Id] = ("notes-2", "Version 3");
+        var marks = MarksOf(pc.Desktop, pc.Notes.Id).Length;
         storage.Hold();
         OpenListed(shell, pc.Notes);
         Assert.Null(AnswerText(shell));
         time.Advance(TimeSpan.FromMilliseconds(300));
-        await WaitUntilAsync(() => AnswerText(shell) == "Version 2" && !shell.Chat.AwaitsPc);
+        // The early read can show the answer before the subscription confirms it and marks it read.
+        await WaitUntilAsync(() => MarksOf(pc.Desktop, pc.Notes.Id).Length > marks);
+        Assert.Equal("Version 3", AnswerText(shell));
         // What storage says after all is older than what the PC said.
         storage.Release();
         Assert.False(shell.Chat.AwaitsPc);
+        Assert.Equal("Version 3", AnswerText(shell));
     }
 
     [Fact]
@@ -526,15 +531,17 @@ public sealed partial class MobileConnectionEfficiencyTests
             return copy;
         }
 
-        public void Hold() => _held = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Release the captured answer inline so the test observes its effect before making assertions.
+        public void Hold() => _held = new();
 
         public void Release() => _held!.SetResult();
 
         public async Task<PhoneCopyContent?> ReadAsync(string scope, string name)
         {
+            var content = await _files.ReadAsync(scope, name);
             if (_held is { } held)
                 await held.Task;
-            return await _files.ReadAsync(scope, name);
+            return content;
         }
 
         public Task<IReadOnlyList<PhoneCopyEntry>> OpenAsync(string scope) => _files.OpenAsync(scope);
