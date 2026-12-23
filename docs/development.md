@@ -901,6 +901,18 @@ Solid remains opaque. Check the actual transparency level and composited screen
 pixels, not only the requested hint or an Avalonia-rendered screenshot; macOS
 accessibility settings can also suppress the native effect.
 
+### Windows ARM64 rendering
+
+Avalonia defaults to skipping Adreno on ARM64, often leaving the CPU-based
+Microsoft Basic Render Driver (WARP). `Program.WindowsOptions` keeps ANGLE/D3D11
+and Windows composition, but allows Snapdragon X adapters (X1, X2 and the early
+741 name) in DXGI order. The [driver fix for blank windows](https://github.com/AvaloniaUI/Avalonia/issues/10405#issuecomment-2246739914)
+shipped on the X series, not all older devices. Keep Avalonia's fallback for
+other Adreno models. On a Snapdragon X PC, run native `win-arm64` Lumi, check
+that the window paints correctly and watch `Lumi.exe`'s GPU engine in Task
+Manager while scrolling a long chat. ANGLE alone does not prove GPU use:
+WARP runs through it too.
+
 ### Windows Installer
 
 Windows x64 and ARM64 releases use separate Velopack installers

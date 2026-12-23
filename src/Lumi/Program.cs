@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using System;
@@ -701,12 +702,7 @@ class Program
             .LogToTrace();
 
         if (OperatingSystem.IsWindows())
-        {
-            builder = builder.With(new Win32PlatformOptions
-            {
-                OverlayPopups = true,
-            });
-        }
+            builder = builder.With(WindowsOptions(RuntimeInformation.ProcessArchitecture));
 
 #if DEBUG
         builder = builder.UseMcpDiagnostics();
@@ -714,4 +710,33 @@ class Program
 
         return builder;
     }
+
+    internal static Win32PlatformOptions WindowsOptions(Architecture architecture) => new()
+    {
+        OverlayPopups = true,
+        GraphicsAdapterSelectionCallback = architecture == Architecture.Arm64 ? SelectArm64Adapter : null,
+    };
+
+    private static int SelectArm64Adapter(IReadOnlyList<PlatformGraphicsDeviceAdapterDescription> adapters)
+    {
+        // Keep DXGI order among usable GPUs, with WARP as a last resort.
+        var fallback = 0;
+        for (var i = 0; i < adapters.Count; i++)
+        {
+            var name = adapters[i].Description;
+            if (string.Equals(name, "Microsoft Basic Render Driver", StringComparison.OrdinalIgnoreCase))
+                fallback = i;
+            else if (name is null || !name.Contains("Adreno", StringComparison.OrdinalIgnoreCase) || IsSnapdragonX(name))
+                return i;
+        }
+
+        return fallback;
+    }
+
+    // Avalonia skips every Adreno on ARM64. Snapdragon X shipped the driver fix for
+    // transparent windows (AvaloniaUI/Avalonia#10405); early X drivers report Adreno 741.
+    private static bool IsSnapdragonX(string name) =>
+        name.Contains(" X1-", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains(" X2-", StringComparison.OrdinalIgnoreCase) ||
+        name.EndsWith(" 741", StringComparison.Ordinal) || name.Contains(" 741 ", StringComparison.Ordinal);
 }
