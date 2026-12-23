@@ -854,11 +854,13 @@ back. Installed icons (the taskbar, Start menu, Dock, launchers and home
 screens) keep Lumi's own colours.
 
 The Windows taskbar and Mac Dock share `TaskbarStatusObserver`, `MainViewModel.TaskbarStatus`
-and `AppIconArt.RenderTaskbarBadge`. Windows gives each taskbar button a shell overlay and
-indeterminate progress. macOS has one application `NSDockTile` even when the windows are hidden.
-`MacOsNative` layers `AppIconArt.CreateDockOverlay` over the application's own icon, returning
-the tile to AppKit when idle. Only unbundled launches set a fallback application icon.
-`--debug-needs-you` previews concurrent work and notifications without a model call.
+and `AppIconArt.RenderTaskbarBadge`. A badge is only for what waits for the user. Work in progress isn't
+shown: Lumi is usually working on something, and a sign that is always on says nothing. Windows gives each
+taskbar button a shell overlay, at a corner the shell chooses (top right in Windows 11 build 26300, bottom
+right in Windows 10). macOS has one application `NSDockTile` even when the windows are hidden. `MacOsNative`
+layers `AppIconArt.CreateDockOverlay` over the application's own icon, returning the tile to AppKit when
+nothing waits. Only unbundled launches set a fallback application icon.
+`--debug-needs-you` previews waiting chats and new replies without a model call.
 Changes to the overlay don't require rewriting the installed icons.
 After changing the base art, rewrite every installed icon from a Debug build:
 

@@ -1,10 +1,10 @@
 using System.Collections.ObjectModel;
 using Lumi.Localization;
-using Lumi.Models;
 
 namespace Lumi.ViewModels;
 
-internal readonly record struct TaskbarStatus(bool IsWorking, bool NeedsYou, string? UnreadBadge, string? Description);
+/// <param name="Badge">How many chats need the user or, when none does, how many have new replies.</param>
+internal readonly record struct TaskbarStatus(bool NeedsYou, string? Badge, string? Description);
 
 public partial class MainViewModel
 {
@@ -27,18 +27,16 @@ public partial class MainViewModel
     {
         get
         {
-            // A blocked chat or a watcher waiting for its trigger isn't making progress.
-            var working = _dataStore.Data.Chats.Any(static chat => chat.CanPause && !chat.ListShowsNeedsYouNow)
-                || _dataStore.SnapshotBackgroundJobs().Any(static job =>
-                    job.IsRunning && job.LastRunStatus == BackgroundJobRunStatuses.Running);
-            return new(working, HasPendingNotifications,
-                HasUnreadChats && !HasPendingNotifications ? UnreadBadgeText : null,
-                HasNotifications ? NotificationButtonText : working ? Loc.Get("ChatHover_StateWorking") : null);
+            // Work in progress isn't shown: Lumi is usually working on something, and a sign that is always on says nothing.
+            var waiting = _attentionInbox.Requests.DistinctBy(static request => request.Chat.Id).Count();
+            return new(waiting > 0,
+                waiting > 0 ? BadgeText(waiting) : HasUnreadChats ? UnreadBadgeText : null,
+                HasNotifications ? NotificationButtonText : null);
         }
     }
 
-    // A second main window can add or remove chats. The app-wide icon follows their activity even
-    // after that window closes, without changing the original window's filter or pagination.
+    // A second main window can add or remove chats. The app-wide icon follows them even after that
+    // window closes, without changing the original window's filter or pagination.
     internal void RefreshSharedChatActivity()
     {
         if (_isDisposed || _runningStateSubscriptions.SetEquals(_dataStore.Data.Chats))

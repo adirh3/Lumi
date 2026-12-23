@@ -4,7 +4,7 @@ using Lumi.ViewModels;
 
 namespace Lumi.Views;
 
-/// <summary>Coalesces inbox and activity changes before updating a shell icon on the UI thread.</summary>
+/// <summary>Coalesces inbox changes before updating a shell icon on the UI thread.</summary>
 internal sealed class TaskbarStatusObserver : IDisposable
 {
     private readonly MainViewModel _main;
@@ -23,8 +23,7 @@ internal sealed class TaskbarStatusObserver : IDisposable
 
     private void OnStateChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MainViewModel.HasNotifications) or nameof(MainViewModel.CanPauseAllChats)
-            or nameof(MainViewModel.HasRunningJobs))
+        if (e.PropertyName == nameof(MainViewModel.HasNotifications))
             QueueRefresh();
     }
 

@@ -63,6 +63,9 @@ internal static class AppIconArt
     private const float ContactOffset = 8, ContactBlur = 8, ContactOpacity = 0.12f;
     private const float EdgeWidth = 6;
 
+    // The disc under a waiting count: new replies, and chats that need an answer. Both stand clear of the violet tile.
+    private static readonly SKColor UnreadBadge = SKColor.Parse("#0A7DFF"), NeedsYouBadge = SKColor.Parse("#F25C1C");
+
     /// <summary>The icon in <paramref name="palette"/>. Its tile blends the palette's light and dark tones,
     /// so one icon suits both themes; your sparkle is a pale tint of the palette's secondary colour.</summary>
     internal static IconColors ColorsFor(AccentPalettes.Palette palette)
@@ -89,78 +92,48 @@ internal static class AppIconArt
         return bitmap;
     }
 
-    /// <summary>The same badge for a Windows taskbar button and the Mac Dock, drawn on a 16-unit grid.</summary>
-    internal static SKBitmap RenderTaskbarBadge(int size, bool needsYou, string? unreadBadge)
+    /// <summary>
+    /// How many chats are waiting, on a Windows taskbar button and the Mac Dock: blue for new replies, orange when
+    /// Lumi needs an answer. A flat disc that floats like your sparkle, on the same soft shadow.
+    /// </summary>
+    internal static SKBitmap RenderTaskbarBadge(int size, string count, bool needsYou)
     {
         var bitmap = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var canvas = new SKCanvas(bitmap);
         canvas.Clear(SKColors.Transparent);
-        canvas.Scale(size / 16f);
-        using var paint = new SKPaint { IsAntialias = true };
 
-        if (!needsYou && unreadBadge is null)
-        {
-            // Keep the typing dots low so both sparkles still read at compact taskbar sizes.
-            paint.Color = Lumi.Tint;
-            canvas.DrawRoundRect(new SKRect(0, 4, 16, 15), 5.5f, 5.5f, paint);
-            using var fill = SKShader.CreateLinearGradient(new SKPoint(8, 5), new SKPoint(8, 14),
-                [Lumi.TileStart, Lumi.Shadow], SKShaderTileMode.Clamp);
-            paint.Shader = fill;
-            canvas.DrawRoundRect(new SKRect(1, 5, 15, 14), 4.5f, 4.5f, paint);
-            paint.Shader = null;
-            paint.Color = SKColors.White;
-            for (var i = 0; i < 3; i++)
-                canvas.DrawCircle(4.25f + 3.75f * i, 9.5f, 1.2f, paint);
-            return bitmap;
-        }
+        // The disc and its digits keep to whole pixels, so they stay sharp in a 16 px badge.
+        float centre = size / 2f, radius = centre - MathF.Round(size / 16f);
+        using var disc = new SKPath();
+        disc.AddCircle(centre, centre, radius);
+        DrawShadow(canvas, disc, Lumi.Shadow, size * 0.02f, size * 0.035f, 0.6f);
+        using var paint = new SKPaint { IsAntialias = true, Color = needsYou ? NeedsYouBadge : UnreadBadge };
+        canvas.DrawPath(disc, paint);
 
-        var ink = new SKColor(35, 20, 76);
-        paint.Color = ink;
-        canvas.DrawCircle(8, 8, 8, paint);
-        using var glow = SKShader.CreateLinearGradient(new SKPoint(6, 1), new SKPoint(10, 15),
-            needsYou ? [SKColor.Parse("#FFDD93"), SKColor.Parse("#FF905A")]
-                : [SKColor.Parse("#ADF1FF"), SKColor.Parse("#55B8FF")], SKShaderTileMode.Clamp);
-        paint.Shader = glow;
-        canvas.DrawCircle(8, 8, 6.9f, paint);
-        paint.Shader = null;
-        if (needsYou)
-        {
-            canvas.DrawRoundRect(new SKRect(6.85f, 3, 9.15f, 9.1f), 1.15f, 1.15f, paint);
-            canvas.DrawCircle(8, 11.6f, 1.25f, paint);
-        }
-        else if (unreadBadge is not null)
-        {
-            // The Hebrew badge starts with a left-to-right mark. Skia draws raw glyphs, not bidi text.
-            unreadBadge = unreadBadge.TrimStart('\u200e');
-            canvas.ResetMatrix();
-            using var face = SKTypeface.FromFamilyName(OperatingSystem.IsMacOS() ? "Helvetica Neue" : "Segoe UI", SKFontStyle.Bold);
-            using var font = new SKFont(face, size * (unreadBadge.Length == 1 ? 0.71f : 0.54f));
-            font.MeasureText(unreadBadge, out var bounds);
-            canvas.DrawText(unreadBadge, size / 2f - bounds.MidX, size / 2f - bounds.MidY, SKTextAlign.Left, font, paint);
-        }
+        // The Hebrew overflow count starts with a left-to-right mark. Skia draws raw glyphs, not bidi text.
+        count = count.TrimStart('\u200e');
+        var digitHeight = 2 * MathF.Round(size * (count.Length == 1 ? 0.25f : 0.19f));
+        using var face = SKTypeface.FromFamilyName(OperatingSystem.IsMacOS() ? "Helvetica Neue" : "Segoe UI",
+            SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
+        using var font = new SKFont(face, digitHeight / 0.7f) { Subpixel = true }; // Digits are 0.7 em tall in both.
+        paint.Color = SKColors.White;
+        canvas.DrawText(count, centre, centre + digitHeight / 2, SKTextAlign.Center, font, paint);
         return bitmap;
     }
 
-    /// <summary>A transparent layer over the system's Dock icon, or null to return the tile to AppKit.</summary>
-    internal static byte[]? CreateDockOverlay(bool isWorking, bool needsYou, string? unreadBadge)
+    /// <summary>The badge on a transparent layer over the system's Dock icon, or null to return the tile to AppKit.</summary>
+    internal static byte[]? CreateDockOverlay(string? count, bool needsYou)
     {
-        var hasNotification = needsYou || unreadBadge is not null;
-        if (!isWorking && !hasNotification)
+        if (count is null)
             return null;
 
         // A 128-point tile at Retina scale. The Dock scales the layer with the app icon.
-        const int side = 256, badgeSize = 104;
+        const int side = 256, badgeSize = 88;
         using var overlay = new SKBitmap(new SKImageInfo(side, side, SKColorType.Bgra8888, SKAlphaType.Premul));
         using var canvas = new SKCanvas(overlay);
         canvas.Clear(SKColors.Transparent);
-        if (isWorking && hasNotification)
-        {
-            // The Dock has no separate progress line. Tuck the dots behind the notification instead.
-            using var dots = RenderTaskbarBadge(72, needsYou: false, unreadBadge: null);
-            canvas.DrawBitmap(dots, 91, 178);
-        }
-        using var badge = RenderTaskbarBadge(badgeSize, needsYou, unreadBadge);
-        canvas.DrawBitmap(badge, side - badgeSize, side - badgeSize);
+        using var badge = RenderTaskbarBadge(badgeSize, count, needsYou);
+        canvas.DrawBitmap(badge, side - badgeSize, 0);
         return EncodePng(overlay);
     }
 

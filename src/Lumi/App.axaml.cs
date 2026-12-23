@@ -636,7 +636,7 @@ public partial class App : Application
 
     [SupportedOSPlatform("macos")]
     private static bool ApplyDockStatus(TaskbarStatus status) => MacOsNative.TrySetDockOverlay(
-        AppIconArt.CreateDockOverlay(status.IsWorking, status.NeedsYou, status.UnreadBadge), status.Description);
+        AppIconArt.CreateDockOverlay(status.Badge, status.NeedsYou), status.Description);
 
     private static async Task InitializeRemoteServerAsync(Lumi.Services.Remote.LumiRemoteServer server)
     {
