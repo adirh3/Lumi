@@ -8,7 +8,7 @@ using Lumi.ViewModels;
 
 namespace Lumi.Views;
 
-/// <summary>Keep each Windows taskbar button in sync with the app-wide inbox and activity.</summary>
+/// <summary>Keep each Windows taskbar button in sync with the app-wide inbox.</summary>
 [SupportedOSPlatform("windows")]
 internal sealed class TaskbarIndicator
 {
@@ -18,7 +18,6 @@ internal sealed class TaskbarIndicator
     private readonly uint _buttonCreated;
     private ITaskbarList3? _taskbar;
     private TaskbarStatusObserver? _observer;
-    private bool _working;
 
     internal static void Attach(Window window, MainViewModel main)
     {
@@ -48,7 +47,6 @@ internal sealed class TaskbarIndicator
         if (message == _buttonCreated)
         {
             // Also sent when Explorer restarts or the window returns from the tray.
-            _working = false;
             _observer?.Dispose();
             _observer = new TaskbarStatusObserver(_main, Apply);
         }
@@ -71,19 +69,12 @@ internal sealed class TaskbarIndicator
                 _taskbar = taskbar;
             }
 
-            // Let Windows animate progress, independently of the (static) notification badge.
-            if (_working != status.IsWorking)
-            {
-                _taskbar.SetProgressState(_hwnd, status.IsWorking ? Progress.Indeterminate : Progress.None);
-                _working = status.IsWorking;
-            }
-
-            if (status == default)
-                _taskbar.SetOverlayIcon(_hwnd, 0, null);
+            if (status.Badge is not { } badge)
+                _taskbar.SetOverlayIcon(_hwnd, 0, ""); // Without a description, screen readers keep the last one.
             else
             {
                 var size = (int)Math.Round(16 * _window.RenderScaling);
-                using var art = AppIconArt.RenderTaskbarBadge(size, status.NeedsYou, status.UnreadBadge);
+                using var art = AppIconArt.RenderTaskbarBadge(size, badge, status.NeedsYou);
                 using var bitmap = new System.Drawing.Bitmap(size, size, art.RowBytes,
                     System.Drawing.Imaging.PixelFormat.Format32bppPArgb, art.GetPixels());
                 var icon = bitmap.GetHicon();
@@ -115,8 +106,6 @@ internal sealed class TaskbarIndicator
     [DllImport("user32.dll")]
     private static extern bool DestroyIcon(nint icon);
 
-    private enum Progress { None, Indeterminate }
-
     [ComImport, Guid("56FDF344-FD6D-11D0-958A-006097C9A090")]
     private class TaskbarList { }
 
@@ -130,7 +119,7 @@ internal sealed class TaskbarIndicator
         void SetActiveAlt(nint hwnd);
         void MarkFullscreenWindow(nint hwnd, bool fullscreen);
         void SetProgressValue(nint hwnd, ulong completed, ulong total);
-        void SetProgressState(nint hwnd, Progress progress);
+        void SetProgressState(nint hwnd, int progress);
         void RegisterTab(nint tab, nint owner);
         void UnregisterTab(nint tab);
         void SetTabOrder(nint tab, nint before);

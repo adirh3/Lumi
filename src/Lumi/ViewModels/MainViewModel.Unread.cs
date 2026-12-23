@@ -181,7 +181,7 @@ public partial class MainViewModel
         UnreadChatCount = unread.Count;
         UnreadOutsideFilterCount = outsideCount;
         HasUnreadOutsideFilter = outsideCount > 0;
-        UnreadBadgeText = unread.Count > 9 ? Loc.Unread_BadgeOverflow : unread.Count.ToString(Loc.Culture);
+        UnreadBadgeText = BadgeText(unread.Count);
         UnreadSummaryText = BuildUnreadSummary(unread.Count, outsideCount);
         var unreadTooltip = outsideCount > 0
             ? string.Format(CultureInfo.CurrentCulture, Loc.Unread_OpenTooltipElsewhere, outsideCount)
@@ -192,6 +192,8 @@ public partial class MainViewModel
 
         UnreadStateChanged?.Invoke();
     }
+
+    private static string BadgeText(int count) => count > 9 ? Loc.Unread_BadgeOverflow : count.ToString(Loc.Culture);
 
     /// <summary>Fired after any unread aggregate changes, so views can refresh derived chrome.</summary>
     public event Action? UnreadStateChanged;
