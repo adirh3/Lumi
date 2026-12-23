@@ -16,20 +16,9 @@ using Xunit;
 
 namespace Lumi.Tests;
 
-/// <summary>
-/// Where a coding chat's checkout shows: a choice for a new chat's first message on its composer, then the
-/// chat's state in the header's git pill.
-/// </summary>
 [Collection("Headless UI")]
-public sealed class ChatCheckoutTests
+public sealed class ChatHeaderLayoutTests
 {
-    private static readonly string[] CheckoutStringKeys =
-    [
-        "ChatHeader_Running", "Chat_ContextWindow_RingToolTip", "Git_LocalChoice", "Git_LocalChoiceChanges",
-        "Git_WorktreeChoice", "Git_NewWorktree", "Git_FromBranch", "Git_HeaderTooltip", "Git_DraftTooltip",
-        "Git_LocalShortcut", "Git_WorktreeShortcut",
-    ];
-
     [Fact]
     public async Task BusyHeader_KeepsTheLiveStepAndCheckoutSeparateAsTheWorkspaceResizes()
     {
@@ -96,7 +85,7 @@ public sealed class ChatCheckoutTests
                 view.Width = 218;
                 vm.GitBranch = "main";
                 vm.GitChangedFileCount = 1;
-                vm.GitChangedFiles.Add(Change("logo.png", added: 0, removed: 0));
+                vm.GitChangedFiles.Add(ChatCheckoutTests.Change("logo.png", added: 0, removed: 0));
                 CheckLayout(title, live, running, git, tools);
                 var branch = git.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Classes.Contains("git-branch"));
                 Assert.True(titleWidth >= 32 && titleText.Bounds.Width >= 32 && branch.Bounds.Width > 0,
@@ -106,7 +95,7 @@ public sealed class ChatCheckoutTests
                 vm.HasUsedBrowser = true;
                 vm.DesktopPreview = preview;
                 vm.GitBranch = "feature/a-very-long-branch-name-for-the-login-investigation";
-                vm.GitChangedFiles.Add(Change("src/App.cs", added: 12345, removed: 6789));
+                vm.GitChangedFiles.Add(ChatCheckoutTests.Change("src/App.cs", added: 12345, removed: 6789));
                 vm.GitChangedFileCount = 2;
                 foreach (var width in new[] { 461, 218, 760, 1500 })
                 {
@@ -153,6 +142,21 @@ public sealed class ChatCheckoutTests
             }
         }, CancellationToken.None);
     }
+}
+
+/// <summary>
+/// Where a coding chat's checkout shows: a choice for a new chat's first message on its composer, then the
+/// chat's state in the header's git pill.
+/// </summary>
+[Collection("Headless UI")]
+public sealed class ChatCheckoutTests
+{
+    private static readonly string[] CheckoutStringKeys =
+    [
+        "ChatHeader_Running", "Chat_ContextWindow_RingToolTip", "Git_LocalChoice", "Git_LocalChoiceChanges",
+        "Git_WorktreeChoice", "Git_NewWorktree", "Git_FromBranch", "Git_HeaderTooltip", "Git_DraftTooltip",
+        "Git_LocalShortcut", "Git_WorktreeShortcut",
+    ];
 
     [Fact]
     public async Task Checkout_IsAComposerChipBeforeTheFirstMessage_AndAHeaderPillAfter()
@@ -476,7 +480,7 @@ public sealed class ChatCheckoutTests
         }
     }
 
-    private static GitFileChangeViewModel Change(string path, int added, int removed) => new(new GitFileChange
+    internal static GitFileChangeViewModel Change(string path, int added, int removed) => new(new GitFileChange
     {
         RelativePath = path,
         FullPath = Path.Combine(Path.GetTempPath(), path),

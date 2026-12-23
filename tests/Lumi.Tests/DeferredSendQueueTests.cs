@@ -6168,6 +6168,8 @@ public sealed partial class DeferredSendQueueTests
 
         public AbortRpc(CopilotClient? client = null, string? sessionId = null)
         {
+            // This scripted session has no accounts, even after a loopback test discovered several on this PC.
+            TestCopilot.SimulatedConnection.ResetAccountCatalog();
             var requests = new Pipe();
             var responses = new Pipe();
             _rpc = new JsonRpc(new HeaderDelimitedMessageHandler(

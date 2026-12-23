@@ -377,6 +377,7 @@ public sealed class MobileSubChatTests
         desktop.Start();
         await using var shell = new MobileShellViewModel(store: new MemoryStore(), post: action => action());
         await PairAsync(shell, desktop);
+        await WaitUntilAsync(() => shell.IsConnected);
         var chat = new ChatListItemViewModel(Row("Plan the release", -10));
         // A new chat on a PC without the launchpad still says why its setups are missing.
         Assert.True(shell.ShowsSetupsUpdateNote);

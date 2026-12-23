@@ -1188,8 +1188,8 @@ public sealed class MobileFilePreviewTests
             AssertTouchTarget(live, window);
             Assert.False(desktop.BrowserSocket.Task.IsCompleted);
             Tap(window, live);
-            using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
             Assert.False(shell.Chat.IsActivitySheetOpen);
+            using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
             var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
             var state = new RemoteBrowserState { TabId = "tab-A", Epoch = 7, Tabs = [new("tab-A", "Sample")] };
             async Task State(RemoteBrowserState next) => await socket.SendAsync(
@@ -1213,6 +1213,7 @@ public sealed class MobileFilePreviewTests
             Tap(window, Find<Button>(view, "BrowserTabsButton"));
             Tap(window, await WaitForSheetButtonAsync(window, b =>
                 b.Command == viewer.ActivateTabCommand && b.CommandParameter is RemoteBrowserTab { Id: "tab-A" }));
+            Assert.False(viewer.TabsOpen);
             var change = await Input();
             Assert.Equal(("switch", "tab-A"), (change.Action, change.Value));
             await State(state);
@@ -1240,6 +1241,7 @@ public sealed class MobileFilePreviewTests
             Assert.Equal(new DateTime(2027, 1, 16), calendar.SelectedDate);
             calendar.SelectedDate = new DateTime(2027, 1, 18);
             Tap(window, await WaitForSheetButtonAsync(window, b => b.Name == "BrowserDateDone"));
+            Assert.False(viewer.DateOpen);
             var choice = await Input();
             Assert.Equal(("date", "2027-01-18"), (choice.Action, choice.Value));
 
@@ -1691,14 +1693,16 @@ public sealed class MobileFilePreviewTests
     private static T Find<T>(Visual root, string name) where T : Control =>
         root.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 
-    // A sheet can be laid out before its entrance animation brings the button under the tap.
+    // The first layout can hit before the compositor starts moving the sheet. Require consecutive hits.
     private static async Task<Button> WaitForSheetButtonAsync(Window window, Func<Button, bool> match)
     {
         Button? button = null;
+        var hits = 0;
         await SettleAsync(window, () =>
         {
             button = window.GetVisualDescendants().OfType<Button>().SingleOrDefault(match);
-            return button is not null && TapCentre(window, button) is not null;
+            hits = button is not null && TapCentre(window, button) is not null ? hits + 1 : 0;
+            return hits >= 3;
         });
         return button!;
     }

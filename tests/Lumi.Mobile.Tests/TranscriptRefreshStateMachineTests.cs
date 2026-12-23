@@ -1124,7 +1124,16 @@ public sealed class TranscriptRefreshStateMachineTests
             }
         };
 
-        await using var shell = CreateConfiguredShell(handler);
+        // Race network completion and CTS disposal with reset, not two writers to the UI's Turns collection.
+        var ui = new object();
+        void OnUi(Action action)
+        {
+            lock (ui)
+                action();
+        }
+
+        await using var shell = CreateShell(handler, OnUi);
+        shell.Client.Configure(BaseUrl, "test-token");
         for (var iteration = 0; iteration < iterations; iteration++)
         {
             var chatId = Guid.NewGuid();
@@ -1164,7 +1173,7 @@ public sealed class TranscriptRefreshStateMachineTests
             var reset = Task.Run(() =>
             {
                 start.Wait();
-                shell.ChatList.NewChatCommand.Execute(null);
+                OnUi(() => shell.ChatList.NewChatCommand.Execute(null));
             });
 
             start.Set();
@@ -1250,7 +1259,7 @@ public sealed class TranscriptRefreshStateMachineTests
     private static void AssertTurnIds(MobileShellViewModel shell, params string[] expected) =>
         Assert.Equal(expected, shell.Chat.Turns.Select(turn => turn.Id));
 
-    private static MobileShellViewModel CreateShell(ControlledRemoteHandler handler)
+    private static MobileShellViewModel CreateShell(ControlledRemoteHandler handler, Action<Action>? post = null)
     {
         var storePath = Path.Combine(
             Path.GetTempPath(),
@@ -1267,7 +1276,7 @@ public sealed class TranscriptRefreshStateMachineTests
             client,
             new LumiDiscoveryClient(),
             new MobileSettingsStore(storePath),
-            action => action());
+            post ?? (action => action()));
     }
 
     private static MobileShellViewModel CreateConfiguredShell(ControlledRemoteHandler handler)
