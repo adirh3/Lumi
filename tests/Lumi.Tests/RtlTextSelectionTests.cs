@@ -12,8 +12,16 @@ using Xunit;
 namespace Lumi.Tests;
 
 [Collection("Headless UI")]
-public sealed class RtlTextSelectionTests
+public sealed class RtlTextSelectionTests(RtlTextSelectionTests.SkiaSession session) : IClassFixture<RtlTextSelectionTests.SkiaSession>
 {
+    // Avalonia's shared link underline belongs to the dispatcher that first rendered it.
+    // Keep that thread for this class while the headless session still isolates each app.
+    public sealed class SkiaSession : IDisposable
+    {
+        internal HeadlessTestSession Ui { get; } = HeadlessTestSession.Start(typeof(AvaloniaTextInputTestApp));
+        public void Dispose() => Ui.Dispose();
+    }
+
     [Theory]
     [InlineData(FlowDirection.LeftToRight, false, "אחד שני שלישי רביעי", "שני")]
     [InlineData(FlowDirection.LeftToRight, true, "אחד שני שלישי רביעי", "שני")]
@@ -24,8 +32,7 @@ public sealed class RtlTextSelectionTests
     public async Task MouseDrag_SelectsTheVisibleWordWithoutNeighboringText(
         FlowDirection hostDirection, bool reverse, string source, string word)
     {
-        using var session = HeadlessTestSession.Start(typeof(AvaloniaTextInputTestApp));
-        await session.Dispatch(async () =>
+        await session.Ui.Dispatch(async () =>
         {
             var markdown = new StrataMarkdown
             {
@@ -63,8 +70,7 @@ public sealed class RtlTextSelectionTests
     public async Task MouseDrag_AcrossWrappedHebrewLines_TracksTheRenderedLines(
         FlowDirection hostDirection, bool reverse)
     {
-        using var session = HeadlessTestSession.Start(typeof(AvaloniaTextInputTestApp));
-        await session.Dispatch(async () =>
+        await session.Ui.Dispatch(async () =>
         {
             const string source = "אחד שני שלישי רביעי חמישי שישי שביעי שמיני תשיעי עשירי";
             var markdown = new StrataMarkdown
@@ -99,8 +105,7 @@ public sealed class RtlTextSelectionTests
     [InlineData(FlowDirection.RightToLeft)]
     public async Task MouseDrag_InlineCodeInHebrewProse_SelectsOnlyTheCode(FlowDirection hostDirection)
     {
-        using var session = HeadlessTestSession.Start(typeof(AvaloniaTextInputTestApp));
-        await session.Dispatch(async () =>
+        await session.Ui.Dispatch(async () =>
         {
             const string code = "Call(value)";
             var markdown = new StrataMarkdown

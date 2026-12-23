@@ -944,7 +944,7 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 window.Show();
                 var live = browser = new BrowserService(Path.Combine(root, "profile"));
                 live.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
-                live.SetBounds(0, 0, 780, 560);
+                SetScrollViewport(live);
                 async Task Open(string html) => Assert.Contains("Navigation: completed.",
                     await live.OpenAndSnapshotAsync("data:text/html;charset=utf-8," + Uri.EscapeDataString(html)));
                 Task<string> Read(string expression) => EvaluateString(live, expression);
@@ -1729,6 +1729,13 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
         }
     });
 
+    // These fixtures place panels and modal borders relative to a 780 x 560 CSS pixel viewport.
+    private static void SetScrollViewport(BrowserService browser)
+    {
+        browser.SyncRasterizationScale(1);
+        browser.SetBounds(0, 0, 780, 560);
+    }
+
     // Runs a check in a real WebView2 on its own window and profile, sized like the scroll test above.
     private async Task WithIsolatedBrowserAsync(string title, Func<BrowserService, Task> check)
     {
@@ -1757,7 +1764,7 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
                 window.Show();
                 browser = new BrowserService(Path.Combine(root, "profile"));
                 browser.SetParentHwnd(window.TryGetPlatformHandle()!.Handle);
-                browser.SetBounds(0, 0, 780, 560);
+                SetScrollViewport(browser);
                 await check(browser);
             }
             catch (Exception ex) { failure = ex; }
