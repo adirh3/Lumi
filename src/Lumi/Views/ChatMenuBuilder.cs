@@ -27,6 +27,14 @@ internal static class ChatMenuBuilder
             icon.Data = icons(chat.IsPinned ? "Icon.PinOff" : "Icon.Pin");
     }
 
+    public static void UpdateArchiveItem(MenuItem item, MainViewModel vm, Chat chat)
+    {
+        item.IsVisible = !chat.IsCompanion;
+        item.Header = chat.IsArchived ? Loc.Menu_Unarchive : Loc.Menu_Archive;
+        item.Command = vm.ToggleChatArchiveCommand;
+        item.CommandParameter = chat;
+    }
+
     /// <summary>Shows "Pause jobs" and/or "Resume jobs" when the chat has attached jobs in those states.</summary>
     public static void UpdateJobItems(MenuItem? pauseItem, MenuItem? resumeItem, MainViewModel vm, Chat chat)
     {

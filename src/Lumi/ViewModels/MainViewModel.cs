@@ -1932,6 +1932,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_isDisposed)
             return;
 
+        if (e.PropertyName == nameof(Chat.IsArchived))
+        {
+            QueueChatFilterRefresh();
+            return;
+        }
+
         if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.TagId))
         {
             if (e.PropertyName == nameof(Chat.TagId) ? ChatFilter.HasTags
@@ -2020,6 +2026,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void RefreshChatList()
     {
         _chatLoadLimit = ChatPageSize;
+        _archivedChatLoadLimit = ChatPageSize;
         RefreshLoadedChatList();
     }
 
@@ -2037,8 +2044,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RebuildChatGroups();
     }
 
-    private ChatFamilies SidebarFamilies(Guid? projectId) =>
+    private ChatFamilies SidebarFamilies(Guid? projectId, bool archived = false) =>
         new(_dataStore.Data.Chats.Where(chat => !chat.IsCompanion
+            && chat.IsArchived == archived
             && (projectId is null || chat.ProjectId == projectId)).ToList());
 
     internal static IEnumerable<Chat> OrderedParents(
@@ -2068,9 +2076,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (HasMoreChats)
             orderedParents.RemoveAt(_chatLoadLimit);
 
+        var archivedFamilies = SidebarFamilies(SelectedProjectFilter, archived: true);
+        var matchingArchivedParents = OrderedParents(archivedFamilies, ChatFilter,
+            ChatListGroupByStatus, _retainedStatusMatch).Take(_archivedChatLoadLimit + 1).ToList();
+        HasArchivedChats = matchingArchivedParents.Count > 0;
+        HasMoreArchivedChats = IsArchiveExpanded && matchingArchivedParents.Count > _archivedChatLoadLimit;
+        var archivedParents = IsArchiveExpanded
+            ? matchingArchivedParents.Take(_archivedChatLoadLimit).ToList()
+            : [];
+
         // A project's name is already in the heading when the list is scoped to it.
         var showProjects = !SelectedProjectFilter.HasValue;
-        foreach (var parent in orderedParents)
+        foreach (var parent in orderedParents.Concat(archivedParents))
         {
             ChatTagsVM.ResolveTag(parent);
             var name = showProjects ? GetProjectName(parent.ProjectId) : null;
@@ -2078,7 +2095,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             parent.ShowProjectBadge = name is not null;
             parent.IsLastSubChat = false;
 
-            var children = families.SubChatsOf(parent);
+            var children = (parent.IsArchived ? archivedFamilies : families).SubChatsOf(parent);
             if (children.Count > 0)
             {
                 parent.SubChatCount = children.Count;
@@ -2102,6 +2119,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
 
+        var rowsChanged = SynchronizeChatGroups(ChatGroups, families, orderedParents);
+        rowsChanged |= SynchronizeChatGroups(ArchivedChatGroups, archivedFamilies, archivedParents);
+        UpdateActiveSubChatParent();
+        OnPropertyChanged(nameof(ShowChatFilterEmpty));
+        ChatFilterCountsChanged?.Invoke();
+        // Retained groups can change their rows without an outer collection notification.
+        if (rowsChanged)
+            ChatSelectionSyncRequested?.Invoke(ActiveChatId);
+    }
+
+    private bool SynchronizeChatGroups(ObservableCollection<ChatGroup> target, ChatFamilies families,
+        IReadOnlyList<Chat> orderedParents)
+    {
         var groups = new List<ChatGroup>(5);
         var rowsChanged = false;
         foreach (var (label, items) in GroupFamilies(families, orderedParents, ChatFilter, _retainedStatusMatch))
@@ -2109,18 +2139,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             if (items.Count == 0)
                 continue;
 
-            var group = ChatGroups.FirstOrDefault(candidate => candidate.Label == label)
+            var group = target.FirstOrDefault(candidate => candidate.Label == label)
                 ?? new ChatGroup { Label = label, HasHeading = !items[0].IsPinned };
             rowsChanged |= SynchronizeCollection(group.Chats, items);
             groups.Add(group);
         }
-        SynchronizeCollection(ChatGroups, groups);
-        UpdateActiveSubChatParent();
-        OnPropertyChanged(nameof(ShowChatFilterEmpty));
-        ChatFilterCountsChanged?.Invoke();
-        // Retained groups can change their rows without an outer collection notification.
-        if (rowsChanged)
-            ChatSelectionSyncRequested?.Invoke(ActiveChatId);
+        return SynchronizeCollection(target, groups) || rowsChanged;
     }
 
     // A preview uses the same family ordering and folds, without setting any presentation state on a chat.
@@ -2223,6 +2247,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> LoadChatAndShowAsync(Chat chat)
     {
+        RevealArchivedChat(chat);
         // An opened sub-chat shows under its parent, so a folded family unfolds.
         if (_dataStore.FindChat(chat.ParentChatId) is { } parent)
             parent.IsSubChatsFolded = false;
@@ -2802,6 +2827,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CreatedAt = now,
             UpdatedAt = now,
             ParentChatId = rootParent.Id,
+            IsArchived = rootParent.IsArchived,
             ProjectId = rootParent.ProjectId,
             AgentId = rootParent.AgentId,
             SdkAgentName = rootParent.SdkAgentName,
@@ -3529,7 +3555,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (value.HasValue)
         {
             var recent = _dataStore.Data.Chats
-                .Where(c => c.ProjectId == value.Value && ChatHasContent(c))
+                .Where(c => c.ProjectId == value.Value && !c.IsArchived && ChatHasContent(c))
                 .OrderByDescending(c => c.UpdatedAt)
                 .FirstOrDefault();
             if (recent is not null)

@@ -72,7 +72,7 @@ public partial class MainViewModel
     internal IReadOnlyList<ChatTag> FilterTags => !ChatFilter.HasTags ? [] :
         ChatFilter.TagIds.Select(id => ChatTagsVM.Tags.FirstOrDefault(t => t.Id == id)).OfType<ChatTag>().ToArray();
     internal bool HasChatFilters => ChatFilter != default;
-    public bool ShowChatFilterEmpty => HasChatFilters && ChatGroups.Count == 0;
+    public bool ShowChatFilterEmpty => HasChatFilters && ChatGroups.Count == 0 && !HasArchivedChats;
     internal event Action? ChatFilterCountsChanged;
 
     internal void SetChatFilter(ChatListFilter filter)

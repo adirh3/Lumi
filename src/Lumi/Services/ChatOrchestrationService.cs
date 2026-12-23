@@ -449,6 +449,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 CreatedAt = now,
                 UpdatedAt = now,
                 ParentChatId = parentChat?.Id,
+                IsArchived = parentChat?.IsArchived ?? false,
                 ProjectId = proj?.Id,
                 AgentId = lumi?.Id,
                 SdkAgentName = string.IsNullOrWhiteSpace(agent) ? parentChat?.SdkAgentName : null,

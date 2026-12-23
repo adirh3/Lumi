@@ -135,6 +135,9 @@ public partial class ChatView
                     item.IsVisible = !chat.IsCompanion;
                     Bind(item, detached?.CreateSubChatCommand ?? main.CreateSubChatCommand);
                     break;
+                case "ChatTitleArchiveItem":
+                    ChatMenuBuilder.UpdateArchiveItem(item, main, chat);
+                    break;
                 case "ChatTitlePromoteSubChatItem":
                     item.IsVisible = chat.IsSubChat;
                     Bind(item, main.PromoteSubChatCommand);

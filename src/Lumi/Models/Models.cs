@@ -1167,6 +1167,7 @@ public class Chat : INotifyPropertyChanged
     private bool _hasUnreadMessages;
     private bool _replyAwaitsInput;
     private bool _isPinned;
+    private bool _isArchived;
     private bool _showProjectBadge;
     private string? _projectBadgeText;
     private Guid? _parentChatId;
@@ -1415,6 +1416,18 @@ public class Chat : INotifyPropertyChanged
             if (_isPinned == value) return;
             _isPinned = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPinned)));
+        }
+    }
+
+    /// <summary>Whether this chat belongs in the sidebar's archive rather than its active list.</summary>
+    public bool IsArchived
+    {
+        get => _isArchived;
+        set
+        {
+            if (_isArchived == value) return;
+            _isArchived = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsArchived)));
         }
     }
 
