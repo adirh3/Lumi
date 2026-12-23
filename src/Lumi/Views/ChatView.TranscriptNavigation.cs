@@ -202,6 +202,8 @@ public partial class ChatView
         {
             if (jump.Current && blockId is not null)
                 jump.Model.StatusText = InteractiveLabels.ForLanguage(Loc.Culture.Name)["sourceUnavailable"];
+            else if (jump.Current)
+                jump.Model.OnMessageJumpMissed(messageId);
             return;
         }
 

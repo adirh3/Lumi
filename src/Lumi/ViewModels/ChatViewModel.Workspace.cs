@@ -58,6 +58,8 @@ public partial class ChatViewModel
     private static readonly string[] ItemSeedPrefixes = { "tool:", "subagent:", "question:", "input:", "message:error:" };
 
     // ── Overview sections (newest first) ──
+    public WorkspaceSection<PinnedMessageItem> WorkspacePinned { get; } = new(WorkspaceCategory.Pinned, 3,
+        static (pin, q) => Contains(pin.Preview, q) || Contains(pin.Author, q));
     public WorkspaceSection<SubagentToolCallItem> WorkspaceAgents { get; } = new(WorkspaceCategory.Agents, 2,
         static (run, q) => Contains(run.DisplayName, q) || Contains(run.Title, q) || Contains(run.ModelDisplayName, q));
     public WorkspaceSection<WorkspaceJobItem> WorkspaceJobs { get; } = new(WorkspaceCategory.Jobs, 3,
@@ -85,7 +87,7 @@ public partial class ChatViewModel
     /// searched with the rest but never counts as chat content (it must not auto-open the panel).</summary>
     private IWorkspaceSection[] ChatContentSections => _chatContentSections ??=
     [
-        WorkspaceAgents, WorkspaceJobs, WorkspaceApps, WorkspaceFiles, WorkspaceEdits, WorkspaceSkills,
+        WorkspacePinned, WorkspaceAgents, WorkspaceJobs, WorkspaceApps, WorkspaceFiles, WorkspaceEdits, WorkspaceSkills,
         WorkspaceLinks, WorkspaceSources, WorkspaceMessages, WorkspaceActivity,
     ];
 
@@ -115,6 +117,7 @@ public partial class ChatViewModel
     [
         new(WorkspaceCategory.All, Loc.Workspace_All),
         new(WorkspaceCategory.Plan, Loc.Workspace_Plan, opensPage: true),
+        new(WorkspaceCategory.Pinned, Loc.Workspace_Pinned),
         new(WorkspaceCategory.Agents, Loc.Workspace_Agents),
         new(WorkspaceCategory.Jobs, Loc.Workspace_Jobs),
         new(WorkspaceCategory.Changes, Loc.Workspace_Changes),

@@ -79,6 +79,7 @@ public partial class ChatView : UserControl
     // ── Reply jump state ──
     private SelectableTextBlock? _replyHighlightedTextBlock;
     private Control? _replyFlashMessage;
+    private TranscriptTurnControl? _replyFlashTurn;
     private DispatcherTimer? _replyFlashTimer;
 
     private static readonly string ClipboardImagesDir = Path.Combine(
@@ -209,6 +210,7 @@ public partial class ChatView : UserControl
         AddHandler(StrataFileAttachment.PreviewRequestedEvent, OnFileAttachmentPreviewRequested);
         AddHandler(StrataChatMessage.CopyRequestedEvent, OnCopyMessageRequested);
         AddHandler(StrataChatMessage.PreparingContextMenuEvent, OnPreparingMessageMenu);
+        AddHandler(StrataChatMessage.PreparingContextMenuEvent, OnPreparingPinMenu);
         AddHandler(StrataChatMessage.AskRequestedEvent, OnSelectionAskRequested);
         AddHandler(StrataChatMessage.ForkRequestedEvent, OnForkRequested);
         AddHandler(StrataChatMessage.ReplyRequestedEvent, OnReplyRequested);
@@ -1304,6 +1306,9 @@ public partial class ChatView : UserControl
     {
         _replyFlashMessage = message;
         message.Classes.Add("reply-flash");
+        _replyFlashTurn?.Classes.Remove("flash-host");
+        _replyFlashTurn = message.FindAncestorOfType<TranscriptTurnControl>();
+        _replyFlashTurn?.Classes.Add("flash-host");
         message.DetachedFromVisualTree += OnFlashDetached;
         if (_replyFlashTimer is null)
         {
@@ -1324,6 +1329,8 @@ public partial class ChatView : UserControl
             message.Classes.Remove("reply-flash");
             _replyFlashMessage = null;
         }
+        _replyFlashTurn?.Classes.Remove("flash-host");
+        _replyFlashTurn = null;
         ClearReplyQuoteHighlight();
     }
 

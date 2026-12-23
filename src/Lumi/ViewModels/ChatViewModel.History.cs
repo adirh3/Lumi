@@ -46,6 +46,7 @@ public partial class ChatViewModel
         {
             JobRunRows = () => _jobRunRows,
             OpenBrowserComment = RequestBrowserCommentJump,
+            MessageActions = MessageActions,
         };
 
     /// <summary>True when <paramref name="message"/> belongs to the chat's stored history, before its live tail.</summary>

@@ -527,6 +527,7 @@ internal static class AppDataSnapshotFactory
             ForkedFromMessage = source.ForkedFromMessage,
             ParentChatId = source.ParentChatId,
             IsPinned = source.IsPinned,
+            PinnedMessages = source.PinnedMessages.Select(static pin => pin.Clone()).ToList(),
             IsPaused = source.IsPaused,
             UnfinishedTurn = source.UnfinishedTurn,
             WaitingSends = includeWaitingSends ? source.WaitingSends.Select(static message => message.Clone()).ToList() : [],

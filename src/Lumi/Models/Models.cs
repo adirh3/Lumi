@@ -584,6 +584,36 @@ public sealed record BrowserCommentSource(
 internal sealed record BrowserCommentAnchor(string Id, double X, double Y);
 
 /// <summary>
+/// A message the user pinned in its chat, to find and jump back to. <see cref="Preview"/> is the opening of the
+/// message when it was pinned, so the pinned list reads without loading the chat's history.
+/// </summary>
+public sealed class PinnedMessage
+{
+    /// <summary>Longest <see cref="Preview"/> kept, in characters.</summary>
+    public const int PreviewLength = 160;
+
+    /// <summary>Id of the pinned message.</summary>
+    public Guid MessageId { get; set; }
+
+    /// <summary>Role of the pinned message: "user" or "assistant".</summary>
+    public string Role { get; set; } = "";
+
+    /// <summary>The opening of the message, on one line.</summary>
+    public string Preview { get; set; } = "";
+
+    /// <summary>When the message was pinned.</summary>
+    public DateTimeOffset PinnedAt { get; set; }
+
+    public PinnedMessage Clone() => new()
+    {
+        MessageId = MessageId,
+        Role = Role,
+        Preview = Preview,
+        PinnedAt = PinnedAt
+    };
+}
+
+/// <summary>
 /// Another chat brought into a message as context. <see cref="Title"/> is the title when it was
 /// referenced, so the message still reads sensibly after the chat is renamed or deleted.
 /// </summary>
@@ -1177,6 +1207,7 @@ public class Chat : INotifyPropertyChanged
     private ChatListState _collapsedSubChatState;
     private List<string> _activeExternalSkillNames = [];
     private List<string> _followUpSuggestions = [];
+    private List<PinnedMessage> _pinnedMessages = [];
     private List<ApprovalRule> _approvalRules = [];
     private List<SandboxFolder> _sandboxFolders = [];
 
@@ -1416,6 +1447,13 @@ public class Chat : INotifyPropertyChanged
             _isPinned = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPinned)));
         }
+    }
+
+    /// <summary>Messages the user pinned in this chat, in the order they were pinned.</summary>
+    public List<PinnedMessage> PinnedMessages
+    {
+        get => _pinnedMessages;
+        set => _pinnedMessages = value ?? [];
     }
 
     /// <summary>Runtime-only flag indicating this chat is actively generating a response.</summary>
