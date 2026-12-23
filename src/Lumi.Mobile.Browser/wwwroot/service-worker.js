@@ -18,6 +18,10 @@ const lazyAssets = new Map(self.lumiAssets.filter(asset => asset.url.startsWith(
     || ((useWorkerByDefault || needsPointerHint) && asset.url.startsWith('_framework/')))
     .map(asset => [new URL(asset.url, appUrl).href, asset.hash]));
 
+// Not `match`: about once in a hundred starts, Chromium aborts a script that `match` hands to one of the runtime's
+// sixteen workers, and .NET waits for that worker forever, behind the splash. `matchAll` was never seen to.
+const findRuntimeAsset = async (cache, url) => (await cache.matchAll(url))[0];
+
 const isImmutable = url => url.startsWith('render-worker/')
     || (url.startsWith('_framework/') && /\.[a-z0-9]{10}\./.test(url));
 
@@ -177,7 +181,7 @@ self.addEventListener('fetch', event => {
     if (url.href.startsWith(workerPrefix) || lazyAssets.has(url.href)) {
         event.respondWith((async () => {
             const cache = await caches.open(cacheName);
-            const cached = await cache.match(url.href);
+            const cached = await findRuntimeAsset(cache, url.href);
             if (cached)
                 return cached;
 
@@ -186,7 +190,7 @@ self.addEventListener('fetch', event => {
                 // An older document can still ask for its own immutable worker assets after activation.
                 for (const name of await caches.keys()) {
                     if (name.startsWith(cachePrefix) && name !== cacheName) {
-                        const previous = await (await caches.open(name)).match(url.href);
+                        const previous = await findRuntimeAsset(await caches.open(name), url.href);
                         if (previous)
                             return previous;
                     }

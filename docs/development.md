@@ -1160,7 +1160,10 @@ Avalonia's browser modules ship under `_content/Avalonia.Browser/` in both
 publishes, relative to each renderer's own entry page. Keep the .NET
 [worker-pool readiness workaround](https://github.com/dotnet/runtime/issues/136492)
 until a validated runtime no longer needs it: removing it on 11.0.0 leaves the
-threaded build stalled at startup even with Avalonia 12.2. Keep the SkiaSharp
+threaded build stalled at startup even with Avalonia 12.2. The service worker
+answers the runtime's workers with `Cache.matchAll`, never `match`: Chromium 158
+aborted about one in two thousand scripts that `match` handed to a worker, .NET
+doesn't ask again, and one worker short the app stays behind its splash. Keep the SkiaSharp
 handle-lock override in the threaded build as well: startup alone passes with
 SkiaSharp's default lock, but the threaded scroll and popup fixture can stall
 when the override is removed.

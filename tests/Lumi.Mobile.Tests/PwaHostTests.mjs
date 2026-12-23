@@ -1890,7 +1890,12 @@ function worker({
             stored.set(request.url, { cached: request.url });
         },
         async match(url) {
+            // Chromium can abort what this hands to a runtime worker.
+            assert.ok(!url.includes('/render-worker/'), url);
             return stored.get(url) ?? (missingCache ? undefined : { cached: url });
+        },
+        async matchAll(url) {
+            return stored.has(url) ? [stored.get(url)] : missingCache ? [] : [{ cached: url }];
         },
         async put(url, response) {
             stored.set(url, response);
@@ -1963,7 +1968,10 @@ function worker({
                 if (name === 'lumi-notifications')
                     return notificationCache;
                 if (name === 'lumi-pwa-build1')
-                    return { async match(url) { return url === legacyFramework ? { legacy: url } : undefined; } };
+                    return {
+                        async match(url) { return url === legacyFramework ? { legacy: url } : undefined; },
+                        async matchAll() { return []; }
+                    };
                 assert.equal(name, 'lumi-pwa-build2');
                 return cache;
             },
