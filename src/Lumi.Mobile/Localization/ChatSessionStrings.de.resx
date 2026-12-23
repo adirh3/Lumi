@@ -996,4 +996,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Option wählen</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>Diese Liste ist zu lang, um sie hier anzuzeigen. Wähle eine Option auf deinem PC aus.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>Tippe auf ein Element oder ziehe einen Bereich auf.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>Chats auf diesem Smartphone behalten?</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>Deine letzten Chats öffnen sich sofort, und du kannst sie lesen und Entwürfe schreiben, auch wenn {0} nicht erreichbar ist. Sie werden nur in dieser App gespeichert und entfernt, wenn du den Computer trennst.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>Chats auf diesem Smartphone behalten</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>Chats auf diesem Smartphone</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>Letzte Chats öffnen sich sofort und bleiben lesbar, wenn {0} nicht erreichbar ist. Beim Ausschalten werden sie von diesem Smartphone entfernt.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>1 Chat · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>{0} Chats · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>Dieser Chat ist noch nicht auf diesem Smartphone</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Er öffnet sich, sobald Lumi {0} erreicht.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>Frühere Nachrichten öffnen sich, sobald Lumi {0} erreicht.</value></data>
 </root>

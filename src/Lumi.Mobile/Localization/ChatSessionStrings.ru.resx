@@ -996,4 +996,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Выберите вариант</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>Список слишком длинный для отображения здесь. Выберите вариант на компьютере.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>Коснитесь элемента или выделите область.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>Хранить чаты на этом телефоне?</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>Последние чаты открываются сразу, их можно читать и писать черновики, даже когда нет связи с {0}. Они хранятся только в этом приложении и удаляются, когда вы отключаете компьютер.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>Хранить чаты на этом телефоне</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>Чаты на этом телефоне</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>Последние чаты открываются сразу и доступны для чтения, когда нет связи с {0}. При выключении они удаляются с этого телефона.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>1 чат · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>Чатов: {0} · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>Этого чата ещё нет на телефоне</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Он откроется, как только Lumi подключится к {0}.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>Более ранние сообщения откроются, как только Lumi подключится к {0}.</value></data>
 </root>

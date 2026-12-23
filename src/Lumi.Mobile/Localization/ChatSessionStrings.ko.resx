@@ -992,4 +992,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>옵션 선택</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>목록이 너무 길어 여기에 표시할 수 없습니다. PC에서 옵션을 선택하세요.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>요소를 탭하거나 영역을 드래그하세요.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>이 휴대폰에 채팅을 보관할까요?</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>최근 채팅이 바로 열리고, {0}에 연결할 수 없을 때도 읽고 초안을 쓸 수 있어요. 이 앱에만 저장되며, 컴퓨터 연결을 끊으면 삭제돼요.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>이 휴대폰에 채팅 보관</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>이 휴대폰의 채팅</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>최근 채팅이 바로 열리고, {0}에 연결할 수 없을 때도 읽을 수 있어요. 끄면 이 휴대폰에서 삭제돼요.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>채팅 1개 · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>채팅 {0}개 · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>이 채팅은 아직 이 휴대폰에 없어요</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Lumi가 {0}에 연결되면 바로 열려요.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>Lumi가 {0}에 연결되면 이전 메시지가 열려요.</value></data>
 </root>

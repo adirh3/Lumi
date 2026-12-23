@@ -187,7 +187,10 @@ export function getDeviceName() {
 
 export function getStorageItem(key) {
     try {
-        return globalThis.localStorage.getItem(key);
+        const value = globalThis.localStorage.getItem(key);
+        if (key === connectionStorageKey)
+            knownToKeepChats = keepsChats(JSON.parse(value));
+        return value;
     } catch {
         return null;
     }
@@ -195,23 +198,45 @@ export function getStorageItem(key) {
 
 const connectionStorageKey = 'lumi.mobile.connection.v1';
 const resumeStorageKey = 'lumi.mobile.resume.v1';
+const phoneCopyScopeKey = 'lumi.mobile.phone-copy.v1';
 
-export function savedPairingToken() {
+function savedConnection() {
     try {
-        return JSON.parse(localStorage.getItem(connectionStorageKey))?.token;
+        return JSON.parse(localStorage.getItem(connectionStorageKey));
     } catch (error) {
         if (!(error instanceof SyntaxError))
             throw error;
     }
 }
 
+export function savedPairingToken() {
+    return savedConnection()?.token;
+}
+
+const keepsChats = connection => connection?.keepsChats === true;
+
+// Whether chats are kept, as this page last read or saved it. Another tab may have changed it since.
+let knownToKeepChats = false;
+
 export function saveMobileConnection(value) {
     try {
-        const previous = savedPairingToken();
-        const changed = previous !== JSON.parse(value).token;
-        if (changed)
+        const saved = savedConnection();
+        const next = JSON.parse(value);
+        const previous = saved?.token;
+        const changed = previous !== next.token;
+        const keeps = keepsChats(next);
+        if (changed) {
             localStorage.removeItem(resumeStorageKey);
-        localStorage.setItem(connectionStorageKey, value);
+            // Whatever tab still shows the former PC stops storing its chats from here on. The empty mark stays until
+            // they are removed (phoneCopyStore.js).
+            if (localStorage.getItem(phoneCopyScopeKey) !== null)
+                localStorage.setItem(phoneCopyScopeKey, '');
+        } else if (keeps === knownToKeepChats) {
+            // A page saves every setting at once. One that didn't change this keeps what another tab chose.
+            next.keepsChats = keepsChats(saved);
+        }
+        knownToKeepChats = keeps;
+        localStorage.setItem(connectionStorageKey, JSON.stringify(next));
         if (changed && previous && isPrivateDevTunnel())
             void import('/app/tunnelReconnect.js').then(module => module.forgetPairing(previous))
                 .catch(error => console.warn('[Lumi PWA] Could not discard the former tunnel credential.', error.name));

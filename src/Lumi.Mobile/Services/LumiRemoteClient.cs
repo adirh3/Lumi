@@ -90,10 +90,6 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     private long _receivedFrameCount;
     private volatile bool _hasCompatibleBootstrap;
     private bool _disposed;
-    private TranscriptRows? _transcriptRows;
-
-    private sealed record TranscriptRows(
-        Guid ChatId, Dictionary<string, RemoteTranscriptItem> Items);
 
     public bool SupportsScopedPayloads => _capabilities.Contains(RemoteProtocol.Capabilities.ScopedPayloadsV1);
 
@@ -252,9 +248,14 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     /// <summary>Raised whenever <see cref="State"/> changes.</summary>
     public event Action<RemoteLinkState, string?>? StateChanged;
 
+    /// <summary>Raised off the UI thread when Lumi itself, not a tunnel in between, answered that a chat no longer exists.</summary>
+    internal event Action<Guid>? ChatMissing;
+
+    /// <summary>Where pictures brought from the PC are looked for first, and kept.</summary>
+    internal PhoneCopy? Pictures { get; set; }
+
     public void Configure(string baseUrl, string? token)
     {
-        _transcriptRows = null;
         BaseUrl = NormalizeBaseUrl(baseUrl);
         Token = token;
         lock (_subscriptionRequestGate)
@@ -554,6 +555,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     /// <summary>
     /// Fetches one transcript window. For the latest window, <paramref name="knownVersion"/> names the
     /// projection the phone already shows; an identical one returns <see cref="RemoteTranscript.IsUnchanged"/>.
+    /// Otherwise the rows of <paramref name="held"/>, a window of the chat the phone already has, are left out of the
+    /// answer and put back here.
     /// </summary>
     public async Task<RemoteTranscript?> GetTranscriptAsync(
         Guid chatId,
@@ -561,8 +564,9 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         int maxItems,
         string? knownVersion,
         CancellationToken cancellationToken,
-        bool reuseRows = false,
-        string? knownStatusDetails = null)
+        bool scoped = false,
+        string? knownStatusDetails = null,
+        RemoteTranscript? held = null)
     {
         await _transcriptGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -576,7 +580,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             route += $"&limit={Math.Clamp(maxItems, 1, maximum)}";
             if (SupportsCompactTranscript)
                 route += "&mode=compact";
-            if (SupportsScopedPayloads && reuseRows)
+            if (SupportsScopedPayloads && scoped)
             {
                 route += "&scoped=true";
                 if (knownStatusDetails is { Length: > 0 and <= 32 })
@@ -589,14 +593,20 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 route += $"&known={Uri.EscapeDataString(knownVersion)}";
             }
 
-            var baseline = reuseRows && beforeMessageIndex is null && SupportsScopedPayloads && knownVersion is not null
-                && _transcriptRows is { } held && held.ChatId == chatId
-                ? held.Items
-                : null;
+            Dictionary<string, RemoteTranscriptItem>? baseline = null;
+            if (scoped && beforeMessageIndex is null && SupportsScopedPayloads && knownVersion is not null
+                && held?.ChatId == chatId)
+            {
+                baseline = new Dictionary<string, RemoteTranscriptItem>(StringComparer.Ordinal);
+                foreach (var item in held.Turns.SelectMany(turn => turn.Items).Take(RemoteTranscriptReuse.MaxKeys))
+                    baseline.TryAdd(RemoteTranscriptReuse.Key(item), item);
+            }
+            void NotFound() => ChatMissing?.Invoke(chatId);
             var transcript = await GetAsync(
                     baseline is { Count: > 0 } ? $"{route}&rows={string.Join(',', baseline.Keys)}" : route,
                     RemoteJsonContext.Default.RemoteTranscript,
-                    cancellationToken)
+                    cancellationToken,
+                    NotFound)
                 .ConfigureAwait(false);
             if (transcript?.Turns.Exists(turn => turn.ItemOrder is not null) == true
                 && (baseline is null || !RemoteTranscriptReuse.TryRestore(transcript, baseline)))
@@ -605,17 +615,9 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 transcript = await GetAsync(
                     route,
                     RemoteJsonContext.Default.RemoteTranscript,
-                    cancellationToken)
+                    cancellationToken,
+                    NotFound)
                     .ConfigureAwait(false);
-            }
-            if (reuseRows && SupportsScopedPayloads
-                && transcript is { IsLatestWindow: true, IsUnchanged: false, TranscriptVersion: not null }
-                && transcript.ChatId == chatId)
-            {
-                var items = new Dictionary<string, RemoteTranscriptItem>(StringComparer.Ordinal);
-                foreach (var item in transcript.Turns.SelectMany(turn => turn.Items).Take(RemoteTranscriptReuse.MaxKeys))
-                    items.TryAdd(RemoteTranscriptReuse.Key(item), item);
-                _transcriptRows = new TranscriptRows(chatId, items);
             }
             if (transcript is not null)
                 Stats.RecordTranscript(transcript.IsUnchanged);
@@ -828,6 +830,16 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     /// <summary>The design preview has no PC to say what it supports, so it names the features it shows.</summary>
     internal void UsePreviewCapabilities(params string[] capabilities) => ApplyCapabilities(capabilities);
 #endif
+
+    /// <summary>
+    /// What the PC supported when this phone last reached it, so the app opens looking as it did. Nothing is sent on its
+    /// account: the handshake says what the PC supports now.
+    /// </summary>
+    internal void RestoreCapabilities(IEnumerable<string> capabilities)
+    {
+        if (!_hasCompatibleBootstrap)
+            ApplyCapabilities(capabilities);
+    }
 
     private void ApplyCapabilities(IEnumerable<string>? capabilities)
     {
@@ -1099,7 +1111,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 .ConfigureAwait(false);
         }
 
-        var folder = Path.Combine(Path.GetTempPath(), "LumiMobile", "markdown-images");
+        var folder = PictureFolder;
         Directory.CreateDirectory(folder);
         var safeName = SafeDownloadFileName(fileName);
         var target = Path.Combine(
@@ -1137,6 +1149,13 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             var temporary = $"{target}.{Guid.NewGuid():N}.tmp";
             try
             {
+                if (await ReadKeptPictureAsync(chatId, messageId, imageIndex).ConfigureAwait(false) is { } kept)
+                {
+                    await File.WriteAllBytesAsync(temporary, kept.Bytes, deadline.Token).ConfigureAwait(false);
+                    File.Move(temporary, target, overwrite: true);
+                    return target;
+                }
+
                 using var response = await _http
                     .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
                     .ConfigureAwait(false);
@@ -1201,6 +1220,13 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                     DateTime.UtcNow.AddDays(-1),
                     MarkdownImageCacheByteLimit,
                     target);
+                if (Pictures is { IsKept: true } && total <= PhoneCopy.MaxPictureBytes)
+                {
+                    Pictures.StorePicture(
+                        PhoneCopy.PictureName(chatId, messageId, InlinePlace(imageIndex)),
+                        response.Content.Headers.ContentType?.MediaType ?? "",
+                        await File.ReadAllBytesAsync(target, deadline.Token).ConfigureAwait(false));
+                }
                 return target;
             }
             catch (OperationCanceledException) when (IsDeadlineCancellation(cancellationToken, deadline))
@@ -1255,6 +1281,12 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             if (_downloadStore.TryGet("markdown-images", key) is { Length: > 0 } stored)
                 return stored;
 
+            if (await ReadKeptPictureAsync(chatId, messageId, imageIndex).ConfigureAwait(false) is { } kept)
+            {
+                return await PresentAsync(kept.Bytes, kept.Tag.Length > 0 ? kept.Tag : "application/octet-stream")
+                    .ConfigureAwait(false);
+            }
+
             using var request = new HttpRequestMessage(
                 HttpMethod.Get,
                 $"{BaseUrl}{RemoteProtocol.Routes.MarkdownImage}" +
@@ -1274,18 +1306,19 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 return null;
             }
 
-            await using var source = await response.Content
-                .ReadAsStreamAsync(deadline.Token)
-                .ConfigureAwait(false);
-            return await _downloadStore.StoreAsync(
-                    "markdown-images",
-                    key,
-                    fileName,
-                    response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream",
-                    source,
-                    RemoteProtocol.MaxMarkdownImageBytes,
-                    deadline.Token)
-                .ConfigureAwait(false);
+            var contentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+            var bytes = await ReadPictureBytesAsync(response.Content, deadline.Token).ConfigureAwait(false);
+            if (bytes is null)
+                return null;
+            Pictures?.StorePicture(PhoneCopy.PictureName(chatId, messageId, InlinePlace(imageIndex)), contentType, bytes);
+            return await PresentAsync(bytes, contentType).ConfigureAwait(false);
+
+            async Task<string> PresentAsync(byte[] picture, string type)
+            {
+                using var content = new MemoryStream(picture, writable: false);
+                return await _downloadStore.StoreAsync("markdown-images", key, fileName, type, content,
+                    RemoteProtocol.MaxMarkdownImageBytes, deadline.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (IsDeadlineCancellation(cancellationToken, deadline))
         {
@@ -1304,6 +1337,60 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         finally
         {
             MarkdownImageDownloadGate.Release();
+        }
+    }
+
+    private static string PictureFolder => Path.Combine(Path.GetTempPath(), "LumiMobile", "markdown-images");
+
+    /// <summary>Deletes the files made for showing these chats' pictures, which otherwise stay for a day.</summary>
+    internal static void DeletePictureFiles(IReadOnlySet<Guid> chats)
+    {
+        if (chats.Count == 0 || !Directory.Exists(PictureFolder))
+            return;
+
+        foreach (var file in Directory.EnumerateFiles(PictureFolder))
+        {
+            var name = Path.GetFileName(file);
+            if (name.Length <= 32 || !Guid.TryParseExact(name[..32], "N", out var chatId) || !chats.Contains(chatId))
+                continue;
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning($"[Mobile] A picture file could not be deleted: {ex.Message}");
+            }
+        }
+    }
+
+    private static string InlinePlace(int imageIndex) => string.Create(CultureInfo.InvariantCulture, $"inline\n{imageIndex}");
+
+    private Task<PhoneCopyContent?> ReadKeptPictureAsync(Guid chatId, Guid messageId, int imageIndex) =>
+        Pictures?.ReadPictureAsync(PhoneCopy.PictureName(chatId, messageId, InlinePlace(imageIndex)))
+        ?? Task.FromResult<PhoneCopyContent?>(null);
+
+    /// <summary>A picture's bytes, or null when it is larger than any the phone shows.</summary>
+    private static async Task<byte[]?> ReadPictureBytesAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        await using var source = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        using var picture = new MemoryStream();
+        var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+        try
+        {
+            while (true)
+            {
+                var read = await source.ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken).ConfigureAwait(false);
+                if (read == 0)
+                    return picture.ToArray();
+                if (picture.Length + read > RemoteProtocol.MaxMarkdownImageBytes)
+                    return null;
+                picture.Write(buffer, 0, read);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
@@ -1337,6 +1424,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         if (BaseUrl is not { Length: > 0 } || !SupportsExplorerPictures)
             return null;
 
+        var pictureName = PhoneCopy.PictureName(chatId, messageId, $"explorer\n{blockId}\n{itemId}");
+        if (Pictures is { } pictures && await pictures.ReadPictureAsync(pictureName).ConfigureAwait(false) is { } kept)
+            return kept.Bytes;
+
         using var deadline = CreateDeadline(cancellationToken, _uploadDeadline);
         try
         {
@@ -1369,30 +1460,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 return null;
             }
 
-            await using var source = await response.Content
-                .ReadAsStreamAsync(deadline.Token)
-                .ConfigureAwait(false);
-            using var picture = new MemoryStream();
-            var buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
-            try
-            {
-                while (true)
-                {
-                    var read = await source
-                        .ReadAsync(buffer.AsMemory(0, buffer.Length), deadline.Token)
-                        .ConfigureAwait(false);
-                    if (read == 0)
-                        break;
-                    if (picture.Length + read > RemoteProtocol.MaxMarkdownImageBytes)
-                        return null;
-                    picture.Write(buffer, 0, read);
-                }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-            }
-            return picture.ToArray();
+            var picture = await ReadPictureBytesAsync(response.Content, deadline.Token).ConfigureAwait(false);
+            if (picture is not null)
+                Pictures?.StorePicture(pictureName, response.Content.Headers.ContentType?.MediaType ?? "", picture);
+            return picture;
         }
         catch (OperationCanceledException) when (IsDeadlineCancellation(cancellationToken, deadline))
         {
@@ -1730,7 +1801,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         if (!TryStoreEventSubscription(subscription))
             return true; // A newer scope already owns the update.
         var streamGeneration = Volatile.Read(ref _streamGeneration);
-        if (!SupportsScopedEvents
+        if (!_hasCompatibleBootstrap
+            || !SupportsScopedEvents
             || BaseUrl is not { Length: > 0 }
             || Token is not { Length: > 0 })
         {
@@ -2221,14 +2293,15 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         }
     }
 
-    private async Task<T?> GetAsync<T>(string route, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken)
+    private async Task<T?> GetAsync<T>(
+        string route, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken, Action? notFound = null)
     {
         if (BaseUrl is not { Length: > 0 })
             return default;
 
         using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + route);
         ApplyAuth(request);
-        return await SendJsonAsync(request, typeInfo, cancellationToken).ConfigureAwait(false);
+        return await SendJsonAsync(request, typeInfo, cancellationToken, notFound: notFound).ConfigureAwait(false);
     }
 
     // After sleep a request can sit on a dead path even though a new connection would work.
@@ -2259,7 +2332,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         HttpRequestMessage request,
         JsonTypeInfo<T> typeInfo,
         CancellationToken cancellationToken,
-        bool firstAttempt = false)
+        bool firstAttempt = false,
+        Action? notFound = null)
     {
         using var deadline = CreateDeadline(cancellationToken, _requestDeadline);
         try
@@ -2280,6 +2354,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             Stats.RecordResponseBytes(request.RequestUri?.AbsolutePath ?? "", body.Length);
             if (!response.IsSuccessStatusCode)
             {
+                // A tunnel answers 404 too, for a PC it can't reach; that says nothing about what the PC has.
+                if (response.StatusCode == HttpStatusCode.NotFound
+                    && response.Headers.Contains(RemoteProtocol.ServerResponseHeader))
+                    notFound?.Invoke();
                 SetRequestFailure(DescribeHttpFailure(response, body));
                 return default;
             }

@@ -34,6 +34,12 @@ public partial class App : Application
     {
         _shell = ShellFactory?.Invoke() ?? new MobileShellViewModel();
         _shell.ShowStartupSurface();
+        // A returning phone already knows its PC and the screen to subscribe to.
+        // Let the real handshake travel while Avalonia builds the view.
+        var reconnecting = _shell.KeepsResume && _shell.IsPaired;
+        if (reconnecting)
+            _ = _shell.StartAsync();
+
         // Explorers show options' pictures and their links' previews, which the PC finds and sends: the
         // phone never reads the pages an answer links to.
         StrataInteractiveBlock.ShowsLinkPreviews = true;
@@ -71,7 +77,8 @@ public partial class App : Application
                 break;
         }
 
-        _ = _shell.StartAsync();
+        if (!reconnecting)
+            _ = _shell.StartAsync();
 
         base.OnFrameworkInitializationCompleted();
     }

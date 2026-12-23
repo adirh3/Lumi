@@ -41,6 +41,9 @@ public sealed partial class MobileChatViewModel
             .FirstOrDefault(item => item.Id == messageId && item is AssistantItemViewModel or InputRequestItemViewModel);
         if (chatId == Guid.Empty || item is null)
             return new(false, Strings.Get("AnswerClosed"));
+        // An edit sends the block's whole state. Made on the phone's copy, it could undo what was done there since.
+        if (action is null && AwaitsPc)
+            return new(false, Strings.Get("InteractionSaveFailed"));
         if (action is not null
             && !(item is InputRequestItemViewModel input ? input.CanSubmit && CanAnswerRequests : CanSubmitInteractions))
             return new(false, Strings.Get("WaitForReply"));

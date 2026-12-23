@@ -114,6 +114,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public string ReadStateActionLabel => Strings.Get(HasUnreadMessages == true ? "MarkAsRead" : "MarkAsUnread");
 
     [ObservableProperty] private string? _errorText;
+
     [ObservableProperty] private string? _transcriptErrorText;
     [ObservableProperty] private long _contextCurrentTokens;
     [ObservableProperty] private long _contextTokenLimit;
@@ -702,9 +703,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private bool _isConfirmingTranscript;
 
     /// <summary>
-    /// The chat shows a read made while its event subscription was on its way, which the desktop has not confirmed
-    /// yet. It is shown at once, but it neither sends, answers, edits, reacts nor pages until a read made after
-    /// the subscription confirms what it shows: the chat may have moved on in between.
+    /// The chat shows the phone's copy, or an early read, that the desktop has not confirmed yet. It is shown at once,
+    /// but it neither sends, answers, edits nor reacts until a read made after the subscription confirms what it
+    /// shows: the chat may have moved on in between.
     /// </summary>
     internal bool IsConfirmingTranscript
     {
@@ -714,11 +715,17 @@ public sealed partial class MobileChatViewModel : ObservableObject
             if (!SetProperty(ref _isConfirmingTranscript, value))
                 return;
             NotifySendCommandsCanExecuteChanged();
+            OnPropertyChanged(nameof(AwaitsPc));
             OnPropertyChanged(nameof(CanSubmitInteractions));
             OnPropertyChanged(nameof(CanEditSelectedMessage));
             OnPropertyChanged(nameof(CanReactToSelectedMessage));
             OnPropertyChanged(nameof(CanAnswerRequests));
             OnPropertyChanged(nameof(CanNavigateTranscript));
+            if (value)
+                return;
+            // Pictures the phone didn't have when it showed the chat can be read now.
+            foreach (var answer in Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>())
+                answer.StartInlineImagesIfNeeded();
         }
     }
 
@@ -727,9 +734,47 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// </summary>
     public bool CanAnswerRequests => !IsConfirmingTranscript;
 
+    private bool _isConnected;
+
+    /// <summary>The phone's link to the PC is live. Without it, earlier messages come from the phone's own copy.</summary>
+    internal bool IsConnected
+    {
+        get => _isConnected;
+        set
+        {
+            if (SetProperty(ref _isConnected, value))
+                OnPropertyChanged(nameof(CanNavigateTranscript));
+        }
+    }
+
+    /// <summary>The chat isn't on this phone and the PC can't be reached; it opens as soon as the PC can.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(AwaitsPc))]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
+    private bool _isWaitingForPc;
+
+    /// <summary>Ends a load that only the PC can finish.</summary>
+    internal void WaitForPc()
+    {
+        // In this order the chat doesn't pass for an empty one in between.
+        IsWaitingForPc = true;
+        IsLoading = false;
+    }
+
+    /// <summary>The app has started and its PC hasn't answered yet: a new chat, with nothing to confirm, waits too.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AwaitsPc))]
+    [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
+    private bool _isBeforeFirstConnection;
+
     /// <summary>
-    /// The desktop could not confirm what the chat shows: the unconfirmed turns go, so nothing is answered, edited or
-    /// replied to on their account, and the chat is left as a first open that could not be read.
+    /// The PC has yet to say how this chat stands. A draft can be written meanwhile, and send stays quiet until it goes.
+    /// </summary>
+    public bool AwaitsPc => IsBeforeFirstConnection || IsConfirmingTranscript || IsWaitingForPc;
+
+    /// <summary>
+    /// The desktop no longer has what the chat shows, or answered for another: the unconfirmed turns go, and the chat
+    /// is left as a first open that could not be read.
     /// </summary>
     internal void DiscardUnconfirmedTranscript()
     {
@@ -932,7 +977,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
          Turns.Count > 0 ||
          !_pendingConfiguration.IsEmpty);
 
-    public bool IsEmpty => Turns.Count == 0 && !IsLoading;
+    /// <summary>There is nothing in this chat yet, as opposed to a chat that could not be read.</summary>
+    public bool IsEmpty => Turns.Count == 0 && !IsLoading && !IsWaitingForPc && !(HasChat && TranscriptErrorText is not null);
 
     public bool IsInitialLoading => IsLoading && Turns.Count == 0;
 
@@ -940,8 +986,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public event Action? TranscriptApplied;
 
-    // A page read while the open's subscription travels would be taken for a confirmation.
-    public bool CanNavigateTranscript => !IsLoading && !IsConfirmingTranscript;
+    // A page read while the open's subscription travels would be taken for a confirmation. Without the PC nothing
+    // travels, and pages come from the phone's copy.
+    public bool CanNavigateTranscript => !IsLoading && (!IsConfirmingTranscript || !IsConnected);
 
     public string NewerActivityLabel => HasNewerActivity
         ? Strings.Get("NewerActivityAvailable")
@@ -1740,8 +1787,16 @@ public sealed partial class MobileChatViewModel : ObservableObject
             ClearPendingRetryIfPayloadChanged();
     }
 
+    partial void OnTranscriptErrorTextChanged(string? value)
+    {
+        if (Turns.Count == 0)
+            OnPropertyChanged(nameof(IsEmpty));
+    }
+
     partial void OnIsLoadingChanged(bool value)
     {
+        if (value)
+            IsWaitingForPc = false;
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(IsInitialLoading));
         OnPropertyChanged(nameof(CanChooseWorktree));
@@ -2042,7 +2097,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     private readonly PendingChatConfiguration _pendingConfiguration = new();
     private RemoteAgentSelection? _latestAgentSelection;
     private PendingRetry? _pendingRetry;
-    private bool HasPendingReplay => _pendingRetry is { PayloadEdited: false };
+    internal bool HasPendingReplay => _pendingRetry is { PayloadEdited: false };
 
     /// <summary>True when the user configured something the desktop has not been told about yet.</summary>
     public bool HasPendingConfiguration => !_pendingConfiguration.IsEmpty;
@@ -2160,6 +2215,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         ApplyDraft(GetDraft(surface), restoreSelections: true);
     }
+
+    /// <summary>What the user wrote in other chats and hasn't sent. A new chat's draft is under the empty id.</summary>
+    internal IEnumerable<(Guid ChatId, string Text, RemoteChatReference[] References)> CaptureParkedDrafts() =>
+        _drafts
+            .Where(draft => draft.Value.PromptText.Length > 0 && !IsCurrentSurface(draft.Key)
+                && (!draft.Key.IsBlank || draft.Key.BlankGeneration == _blankSurfaceGeneration))
+            .Select(static draft => (draft.Key.ChatId, draft.Value.PromptText, draft.Value.ChatReferences));
 
     private DraftState CaptureCurrentDraft() =>
         new(
@@ -2544,6 +2606,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsLatestWindow = true;
             HasNewerActivity = false;
             IsConfirmingTranscript = false;
+            IsWaitingForPc = false;
 
             RestoreDraft(CurrentSurface);
         }
@@ -2611,12 +2674,29 @@ public sealed partial class MobileChatViewModel : ObservableObject
     }
 
     public void ApplyTranscript(RemoteTranscript transcript, long? statusVersionAtRequest = null,
-        long? copilotUsageVersionAtRequest = null)
+        long? copilotUsageVersionAtRequest = null) =>
+        ApplyTranscript(transcript, statusVersionAtRequest, copilotUsageVersionAtRequest, preview: false);
+
+    /// <summary>
+    /// Shows a window of the phone's copy, unconfirmed. Its model, project and agent show at once too; what was going on
+    /// in the chat, and anything it was waiting for, is the desktop's to say.
+    /// </summary>
+    internal void ShowFromCopy(RemoteTranscript transcript)
+    {
+        IsConfirmingTranscript = true;
+        ApplyTranscript(transcript, null, null, preview: true);
+        ApplyChatConfiguration(transcript.Status);
+        IsWaitingForPc = false;
+        IsLoading = false;
+    }
+
+    private void ApplyTranscript(RemoteTranscript transcript, long? statusVersionAtRequest,
+        long? copilotUsageVersionAtRequest, bool preview)
     {
         IsApplyingTranscript = true;
         try
         {
-            ApplyTranscriptCore(transcript, statusVersionAtRequest, copilotUsageVersionAtRequest);
+            ApplyTranscriptCore(transcript, statusVersionAtRequest, copilotUsageVersionAtRequest, preview);
         }
         finally
         {
@@ -2632,7 +2712,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     }
 
     private void ApplyTranscriptCore(RemoteTranscript transcript, long? statusVersionAtRequest,
-        long? copilotUsageVersionAtRequest)
+        long? copilotUsageVersionAtRequest, bool preview)
     {
         if (transcript.ChatId != ChatId)
             return;
@@ -2648,8 +2728,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         // Revisions are monotonic only inside one running desktop generation. A server restart starts
         // a new epoch at a low revision, while a legacy server with no epoch keeps the old monotonic
-        // comparison so an absent additive field never weakens stale-response rejection.
-        if (!epochChanged && transcript.Revision < _revision)
+        // comparison so an absent additive field never weakens stale-response rejection. A window of the
+        // phone's copy isn't a late response: it was asked for here, however long ago the PC sent it.
+        if (!preview && !epochChanged && transcript.Revision < _revision)
             return;
 
         var previousItemIds = _hasAuthoritativeTranscript
@@ -2674,11 +2755,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         if (incomingEpoch is not null)
             _revisionEpoch = incomingEpoch;
-        _revision = transcript.Revision;
+        _revision = preview ? -1 : transcript.Revision;
         _transcriptVersion = transcript.IsLatestWindow ? transcript.TranscriptVersion : null;
         var tailMoved = IsLatestWindow && transcript.IsLatestWindow
             && WindowStartMessageIndex != transcript.WindowStartMessageIndex;
-        Title = transcript.Title;
+        if (!preview)
+            Title = transcript.Title;
         WindowStartMessageIndex = transcript.WindowStartMessageIndex;
         WindowEndMessageIndex = transcript.WindowEndMessageIndex;
         TotalRawMessageCount = transcript.TotalRawMessageCount;
@@ -2867,8 +2949,15 @@ public sealed partial class MobileChatViewModel : ObservableObject
             }
         }
 
-        _hasAuthoritativeTranscript = true;
+        _hasAuthoritativeTranscript = !preview;
         RefreshCompanionBubbles();
+        // A local projection supplies rows and their conditional version only. Never
+        // replay its status, reconcile a send or change the user's pending configuration.
+        if (preview)
+        {
+            OnPropertyChanged(nameof(IsEmpty));
+            return;
+        }
         if (selectedJobWakeId is not null)
         {
             SelectedJobWake = Turns.SelectMany(turn => turn.Items)
@@ -3152,6 +3241,20 @@ public sealed partial class MobileChatViewModel : ObservableObject
             StatusDetailsVersion = status.DetailsVersion;
         }
 
+        ApplyChatConfiguration(status);
+        ApplyModelSwitchStatus(status);
+
+        Sync(Suggestions, status.Suggestions
+            .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion))
+            .Distinct(StringComparer.Ordinal)
+            .Take(3)
+            .ToList());
+        OnPropertyChanged(nameof(Starters));
+    }
+
+    /// <summary>What the chat is set up with: its model, project, agent, skills and connectors, below what is staged here.</summary>
+    private void ApplyChatConfiguration(RemoteChatStatus status)
+    {
         _applyingServerState = true;
         try
         {
@@ -3222,14 +3325,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(EffortIndex));
         OnPropertyChanged(nameof(EffortMax));
         OnPropertyChanged(nameof(EffortLabel));
-        ApplyModelSwitchStatus(status);
-
-        Sync(Suggestions, status.Suggestions
-            .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion))
-            .Distinct(StringComparer.Ordinal)
-            .Take(3)
-            .ToList());
-        OnPropertyChanged(nameof(Starters));
     }
 
     private void ApplyWorkingState(bool isBusy, bool isStreaming)
@@ -3414,9 +3509,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
         {
             if (ChatId == Guid.Empty && !IsCurrentBlankSendInFlight && !HasPendingReplay)
             {
-                // A PC without a preference leaves the chat on the model the composer shows.
-                if (!string.IsNullOrWhiteSpace(_preferredModel) && !_pendingConfiguration.TryGetScalar("model", out _))
-                    Model = _preferredModel;
+                // A PC without a preference starts a new chat on the first model it offers.
+                if (!_pendingConfiguration.TryGetScalar("model", out _))
+                    Model = !string.IsNullOrWhiteSpace(_preferredModel) ? _preferredModel : Model ?? AvailableModels.FirstOrDefault();
                 RefreshBlankModelDefaults(refreshPicker: false);
             }
         }
@@ -3829,7 +3924,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private bool CanSend() =>
         !IsLoading
-        && !IsConfirmingTranscript
+        && !AwaitsPc
         && IsLatestWindow
         && !IsUploading
         && !IsTakingPhotoForCurrentDraft

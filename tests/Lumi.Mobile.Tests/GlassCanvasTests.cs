@@ -404,6 +404,7 @@ public sealed class GlassCanvasTests
                 // Without the PC, the notice in the bar is glass too.
                 model.Chat.IsBusy = false;
                 model.IsConnected = false;
+                model.IsConnectionOffline = true;
                 await SettleAsync(window!);
                 Assert.True(Single<Border>(chat, "ConnectionBanner").IsEffectivelyVisible);
                 AssertFloatingGlass(chat, Single<Border>(chat, "ConnectionBanner"), FrostOf(Single<Panel>(chat, "ConnectionBannerHost")));

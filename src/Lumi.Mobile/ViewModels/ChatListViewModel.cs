@@ -289,6 +289,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _reloadCts = new();
     private long _reloadGeneration;
     private bool _serverPaged;
+    private bool _hasFirstPage;
     private bool _serverHasMore;
     private string? _filterVersion;
     private Guid? _retainedChatId;
@@ -335,6 +336,13 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     internal RemoteChatFilter Filter { get; private set; }
     private bool TracksFilterChanges => Filter.IsActive || HasSearchQuery;
     internal bool UsesUnfilteredPage => ProjectFilterId is null && !TracksFilterChanges;
+    /// <summary>
+    /// The PC's whole list, as far as it is loaded. After a filter or search is cleared, the rows are only those that
+    /// moved since, until its first page arrives.
+    /// </summary>
+    internal bool IsWholeList => UsesUnfilteredPage && _hasFirstPage;
+    /// <summary>No project, filter or search narrows the list down, however its rows are grouped.</summary>
+    internal bool ShowsAllChats => ProjectFilterId is null && !HasChatFilters && !HasSearchQuery;
     public bool HasChatFilters => Filter.HasFilters;
     internal event Action? ScopeChanged;
 
@@ -429,10 +437,40 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             Chats = [.. group.Chats]
         }).ToList();
 
+    /// <summary>Every loaded chat, My Lumi's too.</summary>
+    internal IEnumerable<RemoteChat> LoadedChats =>
+        _source.SelectMany(group => group.Chats)
+            .Concat(_companionSummary is { } companion && !_source.Exists(group => group.Chats.Exists(chat => chat.Id == companion.Id))
+                ? [companion] : []);
+
+    /// <summary>The list as this phone shows it, live updates included, for its copy of the PC.</summary>
+    internal RemoteChatPage CapturePage()
+    {
+        var groups = SnapshotLoadedGroups().ToList();
+        // My Lumi's row can come from its settings alone; the list leads with it wherever it is listed.
+        if (_companionSummary is { } companion && !groups.Exists(group => group.Chats.Exists(chat => chat.Id == companion.Id)))
+        {
+            if (groups.Find(group => group.Label == _pinnedGroupLabel) is { } pinned)
+                pinned.Chats.Insert(0, companion);
+            else
+                groups.Insert(0, new RemoteChatGroup { Label = _pinnedGroupLabel, Chats = [companion] });
+        }
+        return new RemoteChatPage
+        {
+            Groups = groups,
+            TotalCount = _totalChatCount,
+            HasMore = _serverHasMore,
+            FilterVersion = _filterVersion,
+            PinnedGroupLabel = _pinnedGroupLabel,
+            TodayGroupLabel = _todayGroupLabel
+        };
+    }
+
     public void Apply(IEnumerable<RemoteChatGroup> groups)
     {
         LoadErrorText = null;
         _serverPaged = false;
+        _hasFirstPage = true;
         _serverHasMore = false;
         var hadChats = TotalChats > 0;
         var previousIds = _source.SelectMany(group => group.Chats).Select(chat => chat.Id).ToHashSet();
@@ -472,6 +510,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         if (reset)
         {
             _source = [];
+            _hasFirstPage = true;
             _filterVersion = page.FilterVersion;
         }
 
@@ -968,6 +1007,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         if (!_serverPaged || _pageSink is null)
             return;
         _source.Clear();
+        _hasFirstPage = false;
         _serverHasMore = false;
         _loadedChatCount = 0;
         _totalChatCount = 0;

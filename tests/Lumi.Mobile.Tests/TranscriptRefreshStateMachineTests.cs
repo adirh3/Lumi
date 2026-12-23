@@ -153,6 +153,8 @@ public sealed class TranscriptRefreshStateMachineTests
 
         await shell.StartAsync();
         await handler.NextEventRequestAsync();
+        shell.UpdateLayout(412, 892);
+        Assert.Equal(0, client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Subscription));
         handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Snapshot, Snapshot(Guid.NewGuid(), "The PC's chat")));
         var request = await handler.NextTranscriptRequestAsync();
         Assert.Equal(chatId, request.ChatId);

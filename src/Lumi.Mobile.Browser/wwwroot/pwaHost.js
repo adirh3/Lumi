@@ -18,7 +18,57 @@ let activatingWorker;
 let activationTimeout;
 let reloadPending = false;
 let reloading = false;
+let renderer;
+let preparedWorker;
 const observedWorkers = new WeakSet();
+
+export async function canStartFromCache() {
+    const worker = navigator.serviceWorker?.controller;
+    if (!worker || location.pathname !== appUrl.pathname || location.search)
+        return false;
+    const info = await requestCache(worker, { type: 'lumi-installed', touch: isAndroidDevice() }, 1000);
+    return worker === navigator.serviceWorker.controller && info?.ready === true
+        && (info.renderer === 'ordinary' || info.renderer === 'worker'
+            && window.crossOriginIsolated && typeof Worker === 'function'
+            && typeof OffscreenCanvas === 'function' && typeof HTMLCanvasElement.prototype.transferControlToOffscreen === 'function');
+}
+
+export function prepareAppCache(useWorker) {
+    renderer = useWorker ? 'worker' : 'ordinary';
+    repairAppCache();
+}
+
+function repairAppCache() {
+    const worker = navigator.serviceWorker?.controller;
+    if (!renderer || !worker || preparedWorker === worker || reloadPending || navigator.onLine === false)
+        return;
+    preparedWorker = worker;
+    void requestCache(worker, { type: 'lumi-cache-app', renderer }, 6 * 60_000).then(saved => {
+        if (saved !== true && preparedWorker === worker) {
+            console.warn('[Lumi PWA] Offline preparation was incomplete. Will retry on resume or reconnect.');
+            preparedWorker = undefined;
+        }
+    });
+}
+
+function requestCache(worker, message, timeoutMs) {
+    return new Promise(resolve => {
+        const { port1, port2 } = new MessageChannel();
+        const finish = saved => {
+            clearTimeout(timeout);
+            port1.close();
+            resolve(saved);
+        };
+        const timeout = setTimeout(() => finish(false), timeoutMs);
+        port1.onmessage = event => finish(event.data);
+        try {
+            worker.postMessage({ ...message, language: globalThis.lumiLocalization?.language }, [port2]);
+        } catch (error) {
+            console.warn('[Lumi PWA] Could not contact the app cache.', error);
+            finish(false);
+        }
+    });
+}
 
 function publishUpdateState(state) {
     if (state === updateState)
@@ -187,6 +237,12 @@ function observeWorker(worker) {
 }
 
 export async function checkAppUpdate() {
+    if (navigator.onLine === false) {
+        // A local launch isn't a failed update. The first registration may also still be pending.
+        window.addEventListener('online', onAppOnline);
+        return;
+    }
+    repairAppCache();
     if (updateCheck)
         return updateCheck;
 
@@ -402,6 +458,7 @@ function onAppControllerChanged() {
     if (!runtimeController && !activatingWorker) {
         runtimeController = controller;
         publishUpdateState('current');
+        repairAppCache();
         return;
     }
 

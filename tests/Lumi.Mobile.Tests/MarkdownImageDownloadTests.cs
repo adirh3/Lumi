@@ -114,6 +114,56 @@ public sealed class MarkdownImageDownloadTests
     }
 
     [Fact]
+    public async Task PicturesOfKeptChatsShowAgainWithoutThePc()
+    {
+        var folder = Directory.CreateTempSubdirectory("lumi-kept-pictures-").FullName;
+        var chatId = Guid.NewGuid();
+        var messageId = Guid.NewGuid();
+        var bytes = new byte[] { 9, 8, 7 };
+        string? shown = null;
+        try
+        {
+            var copy = new PhoneCopy(new FilePhoneCopyStore(folder));
+            await copy.KeepAsync("v1-pairing");
+            copy.Store(new RemoteTranscript { ChatId = chatId, Turns = [new RemoteTranscriptTurn { Id = "turn" }] }, "1");
+            await using (var online = CreateClient(new ImageHandler(bytes), copy))
+            {
+                // The file made for showing it lasts a day at most.
+                File.Delete((await online.DownloadMarkdownImageAsync(chatId, messageId, 0, "map.png", CancellationToken.None))!);
+                Assert.Equal(bytes, await online.DownloadExplorerPictureAsync(chatId, messageId, "tv picks", "lg/c5", CancellationToken.None));
+            }
+            await copy.FlushAsync();
+
+            var next = new PhoneCopy(new FilePhoneCopyStore(folder));
+            await next.KeepAsync("v1-pairing");
+            await using var offline = CreateClient(new UnreachableHandler(), next);
+            shown = await offline.DownloadMarkdownImageAsync(chatId, messageId, 0, "map.png", CancellationToken.None);
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(shown!));
+            Assert.Equal(bytes, await offline.DownloadExplorerPictureAsync(chatId, messageId, "tv picks", "lg/c5", CancellationToken.None));
+            // One this phone never showed.
+            Assert.Null(await offline.DownloadMarkdownImageAsync(chatId, messageId, 1, "map.png", CancellationToken.None));
+        }
+        finally
+        {
+            if (shown is not null)
+                File.Delete(shown);
+            Directory.Delete(folder, recursive: true);
+        }
+
+        static LumiRemoteClient CreateClient(HttpMessageHandler pc, PhoneCopy pictures)
+        {
+            var client = new LumiRemoteClient(
+                "device", "Phone", pc, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), new TrustedRouteVerifier())
+            {
+                Pictures = pictures
+            };
+            client.Configure("http://100.64.0.1:62135", "secret-token");
+            client.MarkProtocolCompatibleForTests(explorerPictures: true);
+            return client;
+        }
+    }
+
+    [Fact]
     public void MarkdownImageCachePruningEnforcesAgeAndSizeBudgets()
     {
         var folder = Path.Combine(
@@ -171,6 +221,12 @@ public sealed class MarkdownImageDownloadTests
                 Content = content
             });
         }
+    }
+
+    private sealed class UnreachableHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new HttpRequestException("The PC can't be reached.");
     }
 
     private sealed class ConcurrentImageHandler : HttpMessageHandler

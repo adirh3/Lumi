@@ -476,7 +476,7 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
             CancelImageResolution();
     }
 
-    private void StartInlineImagesIfNeeded()
+    internal void StartInlineImagesIfNeeded()
     {
         if ((!_inlineImagesOnDemand || _nearViewport)
             && _inlineImages is { Count: > 0 }

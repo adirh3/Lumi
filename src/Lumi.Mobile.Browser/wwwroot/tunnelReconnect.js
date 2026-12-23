@@ -180,14 +180,16 @@ export function restoreTunnelSession() {
     return restoration ??= restore().finally(() => { restoration = undefined; });
 }
 
-export async function prepareTunnelLaunch() {
+// Signs in again before the app opens. An app that opened meanwhile (`opened` is aborted) stays on screen: it restores
+// the session on its first challenged read, or offers to sign in.
+export async function prepareTunnelLaunch(opened) {
     if (!isPrivateDevTunnel())
         return;
     const initial = await hello();
     const state = initial === 'sign-in' ? await restoreTunnelSession() : initial;
     if (state === 'connected') {
         sessionStorage.removeItem(signInAttempt);
-    } else if (state === 'sign-in' && !new URLSearchParams(location.search).has('lumi-signin')
+    } else if (state === 'sign-in' && !opened?.aborted && !new URLSearchParams(location.search).has('lumi-signin')
         && !sessionStorage.getItem(signInAttempt)) {
         sessionStorage.setItem(signInAttempt, '1');
         if (signInToGateway())

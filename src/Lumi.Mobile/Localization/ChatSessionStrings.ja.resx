@@ -2324,4 +2324,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>選択してください</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>リストが長すぎるため、ここには表示できません。PC で選択してください。</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>要素をタップするか、範囲をドラッグします。</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>このスマートフォンにチャットを保存しますか？</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>最近のチャットがすぐに開き、{0} に接続できないときでも読んだり下書きを書いたりできます。保存先はこのアプリの中だけで、PC との接続を解除すると削除されます。</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>このスマートフォンにチャットを保存</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>このスマートフォンのチャット</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>最近のチャットがすぐに開き、{0} に接続できないときも読めます。オフにすると、このスマートフォンから削除されます。</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>1 件のチャット · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>{0} 件のチャット · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>このチャットはまだこのスマートフォンにありません</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Lumi が {0} に接続すると開きます。</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>以前のメッセージは、Lumi が {0} に接続すると開きます。</value></data>
 </root>

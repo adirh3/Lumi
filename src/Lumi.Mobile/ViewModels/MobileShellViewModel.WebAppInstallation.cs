@@ -9,7 +9,9 @@ namespace Lumi.Mobile.ViewModels;
 public sealed partial class MobileShellViewModel
 {
     private readonly IMobileHostEnvironment _installationHost = MobilePlatformServices.HostEnvironment;
-    private bool _installSuggestionShown;
+
+    /// <summary>This run suggested adding Lumi to the phone or keeping chats on it, and suggests nothing else.</summary>
+    private bool _setupSuggested;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
@@ -53,26 +55,40 @@ public sealed partial class MobileShellViewModel
     internal void OfferPhoneSetupIfUseful()
     {
         NotifyWebAppInstallationChanged();
-        // One suggestion per run: do not replace a dismissed install offer with a notification offer.
-        if (_installSuggestionShown)
+        // One suggestion per run: a dismissed one isn't followed by another. The app is read and written in before the
+        // PC answers, so nothing is suggested without the PC or to someone who is writing; a later connection asks.
+        if (_setupSuggested || !IsConnected || IsKeyboardOpen || Chat.HasPendingOperation)
             return;
         if (CanAddWebApp
             && !_settings.WebAppInstallPromptAnswered
-            && IsPaired && IsConnected && _isApplicationActive
-            && !IsModalSheetPresented && !IsNotificationsPromptOpen
-            && !IsMyLumiSetupOpen
-            && !IsWebAppInstallPromptOpen && !IsWebAppUpdateConfirmationOpen
-            && !IsProjectPickerOpen && !IsChatActionsOpen && !IsDisconnectConfirmationOpen
-            && !Chat.HasOpenSheet && !Library.HasOpenSurface)
+            && CanOfferSuggestion && !IsNotificationsPromptOpen)
         {
-            _installSuggestionShown = true;
+            _setupSuggested = true;
             OpenWebAppInstall();
             return;
         }
 
-        if (!IsWebAppInstallPromptOpen)
-            OfferNotificationsIfUseful();
+        if (IsWebAppInstallPromptOpen)
+            return;
+        // Asked once, and it makes every later start faster. The notifications reminder can return every run, so it
+        // must not go first.
+        if (CanOfferToKeepChats)
+        {
+            _setupSuggested = true;
+            IsKeepChatsPromptOpen = true;
+            return;
+        }
+        OfferNotificationsIfUseful();
     }
+
+    /// <summary>Nothing else is asking for the user's attention.</summary>
+    private bool CanOfferSuggestion =>
+        IsPaired && _isApplicationActive
+        && !IsModalSheetPresented
+        && !IsMyLumiSetupOpen
+        && !IsWebAppInstallPromptOpen && !IsWebAppUpdateConfirmationOpen
+        && !IsProjectPickerOpen && !IsChatActionsOpen && !IsDisconnectConfirmationOpen
+        && !Chat.HasOpenSheet && !Chat.HasPreview && !Library.HasOpenSurface;
 
     [RelayCommand(CanExecute = nameof(CanAddWebApp))]
     private void OpenWebAppInstall()

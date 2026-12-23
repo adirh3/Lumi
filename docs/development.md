@@ -950,6 +950,59 @@ Remote transcript windows combine paged SQLite history and the chat's live recor
 desktop view's message list. The latest window can show a streaming reply, but its read
 acknowledgement stops before that reply, even if a queued follow-up has already recorded it.
 
+### The phone's copy of the PC
+
+The mobile app is local first on every platform. `PhoneCopy` (`src/Lumi.Mobile/Services`) holds what
+the phone knows about its PC, and screens read it before they ask the PC anything:
+
+```mermaid
+flowchart LR
+    Screens[Screens] -->|read first| Copy[PhoneCopy]
+    Client[LumiRemoteClient] -->|confirms or corrects| Copy
+    Copy --> Store[IPhoneCopyStore]
+    Store --> Files[Files: Android, simulator]
+    Store --> Web[IndexedDB: web app]
+```
+
+- **The PC stays the authority.** The copy only ever says what the PC said last. A chat shown from it is
+  `IsConfirmingTranscript` until the PC answers for it, and until then nothing is sent, answered, edited or
+  marked read. A read that overtakes its own event subscription doesn't count; the one after it does. Keep
+  new actions behind the same check (`MobileChatViewModel.AwaitsPc`).
+- **One copy, not a cache per feature.** It replaced the snapshot-section versions, the recent
+  transcript windows and the client's row baseline. A reconnect names the versions it holds, so
+  unchanged lists, catalogs and transcripts don't travel, and rows a changed transcript shares with the
+  held window are left out. No protocol change was needed.
+- **Exactly what the PC sent.** Lists and catalogs are kept as the PC's own JSON, because rows on screen
+  change in place. A part a live update changed loses its version; work that was unfinished when it was
+  stored is shown as finished, without a version, so the PC sends that window whole.
+- **The platform only stores bytes.** `IPhoneCopyStore` has five methods over named entries, each
+  written with a tag that says what it is a copy of. What exists, how long it stays and when it goes is
+  decided in `PhoneCopy`, never in a host. A new platform implements that interface and returns it from
+  `IMobileSettingsStore.PhoneCopyStore`; where it is null, the copy lasts as long as the app runs.
+- **A scope per pairing.** Entries live under a hash of the pairing token, so another pairing never sees
+  them. Unpairing, being revoked or turning the setting off removes the scope. Storage is used one
+  operation at a time and in order. In the web app the scope that may be written is also named in
+  `localStorage`, so a tab that hasn't heard can't put chats back.
+- **Changing what is stored.** Bump `PhoneCopy.Format` when stored entries stop meaning the same. The old
+  scope is then dropped and read again from the PC; there is nothing to migrate. New protocol fields need
+  nothing: an app that didn't know them stored less than the PC sent, so what another build stored is
+  shown, then asked for whole instead of confirmed by its version.
+
+Storage can be slow, full, refused or cleared by the browser. Every one of those leaves a working app
+that reads from the PC, never one that waits for its own cache, and a removal it cuts short is finished
+at the next start. The web app opens the copy before Avalonia starts, so both platforms have it for
+their first frame. Both keep their splash until that frame is drawn, with the chat the app opens on in
+it (`MobileShellView.WaitForFirstFrameAsync`).
+
+So the screen is built over view models that are already filled, and used before the PC answers. A
+control that picks a default for itself, as a composer does for its model, must not be bound two-way:
+its pick would be sent as the user's. Whatever asks the user something by itself waits for the PC and
+for a closed keyboard (`OfferPhoneSetupIfUseful`).
+
+Read-ahead (`ReadRecentChatsAheadAsync`) reads recent chats one at a time while nothing else needs the
+connection, and asks only about rows that changed. Chats are stored only once the user agrees
+(`MobileConnectionSettings.KeepsChats`): don't store conversation text anywhere else on a phone.
+
 The shared mobile UI and desktop simulator build with the ordinary desktop
 solution. A simulator development run should use its own settings and pairing
 directory as well as an isolated desktop profile.
@@ -1082,7 +1135,26 @@ graphics fail repeatedly. The failure-only fallback starts a fresh copy-free doc
 starting a second CLR in the same page. The older `workerframes=clock` fallback
 on Android Chromium is still
 single-threaded rendering; it changes frame scheduling and touch sampling,
-not the thread that renders the app.
+not the thread that renders the app. Serve `workerFramePresenter.js` with the
+shell's `Cross-Origin-Embedder-Policy: require-corp` even though it's outside
+the versioned worker directory. Otherwise Chromium blocks the clock worker.
+
+Once the app starts, `prepareAppCache` asks the service worker to fill gaps in
+its entire versioned inventory. It repairs the active renderer and language
+first, then saves the other renderer and remaining fonts at low priority.
+A late controller claim, reconnect or resume can finish an interrupted fill.
+`startup.js` can start a cached runtime during the private gateway check, which
+then holds the app back only until a second after the launch: a slow link, or a
+PC that just fell asleep, must not keep chats that are on the phone waiting. An
+app that is already open is never navigated to sign in. It restores the tunnel on
+its first challenged read, or offers **Sign in again**. A desktop-site
+foldable can identify as Linux in both its user agent and client hints; the
+page supplies the missing coarse-pointer hint on return. Both renderers take the
+splash down on `BrowserInterop.WaitForFirstFrame`, not on WebGL context creation.
+An open conversation gets up to a second to lay out behind it, whether it comes from
+the PC or from the phone's copy. A slow PC then gets the normal loading UI, and a
+screen with nothing to lay out needn't wait. Only the Avalonia composer owns the
+native text field.
 
 Avalonia's browser modules ship under `_content/Avalonia.Browser/` in both
 publishes, relative to each renderer's own entry page. Keep the .NET

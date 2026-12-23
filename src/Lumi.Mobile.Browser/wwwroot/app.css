@@ -131,8 +131,6 @@ body {
   background: #f5f5f7;
   font: 600 22px/1.2 "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   letter-spacing: -0.02em;
-  opacity: 1;
-  transition: opacity 180ms ease-out, visibility 0s linear 0s;
 }
 
 .lumi-splash-mark {
@@ -201,10 +199,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lumi-splash {
-    transition: none;
-  }
-
   .lumi-splash-mark::before,
   .lumi-splash-line::after {
     animation: none;
@@ -238,10 +232,7 @@ body {
 }
 
 .lumi-splash.splash-close {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 180ms ease-out, visibility 0s linear 180ms;
+  display: none;
 }
 
 .lumi-startup-fallback {

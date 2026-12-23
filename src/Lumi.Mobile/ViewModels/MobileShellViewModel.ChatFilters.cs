@@ -127,12 +127,13 @@ public sealed partial class MobileShellViewModel
         FilterOptionsFailed = false;
         try
         {
+            IReadOnlyList<RemoteChatGroup>? known = IsConnected ? null : _copy.ReadChats()?.Groups;
 #if DEBUG
-            var options = PreviewChatGroups is { } preview ? DesignPreview.FilterOptions(preview, project) :
-#else
-            var options =
+            known = PreviewChatGroups ?? known;
 #endif
-                await Client.GetChatFilterOptionsAsync(project, request.Token);
+            var options = known is not null
+                ? LocalChatPages.FilterOptions(known, project)
+                : await Client.GetChatFilterOptionsAsync(project, request.Token);
             if (request.IsCancellationRequested || !IsProjectPickerOpen || project != ActiveProjectId)
                 return;
             if (options is null)

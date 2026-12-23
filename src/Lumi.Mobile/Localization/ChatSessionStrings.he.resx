@@ -996,4 +996,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>בחירת אפשרות</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>הרשימה ארוכה מדי להצגה כאן. יש לבחור אפשרות במחשב.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>הקישו על רכיב או גררו כדי לסמן אזור.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>לשמור את השיחות בטלפון הזה?</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>השיחות האחרונות ייפתחו מיד, ותוכל לקרוא אותן ולכתוב טיוטות גם כשאין חיבור אל {0}. הן נשמרות רק באפליקציה הזו, ונמחקות כשמנתקים את המחשב.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>שמירת שיחות בטלפון הזה</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>שיחות בטלפון הזה</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>השיחות האחרונות נפתחות מיד, וזמינות לקריאה גם כשאין חיבור אל {0}. כיבוי ימחק אותן מהטלפון הזה.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>שיחה אחת · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>{0} שיחות · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>השיחה הזו עדיין לא בטלפון</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>היא תיפתח ברגע ש־Lumi יתחבר אל {0}.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>הודעות קודמות ייפתחו כש־Lumi יתחבר אל {0}.</value></data>
 </root>

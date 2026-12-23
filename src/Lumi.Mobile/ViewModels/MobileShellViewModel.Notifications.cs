@@ -162,6 +162,9 @@ public sealed partial class MobileShellViewModel
     /// <summary>The permission sheet came up once in this run; it does not come back until the next.</summary>
     private bool _notificationsPermissionPrompted;
 
+    /// <summary>This run already brought notifications up, so it suggests nothing else.</summary>
+    private bool _notificationsSuggested;
+
     private enum NotificationsPromptMode
     {
         Offer,
@@ -529,8 +532,9 @@ public sealed partial class MobileShellViewModel
 
     partial void OnIsNotificationsPromptOpenChanged(bool value)
     {
-        // A sheet closed by dragging it down is an answer too.
-        if (!value && !_settings.NotificationsPromptAnswered)
+        _notificationsSuggested |= value;
+        // A sheet closed by dragging it down is an answer too; one that went with its PC isn't.
+        if (!value && IsPaired && !_settings.NotificationsPromptAnswered)
         {
             _settings.NotificationsPromptAnswered = true;
             _store.Save(_settings);
@@ -663,10 +667,11 @@ public sealed partial class MobileShellViewModel
             return;
 
         // The tap opens the chat before the suggestion arrives: if by then the chat could not be read and
-        // shows nothing, the suggestion stays a draft, as when a read fails while it waits. An error over
-        // turns it does show, such as from a failed refresh or older messages, doesn't hold it back.
+        // shows nothing, or only the phone's copy of it, the suggestion stays a draft, as when a read fails while it
+        // waits. An error over turns the PC confirmed, such as from a failed refresh or older messages, doesn't hold
+        // it back.
         var couldNotBeRead = Chat.ChatId == chatId && !Chat.IsLoading && Chat.TranscriptErrorText is not null
-            && Chat.Turns.Count == 0;
+            && (Chat.Turns.Count == 0 || Chat.IsConfirmingTranscript);
         _notificationSend = couldNotBeRead ? null : (chatId, suggestion);
         Chat.PromptText = suggestion;
         SendFromNotificationWhenReady();
@@ -698,5 +703,5 @@ public sealed partial class MobileShellViewModel
             _notificationSend = null;
     }
 
-    partial void OnIsConnectedChanged(bool value) => SendFromNotificationWhenReady();
+    partial void OnIsConnectedChanged(bool value) => OnConnectionChanged(value);
 }

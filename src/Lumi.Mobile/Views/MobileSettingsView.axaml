@@ -1074,6 +1074,24 @@
               <TextBlock Text="{Binding ConnectionMessage}" Classes="supporting" Margin="6,12,6,0"
                          IsVisible="{Binding ConnectionMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
+              <StackPanel x:Name="KeepChatsSettings" IsVisible="{Binding CanKeepChats}">
+                <TextBlock Classes="section-label" Text="{loc:Str KeepChatsSection}" />
+                <Border Classes="group-card">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="16,12">
+                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                      <TextBlock Text="{loc:Str KeepChatsAction}" Classes="row-title" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding KeepChatsHelp}" Classes="row-meta" TextWrapping="Wrap" />
+                      <TextBlock x:Name="StoredChatsSummary" Text="{Binding StoredChatsSummary}" Classes="row-meta"
+                                 Margin="0,4,0,0" Foreground="{DynamicResource Brush.TextPrimary}"
+                                 IsVisible="{Binding StoredChatsSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="KeepChatsSwitch" Grid.Column="1" VerticalAlignment="Center"
+                                  IsChecked="{Binding KeepsChats, Mode=TwoWay}"
+                                  AutomationProperties.Name="{loc:Str KeepChatsAction}" />
+                  </Grid>
+                </Border>
+              </StackPanel>
+
               <StackPanel Spacing="8" Margin="0,24,0,0">
                 <Button x:Name="ForgetButton" Classes="touch subtle"
                         Foreground="{DynamicResource Brush.DangerDefault}"

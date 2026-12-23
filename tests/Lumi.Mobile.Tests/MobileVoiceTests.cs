@@ -424,11 +424,15 @@ public sealed class MobileVoiceTests
 
     // ── Helpers ────────────────────────────────────────────────────────────────────────────────
 
-    private static MobileShellViewModel CreateShell() => new(
-        new LumiRemoteClient("device-1", "Test Phone"),
-        new LumiDiscoveryClient(),
-        new MobileSettingsStore(Path.Combine(Path.GetTempPath(), "lumi-mobile-tests", Guid.NewGuid().ToString("n"))),
-        action => action());
+    private static MobileShellViewModel CreateShell()
+    {
+        var store = new MobileSettingsStore(Path.Combine(Path.GetTempPath(), "lumi-mobile-tests", Guid.NewGuid().ToString("n")));
+        // The offer to keep chats follows pairing a moment later, and Back would answer it first.
+        var settings = store.Load();
+        settings.KeepChatsPromptAnswered = true;
+        store.Save(settings);
+        return new(new LumiRemoteClient("device-1", "Test Phone"), new LumiDiscoveryClient(), store, action => action());
+    }
 
     private static async Task PairAsync(MobileShellViewModel shell, FakeLumiDesktop desktop)
     {

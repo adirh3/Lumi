@@ -9,7 +9,9 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform;
+
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
@@ -70,6 +72,8 @@ internal sealed class BrowserSameOriginRouteVerifier : IRemoteRouteVerifier
 internal sealed class BrowserMobileSettingsStore(string origin) : IMobileSettingsStore, IMobileResumeStore
 {
     private const string StorageKey = "lumi.mobile.connection.v1";
+
+    public IPhoneCopyStore? PhoneCopyStore { get; } = new BrowserPhoneCopyStore();
 
     public MobileConnectionSettings Load()
     {
@@ -751,6 +755,13 @@ internal static partial class BrowserInterop
 
     [JSImport("blurNativeTextInput", "./browserHost.js")]
     internal static partial void BlurNativeTextInput(int id);
+
+    [JSExport]
+    internal static Task WaitForFirstFrame() => Dispatcher.UIThread.InvokeAsync(
+        () => Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime { MainView: MobileShellView view }
+            ? view.WaitForFirstFrameAsync()
+            : Task.CompletedTask,
+        DispatcherPriority.Background);
 
     [JSExport]
     internal static Task SetApplicationActive(bool active) =>

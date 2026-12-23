@@ -42,6 +42,7 @@ public sealed class RemoteEndToEndTests
         public required MainViewModel Main { get; init; }
         public required LumiRemoteServer Server { get; init; }
         public required LumiRemoteClient Client { get; init; }
+        public required MobileSettingsStore PhoneStore { get; init; }
         public required MobileShellViewModel Shell { get; init; }
 
         public string BaseUrl => $"http://127.0.0.1:{Server.Port}";
@@ -184,10 +185,12 @@ public sealed class RemoteEndToEndTests
         server.Start();
 
         var client = new LumiRemoteClient("test-device", "Test Phone");
-        var shell = new MobileShellViewModel(
-            client,
-            new LumiDiscoveryClient(),
-            new MobileSettingsStore(NewTempDir()));
+        var phoneStore = new MobileSettingsStore(NewTempDir());
+        // The offer to keep chats follows pairing a moment later, and Back would answer it first.
+        var phone = phoneStore.Load();
+        phone.KeepChatsPromptAnswered = true;
+        phoneStore.Save(phone);
+        var shell = new MobileShellViewModel(client, new LumiDiscoveryClient(), phoneStore);
 
         return new Rig
         {
@@ -195,6 +198,7 @@ public sealed class RemoteEndToEndTests
             Main = main,
             Server = server,
             Client = client,
+            PhoneStore = phoneStore,
             Shell = shell
         };
     }
@@ -645,6 +649,74 @@ public sealed class RemoteEndToEndTests
                     ]
                 });
             });
+    }
+
+    /// <summary>
+    /// A restarted phone shows the chat it keeps before the desktop answers. The desktop then confirms it in place,
+    /// corrects a chat that moved on meanwhile, and one deleted there leaves the phone.
+    /// </summary>
+    [Fact]
+    public Task ARestartedPhoneShowsItsChatsAndTheDesktopThenConfirmsOrCorrectsThem()
+    {
+        var (same, moved, deleted) = (NewChat("Same"), NewChat("Moved"), NewChat("Deleted"));
+        return RunAsync(
+            async rig =>
+            {
+                rig.Shell.ShowStartupSurface();
+                await PairAsync(rig);
+                rig.Shell.KeepsChats = true;
+                foreach (var chat in new[] { deleted, moved, same })
+                    await OpenOnPhoneAsync(rig.Shell, chat, "As it was");
+                await rig.Shell.NotifyApplicationDeactivatedAsync();
+                await WaitAsync(() => rig.Shell.StoredChatsSummary.StartsWith('3'), "the three chats to be kept");
+
+                rig.Server.Stop();
+                moved.Messages.Add(new ChatMessage { Role = "user", Content = "And now?" });
+                moved.Messages.Add(new ChatMessage { Role = "assistant", Content = "Moved on" });
+                moved.UpdatedAt = DateTimeOffset.Now;
+                rig.DataStore.Data.Chats.Remove(deleted);
+
+                await using var phone = new MobileShellViewModel(
+                    new LumiRemoteClient("test-device", "Test Phone"), new LumiDiscoveryClient(), rig.PhoneStore);
+                phone.ShowStartupSurface();
+                Assert.Equal(same.Id, phone.Chat.ChatId);
+                Assert.Equal("As it was", LastAnswer(phone));
+                Assert.True(phone.Chat.AwaitsPc);
+                var turns = phone.Chat.Turns.ToArray();
+
+                rig.Server.Start();
+                await phone.StartAsync();
+                await WaitAsync(() => !phone.Chat.AwaitsPc, "the desktop to confirm the chat on screen");
+                Assert.Equal(turns, phone.Chat.Turns);
+                // The list behind a chat isn't sent; it catches up as it opens.
+                phone.IsNavigationOpen = true;
+                await WaitAsync(() => phone.ChatList.FindLoadedChat(deleted.Id) is null, "the deleted chat to leave the list");
+                await OpenOnPhoneAsync(phone, moved, "Moved on");
+                await phone.NotifyApplicationDeactivatedAsync();
+                await WaitAsync(() => phone.StoredChatsSummary.StartsWith('2'), "the deleted chat to leave the phone");
+            },
+            data => data.Chats.AddRange([same, moved, deleted]));
+
+        static Chat NewChat(string title) => new()
+        {
+            Title = title,
+            Messages =
+            [
+                new ChatMessage { Role = "user", Content = $"About {title}" },
+                new ChatMessage { Role = "assistant", Content = "As it was" }
+            ]
+        };
+
+        static string? LastAnswer(MobileShellViewModel phone) =>
+            phone.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>().LastOrDefault()?.Text;
+
+        static async Task OpenOnPhoneAsync(MobileShellViewModel phone, Chat chat, string answer)
+        {
+            await WaitAsync(() => phone.ChatList.FindChat(chat.Id) is not null, $"{chat.Title} in the list");
+            phone.ChatList.OpenChatCommand.Execute(phone.ChatList.FindChat(chat.Id));
+            await WaitAsync(
+                () => phone.Chat.ChatId == chat.Id && !phone.Chat.AwaitsPc && LastAnswer(phone) == answer, $"{chat.Title} on the phone");
+        }
     }
 
     /// <summary>
@@ -1390,14 +1462,14 @@ public sealed class RemoteEndToEndTests
         Assert.Equal(chat.PlanContent, rig.Shell.Chat.PlanContent);
         Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
         var initial = Assert.IsType<RemoteTranscript>(await rig.Client.GetTranscriptAsync(
-            chat.Id, null, 48, null, CancellationToken.None, reuseRows: true));
+            chat.Id, null, 48, null, CancellationToken.None, scoped: true));
         Assert.NotNull(initial.Status.DetailsVersion);
         var reply = new ChatMessage { Role = "assistant", Content = "Step one complete." };
         chat.Messages.Add(reply);
         rig.Main.ChatVM.Messages.Add(new ChatMessageViewModel(reply));
         var updated = Assert.IsType<RemoteTranscript>(await rig.Client.GetTranscriptAsync(
             chat.Id, null, 48, initial.TranscriptVersion, CancellationToken.None,
-            reuseRows: true, knownStatusDetails: initial.Status.DetailsVersion));
+            scoped: true, knownStatusDetails: initial.Status.DetailsVersion, held: initial));
         Assert.False(updated.IsUnchanged);
         Assert.True(updated.Status.IsPlanOmitted);
         Assert.Null(updated.Status.PlanContent);

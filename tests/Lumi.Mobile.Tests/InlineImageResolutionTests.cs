@@ -37,6 +37,33 @@ public sealed class InlineImageResolutionTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task APictureThePhoneDoesNotHaveIsReadOnceTheDesktopConfirmsTheChat()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(() =>
+        {
+            var sink = new ImageSink(path: null);
+            var chat = new MobileChatViewModel(sink);
+            var transcript = ImageTranscript(Guid.NewGuid(), Guid.NewGuid());
+            try
+            {
+                chat.Reset(transcript.ChatId, "Images", isLoading: true);
+                chat.ShowFromCopy(transcript);
+                Dispatcher.UIThread.RunJobs();
+                var answer = Assert.IsType<AssistantItemViewModel>(chat.Turns[0].Items[0]);
+                Assert.Equal(1, sink.RequestCount);
+                Assert.Equal(answer.SourceText, answer.Text);
+
+                sink.Path = "/cache/local.png";
+                chat.IsConfirmingTranscript = false;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("![Local](/cache/local.png)", answer.Text);
+            }
+            finally { chat.ResetHostState(); }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

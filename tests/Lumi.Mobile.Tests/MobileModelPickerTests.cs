@@ -541,6 +541,31 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
     });
 
     /// <summary>
+    /// The screen can be built over a chat the phone already shows from its copy. Given models and none selected, the
+    /// composer selects the first one for itself. In a chat whose model the PC never recorded, that isn't a choice the
+    /// user made: sent, it would change the chat's model.
+    /// </summary>
+    [Fact]
+    public Task BuildingTheScreenOverAChatWithoutAModelChoosesNone() => RunUiAsync((shell, window) =>
+    {
+        window.Content = null;
+        shell.Chat.ApplyCatalogs(Catalog());
+        var chat = Guid.NewGuid();
+        shell.Chat.Reset(chat, "From before models were recorded");
+        shell.Chat.ApplyTranscript(new RemoteTranscript { ChatId = chat, Status = new RemoteChatStatus { ChatId = chat } });
+
+        window.Content = new MobileShellView { DataContext = shell };
+        Pump(window);
+
+        Assert.NotNull(Named<StrataChatComposer>(window, "Composer").SelectedModel);
+        Assert.Null(shell.Chat.Model);
+        Assert.False(shell.Chat.HasPendingConfiguration);
+        Assert.False(shell.Chat.HasUnsentWork);
+        Assert.Null(shell.Chat.ErrorText);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>
     /// A new chat starts on the PC's preferred model. Handed its first models with nothing selected,
     /// the composer selects the first one ("auto"): that fills a gap in the view and is not the user's
     /// choice, so it must neither outrank the PC's preference nor leave the untouched chat holding
@@ -576,7 +601,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         Assert.Equal("auto", shell.Chat.Model);
         Assert.True(shell.Chat.HasPendingConfiguration);
 
-        // A PC without a preference leaves the chat on the model the composer shows.
+        // A PC without a preference starts it on the first model it offers.
         shell.Chat.ResetHostState();
         var noPreference = Catalog();
         noPreference.PreferredModel = "";

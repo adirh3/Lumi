@@ -996,4 +996,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Choisir une option</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>Cette liste est trop longue pour être affichée ici. Choisissez une option sur votre PC.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>Touchez un élément ou tracez une zone.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>Garder vos conversations sur ce téléphone ?</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>Vos conversations récentes s’ouvrent aussitôt, et vous pouvez les lire et écrire des brouillons même quand {0} est injoignable. Elles sont stockées uniquement dans cette application, et supprimées quand vous déconnectez l’ordinateur.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>Garder les conversations sur ce téléphone</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>Conversations sur ce téléphone</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>Les conversations récentes s’ouvrent aussitôt et restent lisibles quand {0} est injoignable. Si vous désactivez cette option, elles sont supprimées de ce téléphone.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>1 conversation · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>{0} conversations · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>Cette conversation n’est pas encore sur ce téléphone</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Elle s’ouvrira dès que Lumi aura joint {0}.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>Les messages précédents s’ouvriront dès que Lumi aura joint {0}.</value></data>
 </root>

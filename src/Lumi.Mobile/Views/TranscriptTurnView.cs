@@ -19,7 +19,7 @@ namespace Lumi.Mobile.Views;
 /// </summary>
 /// <remarks>
 /// Turns about to be seen are built at once. Turns further out are prepared ahead of the viewport,
-/// one row per frame and nearest first (see <see cref="ChatDetailView.RequestRealization"/>), so a
+/// one item or Markdown group at a time (see <see cref="ChatDetailView.RequestRealization"/>), so a
 /// fling meets built turns instead of building several in one frame. Content is hidden well past
 /// the band it is built in, and released when its bounded transcript page leaves the tree.
 /// </remarks>
@@ -32,6 +32,7 @@ internal sealed class TranscriptTurnView : Decorator
 
     private TranscriptTurnViewModel? _turn;
     private ItemsControl? _items;
+    private TranscriptMarkdown? _preparingAnswer;
     private ScrollViewer? _scroll;
     private ChatDetailView? _chat;
     private Rect _viewport;
@@ -57,6 +58,18 @@ internal sealed class TranscriptTurnView : Decorator
         _viewport.Width > 0 && _viewport.Height > 0 && double.IsFinite(_viewport.Height);
 
     private bool IsNearViewport => IsWithin(_chat?.IsAwaitingChatEntrance == true ? 0 : EntranceBand);
+
+    internal bool CanWarm(bool readingUp) =>
+        (_items is null || IsPreparing) && IsWithin(RetainBand) && !IsWithin(RealizeBand)
+        && (readingUp ? _viewport.Top > 0 : _viewport.Bottom < 0);
+
+    internal void PrepareAnswer(TranscriptMarkdown answer)
+    {
+        if (!IsPreparing || _preparingAnswer is not null)
+            return;
+        _preparingAnswer = answer;
+        answer.PrepareFirstGroupOnly = true;
+    }
 
     /// <summary>How far this turn is from the viewport, for building the nearest turns first.</summary>
     internal double ViewportDistance
@@ -103,7 +116,7 @@ internal sealed class TranscriptTurnView : Decorator
             return;
         }
 
-        if (IsWithin(RealizeBand))
+        if (IsWithin(RealizeBand) || (IsPreparing && _items?.IsVisible == true && !IsWithin(RetainBand)))
             QueueUpdate();
     }
 
@@ -114,6 +127,7 @@ internal sealed class TranscriptTurnView : Decorator
         _updateQueued = false;
         _itemsDirty = false;
         IsPreparing = false;
+        _preparingAnswer = null;
         _chat?.CancelRealization(this);
         if (_attached && _turn is not null)
             _turn.DisplayItems.CollectionChanged -= OnItemsChanged;
@@ -151,6 +165,7 @@ internal sealed class TranscriptTurnView : Decorator
         _updateQueued = false;
         _itemsDirty = false;
         IsPreparing = false;
+        _preparingAnswer = null;
         _chat?.CancelRealization(this);
         _chat = null;
         if (_turn is not null)
@@ -171,6 +186,19 @@ internal sealed class TranscriptTurnView : Decorator
         var started = PresentationMeasured is null ? 0 : Stopwatch.GetTimestamp();
 #endif
         var measured = base.MeasureOverride(availableSize);
+        // ItemCount can include a newly appended answer before its template attaches.
+        // Don't end the turn's preparation on that earlier layout.
+        var waitingForAnswer = IsPreparing && _preparingAnswer is null
+            && _turn?.DisplayItems.LastOrDefault() is AssistantItemViewModel { IsStreaming: false };
+        if (_preparingAnswer is { IsMeasureValid: true } answer)
+        {
+            answer.PrepareFirstGroupOnly = false;
+            if (!answer.HasUnbuiltGroups)
+                _preparingAnswer = null;
+        }
+        if (IsPreparing && !waitingForAnswer && !_itemsDirty && _preparingAnswer is null
+            && _items.ItemCount == _turn?.DisplayItems.Count)
+            IsPreparing = false;
         // Keep one reservation until the whole turn is ready. A partial measurement
         // above the reader must not pull the page up and down between slices.
         if (!IsPreparing)
@@ -254,7 +282,8 @@ internal sealed class TranscriptTurnView : Decorator
     internal bool Realize(bool ahead = false)
     {
         if (!_attached || _turn is null || IsRealized
-            || (_turn.Id != MobileChatViewModel.EchoTurnId && !IsWithin(RealizeBand))
+            || (_turn.Id != MobileChatViewModel.EchoTurnId && !IsWithin(RealizeBand)
+                && !(ahead && _chat?.CanWarm(this) == true))
             || _chat?.ShouldDeferTranscriptRealization == true)
             return false;
 
@@ -264,7 +293,7 @@ internal sealed class TranscriptTurnView : Decorator
 #endif
         if (_items is null)
         {
-            IsPreparing = ahead && _turn.DisplayItems.Count > 1;
+            IsPreparing = ahead && _turn.DisplayItems.Count > 0;
             _items = new ItemsControl
             {
                 DataContext = _turn,
@@ -280,8 +309,12 @@ internal sealed class TranscriptTurnView : Decorator
         else if (IsPreparing && ahead && !_itemsDirty
                  && _items.ItemsSource is ObservableCollection<TranscriptItemViewModel> snapshot)
         {
-            snapshot.Add(_turn.DisplayItems[snapshot.Count]);
-            IsPreparing = snapshot.Count < _turn.DisplayItems.Count;
+            if (_preparingAnswer is { HasUnbuiltGroups: true } answer)
+                answer.PrepareNextGroup();
+            else if (snapshot.Count < _turn.DisplayItems.Count)
+                snapshot.Add(_turn.DisplayItems[snapshot.Count]);
+            else
+                IsPreparing = false;
             InvalidateMeasure();
         }
         else if (_itemsDirty || IsPreparing)
@@ -304,6 +337,15 @@ internal sealed class TranscriptTurnView : Decorator
     {
         _itemsDirty = false;
         IsPreparing = false;
+        if (_preparingAnswer is { } answer)
+        {
+            // A fling reached the turn between slices. The next layout must show it whole.
+            answer.PrepareFirstGroupOnly = false;
+            while (answer.HasUnbuiltGroups && answer.IsAttachedToVisualTree())
+                answer.PrepareNextGroup();
+            _preparingAnswer = null;
+            InvalidateMeasure();
+        }
         if (_items is null || _turn is null)
             return;
 

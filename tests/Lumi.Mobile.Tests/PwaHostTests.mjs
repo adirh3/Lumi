@@ -139,6 +139,10 @@ function host({
     });
     const context = vm.createContext({
         document, window, URL, queueMicrotask, Response, atob,
+        MessageChannel: class {
+            port1 = { close() {} };
+            port2 = { postMessage: data => this.port1.onmessage({ data }) };
+        },
         setTimeout(callback, ms) {
             const id = ++timerId;
             timers.set(id, { callback, ms });
@@ -259,7 +263,7 @@ function notificationCaches() {
 function viewportHost({
     height = 844, visibleHeight = height, offsetTop = 0, scale = 1,
     top = 59, right = 0, bottom = 34, left = 0, standalone = false,
-    active = { tagName: 'BODY' }, userAgent = ''
+    active = { tagName: 'BODY' }, userAgent = '', localStorage
 } = {}) {
     const inputs = [];
     const frames = new Map();
@@ -307,7 +311,7 @@ function viewportHost({
         }
     });
     const context = vm.createContext({
-        document, window, navigator: { standalone, userAgent }, queueMicrotask, Event,
+        document, window, localStorage, navigator: { standalone, userAgent }, queueMicrotask, Event,
         getComputedStyle: () => ({
             paddingTop: `${top}px`, paddingRight: `${right}px`,
             paddingBottom: `${bottom}px`, paddingLeft: `${left}px`
@@ -601,13 +605,14 @@ const workerEntry = `render-worker/${'a'.repeat(64)}/index.html`;
 function startup(failedModule, {
     userAgent = 'Chrome/143.0.0.0', search = '', language, entry, renderThread = false,
     canvas = 'webgl2', supported = true, isolated = true, secure = true, localizationReady = Promise.resolve(),
-    mainError, mainExitCode = 0
+    mainError, mainExitCode = 0, gateway, firstFrame
 } = {}) {
     const retry = eventTarget({ hidden: true });
     const recoveryHome = eventTarget({ hidden: true });
     const reload = eventTarget({});
     let goBack;
     const label = { textContent: 'Opening Lumi...', removeAttribute() {} };
+    const splashClasses = new Set();
     const errors = [];
     const modules = [];
     const lifecycle = [];
@@ -630,6 +635,7 @@ function startup(failedModule, {
     });
     const mainUrl = new URL('main.js', location);
     const interop = {
+        WaitForFirstFrame: () => firstFrame ?? Promise.resolve(),
         SetNativeTextInputText() {}, HandleNativeTextInputKey() {}, SetNativeTextInputFocus() {},
         SetApplicationActive() {}, CanApplyAppUpdate() {}, SetAppUpdateState() {}, SetNetworkAvailable() {},
         OpenChatFromNotification() {}, WebAppInstallationChanged() {}, RequestAppBack() {}
@@ -664,6 +670,7 @@ function startup(failedModule, {
     };
     const context = vm.createContext({
         window, location, URL, URLSearchParams, Event, mainUrl, navigator: { onLine: true, userAgent },
+        lumiGatewayLaunch: gateway,
         crypto: secure ? { subtle: {} } : { getRandomValues() {} },
         AbortSignal, WebAssembly, setTimeout, clearTimeout,
         Worker: class {}, OffscreenCanvas: supported ? class {} : undefined,
@@ -679,7 +686,7 @@ function startup(failedModule, {
             documentElement: { dataset: {} },
             getElementById: id => id === 'lumi-recovery-home' ? recoveryHome : retry,
             querySelector: () => ({
-                classList: { contains: () => false, remove() {}, add() {} },
+                classList: { contains: name => splashClasses.has(name), add: name => splashClasses.add(name) },
                 querySelector: () => label
             })
         },
@@ -704,7 +711,7 @@ function startup(failedModule, {
             }
             if (name.endsWith('/pwaHost.js'))
                 return {
-                    checkAppUpdate() {}, registerAppCache() {}, reloadWebApp: () => recoveries++,
+                    checkAppUpdate() {}, registerAppCache() {}, prepareAppCache() {}, reloadWebApp: () => recoveries++,
                     listenForNotificationClicks() {},
                     openRecoveryChatList: copyFree => navigations.push(copyFree === true ? 'copy-free chat list' : 'chat list'),
                     retryAfterCrash: copyFree => navigations.push(copyFree === true ? 'copy-free retry' : 'retry'),
@@ -743,6 +750,8 @@ function startup(failedModule, {
     return {
         retry, label, errors, modules, ready, installed, warnings, lifecycle, interop, notificationClicks,
         window, navigations, recoveriesShown, recoveryHome, reload, goBack: () => goBack(),
+        get splashVisible() { return !splashClasses.has('splash-close'); },
+        get inputsHidden() { return !!context.document.documentElement.dataset.lumiRenderBoot; },
         get runtimeStopped() { return runtimeStopped; },
         get moduleConfig() { return moduleConfig; },
         get started() { return started; },
@@ -785,6 +794,23 @@ test('picker preparation requires the runtime, precedes app startup, and fails w
     assert.equal(failed.started, true);
     assert.equal(failed.errors.length, 0);
     assert.match(failed.warnings[0][0], /attachment picker could not be prepared/);
+});
+
+test('both renderers keep the splash exclusive until Avalonia presents the first screen', async () => {
+    for (const options of [{}, { userAgent: 'Android Chrome/145', entry: workerEntry }]) {
+        let presented;
+        const firstFrame = new Promise(resolve => presented = resolve);
+        const app = startup(null, { ...options, firstFrame });
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(app.started, true);
+        assert.equal(app.splashVisible, true);
+        assert.equal(app.inputsHidden, true);
+        presented();
+        await app.ready;
+        assert.equal(app.splashVisible, false);
+        assert.equal(app.inputsHidden, false);
+        assert.deepEqual(app.errors, []);
+    }
 });
 
 test('the runtime starts in the page language and loads every translated resource assembly', async () => {
@@ -924,6 +950,79 @@ test('a fatal signal caught by a managed callback still opens recovery, without 
     assert.throws(() => back.goBack(), WebAssembly.RuntimeError);
     assert.equal(back.runtimeStopped, true);
     assert.deepEqual(back.navigations, []);
+});
+
+async function tunnelLaunch({ ready = true, isolated = true } = {}) {
+    const location = new URL('https://private-47654.uks1.devtunnels.ms/app/');
+    const app = host({ origin: location.origin, controller: {
+        postMessage(message, [port]) {
+            assert.equal(message.type, 'lumi-installed');
+            port.postMessage({ ready, renderer: 'worker' });
+        }
+    } });
+    app.window.crossOriginIsolated = isolated;
+    Object.assign(app.context, { location, Worker: class {}, OffscreenCanvas: class {},
+        HTMLCanvasElement: class { transferControlToOffscreen() {} } });
+    const launch = { modules: [], timers: [] };
+    const context = vm.createContext({
+        location, URL, console, AbortController, setTimeout: callback => launch.timers.push(callback),
+        async loadModule(url) {
+            launch.modules.push(new URL(url, location).pathname);
+            return {
+                prepareTunnelLaunch(opened) { launch.opened = opened; return pending; },
+                canStartFromCache: app.context.canStartFromCache
+            };
+        }
+    });
+    const pending = vm.runInContext('new Promise(resolve => globalThis.answer = resolve)', context);
+    launch.answer = context.answer;
+    launch.boot = vm.runInContext(source('startup.js').replaceAll('import(', 'loadModule('), context);
+    launch.gateway = () => context.lumiGatewayLaunch();
+    await settle();
+    return launch;
+}
+
+test('only a locally ready renderer starts ahead of a private gateway check', async () => {
+    for (const [ready, isolated] of [[true, true], [false, true], [true, false]]) {
+        const launch = await tunnelLaunch({ ready, isolated });
+        assert.equal(launch.modules.includes('/app/main.js'), ready && isolated);
+        launch.answer('connected');
+        await launch.boot;
+        assert.equal(launch.modules.at(-1), '/app/main.js');
+    }
+});
+
+test('a gateway that does not answer holds a cached app up only briefly, and cannot send it away once it opens', async () => {
+    const launch = await tunnelLaunch();
+    const answers = [];
+    void launch.gateway().then(answer => answers.push(answer));
+    await settle();
+    assert.deepEqual([answers, launch.opened.aborted], [[], false], 'it can still be sent to sign in');
+    launch.timers.forEach(expire => expire());
+    await settle();
+    assert.deepEqual([answers, launch.opened.aborted], [[undefined], true]);
+
+    // On a slow phone the gateway has until the app is ready.
+    const slowPhone = await tunnelLaunch();
+    slowPhone.timers.forEach(expire => expire());
+    await settle();
+    assert.equal(slowPhone.opened.aborted, false);
+    slowPhone.answer('navigating');
+    await settle();
+    assert.equal(await slowPhone.gateway(), 'navigating');
+});
+
+test('an overlapped runtime never starts the paired client during sign-in navigation', async () => {
+    let release;
+    const answer = new Promise(resolve => release = resolve);
+    const app = startup(null, { gateway: () => answer });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.ok(app.lifecycle.includes('runtime-created'));
+    assert.equal(app.started, false);
+    release('navigating');
+    await app.ready;
+    assert.equal(app.started, false);
+    assert.deepEqual(app.errors, []);
 });
 
 test('a failed worker entry module falls back without executing any of its imports', async () => {
@@ -1335,6 +1434,47 @@ test('first-time cache installation claims the app without an unnecessary reload
     assert.equal(app.reloads, 1);
 });
 
+test('a late controller automatically fills the app cache and retries an interrupted fill on reconnect', async () => {
+    const app = host();
+    await app.context.registerAppCache();
+    app.context.prepareAppCache(true);
+    const messages = [];
+    app.serviceWorker.controller = {
+        postMessage(message, [port]) {
+            messages.push({ message, port });
+        }
+    };
+    app.serviceWorker.dispatch('controllerchange');
+    await app.context.checkAppUpdate();
+    assert.equal(messages.length, 1, 'The first check and controller claim share one fill');
+    assert.equal(messages[0].message.type, 'lumi-cache-app');
+    assert.equal(messages[0].message.renderer, 'worker');
+    messages[0].port.postMessage(false);
+    await settle();
+    assert.equal(app.warnings.length, 1);
+    app.window.dispatch('online');
+    assert.equal(messages.length, 2);
+    messages[1].port.postMessage(true);
+    await settle();
+    await app.context.checkAppUpdate();
+    assert.equal(messages.length, 2);
+    assert.equal(app.reloads, 0);
+});
+
+test('opening a saved app offline does not announce a failed update and checks again when online', async () => {
+    const app = host({ controller: {} });
+    const states = [];
+    app.context.configureAppUpdates(() => true, state => states.push(state));
+    app.context.navigator.onLine = false;
+    await app.context.checkAppUpdate();
+    assert.equal(app.registrations.length, 0);
+    app.context.navigator.onLine = true;
+    app.window.dispatch('online');
+    await settle();
+    assert.equal(app.updates, 1);
+    assert.deepEqual(states, ['current']);
+});
+
 test('unchanged assets only get checked on launch, resume, network recovery and desktop reconnect', async () => {
     const app = host({ controller: {} });
     const states = [];
@@ -1547,6 +1687,37 @@ test('resume drafts stay local to the current pairing and stale windows cannot r
     assert.equal(storage.size, 1, 'Unpair also deletes the local checkpoint.');
 });
 
+test('a tab that has not heard does not undo what another chose about keeping chats', () => {
+    const key = 'lumi.mobile.connection.v1';
+    const storage = new Map([[key, JSON.stringify({ token: 'paired', keepsChats: true })]]);
+    const localStorage = { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k) };
+    const [app, stale] = [viewportHost({ localStorage }).context, viewportHost({ localStorage }).context];
+    app.getStorageItem(key);
+    stale.getStorageItem(key);
+    const save = (tab, settings) => {
+        tab.saveMobileConnection(JSON.stringify({ token: 'paired', ...settings }));
+        return JSON.parse(storage.get(key));
+    };
+
+    save(app, { keepsChats: false });
+    // Each time it saves, it saves everything it knows.
+    save(stale, { keepsChats: true, theme: 'Dark' });
+    assert.deepEqual(save(stale, { keepsChats: true, theme: 'Light' }), { token: 'paired', keepsChats: false, theme: 'Light' });
+
+    // A choice made in it counts all the same.
+    save(stale, { keepsChats: false });
+    assert.equal(save(stale, { keepsChats: true }).keepsChats, true);
+    assert.equal(save(app, { keepsChats: false, theme: 'Dark' }).keepsChats, true);
+
+    // Even when the choice it changes was made while its page was loading.
+    save(app, { keepsChats: true });
+    save(app, { keepsChats: false });
+    const loading = viewportHost({ localStorage }).context;
+    save(app, { keepsChats: true });
+    loading.getStorageItem(key);
+    assert.equal(save(loading, { keepsChats: false }).keepsChats, false);
+});
+
 async function recovery({
     scope = 'https://lumi.test/app/', failure, registrationFailure, updateFailure,
     serviceWorker = true, query = '?lumi-refresh=1'
@@ -1710,11 +1881,13 @@ function worker({
     let claims = 0;
     let skips = 0;
     const cache = {
+        async keys() { return [...stored.keys()].map(url => ({ url })); },
         async add(request) {
             requests.push(request);
             if (installError)
                 throw installError;
             await cacheAsset?.(request);
+            stored.set(request.url, { cached: request.url });
         },
         async match(url) {
             return stored.get(url) ?? (missingCache ? undefined : { cached: url });
@@ -1822,14 +1995,17 @@ function worker({
             handlers.get(name)({ waitUntil(value) { pending = value; } });
             await pending;
         },
-        async message(type, url) {
+        async message(type, url, renderer, language, touch) {
             let pending;
+            const replies = [];
             handlers.get('message')({
-                data: { type },
+                data: { type, renderer, language, touch },
+                ports: [{ postMessage: value => replies.push(value) }],
                 source: { id: 'requester', url, postMessage: message => updateReplies.push(message.type) },
                 waitUntil(value) { pending = value; }
             });
             await pending;
+            return replies[0];
         },
         async push(message) {
             let pending;
@@ -1908,6 +2084,82 @@ test('Android Chromium precaches the shell but downloads only the renderer actua
     const fallback = worker({ missingCache: true, networkError: new Error('Offline'), assets });
     const redirect = await fallback.fetch(`${entryUrl}?lumi-chat=one`, { mode: 'navigate' });
     assert.equal(redirect.headers.get('Location'), 'https://lumi.test/app/?lumi-chat=one&renderer=copy-free');
+});
+
+test('the first install can reuse fingerprinted framework bytes; a bad copy gets one verified fresh read', async () => {
+    const assets = ['index.html', '_framework/dotnet.js', '_framework/dotnet.native.6ql8256cdf.wasm']
+        .map(url => ({ url, hash: `sha256-${url}` }));
+    const app = worker({ assets, cacheAsset(request) {
+        if (request.cache === 'force-cache') throw new TypeError('Integrity failed');
+    } });
+    await app.lifecycle('install');
+    assert.deepEqual(app.requests.map(r => r.cache), ['reload', 'reload', 'force-cache', 'reload']);
+    const [first, retry] = app.requests.slice(-2);
+    assert.equal(retry.integrity, first.integrity);
+    assert.equal(retry.redirect, 'error');
+    assert.equal(retry.url, first.url);
+});
+
+test('a late first install repairs the active renderer first and automatically saves every remaining asset once', async () => {
+    const runtime = workerEntry.replace('index.html', '_framework/worker.wasm');
+    const fallback = '_framework/fallback.wasm';
+    const font = 'fonts/scripts/NotoSansJP-Regular.otf';
+    const assets = ['index.html', 'render-worker-entry.json', runtime, fallback, font]
+        .map(url => ({ url, hash: `sha256-${url}` }));
+    const app = worker({ assets, userAgent: 'Android Chrome/145', missingCache: true });
+    await app.lifecycle('install');
+    const save = mode => app.message('lumi-cache-app', 'https://lumi.test/app/', mode);
+    await app.message('lumi-cache-app', 'https://other.test/app/', 'worker');
+    await save('/lumi/hello');
+    assert.equal(app.requests.length, 2);
+    assert.equal(await save('worker'), true);
+    assert.deepEqual(app.requests.map(r => r.integrity), assets.map(a => a.hash));
+    await save('worker');
+    await app.fetch('https://lumi.test/app/' + fallback);
+    await app.fetch('https://lumi.test/app/' + font);
+    assert.equal(app.requests.length, assets.length);
+    assert.equal(app.network.length, 0);
+});
+
+test('Linux desktop mode prioritizes the renderer the screen uses and also retains the fallback', async () => {
+    const workerFile = workerEntry.replace('index.html', '_framework/runtime.wasm');
+    const fallback = '_framework/runtime.wasm';
+    const assets = ['index.html', 'render-worker-entry.json', workerFile, fallback].map(url => ({ url, hash: `sha256-${url}` }));
+    const origin = 'https://lumi.test/app/';
+    for (const touch of [true, false]) {
+        const app = worker({ assets, userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/158.0.0.0', userAgentData: { platform: 'Linux' } });
+        await app.lifecycle('install');
+        const renderer = touch ? 'worker' : 'ordinary';
+        assert.equal(await app.message('lumi-cache-app', origin, renderer), true);
+        const installed = await app.message('lumi-installed', origin, undefined, 'en', touch);
+        assert.equal(installed.renderer, renderer);
+        assert.equal(installed.ready, true);
+        assert.equal((await app.message('lumi-installed', origin, undefined, 'en', !touch)).ready, true);
+        assert.deepEqual(app.requests.filter(r => r.url.endsWith('.wasm')).map(r => r.url),
+            [origin + (touch ? workerFile : fallback), origin + (touch ? fallback : workerFile)]);
+    }
+});
+
+test('an interrupted background fill keeps the active language ready and retries just the missing font', async () => {
+    const assets = ['index.html', 'fonts/scripts/NotoSansArabic.ttf', 'fonts/scripts/NotoSansJP-Regular.otf']
+        .map(url => ({ url, hash: `sha256-${url}` }));
+    const origin = 'https://lumi.test/app/';
+    let interrupted = true;
+    const app = worker({ assets, cacheAsset(request) {
+        if (interrupted && request.url.endsWith('Arabic.ttf'))
+            throw new Error('Quota');
+    } });
+    await app.lifecycle('install');
+    const ready = async language => (await app.message('lumi-installed', origin, undefined, language)).ready;
+    assert.equal(await ready('en'), true);
+    assert.equal(await ready('ja'), false);
+    assert.equal(await app.message('lumi-cache-app', origin, 'ordinary', 'ja'), false);
+    assert.equal(await ready('ja'), true);
+    assert.equal(await ready('ar'), false);
+    interrupted = false;
+    assert.equal(await app.message('lumi-cache-app', origin, 'ordinary', 'ja'), true);
+    assert.equal(await ready('ar'), true);
+    assert.deepEqual(app.requests.map(r => r.url), [0, 2, 1, 1].map(i => origin + assets[i].url));
 });
 
 test('an Android update precaches and verifies the render worker instead of the unused fallback runtime', async () => {

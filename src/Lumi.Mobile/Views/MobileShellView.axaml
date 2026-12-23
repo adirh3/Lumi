@@ -1229,5 +1229,26 @@
         </ScrollViewer>
       </Border>
     </sc:StrataBottomSheet>
+
+    <!-- ═══ Keeping chats on this phone: private conversations are stored here only once the user says so ═══ -->
+    <sc:StrataBottomSheet x:Name="KeepChatsSheet"
+                          Classes="safe-area"
+                          IsOpen="{Binding IsKeepChatsPromptOpen, Mode=TwoWay}"
+                          Title="{loc:Str KeepChatsTitle}">
+      <Border>
+        <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,0,16,8" Spacing="12">
+            <TextBlock x:Name="KeepChatsText" Text="{Binding KeepChatsText}"
+                       Classes="sheet-body" Margin="8,0" TextWrapping="Wrap" />
+            <Button x:Name="KeepChatsButton" Classes="sheet-action primary"
+                    Content="{loc:Str KeepChatsAction}"
+                    Command="{Binding KeepChatsCommand}" />
+            <Button x:Name="KeepChatsNotNowButton" Classes="sheet-action"
+                    Content="{loc:Str NotNow}"
+                    Command="{Binding DismissKeepChatsCommand}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </sc:StrataBottomSheet>
   </Panel>
 </UserControl>

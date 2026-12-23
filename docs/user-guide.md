@@ -1738,13 +1738,18 @@ On Android, the native app does not have this browser requirement.
 The Release PWA uses ahead-of-time compiled WebAssembly. The mobile transcript realizes
 only turns near the viewport while retaining the full loaded page and offscreen streaming
 updates, avoiding eager layout of every markdown answer when opening a conversation. Turns
-about to be seen are built at once; turns up to a viewport further out are prepared ahead of
-scrolling one per frame, so a fling meets ready turns instead of building several in one
-frame. Past a viewport and a half, a prepared turn stays attached but hidden at its reserved
+about to be seen are built at once. Just beyond them, Lumi prepares one item or part of a
+Markdown answer at a time. When you pause to read, it can prepare the next two turns in the
+direction you're scrolling, within the same loaded page. Past a viewport and a half, a
+prepared turn stays attached but hidden at its reserved
 height: returning reuses its styles and templates instead of attaching them again. Hidden
 markdown defers updates until it becomes visible, and leaving the bounded transcript page
 releases its turn controls.
-In the browser everything (layout, rendering and .NET) shares one thread, so per-frame work
+When you switch chats, Lumi shows what the phone already has while the PC confirms or
+replaces it (see [Chats on your phone](#chats-on-your-phone)). Nothing is sent, answered or
+marked read on the strength of the phone's own copy.
+
+The ordinary browser renderer shares a thread with layout and .NET, so per-frame work
 is kept small: native browser editors are only updated when their position, text or options
 actually change (open sheets are tracked rather than searched for after every layout pass),
 code blocks lay out highlighted code as one text with colour ranges instead of one element per
@@ -2033,6 +2038,32 @@ were spoken; without it, the simulator records the PC's own microphone. A Remote
 has one only when its client sends it along (Remote Desktop Connection: **Local Resources → Remote
 audio → Settings → Record from this computer**, then reconnect).
 
+### Chats on your phone
+
+The Android app and the mobile web app work the same way: they show what the phone already has,
+and your PC then confirms or updates it. After pairing, Lumi asks once whether to **keep your chats
+on this phone**. The switch stays in the phone's **Settings → Connection**, with how much is stored.
+
+- **With it on.** Lumi opens straight on the chat you left, messages included, before it reaches the
+  PC. The phone keeps your chat list, your 20 most recent chats and every chat you open, with the
+  earlier pages you read and the pictures in answers. When the PC can't be reached you can still read
+  them, search and filter the list, and write drafts.
+- **What waits for the PC.** Sending, answering a question or approval, editing, and anything else
+  that changes something. Send stays quiet until the PC has confirmed the chat on screen. A chat the
+  phone doesn't have says so, and opens by itself once the PC answers.
+- **What it doesn't keep.** Files Lumi shared, and the pictures My Lumi sends you. A reply still being
+  written when you left shows as it stood until the PC says how it went.
+- **For how long.** Up to 64 MB of conversations and 64 MB of pictures; the chats you left alone
+  longest go first. A chat you delete goes with its pictures. One deleted on the PC while the phone was
+  away goes when you next open it, or within seven days.
+- **Where.** In the app's own storage: a private folder on Android, left out of its backups and phone
+  transfers, or the browser's storage, which the browser may clear. Lumi sends it nowhere, and adds no
+  encryption beyond your device's own. Turning the switch off, disconnecting the PC, or removing the
+  phone on the PC deletes it.
+
+Either way, the app reopens on the screen, chat and reading position you left, with the text of every
+unsent draft. With the switch off, a chat's messages wait for the PC after each start.
+
 ### Phone notifications
 
 The Android app and the mobile web app tell you about the same moments the desktop notifies
@@ -2280,24 +2311,33 @@ it were full-bleed artwork. Installed launchers can cache old icons; remove the
 old PWA shortcut and install again from the current `/app/` link if the icon has
 not refreshed after updating Lumi.
 
-Published PWAs cache their static app shell and WebAssembly runtime locally after
-the first successful load. Later icon launches can open the app without waiting
-for those assets to cross the tunnel again. Chats, pairing responses, event
-streams, commands, and downloaded files are **not** service-worker cached; the PC,
-tunnel sign-in, and device pairing are still required for live use. Plain HTTP
-LAN addresses do not support service workers; HTTPS and localhost do.
+On HTTPS or localhost, Lumi automatically saves the web app on your device the
+first time you open each version. It prioritizes the renderer and language you're
+using, then downloads the backup renderer and remaining fonts in the background.
+This can take a few hundred MB of browser storage. If interrupted, Lumi can
+finish the download next time you open it or reconnect. The browser can reclaim
+this space. Plain HTTP LAN addresses don't support this cache.
+
+Once saved, the app can start locally without downloading WebAssembly again.
+Refreshing still starts the runtime and reconnects to the PC. The loading screen
+shows no conversation or editor. The app cache never includes chat history,
+pairing responses, event streams, commands or downloaded files. Your chats are kept
+apart from it, and only if you agree: see [Chats on your phone](#chats-on-your-phone).
 
 On a fresh launch through a private Dev Tunnel, the installed app opens its
 verified local shell first. If the browser has lost its tunnel session, one
 same-origin background request presents the remembered connect credential
-before the runtime loads. Normal API and event-stream requests still use the
+while a verified local runtime starts, or before a runtime download. A slow
+tunnel or a sleeping PC doesn't hold back an app that is saved on your phone: it
+opens and connects when it can.
+Normal API and event-stream requests still use the
 device's Lumi pairing. The browser renews its credential while it can reach
 the PC (Microsoft currently issues it for about 24 hours). If both the browser
 session and the credential have expired, or site data was removed, Microsoft's
 normal sign-in is needed again. An unavailable PC is not a reason to sign in.
 With browser storage available, Lumi restores the last
-screen, chat, reading position, and current message draft. Chat history is
-fetched from the PC, not saved in that checkpoint.
+screen, chat, reading position, and the text of your message drafts. The chat's
+messages come from the copy on your phone if you keep one, or else from the PC.
 Returning to a running app does not repeat the launch check. If Android reclaims
 the browser's graphics context in the background or during a fold change, Lumi
 reloads automatically on return behind its splash screen and restores your chat
@@ -2324,11 +2364,11 @@ Lumi's topmost page or sheet without reloading. From the chat list, Lumi lets
 the browser or Android handle Back normally.
 
 The PWA checks for content-versioned updates on launch, resume and network recovery.
-New builds download and integrity-check their
-static assets before activation. Downloads use individual integrity-checked cache
+New builds download and integrity-check their startup files before activation.
+Downloads use individual integrity-checked cache
 adds, with at most four in flight: Safari can reject a multi-file cache operation
-even when every asset can be downloaded and cached individually. Every asset must
-succeed before the worker can activate. A retry creates a fresh registration if
+even when every asset can be downloaded and cached individually. Every startup file
+must succeed before the worker can activate. A retry creates a fresh registration if
 a failed first installation left the previous registration without a worker;
 it does not clear pairing or existing caches. An **Update ready** banner keeps
 the current app usable. The browser applies the update after its old app pages
@@ -2382,7 +2422,9 @@ cookies. Lumi keeps those assets private; it does not expose the tunnel publicly
 to force an install icon. Reinstall from the current signed-in `/app/` page after
 updating, but do not treat that as a guaranteed fix for Edge's Recents icon.
 
-This mode binds Lumi's listener to **127.0.0.1 only**, disables LAN discovery, and
+This mode binds Lumi's listener to **loopback only** (`127.0.0.1` and, when
+available, `::1`). Both addresses reach the same Lumi window, even with a
+separate Debug profile running alongside the installed app. It disables LAN discovery and
 does not fall back to LAN or Tailscale if setup or hosting fails. Browser requests
 are restricted to their original origin and do not follow authentication
 redirects with Lumi credentials. Host-header validation is not relaxed to allow

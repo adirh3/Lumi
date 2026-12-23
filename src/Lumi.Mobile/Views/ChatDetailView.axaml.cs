@@ -84,6 +84,7 @@ public partial class ChatDetailView : UserControl
     private bool _awaitingChatEntrance;
     private bool _chatEntranceQueued;
     internal bool IsAwaitingChatEntrance => _awaitingChatEntrance;
+    private TaskCompletionSource? _startupChat;
     private IDisposable? _loadingDelay;
     private bool _transcriptWidthHeld;
     private StrataInteractiveBlock? _pickerOwner;
@@ -91,6 +92,11 @@ public partial class ChatDetailView : UserControl
     private bool _realizationQueued;
     private bool _awaitingRealizationLayout;
     private int _realizationVersion;
+    private const double PreparationBudgetMs = 4;
+    private long _preparationStarted;
+    private long _lastInteraction;
+    private bool _readingUp = true;
+    private DispatcherTimer? _readingPause;
 
     public ChatDetailView()
     {
@@ -462,6 +468,10 @@ public partial class ChatDetailView : UserControl
 
     private void OnComposerActionRequested(object? sender, RoutedEventArgs e)
     {
+        // Nothing goes until the PC confirms the chat: the draft, and the keyboard it is written with, stay.
+        if (_shell?.Chat.AwaitsPc == true)
+            return;
+
         // Strata raises this synchronously before the command clears the draft. If the
         // toolbar shrinks after the bubble lands, the entire conversation bounces back.
         if (sender is StrataChatComposer composer
@@ -707,6 +717,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnSurfacePointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        NoteInteraction();
         if (_composer is null || e.Source is not Visual source
             || ReferenceEquals(source, _composer) || source.GetVisualAncestors().Contains(_composer))
             return;
@@ -1461,7 +1472,7 @@ public partial class ChatDetailView : UserControl
         _presence?.Attach(shell);
 
         _shell = shell;
-        if (shell.KeepsWebAppResume && Shell is { } transcriptShell)
+        if (shell.KeepsResume && Shell is { } transcriptShell)
             transcriptShell.TranscriptViewportChanged += OnResumeViewportChanged;
         _wasWorking = shell.Chat.IsWorking;
         _followUpsShown = shell.Chat.ShowFollowUpSuggestions;
@@ -1485,12 +1496,13 @@ public partial class ChatDetailView : UserControl
 
     private void Detach()
     {
+        ResetRealizations();
         _backToMessage.IsVisible = false;
         SetTranscriptMotionWidth(false);
         if (_shell is null)
             return;
 
-        if (_shell.KeepsWebAppResume && Shell is { } transcriptShell)
+        if (_shell.KeepsResume && Shell is { } transcriptShell)
             transcriptShell.TranscriptViewportChanged -= OnResumeViewportChanged;
         _shell.Chat.Turns.CollectionChanged -= OnTurnsChanged;
         _shell.Chat.PropertyChanged -= OnChatPropertyChanged;
@@ -1531,6 +1543,13 @@ public partial class ChatDetailView : UserControl
         object? sender,
         PropertyChangedEventArgs e)
     {
+        if (_startupChat is not null && !IsOpeningChat)
+            _startupChat.TrySetResult();
+
+        if (e.PropertyName is nameof(MobileShellViewModel.IsChatPage) or nameof(MobileShellViewModel.IsKeyboardOpen)
+            or nameof(MobileShellViewModel.IsModalSheetPresented) or nameof(MobileShellViewModel.IsDrawerPresented))
+            ScheduleReadingPause();
+
         if (e.PropertyName is nameof(MobileShellViewModel.IsConnectionOffline) or nameof(MobileShellViewModel.IsPaired))
             _promptCompletion?.Reset();
 
@@ -1697,6 +1716,11 @@ public partial class ChatDetailView : UserControl
         _lastTranscriptOffset = shell.VerticalOffset;
         // Reflow and anchor compensation can move the offset without a gesture.
         var layout = e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0;
+        if (!layout && e.OffsetDelta.Y != 0)
+        {
+            _readingUp = shell.IsFollowingTail || e.OffsetDelta.Y < 0;
+            NoteInteraction();
+        }
         var readingUp = layout || e.OffsetDelta.Y == 0 ? _backToMessage.IsVisible : e.OffsetDelta.Y < 0;
         var show = readingUp && !shell.IsFollowingTail && shell.ScrollGeneration != _positionedGeneration
             && !_awaitingChatEntrance && _shell?.Chat.CanNavigateTranscript == true
@@ -1778,6 +1802,8 @@ public partial class ChatDetailView : UserControl
 
     private void OnChatSurfaceReset()
     {
+        ResetRealizations();
+        _readingUp = true;
         _backToMessage.IsVisible = false;
         _interruptedFling = _transcriptGesture = null;
         _promptCompletion?.Reset();
@@ -1810,6 +1836,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnTranscriptApplied()
     {
+        ScheduleReadingPause();
         var contentChanged = _transcriptContentChanged;
         _transcriptContentChanged = false;
         SynchronizeObservers();
@@ -1822,6 +1849,24 @@ public partial class ChatDetailView : UserControl
         {
             RequestFollow(newContent: contentChanged);
         }
+    }
+
+    // A chat the phone has only needs reading and laying out. Another is worth waiting for while the PC may answer.
+    private bool IsOpeningChat => _awaitingChatEntrance
+        && _shell is { IsPaired: true, IsChatPage: true, IsDrawerOverlay: false } shell
+        && (shell.IsChatOnPhone
+            || shell is { IsNetworkAvailable: true, IsConnectionOffline: false, IsGatewaySignInRequired: false });
+
+    // A host still showing its splash can hand straight to the laid-out conversation. One the phone has gets there however
+    // slow the phone is; for another, the app's own reconnect, sign-in or loading UI isn't held up by a slow PC.
+    internal async Task WaitForStartupChatAsync(TimeSpan? limit = null)
+    {
+        if (!IsOpeningChat)
+            return;
+
+        _startupChat = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await Task.WhenAny(_startupChat.Task, Task.Delay(limit ?? TimeSpan.FromSeconds(_shell!.IsChatOnPhone ? 3 : 1)));
+        _startupChat = null;
     }
 
     internal void QueueChatEntrance()
@@ -1847,8 +1892,15 @@ public partial class ChatDetailView : UserControl
                 loading.IsVisible = false;
             if (this.FindControl<Border>("ChatTranscriptSideInset") is { } transcript)
                 transcript.IsHitTestVisible = true;
-            _transcriptEntrance?.Reveal();
+            if (_startupChat is { } startup)
+            {
+                _transcriptEntrance?.Stop();
+                startup.TrySetResult();
+            }
+            else
+                _transcriptEntrance?.Reveal();
             PlayWelcomeEntrance();
+            ScheduleReadingPause();
             // Hand the first complete viewport to the renderer before preparing the row
             // above it. On WebAssembly even deferred highlighting can share this thread.
             if (_pendingRealizations.Count > 0 && !_awaitingRealizationLayout)
@@ -1870,8 +1922,46 @@ public partial class ChatDetailView : UserControl
         shell.ScrollToVerticalOffset(offset);
     }
 
+    private void NoteInteraction()
+    {
+        _lastInteraction = Stopwatch.GetTimestamp();
+        ScheduleReadingPause();
+    }
+
+    private void ScheduleReadingPause()
+    {
+        if (_transcript.ItemCount == 0 || _awaitingChatEntrance)
+            return;
+        if (_readingPause is null)
+        {
+            _readingPause = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(180) };
+            _readingPause.Tick += OnReadingPause;
+        }
+        _readingPause.Start();
+    }
+
+    private bool IsQuiet => CanAnimateArrival && !_isFullScreenPresented
+        && _shell is { IsDrawerMoving: false, IsDrawerOverlay: false, IsModalSheetPresented: false, IsKeyboardOpen: false };
+
+    internal bool CanWarm(TranscriptTurnView turn) =>
+        IsQuiet && Stopwatch.GetElapsedTime(_lastInteraction).TotalMilliseconds >= 160 && turn.CanWarm(_readingUp);
+
+    private void OnReadingPause(object? sender, EventArgs e)
+    {
+        if (Stopwatch.GetElapsedTime(_lastInteraction).TotalMilliseconds < 160)
+            return;
+        _readingPause?.Stop();
+        if (!IsQuiet)
+            return;
+
+        // Spend the reading pause on the next two cold turns, not a larger always-live window.
+        foreach (var turn in TranscriptHosts().Where(turn => turn.CanWarm(_readingUp))
+                     .OrderBy(turn => turn.ViewportDistance).Take(2))
+            RequestRealization(turn);
+    }
+
     /// <summary>
-    /// Prepares a transcript turn ahead of the viewport, one row per frame and nearest first.
+    /// Prepares a transcript turn ahead of the viewport, one slice per frame and nearest first.
     /// Once inside the entrance band the turn finishes immediately, even in a fast fling.
     /// </summary>
     internal void RequestRealization(TranscriptTurnView turn)
@@ -1909,6 +1999,7 @@ public partial class ChatDetailView : UserControl
             }
 
             _pendingRealizations.Remove(next);
+            _preparationStarted = Stopwatch.GetTimestamp();
             if (!next.Realize(ahead: true))
                 continue;
             if (next.IsPreparing)
@@ -1925,6 +2016,20 @@ public partial class ChatDetailView : UserControl
     private void OnRealizationLayoutUpdated(object? sender, EventArgs e)
     {
         LayoutUpdated -= OnRealizationLayoutUpdated;
+        // Attaching a row is cheap; its first layout often isn't. After an expensive slice
+        // leave a frame to input before doing more speculative work. Visible rows never wait here.
+        if (Stopwatch.GetElapsedTime(_preparationStarted).TotalMilliseconds >= PreparationBudgetMs
+            && Stopwatch.GetElapsedTime(_lastInteraction).TotalMilliseconds < 160
+            && TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            var version = _realizationVersion;
+            topLevel.RequestAnimationFrame(_ =>
+            {
+                if (version == _realizationVersion)
+                    WaitForRealizationFrame();
+            });
+            return;
+        }
         WaitForRealizationFrame();
     }
 
@@ -1949,6 +2054,7 @@ public partial class ChatDetailView : UserControl
 
     private void ResetRealizations()
     {
+        _readingPause?.Stop();
         _pendingRealizations.Clear();
         if (_awaitingRealizationLayout)
             LayoutUpdated -= OnRealizationLayoutUpdated;
@@ -2102,6 +2208,8 @@ public partial class ChatDetailView : UserControl
 
     private void OnChatPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MobileChatViewModel.PromptText))
+            NoteInteraction();
         if (e.PropertyName is nameof(MobileChatViewModel.IsLoading) or nameof(MobileChatViewModel.IsEditingMessage))
             _promptCompletion?.Refresh();
 

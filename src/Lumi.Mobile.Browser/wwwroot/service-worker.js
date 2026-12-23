@@ -8,51 +8,59 @@ const assetUrls = new Set(self.lumiAssets.map(asset => new URL(asset.url, appUrl
 const workerPrefix = new URL('render-worker/', appUrl).href;
 const userAgent = self.navigator?.userAgent ?? '';
 const isAndroid = /Android/.test(userAgent) || self.navigator?.userAgentData?.platform === 'Android';
-const useWorkerByDefault = assetUrls.has(new URL('render-worker-entry.json', appUrl).href)
-    && isAndroid && /Chrome\//.test(userAgent);
+const hasWorker = assetUrls.has(new URL('render-worker-entry.json', appUrl).href) && /Chrome\//.test(userAgent);
+const useWorkerByDefault = hasWorker && isAndroid;
+// A foldable in desktop mode can report Linux even in client hints. Only the page
+// knows its pointer type, so don't download the other runtime on first install.
+const needsPointerHint = hasWorker && !isAndroid && /X11; Linux/.test(userAgent);
 const lazyAssets = new Map(self.lumiAssets.filter(asset => asset.url.startsWith('render-worker/')
     || asset.url.startsWith('fonts/scripts/')
-    || (useWorkerByDefault && asset.url.startsWith('_framework/')))
+    || ((useWorkerByDefault || needsPointerHint) && asset.url.startsWith('_framework/')))
     .map(asset => [new URL(asset.url, appUrl).href, asset.hash]));
+
+const isImmutable = url => url.startsWith('render-worker/')
+    || (url.startsWith('_framework/') && /\.[a-z0-9]{10}\./.test(url));
+
+async function cacheAssets(cache, assets, reuse, priority = 'auto') {
+    // Safari can reject a multi-asset addAll even when every individual add succeeds.
+    for (let index = 0; index < assets.length; index += 4) {
+        await Promise.all(assets.slice(index, index + 4).map(async asset => {
+            const request = new Request(new URL(asset.url, appUrl), {
+                integrity: asset.hash, credentials: 'same-origin', mode: 'same-origin', redirect: 'error', priority,
+                // The loader may already have fetched these exact bytes while the worker was installing.
+                cache: reuse && isImmutable(asset.url) ? 'force-cache' : 'reload'
+            });
+            try {
+                await cache.add(request);
+            } catch (error) {
+                console.warn(`[Lumi PWA] Could not cache ${new URL(request.url).pathname}.`, error);
+                if (request.cache !== 'force-cache' || error.name !== 'TypeError')
+                    throw error;
+                // A stale or damaged HTTP entry must not strand the install. Keep the same integrity check.
+                await cache.add(new Request(request, { cache: 'reload' }));
+            }
+        }));
+    }
+}
 
 self.addEventListener('install', event => {
     // Integrity also rejects a tunnel sign-in page returned in place of an app asset.
     // On an update, precache the exact runtime this browser boots (render-worker on Android
     // Chromium, fallback _framework elsewhere) so restarting after Update now opens from
     // local cache instead of downloading over the tunnel during the splash screen.
-    // Large optional script fonts (fonts/scripts/) are always fetched and cached on demand.
+    // Other fonts and the second renderer are filled in after startup.
     const updating = self.registration.active != null;
     const precacheWorker = updating && useWorkerByDefault;
-    const requests = self.lumiAssets.filter(asset => {
+    const assets = self.lumiAssets.filter(asset => {
         if (asset.url.startsWith('fonts/scripts/'))
             return false;
         if (asset.url.startsWith('render-worker/'))
             return precacheWorker || (useWorkerByDefault && asset.url.endsWith('/renderWorkerRuntime.js'));
         if (asset.url.startsWith('_framework/'))
-            return !useWorkerByDefault;
+            return !useWorkerByDefault && (updating || !needsPointerHint);
         return updating || !lazyAssets.has(new URL(asset.url, appUrl).href);
-    })
-        .map(asset => new Request(new URL(asset.url, appUrl), {
-            integrity: asset.hash,
-            credentials: 'same-origin',
-            mode: 'same-origin',
-            redirect: 'error',
-            cache: 'reload'
-        }));
-    event.waitUntil((async () => {
-        const cache = await caches.open(cacheName);
-        // Safari can reject a multi-asset addAll even when each verified asset caches successfully.
-        for (let index = 0; index < requests.length; index += 4) {
-            await Promise.all(requests.slice(index, index + 4).map(async request => {
-                try {
-                    await cache.add(request);
-                } catch (error) {
-                    console.warn(`[Lumi PWA] Could not cache ${new URL(request.url).pathname}.`, error);
-                    throw error;
-                }
-            }));
-        }
-    })());
+    });
+    event.waitUntil(caches.open(cacheName).then(cache => cacheAssets(cache, assets, !updating)));
     // Do not skipWaiting: a desktop update must not replace a running app's WASM or draft.
 });
 
@@ -70,7 +78,62 @@ self.addEventListener('activate', event => {
     })());
 });
 
+let preparing;
+
+async function missingAssets(cache) {
+    const present = new Set((await cache.keys()).map(request => request.url));
+    return self.lumiAssets.filter(asset => !present.has(new URL(asset.url, appUrl).href));
+}
+
+async function prepareOffline(renderer, language) {
+    const cache = await caches.open(cacheName);
+    const missing = await missingAssets(cache);
+    if (!missing.length)
+        return;
+    // A late first install may have missed the active runtime. Repair it before
+    // filling in the rest of this version, without competing with live chat traffic.
+    const active = [], other = [];
+    for (const asset of missing)
+        (neededFor(asset.url, renderer, language) ? active : other).push(asset);
+    await cacheAssets(cache, active, true);
+    await cacheAssets(cache, other, true, 'low');
+    if ((await missingAssets(cache)).length)
+        throw new Error('The browser did not retain the complete app cache.');
+}
+
+function neededFor(url, renderer, language) {
+    if (url.startsWith('fonts/scripts/')) {
+        const script = { ar: 'Arabic.ttf', ja: 'JP-Regular.otf', ko: 'KR-Regular.otf', 'zh-Hans': 'SC-Regular.otf' }[language];
+        return !!script && url === `fonts/scripts/NotoSans${script}`;
+    }
+    if (url.startsWith('_framework/'))
+        return renderer === 'ordinary';
+    if (!url.startsWith('render-worker/'))
+        return true;
+    return renderer === 'worker' && /\/(_framework\/|_content\/|renderWorker(?:Runtime|Platform)\.js$)/.test(url);
+}
+
 self.addEventListener('message', event => {
+    if (event.data?.type === 'lumi-installed' && event.source?.url?.startsWith(appUrl.href)) {
+        const renderer = useWorkerByDefault || needsPointerHint && event.data.touch ? 'worker' : 'ordinary';
+        event.waitUntil((async () => {
+            const missing = await missingAssets(await caches.open(cacheName));
+            const ready = !missing.some(asset => neededFor(asset.url, renderer, event.data.language));
+            event.ports[0]?.postMessage({ renderer, ready });
+        })());
+        return;
+    }
+    if (event.data?.type === 'lumi-cache-app' && event.source?.url?.startsWith(appUrl.href)) {
+        const { renderer, language } = event.data;
+        if (renderer !== 'ordinary' && renderer !== 'worker')
+            return;
+        const run = (preparing ?? Promise.resolve()).then(() => prepareOffline(renderer, language));
+        preparing = run.catch(error => console.warn('[Lumi PWA] Offline preparation failed.', error));
+        event.waitUntil(run.then(
+            () => event.ports[0]?.postMessage(true),
+            () => event.ports[0]?.postMessage(false)));
+        return;
+    }
     if (!['lumi-activate-recovery', 'lumi-activate-update'].includes(event.data?.type)
         || !event.source?.url)
         return;

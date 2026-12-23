@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
@@ -309,6 +310,51 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task OffscreenAnswersYieldBetweenGroupsAndAreWholeWhenReached()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            await using var model = new MobileShellViewModel(store: session.NewStore(), post: action => action());
+            var view = new ChatDetailView { DataContext = model };
+            var window = new Window { Width = 412, Height = 892, Content = view };
+            try
+            {
+                window.Show();
+                var transcript = view.FindControl<ItemsControl>("Transcript")!;
+                var scroll = view.FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
+                var chat = Transcript(Guid.NewGuid());
+                foreach (var turn in chat.Turns)
+                    turn.Items[^1].Text += "\n\n```csharp\nreturn true;\n```\n\nAfter the code.";
+                TranscriptTurnView? sliced = null;
+                void Observe(object? sender, EventArgs args)
+                {
+                    if (sliced is not null)
+                        return;
+                    sliced = transcript.GetVisualDescendants().OfType<TranscriptTurnView>().FirstOrDefault(turn =>
+                        turn.IsPreparing && DistanceFromViewport(scroll, turn) > 0
+                        && turn.GetVisualDescendants().OfType<TranscriptMarkdown>().Any(markdown => markdown.HasUnbuiltGroups));
+                    sliced?.BringIntoView();
+                }
+                view.LayoutUpdated += Observe;
+                model.Chat.Reset(chat.ChatId, chat.Title, isLoading: true);
+                model.Chat.ApplyTranscript(chat);
+                model.Chat.IsLoading = false;
+                for (var i = 0; i < 10 && sliced is null; i++)
+                    await PumpAsync();
+                view.LayoutUpdated -= Observe;
+                Assert.NotNull(sliced);
+                await PumpAsync();
+                Assert.Equal(0, DistanceFromViewport(scroll, sliced));
+                Assert.True(sliced.IsRealized);
+                Assert.False(Assert.Single(sliced.GetVisualDescendants().OfType<TranscriptMarkdown>()).HasUnbuiltGroups);
+                AssertOnlyNearbyTurnsRealized(view.FindControl<StrataChatShell>("ChatShell")!, transcript);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PreparingTurnsAheadWaitsForAMovingDrawer()
     {
         using var session = HeadlessMobileSession.Start();
@@ -595,6 +641,60 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupHandsOffToALaidOutChatOrReleasesTheOfflineScreen()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var network = new PushedNetworkMonitor();
+            await using var model = new MobileShellViewModel(store: session.NewStore(), post: action => action(),
+                connection: new RemoteConnectionOptions { Network = network });
+            model.IsPaired = true;
+            var view = new ChatDetailView { DataContext = model };
+            var window = new Window { Width = 412, Height = 892, Content = view };
+            try
+            {
+                window.Show();
+                var id = Guid.NewGuid();
+                model.Chat.Reset(id, "Restored chat", isLoading: true);
+                var ready = view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10));
+                Assert.False(ready.IsCompleted);
+                model.Chat.ApplyTranscript(Transcript(id));
+                model.Chat.IsLoading = false;
+                Assert.False(ready.IsCompleted);
+                await ready.WaitAsync(TimeSpan.FromSeconds(5));
+                AssertAtBottom(view.FindControl<StrataChatShell>("ChatShell")!, "first frame");
+                var transcript = view.FindControl<Border>("ChatTranscriptSideInset")!;
+                Assert.True(transcript.IsHitTestVisible);
+                Assert.Equal(1, transcript.Opacity);
+                Assert.False(StrataTheme.Animation.SlideFadeEntrance.IsCompositedRunning(transcript));
+
+                model.Chat.Reset(Guid.NewGuid(), "No connection", isLoading: true);
+                var offline = view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10));
+                Assert.False(offline.IsCompleted);
+                model.IsConnectionOffline = true;
+                await offline.WaitAsync(TimeSpan.FromSeconds(1));
+                // Nothing is on its way: the chat isn't on this phone, and says so instead of loading for ever.
+                Assert.False(model.Chat.IsLoading);
+                Assert.True(model.Chat.IsWaitingForPc);
+
+                // What the phone keeps needs no PC, only its layout; what it doesn't keep isn't waited for.
+                var kept = Guid.NewGuid();
+                model.IsConnectionOffline = false;
+                network.Report(false);
+                model.Chat.Reset(kept, "On this phone", isLoading: true);
+                Assert.True(view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10)).IsCompleted);
+                model.Chat.ShowFromCopy(Transcript(kept));
+                var local = view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10));
+                Assert.False(local.IsCompleted);
+                await local.WaitAsync(TimeSpan.FromSeconds(5));
+                AssertAtBottom(view.FindControl<StrataChatShell>("ChatShell")!, "first frame without the PC");
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 

@@ -111,6 +111,12 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
 #endif
         base.OnCreate(savedInstanceState);
         Current = this;
+        if (FindViewById<ViewGroup>(global::Android.Resource.Id.Content)?.GetChildAt(0) is AvaloniaView avalonia
+            && avalonia.GetChildAt(0) is SurfaceView surface
+            && Avalonia.Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime { MainView: MobileShellView app })
+        {
+            surface.Holder?.AddCallback(new FirstFrameCallback(app));
+        }
         _shareLaunch = savedInstanceState?.GetString(ShareLaunchState) ?? Guid.NewGuid().ToString();
         DispatchShareIntent(Intent);
 #if LUMI_MOBILE_SMOOTHNESS
@@ -195,6 +201,29 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
             DisposeWindowLayoutTracking();
             PublishFoldLayout(FoldPosture.Flat, 0, 0);
         }
+    }
+
+    /// <summary>
+    /// Android keeps its splash until the window's surface says it is drawn. Avalonia says so before it has rendered
+    /// anything, which left a black window with only the native editor's text on it. Android waits for every callback,
+    /// so this one holds the splash until the app has a screen to show.
+    /// </summary>
+    private sealed class FirstFrameCallback(MobileShellView app) : Object, ISurfaceHolderCallback2
+    {
+        public async void SurfaceRedrawNeededAsync(ISurfaceHolder holder, Java.Lang.IRunnable drawingFinished)
+        {
+            holder.RemoveCallback(this);
+            await app.WaitForFirstFrameAsync();
+            drawingFinished.Run();
+        }
+
+        public void SurfaceRedrawNeeded(ISurfaceHolder holder) { }
+
+        public void SurfaceCreated(ISurfaceHolder holder) { }
+
+        public void SurfaceChanged(ISurfaceHolder holder, global::Android.Graphics.Format format, int width, int height) { }
+
+        public void SurfaceDestroyed(ISurfaceHolder holder) { }
     }
 
     protected override void OnNewIntent(Intent? intent)

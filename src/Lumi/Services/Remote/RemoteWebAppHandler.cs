@@ -123,6 +123,11 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             headers["Cross-Origin-Embedder-Policy"] = "require-corp";
             headers["Cache-Control"] = "public, max-age=31536000, immutable";
         }
+        else if (relative == "workerFramePresenter.js")
+        {
+            // Chromium blocks the fallback's frame clock when the app shell is isolated but its worker isn't.
+            headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+        }
         else if (relative == "index.html" && assets.HasRenderWorker)
         {
             headers["Vary"] = "Accept-Encoding, User-Agent";

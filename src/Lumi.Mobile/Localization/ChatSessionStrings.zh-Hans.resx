@@ -996,4 +996,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>选择一个选项</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>此列表过长，无法在这里显示。请在电脑上选择一个选项。</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>点按元素或拖动以选择区域。</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>将聊天保留在此手机上？</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>最近的聊天会立即打开，即使无法连接 {0}，你也可以阅读并撰写草稿。聊天只存储在此应用中，断开与计算机的连接时会删除。</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>将聊天保留在此手机上</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>此手机上的聊天</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>最近的聊天会立即打开，无法连接 {0} 时也能阅读。关闭后，这些聊天会从此手机中删除。</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>1 个聊天 · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>{0} 个聊天 · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>此聊天尚未保存到此手机</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Lumi 连接到 {0} 后会立即打开。</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>Lumi 连接到 {0} 后即可打开更早的消息。</value></data>
 </root>

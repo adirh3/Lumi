@@ -7,6 +7,7 @@ using Avalonia.Controls.Platform;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Layout;
@@ -73,6 +74,7 @@ public partial class MobileShellView : UserControl
         // Every picture in a chat opens full screen with the phone's own Share and Save.
         StrataMarkdown.SetImageActionHost(this, new MobileImageActions());
         AddHandler(StrataBottomSheet.PresentationChangedEvent, OnSheetPresentationChanged);
+        AddHandler(ScrollViewer.ScrollChangedEvent, (_, _) => (DataContext as MobileShellViewModel)?.NoteScrolling(), handledEventsToo: true);
         AddHandler(KeyDownEvent, OnShellKeyDown, RoutingStrategies.Bubble);
         _navigationDrawer = this.FindControl<StrataNavigationDrawer>("NavDrawer");
         _navigationSpacer = this.FindControl<Border>("NavigationSpacer");
@@ -90,6 +92,20 @@ public partial class MobileShellView : UserControl
             if (this.FindControl<StrataBottomSheet>(name) is { } sheet)
                 sheet.PropertyChanged += OnChatSettingsSheetPropertyChanged;
         }
+    }
+
+    /// <summary>
+    /// For a host that covers the app while it starts: completes once the app's first frame is drawn, with the chat it
+    /// opens on in it unless that would keep the user waiting for the PC.
+    /// </summary>
+    public async Task WaitForFirstFrameAsync()
+    {
+        if (this.FindControl<ChatDetailView>("ChatSurface") is { } chat)
+            await chat.WaitForStartupChatAsync();
+
+        // Having a surface to draw on doesn't mean that anything has been drawn on it.
+        if (ElementComposition.GetElementVisual(this) is { } visual)
+            await visual.Compositor.RequestCompositionBatchCommitAsync().Rendered;
     }
 
     private void OnChatSettingsSheetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

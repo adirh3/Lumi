@@ -3099,9 +3099,9 @@
                     Classes="subtle transcript-nav"
                     Content="{loc:Str EarlierActivity}"
                     Command="{Binding LoadEarlierActivityCommand}"
-                    IsEnabled="{Binding Chat.CanNavigateTranscript}" />
-            <TextBlock Text="{Binding Chat.WindowSummary}"
-                       HorizontalAlignment="Center"
+                    IsEnabled="{Binding CanLoadEarlierActivity}" />
+            <TextBlock x:Name="EarlierActivityNote" Text="{Binding EarlierActivityNote}"
+                       HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"
                        FontSize="{DynamicResource Font.SizeCaption}"
                        Foreground="{DynamicResource Brush.TextTertiary}" />
           </StackPanel>
@@ -3143,12 +3143,24 @@
 
           <Border x:Name="TranscriptError" Classes="mobile-card" Margin="0,8"
                   BorderBrush="{DynamicResource Brush.BorderError}"
-                  IsVisible="{Binding Chat.TranscriptErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                  IsVisible="{Binding ShowChatError}">
             <TextBlock Text="{Binding Chat.TranscriptErrorText}" TextWrapping="Wrap"
                        Foreground="{DynamicResource Brush.DangerDefault}" />
           </Border>
         </StackPanel>
         </Border>
+        <!-- A chat that isn't on this phone while the PC can't be reached. It isn't an error, and there is nothing to
+             press: it opens by itself. The connection's strip above says why, and offers Retry. -->
+        <StackPanel x:Name="ChatWaitingForPc" IsVisible="{Binding Chat.IsWaitingForPc}"
+                    HorizontalAlignment="Center" MaxWidth="320" Margin="24,96,24,24" Spacing="6">
+          <PathIcon Width="28" Height="28" Margin="0,0,0,8" HorizontalAlignment="Center"
+                    Data="{DynamicResource Mobile.Icon.Monitor}"
+                    Foreground="{DynamicResource Brush.TextTertiary}" />
+          <TextBlock Text="{loc:Str ChatNotOnPhoneTitle}" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBlock x:Name="ChatWaitingForPcText" Text="{Binding ChatWaitsForPcText}" TextAlignment="Center" TextWrapping="Wrap"
+                     Foreground="{DynamicResource Brush.TextSecondary}" />
+        </StackPanel>
         <!-- While a slow chat loads, its outline breathes over the canvas. No backdrop of its own: the
              transcript it replaces has already faded out, and Lumi's presence stays visible behind. -->
         <Border x:Name="ChatLoadingOverlay" IsVisible="False"
@@ -3365,9 +3377,12 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
+          <!-- Models are picked in the phone's own sheet. The composer fills an empty choice with the first
+               model it is given, so what it shows never goes back to the chat as if the user had picked it. -->
           <sc:StrataChatComposer x:Name="Composer"
                                FlowDirection="LeftToRight"
                                Classes="mobile"
+                               Classes.awaits-pc="{Binding Chat.AwaitsPc}"
                                IsCompact="True"
                                MaxWidth="{DynamicResource Chat.ReadingColumnWidth}"
                                PromptText="{Binding Chat.PromptText, Mode=TwoWay}"
@@ -3397,11 +3412,11 @@
                                StopAndSendCommand="{Binding Chat.StopAndSendCommand}"
                                QueueCommand="{Binding Chat.ComposerQueueCommand}"
                                Models="{Binding Chat.AvailableModels}"
-                               SelectedModel="{Binding Chat.Model, Mode=TwoWay}"
+                               SelectedModel="{Binding Chat.Model}"
                                QualityLevels="{Binding Chat.QualityLevels}"
-                               SelectedQuality="{Binding Chat.Quality, Mode=TwoWay}"
+                               SelectedQuality="{Binding Chat.Quality}"
                                ContextWindowTiers="{Binding Chat.ContextWindowTiers}"
-                               SelectedContextWindowTier="{Binding Chat.ContextWindowTier, Mode=TwoWay}"
+                               SelectedContextWindowTier="{Binding Chat.ContextWindowTier}"
                                AgentName="{Binding Chat.AgentName, Mode=TwoWay}"
                                AgentValue="{Binding Chat.AgentValue, Mode=TwoWay}"
                                AgentGlyph="{Binding Chat.AgentGlyph}"

@@ -996,4 +996,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Choose an option</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>This list is too long to show here. Choose an option on your PC.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>Tap an element or drag over an area.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>Keep your chats on this phone?</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>Your recent chats open right away, and you can read them and write drafts even when {0} can't be reached. They're stored only in this app, and removed when you disconnect the computer.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>Keep chats on this phone</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>Chats on this phone</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>Recent chats open right away, and stay readable when {0} can't be reached. Turning this off removes them from this phone.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>1 chat · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>{0} chats · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>This chat isn't on this phone yet</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>It opens as soon as Lumi reaches {0}.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>Earlier messages open once Lumi reaches {0}.</value></data>
 </root>

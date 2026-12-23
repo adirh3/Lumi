@@ -11,6 +11,13 @@ namespace Lumi.Mobile.Views;
 internal sealed class TranscriptMarkdown() : StrataMarkdown(virtualizedTranscript: true)
 {
     protected override Type StyleKeyOverride => typeof(StrataMarkdown);
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (DataContext is AssistantItemViewModel { IsStreaming: false })
+            this.FindAncestorOfType<TranscriptTurnView>()?.PrepareAnswer(this);
+        base.OnAttachedToVisualTree(e);
+    }
 }
 
 public sealed class AnswerViewportPanel : StackPanel

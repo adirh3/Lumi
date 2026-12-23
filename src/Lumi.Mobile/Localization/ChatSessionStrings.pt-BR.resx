@@ -996,4 +996,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>Escolher uma opção</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>Esta lista é longa demais para ser exibida aqui. Escolha uma opção no PC.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>Toque em um elemento ou arraste para marcar uma área.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>Manter suas conversas neste celular?</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>Suas conversas recentes abrem na hora, e você pode lê-las e escrever rascunhos mesmo quando não há conexão com {0}. Elas ficam salvas só neste app e são removidas quando você desconecta o computador.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>Manter conversas neste celular</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>Conversas neste celular</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>As conversas recentes abrem na hora e continuam legíveis quando não há conexão com {0}. Ao desativar, elas são removidas deste celular.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>1 conversa · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>{0} conversas · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>Esta conversa ainda não está neste celular</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>Ela abre assim que o Lumi se conectar a {0}.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>As mensagens anteriores abrem assim que o Lumi se conectar a {0}.</value></data>
 </root>

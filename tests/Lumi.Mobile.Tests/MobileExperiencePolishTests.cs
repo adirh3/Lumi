@@ -1675,7 +1675,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(26, sheets.Length);
+            Assert.Equal(27, sheets.Length);
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
@@ -1684,6 +1684,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Contains(sheets, sheet => sheet.Name == "ChatDefaultSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "NotificationsPromptSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "WebAppInstallSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "KeepChatsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadSetupSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadNeedsYouSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "CompanionCardSheet");
@@ -2656,6 +2657,32 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(composer, "PART_SendButton"));
             Assert.False(input.IsFocused);
         });
+
+    [Fact]
+    public Task SendStaysQuietUntilThePcConfirmsTheChatAndLeavesTheKeyboardOpen() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            var composer = Required<StrataChatComposer>(view, "Composer");
+            var editor = Assert.IsType<NativeComposerEditorHost>(composer.EditorContent);
+            shell.Chat.IsConfirmingTranscript = true;
+            shell.Chat.PromptText = "Book the tram";
+            editor.FocusAtEnd();
+            await Task.Delay(340);
+            PumpFrame(window);
+            var send = Required<Button>(composer, "PART_SendButton");
+            var disc = Required<Border>(send, "PART_Surface");
+            Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(disc.Background);
+
+            Tap(window, send);
+            Assert.True(editor.IsInputFocused);
+            Assert.Equal("Book the tram", shell.Chat.PromptText);
+            Assert.Null(shell.Chat.SendCommand.ExecutionTask);
+
+            shell.Chat.IsConfirmingTranscript = false;
+            await Task.Delay(340);
+            PumpFrame(window);
+            Assert.IsAssignableFrom<Avalonia.Media.IGradientBrush>(disc.Background);
+        }, nativeFactory: new FocusEditorFactory());
 
     [Fact]
     public Task FirstSendFromBlankChatBlursNativeEditorBeforeCreatedChatArrives() =>

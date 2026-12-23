@@ -201,9 +201,31 @@ canonical document is isolated, loads its versioned worker assets without
 navigation, and visibly draws the chat. Return from Home and Recents without a
 new document; kill the browser process and reopen to check the chat, scroll
 position and unsent draft. With the gateway cookie missing but the Microsoft
-account still signed in, a fresh launch should go through Microsoft before
-starting WASM, without a second tap. If the gateway is unreachable, the cached
-shell should open promptly. A running page with an expired gateway session
+account still signed in, a fresh launch should restore access before starting
+the paired client. A verified local runtime may start while that check runs.
+If the gateway is unreachable, the cached shell should open promptly.
+After first launch and after an update, compare the automatically populated
+cache to `service-worker-assets.js` by URL and hash. Restart with both the network
+and HTTP cache unavailable. Check the normal renderer and `?renderer=copy-free`
+against the same installed service worker. Neither should request WASM from the PC.
+Reconnect after an offline launch and check for updates. Refresh a paired chat
+with and without a draft. Inspect the first frame and the handoff: no composer or
+conversation should appear over the logo. Measure when the real messages appear,
+not just the splash, runtime download or first input. Check that the real editor
+retains the draft and accepts typing without sending.
+
+For the phone's copy of the PC, check both the native app and the web app with a
+synthetic PC. Nothing may be stored before the user agrees to keep chats. Then
+agree, wait for the recent chats to be read ahead, and end the process rather than
+closing it. Start again with the network off: the same chat, reading position and
+draft should show, other kept chats should open, and an unread one should say that
+it opens once the PC answers. Send must look and be unavailable. Bring the PC back
+without touching the phone: the open chat should be confirmed by version instead of
+downloaded, and send should light up. Turn the setting off and unpair, and check
+the app's data folder (`chats`) or IndexedDB (`lumi.phone-copy.v1`) each time.
+`PhoneCopyTests`, `MobileConnectionEfficiencyTests.LocalFirst.cs` and
+`PhoneCopyStore.test.mjs` cover the same contract without a device.
+A running page with an expired gateway session
 should wait for **Sign in again** without navigating on its own. Exercise the title and model sheets,
 keyboard editing, chooser cancellation and a small upload. Check that a staged
 update does not reload an open page and that a live graphics failure offers

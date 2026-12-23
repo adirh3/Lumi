@@ -2324,4 +2324,14 @@
   <data name="LiveBrowserSelect" xml:space="preserve"><value>اختر خيارًا</value></data>
   <data name="LiveBrowserChooseOnPc" xml:space="preserve"><value>هذه القائمة طويلة جدًا لعرضها هنا. اختر أحد الخيارات على الكمبيوتر.</value></data>
   <data name="LiveBrowserPick" xml:space="preserve"><value>اضغط على عنصر أو اسحب لتحديد منطقة.</value></data>
+  <data name="KeepChatsTitle" xml:space="preserve"><value>هل تريد الاحتفاظ بمحادثاتك على هذا الهاتف؟</value></data>
+  <data name="KeepChatsText" xml:space="preserve"><value>تُفتح محادثاتك الأخيرة فورًا، ويمكنك قراءتها وكتابة المسودات حتى عند تعذّر الوصول إلى {0}. تُخزَّن في هذا التطبيق فقط، وتُزال عند قطع الاتصال بالحاسوب.</value></data>
+  <data name="KeepChatsAction" xml:space="preserve"><value>الاحتفاظ بالمحادثات على هذا الهاتف</value></data>
+  <data name="KeepChatsSection" xml:space="preserve"><value>المحادثات على هذا الهاتف</value></data>
+  <data name="KeepChatsHelp" xml:space="preserve"><value>تُفتح المحادثات الأخيرة فورًا وتبقى قابلة للقراءة عند تعذّر الوصول إلى {0}. عند الإيقاف تُزال من هذا الهاتف.</value></data>
+  <data name="ChatsKeptOne" xml:space="preserve"><value>محادثة واحدة · {0}</value></data>
+  <data name="ChatsKeptMany" xml:space="preserve"><value>المحادثات: {0} · {1}</value></data>
+  <data name="ChatNotOnPhoneTitle" xml:space="preserve"><value>هذه المحادثة ليست على هذا الهاتف بعد</value></data>
+  <data name="ChatNotOnPhoneText" xml:space="preserve"><value>ستُفتح بمجرد أن يصل Lumi إلى {0}.</value></data>
+  <data name="EarlierNeedsPc" xml:space="preserve"><value>تُفتح الرسائل السابقة بمجرد أن يصل Lumi إلى {0}.</value></data>
 </root>

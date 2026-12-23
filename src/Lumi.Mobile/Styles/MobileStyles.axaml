@@ -498,13 +498,18 @@
                    sc|StrataChatComposer.mobile /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReadyHover}" />
   </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton">
+  <!-- Quiet too while the PC has yet to confirm the chat on screen: a draft can be written, and nothing goes. -->
+  <Style Selector="sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton,
+                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton">
     <Setter Property="Opacity" Value="1" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
   </Style>
   <Style Selector="sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
                    sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
+                   sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface,
+                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
+                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
+                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
     <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbIdle}" />
     <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
   </Style>

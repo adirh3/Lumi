@@ -132,15 +132,21 @@ public sealed class RemoteRouteSecurityTests
                 post: action => action());
 
             Assert.True(shell.IsPaired);
+            // Questions about this PC, open as the phone is removed from it, go with it unanswered.
+            shell.IsKeepChatsPromptOpen = shell.IsNotificationsPromptOpen = true;
             await shell.RefreshSnapshotAsync();
 
             Assert.False(shell.IsPaired);
+            Assert.False(shell.IsKeepChatsPromptOpen);
+            Assert.False(shell.IsNotificationsPromptOpen);
             Assert.Equal("", client.BaseUrl);
             Assert.Null(client.Token);
             var persisted = store.Load();
             Assert.Equal("", persisted.BaseUrl);
             Assert.Equal("", persisted.Token);
             Assert.Equal("", persisted.HostName);
+            Assert.False(persisted.KeepChatsPromptAnswered);
+            Assert.False(persisted.NotificationsPromptAnswered);
             await WaitUntilAsync(() => shell.Connect.IsCodeStep);
             Assert.Equal(1, handler.HelloRequests);
         }
