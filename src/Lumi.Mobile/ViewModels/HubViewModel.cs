@@ -36,6 +36,8 @@ public sealed partial class HubViewModel : HubPickerViewModel
                 hub._store.SavePreferences(value);
         }
         public Task SavePairingAsync(MobileConnectionSettings value) => hub._store.RememberAsync(value);
+        public IPhoneCopyStore? PhoneCopyStore => hub._store.PhoneStorage?.PhoneCopyStore;
+        IMobileResumeStore? IMobileSettingsStore.ResumeStore => hub._store.PhoneStorage;
     }
 
     public bool IsDesktop => _store.IsDesktop;
@@ -92,6 +94,8 @@ public sealed partial class HubViewModel : HubPickerViewModel
         _sessionSettings = new SessionSettings(this, settings);
         var shell = new MobileShellViewModel(pairedClient ?? _store.CreateClient(settings), discovery: null, _sessionSettings,
             post: null, connection: null, copy: null, hub: this);
+        if (Session is { } leaving)
+            shell.ContinueRunOf(leaving);
         _parked.Remove(settings.BaseUrl, out var previous);
         shell.RestoreHubState(previous?.HostId == settings.HostId ? previous : null);
         return shell;
@@ -293,6 +297,8 @@ public sealed partial class HubViewModel : HubPickerViewModel
         if (ForgetTarget is not { } target || target.BaseUrl == Session?.Client.BaseUrl)
             return;
         await _store.ForgetAsync(target);
+        // The session in use saves this list with its own settings, and must not bring the computer back.
+        _sessionSettings?.Load().OtherComputers?.RemoveAll(other => other.BaseUrl == target.BaseUrl);
         _parked.Remove(target.BaseUrl);
         Back();
         ShowRows();

@@ -30,7 +30,8 @@ internal sealed partial class BrowserPhoneCopyStore : IPhoneCopyStore
 
     public Task DeleteAsync(string scope, IReadOnlyCollection<string> names) => Delete(scope, [.. names]);
 
-    public Task KeepOnlyAsync(string? scope) => KeepOnly(scope ?? "");
+    // The web app of each PC has storage of its own, so it never keeps more than one.
+    public Task KeepOnlyAsync(IReadOnlyCollection<string> scopes) => KeepOnly(scopes.SingleOrDefault() ?? "");
 
     [JSImport("openPhoneCopy", Module)]
     [return: JSMarshalAs<JSType.Promise<JSType.String>>]

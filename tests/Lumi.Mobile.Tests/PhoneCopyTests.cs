@@ -434,12 +434,12 @@ public sealed class PhoneCopyTests
 
         public Task DeleteAsync(string scope, IReadOnlyCollection<string> names) => files.DeleteAsync(scope, names);
 
-        public async Task KeepOnlyAsync(string? scope)
+        public async Task KeepOnlyAsync(IReadOnlyCollection<string> scopes)
         {
             await Task.Delay(40);
-            if (scope is null)
+            if (scopes.Count == 0)
                 Open = null;
-            await files.KeepOnlyAsync(scope);
+            await files.KeepOnlyAsync(scopes);
         }
     }
 
@@ -450,7 +450,7 @@ public sealed class PhoneCopyTests
         public Task<PhoneCopyContent?> ReadAsync(string scope, string name) => throw new IOException("No storage.");
         public Task WriteAsync(string scope, string name, string tag, byte[] content) => throw new IOException("No storage.");
         public Task DeleteAsync(string scope, IReadOnlyCollection<string> names) => throw new IOException("No storage.");
-        public Task KeepOnlyAsync(string? scope) => throw new IOException("No storage.");
+        public Task KeepOnlyAsync(IReadOnlyCollection<string> scopes) => throw new IOException("No storage.");
     }
 
     private sealed class TempFolder : IDisposable

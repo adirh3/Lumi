@@ -17,7 +17,7 @@ public sealed partial class MobileShellViewModel
     private bool _resumeStarted;
 
     /// <summary>The app reopens where it was left, with its drafts.</summary>
-    internal bool KeepsResume => _store is IMobileResumeStore;
+    internal bool KeepsResume => _store.ResumeStore is not null;
     /// <summary>The user can return to this session, in a restarted app or from another computer, so it tracks what they are reading.</summary>
     internal bool KeepsReadingPosition => KeepsResume || Hub is not null;
     internal bool RecoverToChatList { get; init; }
@@ -27,7 +27,7 @@ public sealed partial class MobileShellViewModel
     /// The first screen: where the user left off, filled from the phone's copy, before the PC is even asked.
     /// </summary>
     public void ShowStartupSurface() =>
-        ShowStartupSurface(IsPaired ? (_store as IMobileResumeStore)?.LoadResume(_settings.Token) : null);
+        ShowStartupSurface(IsPaired ? _store.ResumeStore?.LoadResume(_settings.Token) : null);
 
     private void ShowStartupSurface(MobileResumeState? saved)
     {
@@ -39,7 +39,7 @@ public sealed partial class MobileShellViewModel
         _recoveryChatReferences = saved?.DraftChatReferences is { } references ? new(references) : null;
         // On a phone the picker sits over the list. Opening New chat from that list creates a new
         // blank surface, so restore the previous blank's text when it is revealed, not behind the list.
-        var holdDraft = RecoverToChatList || (ComputerPicker is WebHubViewModel
+        var holdDraft = RecoverToChatList || (HasComputerPicker
             && saved is { Page: MobilePage.Chat, IsChatListOpen: true } && saved.ChatId == Guid.Empty && !CanDockDrawer);
         if (holdDraft && saved is { Draft.Length: > 0 })
         {
@@ -166,7 +166,7 @@ public sealed partial class MobileShellViewModel
     {
         _resumeSave?.Dispose();
         _resumeSave = null;
-        if (!_resumeStarted || !IsPaired || _store is not IMobileResumeStore store)
+        if (!_resumeStarted || !IsPaired || _store.ResumeStore is not { } store)
             return false;
 
         var state = CaptureResume();

@@ -58,19 +58,31 @@ public sealed partial class MobileShellViewModel
     internal sealed record HubState(Guid? HostId, MobileResumeState Resume, Guid? ProjectId, RemoteChatFilter Filter,
         MobileChatViewModel.ParkedDrafts Drafts);
 
-    internal HubState ParkHubState() => new(Client.PairedHostId, CaptureResume(), ActiveProjectId, _chatFilter, new(Chat));
+    // The parked drafts have the open chat's, whole. The screen's copy of it would come back once more in the next new chat.
+    internal HubState ParkHubState() => new(Client.PairedHostId, CaptureResume() with { Draft = "" },
+        ActiveProjectId, _chatFilter, new(Chat));
 
+    /// <summary>The app is still running, on another computer: what it suggested in this run isn't suggested again.</summary>
+    internal void ContinueRunOf(MobileShellViewModel previous) =>
+        (_setupSuggested, _notificationsSuggested, _notificationsPermissionPrompted) =
+        (previous._setupSuggested, previous._notificationsSuggested, previous._notificationsPermissionPrompted);
+
+    /// <summary>Opens where the user left this computer: in this run or, on a phone, in an earlier one.</summary>
     internal void RestoreHubState(HubState? previous)
     {
-        ShowStartupSurface(previous?.Resume);
         if (previous is null)
+        {
+            ShowStartupSurface();
             return;
+        }
+        // First, since the phone's own copy of the list is shown through them.
         _chatFilter = previous.Filter;
         _settings.ChatListGroupByStatus = previous.Filter.GroupByStatus;
 #pragma warning disable MVVMTK0034 // Restore before bootstrap without starting a project reload.
         _activeProjectId = previous.ProjectId;
 #pragma warning restore MVVMTK0034
         ChatList.SetScope(previous.ProjectId, _chatFilter, reload: false);
+        ShowStartupSurface(previous.Resume);
         // The list the computer was chosen from must not cover a new chat's draft: New chat there starts an empty one.
         if (previous.Drafts.Restore(Chat) && Chat.ChatId == Guid.Empty)
             IsDrawerOpen = false;

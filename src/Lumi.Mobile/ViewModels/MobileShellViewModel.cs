@@ -252,6 +252,7 @@ public sealed partial class MobileShellViewModel :
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ConnectionBannerText))]
+    [NotifyPropertyChangedFor(nameof(ChatWaitsForPcTitle))]
     [NotifyPropertyChangedFor(nameof(ChatWaitsForPcText))]
     [NotifyPropertyChangedFor(nameof(KeepChatsText))]
     [NotifyPropertyChangedFor(nameof(KeepChatsHelp))]
@@ -2648,7 +2649,7 @@ public sealed partial class MobileShellViewModel :
         BeginHostGeneration();
         _settings.HostId = Client.PairedHostId;
         Client.Configure(baseUrl, Client.Token, _settings.HostId);
-        ResetHostScopedState();
+        ResetHostScopedState(_settings.Token);
         _settings.BaseUrl = baseUrl;
         _settings.Token = Client.Token ?? "";
         _settings.HostName = hostName;
@@ -2658,7 +2659,7 @@ public sealed partial class MobileShellViewModel :
 
         // A phone that keeps its chats keeps the new PC's too.
         if (_settings.KeepsChats)
-            await _copy.KeepAsync(PhoneCopy.ScopeOf(_settings.Token));
+            await _copy.KeepAsync(_settings);
 
         HostName = hostName;
         _canAdoptDesktopActiveChat = !HasPendingShare;
@@ -3043,13 +3044,13 @@ public sealed partial class MobileShellViewModel :
         await RefreshTranscriptAsync();
     }
 
-    private void ResetHostScopedState()
+    private void ResetHostScopedState(string previousPairing)
     {
         YieldReadAhead();
         _readAheadDone.Clear();
         _chatListMoved = false;
         // The previous PC's chats leave the phone with it.
-        _ = ForgetChatsAsync();
+        _ = ForgetChatsAsync([previousPairing]);
         _resumeSave?.Dispose();
         _resumeSave = null;
         _savedResume = null;
@@ -3145,6 +3146,7 @@ public sealed partial class MobileShellViewModel :
     private void ClearPairedState()
     {
         var previous = new RemoteComputer(HostName, _settings.BaseUrl);
+        var previousPairing = _settings.Token;
         BeginConnectionGeneration();
         BeginHostGeneration();
 
@@ -3164,7 +3166,7 @@ public sealed partial class MobileShellViewModel :
         _pcWebPushKey = null;
         ApplyNotificationConnection();
         Connect.Reset();
-        ResetHostScopedState();
+        ResetHostScopedState(previousPairing);
         if (previous.BaseUrl.Length > 0)
             _ = Hub?.OnRevokedAsync(this, previous);
     }
@@ -3543,7 +3545,9 @@ public sealed partial class MobileShellViewModel :
             _mobileUnreadToAcknowledge = Guid.Empty;
         var activation = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
-        Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty, restoreBlankDraft: restoreBlankDraft);
+        // The new chat left on this computer before a switch is still here whole; after a restart only its text is.
+        Chat.Reset(chatId, title, model, isLoading: chatId != Guid.Empty,
+            restoreBlankDraft: restoreBlankDraft || _recoveryDrafts?.ContainsKey(Guid.Empty) == true);
         PresentKnownCompanion(chatId);
         if (TakeRecoveryDraft(chatId) is { } draft)
         {
@@ -5029,7 +5033,7 @@ public sealed partial class MobileShellViewModel :
         Client.StateChanged -= OnClientStateChanged;
         YieldReadAhead();
         StoreChatList();
-        await _copy.FlushAsync();
+        await _copy.CloseAsync();
         _connectionSlowDue?.Dispose();
         await _lifetime.CancelAsync();
         await _startGate.WaitAsync();

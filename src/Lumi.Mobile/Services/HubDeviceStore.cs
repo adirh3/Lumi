@@ -22,12 +22,15 @@ public abstract class HubDeviceStore
     public virtual Task SignInAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     /// <summary>Keeps what the session in use changed in its own settings. A desktop has none: they are This PC's.</summary>
     internal virtual void SavePreferences(MobileConnectionSettings settings) { }
+    /// <summary>Where a phone keeps each computer's chats, last screen and drafts. A desktop stores none of them.</summary>
+    internal virtual MobileSettingsStore? PhoneStorage => null;
 }
 
 /// <summary>The active entry stays in the original location used by Android's notification service.</summary>
 internal sealed class PhoneHubDeviceStore(MobileSettingsStore store) : HubDeviceStore
 {
     public override bool IsDesktop => false;
+    internal override MobileSettingsStore PhoneStorage => store;
     public override RemoteNetwork Network => store.Load().DiscoverOnLocalNetwork
         ? RemoteNetwork.LocalNetwork : RemoteNetwork.Tailscale;
 
@@ -68,24 +71,26 @@ internal sealed class PhoneHubDeviceStore(MobileSettingsStore store) : HubDevice
         return Task.CompletedTask;
     }
 
-    public override Task ForgetAsync(RemoteComputer computer)
+    public override async Task ForgetAsync(RemoteComputer computer)
     {
         var settings = store.Load();
-        settings.OtherComputers?.RemoveAll(item => item.BaseUrl == computer.BaseUrl);
+        var other = settings.OtherComputers?.Find(item => item.BaseUrl == computer.BaseUrl);
+        if (other is not null)
+            settings.OtherComputers!.Remove(other);
         if (settings.BaseUrl == computer.BaseUrl)
         {
             settings.HostId = null;
             settings.BaseUrl = settings.HostName = settings.Token = "";
         }
-        return RememberAsync(settings);
+        await RememberAsync(settings);
+        // The session of the computer in use removes that one's chats itself.
+        if (other is null)
+            return;
+        LumiRemoteClient.DeletePictureFiles([other.Token]);
+        await new PhoneCopy(store.PhoneCopyStore).ForgetAsync(kept: PhoneCopy.ScopesOf(settings));
     }
 
-    internal override void SavePreferences(MobileConnectionSettings settings)
-    {
-        // The picker may have forgotten a computer since this session read its settings.
-        settings.OtherComputers = store.Load().OtherComputers;
-        store.Save(settings);
-    }
+    internal override void SavePreferences(MobileConnectionSettings settings) => store.Save(settings);
 
     public override LumiRemoteClient CreateClient(MobileConnectionSettings settings) =>
         new(settings.DeviceId, settings.DeviceName);

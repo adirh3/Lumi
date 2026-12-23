@@ -21,9 +21,12 @@ public interface IMobileSettingsStore
 
     /// <summary>Where this device can keep its copy of the PC's chats; null where it can't.</summary>
     IPhoneCopyStore? PhoneCopyStore => null;
+
+    /// <summary>Where this device keeps the last screen and drafts; null where it can't.</summary>
+    internal IMobileResumeStore? ResumeStore => this as IMobileResumeStore;
 }
 
-/// <summary>Remembers the screen, reading position and drafts of this pairing between launches.</summary>
+/// <summary>Remembers the screen, reading position and drafts of a pairing between launches.</summary>
 internal interface IMobileResumeStore
 {
     MobileResumeState? LoadResume(string pairingToken);
@@ -118,6 +121,10 @@ public sealed class MobileConnectionSettings
 
     /// <summary>The user answered the offer to keep chats on this device, either way; it is not offered again.</summary>
     public bool KeepChatsPromptAnswered { get; set; }
+
+    /// <summary>The credential of every computer this device is paired with, in use or not.</summary>
+    internal IEnumerable<string> PairingTokens =>
+        (OtherComputers ?? []).Select(static computer => computer.Token).Prepend(Token).Where(static token => token.Length > 0);
 }
 
 public sealed class RememberedComputer
@@ -128,37 +135,31 @@ public sealed class RememberedComputer
     public string Token { get; set; } = "";
 }
 
-/// <summary>The saved screen and drafts, with the pairing they belong to.</summary>
-internal sealed record SavedResume(string Pairing, MobileResumeState State);
-
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(MobileConnectionSettings))]
 [JsonSerializable(typeof(MobileResumeState))]
-[JsonSerializable(typeof(SavedResume))]
 internal sealed partial class MobileSettingsJsonContext : JsonSerializerContext;
 
 /// <summary>
 /// What the Android app and the simulator remember, under the platform app-data folder: a small JSON file for the
-/// connection and settings, another for the screen and drafts, and a folder for the copy of the PC's chats.
+/// connections and settings, one per computer for its screen and drafts, and a folder for the copies of their chats.
 /// </summary>
 public sealed class MobileSettingsStore : IMobileSettingsStore, IMobileResumeStore
 {
+    private readonly string _root;
     private readonly string _path;
-    private readonly string _resumePath;
-    private string? _token;
 
     public MobileSettingsStore(string? directory = null)
     {
-        var root = directory
-                   ?? Environment.GetEnvironmentVariable("LUMI_MOBILE_DATA_DIR")
-                   ?? Path.Combine(
-                       Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                       "LumiMobile");
+        _root = directory
+                ?? Environment.GetEnvironmentVariable("LUMI_MOBILE_DATA_DIR")
+                ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "LumiMobile");
 
-        Directory.CreateDirectory(root);
-        _path = Path.Combine(root, "connection.json");
-        _resumePath = Path.Combine(root, "resume.json");
-        PhoneCopyStore = new FilePhoneCopyStore(Path.Combine(root, "chats"));
+        Directory.CreateDirectory(_root);
+        _path = Path.Combine(_root, "connection.json");
+        PhoneCopyStore = new FilePhoneCopyStore(Path.Combine(_root, "chats"));
     }
 
     public IPhoneCopyStore? PhoneCopyStore { get; }
@@ -174,10 +175,7 @@ public sealed class MobileSettingsStore : IMobileSettingsStore, IMobileResumeSto
                     MobileSettingsJsonContext.Default.MobileConnectionSettings);
 
                 if (loaded is not null)
-                {
-                    _token = loaded.Token;
                     return EnsureIdentity(loaded);
-                }
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -202,25 +200,38 @@ public sealed class MobileSettingsStore : IMobileSettingsStore, IMobileResumeSto
 
     internal void SaveConnection(MobileConnectionSettings settings)
     {
-        if (_token is null)
-            Load();
         var temporary = _path + ".new";
         File.WriteAllText(temporary, JsonSerializer.Serialize(settings, MobileSettingsJsonContext.Default.MobileConnectionSettings));
         File.Move(temporary, _path, overwrite: true);
-        // The screen and drafts belong to the pairing that ended.
-        if (_token != settings.Token)
-            File.Delete(_resumePath);
-        _token = settings.Token;
+        DeleteResumesOfEndedPairings(settings);
+    }
+
+    private static string ResumeNameOf(string pairingToken) => $"resume-{PhoneCopy.ScopeOf(pairingToken)}.json";
+
+    /// <summary>The screen and drafts of a computer leave with its pairing.</summary>
+    private void DeleteResumesOfEndedPairings(MobileConnectionSettings settings)
+    {
+        var kept = settings.PairingTokens.Select(ResumeNameOf).ToHashSet();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_root, "resume*"))
+                if (!kept.Contains(Path.GetFileName(file)))
+                    File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"[Mobile] Could not remove a computer's last screen and drafts: {ex.Message}");
+        }
     }
 
     MobileResumeState? IMobileResumeStore.LoadResume(string pairingToken)
     {
         try
         {
-            if (!File.Exists(_resumePath))
-                return null;
-            var saved = JsonSerializer.Deserialize(File.ReadAllText(_resumePath), MobileSettingsJsonContext.Default.SavedResume);
-            return saved?.Pairing == PhoneCopy.ScopeOf(pairingToken) ? saved.State : null;
+            var path = Path.Combine(_root, ResumeNameOf(pairingToken));
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize(File.ReadAllText(path), MobileSettingsJsonContext.Default.MobileResumeState)
+                : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -234,10 +245,10 @@ public sealed class MobileSettingsStore : IMobileSettingsStore, IMobileResumeSto
         try
         {
             // Saved while the user types: a write cut short must not take the draft with it.
-            var partial = _resumePath + ".partial";
-            File.WriteAllText(partial, JsonSerializer.Serialize(
-                new SavedResume(PhoneCopy.ScopeOf(pairingToken), state), MobileSettingsJsonContext.Default.SavedResume));
-            File.Move(partial, _resumePath, overwrite: true);
+            var path = Path.Combine(_root, ResumeNameOf(pairingToken));
+            var partial = path + ".partial";
+            File.WriteAllText(partial, JsonSerializer.Serialize(state, MobileSettingsJsonContext.Default.MobileResumeState));
+            File.Move(partial, path, overwrite: true);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

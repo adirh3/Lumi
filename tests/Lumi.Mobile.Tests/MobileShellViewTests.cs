@@ -238,13 +238,33 @@ public sealed class MobileShellViewTests
 
     private static async Task<MobileShellViewModel> PairPhoneAsync(HubViewModel hub, MobileSettingsStore store, FakeLumiDesktop pc)
     {
-        var shell = hub.StartPhone(store.Load());
+        // Already answered, so the offer doesn't open over what the test does next.
+        var settings = store.Load();
+        settings.KeepChatsPromptAnswered = true;
+        var shell = hub.StartPhone(settings);
+        await ConnectAsync(shell, pc);
+        return shell;
+    }
+
+    /// <summary>Pairs from the phone's setup screen.</summary>
+    private static async Task ConnectAsync(MobileShellViewModel shell, FakeLumiDesktop pc)
+    {
         shell.Connect.ManualAddress = pc.BaseUrl;
         await shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
         shell.Connect.PairingCode = "123456";
         await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
         await pc.SubscriberConnected.WaitAsync(TimeSpan.FromSeconds(10));
-        return shell;
+    }
+
+    /// <summary>Pairs one more computer from the picker, and switches to it.</summary>
+    private static async Task PairAnotherAsync(HubViewModel hub, FakeLumiDesktop pc)
+    {
+        hub.Open();
+        hub.Address = pc.BaseUrl;
+        await hub.ConnectCommand.ExecuteAsync(null);
+        hub.Code = "123456";
+        await hub.PairCommand.ExecuteAsync(null);
+        Assert.Null(hub.Error);
     }
 
     [Fact]
@@ -328,8 +348,258 @@ public sealed class MobileShellViewTests
         Assert.Equal("Keep on desktop", hub.Session!.Chat.PromptText);
         Assert.False(hub.Session.IsNavigationOpen);
         Assert.Equal(desktop.IssuedToken, store.Load().Token);
+        // It came back once: the next new chat is empty, as it would be without a switch.
+        hub.Session.NewListedChatCommand.Execute(null);
+        Assert.Empty(hub.Session.Chat.PromptText);
     });
 
+    // Computers are switched from the list, so that is how the screen of the one left behind is saved.
+    [Fact]
+    public Task ANewChatsDraftUnderTheListIsStillThereAfterARestart() => RunAsync(async (_, _) =>
+    {
+        await using var pc = new FakeLumiDesktop();
+        pc.Start();
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        await using (var hub = new HubViewModel(new PhoneHubDeviceStore(store)))
+        {
+            var shell = await PairPhoneAsync(hub, store, pc);
+            shell.Chat.PromptText = "Not sent yet";
+            shell.IsDrawerOpen = true;
+        }
+
+        await using var again = new HubViewModel(new PhoneHubDeviceStore(store));
+        var reopened = again.StartPhone(store.Load());
+        Assert.True(reopened.IsDrawerOpen);
+        reopened.NewListedChatCommand.Execute(null);
+        Assert.Equal("Not sent yet", reopened.Chat.PromptText);
+    });
+
+    private sealed record KeptComputer(FakeLumiDesktop Pc, RemoteChat Chat, string Answer, string Draft) : IAsyncDisposable
+    {
+        public string NewChatDraft => $"Something new on {Pc.HostName}";
+
+        /// <summary>A file made for showing one of its pictures, outside the copy.</summary>
+        public string? Picture { get; set; }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (Picture is not null)
+                File.Delete(Picture);
+            await Pc.DisposeAsync();
+        }
+    }
+
+    private static KeptComputer StartKeptComputer(string name, string answer, string draft, Guid? projectId = null)
+    {
+        RemoteChat Row(string title, Guid? project) => new()
+        {
+            Id = Guid.NewGuid(), Title = title, ProjectId = project, MessageCount = 41, UpdatedAt = DateTimeOffset.UtcNow
+        };
+        var chat = Row($"{name} plan", projectId);
+        var transcript = LongTranscript(chat.Id);
+        transcript.Title = chat.Title;
+        transcript.IsLatestWindow = true;
+        transcript.WindowEndMessageIndex = transcript.TotalRawMessageCount = 41;
+        transcript.Turns.Add(new RemoteTranscriptTurn
+        {
+            Id = "answer", Items = [new RemoteTranscriptItem { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = answer }]
+        });
+        var pc = new FakeLumiDesktop
+        {
+            HostName = name,
+            Snapshot = new RemoteSnapshot
+            {
+                HostName = name, IsConnected = true,
+                Chats = new RemoteChatPage
+                {
+                    TotalCount = 2, Groups = [new RemoteChatGroup { Label = "Today", Chats = [chat, Row($"{name} ideas", null)] }]
+                }
+            },
+            Transcript = transcript
+        };
+        pc.Start();
+        return new KeptComputer(pc, chat, answer, draft);
+    }
+
+    /// <summary>
+    /// Pairs a phone that keeps its chats with both computers, and leaves a draft in a new chat and in a chat of each. The
+    /// laptop stays in use.
+    /// </summary>
+    private static async Task<HubViewModel> KeepChatsOfAsync(string folder, KeptComputer studio, KeptComputer laptop)
+    {
+        var store = new MobileSettingsStore(folder);
+        var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+        (await PairPhoneAsync(hub, store, studio.Pc)).KeepsChats = true;
+        await ReadAndDraftAsync(studio);
+        hub.Session!.ActiveProjectId = studio.Chat.ProjectId;
+        await PairAnotherAsync(hub, laptop.Pc);
+        await ReadAndDraftAsync(laptop);
+        return hub;
+
+        async Task ReadAndDraftAsync(KeptComputer computer)
+        {
+            var shell = hub.Session!;
+            shell.Chat.PromptText = computer.NewChatDraft;
+            shell.Chat.Attachments.Add(new PendingAttachment("notes.txt", "notes.txt"));
+            await WaitUntilAsync(() => shell.ChatList.FindChat(computer.Chat.Id) is not null);
+            shell.ChatList.OpenChatCommand.Execute(shell.ChatList.FindChat(computer.Chat.Id));
+            await WaitUntilAsync(() => shell.Chat.Turns.Count > 0 && !shell.Chat.AwaitsPc);
+            shell.Chat.PromptText = computer.Draft;
+
+            var pictures = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "LumiMobile", "markdown-images"));
+            computer.Picture = Path.Combine(pictures.FullName,
+                $"{PhoneCopy.PictureFilesOf(computer.Pc.IssuedToken!)}{computer.Chat.Id:N}-{Guid.NewGuid():N}-0-map.png");
+            await File.WriteAllBytesAsync(computer.Picture, [1]);
+        }
+    }
+
+    private static HubRow RowOf(HubViewModel hub, FakeLumiDesktop pc)
+    {
+        hub.Open();
+        return Assert.Single(hub.Rows, row => row.Computer.BaseUrl == pc.BaseUrl);
+    }
+
+    private static Task SwitchToAsync(HubViewModel hub, KeptComputer computer) => hub.ChooseCommand.ExecuteAsync(RowOf(hub, computer.Pc));
+
+    private static async Task ForgetAsync(HubViewModel hub, FakeLumiDesktop pc)
+    {
+        hub.AskForgetCommand.Execute(RowOf(hub, pc));
+        await hub.ForgetCommand.ExecuteAsync(null);
+        Assert.Null(hub.Error);
+    }
+
+    private static void AssertAsLeft(MobileShellViewModel shell, KeptComputer computer)
+    {
+        Assert.Equal(computer.Chat.Id, shell.Chat.ChatId);
+        Assert.Equal(computer.Answer,
+            Assert.Single(shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>()).SourceText);
+        Assert.Equal(computer.Draft, shell.Chat.PromptText);
+    }
+
+    private static string[] ChatsKeptIn(string folder) =>
+        [.. Directory.EnumerateFiles(folder, "chat.*", SearchOption.AllDirectories).Select(file => Path.GetFileName(file)!)];
+
+    private static string NameOf(KeptComputer computer) => $"chat.{computer.Chat.Id:N}";
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException("The phone did not reach the expected state.");
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
+    public Task EachComputersChatsAndDraftsStayOnThePhoneUntilThatComputerIsForgotten() => RunAsync(async (_, _) =>
+    {
+        await using var studio = StartKeptComputer("Studio", "Ship on Friday", "Move it to Monday", projectId: Guid.NewGuid());
+        await using var laptop = StartKeptComputer("Laptop", "Three open points", "Add a fourth");
+        var folder = Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N"));
+        await using (var hub = await KeepChatsOfAsync(folder, studio, laptop))
+        {
+            // The choice was made once, for every computer.
+            Assert.True(hub.Session!.KeepsChats);
+            studio.Pc.IsUnreachable = laptop.Pc.IsUnreachable = true;
+            await SwitchToAsync(hub, studio);
+            AssertAsLeft(hub.Session!, studio);
+            // Its list is still on the project it was left on, among the chats the phone knows.
+            await WaitUntilAsync(() => !hub.Session!.ChatList.IsRefreshing);
+            Assert.Equal(1, hub.Session!.ChatList.VisibleChatCount);
+        }
+
+        // The app starts again, with neither computer in reach.
+        var store = new MobileSettingsStore(folder);
+        await using var again = new HubViewModel(new PhoneHubDeviceStore(store));
+        var left = again.StartPhone(store.Load());
+        AssertAsLeft(left, studio);
+        await SwitchToAsync(again, laptop);
+        AssertAsLeft(again.Session!, laptop);
+
+        await ForgetAsync(again, studio.Pc);
+        // An update that was still on its way to the session left behind brings nothing back.
+        left.Client.Pictures!.StoreChats(new RemoteChatPage());
+        await left.Client.Pictures.FlushAsync();
+        Assert.Single(Directory.GetDirectories(Path.Combine(folder, "chats")));
+        Assert.Equal([NameOf(laptop)], ChatsKeptIn(folder));
+        Assert.Single(Directory.GetFiles(folder, "resume*"));
+        Assert.False(File.Exists(studio.Picture));
+        Assert.True(File.Exists(laptop.Picture));
+        AssertAsLeft(again.Session!, laptop);
+    });
+
+    [Fact]
+    public Task AComputerThatRemovesThePhoneTakesOnlyItsOwnChats() => RunAsync(async (_, _) =>
+    {
+        await using var studio = StartKeptComputer("Studio", "Ship on Friday", "Move it to Monday");
+        await using var laptop = StartKeptComputer("Laptop", "Three open points", "Add a fourth");
+        var folder = Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N"));
+        await using var hub = await KeepChatsOfAsync(folder, studio, laptop);
+        await hub.Session!.NotifyApplicationDeactivatedAsync();
+        await hub.Session.NotifyApplicationActivatedAsync();
+        await WaitUntilAsync(() => ChatsKeptIn(folder).Length == 2);
+
+        laptop.Pc.RevokePhone();
+        await hub.Session.RefreshSnapshotAsync();
+        await WaitUntilAsync(() => !hub.Session.IsPaired && ChatsKeptIn(folder).Length == 1);
+        Assert.Equal([NameOf(studio)], ChatsKeptIn(folder));
+        Assert.False(File.Exists(laptop.Picture));
+        Assert.True(File.Exists(studio.Picture));
+
+        studio.Pc.IsUnreachable = true;
+        await SwitchToAsync(hub, studio);
+        AssertAsLeft(hub.Session!, studio);
+        hub.Session!.NewListedChatCommand.Execute(null);
+        Assert.Equal(studio.NewChatDraft, hub.Session.Chat.PromptText);
+        Assert.Single(hub.Session.Chat.Attachments);
+    });
+
+    [Fact]
+    public Task StoppingToKeepChatsRemovesThoseOfEveryComputerAndNoDraft() => RunAsync(async (_, _) =>
+    {
+        await using var studio = StartKeptComputer("Studio", "Ship on Friday", "Move it to Monday");
+        await using var laptop = StartKeptComputer("Laptop", "Three open points", "Add a fourth");
+        var folder = Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N"));
+        await using (var hub = await KeepChatsOfAsync(folder, studio, laptop))
+        {
+            Assert.Contains(NameOf(studio), ChatsKeptIn(folder));
+            hub.Session!.KeepsChats = false;
+            await WaitUntilAsync(() => ChatsKeptIn(folder).Length == 0);
+            Assert.False(File.Exists(studio.Picture) || File.Exists(laptop.Picture));
+        }
+
+        var store = new MobileSettingsStore(folder);
+        await using var again = new HubViewModel(new PhoneHubDeviceStore(store));
+        Assert.Equal(laptop.Draft, again.StartPhone(store.Load()).Chat.PromptText);
+        await SwitchToAsync(again, studio);
+        Assert.Equal(studio.Draft, again.Session!.Chat.PromptText);
+        again.Session.NewListedChatCommand.Execute(null);
+        Assert.Equal(studio.NewChatDraft, again.Session.Chat.PromptText);
+        Assert.Empty(ChatsKeptIn(folder));
+    });
+
+    [Fact]
+    public Task AForgottenComputerStaysForgottenWhenThePhonePairsAgain() => RunAsync(async (_, _) =>
+    {
+        await using var studio = new FakeLumiDesktop();
+        await using var laptop = new FakeLumiDesktop();
+        await using var cloud = new FakeLumiDesktop();
+        foreach (var pc in new[] { studio, laptop, cloud })
+            pc.Start();
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        await using var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+        await PairPhoneAsync(hub, store, studio);
+        await PairAnotherAsync(hub, laptop);
+
+        // Disconnected from the one in use, the phone shows its setup screen, and still has the picker.
+        await hub.Session!.ForgetPcLocallyCommand.ExecuteAsync(null);
+        await ForgetAsync(hub, studio);
+        await ConnectAsync(hub.Session, cloud);
+        Assert.Equal(cloud.IssuedToken, store.Load().Token);
+        Assert.Empty(store.Load().OtherComputers ?? []);
+    });
     [Fact]
     public Task AnInvitationOutlastsAnAttemptThatNeverReachedItsComputer() => RunAsync(async (_, _) =>
     {
@@ -393,6 +663,9 @@ public sealed class MobileShellViewTests
         try
         {
             var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+            var settings = store.Load();
+            settings.KeepChatsPromptAnswered = true;
+            store.Save(settings);
             await using var page = new MobileShellViewModel(store: store);
             page.ShowStartupSurface();
             var view = Assert.IsType<MobileShellView>(window.Content);

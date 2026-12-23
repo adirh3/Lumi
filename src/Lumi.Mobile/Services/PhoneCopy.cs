@@ -25,7 +25,8 @@ internal readonly record struct SnapshotParts(
 /// Screens show it first and the PC then confirms or corrects it, so opening Lumi or a chat waits for neither the network
 /// nor the PC. It is always a copy: whatever changes something (a send, an answer, an edit) waits for the PC.
 /// <para>Once the user keeps chats on this phone it is also stored (<see cref="IPhoneCopyStore"/>), one scope per
-/// pairing; until then it lasts as long as the app runs. Everything here is the same on every platform.</para>
+/// pairing, and the scopes of other computers stay beside it; until then it lasts as long as its session. Everything here
+/// is the same on every platform.</para>
 /// </summary>
 internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? time = null)
 {
@@ -115,23 +116,37 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
     /// <summary>The scope of a pairing: a new token is another pairing, whose copy never mixes with this one's.</summary>
     public static string ScopeOf(string pairingToken) => $"{Format}-{HashOf(pairingToken, 16)}";
 
-    /// <summary>The copy a device starts with: the one it keeps for its PC, or an empty one that lasts this run.</summary>
+    /// <summary>What the files made for showing a pairing's pictures start with, outside the copy.</summary>
+    public static string PictureFilesOf(string pairingToken) => HashOf(pairingToken, 8) + "-";
+
+    /// <summary>
+    /// Every scope a device keeps: its PC's, and those of the other computers it can switch to. The user's choice covers
+    /// them all.
+    /// </summary>
+    public static string[] ScopesOf(MobileConnectionSettings connection) =>
+        connection.KeepsChats ? [.. connection.PairingTokens.Select(ScopeOf)] : [];
+
+    /// <summary>The copy a session starts with: the one kept for its PC, or an empty one that lasts this run.</summary>
     public static async Task<PhoneCopy> OpenAsync(IMobileSettingsStore settings, MobileConnectionSettings connection)
     {
         var copy = new PhoneCopy(settings.PhoneCopyStore);
         if (connection is { KeepsChats: true, Token.Length: > 0 })
-            await copy.KeepAsync(ScopeOf(connection.Token)).ConfigureAwait(false);
+            await copy.KeepAsync(connection).ConfigureAwait(false);
         else
             // The app may have been closed, or storage may have failed, before the last copy was gone.
-            _ = copy.ForgetAsync();
+            _ = copy.ForgetAsync(kept: ScopesOf(connection));
         return copy;
     }
+
+    /// <summary>Keeps the copy of the PC in use from now on, beside those of the other computers.</summary>
+    public Task KeepAsync(MobileConnectionSettings connection) => KeepAsync(ScopeOf(connection.Token), ScopesOf(connection));
 
     /// <summary>
     /// Keeps the copy in <paramref name="scope"/> from now on, starting from what is stored there. What this run already
     /// read is newer, and is stored too.
     /// </summary>
-    public async Task KeepAsync(string scope)
+    /// <param name="kept">Every scope that stays; without it, only this one.</param>
+    public async Task KeepAsync(string scope, IReadOnlyCollection<string>? kept = null)
     {
         if (store is null)
             return;
@@ -181,7 +196,7 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
                 foreach (var (chatId, conversation) in _conversations)
                     if (conversation.Window is { } window)
                         QueueLocked(NameOf(chatId), TagOf(conversation.Stamp), () => Serialize(window), StoreSettledAfter);
-                _ = Enqueue(() => store.KeepOnlyAsync(scope));
+                _ = Enqueue(() => store.KeepOnlyAsync(kept ?? [scope]));
             }
         }
         finally
@@ -190,9 +205,10 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
         }
     }
 
-    /// <summary>Forgets everything, here and in storage: the pairing ended, or the user stopped keeping chats.</summary>
+    /// <summary>Forgets this PC, here and in storage: the pairing ended, or the user stopped keeping chats.</summary>
     /// <param name="keepInMemory">The user only stopped keeping chats: what this run shows stays until it ends.</param>
-    public Task ForgetAsync(bool keepInMemory = false)
+    /// <param name="kept">The scopes of the computers that stay, if any.</param>
+    public Task ForgetAsync(bool keepInMemory = false, IReadOnlyCollection<string>? kept = null)
     {
         lock (_gate)
         {
@@ -220,9 +236,25 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
 
         return Enqueue(async () =>
         {
-            await store.KeepOnlyAsync(null).ConfigureAwait(false);
+            await store.KeepOnlyAsync(kept ?? []).ConfigureAwait(false);
             StoredChanged?.Invoke();
         });
+    }
+
+    /// <summary>
+    /// Stores what is waiting, and nothing after it: this session ended, and its PC can be forgotten from the next one while
+    /// an answer is still on its way here.
+    /// </summary>
+    public async Task CloseAsync()
+    {
+        await FlushAsync().ConfigureAwait(false);
+        lock (_gate)
+        {
+            _choice++;
+            _scope = null;
+            _pending.Clear();
+            StopTimerLocked();
+        }
     }
 
     // ── The PC's lists and catalogs ──────────────────────────────────────────────────────────
@@ -390,15 +422,6 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
     /// <summary>A chat's state as its row tells it: a copy with the row's stamp shows the chat as the PC last listed it.</summary>
     public static string StampOf(RemoteChat chat) =>
         string.Create(CultureInfo.InvariantCulture, $"{chat.UpdatedAt.UtcTicks:x}.{chat.MessageCount}");
-
-    public IReadOnlySet<Guid> ChatIds
-    {
-        get
-        {
-            lock (_gate)
-                return _conversations.Keys.ToHashSet();
-        }
-    }
 
     /// <summary>The phone has the chat, in memory or in storage.</summary>
     public bool Holds(Guid chatId)

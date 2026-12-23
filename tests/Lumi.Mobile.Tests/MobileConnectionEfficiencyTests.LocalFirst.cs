@@ -485,8 +485,8 @@ public sealed partial class MobileConnectionEfficiencyTests
         var pc = await KeepTwoChatsAsync(temp);
         // Made to show an answer's picture, outside the copy.
         var pictures = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "LumiMobile", "markdown-images")).FullName;
-        var picture = Path.Combine(pictures, $"{pc.Trip.Id:N}-{Guid.NewGuid():N}-0-map.png");
-        var another = Path.Combine(pictures, $"{Guid.NewGuid():N}-{Guid.NewGuid():N}-0-map.png");
+        var picture = Path.Combine(pictures, $"{PhoneCopy.PictureFilesOf("token")}{pc.Trip.Id:N}-{Guid.NewGuid():N}-0-map.png");
+        var another = Path.Combine(pictures, $"{PhoneCopy.PictureFilesOf("another")}{Guid.NewGuid():N}-{Guid.NewGuid():N}-0-map.png");
         await File.WriteAllBytesAsync(picture, [1]);
         await File.WriteAllBytesAsync(another, [1]);
         try
@@ -500,7 +500,7 @@ public sealed partial class MobileConnectionEfficiencyTests
             }
 
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(temp.Path, "chats")));
-            Assert.False(File.Exists(Path.Combine(temp.Path, "resume.json")));
+            Assert.Empty(Directory.EnumerateFiles(temp.Path, "resume*"));
             Assert.False(File.Exists(picture));
             Assert.True(File.Exists(another));
         }
@@ -540,7 +540,7 @@ public sealed partial class MobileConnectionEfficiencyTests
         public Task<IReadOnlyList<PhoneCopyEntry>> OpenAsync(string scope) => _files.OpenAsync(scope);
         public Task WriteAsync(string scope, string name, string tag, byte[] content) => _files.WriteAsync(scope, name, tag, content);
         public Task DeleteAsync(string scope, IReadOnlyCollection<string> names) => _files.DeleteAsync(scope, names);
-        public Task KeepOnlyAsync(string? scope) => _files.KeepOnlyAsync(scope);
+        public Task KeepOnlyAsync(IReadOnlyCollection<string> scopes) => _files.KeepOnlyAsync(scopes);
     }
 
     /// <summary>A run that opened two of three chats, wrote a draft in each, and closed with the trip on screen.</summary>

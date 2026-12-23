@@ -1164,7 +1164,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         var safeName = SafeDownloadFileName(fileName);
         var target = Path.Combine(
             folder,
-            $"{chatId:N}-{messageId:N}-{imageIndex}-{CacheScope}-{safeName}");
+            // By pairing: two PCs can hold copies of one chat, and a PC's pictures leave with it.
+            $"{PhoneCopy.PictureFilesOf(Token ?? "")}{chatId:N}-{messageId:N}-{imageIndex}-{safeName}");
         if (TryUseCachedMarkdownImage(target))
             return target;
 
@@ -1390,17 +1391,15 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
     private static string PictureFolder => Path.Combine(Path.GetTempPath(), "LumiMobile", "markdown-images");
 
-    /// <summary>Deletes the files made for showing these chats' pictures, which otherwise stay for a day.</summary>
-    internal static void DeletePictureFiles(IReadOnlySet<Guid> chats)
+    /// <summary>Deletes the files made for showing these pairings' pictures, which otherwise stay for a day.</summary>
+    internal static void DeletePictureFiles(IEnumerable<string> pairingTokens)
     {
-        if (chats.Count == 0 || !Directory.Exists(PictureFolder))
+        if (!Directory.Exists(PictureFolder))
             return;
 
-        foreach (var file in Directory.EnumerateFiles(PictureFolder))
+        foreach (var file in pairingTokens.SelectMany(token =>
+                     Directory.EnumerateFiles(PictureFolder, PhoneCopy.PictureFilesOf(token) + "*")))
         {
-            var name = Path.GetFileName(file);
-            if (name.Length <= 32 || !Guid.TryParseExact(name[..32], "N", out var chatId) || !chats.Contains(chatId))
-                continue;
             try
             {
                 File.Delete(file);
@@ -2433,10 +2432,6 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             return default;
         }
     }
-
-    // Two computers can hold copies of one chat, so a downloaded file is kept apart by where it came from.
-    private string CacheScope => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-        Encoding.UTF8.GetBytes($"{BaseUrl}\n{PairedHostId}\n{DeviceId}")))[..16];
 
     private static readonly HttpRequestOptionsKey<Guid> ExpectedHost = new("Lumi.ExpectedHost");
 

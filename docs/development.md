@@ -1068,9 +1068,12 @@ flowchart LR
   decided in `PhoneCopy`, never in a host. A new platform implements that interface and returns it from
   `IMobileSettingsStore.PhoneCopyStore`; where it is null, the copy lasts as long as the app runs.
 - **A scope per pairing.** Entries live under a hash of the pairing token, so another pairing never sees
-  them. Unpairing, being revoked or turning the setting off removes the scope. Storage is used one
-  operation at a time and in order. In the web app the scope that may be written is also named in
-  `localStorage`, so a tab that hasn't heard can't put chats back.
+  them. Unpairing or being revoked removes the scope; turning the setting off removes every scope. An
+  Android phone can be paired with several computers, so removal always names the scopes that stay
+  (`PhoneCopy.ScopesOf`), and the limits are per computer. The files made for showing pictures, outside the
+  copy, are named by pairing (`PhoneCopy.PictureFilesOf`) and leave with it. Storage is used one operation
+  at a time and in order. The web app of each computer has storage of its own, where the scope that may be
+  written is also named in `localStorage`, so a tab that hasn't heard can't put chats back.
 - **Changing what is stored.** Bump `PhoneCopy.Format` when stored entries stop meaning the same. The old
   scope is then dropped and read again from the PC; there is nothing to migrate. New protocol fields need
   nothing: an app that didn't know them stored less than the PC sent, so what another build stored is
@@ -1349,8 +1352,10 @@ network, the search and the address field. Choosing one depends on the client:
 
 - `HubViewModel` (desktop and Android) switches in place. Each computer gets a session of its own, a
   `MobileShellViewModel` with its part in Devices in `MobileShellViewModel.Hub.cs`. Switching replaces the
-  session and keeps only its unsent work for the way back, so no command can reach the wrong computer.
-- `WebHubViewModel` (web app) saves the page's text draft and opens the other computer's `/app/`, without
+  session and keeps only its unsent work for the way back, so no command can reach the wrong computer. A
+  phone also stores each computer's chats, last screen and drafts (`HubDeviceStore.PhoneStorage`), which
+  its session opens from and which leave with its pairing; a desktop window stores none of them.
+- `WebHubViewModel` (web app) saves the page's text drafts and opens the other computer's `/app/`, without
   a query, fragment or credential: a page only talks to the origin that served it
   (`BrowserSameOriginHandler`), and every origin keeps its own pairing.
 

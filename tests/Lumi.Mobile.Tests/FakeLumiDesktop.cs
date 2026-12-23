@@ -47,6 +47,12 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
 
     public string? IssuedToken { get; private set; }
 
+    /// <summary>Drops every request, like a PC that is off.</summary>
+    public bool IsUnreachable { get; set; }
+
+    /// <summary>The PC's owner removes the phone.</summary>
+    public void RevokePhone() => IssuedToken = null;
+
     public RemoteSnapshot Snapshot { get; set; } = new();
     public List<RemoteChatGroup>? ChatCatalog { get; set; }
     public TaskCompletionSource? ChatRequestStarted { get; set; }
@@ -173,6 +179,12 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
 
     private async Task HandleAsync(HttpListenerContext context)
     {
+        if (IsUnreachable)
+        {
+            context.Response.Abort();
+            return;
+        }
+
         var path = context.Request.Url?.AbsolutePath ?? "";
         var token = context.Request.Headers[RemoteProtocol.DeviceTokenHeader];
 

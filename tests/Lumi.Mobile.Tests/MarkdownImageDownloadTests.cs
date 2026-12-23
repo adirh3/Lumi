@@ -142,6 +142,12 @@ public sealed class MarkdownImageDownloadTests
             Assert.Equal(bytes, await offline.DownloadExplorerPictureAsync(chatId, messageId, "tv picks", "lg/c5", CancellationToken.None));
             // One this phone never showed.
             Assert.Null(await offline.DownloadMarkdownImageAsync(chatId, messageId, 1, "map.png", CancellationToken.None));
+
+            // The file goes with its pairing.
+            LumiRemoteClient.DeletePictureFiles(["another-token"]);
+            Assert.True(File.Exists(shown));
+            LumiRemoteClient.DeletePictureFiles(["secret-token"]);
+            Assert.False(File.Exists(shown));
         }
         finally
         {

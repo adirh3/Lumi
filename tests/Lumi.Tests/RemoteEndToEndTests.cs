@@ -1025,6 +1025,9 @@ public sealed class RemoteEndToEndTests
         Assert.True(grant.IsComputer);
         Assert.False(await host.Server.SetBrowserAccessAsync(grant.DeviceId, grant.PairedAt, true));
         Assert.False(host.Server.EventHub!.HasForegroundClient());
+        // A window stores nothing of another computer's, so it never asks to, and it doesn't speak of a phone.
+        Assert.False(shell.CanKeepChats);
+        Assert.Contains(shell.HostName, shell.ChatWaitsForPcTitle);
         shell.Chat.PromptText = "Visiting draft";
         shell.SelectPlace(MobilePlace.Jobs);
         await WaitAsync(() => shell.Library.Entries.Any(e => e.Name == "Host job"), "host jobs");

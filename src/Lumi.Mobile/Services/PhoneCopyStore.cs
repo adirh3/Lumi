@@ -26,8 +26,8 @@ public interface IPhoneCopyStore
 
     Task DeleteAsync(string scope, IReadOnlyCollection<string> names);
 
-    /// <summary>Removes every scope but this one. Null removes them all, and nothing is written until one is opened again.</summary>
-    Task KeepOnlyAsync(string? scope);
+    /// <summary>Removes every scope but these. With none, nothing is written until one is opened again.</summary>
+    Task KeepOnlyAsync(IReadOnlyCollection<string> scopes);
 }
 
 /// <summary>
@@ -103,14 +103,14 @@ public sealed class FilePhoneCopyStore(string root) : IPhoneCopyStore
             File.Delete(PathOf(scope, name));
     });
 
-    public Task KeepOnlyAsync(string? scope) => Task.Run(() =>
+    public Task KeepOnlyAsync(IReadOnlyCollection<string> scopes) => Task.Run(() =>
     {
         if (!Directory.Exists(root))
             return;
 
         foreach (var folder in Directory.EnumerateDirectories(root))
         {
-            if (scope is null || !string.Equals(Path.GetFileName(folder), scope, StringComparison.Ordinal))
+            if (!scopes.Contains(Path.GetFileName(folder)))
                 Directory.Delete(folder, recursive: true);
         }
     });

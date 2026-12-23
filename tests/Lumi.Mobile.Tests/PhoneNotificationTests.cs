@@ -792,6 +792,42 @@ public sealed class MobileNotificationSettingsTests
     }
 
     [Fact]
+    public async Task SwitchingToAnotherComputerDoesNotAskAgainInTheSameRun()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await WithPlatformAsync(new FakeNotificationPlatform(), () => session.Dispatch(async () =>
+        {
+            await using var studio = new FakeLumiDesktop();
+            await using var laptop = new FakeLumiDesktop();
+            foreach (var pc in new[] { studio, laptop })
+            {
+                pc.Capabilities.Add(RemoteProtocol.Capabilities.PhoneNotificationsV1);
+                pc.Start();
+            }
+            var store = session.NewStore();
+            // Turned on, and since blocked in Android's settings.
+            var settings = store.Load();
+            settings.NotificationsEnabled = settings.NotificationsPromptAnswered = settings.KeepChatsPromptAnswered = true;
+            store.Save(settings);
+            await using var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+            await PairAsync(hub.StartPhone(store.Load()), studio);
+            Assert.True(hub.Session!.IsNotificationsPromptOpen);
+            hub.Session.DismissNotificationsPromptCommand.Execute(null);
+
+            hub.Open();
+            hub.Address = laptop.BaseUrl;
+            await hub.ConnectCommand.ExecuteAsync(null);
+            hub.Code = "123456";
+            await hub.PairCommand.ExecuteAsync(null);
+            var next = hub.Session!;
+            await WaitAsync(() => next.BootstrapSnapshotCount > 0);
+            next.OfferPhoneSetupIfUseful();
+            Assert.Equal(laptop.BaseUrl, next.Client.BaseUrl);
+            Assert.False(next.IsNotificationsPromptOpen);
+        }, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task RefusingAndroidsOwnDialogDoesNotBringUpTheBlockedSheet()
     {
         using var session = HeadlessMobileSession.Start();

@@ -109,6 +109,10 @@ public sealed partial class MobileShellViewModel
     /// <summary>The open chat needs no PC to be shown, whether or not storage has answered with it yet.</summary>
     internal bool IsChatOnPhone => Chat.Turns.Count > 0 || _copy.Holds(Chat.ChatId);
 
+    public string ChatWaitsForPcTitle => IsDesktopHub
+        ? Strings.Get("NotificationWaiting", HostDisplayName)
+        : Strings.Get("ChatNotOnPhoneTitle");
+
     public string ChatWaitsForPcText => Strings.Get("ChatNotOnPhoneText", HostDisplayName);
 
     /// <summary>The PC's word that a chat can't be read. That the PC can't be reached is the connection's to say.</summary>
@@ -403,20 +407,21 @@ public sealed partial class MobileShellViewModel
         {
             YieldReadAhead();
             _readAheadDone.Clear();
-            await ForgetChatsAsync(keepInMemory: true);
+            // The choice covers every computer.
+            await ForgetChatsAsync(_settings.PairingTokens, keepInMemory: true);
             return;
         }
 
-        await _copy.KeepAsync(PhoneCopy.ScopeOf(_settings.Token));
+        await _copy.KeepAsync(_settings);
         StoreChatList();
         QueueReadAhead();
     }
 
-    /// <summary>Removes this PC's chats from the phone, with the picture files made for showing them.</summary>
-    private Task ForgetChatsAsync(bool keepInMemory = false)
+    /// <summary>Removes the chats of these pairings from the phone, with the picture files made for showing them.</summary>
+    private Task ForgetChatsAsync(IEnumerable<string> pairingTokens, bool keepInMemory = false)
     {
-        LumiRemoteClient.DeletePictureFiles(_copy.ChatIds);
-        return _copy.ForgetAsync(keepInMemory);
+        LumiRemoteClient.DeletePictureFiles(pairingTokens);
+        return _copy.ForgetAsync(keepInMemory, PhoneCopy.ScopesOf(_settings));
     }
 
     private bool CanOfferToKeepChats =>

@@ -478,6 +478,10 @@ public sealed class BrowserSameOriginTests
             page.ShowStartupSurface();
             var picker = Assert.IsType<WebHubViewModel>(page.ComputerPicker);
             picker.Open();
+            var other = Guid.NewGuid();
+            page.Chat.Reset(other, "Other");
+            page.Chat.PromptText = "In another chat";
+            page.Chat.Reset(Guid.Empty, "New chat");
             page.Chat.PromptText = "Stay on Studio";
             picker.Address = destination + "/app/?lumi-chat=old";
             await picker.ConnectCommand.ExecuteAsync(null);
@@ -495,6 +499,7 @@ public sealed class BrowserSameOriginTests
             await picker.ConnectCommand.ExecuteAsync(null);
             Assert.Equal([destination], opened);
             Assert.Equal("Stay on Studio", store.LoadResume("source")?.Draft);
+            Assert.Equal("In another chat", store.LoadResume("source")?.RecoveryDrafts?[other]);
             Assert.Equal(origin, store.Load().BaseUrl);
             Assert.Equal(0, transport.RequestCount);
 

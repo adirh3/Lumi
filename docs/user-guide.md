@@ -2180,6 +2180,9 @@ on this phone**. The switch stays in the phone's **Settings → Connection**, wi
   transfers, or the browser's storage, which the browser may clear. Lumi sends it nowhere, and adds no
   encryption beyond your device's own. Turning the switch off, disconnecting the PC, or removing the
   phone on the PC deletes it.
+- **With several computers.** The switch is for all of them, and the limits are for each. The Android app
+  keeps every computer's chats apart: switching deletes nothing, and a computer you remove from the phone
+  takes only its own.
 
 Either way, the app reopens on the screen, chat and reading position you left, with the text of every
 unsent draft. With the switch off, a chat's messages wait for the PC after each start.

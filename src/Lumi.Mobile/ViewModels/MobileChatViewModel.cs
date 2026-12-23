@@ -393,9 +393,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingSend
         || IsDictating;
 
-    internal bool HasUnsentWork => PromptText.Length > 0 || HasUnfinishedQueuedEdits || HasWorkOutsideWebResume;
+    internal bool HasUnsentWork => PromptText.Length > 0 || HasUnfinishedQueuedEdits || HasWorkOutsideWebResume
+        || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasUnsentWork);
 
-    // The browser restores this chat's text, references and queued edits, not the other draft state.
+    // The browser restores every chat's text and chat references, and queued edits, not the other draft state.
     internal bool HasWorkOutsideWebResume =>
         HasAttachments
         || HasPendingReply
@@ -405,7 +406,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingReplay
         || Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>()
             .Any(question => question.HasAnswerDraft && question.IsPending)
-        || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasUnsentWork);
+        || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasWorkOutsideWebResume);
 
     internal void NotifyUnsentWorkChanged() => OnPropertyChanged(nameof(HasUnsentWork));
 
@@ -5008,8 +5009,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
         public static DraftState Empty =>
             new("", [], null, new PendingChatConfiguration(), null, [], MessageQuotes.None);
 
-        public bool HasUnsentWork =>
-            PromptText.Length > 0 ||
+        public bool HasUnsentWork => PromptText.Length > 0 || HasWorkOutsideWebResume;
+
+        public bool HasWorkOutsideWebResume =>
             Attachments.Length > 0 ||
             !Quotes.IsEmpty ||
             !Configuration.IsEmpty ||
