@@ -14,6 +14,19 @@ public sealed partial class LumiRemoteClient
 
     internal async Task RunBrowserAsync(Guid chatId, BrowserConnection connection, CancellationToken token)
     {
+        try
+        {
+            await RunBrowserCoreAsync(chatId, connection, token).ConfigureAwait(false);
+        }
+        catch (RemoteGatewaySignInException ex) when (!token.IsCancellationRequested)
+        {
+            SetExceptionFailure(ex);
+            throw;
+        }
+    }
+
+    private async Task RunBrowserCoreAsync(Guid chatId, BrowserConnection connection, CancellationToken token)
+    {
         var host = BaseUrl;
         if (!SupportsLiveBrowser || chatId == Guid.Empty || string.IsNullOrEmpty(Token) ||
             !Uri.TryCreate(host, UriKind.Absolute, out var origin) || !IsProtectedBrowserRoute(origin))
@@ -51,6 +64,12 @@ public sealed partial class LumiRemoteClient
             await socket.ConnectAsync(uri, deadline.Token).ConfigureAwait(false);
         else
         {
+            if (PhoneTunnel is { IsPaired: true } tunnel)
+            {
+                var access = await tunnel.AccessAsync(host, deadline.Token).ConfigureAwait(false);
+                socket.Options.SetRequestHeader("Origin", host);
+                socket.Options.SetRequestHeader(RemoteTunnelSignIn.AuthorizationHeader, $"tunnel {access.Token}");
+            }
             using var invoker = new HttpMessageInvoker(new SocketsHttpHandler
             {
                 UseCookies = false, AllowAutoRedirect = false, UseProxy = false

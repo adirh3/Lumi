@@ -345,6 +345,7 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     protected override void OnResume()
     {
         base.OnResume();
+        AndroidTunnelPlatform.OnResume();
         if (Avalonia.Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime
             {
                 MainView: MobileShellView shell
@@ -433,6 +434,13 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     {
         if (!MobileConnectionLaunchRequest.TryParse(intent?.DataString, out request) || request is null)
             return false;
+
+        if (intent!.HasExtra("lumiTunnelProof"))
+        {
+            AndroidTunnelPlatform.OnReturn(intent, request.BaseUrl);
+            request = null;
+            return false;
+        }
 
         var invitation = intent?.GetStringExtra("lumiInvitation");
         intent?.RemoveExtra("lumiInvitation");

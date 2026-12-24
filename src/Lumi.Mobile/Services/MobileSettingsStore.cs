@@ -72,9 +72,15 @@ public sealed class MobileConnectionSettings
     /// <summary>The computers this phone is paired with but not using. The one in use is in the fields below.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<RememberedComputer>? OtherComputers { get; set; }
-    /// <summary>Devices looks for computers on the Wi-Fi, rather than on Tailscale.</summary>
+    /// <summary>Older phones saved only whether to look on Wi-Fi.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool DiscoverOnLocalNetwork { get; set; }
+    public bool DiscoverOnLocalNetwork
+    {
+        get => DiscoveryNetwork == RemoteNetwork.LocalNetwork;
+        set => DiscoveryNetwork = value ? RemoteNetwork.LocalNetwork : RemoteNetwork.Tailscale;
+    }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemoteNetwork DiscoveryNetwork { get; set; }
     /// <summary>The computer in use, whatever its address becomes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Guid? HostId { get; set; }

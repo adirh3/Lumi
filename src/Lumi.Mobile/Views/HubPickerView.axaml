@@ -27,17 +27,38 @@
         </Button>
         <TextBlock x:Name="HubNetworkName" Text="{Binding NetworkName}" Classes="hub-detail"
                    IsVisible="{Binding !CanChooseNetwork}" Margin="10,8,10,3" />
-        <Grid ColumnDefinitions="*,*" ColumnSpacing="4" IsVisible="{Binding CanChooseNetwork}">
+        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4" IsVisible="{Binding CanChooseNetwork}">
           <Button x:Name="HubTailscaleButton" Classes="subtle hub-row" Classes.selected="{Binding IsTailscale}"
                   Command="{Binding SelectNetworkCommand}" CommandParameter="{x:Static remote:RemoteNetwork.Tailscale}"
-                  HorizontalContentAlignment="Center" Content="{loc:Str HubTailscale}" />
-          <Button x:Name="HubWifiButton" Grid.Column="1" Classes="subtle hub-row" Classes.selected="{Binding IsLocalNetwork}"
+                  Padding="3,6" MinHeight="48" HorizontalContentAlignment="Center" Content="{loc:Str HubTailscale}" />
+          <Button x:Name="HubDevTunnelButton" Grid.Column="1" Classes="subtle hub-row" Classes.selected="{Binding IsDevTunnel}"
+                  Command="{Binding SelectNetworkCommand}" CommandParameter="{x:Static remote:RemoteNetwork.DevTunnel}"
+                  Padding="3,6" MinHeight="48" HorizontalContentAlignment="Center">
+            <TextBlock Text="Dev Tunnel" TextWrapping="Wrap" TextAlignment="Center" />
+          </Button>
+          <Button x:Name="HubWifiButton" Grid.Column="2" Classes="subtle hub-row" Classes.selected="{Binding IsLocalNetwork}"
                   Command="{Binding SelectNetworkCommand}" CommandParameter="{x:Static remote:RemoteNetwork.LocalNetwork}"
-                  HorizontalContentAlignment="Center" Content="{loc:Str HubWifi}" />
+                  Padding="3,6" MinHeight="48" HorizontalContentAlignment="Center">
+            <TextBlock Text="{loc:Str HubWifi}" TextWrapping="Wrap" TextAlignment="Center" />
+          </Button>
         </Grid>
+        <TextBlock Classes="hub-detail" Margin="10,4" TextWrapping="Wrap" Text="{loc:Str TunnelScan}">
+          <TextBlock.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="CanChooseNetwork" />
+              <Binding Path="IsDevTunnel" />
+            </MultiBinding>
+          </TextBlock.IsVisible>
+        </TextBlock>
         <views:HubComputersView />
-        <Button x:Name="HubTunnelButton" Classes="subtle hub-row" IsVisible="{Binding IsDevTunnel}"
+        <Button x:Name="HubTunnelButton" Classes="subtle hub-row"
                 AutomationProperties.Name="{Binding TunnelAction}" Command="{Binding SignInCommand}">
+          <Button.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="IsDesktop" />
+              <Binding Path="IsDevTunnel" />
+            </MultiBinding>
+          </Button.IsVisible>
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="{DynamicResource Space.S}">
             <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" />
             <TextBlock Grid.Column="1" Text="{Binding TunnelAction}" TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -66,6 +87,12 @@
         <TextBlock Text="{loc:Str HubForget}" TextWrapping="Wrap" />
         <Button Content="{loc:Str QueuedRemove}" Command="{Binding ForgetCommand}" HorizontalAlignment="Stretch"
                 MinHeight="{DynamicResource Size.ControlHeightS}" />
+      </StackPanel>
+      <StackPanel IsVisible="{Binding ReplaceTarget, Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="10">
+        <TextBlock Text="{Binding TargetName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{loc:Str TunnelReplacePairing}" TextWrapping="Wrap" />
+        <Button x:Name="HubReplacePairingButton" Classes="accent" MinHeight="48" HorizontalAlignment="Stretch"
+                Content="{loc:Str TunnelSignIn}" IsEnabled="{Binding !IsBusy}" Command="{Binding ReplacePairingCommand}" />
       </StackPanel>
       <Button x:Name="HubCancelButton" IsVisible="{Binding !IsChoosing}" Classes="subtle"
               Content="{loc:Str Cancel}" Command="{Binding CancelCommand}" HorizontalAlignment="Stretch"

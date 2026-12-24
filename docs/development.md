@@ -1352,8 +1352,8 @@ $env:LUMI_REMOTE_WEB_ROOT = (Resolve-Path .mcp-run\pwa-publish\wwwroot).Path
 ```
 
 The shipped desktop packages already include the PWA. Native Android and the PWA
-both need the reachable, running desktop. Microsoft Dev Tunnel is supported by
-the web and desktop clients, not the native Android client.
+both need the reachable, running desktop for live work. All three clients
+support private Microsoft Dev Tunnels.
 
 ### Devices
 
@@ -1403,6 +1403,27 @@ owner shares the computer (`HasLegacyPhoneAccess`).
 **Dev Tunnel.** `HubDevTunnel` lists only the user's online tunnels that carry Lumi's ID and description, and
 opens them with the official CLI's Microsoft sign-in, which is separate from the device token. The
 desktop needs no web assets for this; only phones do.
+
+On Android, `PhoneDevTunnel` adds the connect grant to `LumiRemoteClient` requests
+for the exact HTTPS origin printed by the CLI (sometimes a short alias, not the
+management ID). The live browser uses the same grant and Origin on its WSS upgrade.
+The first sign-in needs the computer's single-use Android invitation; later ones
+use the existing phone pairing. `RemoteTunnelSignIn` binds a short-lived proof to
+that secret, a fresh challenge and the origin. The external browser authenticates
+with Microsoft, posts the proof to `/lumi/tunnel-sign-in` and returns an encrypted
+reply to the requesting app. It neither reads the native pairing nor hands over
+cookies. The app still pairs through `/lumi/pair` like any phone. A copied URL
+or a six-digit code isn't the shared random secret this handoff requires.
+
+`PhoneTunnelStore` shares the grant between the app, notification service and replies.
+`AndroidTunnelPlatform` stores it under Android Keystore protection per origin and
+pairing. HTTP activity and SSE pings renew it at `/lumi/tunnel-access` in the last
+eight hours of validity. A gateway challenge asks for sign-in without deleting
+the phone's copy or resending the action. A Lumi revocation ends the pairing.
+`AndroidTunnelPairsStreamsSignsInAgainAndHonorsRevocation` uses the real listener
+and a local gateway fixture. `AndroidPhoneOverRealPrivateDevTunnel` also exercises
+Microsoft's relay with the signed-in CLI on `PATH` and its full path in
+`LUMI_DEVTUNNEL_TEST_CLI`; it creates and removes its own tunnel and never starts login.
 
 ## Architecture
 

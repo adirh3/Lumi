@@ -185,7 +185,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>Используйте адрес, отображаемый в Lumi Desktop.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>например, 100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>Продолжить</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>Для приватного подключения из любой точки, поддерживайте подключение Tailscale на обоих устройствах.</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>Используйте Tailscale на обоих устройствах или отсканируйте QR-код приложения Android для Dev Tunnel.</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>Для Dev Tunnel отсканируйте QR-код приложения Android на компьютере в разделе «Настройки» → «Устройства».</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>Войти через Microsoft</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>Повторно связать телефон с компьютером? Если компьютер примет новый QR-код, телефон заменит сохранённое подключение и удалит локальные копии чатов и черновики этого компьютера. Чаты на компьютере не изменятся.</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>Войдите в ту же учётную запись Microsoft, что и на компьютере, и нажмите «Открыть Lumi» в браузере.</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>Вернитесь в приложение Android, чтобы завершить подключение.</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>Не удалось подключиться. Вернитесь в Lumi и повторите попытку.</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>Используйте локальную Wi-Fi сеть</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>Трафик локальной Wi-Fi сети не шифруется. Используйте только доверенные сети.</value></data>
   <data name="FindNearby" xml:space="preserve"><value>Найти Lumi рядом</value></data>

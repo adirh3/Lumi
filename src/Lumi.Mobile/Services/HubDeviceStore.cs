@@ -31,8 +31,7 @@ internal sealed class PhoneHubDeviceStore(MobileSettingsStore store) : HubDevice
 {
     public override bool IsDesktop => false;
     internal override MobileSettingsStore PhoneStorage => store;
-    public override RemoteNetwork Network => store.Load().DiscoverOnLocalNetwork
-        ? RemoteNetwork.LocalNetwork : RemoteNetwork.Tailscale;
+    public override RemoteNetwork Network => store.Load().DiscoveryNetwork;
 
     public override IEnumerable<RemoteComputer> Computers
     {
@@ -86,6 +85,8 @@ internal sealed class PhoneHubDeviceStore(MobileSettingsStore store) : HubDevice
         // The session of the computer in use removes that one's chats itself.
         if (other is null)
             return;
+        if (RemoteTunnelSignIn.IsOrigin(other.BaseUrl))
+            MobilePlatformServices.PhoneTunnels?.Forget(other.BaseUrl, other.Token);
         LumiRemoteClient.DeletePictureFiles([other.Token]);
         await new PhoneCopy(store.PhoneCopyStore).ForgetAsync(kept: PhoneCopy.ScopesOf(settings));
     }
@@ -95,9 +96,14 @@ internal sealed class PhoneHubDeviceStore(MobileSettingsStore store) : HubDevice
     public override LumiRemoteClient CreateClient(MobileConnectionSettings settings) =>
         new(settings.DeviceId, settings.DeviceName);
 
-    // Android can probe its Wi-Fi, but only a computer can read the tailnet.
+    // Only the QR gives a phone the tunnel's actual web origin and an invitation. The
+    // management addresses the PC discovers can be different aliases for those same PCs.
     public override Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken) =>
-        Network == RemoteNetwork.LocalNetwork ? LumiDiscoveryClient.FindComputersAsync(null, cancellationToken)
-            : connected is { State: RemoteLinkState.Connected } ? connected.GetComputersAsync(cancellationToken)
-            : Task.FromResult<List<RemoteComputer>>([]);
+        Network switch
+        {
+            RemoteNetwork.LocalNetwork => LumiDiscoveryClient.FindComputersAsync(null, cancellationToken),
+            RemoteNetwork.Tailscale when connected is { State: RemoteLinkState.Connected } =>
+                connected.GetComputersAsync(cancellationToken),
+            _ => Task.FromResult<List<RemoteComputer>>([])
+        };
 }

@@ -143,12 +143,12 @@ the phone app. Scan its single-use QR invitation to pair without typing a code.
 The desktop must stay running, awake and reachable: the phone is a companion,
 not a standalone AI host.
 
-Use Tailscale or an explicitly configured local-network connection for native
-Android. On macOS, Lumi also detects Tailscale directly from `Tailscale.app` in
+Android supports Tailscale, **private Microsoft Dev Tunnel**, or an explicitly
+configured local-network connection. On macOS, Lumi also detects Tailscale directly from `Tailscale.app` in
 `/Applications` or `~/Applications`; installing its command on PATH is not required.
-**Microsoft Dev Tunnel works with the desktop client and the web app, not native Android.** The owner signs in and pairs
-the browser once; a paired browser can reconnect after it closes without
-showing Microsoft again while its tunnel credential is current. See the
+For Dev Tunnel, choose **Android app** on the PC and scan its QR. Use the same
+Microsoft account in the phone's browser, then return to the native app.
+The desktop switcher and web app also support Dev Tunnel. See the
 [mobile reference](docs/user-guide.md#mobile-conversations) and
 [Dev Tunnel setup](docs/user-guide.md#private-mobile-web-app-with-microsoft-dev-tunnels);
 UI details in those guides follow `main`.
@@ -309,7 +309,7 @@ usable.
 | <a id="background-work"></a>Background work | [Activity and stopping a session](docs/user-guide.md#background-work) |
 | <a id="desktop-motion"></a>Desktop motion | [Animation behavior and reduced motion](docs/user-guide.md#desktop-motion) |
 | <a id="lumi-tool-availability"></a>Tool availability | [Runtime tool-loading policy](docs/user-guide.md#lumi-tool-availability) |
-| <a id="private-mobile-web-app-with-microsoft-dev-tunnels"></a>Microsoft Dev Tunnels | [Owner-only PWA setup and transport limits](docs/user-guide.md#private-mobile-web-app-with-microsoft-dev-tunnels) |
+| <a id="private-mobile-web-app-with-microsoft-dev-tunnels"></a>Microsoft Dev Tunnels | [Owner-only Android and web setup and transport limits](docs/user-guide.md#private-mobile-web-app-with-microsoft-dev-tunnels) |
 | <a id="lazy-mcp-initialization"></a>Lazy MCP initialization | [Catalogs, refresh and supported protocols](docs/user-guide.md#lazy-mcp-initialization) |
 | <a id="embedded-browser"></a>Embedded browser | [WebView2/WebKit, dependencies, platform differences and fixture](docs/development.md#embedded-browser) |
 | <a id="windows-computer-use-automation"></a>Windows computer use | [Desktop tools and limitations](docs/development.md#windows-computer-use-automation) |

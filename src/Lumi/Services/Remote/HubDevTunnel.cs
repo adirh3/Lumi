@@ -119,7 +119,7 @@ internal sealed class HubDevTunnel : DelegatingHandler
                 _grant = grant = await _issue(ct).ConfigureAwait(false);
             else if (request.RequestUri.AbsolutePath is RemoteProtocol.Routes.Events or RemoteProtocol.Routes.Hello or RemoteProtocol.Routes.Pair)
                 await grant.VerifyOwner(ct).ConfigureAwait(false);
-            request.Headers.Add("X-Tunnel-Authorization", $"tunnel {grant.Access.Token}");
+            request.Headers.Add(RemoteTunnelSignIn.AuthorizationHeader, $"tunnel {grant.Access.Token}");
         }
         catch (RemoteDevTunnelCliException error) when (error.RequiresSignIn)
         {

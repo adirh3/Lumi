@@ -724,6 +724,106 @@ public sealed class MobileShellViewTests
         Assert.Equal(invited.IssuedToken, store.Load().Token);
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FreshTunnelQrReplacesOnlyTheConfirmedPairing(bool current) => RunAsync(async (_, window) =>
+    {
+        const string origin = "https://fs3t88qv-47653.euw.devtunnels.ms";
+        const string other = "https://sample23-47653.euw.devtunnels.ms";
+        var ticket = new string('A', 64);
+        await using var pc = new FakeLumiDesktop { PairingCode = null, Invitation = ticket };
+        pc.Capabilities.Add(RemoteProtocol.Capabilities.DevicesV1);
+        pc.Start();
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        var phone = store.Load();
+        var revoked = new string('b', 64);
+        var retained = new string('d', 64);
+        phone.HostName = current ? "Studio" : "Laptop";
+        phone.BaseUrl = current ? origin : other;
+        phone.Token = current ? revoked : retained;
+        phone.DiscoveryNetwork = RemoteNetwork.DevTunnel;
+        phone.OtherComputers = [new()
+        {
+            BaseUrl = current ? other : origin, HostName = current ? "Laptop" : "Studio",
+            Token = current ? retained : revoked
+        }];
+        store.Save(phone);
+        await using var hub = new HubViewModel(new TunnelDevices(store, pc));
+        var shell = hub.StartPhone(phone);
+        var view = Assert.IsType<MobileShellView>(window.Content);
+        view.DataContext = shell;
+        hub.SessionChanged += next => view.DataContext = next;
+        await shell.StartAsync();
+        await WaitUntilAsync(() => shell.ShowGatewaySignInAction);
+        shell.Chat.PromptText = "Unsent";
+        await shell.HandleConnectionLaunchAsync(new(phone.BaseUrl));
+        Assert.False(hub.IsOpen);
+        await shell.HandleConnectionLaunchAsync(new(origin, ticket));
+        await SettleFramesAsync(window, 22);
+        Assert.Equal("Studio", hub.TargetName);
+        Assert.True(Named(window, "HubReplacePairingButton").IsEffectivelyVisible);
+        Tap(window, Named(window, "HubCancelButton"));
+        Assert.False(hub.IsOpen);
+        Assert.Contains(revoked, store.Load().PairingTokens);
+        Assert.Equal("Unsent", shell.Chat.PromptText);
+
+        await shell.HandleConnectionLaunchAsync(new(origin, new string('C', 64)));
+        await hub.ReplacePairingCommand.ExecuteAsync(null);
+        Assert.NotNull(hub.Error);
+        Assert.Contains(revoked, store.Load().PairingTokens);
+        Assert.Equal("Unsent", shell.Chat.PromptText);
+
+        await shell.HandleConnectionLaunchAsync(new(origin, ticket));
+        await SettleFramesAsync(window, 22);
+        Assert.True(hub.IsOpen);
+        Tap(window, Named(window, "HubReplacePairingButton"));
+        await hub.ReplacePairingCommand.ExecutionTask!;
+        Assert.Null(hub.Error);
+        Assert.NotSame(shell, hub.Session);
+        Assert.NotNull(pc.IssuedToken);
+        await WaitUntilAsync(() => hub.Session!.IsConnected || hub.Session!.IsGatewaySignInRequired);
+        Assert.True(hub.Session!.IsConnected, hub.Session.ConnectionMessage);
+        Assert.Equal(pc.IssuedToken, store.Load().Token);
+        Assert.Equal(retained, Assert.Single(store.Load().OtherComputers!).Token);
+        Assert.False(hub.IsOpen);
+    });
+
+    // Use the real phone store and picker, with only Microsoft's HTTPS hop and browser replaced.
+    private sealed class TunnelDevices(MobileSettingsStore storage, FakeLumiDesktop pc) : HubDeviceStore, IPhoneTunnelPlatform
+    {
+        private readonly PhoneHubDeviceStore _phone = new(storage);
+        private PhoneTunnelStore? _tunnels;
+        public override bool IsDesktop => false;
+        public override RemoteNetwork Network => _phone.Network;
+        public override IEnumerable<RemoteComputer> Computers => _phone.Computers;
+        public override Task<MobileConnectionSettings> LoadAsync(RemoteComputer computer) => _phone.LoadAsync(computer);
+        public override Task RememberAsync(MobileConnectionSettings settings) => _phone.RememberAsync(settings);
+        public override Task ForgetAsync(RemoteComputer computer) => _phone.ForgetAsync(computer);
+        public override Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? client, CancellationToken ct) =>
+            _phone.DiscoverAsync(client, ct);
+        public override LumiRemoteClient CreateClient(MobileConnectionSettings settings) =>
+            new(settings.DeviceId, settings.DeviceName, (_tunnels ??= new(this)).CreateHandler(new TestRelay(pc.BaseUrl)));
+
+        public RemoteTunnelAccess? Read(string key) => null;
+        public void Write(string key, RemoteTunnelAccess? access) { }
+        public Task<string?> SignInAsync(string origin, string proof, CancellationToken ct) =>
+            Task.FromResult(pc.Invitation is { } invitation && RemoteTunnelSignIn.Matches(origin, invitation, proof, DateTimeOffset.UtcNow)
+                ? RemoteTunnelSignIn.Protect(new() { Token = "fixture", ExpiresAt = DateTimeOffset.UtcNow.AddDays(1) }, invitation, proof)
+                : null);
+
+        private sealed class TestRelay(string address) : DelegatingHandler(LumiRemoteClient.CreateDefaultHandler())
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                Assert.Equal("tunnel fixture", Assert.Single(request.Headers.GetValues(RemoteTunnelSignIn.AuthorizationHeader)));
+                request.Headers.Remove(RemoteTunnelSignIn.AuthorizationHeader);
+                request.RequestUri = new Uri(address + request.RequestUri!.PathAndQuery);
+                return base.SendAsync(request, ct);
+            }
+        }
+    }
+
     private sealed class WebPickerHost(string origin) : IMobileHostEnvironment
     {
         public bool HasFixedEndpoint => true;

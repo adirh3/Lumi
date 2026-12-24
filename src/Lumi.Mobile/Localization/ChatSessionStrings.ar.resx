@@ -465,8 +465,26 @@
   <data name="Continue" xml:space="preserve">
     <value>متابعة</value>
   </data>
-  <data name="TailscaleAdvice" xml:space="preserve">
-    <value>لاتصال خاص من أي مكان، أبقِ Tailscale متصلًا على الجهازين.</value>
+  <data name="PhoneNetworkAdvice" xml:space="preserve">
+    <value>استخدم Tailscale على الجهازين أو امسح رمز QR لتطبيق Android للاتصال عبر Dev Tunnel.</value>
+  </data>
+  <data name="TunnelScan" xml:space="preserve">
+    <value>للاتصال عبر Dev Tunnel، امسح رمز QR لتطبيق Android في الإعدادات ← الأجهزة على الكمبيوتر.</value>
+  </data>
+  <data name="TunnelSignIn" xml:space="preserve">
+    <value>تسجيل الدخول باستخدام Microsoft</value>
+  </data>
+  <data name="TunnelReplacePairing" xml:space="preserve">
+    <value>هل تريد إقران هذا الهاتف مجددًا؟ إذا قبل الكمبيوتر رمز QR الجديد، سيستبدل الهاتف الاتصال المحفوظ ويمحو النسخ المحلية من محادثات هذا الكمبيوتر ومسوداته. لن تتغير المحادثات على الكمبيوتر.</value>
+  </data>
+  <data name="TunnelConfirm" xml:space="preserve">
+    <value>سجّل الدخول بحساب Microsoft نفسه المستخدم على الكمبيوتر، ثم اضغط على فتح Lumi في المتصفح.</value>
+  </data>
+  <data name="TunnelReturn" xml:space="preserve">
+    <value>عُد إلى تطبيق Android لإكمال الاتصال.</value>
+  </data>
+  <data name="TunnelFailed" xml:space="preserve">
+    <value>تعذّر الاتصال. عُد إلى Lumi وحاول مرة أخرى.</value>
   </data>
   <data name="UseLocalWifi" xml:space="preserve">
     <value>استخدام Wi-Fi محلي بدلًا من ذلك</value>

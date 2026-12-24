@@ -482,6 +482,8 @@ public static class MobilePlatformServices
 
     public static IPhoneNotificationPlatform Notifications { get; set; } = new DefaultPhoneNotificationPlatform();
 
+    internal static PhoneTunnelStore? PhoneTunnels { get; set; }
+
     internal static INativeTextInputOverlayPresenter TextInputOverlayPresenter { get; set; } =
         new DefaultNativeTextInputOverlayPresenter();
 

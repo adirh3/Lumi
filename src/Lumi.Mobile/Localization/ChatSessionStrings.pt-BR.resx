@@ -185,7 +185,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>Use o endereço mostrado pelo Lumi Desktop.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>ex.: 100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>Continuar</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>Para uma conexão privada de qualquer lugar, mantenha o Tailscale conectado nos dois dispositivos.</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>Use o Tailscale nos dois dispositivos ou leia o código QR do aplicativo Android para usar o Dev Tunnel.</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>Para usar o Dev Tunnel, leia o código QR do aplicativo Android em Configurações → Dispositivos no computador.</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>Entrar com a Microsoft</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>Emparelhar este telefone novamente? Se o computador aceitar o novo código QR, o telefone substituirá a conexão salva e apagará as conversas e os rascunhos locais desse computador. As conversas no computador não mudarão.</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>Use a mesma conta Microsoft do computador e toque em Abrir Lumi no navegador.</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>Volte ao aplicativo Android para concluir a conexão.</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>Não foi possível conectar. Volte ao Lumi e tente novamente.</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>Usar Wi-Fi local</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>O tráfego do Wi-Fi local não é criptografado. Use apenas uma rede confiável.</value></data>
   <data name="FindNearby" xml:space="preserve"><value>Encontrar Lumi por perto</value></data>

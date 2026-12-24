@@ -185,7 +185,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>Use the address shown by Lumi Desktop.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>e.g. 100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>Continue</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>For a private connection from anywhere, keep Tailscale connected on both devices.</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>Use Tailscale on both devices, or scan the Android app QR code for Dev Tunnel.</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>For Dev Tunnel, scan the Android app QR code in Settings → Devices on your computer.</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>Sign in with Microsoft</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>Pair this phone again? If the computer accepts the new QR code, this phone will replace the saved connection and clear its local chats and drafts. Chats on the computer won’t change.</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>Use the same Microsoft account as on your computer, then tap Open Lumi in your browser.</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>Return to the Android app to finish connecting.</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>Couldn’t connect. Return to Lumi and try again.</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>Use local Wi-Fi instead</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>Local Wi-Fi traffic is unencrypted. Only use a network you trust.</value></data>
   <data name="FindNearby" xml:space="preserve"><value>Find Lumi nearby</value></data>

@@ -1109,7 +1109,8 @@ public sealed partial class MobileShellViewModel :
 
     public bool CanReloadWebApp => _reloadWebApp is not null;
 
-    public bool ShowGatewaySignInAction => IsGatewaySignInRequired && (_signInToGateway is not null || IsDesktopHub);
+    public bool ShowGatewaySignInAction => IsGatewaySignInRequired
+        && (_signInToGateway is not null || IsDesktopHub || Client.PhoneTunnel is { IsPaired: true });
 
     private bool CanStartWebAppUpdate =>
         _applyWebAppUpdate is not null
@@ -1242,7 +1243,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     [RelayCommand]
-    private void SignInToGateway()
+    private async Task SignInToGatewayAsync()
     {
         if (!ShowGatewaySignInAction)
             return;
@@ -1253,6 +1254,25 @@ public sealed partial class MobileShellViewModel :
             return;
         }
         SaveResumeState();
+        if (Client.PhoneTunnel is { IsPaired: true } tunnel && Client.BaseUrl is { } origin)
+        {
+            try
+            {
+                await tunnel.SignInAsync(origin, null, _lifetime.Token);
+                if (!_lifetime.IsCancellationRequested && Client.BaseUrl == origin)
+                {
+                    if (NotificationsEnabled)
+                        ApplyNotificationConnection();
+                    await RetryConnectionAsync();
+                }
+            }
+            catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or OperationCanceledException)
+            {
+                ConnectionMessage = ex is OperationCanceledException ? Strings.Get("TunnelFailed") : ex.Message;
+            }
+            return;
+        }
         _signInToGateway?.Invoke();
     }
 
@@ -2630,7 +2650,10 @@ public sealed partial class MobileShellViewModel :
         var current = Client.BaseUrl is { Length: > 0 } baseUrl
             ? LumiRemoteClient.NormalizeBaseUrl(baseUrl)
             : "";
-        if (string.Equals(current, request.BaseUrl, StringComparison.OrdinalIgnoreCase))
+        // An offline revocation can outlast the phone's tunnel grant. The old pairing
+        // then can't get through the gateway even to learn that it was revoked.
+        if (string.Equals(current, request.BaseUrl, StringComparison.OrdinalIgnoreCase)
+            && (IsConnected || request.Invitation is null || Client.PhoneTunnel is not { IsPaired: true }))
             return Task.CompletedTask;
 
         if (Hub is not null)
@@ -2654,7 +2677,7 @@ public sealed partial class MobileShellViewModel :
         _settings.Token = Client.Token ?? "";
         _settings.HostName = hostName;
         if (Hub is { IsDesktop: false })
-            _settings.DiscoverOnLocalNetwork = HubPickerViewModel.NetworkOf(baseUrl) == RemoteNetwork.LocalNetwork;
+            _settings.DiscoveryNetwork = HubPickerViewModel.NetworkOf(baseUrl) ?? RemoteNetwork.Tailscale;
         await _store.SavePairingAsync(_settings);
 
         // A phone that keeps its chats keeps the new PC's too.
@@ -3156,6 +3179,7 @@ public sealed partial class MobileShellViewModel :
         _settings.HostName = "";
         _store.Save(_settings);
 
+        Client.PhoneTunnel?.Forget();
         Client.Configure("", null);
         IsPaired = false;
         IsConnected = false;

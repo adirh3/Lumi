@@ -199,15 +199,14 @@
                             Classes="touch accent"
                             HorizontalAlignment="Stretch"
                             HorizontalContentAlignment="Center"
-                            Content="{loc:Str Continue}"
+                            Content="{Binding ContinueLabel}"
                             IsDefault="True"
                             Command="{Binding ConnectManuallyCommand}" />
-                    <TextBlock Text="{loc:Str TailscaleAdvice}"
-                               Classes="supporting" />
+                    <TextBlock Text="{Binding NetworkAdvice}" Classes="supporting" TextWrapping="Wrap" />
                   </StackPanel>
                 </Border>
 
-                <Border Margin="0,2,0,0" Padding="0,12,0,0">
+                <Border Margin="0,2,0,0" Padding="0,12,0,0" IsVisible="{Binding !IsTunnelAddress}">
                   <StackPanel Spacing="8">
                     <ToggleSwitch Content="{loc:Str UseLocalWifi}"
                                   IsChecked="{Binding AllowInsecureLanDiscovery}" />

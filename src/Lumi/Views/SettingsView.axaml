@@ -343,7 +343,7 @@
                         Classes.selected="{Binding IsMobileDevTunnelSelected}"
                         Content="{loc:Str Remote_TransportDevTunnelShortTitle}"
                         AutomationProperties.Name="{loc:Str Remote_TransportDevTunnelTitle}"
-                        AutomationProperties.HelpText="{loc:Str Remote_TransportWebOnly}"
+                        AutomationProperties.HelpText="{loc:Str Remote_TransportDevTunnelDesc}"
                         Command="{Binding SelectMobileDevTunnelCommand}" />
                 <Button x:Name="MobileUseLocalNetworkButton" Classes="subtle device-choice"
                         Classes.selected="{Binding IsMobileLocalNetworkSelected}"
@@ -447,8 +447,6 @@
                 </Expander>
               </StackPanel>
             </Border>
-            <TextBlock IsVisible="{Binding IsMobileDevTunnelSelected}" Classes="st-row-caption"
-                       Text="{loc:Str Remote_SetupWebOnlyDescription}" />
             <TextBlock IsVisible="{Binding IsMobileLocalNetworkSelected}"
                        Text="{loc:Str Remote_TransportLocalWarning}"
                        TextWrapping="Wrap" FontSize="{DynamicResource Font.SizeCaption}"
@@ -551,13 +549,15 @@
                   <TextBlock Text="{Binding MobileSetupDescription}" FontWeight="SemiBold" TextWrapping="Wrap" />
                   <TextBlock x:Name="MobileSetupInstructionsText" Text="{Binding MobileSetupInstructions}"
                              Classes="st-row-caption" />
-                  <TextBlock Text="{loc:Str Remote_SetupPairCode}" Classes="st-row-caption" />
-                  <TextBlock x:Name="RemotePairCodeText" Text="{Binding RemotePairingCode}" FlowDirection="LeftToRight"
-                             AutomationProperties.Name="{loc:Str Remote_SetupPairCode}"
-                             FontSize="{DynamicResource Font.SizeHeadline}" FontWeight="SemiBold" LetterSpacing="4" />
-                  <TextBlock Text="{loc:Str Remote_SetupCodeHelp}" Classes="st-row-caption" />
+                  <StackPanel IsVisible="{Binding !RequiresAndroidQr}" Spacing="6">
+                    <TextBlock Text="{loc:Str Remote_SetupPairCode}" Classes="st-row-caption" />
+                    <TextBlock x:Name="RemotePairCodeText" Text="{Binding RemotePairingCode}" FlowDirection="LeftToRight"
+                               AutomationProperties.Name="{loc:Str Remote_SetupPairCode}"
+                               FontSize="{DynamicResource Font.SizeHeadline}" FontWeight="SemiBold" LetterSpacing="4" />
+                    <TextBlock Text="{loc:Str Remote_SetupCodeHelp}" Classes="st-row-caption" />
+                  </StackPanel>
                   <WrapPanel>
-                    <Button x:Name="MobileSetupCopyButton" Classes="motion-action" Margin="0,0,6,0" Padding="10,4"
+                    <Button x:Name="MobileSetupCopyButton" IsVisible="{Binding !RequiresAndroidQr}" Classes="motion-action" Margin="0,0,6,0" Padding="10,4"
                             Command="{Binding CopyMobileSetupLinkCommand}" Content="{loc:Str Remote_SetupCopyLink}" />
                     <Button x:Name="RemotePairButton" Classes="subtle motion-action" Padding="10,4"
                             Command="{Binding ToggleRemotePairingCommand}" Content="{loc:Str Common_Cancel}" />

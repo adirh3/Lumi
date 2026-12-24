@@ -1134,6 +1134,174 @@ public sealed class RemoteEndToEndTests
         Assert.Null(host.Main.ChatVM.CurrentChat);
     });
 
+    [Fact]
+    public Task AndroidTunnelPairsStreamsSignsInAgainAndHonorsRevocation() => RunAsync(async rig =>
+    {
+        const string origin = "https://lumi-0123456789abcdef0123456789abcdef-47653.uks1.devtunnels.ms";
+        var host = (RemoteDevTunnelHost)typeof(LumiRemoteServer)
+            .GetField("_devTunnel", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(rig.Server)!;
+        var state = new RemoteDevTunnelState(Origin: origin)
+        {
+            IssueConnectAccess = _ => Task.FromResult(new RemoteTunnelAccess
+            {
+                Token = "fixture", ExpiresAt = DateTimeOffset.UtcNow.AddHours(24)
+            })
+        };
+        rig.DataStore.Data.Settings.RemoteUseDevTunnel = true;
+        typeof(RemoteDevTunnelHost).GetField("_state", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, state);
+        using var browser = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
+        await ExerciseAndroidTunnelAsync(rig, origin, new TunnelBrowser(browser, rig.BaseUrl),
+            () => new TestTunnelGateway(rig.BaseUrl));
+    });
+
+    [SkippableFact]
+    public async Task AndroidPhoneOverRealPrivateDevTunnel()
+    {
+        var cli = Environment.GetEnvironmentVariable("LUMI_DEVTUNNEL_TEST_CLI");
+        Skip.If(!File.Exists(cli), "Requires the signed-in Microsoft Dev Tunnel CLI on PATH and LUMI_DEVTUNNEL_TEST_CLI.");
+        Task<string> Run(string[] args, CancellationToken ct) => RemoteDevTunnelCli.RunAsync(cli!, args, ct);
+        var owner = await RemoteDevTunnelHost.EnsureMicrosoftIdentityAsync(Run, () => { }, default);
+        Skip.If(owner is null, "The live test never starts a sign-in.");
+
+        var id = RemoteDevTunnelHost.CreateProfileTunnelId();
+        string? owned = null;
+        try
+        {
+            await RunAsync(async rig =>
+            {
+                try
+                {
+                    await WaitAsync(() => rig.Server.DevTunnelOrigin is not null || rig.Server.DevTunnelError is not null,
+                        "the private relay to start");
+                    Assert.True(rig.Server.DevTunnelOrigin is not null, rig.Server.DevTunnelError);
+                    var origin = rig.Server.DevTunnelOrigin!;
+                    Assert.True(RemoteTunnelSignIn.IsOrigin(origin));
+                    // The test's signed-in owner takes the browser's place at Microsoft's gateway.
+                    // The phone has no grant until the PC answers its proof through that gateway.
+                    using var browser = new HttpClient(new HubDevTunnel(origin, async ct => new HubDevTunnel.Grant(
+                        await RemoteDevTunnelHost.IssueConnectAccessAsync(rig.DataStore.Data.Settings.RemoteDevTunnelId,
+                            rig.Server.Port, owner!.Value, Run, ct),
+                        token => RemoteDevTunnelHost.RequireSameIdentityAsync(Run, owner.Value, token)),
+                        new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false, UseCookies = false }));
+                    await ExerciseAndroidTunnelAsync(rig, origin, new TunnelBrowser(browser, origin));
+                }
+                finally
+                {
+                    var route = rig.DataStore.Data.Settings.RemoteDevTunnelId;
+                    if (route.StartsWith(id + ".", StringComparison.Ordinal))
+                        owned = route;
+                }
+            }, seed: data =>
+            {
+                data.Settings.RemoteUseDevTunnel = true;
+                data.Settings.RemoteDevTunnelId = id;
+            });
+        }
+        finally
+        {
+            if (owned is not null)
+                await RemoteDevTunnelCli.RunAsync(cli!, ["delete", owned], default);
+        }
+    }
+
+    private sealed class TunnelBrowser(HttpClient browser, string address) : IPhoneTunnelPlatform
+    {
+        private readonly Dictionary<string, RemoteTunnelAccess?> _storage = [];
+        public RemoteTunnelAccess? Read(string key) => _storage.GetValueOrDefault(key);
+        public void Write(string key, RemoteTunnelAccess? access) => _storage[key] = access;
+
+        public async Task<string?> SignInAsync(string origin, string proof, CancellationToken ct)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, address + RemoteProtocol.Routes.TunnelSignIn);
+            request.Headers.Add("Origin", origin);
+            request.Headers.Add(RemoteTunnelSignIn.ProofHeader, proof);
+            using var response = await browser.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                return null;
+            response.EnsureSuccessStatusCode();
+            return JsonSerializer.Deserialize(await response.Content.ReadAsStringAsync(ct), RemoteJsonContext.Default.String);
+        }
+    }
+
+    private static async Task ExerciseAndroidTunnelAsync(Rig rig, string origin, TunnelBrowser browser,
+        Func<HttpMessageHandler>? transport = null)
+    {
+        rig.DataStore.Data.Settings.HubEnabled = rig.DataStore.Data.Settings.HubDiscoverable = true;
+        rig.Server.BeginPhoneInvitation();
+        var invite = rig.Server.PhoneInvitation!;
+        var proof = RemoteTunnelSignIn.CreateProof(origin, invite, DateTimeOffset.UtcNow);
+        var settings = rig.PhoneStore.Load();
+        var store = new PhoneTunnelStore(browser);
+        LumiRemoteClient Phone(PhoneTunnelStore credentials) =>
+            new(settings.DeviceId, "Android", credentials.CreateHandler(transport?.Invoke()));
+        var client = Phone(store);
+        await using var shell = new MobileShellViewModel(client, new LumiDiscoveryClient(), rig.PhoneStore);
+        await shell.HandleConnectionLaunchAsync(new(origin, invite));
+        Assert.NotNull(rig.Server.PhoneInvitation);
+        await shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
+        Assert.True(shell.IsPaired, shell.Connect.ErrorText);
+        await WaitAsync(() => shell.IsConnected, "Android's first snapshot");
+        Assert.Null(rig.Server.PhoneInvitation);
+        Assert.Null(await browser.SignInAsync(origin, proof, default));
+        var created = await shell.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.CreateChat) { KeepHostInBackground = true }
+            .With("title", "Android tunnel chat"));
+        Assert.True(created.Ok, created.Error);
+        await WaitAsync(() => shell.ChatList.TotalChats == 1, "a chat list update through the relay");
+        var uploaded = await client.UploadAsync("phone.txt", "phone"u8.ToArray(), default);
+        Assert.True(uploaded.Ok, uploaded.Error);
+        Assert.Equal("phone", await File.ReadAllTextAsync(uploaded.Path!));
+        Assert.Null(rig.Main.ChatVM.CurrentChat);
+#if WINDOWS
+        // WebSocket upgrades don't use the HTTP test hop. Exercise the native socket over real WSS.
+        if (transport is null)
+        {
+            var chat = Assert.Single(rig.DataStore.Data.Chats);
+            Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+            var tab = rig.Main.ChatVM.GetOrCreateBrowserService(chat.Id);
+            var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+            Assert.True(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+            shell.Chat.Reset(chat.Id, chat.Title);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.Id, HasBrowser = true });
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+            Assert.NotNull(shell.Chat.LiveBrowser);
+            await WaitAsync(() => tab.HasLiveView || shell.Chat.LiveBrowser.HasError, "the private WebSocket upgrade");
+            Assert.True(tab.HasLiveView, shell.Chat.LiveBrowser.Error);
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+        }
+#endif
+        await shell.NotifyApplicationDeactivatedAsync();
+        await shell.NotifyApplicationActivatedAsync();
+        await WaitAsync(() => shell.IsConnected, "the foreground stream to return");
+
+        // A fresh process restores the saved grant; the foreground service opens its own client.
+        var saved = rig.PhoneStore.Load();
+        var notificationClient = Phone(new PhoneTunnelStore(browser));
+        notificationClient.Configure(saved.BaseUrl, saved.Token, saved.HostId);
+        var presenter = new RecordingPresenter();
+        await using var service = new PhoneListener(new PhoneNotificationListener(notificationClient,
+            presenter, new PhoneNotificationLedger(null)), notificationClient);
+        service.Listener.Start();
+        await WaitAsync(() => service.Listener.State == PhoneNotificationLinkState.Connected, "Android notifications");
+        var test = await client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.TestNotification), default);
+        Assert.True(test.Ok, test.Error);
+        await WaitAsync(() => presenter.Shown.Count == 1, "the notification on the second stream");
+
+        await client.StopEventStreamAsync();
+        store.Forget(origin, saved.Token);
+        client.Configure(saved.BaseUrl, saved.Token, saved.HostId);
+        Assert.Null(await client.HelloAsync(origin, default));
+        Assert.Equal(RemoteLinkState.GatewaySignInRequired, client.State);
+        await WaitAsync(() => shell.ShowGatewaySignInAction, "the phone's sign-in action");
+        Assert.Equal(saved.Token, rig.PhoneStore.Load().Token);
+        await shell.SignInToGatewayCommand.ExecuteAsync(null);
+        await WaitAsync(() => shell.IsConnected, "signing in again without re-pairing");
+        Assert.Equal(saved.Token, rig.PhoneStore.Load().Token);
+        await rig.Server.RevokeDeviceAsync(client.DeviceId);
+        await WaitAsync(() => !shell.IsPaired && service.Listener.State == PhoneNotificationLinkState.Unpaired,
+            "the revoked pairing to leave both streams");
+        Assert.Null(await browser.SignInAsync(origin, RemoteTunnelSignIn.CreateProof(origin, saved.Token, DateTimeOffset.UtcNow), default));
+    }
+
     // Stand in only for Microsoft's HTTPS hop. The request still goes through the real client,
     // the native tunnel handler, the loopback listener and Lumi's own pairing/authorization.
     private sealed class TestTunnelGateway(string address) : DelegatingHandler(

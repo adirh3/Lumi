@@ -215,8 +215,10 @@ public static class RemoteProtocol
         /// <summary>Unauthenticated: exchanges a pairing code for a long-lived device token.</summary>
         public const string Pair = "/lumi/pair";
 
-        /// <summary>Authenticated PWA enrollment/renewal on the desktop's active private Dev Tunnel.</summary>
+        /// <summary>Authenticated phone renewal on the desktop's active private Dev Tunnel.</summary>
         public const string TunnelAccess = "/lumi/tunnel-access";
+        /// <summary>Browser handoff for an invited or already paired native phone.</summary>
+        public const string TunnelSignIn = "/lumi/tunnel-sign-in";
 
         /// <summary>Authenticated snapshot of everything the client needs to render.</summary>
         public const string Snapshot = "/lumi/snapshot";

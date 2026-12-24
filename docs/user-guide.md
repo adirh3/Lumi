@@ -1481,10 +1481,11 @@ If a chat there needs a [tool approval](#tool-approvals), give it on that
 computer; from here the chat only shows that it waits for you.
 
 On Android, keep your existing pairing or use the Android setup below. Tap the
-computer name above your chats to switch. Choose **Tailscale** or **Local Wi-Fi**
+computer name above your chats to switch. Choose **Tailscale**, **Dev Tunnel** or **Local Wi-Fi**
 in the picker. A connected Tailscale PC with Devices enabled can suggest other
 available Lumi computers. Select another computer and approve there once, or
 scan its own phone invitation. Each connection works directly afterwards.
+For each new Dev Tunnel computer, scan its own **Android app** QR and sign in.
 Notifications follow the selected PC.
 Removing a saved connection from the switcher only forgets it on this device.
 To revoke access, expand **Access this computer** on the computer you connected
@@ -1591,10 +1592,12 @@ The invitation pairs the phone without entering a code or approving a second
 time on the PC. **Open Lumi** falls back to the official APK download if the
 app isn't installed, never an app-store listing.
 
-The QR and fallback code work only once between them and expire together
-after five minutes. If installation takes longer, show a new QR. The copied
-setup link contains only the address, not the invitation. You can also enter
-the PC's address manually and approve the request on the PC.
+The QR expires after five minutes. If installation takes longer, show a new QR.
+For **Dev Tunnel**, use the QR, not a typed address. Tap **Sign in with Microsoft**
+in Lumi, use the computer owner's account in your browser, then tap **Open Lumi**.
+On Tailscale and local Wi-Fi, the QR and fallback code work only once between them.
+The copied setup link contains only the address, not the invitation. On these
+networks you can also enter the PC's address manually and approve the request on the PC.
 
 From another Android app, choose **Share > Lumi** to bring one or more files, a link,
 or text into Lumi. Choose an existing conversation from the list (or search for it),
@@ -2106,8 +2109,8 @@ adb shell am start -n com.lumi.mobile/crc6470d511f2159c9bd9.MainActivity --ez lu
 
 On a Windows PC, open **Settings → Devices → Access this computer** and enable **Allow viewing and controlling
 signed-in browser tabs** under the paired device you trust. This gives that device access to
-the websites and accounts open in Lumi, not to the rest of the desktop. Use Tailscale (Android
-app or web app) or a private Microsoft Dev Tunnel (web app only). The option isn’t available
+the websites and accounts open in Lumi, not to the rest of the desktop. Use Tailscale
+or a private Microsoft Dev Tunnel in either phone app. The option isn’t available
 over unencrypted local Wi-Fi.
 
 When a chat has a browser, tap the **globe** in its header, or open a running browser
@@ -2311,13 +2314,12 @@ keep their own restricted tool lists.
 
 ### Private mobile web app with Microsoft Dev Tunnels
 
-The existing Avalonia mobile PWA also works over a **private Microsoft Dev
-Tunnel**, without Tailscale on the phone. In **Settings > Devices**, choose
+The Android app and the mobile web app both work over a **private Microsoft
+Dev Tunnel**, without Tailscale on the phone. In **Settings > Devices**, choose
 **Dev Tunnel** and make the computer available.
 
 The connection selector has **Off**, **Tailscale**, **Dev Tunnel** (Microsoft
-sign-in) and **Local Wi-Fi**. Dev Tunnel supports the web app and desktop switcher, not the native
-Android app. Retry appears only when a private tunnel actually needs attention.
+sign-in) and **Local Wi-Fi**. Retry appears only when a private tunnel actually needs attention.
 
 With **Tailscale → Web app**, scan the single-use QR code to pair. A copied
 link opens Lumi without granting access: tap **Request approval** and compare
@@ -2374,15 +2376,25 @@ Desktop setup is guided after selecting **Dev Tunnel**:
    The visible sign-in flow allows up to 15 minutes for account selection and MFA,
    rather than canceling a still-valid Microsoft code after five minutes.
    **Cancel setup** cancels the owned operation without closing your browser.
-3. When the tunnel is ready, choose **Web app** under **Connect your phone**
+3. When the tunnel is ready, choose **Android app** or **Web app** under **Connect your phone**
    to issue a single-use invitation for the phone.
-4. Scan the QR and sign in with **the same account**. If sign-in returns you
-   to the plain address, request approval on the PC or use the fallback code.
+4. Scan the QR and sign in with **the same account**. If sign-in returns you to the
+   plain address, scan a fresh QR. In the web app you can also request approval
+   on the PC or use the fallback code.
+5. For Android, tap **Open Lumi** after installation. Check the address in Lumi,
+   tap **Sign in with Microsoft**, then **Open Lumi** in the browser. Keep the
+   browser and the app in the same Android profile. After setup you use the
+   native app, including its offline copy, notifications and file picker.
+   If you were away long enough for access to expire, tap **Sign in again**
+   in Lumi. This reconnects the same pairing; it doesn't require a new QR.
+   If the computer revoked the phone while it was offline, scan a fresh Android
+   QR and confirm pairing again. Canceling or failing sign-in keeps the old
+   local copy. Successful replacement clears only that computer's local chats
+   and drafts, not the chats on the computer or any other pairing.
 
 Only the current setup step is shown. Browser fallbacks and error details stay
 collapsed until needed. Once connected, the setup card is replaced by the
-**Web app** button; the Android app is hidden because only the web app can
-use this transport on a phone. This happens on startup and when remote access
+available phone apps. This happens on startup and when remote access
 is re-enabled, not only when the connection method is first selected.
 The open Devices settings page brings the QR and pairing-code panel into view
 when it is ready; background setup does not navigate away from another page.
@@ -2412,9 +2424,12 @@ Lumi creates or reuses only its own profile-specific tunnel and verifies that
 hosting**. Unexpected ports, protocols, permissions, account changes, or cluster
 relocation stop setup rather than silently changing the access policy.
 It never enables anonymous or organization/tenant-wide access or reuses a
-tunnel with unknown permissions. Pairing also lets that browser remember a
-short-lived Microsoft **connect-only** credential for the PC's private tunnel.
-The PC issues it only to a currently paired device at the active tunnel origin.
+tunnel with unknown permissions. The phone can remember a short-lived Microsoft
+**connect-only** credential for the PC's private tunnel. The PC issues it only
+on the active tunnel to a paired phone or, during Android setup, to the holder
+of a current QR invitation. Android protects it with the system Keystore and
+renews it through the PC while connected. The browser does not share its cookies
+with the Android app.
 An already-paired browser gets it on its next successful connection; no new code
 or separate setting is needed.
 It authorizes reaching the tunnel, not reading chats or running commands: those
@@ -2617,8 +2632,7 @@ An app update stays ready until the old app has closed or you choose **Update no
 Long-lived web requests use the CLI's disabled relay request timeout; Lumi's own
 request/body limits and SSE silence deadlines remain in force.
 
-Dev Tunnels is a Microsoft preview service without a production SLA. This mode
-is for the **PWA**, not the native Android transport. Existing Tailscale and
+Dev Tunnels is a Microsoft preview service without a production SLA. Tailscale and
 explicit local-network connections are unchanged and remain available separately.
 Developer builds need the browser assets published to the desktop executable's
 `remote-web` directory (or `LUMI_REMOTE_WEB_ROOT`); release packages include them.

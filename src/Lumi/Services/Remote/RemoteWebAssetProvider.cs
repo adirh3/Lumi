@@ -25,6 +25,7 @@ internal sealed class RemoteWebAssetProvider
     public bool HasWebApp => _assets.ContainsKey("index.html") && _assets.ContainsKey("main.js")
         && _assets.ContainsKey("_framework/dotnet.js");
     public bool HasAndroidInstaller => _assets.ContainsKey("android.html") && _assets.ContainsKey("android-install.js");
+    public bool HasAndroidSignIn => _assets.ContainsKey("android-sign-in.html") && _assets.ContainsKey("android-sign-in.js");
 
     public static RemoteWebAssetProvider? TryCreate()
     {

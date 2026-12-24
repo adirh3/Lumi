@@ -466,6 +466,22 @@ public sealed class SettingsMobileNavigationTests
                     Assert.InRange(pairingOrigin.Y, 0, scroller.Bounds.Height);
                     Assert.True(pairingOrigin.Y + pairingText.Bounds.Height <= scroller.Bounds.Height + 1);
                     var setupUrl = settings.MobileSetupUrl;
+                    data.Settings.HubEnabled = data.Settings.HubDiscoverable = true;
+                    settings.RefreshRemoteState(DateTimeOffset.UtcNow);
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    var android = view.FindSettingsControl<Button>("MobileAndroidSetupButton")!;
+                    Assert.True(android.IsEffectivelyVisible);
+                    android.Command!.Execute(null);
+                    window.UpdateLayout();
+                    Assert.True(settings.RequiresAndroidQr);
+                    Assert.False(pairingText.IsEffectivelyVisible);
+                    Assert.Contains("/app/android.html?", settings.MobileSetupUrl);
+                    Assert.DoesNotContain(RemoteProtocol.InvitationFragment, settings.MobileSetupUrl);
+                    Assert.NotNull(server.PhoneInvitation);
+                    Assert.Equal(settings.MobileSetupUrl + RemoteProtocol.InvitationFragment + server.PhoneInvitation,
+                        settings.MobileSetupQrValue);
+                    data.Settings.HubEnabled = data.Settings.HubDiscoverable = false;
                     settings.RemoteAccessEnabled = false;
                     Assert.False(settings.IsMobileSetupActive);
                     Assert.False(settings.IsMobileSetupReady);
