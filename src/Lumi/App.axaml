@@ -177,7 +177,7 @@
     </Style>
 
     <!-- The rows of a work card, shared by the chat, the agent run page and the phone. -->
-    <StyleInclude Source="avares://Lumi.ChatUI/Styles/WorkRows.axaml" />
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkRows.axaml" />
     <!-- Images a step created: rounded thumbnails in a row that wraps, each opening its image. -->
     <Style Selector="ItemsControl#GeneratedImages.generated-images">
       <Setter Property="ItemsPanel">

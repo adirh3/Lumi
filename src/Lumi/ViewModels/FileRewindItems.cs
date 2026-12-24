@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;

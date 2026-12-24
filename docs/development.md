@@ -1055,10 +1055,10 @@ Remote transcript windows combine paged SQLite history and the chat's live recor
 desktop view's message list. The latest window can show a streaming reply, but its read
 acknowledgement stops before that reply, even if a queued follow-up has already recorded it.
 
-### Chat pieces shared with the desktop
+### UI pieces shared with the desktop
 
-Each app keeps its own view models, scrolling, composer behavior and navigation. What a piece of the
-chat looks like lives once, in `src/Lumi.ChatUI`, and both draw it:
+Each app keeps its own view models, scrolling, composer behavior and navigation. What a shared piece
+looks like lives once, in `src/Lumi.UI`, and both draw it. Generic controls belong in Strata.
 
 ```mermaid
 flowchart LR
@@ -1070,10 +1070,16 @@ flowchart LR
     Contract --> Template[Shared templates]
 ```
 
-Today that is Lumi's work. To change how it looks, edit the template or style there; to change what it
-says, groups or folds, edit `TranscriptBuilder`. Both apps follow either. A size that must differ under a
-finger is a Strata token (`*.Work*`) that `Density.Touch.axaml` restates. Moving in another piece takes
-three steps, each checked on its own:
+A template never fetches. It asks through its contract, as opening a card sets `IsExpanded`, and the item
+behind it gets the data with a loader it was given: the desktop builds an older exchange's steps from its
+stored messages (`TurnSummaryItem.DeferInnerItems`), and the phone reads them from the PC (`WorkSource`).
+Nor does a template ask whether it is remote: what an app can't do yet is null in its item, and the
+template leaves it out.
+
+Today that is Lumi's work in a chat. To change how it looks, edit the template or style there; to change
+what it says, groups or folds, edit `TranscriptBuilder`. Both apps follow either. A size that must differ
+under a finger is a Strata token (`*.Work*`) that `Density.Touch.axaml` restates. Moving in another piece
+takes three steps, each checked on its own:
 
 1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
    they were, at 125% and 150% scale too, where a margin split in two rounds differently.
@@ -1464,7 +1470,7 @@ src/Lumi/
 ├── Services/        — CopilotService, DataStore (JSON + SQLite chats), SystemPromptBuilder
 ├── ViewModels/      — MVVM ViewModels with CommunityToolkit.Mvvm generators
 └── Views/           — Avalonia XAML views + code-behind
-src/Lumi.ChatUI/     — Chat pieces drawn once for the desktop and the phone, web and Devices app
+src/Lumi.UI/         — UI pieces drawn once for the desktop and the phone, web and Devices app
 ```
 
 Settings, projects, skills, agents and memories are saved in `%AppData%/Lumi/data.json`. Chats and their

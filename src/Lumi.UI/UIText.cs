@@ -1,10 +1,10 @@
-namespace Lumi.ChatUI;
+namespace Lumi.UI;
 
 /// <summary>
-/// The words the shared chat UI shows itself. Each app sets these once, before it loads its first view, to
+/// The words the shared UI shows itself. Each app sets these once, before it loads its first view, to
 /// its own translations; the names are the desktop's.
 /// </summary>
-public static class ChatText
+public static class UIText
 {
     public static Func<string, string> Lookup { get; set; } = static key => key;
 
@@ -17,5 +17,5 @@ public sealed class StrExtension(string key)
 {
     public string Key { get; } = key;
 
-    public object ProvideValue(IServiceProvider services) => ChatText.Lookup(Key);
+    public object ProvideValue(IServiceProvider services) => UIText.Lookup(Key);
 }

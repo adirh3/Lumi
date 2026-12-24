@@ -2,8 +2,8 @@
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                xmlns:sc="using:StrataTheme.Controls"
                xmlns:conv="using:Lumi.Converters"
-               xmlns:ui="using:Lumi.ChatUI"
-               x:Class="Lumi.ChatUI.WorkRowTemplates">
+               xmlns:ui="using:Lumi.UI"
+               x:Class="Lumi.UI.WorkRowTemplates">
 
     <!-- A command: its name and line, opening onto its console. -->
     <DataTemplate DataType="ui:ITerminalStep">

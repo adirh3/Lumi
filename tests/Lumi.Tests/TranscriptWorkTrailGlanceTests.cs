@@ -12,7 +12,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Converters;
 using Lumi.Models;
 using Lumi.Services;

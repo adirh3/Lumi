@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- The chat's look, shared by the desktop's chat (Lumi) and the phone, web and Devices one
-       (Lumi.Mobile). It references neither, so a shared piece can only use what its contract gives it. -->
+  <!-- Lumi's own pieces of UI, drawn once for the desktop (Lumi) and the phone, web and Devices app
+       (Lumi.Mobile); generic controls belong in Strata. It references neither app, so a shared piece can
+       only use what its contract gives it. -->
   <PropertyGroup>
     <TargetFrameworks>net8.0;net11.0</TargetFrameworks>
     <Nullable>enable</Nullable>

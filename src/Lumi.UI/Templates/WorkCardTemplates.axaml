@@ -3,8 +3,8 @@
                xmlns:sc="using:StrataTheme.Controls"
                xmlns:conv="using:Lumi.Converters"
                xmlns:lc="using:Lumi.Views.Controls"
-               xmlns:ui="using:Lumi.ChatUI"
-               x:Class="Lumi.ChatUI.WorkCardTemplates">
+               xmlns:ui="using:Lumi.UI"
+               x:Class="Lumi.UI.WorkCardTemplates">
     <!-- ── Reasoning block ──────────────────────────── -->
     <DataTemplate DataType="ui:IReasoning">
       <sc:StrataThink Label="{ui:Str Tool_ReasoningLabel}"
@@ -161,7 +161,7 @@
       <sc:StrataTurnSummary Label="{Binding Label}"
                             IsExpanded="{Binding IsExpanded}"
                             HasFailures="{Binding HasFailures}"
-                            Classes.motion-disabled="{Binding $self.(ui:ChatMotion.IsOff)}">
+                            Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
         <sc:StrataTurnSummary.Content>
           <!-- Long work scrolls within a bounded area, so the row's header is never far away. The
                steps appear from the top a few at a time, so opening hours of work stays instant. -->

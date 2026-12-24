@@ -46,7 +46,7 @@ $run = Join-Path ([IO.Path]::GetFullPath($OutputRoot)) (
 $stamp = Join-Path $ArtifactsPath 'memory-check-build.json'
 
 # A reused binary must match the current source, including uncommitted and untracked code.
-$inputRoots = @('src\Lumi', 'src\Lumi.ChatUI', 'src\Lumi.Generators', 'src\Lumi.Remote.Protocol', 'Strata\src', 'build\Copilot')
+$inputRoots = @('src\Lumi', 'src\Lumi.UI', 'src\Lumi.Generators', 'src\Lumi.Remote.Protocol', 'Strata\src', 'build\Copilot')
 $inputs = foreach ($root in $inputRoots) {
     Get-ChildItem -LiteralPath (Join-Path $repo $root) -Recurse -File |
         Where-Object { $_.Extension -in '.cs', '.axaml', '.csproj', '.props', '.targets', '.json' -and

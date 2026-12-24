@@ -1961,9 +1961,9 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="Opacity" Value="0.7" />
     </Style>
-    <!-- Everything Lumi did: the desktop's own cards and rows, at this size (Lumi.ChatUI). -->
-    <StyleInclude Source="avares://Lumi.ChatUI/Styles/WorkCards.axaml" />
-    <StyleInclude Source="avares://Lumi.ChatUI/Styles/WorkRows.axaml" />
+    <!-- Everything Lumi did: the desktop's own cards and rows, at this size (Lumi.UI). -->
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkCards.axaml" />
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkRows.axaml" />
 
     <!-- Files Lumi made or used: the glass chip, the file's type on a quiet tile, no status stripe. -->
     <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Border#PART_Root">

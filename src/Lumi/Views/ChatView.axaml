@@ -13,8 +13,8 @@
              x:Class="Lumi.Views.ChatView"
              x:DataType="vm:ChatViewModel"
              x:CompileBindings="True"
-             xmlns:ui="using:Lumi.ChatUI"
-             ui:ChatMotion.IsOff="{Binding !AreAnimationsEnabled}">
+             xmlns:ui="using:Lumi.UI"
+             ui:UIMotion.IsOff="{Binding !AreAnimationsEnabled}">
 
   <UserControl.Resources>
     <conv:ModelDisplayConverter x:Key="ModelDisplayConverter" />
@@ -765,7 +765,7 @@
       <Setter Property="IsVisible" Value="True" />
     </Style>
     <!-- Transcript work on glass, shared with the phone. -->
-    <StyleInclude Source="avares://Lumi.ChatUI/Styles/WorkCards.axaml" />
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkCards.axaml" />
     <!-- An open question gets room for its options; once answered it folds to one line. -->
     <Style Selector="sc|StrataQuestionCard:not(:answered)">
       <Setter Property="MinWidth" Value="420" />

@@ -3,7 +3,7 @@ using System.ComponentModel;
 using System.Windows.Input;
 using StrataTheme.Controls;
 
-namespace Lumi.ChatUI;
+namespace Lumi.UI;
 
 // What the shared work templates bind to. Each app's own items implement these: the desktop's from the
 // chat's messages, the phone's from what the PC sends. A template shows a contract and nothing else, so

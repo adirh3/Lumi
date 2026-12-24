@@ -24,7 +24,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using Lumi.Mobile.Behaviors;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Remote.Protocol;
 using Lumi.Views;
 using StrataTheme.Animation;

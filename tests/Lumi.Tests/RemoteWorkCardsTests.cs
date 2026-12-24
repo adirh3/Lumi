@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Mobile.ViewModels;
 using Lumi.Models;

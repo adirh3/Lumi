@@ -3,7 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Mobile.Appearance;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.Localization;
@@ -33,8 +33,8 @@ public partial class App : Application
 
     public override void Initialize()
     {
-        ChatText.Lookup = ChatSessionStrings.Get;
-        ChatText.Language = static () => ChatSessionStrings.Language;
+        UIText.Lookup = ChatSessionStrings.Get;
+        UIText.Language = static () => ChatSessionStrings.Language;
         AvaloniaXamlLoader.Load(this);
     }
 

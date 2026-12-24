@@ -1,6 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Mobile.ViewModels;
 using Lumi.ViewModels;
 
@@ -18,7 +18,7 @@ public partial class MainWindow
         // A shell's view belongs to its session, so another session gets a view of its own.
         var host = session is null ? null : new RemoteChatHost { DataContext = session };
         if (host is not null)
-            ChatMotion.SetIsOff(host, DataContext is MainViewModel { ChatVM.AreAnimationsEnabled: false });
+            UIMotion.SetIsOff(host, DataContext is MainViewModel { ChatVM.AreAnimationsEnabled: false });
         this.FindControl<ContentControl>("RemoteExperience")!.Content = host;
         if (session is not null)
             _chatWorkspace?.CloseWorkspacePages();

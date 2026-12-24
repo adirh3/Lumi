@@ -41,7 +41,7 @@ public sealed class AnimationLifecycleRegressionTests
         new("Views/ChatView.axaml", "#SuggestionLoadingRow Border.suggestion-pill.pill-c", 0.3, 0.6, 0.95, HoldUntil: 0.36, PeakAt: 0.74),
         new("Views/ChatView.axaml", "#HeaderGitPill Button.refreshing sc|StrataLineIcon.git-icon", 1, 0.25, 0.9, "Alternate"),
         new("Views/ChatView.axaml", "#ComposerGitChip Button.refreshing sc|StrataLineIcon.git-icon", 1, 0.25, 0.9, "Alternate"),
-        new("../Lumi.ChatUI/Styles/WorkCards.axaml", "#Transcript Border#SingleStepLine.single-step-line", 1, 0.35, 1.6, Easing: "SineEaseInOut"),
+        new("../Lumi.UI/Styles/WorkCards.axaml", "#Transcript Border#SingleStepLine.single-step-line", 1, 0.35, 1.6, Easing: "SineEaseInOut"),
         new("Views/MainWindow.axaml", "Border#PillBusyDot", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#BusyIndicator", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#NeedsYouNowIndicator", 1, 0.35, 0.9, "Alternate"),
@@ -57,7 +57,7 @@ public sealed class AnimationLifecycleRegressionTests
         var sourceRoots = new[]
         {
             Path.Combine(repositoryRoot, "src", "Lumi"),
-            Path.Combine(repositoryRoot, "src", "Lumi.ChatUI"),
+            Path.Combine(repositoryRoot, "src", "Lumi.UI"),
             Path.Combine(repositoryRoot, "Strata", "src", "StrataTheme"),
         };
 
@@ -649,7 +649,7 @@ public sealed class AnimationLifecycleRegressionTests
         var sourceRoots = new[]
         {
             Path.Combine(repositoryRoot, "src", "Lumi"),
-            Path.Combine(repositoryRoot, "src", "Lumi.ChatUI"),
+            Path.Combine(repositoryRoot, "src", "Lumi.UI"),
             Path.Combine(repositoryRoot, "Strata", "src", "StrataTheme"),
         };
         var unsafeFactory = new Regex(

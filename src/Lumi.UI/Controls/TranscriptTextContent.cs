@@ -3,7 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Services;
 using StrataTheme.Controls;
 
@@ -131,7 +131,7 @@ public sealed class TranscriptTextContent : ContentControl
         markdown.InteractionsHosted = DataContext is IInteractiveAnswer;
         markdown.InteractionStates = InteractionStates;
         markdown.CanSubmitInteractions = CanSubmitInteractions;
-        markdown.InteractionLanguage = ChatText.Language();
+        markdown.InteractionLanguage = UIText.Language();
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -166,7 +166,7 @@ public sealed class TranscriptTextContent : ContentControl
             var markdown = Content as StrataMarkdown ?? new StrataMarkdown(virtualizedTranscript: true)
             {
                 PrepareFirstGroupOnly = PrepareFirstGroupOnly,
-                InteractionLanguage = ChatText.Language(),
+                InteractionLanguage = UIText.Language(),
             };
             markdown.Markdown = text;
             // Set as a local value even when it matches: before the control is attached the inherited value

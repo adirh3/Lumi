@@ -73,7 +73,7 @@
   <x:Double x:Key="Touch.IconSize">24</x:Double>
 
   <!-- ── Lumi's work ───────────────────────────────────────────────────────────────────────────
-    The desktop's own cards (Lumi.ChatUI) at touch size: a chip is a 40dp pill whose gaps make it a 48dp
+    The desktop's own cards (Lumi.UI) at touch size: a chip is a 40dp pill whose gaps make it a 48dp
     target, and a card's rows are 48dp. Words take this scale's rungs.
   -->
   <x:Double x:Key="Font.SizeWorkLabel">14.5</x:Double>

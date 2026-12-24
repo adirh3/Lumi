@@ -66,7 +66,7 @@ public sealed class LocalizationCoverageTests
         var files = Directory.EnumerateFiles(Path.Combine(root, "Views"), "*.axaml", SearchOption.AllDirectories)
             .Append(Path.Combine(root, "App.axaml"))
             .Concat(Directory.EnumerateFiles(
-                Path.Combine(RepositoryRoot(), "src", "Lumi.ChatUI", "Templates"), "*.axaml"));
+                Path.Combine(RepositoryRoot(), "src", "Lumi.UI", "Templates"), "*.axaml"));
         var references = 0;
         foreach (var file in files)
         {
@@ -80,14 +80,14 @@ public sealed class LocalizationCoverageTests
         Assert.True(references > 0);
     }
 
-    /// <summary>Both apps draw the shared chat pieces, each with the words of its own catalogs.</summary>
+    /// <summary>Both apps draw the shared pieces, each with the words of its own catalogs.</summary>
     [Fact]
     public void SharedChatMarkupReferencesOnlyKeysThePhoneHasToo()
     {
         var source = Path.Combine(RepositoryRoot(), "src");
         var phone = XDocument.Load(Path.Combine(source, "Lumi.Mobile", "Localization", "ChatSessionStrings.resx"))
             .Descendants("data").Select(entry => (string)entry.Attribute("name")!).ToHashSet(StringComparer.Ordinal);
-        var shared = Directory.EnumerateFiles(Path.Combine(source, "Lumi.ChatUI", "Templates"), "*.axaml")
+        var shared = Directory.EnumerateFiles(Path.Combine(source, "Lumi.UI", "Templates"), "*.axaml")
             .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"\{\w+:Str\s+([A-Za-z_]\w*)"))
             .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
         Assert.NotEmpty(shared);

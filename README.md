@@ -344,7 +344,7 @@ src/Lumi/
   Services/     Agent integration, storage and platform services
   ViewModels/   Chat and application state
   Views/        Avalonia views
-src/Lumi.ChatUI/  Chat pieces shared by the desktop and the phone
+src/Lumi.UI/    UI pieces shared by the desktop and the phone
 ```
 
 See the [architecture reference](docs/development.md#architecture) and

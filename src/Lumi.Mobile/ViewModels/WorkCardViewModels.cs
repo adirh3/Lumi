@@ -4,7 +4,7 @@ using System.Diagnostics;
 using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Lumi.ChatUI;
+using Lumi.UI;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
 using StrataTheme.Controls;
@@ -33,7 +33,7 @@ public sealed record WorkSource(WorkReader ReadAsync, Action? OpenWorkChanged = 
 
 /// <summary>
 /// A card of Lumi's work, as the PC made it (<see cref="RemoteWorkCard"/>). The templates that draw it are the
-/// desktop's own (Lumi.ChatUI) and know it only by its contract. What it holds is read from the PC when it opens,
+/// desktop's own (Lumi.UI) and know it only by its contract. What it holds is read from the PC when it opens,
 /// and again when that changed while it is open. What grows by the word is streamed meanwhile.
 /// </summary>
 public abstract partial class WorkCardViewModel : TranscriptItemViewModel

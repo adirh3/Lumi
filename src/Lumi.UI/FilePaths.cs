@@ -1,4 +1,4 @@
-namespace Lumi.ChatUI;
+namespace Lumi.UI;
 
 /// <summary>A file's folder beside its name. The path is the PC's, whatever this runs on.</summary>
 public static class FilePaths
