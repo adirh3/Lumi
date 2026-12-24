@@ -212,13 +212,15 @@ public sealed class ChatMotionTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task ComposerFocusLine_FollowsFocusVisibilityAndAttachment()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ComposerFocusLine_FollowsFocusVisibilityAndAttachment(bool highlightsMarkdown)
     {
         using var session = HeadlessTestSession.Start();
         await session.Dispatch(async () =>
         {
-            var composer = new StrataChatComposer { Width = 400 };
+            var composer = new StrataChatComposer { Width = 400, HighlightsMarkdown = highlightsMarkdown };
             var outside = new Button { Content = "Outside" };
             var panel = new StackPanel { Children = { composer, outside } };
             var window = new Window { Width = 500, Height = 300, Content = panel };
@@ -251,9 +253,15 @@ public sealed class ChatMotionTests
                 Assert.Equal(input.Bounds.Width - 36, line.Bounds.Width, 3);
                 Assert.Equal(input.Bounds.Bottom, line.Bounds.Bottom, 3);
                 Assert.False(line.IsHitTestVisible);
-                var inputAccent = input.GetVisualDescendants().OfType<Border>().Single(x => x.Name == "FocusAccentBar");
-                Assert.False(inputAccent.IsVisible);
-                Assert.False(LifecycleOpacityPulse.IsRunning(inputAccent));
+                var accents = input.GetVisualDescendants().OfType<Border>().Where(x => x.Name == "FocusAccentBar");
+                if (highlightsMarkdown)
+                    Assert.Empty(accents);
+                else
+                {
+                    var inputAccent = Assert.Single(accents);
+                    Assert.False(inputAccent.IsVisible);
+                    Assert.False(LifecycleOpacityPulse.IsRunning(inputAccent));
+                }
 
                 panel.IsVisible = false;
                 Assert.False(LifecycleOffsetSweep.IsRunning(sweep));

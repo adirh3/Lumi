@@ -11,7 +11,8 @@ public sealed class MobileOnboardingTests
     internal static void WritePhoneAssets(string root)
     {
         Directory.CreateDirectory(Path.Combine(root, "_framework"));
-        foreach (var name in new[] { "index.html", "main.js", "android.html", "android-install.js", Path.Combine("_framework", "dotnet.js") })
+        foreach (var name in new[] { "index.html", "main.js", "android.html", "android-install.js",
+                     "android-sign-in.html", "android-sign-in.js", Path.Combine("_framework", "dotnet.js") })
             File.WriteAllText(Path.Combine(root, name), "fixture");
     }
 

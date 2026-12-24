@@ -378,6 +378,22 @@ public sealed partial class MobileConnectionEfficiencyTests
     }
 
     [Fact]
+    public async Task DesktopTunnelLaunchDoesNotCancelTheFirstGrantAtTheDirectConnectionDeadline()
+    {
+        var time = new ManualTimeProvider();
+        var grant = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktop = new EfficiencyDesktop { HelloHeaders = grant };
+        await using var client = new LumiRemoteClient("pc", "Desktop", desktop, TimeSpan.FromSeconds(20),
+            WaitTimeout, new TrustedRouteVerifier(), time: time) { IsDesktop = true };
+        var hello = client.HelloAsync("https://lumi-11111111111111111111111111111111-47653.euw.devtunnels.ms",
+            default, firstAttempt: true);
+        await WaitUntilAsync(() => desktop.Hellos == 1);
+        time.Advance(TimeSpan.FromSeconds(4));
+        grant.SetResult();
+        Assert.NotNull(await hello.WaitAsync(WaitTimeout));
+    }
+
+    [Fact]
     public async Task PairedLaunchRetriesASilentHelloButGivesTheDesktopTimeToPrepareTheSnapshot()
     {
         using var temp = new TempDirectory();

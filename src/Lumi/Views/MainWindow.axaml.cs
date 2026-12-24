@@ -410,6 +410,8 @@ public partial class MainWindow : DpiAwareWindow
         }
         this.FindControl<ItemsControl>("ChatGroupsHost")?.AddHandler(
             RequestBringIntoViewEvent, OnChatListBringIntoView);
+        this.FindControl<ItemsControl>("ArchivedChatGroupsHost")?.AddHandler(
+            RequestBringIntoViewEvent, OnChatListBringIntoView);
 
         _chatWorkspace = this.FindControl<ChatWorkspaceView>("ChatContentGrid");
         _chatView = _chatWorkspace?.ChatView;
@@ -1353,6 +1355,7 @@ public partial class MainWindow : DpiAwareWindow
 
                 QueueChatListSync(vm, shouldRevealChats);
             };
+            vm.ArchivedChatGroups.CollectionChanged += (_, _) => QueueChatListSync(vm);
         }
     }
 
@@ -2821,6 +2824,9 @@ public partial class MainWindow : DpiAwareWindow
         // Chat from the Tag we stashed on DataContextChanged (falling back to DataContext if present).
         if ((menu.Tag as Chat ?? menu.DataContext as Chat) is Chat chat)
         {
+            if (DataContext is MainViewModel vm && menu.Items.OfType<MenuItem>()
+                .FirstOrDefault(item => item.Name == "ToggleArchiveChatMenuItem") is { } archiveItem)
+                ChatMenuBuilder.UpdateArchiveItem(archiveItem, vm, chat);
             UpdateChatPinMenuItem(menu, chat);
             UpdateChatJobMenuItems(menu, chat);
             TryPopulateChatTagSubmenu(menu, chat);
@@ -2921,7 +2927,7 @@ public partial class MainWindow : DpiAwareWindow
     /// <summary>Handles navigation when a search result is selected from the command palette.</summary>
     private void OnSearchResultSelected(MainViewModel vm, SearchResultItem result)
     {
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(async () =>
         {
             // Navigate to the appropriate tab
             vm.SelectedNavIndex = result.NavIndex;
@@ -2930,7 +2936,10 @@ public partial class MainWindow : DpiAwareWindow
             switch (result.Item)
             {
                 case Chat chat:
-                    vm.OpenChatCommand.Execute(chat);
+                    if (chat.IsArchived)
+                        await vm.RevealChatAsync(chat);
+                    else
+                        vm.OpenChatCommand.Execute(chat);
                     break;
 
                 case Project project:

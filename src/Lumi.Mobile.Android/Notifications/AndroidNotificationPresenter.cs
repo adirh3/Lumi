@@ -336,6 +336,7 @@ internal sealed class AndroidNotificationPresenter(Context context, Func<string>
         {
             PhoneNotificationLinkState.Connected => Strings.Get("NotificationConnected", host),
             PhoneNotificationLinkState.Connecting => Strings.Get("NotificationConnecting", host),
+            PhoneNotificationLinkState.SignInRequired => Strings.Get("MicrosoftSignInAttention"),
             PhoneNotificationLinkState.Unsupported => Strings.Get("NotificationsPcUpdateNeeded", host),
             _ => Strings.Get("NotificationWaiting", host)
         };

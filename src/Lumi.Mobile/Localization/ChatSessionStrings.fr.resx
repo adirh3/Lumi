@@ -174,7 +174,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>Utilisez l’adresse affichée par Lumi sur le bureau.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>ex. 100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>Continuer</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>Pour une connexion privée partout, gardez Tailscale connecté sur les deux appareils.</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>Utilisez Tailscale sur les deux appareils ou scannez le code QR de l’application Android pour Dev Tunnel.</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>Pour Dev Tunnel, scannez le code QR de l’application Android dans Paramètres → Appareils sur votre ordinateur.</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>Se connecter avec Microsoft</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>Associer de nouveau ce téléphone ? Si l’ordinateur accepte le nouveau code QR, le téléphone remplacera la connexion enregistrée et effacera les discussions et brouillons locaux de cet ordinateur. Les discussions sur l’ordinateur resteront intactes.</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>Utilisez le même compte Microsoft que sur votre ordinateur, puis appuyez sur Ouvrir Lumi dans votre navigateur.</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>Revenez à l’application Android pour terminer la connexion.</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>Connexion impossible. Revenez à Lumi et réessayez.</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>Utiliser plutôt le Wi-Fi local</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>Le trafic Wi-Fi local n’est pas chiffré. Utilisez uniquement un réseau de confiance.</value></data>
   <data name="FindNearby" xml:space="preserve"><value>Trouver Lumi à proximité</value></data>

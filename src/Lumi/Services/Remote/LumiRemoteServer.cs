@@ -173,7 +173,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     public bool CanManageSecurityState => _ownsPersistentSecurityState;
     public bool IsSecurityStateReady => _securityStateReady;
     public bool IsWebAppAvailable => _webApp.IsAvailable;
-    internal bool HasAndroidInstaller => _webApp.HasAndroidInstaller;
+    internal bool HasAndroidInstaller => _webApp.HasAndroidInstaller
+        && (!_dataStore.Data.Settings.RemoteUseDevTunnel || _webApp.HasAndroidSignIn);
     public bool IsDevTunnelStarting => _devTunnel.State.IsStarting;
     public bool IsDevTunnelSigningIn => _devTunnel.State.IsSigningIn;
     public bool IsDevTunnelReconnecting => _devTunnel.State.IsReconnecting;
@@ -532,6 +533,9 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         StateChanged?.Invoke();
     }
 
+    // The beacon reads the current name on each request. Only the windows need notifying.
+    internal void NotifyDeviceNameChanged() => StateChanged?.Invoke();
+
     private async Task InitializeRuntimeStateAsync(string epoch)
     {
         try
@@ -721,6 +725,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             _instanceId,
             localAddress,
             () => Port,
+            () => _dataStore.Data.Settings.DeviceDisplayName,
             () => _dataStore.Data.Settings.UserName ?? "") { HasWebApp = IsWebAppAvailable };
         _discovery.Start();
     }
@@ -773,6 +778,10 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         }
 
         if (RemoteWebAppHandler.IsWebPath(path))
+            return RemoteHttpPreflightResult.Allow(0);
+
+        // The signed-in browser carries a proof, not the phone's device token.
+        if (path == RemoteProtocol.Routes.TunnelSignIn)
             return RemoteHttpPreflightResult.Allow(0);
 
         // A web app cannot send custom headers on an upgrade. Only the single-use grant
@@ -891,6 +900,12 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 return;
             }
 
+            if (path == RemoteProtocol.Routes.TunnelSignIn)
+            {
+                await HandleTunnelAccessAsync(context, null, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (path == RemoteProtocol.Routes.BrowserLive)
             {
                 await HandleLiveBrowserAsync(context, cancellationToken).ConfigureAwait(false);
@@ -923,7 +938,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 case RemoteProtocol.Routes.Computers:
                     // The phone's list of computers comes from the network its connected computer is on.
                     var computers = _dataStore.Data.Settings.IsDiscoverable
-                        ? await HubDiscovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken).ConfigureAwait(false)
+                        ? await HubDiscovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken, forPhone: true).ConfigureAwait(false)
                         : [];
                     await context.WriteJsonAsync(
                         JsonSerializer.Serialize(computers, RemoteJsonContext.Default.ListRemoteComputer),
@@ -1108,7 +1123,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             Capabilities = RemoteProjector.ServerCapabilities(_dataStore),
             InstanceId = _instanceId,
             HostId = settings.RemoteHostId,
-            HostName = Program.RemoteDeviceName,
+            HostName = settings.DeviceDisplayName,
             UserName = settings.UserName ?? "",
             AppVersion = typeof(LumiRemoteServer).Assembly.GetName().Version?.ToString() ?? "",
             IsPaired = TryAuthorize(context.Request, out _),
@@ -1124,7 +1139,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     }
 
     private async Task HandleTunnelAccessAsync(
-        RemoteHttpContext context, RemotePairedDevice device, CancellationToken cancellationToken)
+        RemoteHttpContext context, RemotePairedDevice? device, CancellationToken cancellationToken)
     {
         if (context.Request.Method != "POST")
         {
@@ -1141,6 +1156,33 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
+        // Only the private sign-in page can take this path. It can carry a grant back to a
+        // particular invitation or pairing, but can't read the grant or approve a new phone.
+        string? proof = null;
+        string? invitation = null;
+        if (device is null)
+        {
+            proof = context.Request.Header(RemoteTunnelSignIn.ProofHeader);
+            var now = DateTimeOffset.UtcNow;
+            invitation = PhoneInvitation;
+            if (!RemoteTunnelSignIn.Matches(host.Origin, invitation, proof, now))
+            {
+                invitation = null;
+                device = _dataStore.SnapshotRemotePairedDevices().FirstOrDefault(candidate =>
+                    !candidate.IsComputer && RemoteTunnelSignIn.Matches(host.Origin, candidate.Token, proof, now));
+                if (device is null)
+                {
+                    await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+            }
+        }
+
+        bool Authorized() => device is not null ? IsDeviceAuthorizedLocked(device)
+            : AcceptsNewDevices && MatchesPairingTicket(invitation!, PhoneInvitation);
+
+        // One extra cache slot for the QR on screen. A grant belongs to the tunnel, not the device.
+        var cacheKey = device?.DeviceId ?? "";
         RemoteTunnelAccess? access = null;
         bool authorized;
         await _tunnelAccessGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1148,8 +1190,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         {
             lock (_deviceAuthorizationGate)
             {
-                authorized = IsDeviceAuthorizedLocked(device);
-                if (_deviceTunnelAccess.TryGetValue(device.DeviceId, out var cached) && ReferenceEquals(cached.Host, host)
+                authorized = Authorized();
+                if (_deviceTunnelAccess.TryGetValue(cacheKey, out var cached) && ReferenceEquals(cached.Host, host)
                     && cached.IssuedAt > DateTimeOffset.UtcNow.AddMinutes(-1) && cached.Access.ExpiresAt > DateTimeOffset.UtcNow)
                     access = cached.Access;
             }
@@ -1159,9 +1201,9 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 // Issuance can outlive a revocation, re-pair, or a change of tunnel.
                 lock (_deviceAuthorizationGate)
                 {
-                    authorized = IsDeviceAuthorizedLocked(device);
+                    authorized = Authorized();
                     if (authorized && ReferenceEquals(host, _devTunnel.State))
-                        _deviceTunnelAccess[device.DeviceId] = (host, access, DateTimeOffset.UtcNow);
+                        _deviceTunnelAccess[cacheKey] = (host, access, DateTimeOffset.UtcNow);
                 }
             }
         }
@@ -1180,6 +1222,12 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken).ConfigureAwait(false);
         else if (access is null || !ReferenceEquals(host, _devTunnel.State) || !_dataStore.Data.Settings.RemoteUseDevTunnel)
             await WriteErrorAsync(context, 403, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+        else if (proof is not null)
+        {
+            var reply = RemoteTunnelSignIn.Protect(access, device?.Token ?? invitation!, proof);
+            await context.WriteJsonAsync(JsonSerializer.Serialize(reply, RemoteJsonContext.Default.String), cancellationToken)
+                .ConfigureAwait(false);
+        }
         else
             await context.WriteJsonAsync(JsonSerializer.Serialize(access, RemoteJsonContext.Default.RemoteTunnelAccess), cancellationToken)
                 .ConfigureAwait(false);

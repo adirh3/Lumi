@@ -53,6 +53,13 @@ public sealed class SettingsMobileNavigationTests
                 await PumpAsync();
                 window.UpdateLayout();
                 var view = window.GetVisualDescendants().OfType<SettingsView>().Single();
+                var name = view.FindSettingsControl<TextBox>("DeviceNameBox")!;
+                Assert.True(name.IsEffectivelyVisible);
+                Assert.Equal(Program.RemoteDeviceName, name.PlaceholderText);
+                settings.DeviceName = "Office laptop";
+                Assert.Equal("Office laptop", main.Hub.LocalDeviceName);
+                Assert.Equal("Office laptop", name.Text);
+                Assert.False(settings.HubEnabled);
                 var choices = view.FindSettingsControl<UniformGrid>("MobileTransportChoices")!;
                 Assert.True(choices.IsEffectivelyVisible);
                 Assert.Contains("selected", view.FindSettingsControl<Button>("DevicesOffButton")!.Classes);
@@ -110,6 +117,16 @@ public sealed class SettingsMobileNavigationTests
                 Assert.True(settings.HubEnabled);
                 Assert.True(settings.ShowViewerTunnelSignIn);
                 Assert.False(server.IsRunning);
+
+                // Restoring sharing doesn't give the local tunnel an address until hosting finishes.
+                data.Settings.RemoteAccessEnabled = data.Settings.HubDiscoverable = true;
+                settings.RefreshRemoteState(DateTimeOffset.UtcNow);
+                await PumpAsync();
+                Assert.Equal("Dev box", ListedName());
+                settings.HubDiscoverable = false;
+                await PumpAsync();
+                Assert.True(settings.ShowViewerTunnelSignIn);
+                Assert.Equal("Dev box", ListedName());
             }
             finally
             {
@@ -466,6 +483,22 @@ public sealed class SettingsMobileNavigationTests
                     Assert.InRange(pairingOrigin.Y, 0, scroller.Bounds.Height);
                     Assert.True(pairingOrigin.Y + pairingText.Bounds.Height <= scroller.Bounds.Height + 1);
                     var setupUrl = settings.MobileSetupUrl;
+                    data.Settings.HubEnabled = data.Settings.HubDiscoverable = true;
+                    settings.RefreshRemoteState(DateTimeOffset.UtcNow);
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    var android = view.FindSettingsControl<Button>("MobileAndroidSetupButton")!;
+                    Assert.True(android.IsEffectivelyVisible);
+                    android.Command!.Execute(null);
+                    window.UpdateLayout();
+                    Assert.True(settings.RequiresAndroidQr);
+                    Assert.False(pairingText.IsEffectivelyVisible);
+                    Assert.Contains("/app/android.html?", settings.MobileSetupUrl);
+                    Assert.DoesNotContain(RemoteProtocol.InvitationFragment, settings.MobileSetupUrl);
+                    Assert.NotNull(server.PhoneInvitation);
+                    Assert.Equal(settings.MobileSetupUrl + RemoteProtocol.InvitationFragment + server.PhoneInvitation,
+                        settings.MobileSetupQrValue);
+                    data.Settings.HubEnabled = data.Settings.HubDiscoverable = false;
                     settings.RemoteAccessEnabled = false;
                     Assert.False(settings.IsMobileSetupActive);
                     Assert.False(settings.IsMobileSetupReady);

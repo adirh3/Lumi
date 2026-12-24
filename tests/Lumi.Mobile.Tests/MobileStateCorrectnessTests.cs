@@ -11,6 +11,47 @@ namespace Lumi.Mobile.Tests;
 public sealed class MobileStateCorrectnessTests
 {
     [Fact]
+    public async Task ReassignedWifiAddressDoesNotRenameThePairingBeingForgotten()
+    {
+        await using var hub = new HubViewModel(new WifiDevices(isDesktop: false));
+        await hub.RefreshCommand.ExecuteAsync(null);
+        var saved = Assert.Single(hub.Rows, row => row.CanForget);
+        Assert.Equal("Studio", saved.Name);
+        hub.AskForgetCommand.Execute(saved);
+        Assert.Equal("Studio", hub.TargetName);
+    }
+
+    [Fact]
+    public async Task ReturningToThisPcKeepsDiscoveredComputersInSettings()
+    {
+        await using var hub = new HubViewModel(new WifiDevices(isDesktop: true));
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        store.Save(new() { BaseUrl = WifiDevices.Address, HostName = "Studio", Token = "studio" });
+        hub.Session = new MobileShellViewModel(null, null, store, action => action(), null, null, hub);
+        hub.Open();
+        Assert.Equal("Studio", Assert.Single(hub.Rows, row => row.IsCurrent).Name);
+        Assert.Equal("Office", Assert.Single(hub.Rows, row => row.IsNew).Name);
+
+        await hub.LocalCommand.ExecuteAsync(null);
+        Assert.False(hub.IsRemote);
+        Assert.Equal("Office", Assert.Single(hub.Rows, row => row.IsNew).Name);
+    }
+
+    private sealed class WifiDevices(bool isDesktop) : HubDeviceStore
+    {
+        public const string Address = "http://192.168.1.50:47653";
+        public override bool IsDesktop => isDesktop;
+        public override RemoteNetwork Network => RemoteNetwork.LocalNetwork;
+        public override IEnumerable<RemoteComputer> Computers => [new("Studio", Address)];
+        public override Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken) =>
+            Task.FromResult<List<RemoteComputer>>([new("Laptop", Address), new("Office", "http://192.168.1.51:47653")]);
+        public override Task<MobileConnectionSettings> LoadAsync(RemoteComputer computer) => throw new NotSupportedException();
+        public override Task RememberAsync(MobileConnectionSettings settings) => throw new NotSupportedException();
+        public override Task ForgetAsync(RemoteComputer computer) => throw new NotSupportedException();
+        public override LumiRemoteClient CreateClient(MobileConnectionSettings settings) => throw new NotSupportedException();
+    }
+
+    [Fact]
     public async Task HubKeepsTheOriginalPhonePairingAndActivatesOnlyTheChosenComputer()
     {
         var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));

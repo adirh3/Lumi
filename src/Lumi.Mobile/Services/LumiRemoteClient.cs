@@ -59,6 +59,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     private static readonly object MarkdownImageCacheSync = new();
 
     private readonly HttpClient _http;
+    internal PhoneDevTunnel? PhoneTunnel { get; }
     private readonly SemaphoreSlim _streamGate = new(1, 1);
     private readonly SemaphoreSlim _transcriptGate = new(1, 1);
     private readonly TimeSpan _requestDeadline;
@@ -142,7 +143,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         _time = time ?? TimeProvider.System;
         Stats = new RemoteTransportStats(_time);
 
-        var transport = handler ?? CreateDefaultHandler();
+        var transport = handler ?? MobilePlatformServices.PhoneTunnels?.CreateHandler() ?? CreateDefaultHandler();
+        PhoneTunnel = transport as PhoneDevTunnel;
         _http = new HttpClient(
             new RouteGuardHandler(transport, _routeVerifier, Stats),
             disposeHandler: true);
@@ -157,6 +159,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     {
         AutomaticDecompression = DecompressionMethods.GZip,
         AllowAutoRedirect = false,
+        UseCookies = false,
         UseProxy = false
     };
 
@@ -271,6 +274,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         PairedHostId = hostId;
         BaseUrl = NormalizeBaseUrl(baseUrl);
         Token = token;
+        PhoneTunnel?.Configure(BaseUrl, token);
         lock (_subscriptionRequestGate)
         {
             _confirmedSubscription = null;
@@ -307,6 +311,13 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
     public Task<RemoteHello?> HelloAsync(string baseUrl, CancellationToken cancellationToken) =>
         HelloAsync(baseUrl, cancellationToken, firstAttempt: false);
+
+    internal Task SignInForPairingAsync(string origin, MobileConnectionLaunchRequest? invitation, CancellationToken ct)
+    {
+        if (PhoneTunnel is null || invitation?.BaseUrl != origin || invitation.Invitation is null)
+            throw new InvalidOperationException(Strings.Get("TunnelScan"));
+        return PhoneTunnel.SignInAsync(origin, invitation.Invitation, ct);
+    }
 
     internal async Task<RemoteHello?> HelloAsync(string baseUrl, CancellationToken cancellationToken, bool firstAttempt)
     {
@@ -389,6 +400,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 BaseUrl = NormalizeBaseUrl(baseUrl);
                 Token = token;
                 PairedHostId = parsed.HostId;
+                PhoneTunnel?.Paired(BaseUrl, token);
             }
 
             return parsed ?? new RemotePairResponse { Error = Strings.Get("UnreadableResponse") };
@@ -2170,6 +2182,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             Interlocked.Exchange(ref _lastFrameTimestamp, _time.GetTimestamp());
             Interlocked.Increment(ref _receivedFrameCount);
             Stats.RecordFrame(frame.Event, frame.Data.Length);
+            if (frame.Event == RemoteProtocol.Events.Ping)
+                PhoneTunnel?.MaintainAccess();
             if (awaitingBootstrapSnapshot)
             {
                 if (frame.Event != RemoteProtocol.Events.Snapshot
@@ -2338,7 +2352,11 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 line =>
                 {
                     if (frames.Push(line) is { } frame)
+                    {
+                        if (frame.Event == RemoteProtocol.Events.Ping)
+                            PhoneTunnel?.MaintainAccess();
                         onFrame(frame);
+                    }
                 },
                 cancellationToken,
                 RemoteProtocol.NotificationSilenceDeadline)
@@ -2377,7 +2395,9 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     private async Task<HttpResponseMessage> SendForHeadersAsync(
         HttpRequestMessage request, CancellationToken cancellationToken, bool firstAttempt)
     {
-        if (!firstAttempt || OperatingSystem.IsBrowser() || _requestDeadline <= OpeningResponseDeadline)
+        // Only the desktop runs the tunnel CLI here. A paired phone already has its grant.
+        if (!firstAttempt || OperatingSystem.IsBrowser() || _requestDeadline <= OpeningResponseDeadline
+            || IsDesktop && request.RequestUri is { } uri && RemoteTunnelSignIn.IsOrigin(uri.GetLeftPart(UriPartial.Authority)))
             return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 
@@ -2636,9 +2656,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         SetState(RemoteLinkState.Error, message);
     }
 
-    private static string Describe(Exception ex) => ex switch
+    private string Describe(Exception ex) => ex switch
     {
         RemoteGatewaySignInException => ex.Message,
+        HttpRequestException when PhoneTunnel is { IsPaired: true } => Strings.Get("CantReachHost", Strings.Get("YourPc")),
         HttpRequestException => Strings.Get("CantReachLumi"),
         TaskCanceledException => RequestTimeoutMessage,
         _ => ex.Message

@@ -134,6 +134,7 @@ public sealed class RemoteDevTunnelTests
             steps.Add(arguments[0]);
             return Task.FromResult(arguments[0] switch
             {
+                "show" => throw new RemoteDevTunnelCliException("Expired", canRetry: false),
                 "list" => """{"tunnels":[]}""",
                 "create" => JsonSerializer.Serialize(new { tunnel = new { tunnelId = route } }),
                 "access" => """{"accessControlEntries":[]}""",
@@ -177,9 +178,9 @@ public sealed class RemoteDevTunnelTests
             calls.Add(args);
             return Task.FromResult(args[0] switch
             {
-                "list" => exists
-                    ? $$"""{"tunnels":[{"tunnelId":"{{route}}","description":"Lumi private web app"}]}"""
-                    : """{"tunnels":[]}""",
+                "show" when exists => JsonSerializer.Serialize(new { tunnel = new { tunnelId = route, description = RemoteDevTunnelHost.TunnelDescription } }),
+                "show" => throw new RemoteDevTunnelCliException("Expired", canRetry: false),
+                "list" => """{"tunnels":[]}""",
                 "create" => JsonSerializer.Serialize(new { tunnel = new { tunnelId = route } }),
                 "access" => """{"accessControlEntries":[]}""",
                 "port" when args[1] == "list" => exists
@@ -195,6 +196,7 @@ public sealed class RemoteDevTunnelTests
         Assert.Equal(route, actual);
         Assert.Equal([route], persisted);
         Assert.DoesNotContain(calls, args => args[0] == "delete");
+        Assert.Equal(exists ? 0 : 1, calls.Count(args => args[0] == "list"));
         Assert.Equal(exists ? 0 : 1, calls.Count(args => args[0] == "create"));
         Assert.Contains(calls, args =>
             args[0] == "port" && args[1] == (exists ? "update" : "create")
@@ -204,6 +206,20 @@ public sealed class RemoteDevTunnelTests
         Assert.True(calls.Count(args => args[0] == "access" && !args.Contains("-p")) >= 1);
         Assert.DoesNotContain(calls.SelectMany(args => args), arg =>
             arg is "--allow-anonymous" or "--access-token");
+    }
+
+    [Theory]
+    [InlineData("lumi-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.uks1", "Lumi private web app")]
+    [InlineData("lumi-0123456789abcdef0123456789abcdef.uks1", "Other app")]
+    public async Task ADirectLookupMustStillBeThisProfilesLumiTunnel(string tunnelId, string description)
+    {
+        const string route = "lumi-0123456789abcdef0123456789abcdef.uks1";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RemoteDevTunnelHost.PrepareProfileTunnelAsync(
+            route, 47654, (args, _) =>
+            {
+                Assert.Equal(["show", route, "--json"], args);
+                return Task.FromResult(JsonSerializer.Serialize(new { tunnel = new { tunnelId, description } }));
+            }, (_, _) => throw new Xunit.Sdk.XunitException("Must not save this route."), default));
     }
 
     [Theory]
@@ -221,8 +237,8 @@ public sealed class RemoteDevTunnelTests
                     : """{"accessControlEntries":[]}""");
             if (args[0] == "port" && args[1] != "list")
                 mutatedPort = true;
-            return Task.FromResult(args[0] == "list"
-                ? $$"""{"tunnels":[{"tunnelId":"{{route}}","description":"Lumi private web app"}]}"""
+            return Task.FromResult(args[0] == "show"
+                ? JsonSerializer.Serialize(new { tunnel = new { tunnelId = route, description = RemoteDevTunnelHost.TunnelDescription } })
                 : """{"ports":[{"portNumber":47654,"protocol":"http"}]}""");
         }
         await Assert.ThrowsAsync<InvalidOperationException>(() =>

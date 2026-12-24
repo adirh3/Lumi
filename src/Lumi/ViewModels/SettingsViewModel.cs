@@ -735,6 +735,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         var s = dataStore.Data.Settings;
 
         // General
+        _deviceName = s.DeviceName;
         _hubEnabled = s.HubEnabled;
         _hubDiscoverable = s.IsDiscoverable;
         _remoteAccessEnabled = s.RemoteAccessEnabled;

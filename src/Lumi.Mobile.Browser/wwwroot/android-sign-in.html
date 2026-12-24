@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0f1117">
+    <title data-lumi-string="ConnectPhone">Connect phone</title>
+    <link rel="icon" href="./icons/lumi-192.png">
+    <link rel="stylesheet" href="./android-install.css">
+</head>
+<body>
+    <main>
+        <header class="brand">
+            <img src="./icons/lumi-192.png" alt="">
+            <span>Lumi</span>
+        </header>
+        <section class="card">
+            <p class="eyebrow">Microsoft Dev Tunnel</p>
+            <h1 data-lumi-string="ConnectPhone">Connect phone</h1>
+            <p id="status" class="intro" role="status" data-lumi-string="SayingHello">Saying hello…</p>
+            <div id="ready" hidden>
+                <a id="return" class="button primary" data-lumi-string="OpenLumi">Open Lumi</a>
+            </div>
+        </section>
+    </main>
+    <script src="./localization.js"></script>
+    <script type="module" src="./android-sign-in.js"></script>
+</body>
+</html>

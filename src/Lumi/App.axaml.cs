@@ -573,7 +573,7 @@ public partial class App : Application
 #if DEBUG
                 if (Program.OpenDevicesPreview)
                 {
-                    window.Title = $"Lumi {Loc.Preview_Title} — {Program.RemoteDeviceName} · {Loc.Settings_Mobile}";
+                    window.Title = $"Lumi {Loc.Preview_Title} — {dataStore.Data.Settings.DeviceDisplayName} · {Loc.Settings_Mobile}";
                     vm.IsAgentDebugMapDismissed = true;
                     vm.SettingsVM.ShowSetting(SettingsViewModel.MobilePageIndex);
                     vm.SelectedNavIndex = 7;

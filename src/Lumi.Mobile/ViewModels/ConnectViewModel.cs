@@ -43,7 +43,8 @@ public sealed partial class ConnectViewModel : ObservableObject
 
     [ObservableProperty] private ConnectStep _step = ConnectStep.FindPc;
     [ObservableProperty] private bool _isSearching;
-    [ObservableProperty] private string _manualAddress = "";
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTunnelAddress), nameof(ContinueLabel), nameof(NetworkAdvice))]
+    private string _manualAddress = "";
     [ObservableProperty] private string _pairingCode = "";
     [ObservableProperty] private string? _errorText;
     [ObservableProperty] private string? _statusText;
@@ -85,6 +86,13 @@ public sealed partial class ConnectViewModel : ObservableObject
 
     public bool CanChooseDifferentPc => !HasFixedEndpoint;
 
+    public bool IsTunnelAddress => !HasFixedEndpoint && RemoteTunnelSignIn.IsOrigin(ManualAddress.Trim().TrimEnd('/'));
+    private bool HasTunnelInvitation => IsTunnelAddress && _invitation is { Invitation: not null }
+        && _invitation.BaseUrl == ManualAddress.Trim().TrimEnd('/');
+    public string ContinueLabel => Strings.Get(HasTunnelInvitation ? "TunnelSignIn" : "Continue");
+    public string NetworkAdvice => Strings.Get(HasTunnelInvitation ? "TunnelConfirm"
+        : IsTunnelAddress ? "TunnelScan" : "PhoneNetworkAdvice");
+
     public string PairActionText => Strings.Get(HasFixedEndpoint ? "ConnectWebApp" : "ConnectPhone");
 
     private string _targetBaseUrl = "";
@@ -110,13 +118,20 @@ public sealed partial class ConnectViewModel : ObservableObject
         if (IsBusy || Approval.IsWaiting)
             return Task.CompletedTask;
         ErrorText = null;
-        _invitation = request;
+        SetInvitation(request);
         ManualAddress = request.BaseUrl;
         Step = ConnectStep.FindPc;
-        StatusText = RequiresTrustedAddressConfirmation(request.BaseUrl)
+        StatusText = IsTunnelAddress ? null : RequiresTrustedAddressConfirmation(request.BaseUrl)
             ? Strings.Get("AddressReadyTrust")
             : Strings.Get("AddressReady");
         return Task.CompletedTask;
+    }
+
+    private void SetInvitation(MobileConnectionLaunchRequest? request)
+    {
+        _invitation = request;
+        OnPropertyChanged(nameof(ContinueLabel));
+        OnPropertyChanged(nameof(NetworkAdvice));
     }
 
     internal void SetWebInvitation(string invitation)
@@ -241,6 +256,8 @@ public sealed partial class ConnectViewModel : ObservableObject
 
     internal static bool RequiresTrustedAddressConfirmation(string baseUrl)
     {
+        if (RemoteTunnelSignIn.IsOrigin(baseUrl))
+            return false;
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri))
             return false;
 
@@ -262,12 +279,19 @@ public sealed partial class ConnectViewModel : ObservableObject
 
         try
         {
+            if (!HasFixedEndpoint && RemoteTunnelSignIn.IsOrigin(baseUrl))
+            {
+                StatusText = Strings.Get("BrowserSignIn");
+                await _client.SignInForPairingAsync(baseUrl, _invitation, CancellationToken.None);
+                StatusText = Strings.Get("SayingHello");
+            }
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
             var hello = await _client.HelloAsync(baseUrl, timeout.Token);
 
             if (hello is null)
             {
-                ErrorText = Strings.Get("AddressNoAnswer");
+                ErrorText = _client.State == RemoteLinkState.GatewaySignInRequired
+                    ? _client.StateMessage : Strings.Get("AddressNoAnswer");
                 Step = ConnectStep.FindPc;
                 return;
             }
@@ -294,7 +318,7 @@ public sealed partial class ConnectViewModel : ObservableObject
             PairingCode = "";
             CanRequestApproval = _client.OffersPairingApproval(hello);
             var invitation = _invitation;
-            _invitation = null;
+            SetInvitation(null);
             if (invitation?.BaseUrl == _targetBaseUrl && invitation.Invitation is { } ticket && CanRequestApproval)
             {
                 await CompletePairingAsync(await _client.ExchangePairingAsync(
@@ -405,7 +429,7 @@ public sealed partial class ConnectViewModel : ObservableObject
     internal void Reset()
     {
         Approval.UseCode();
-        _invitation = null;
+        SetInvitation(null);
         _searchCts?.Cancel();
         Hosts.Clear();
         PairingCode = "";

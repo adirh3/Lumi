@@ -797,8 +797,13 @@ Editor clipboard metadata or a standalone `white-space:pre` editor block preserv
 plain-text source, including indentation, line endings and Markdown punctuation. Rich-document
 conversion respects normal-weight wrappers from Google Docs without removing authored emphasis.
 Ctrl+Shift+V (Cmd+Shift+V on macOS) and the input menu's Paste as plain text bypass conversion
-and host context/attachment imports. The composer remains a Markdown source editor, not a
-WYSIWYG editor; fonts and colours without a Markdown equivalent are intentionally omitted.
+and host context/attachment imports. Desktop enables `StrataChatComposer.HighlightsMarkdown`:
+links, emphasis, strikethrough, headings and code are styled in the editable text itself. A click
+places the caret; Ctrl+click (Cmd+click on macOS) opens a web link. The context menu can open
+or copy the link under the pointer (at the caret for keyboard requests), without its optional
+title. Drafts never fetch previews.
+Punctuation and destinations stay in the source for selection, copying and sending. Fonts and
+colours without a Markdown equivalent are intentionally omitted.
 
 The automatic capability notice has a **Windows-only workaround for clipboard
 retrieval that blocks the UI thread, reproduced with Avalonia 12.1.4**.
@@ -1212,8 +1217,12 @@ profile when none is given. `LUMI_DEBUG_DEVICE_NAME` (such as `Studio`) names th
 
 Set `LUMI_DEBUG_DEVICE_PORTS` to the ports of all the previews (such as `54751,54752`), and they and
 the phones paired with them find each other over Tailscale, on this machine and on others running a
-preview on those ports. The normal Lumi port is not accepted, and Release builds ignore both
-variables. Without it an isolated profile never searches the network; enter the other preview's
+preview on those ports. The normal Lumi port is not accepted. For a private Dev Tunnel test instead,
+set `LUMI_DEBUG_DEVICE_TUNNELS` to a comma-separated list of the test profiles' `remoteDevTunnelId`
+values without the cluster suffix (`lumi-` and 32 hex digits). Only these profiles are probed.
+Use throwaway profiles with distinct ports and their own tunnel IDs, never a working profile's route.
+Release builds ignore these variables. Without an explicit list an isolated profile never searches
+the network; enter the other preview's
 loopback address and port under **Can’t find a computer?** instead.
 
 On both, choose **Tailscale** and turn on **Make this computer available**. Choose the other computer in
@@ -1422,8 +1431,8 @@ $env:LUMI_REMOTE_WEB_ROOT = (Resolve-Path .mcp-run\pwa-publish\wwwroot).Path
 ```
 
 The shipped desktop packages already include the PWA. Native Android and the PWA
-both need the reachable, running desktop. Microsoft Dev Tunnel is supported by
-the web and desktop clients, not the native Android client.
+both need the reachable, running desktop for live work. All three clients
+support private Microsoft Dev Tunnels.
 
 ### Devices
 
@@ -1460,7 +1469,10 @@ at most (`MainWindow.ShowComputer`, `MobileShellView.WaitForChatsAsync`), and th
 and its composer rest where the window's own do, so only what they say changes
 (`AnotherComputerShowsOnceItsChatsAreThereAndTheTwoCrossFade`).
 
-**On the computer being used.** `UserSettings.DeviceNetwork` is the one network Devices uses, for
+**On the computer being used.** `UserSettings.DeviceDisplayName` uses the name set in Devices or
+the system's host name. It travels as `HostName` in discovery, pairing and snapshots, not as an
+address or identifier. An open session receives a rename with the settings frame.
+`UserSettings.DeviceNetwork` is the one network Devices uses, for
 finding computers and for incoming connections. Choosing one sets `HubEnabled`; making the computer
 available sets `HubDiscoverable` and `RemoteAccessEnabled`. Only an available computer answers
 discovery (`HubDiscovery`, which phones reach through `/lumi/computers`) and requests to connect, and being
@@ -1476,9 +1488,34 @@ only a phone uses: its notifications, the live browser and tunnel access. Its co
 chat this computer's owner has open. Phones paired before Devices keep working, unlisted, until the
 owner shares the computer (`HasLegacyPhoneAccess`).
 
-**Dev Tunnel.** `HubDevTunnel` lists only the user's online tunnels that carry Lumi's ID and description, and
-opens them with the official CLI's Microsoft sign-in, which is separate from the device token. The
+**Dev Tunnel.** `HubDevTunnel` checks the user's Lumi tunnels in bounded parallel batches, online ones
+first. Microsoft's host count can lag behind a working relay, so a single published port is also a
+candidate. Only a compatible, discoverable Lumi answering on the chosen network is listed. The CLI's
+Microsoft sign-in and owner-only access checks are separate from the pairing token. Each refresh reads
+the current list. A phone has its own shorter scan deadline so a slow desktop scan can't block it, and
+uses the advertised `WebAppOrigin` from the QR rather than the desktop's management-ID alias. The
 desktop needs no web assets for this; only phones do.
+
+On Android, `PhoneDevTunnel` adds the connect grant to `LumiRemoteClient` requests
+for the exact HTTPS origin printed by the CLI (sometimes a short alias, not the
+management ID). The live browser uses the same grant and Origin on its WSS upgrade.
+The first sign-in needs the computer's single-use Android invitation; later ones
+use the existing phone pairing. `RemoteTunnelSignIn` binds a short-lived proof to
+that secret, a fresh challenge and the origin. The external browser authenticates
+with Microsoft, posts the proof to `/lumi/tunnel-sign-in` and returns an encrypted
+reply to the requesting app. It neither reads the native pairing nor hands over
+cookies. The app still pairs through `/lumi/pair` like any phone. A copied URL
+or a six-digit code isn't the shared random secret this handoff requires.
+
+`PhoneTunnelStore` shares the grant between the app, notification service and replies.
+`AndroidTunnelPlatform` stores it under Android Keystore protection per origin and
+pairing. HTTP activity and SSE pings renew it at `/lumi/tunnel-access` in the last
+eight hours of validity. A gateway challenge asks for sign-in without deleting
+the phone's copy or resending the action. A Lumi revocation ends the pairing.
+`AndroidTunnelPairsStreamsSignsInAgainAndHonorsRevocation` uses the real listener
+and a local gateway fixture. `AndroidPhoneOverRealPrivateDevTunnel` also exercises
+Microsoft's relay with the signed-in CLI on `PATH` and its full path in
+`LUMI_DEVTUNNEL_TEST_CLI`; it creates and removes its own tunnel and never starts login.
 
 ## Architecture
 

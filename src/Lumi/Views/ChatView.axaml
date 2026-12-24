@@ -4613,6 +4613,11 @@
                               <PathIcon Width="15" Height="15" />
                             </MenuItem.Icon>
                           </MenuItem>
+                          <MenuItem x:Name="ChatTitleArchiveItem" Header="{loc:Str Menu_Archive}">
+                            <MenuItem.Icon>
+                              <PathIcon Data="{DynamicResource Icon.Folder}" Width="15" Height="15" />
+                            </MenuItem.Icon>
+                          </MenuItem>
                           <MenuItem x:Name="ChatTitleAskItem" Header="{loc:Str Chat_AskLumi}" Click="OnAskLumiClick">
                             <MenuItem.Icon>
                               <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChatSpark}" Width="16" Height="16" />

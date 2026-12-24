@@ -31,6 +31,7 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
 
     public bool IsAvailable => assets is { HasWebApp: true };
     public bool HasAndroidInstaller => assets is { HasAndroidInstaller: true };
+    public bool HasAndroidSignIn => assets is { HasAndroidSignIn: true };
 
     public static bool IsWebPath(string path) =>
         path is "/" or "/app"
@@ -101,7 +102,7 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             }
         }
 
-        var isRecovery = relative is "cache-recovery.html" or "cache-recovery.js";
+        var isRecovery = relative is "cache-recovery.html" or "cache-recovery.js" or "android-sign-in.html";
         var headers = MergeHeaders(
             ("Cache-Control", isRecovery ? "no-store" : asset.CacheControl),
             ("ETag", asset.ETag),

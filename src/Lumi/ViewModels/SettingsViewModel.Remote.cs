@@ -40,11 +40,29 @@ public partial class SettingsViewModel
     /// <summary>This window's switcher, which also lists the computers on this page.</summary>
     public HubViewModel? Devices { get; internal set; }
     internal string? RemoteInstanceId => _remoteServer?.InstanceId;
+    internal bool HasDevTunnelAddress => _remoteServer?.DevTunnelOrigin is not null;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDeviceNameModified))]
+    private string _deviceName = "";
+    public string DefaultDeviceName => Program.RemoteDeviceName;
+    public bool IsDeviceNameModified => !string.IsNullOrWhiteSpace(DeviceName);
+
+    partial void OnDeviceNameChanged(string value)
+    {
+        if (_attachingRemoteServer)
+            return;
+        _dataStore.Data.Settings.DeviceName = value?.Trim() ?? "";
+        Save();
+        _remoteServer?.NotifyDeviceNameChanged();
+    }
+
+    [RelayCommand]
+    private void RevertDeviceName() => DeviceName = "";
 
     /// <summary>The one network Devices uses, for finding computers and for incoming connections.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsMobileTailscaleSelected), nameof(IsMobileLocalNetworkSelected), nameof(IsMobileDevTunnelSelected))]
-    [NotifyPropertyChangedFor(nameof(IsMobileExperienceSectionVisible), nameof(IsDevTunnelSetupVisible), nameof(ShowViewerTunnelSignIn))]
+    [NotifyPropertyChangedFor(nameof(IsMobileExperienceSectionVisible), nameof(IsDevTunnelSetupVisible), nameof(ShowViewerTunnelSignIn), nameof(RequiresAndroidQr))]
     private RemoteNetwork _deviceNetwork;
     /// <summary>The network picked while devices may be connected. Changing to it waits for the user to confirm.</summary>
     [ObservableProperty] private RemoteNetwork? _pendingDeviceNetwork;
@@ -183,7 +201,7 @@ public partial class SettingsViewModel
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowMobileAppChoices))] private bool _isMobileAndroidSetupChoiceEnabled;
     [ObservableProperty] private string _phoneSetupIssue = "";
     [ObservableProperty] private bool _isMobileWebSetup;
-    [ObservableProperty] private bool _isMobileAndroidSetup;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(RequiresAndroidQr))] private bool _isMobileAndroidSetup;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsMobileExperienceSectionVisible))]
     [NotifyPropertyChangedFor(nameof(IsDevTunnelSetupVisible))]
@@ -211,6 +229,7 @@ public partial class SettingsViewModel
     public bool IsMobileDevTunnelSelected => ShowDeviceNetwork && UsesDevTunnel;
     public bool ShowMobileAppChoices => IsMobileSetupChoiceEnabled || IsMobileAndroidSetupChoiceEnabled;
     public bool ShowPhoneInvitation => IsRemotePairing && MobileSetupQrValue.Length != 0;
+    public bool RequiresAndroidQr => IsMobileAndroidSetup && UsesDevTunnel;
     public bool IsMobileExperienceSectionVisible =>
         RemoteAccessEnabled && (!UsesDevTunnel || IsMobileSetupReady);
     public bool IsDevTunnelSetupVisible =>
@@ -285,6 +304,8 @@ public partial class SettingsViewModel
         _attachingRemoteServer = true;
         try
         {
+            if (DeviceName?.Trim() != _dataStore.Data.Settings.DeviceName)
+                DeviceName = _dataStore.Data.Settings.DeviceName;
             HubEnabled = _dataStore.Data.Settings.HubEnabled;
             HubDiscoverable = _dataStore.Data.Settings.IsDiscoverable;
             RemoteAccessEnabled = _dataStore.Data.Settings.RemoteAccessEnabled;
@@ -387,7 +408,8 @@ public partial class SettingsViewModel
             : HubDiscoverable ? "Devices_ShowInvite" : "Remote_PairButton");
         var reachable = RemoteAccessEnabled && server is { IsRunning: true } && server.ListenAddresses.Count > 0;
         IsMobileSetupChoiceEnabled = reachable && server is { IsWebAppAvailable: true };
-        IsMobileAndroidSetupChoiceEnabled = reachable && !UsesDevTunnel && server is { HasAndroidInstaller: true };
+        IsMobileAndroidSetupChoiceEnabled = reachable && (!UsesDevTunnel || HubDiscoverable)
+            && server is { HasAndroidInstaller: true };
         PhoneSetupIssue = server switch
         {
             _ when !RemoteAccessEnabled => "",
@@ -531,15 +553,7 @@ public partial class SettingsViewModel
         StartMobileSetup(MobileSetupKind.Web);
 
     [RelayCommand]
-    private void StartMobileAndroidSetup()
-    {
-        if (UsesDevTunnel)
-        {
-            MobileSetupDescription = Loc.Get("Remote_DevTunnelWebOnly");
-            return;
-        }
-        StartMobileSetup(MobileSetupKind.Android);
-    }
+    private void StartMobileAndroidSetup() => StartMobileSetup(MobileSetupKind.Android);
 
     private void StartMobileSetup(MobileSetupKind kind, bool requested = true)
     {
@@ -746,7 +760,7 @@ public partial class SettingsViewModel
                 ? "Remote_SetupWebInstructions"
                 : "Remote_SetupAndroidInstructions");
         if (UsesDevTunnel)
-            MobileSetupInstructions = Loc.Get("Remote_DevTunnelInstructions");
+            MobileSetupInstructions = Loc.Get(IsMobileAndroidSetup ? "Remote_DevTunnelAndroid" : "Remote_DevTunnelInstructions");
 
         if (server is not { IsRunning: true })
         {

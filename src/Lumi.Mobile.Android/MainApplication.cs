@@ -50,6 +50,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         MobilePlatformServices.VoiceRecorder = new AndroidVoiceRecorder(this);
         MobilePlatformServices.Notifications = new Notifications.AndroidPhoneNotificationPlatform(this);
         MobilePlatformServices.IsMotionReduced = static () => !ValueAnimator.AreAnimatorsEnabled();
+        MobilePlatformServices.PhoneTunnels = new PhoneTunnelStore(new AndroidTunnelPlatform(this));
         // Strata/theme defaults read the culture when their types and XAML are first loaded.
 #if LUMI_MOBILE_SMOOTHNESS
         Strings.Load("en");

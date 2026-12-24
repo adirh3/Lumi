@@ -174,7 +174,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>Nutze die in Lumi Desktop angezeigte Adresse.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>z. B. 100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>Weiter</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>Lass für eine private Verbindung von überall Tailscale auf beiden Geräten verbunden.</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>Nutze Tailscale auf beiden Geräten oder scanne für Dev Tunnel den QR-Code der Android-App.</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>Scanne für Dev Tunnel den QR-Code der Android-App auf deinem Computer unter Einstellungen → Geräte.</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>Mit Microsoft anmelden</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>Dieses Telefon erneut koppeln? Wenn der Computer den neuen QR-Code akzeptiert, ersetzt das Telefon die gespeicherte Verbindung und löscht die lokalen Chats und Entwürfe für diesen Computer. Die Chats auf dem Computer bleiben unverändert.</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>Melde dich mit demselben Microsoft-Konto wie auf deinem Computer an und tippe im Browser auf „Lumi öffnen“.</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>Kehre zur Android-App zurück, um die Verbindung abzuschließen.</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>Verbindung fehlgeschlagen. Kehre zu Lumi zurück und versuche es erneut.</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>Stattdessen lokales WLAN nutzen</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>Lokaler WLAN-Verkehr ist unverschlüsselt. Nutze nur ein vertrauenswürdiges Netzwerk.</value></data>
   <data name="FindNearby" xml:space="preserve"><value>Lumi in der Nähe finden</value></data>

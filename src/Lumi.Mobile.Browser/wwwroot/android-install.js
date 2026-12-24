@@ -23,6 +23,13 @@ if (validVersion)
 
 const openLumi = document.querySelector('#open-lumi');
 const server = globalThis.location.origin;
+// A copied address (or a Microsoft redirect that lost the fragment) isn't a phone invitation.
+if (!invitation && server.endsWith('.devtunnels.ms')) {
+    document.querySelector('#code-step').remove();
+    openLumi.replaceWith(globalThis.lumiLocalization?.text('TunnelScan',
+        'Scan the Android app QR code in Settings → Devices on your computer.')
+        ?? 'Scan the Android app QR code in Settings → Devices on your computer.');
+}
 openLumi.href =
     `intent://connect?server=${encodeURIComponent(server)}` +
     '#Intent;scheme=lumi;package=com.lumi.mobile;' +

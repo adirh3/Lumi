@@ -16,7 +16,7 @@ public sealed class RemoteDevTunnelCliTests
     {
         const string local = "lumi-11111111111111111111111111111111.uks1";
         const string online = "lumi-22222222222222222222222222222222.uks1";
-        var tunnels = HubDevTunnel.OnlineTunnels($$"""
+        var tunnels = HubDevTunnel.CandidateTunnels($$"""
             {"tunnels":[
               {"tunnelId":"{{local}}","description":"Lumi private web app","hostConnections":1},
               {"tunnelId":"{{online}}","description":"Lumi private web app","hostConnections":1},
@@ -25,6 +25,75 @@ public sealed class RemoteDevTunnelCliTests
             ]}
             """, local);
         Assert.Equal(online, Assert.Single(tunnels));
+    }
+
+    [Fact]
+    public async Task HubFindsNewlyHostedComputersTogetherEvenWhenAnotherTunnelCannotAnswer()
+    {
+        const string local = "lumi-11111111111111111111111111111111";
+        const string ready = "lumi-22222222222222222222222222222222.uks1";
+        const string starting = "lumi-33333333333333333333333333333333.uks1";
+        const string stopped = "lumi-44444444444444444444444444444444.uks1";
+        const string broken = "lumi-55555555555555555555555555555555.uks1";
+        var listing = $$"""
+            {"tunnels":[
+              {"tunnelId":"{{local}}.uks1","description":"Lumi private web app","hostConnections":1,"portCount":1},
+              {"tunnelId":"{{ready}}","description":"Lumi private web app","hostConnections":1,"portCount":1},
+              {"tunnelId":"{{ready}}","description":"Lumi private web app","hostConnections":"unknown"},
+              {"tunnelId":"{{broken}}","description":"Lumi private web app","hostConnections":1,"portCount":1},
+              {"tunnelId":"{{stopped}}","description":"Lumi private web app","hostConnections":0,"portCount":1},
+              {"tunnelId":"{{starting}}","description":"Lumi private web app","hostConnections":0,"portCount":1},
+              {"tunnelId":"lumi-66666666666666666666666666666666.uks1","description":"Other","hostConnections":1,"portCount":1}
+            ]}
+            """;
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var computers = await HubDevTunnel.ProbeAsync(listing, local, async (id, token) =>
+        {
+            switch (id)
+            {
+                case ready:
+                    await reached.Task.WaitAsync(token);
+                    return new RemoteComputer("Studio", "https://studio-47653.uks1.devtunnels.ms");
+                case starting:
+                    reached.SetResult();
+                    return new RemoteComputer("Laptop", "https://laptop-47653.uks1.devtunnels.ms");
+                case stopped:
+                    return null;
+                case broken:
+                    throw new RemoteDevTunnelCliException("Tunnel stopped before the port check.");
+                default:
+                    throw new Xunit.Sdk.XunitException($"Unexpected tunnel: {id}");
+            }
+        }, timeout.Token, timeout.Token);
+        Assert.Equal(["Laptop", "Studio"], computers.Select(c => c.HostName));
+    }
+
+    [Fact]
+    public async Task HubReturnsPromptAnswersAtItsDeadlineButNeverAfterTheCallerCancels()
+    {
+        const string listing = """
+            {"tunnels":[
+              {"tunnelId":"lumi-11111111111111111111111111111111.uks1","description":"Lumi private web app","hostConnections":1},
+              {"tunnelId":"lumi-22222222222222222222222222222222.uks1","description":"Lumi private web app","hostConnections":1}
+            ]}
+            """;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        async Task<RemoteComputer?> Probe(string id, CancellationToken token)
+        {
+            if (id.StartsWith("lumi-1", StringComparison.Ordinal))
+            {
+                deadline.CancelAfter(TimeSpan.FromMilliseconds(100));
+                return new("Studio", "https://studio-47653.uks1.devtunnels.ms");
+            }
+            await Task.Delay(Timeout.Infinite, token);
+            return null;
+        }
+
+        var found = await HubDevTunnel.ProbeAsync(listing, null, Probe, deadline.Token, default);
+        Assert.Equal("Studio", Assert.Single(found).HostName);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            HubDevTunnel.ProbeAsync(listing, null, Probe, deadline.Token, deadline.Token));
     }
 
     [Fact]

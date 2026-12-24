@@ -174,7 +174,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>יש להשתמש בכתובת שמוצגת ב־Lumi במחשב.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>למשל 100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>המשך</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>לחיבור פרטי מכל מקום, יש להשאיר את Tailscale מחובר בשני המכשירים.</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>אפשר להשתמש ב־Tailscale בשני המכשירים או לסרוק את קוד ה־QR של אפליקציית Android עבור Dev Tunnel.</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>כדי להתחבר דרך Dev Tunnel, סרקו את קוד ה־QR של אפליקציית Android בהגדרות ← מכשירים במחשב.</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>כניסה עם Microsoft</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>לצמד שוב את הטלפון? אם המחשב יאשר את קוד ה־QR החדש, החיבור השמור יוחלף והעותקים המקומיים של השיחות והטיוטות של מחשב זה יימחקו מהטלפון. השיחות במחשב לא ישתנו.</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>היכנסו עם אותו חשבון Microsoft כמו במחשב, ואז הקישו על פתיחת Lumi בדפדפן.</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>חזרו לאפליקציית Android כדי להשלים את החיבור.</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>לא ניתן להתחבר. חזרו ל־Lumi ונסו שוב.</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>שימוש ברשת Wi-Fi מקומית במקום</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>התעבורה ברשת Wi-Fi מקומית אינה מוצפנת. יש להשתמש רק ברשת שסומכים עליה.</value></data>
   <data name="FindNearby" xml:space="preserve"><value>חיפוש Lumi בסביבה</value></data>

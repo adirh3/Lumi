@@ -138,6 +138,7 @@ public sealed partial class MobileShellViewModel
         {
             PhoneNotificationLinkState.Connected => Strings.Get("NotificationConnected", HostDisplayName),
             PhoneNotificationLinkState.Connecting => Strings.Get("NotificationConnecting", HostDisplayName),
+            PhoneNotificationLinkState.SignInRequired => Strings.Get("MicrosoftSignInAttention"),
             PhoneNotificationLinkState.Unsupported => Strings.Get("NotificationsPcUpdateNeeded", HostDisplayName),
             _ => Strings.Get("NotificationWaiting", HostDisplayName)
         };

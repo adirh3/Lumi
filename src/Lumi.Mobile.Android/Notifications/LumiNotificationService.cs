@@ -141,7 +141,11 @@ public sealed class LumiNotificationService : Service
     {
         var configuration = $"{settings.BaseUrl}\n{settings.Token}\n{settings.DeviceId}";
         if (_listener is not null && configuration == _configuration)
+        {
+            if (_listener.State == PhoneNotificationLinkState.SignInRequired)
+                _listener.Start();
             return;
+        }
 
         // Another PC's notifications, and its chats, have nothing to do with the new one.
         if (_configuration is not null)

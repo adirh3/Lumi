@@ -170,7 +170,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>Lumi Desktop에 표시된 주소를 사용하세요.</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>예: 100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>계속</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>어디서나 비공개로 연결하려면 두 기기에서 Tailscale 연결을 유지하세요.</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>두 기기에서 Tailscale을 사용하거나 Dev Tunnel용 Android 앱 QR 코드를 스캔하세요.</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>Dev Tunnel을 사용하려면 컴퓨터의 설정 → 기기에서 Android 앱 QR 코드를 스캔하세요.</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>Microsoft로 로그인</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>이 휴대폰을 다시 페어링할까요? 컴퓨터가 새 QR 코드를 승인하면 저장된 연결이 교체되고 휴대폰에 저장된 이 컴퓨터의 채팅과 초안이 삭제됩니다. 컴퓨터의 채팅은 변경되지 않습니다.</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>컴퓨터와 같은 Microsoft 계정으로 로그인하고 브라우저에서 Lumi 열기를 탭하세요.</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>Android 앱으로 돌아가 연결을 완료하세요.</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>연결할 수 없습니다. Lumi로 돌아가 다시 시도하세요.</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>대신 로컬 Wi-Fi 사용</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>로컬 Wi-Fi 트래픽은 암호화되지 않아요. 신뢰하는 네트워크에서만 사용하세요.</value></data>
   <data name="FindNearby" xml:space="preserve"><value>주변 Lumi 찾기</value></data>

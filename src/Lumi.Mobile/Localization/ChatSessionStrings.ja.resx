@@ -432,8 +432,26 @@
   <data name="Continue" xml:space="preserve">
     <value>続ける</value>
   </data>
-  <data name="TailscaleAdvice" xml:space="preserve">
-    <value>どこからでも安全に接続するには、両方の端末で Tailscale を接続したままにしてください。</value>
+  <data name="PhoneNetworkAdvice" xml:space="preserve">
+    <value>両方のデバイスで Tailscale を使うか、Dev Tunnel 用に Android アプリの QR コードを読み取ります。</value>
+  </data>
+  <data name="TunnelScan" xml:space="preserve">
+    <value>Dev Tunnel を使うには、コンピューターの「設定」→「デバイス」で Android アプリの QR コードを読み取ってください。</value>
+  </data>
+  <data name="TunnelSignIn" xml:space="preserve">
+    <value>Microsoft でサインイン</value>
+  </data>
+  <data name="TunnelReplacePairing" xml:space="preserve">
+    <value>このスマートフォンを再度ペアリングしますか？ コンピューターが新しい QR コードを受け付けると、保存済みの接続が置き換わり、このコンピューターのチャットと下書きのローカルコピーがスマートフォンから削除されます。コンピューター上のチャットは変更されません。</value>
+  </data>
+  <data name="TunnelConfirm" xml:space="preserve">
+    <value>コンピューターと同じ Microsoft アカウントでサインインし、ブラウザーで「Lumi を開く」をタップします。</value>
+  </data>
+  <data name="TunnelReturn" xml:space="preserve">
+    <value>Android アプリに戻って接続を完了してください。</value>
+  </data>
+  <data name="TunnelFailed" xml:space="preserve">
+    <value>接続できませんでした。Lumi に戻ってもう一度お試しください。</value>
   </data>
   <data name="UseLocalWifi" xml:space="preserve">
     <value>代わりにローカル Wi-Fi を使う</value>

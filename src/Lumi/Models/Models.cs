@@ -1141,6 +1141,7 @@ public class Chat : INotifyPropertyChanged, IChatRow
     private bool _hasUnreadMessages;
     private bool _replyAwaitsInput;
     private bool _isPinned;
+    private bool _isArchived;
     private bool _showProjectBadge;
     private string? _projectBadgeText;
     private Guid? _parentChatId;
@@ -1389,6 +1390,18 @@ public class Chat : INotifyPropertyChanged, IChatRow
             if (_isPinned == value) return;
             _isPinned = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPinned)));
+        }
+    }
+
+    /// <summary>Whether this chat belongs in the sidebar's archive rather than its active list.</summary>
+    public bool IsArchived
+    {
+        get => _isArchived;
+        set
+        {
+            if (_isArchived == value) return;
+            _isArchived = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsArchived)));
         }
     }
 
@@ -2617,6 +2630,12 @@ public class UserSettings
     public bool RemoteAccessEnabled { get; set; }
 
     // Devices ("Hub" in code): Lumi on the user's other computers.
+    /// <summary>Empty follows the system device name. This is a label, never an address or pairing identity.</summary>
+    public string DeviceName { get; set; } = "";
+
+    [JsonIgnore]
+    public string DeviceDisplayName => string.IsNullOrWhiteSpace(DeviceName) ? Program.RemoteDeviceName : DeviceName;
+
     /// <summary>The user chose a network for Devices, so the title bar offers their other computers.</summary>
     public bool HubEnabled { get; set; }
 

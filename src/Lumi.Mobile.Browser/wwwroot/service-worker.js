@@ -164,7 +164,9 @@ self.addEventListener('fetch', event => {
     if (request.method !== 'GET' || url.origin !== appUrl.origin)
         return;
 
-    if (url.pathname === new URL('cache-recovery.html', appUrl).pathname
+    // Android sign-in must navigate through the private gateway even with a web app installed.
+    if (url.pathname === new URL('android-sign-in.html', appUrl).pathname
+        || url.pathname === new URL('cache-recovery.html', appUrl).pathname
         || url.pathname === new URL('cache-recovery.js', appUrl).pathname)
         return;
 

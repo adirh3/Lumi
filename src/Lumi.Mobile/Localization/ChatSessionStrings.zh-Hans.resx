@@ -174,7 +174,13 @@
   <data name="PcAddressHelp" xml:space="preserve"><value>使用 Lumi 桌面端显示的地址。</value></data>
   <data name="PcAddressExample" xml:space="preserve"><value>例如：100.100.20.10</value></data>
   <data name="Continue" xml:space="preserve"><value>继续</value></data>
-  <data name="TailscaleAdvice" xml:space="preserve"><value>如需在任何地方私密连接，请让两台设备都保持 Tailscale 连接。</value></data>
+  <data name="PhoneNetworkAdvice" xml:space="preserve"><value>在两台设备上使用 Tailscale，或扫描 Android 应用的二维码来使用 Dev Tunnel。</value></data>
+  <data name="TunnelScan" xml:space="preserve"><value>如需使用 Dev Tunnel，请扫描电脑上“设置”→“设备”中的 Android 应用二维码。</value></data>
+  <data name="TunnelSignIn" xml:space="preserve"><value>使用 Microsoft 登录</value></data>
+  <data name="TunnelReplacePairing" xml:space="preserve"><value>重新配对此手机？如果电脑接受新二维码，手机将替换已保存的连接，并清除此电脑在手机上的聊天记录和草稿。电脑上的聊天记录不会改变。</value></data>
+  <data name="TunnelConfirm" xml:space="preserve"><value>使用与电脑上相同的 Microsoft 帐户登录，然后在浏览器中点按“打开 Lumi”。</value></data>
+  <data name="TunnelReturn" xml:space="preserve"><value>返回 Android 应用以完成连接。</value></data>
+  <data name="TunnelFailed" xml:space="preserve"><value>无法连接。请返回 Lumi 并重试。</value></data>
   <data name="UseLocalWifi" xml:space="preserve"><value>改用本地 Wi-Fi</value></data>
   <data name="LocalWifiWarning" xml:space="preserve"><value>本地 Wi-Fi 流量未加密。请仅在可信网络中使用。</value></data>
   <data name="FindNearby" xml:space="preserve"><value>查找附近的 Lumi</value></data>

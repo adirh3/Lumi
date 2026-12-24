@@ -35,7 +35,7 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
     [ObservableProperty] private string _address = "";
     [ObservableProperty] private string? _error;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NetworkName), nameof(IsTailscale), nameof(IsLocalNetwork), nameof(IsDevTunnel), nameof(ShowAddressEntry))]
+    [NotifyPropertyChangedFor(nameof(NetworkName), nameof(IsTailscale), nameof(IsLocalNetwork), nameof(IsDevTunnel), nameof(ShowAddressEntry), nameof(OpenLabel))]
     private RemoteNetwork _network;
 
     /// <summary>The picker while it is open, so whatever shows it builds its view only then.</summary>
@@ -78,21 +78,36 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
     partial void OnIsOpenChanged(bool value)
     {
         CurrentSession?.NotifyComputerPickerChanged();
-        _discovery?.Cancel();
         if (!value)
+        {
+            _discovery?.Cancel();
             CancelAction();
+        }
         Address = "";
         ShowAddress = false;
         Reset();
-        if (value)
+        // Settings may already be looking for the same computers.
+        if (value && (_discovery is not { IsCancellationRequested: false } || Network != CurrentNetwork))
             _ = RefreshAsync();
     }
 
     /// <summary>Keeps the rows' names and connection state current while a session shows them.</summary>
     protected virtual void OnSessionPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (IsOpen && e.PropertyName is nameof(MobileShellViewModel.ConnectionStateLabel) or nameof(MobileShellViewModel.HostName))
+        if (!IsOpen)
+            return;
+        if (e.PropertyName == nameof(MobileShellViewModel.IsConnected)
+            && CurrentSession is { IsDesktopHub: false, IsConnected: true, Client.BaseUrl: { } address }
+            && IsOnNetwork(address))
+            _ = RefreshAsync();
+        else if (e.PropertyName is nameof(MobileShellViewModel.ConnectionStateLabel) or nameof(MobileShellViewModel.HostName))
             ShowRows();
+    }
+
+    protected void ResetDiscovery()
+    {
+        _discovery?.Cancel();
+        _found = [];
     }
 
     protected void ShowRows()
@@ -100,13 +115,16 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
         var current = CurrentSession is { IsPaired: true, Client.BaseUrl: { Length: > 0 } address } session && IsOnNetwork(address)
             ? new RemoteComputer(session.HostName, address) : null;
         var saved = SavedComputers.Where(computer => IsOnNetwork(computer.BaseUrl)).ToArray();
-        // A web page doesn't remember the computer it came from, but still lists it.
-        var listed = current is null || saved.Any(computer => computer.BaseUrl == current.BaseUrl) ? saved : [current, .. saved];
+        var listed = current is null ? saved : [current, .. saved];
         Rows = listed.Concat(_found).DistinctBy(computer => computer.BaseUrl, StringComparer.OrdinalIgnoreCase)
             .Select(computer =>
             {
-                var isCurrent = computer.BaseUrl == CurrentSession?.Client.BaseUrl;
-                return new HubRow(computer, isCurrent, saved.Contains(computer),
+                var isCurrent = computer == current;
+                var isSaved = saved.Any(item => item.BaseUrl == computer.BaseUrl);
+                // Wi-Fi can give a saved address to another PC. Only an authenticated snapshot can rename that pairing.
+                if (isSaved && !isCurrent && !IsLocalNetwork)
+                    computer = _found.FirstOrDefault(item => item.BaseUrl == computer.BaseUrl) ?? computer;
+                return new HubRow(computer, isCurrent, isSaved,
                     isCurrent ? CurrentSession!.ConnectionStateLabel : DescribeAddress(new Uri(computer.BaseUrl)));
             }).ToArray();
     }
@@ -122,13 +140,15 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
         _discovery = request;
         IsSearching = true;
         DiscoveryIssue = null;
-        Network = CurrentNetwork;
-        _found = [];
+        var network = CurrentNetwork;
+        if (network != Network)
+            _found = [];
+        Network = network;
         ShowRows();
         try
         {
             var computers = await FindComputersAsync(request.Token);
-            if (!request.IsCancellationRequested)
+            if (!request.IsCancellationRequested && CurrentNetwork == network)
             {
                 _found = computers.Where(computer => !string.IsNullOrWhiteSpace(computer.HostName) && IsOnNetwork(computer.BaseUrl))
                     .Select(computer => computer with { BaseUrl = OriginOf(computer.BaseUrl) }).ToArray();
@@ -139,7 +159,11 @@ public abstract partial class HubPickerViewModel : ObservableObject, IAsyncDispo
         catch (Exception ex) when (IsConnectionError(ex))
         {
             if (!request.IsCancellationRequested)
+            {
+                _found = [];
+                ShowRows();
                 DiscoveryIssue = Describe(ex);
+            }
         }
         finally
         {

@@ -19,7 +19,10 @@ public enum PhoneNotificationLinkState
     Unpaired,
 
     /// <summary>The PC's Lumi predates phone notifications.</summary>
-    Unsupported
+    Unsupported,
+
+    /// <summary>The pairing still exists. Only foreground sign-in can reopen the private tunnel.</summary>
+    SignInRequired
 }
 
 /// <summary>Shows notifications the way the platform does. Called off the UI thread.</summary>
@@ -169,6 +172,11 @@ public sealed class PhoneNotificationListener
             catch (UnauthorizedAccessException)
             {
                 SetState(PhoneNotificationLinkState.Unpaired);
+                return;
+            }
+            catch (RemoteGatewaySignInException)
+            {
+                SetState(PhoneNotificationLinkState.SignInRequired);
                 return;
             }
             catch (RemoteNotificationsUnsupportedException)

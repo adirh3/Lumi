@@ -796,6 +796,43 @@ test('the Android setup page puts a QR invitation only in the Lumi intent, never
     assert.ok(open.href.endsWith(`S.browser_fallback_url=${encodeURIComponent(download.href)};end`));
 });
 
+test('Android sign-in hands only the encrypted reply back to the app on the same private tunnel', async () => {
+    const origin = 'https://fs3t88qv-47653.euw.devtunnels.ms';
+    const proof = 'A'.repeat(112);
+    for (const scenario of ['ready', 'wrong-origin', 'gateway', 'expired']) {
+        const location = new URL(`/app/android-sign-in.html?request=${proof}`,
+            scenario === 'wrong-origin' ? `${origin}.example.test` : origin);
+        const nodes = { '#ready': { hidden: true }, '#return': {}, '#status': {} };
+        let post;
+        await vm.runInNewContext(`(async () => { ${source('android-sign-in.js')} })()`, {
+            location, URLSearchParams, AbortSignal, document: { querySelector: id => nodes[id] },
+            history: { replaceState(_, __, href) { location.href = new URL(href, location).href; } },
+            fetch: async (url, options) => {
+                post = { url, ...options };
+                return {
+                    ok: scenario !== 'expired', status: scenario === 'expired' ? 401 : 200,
+                    headers: { get: key => scenario !== 'gateway' && key === 'X-Lumi-Response' ? 'remote' : null },
+                    json: async () => 'sealed+reply/=='
+                };
+            }
+        });
+        assert.equal(location.search, '');
+        assert.equal(!!post, scenario !== 'wrong-origin');
+        if (post) {
+            assert.equal(post.url, '/lumi/tunnel-sign-in');
+            assert.equal(post.method, 'POST');
+            assert.equal(post.mode, 'same-origin');
+            assert.equal(post.redirect, 'error');
+            assert.deepEqual({ ...post.headers }, { 'X-Lumi-Tunnel-Proof': proof });
+        }
+        assert.equal(nodes['#ready'].hidden, scenario !== 'ready');
+        assert.equal(nodes['#return'].href, scenario === 'ready'
+            ? `intent://connect?server=${encodeURIComponent(origin)}#Intent;scheme=lumi;package=com.lumi.mobile;` +
+              `S.lumiTunnelProof=${proof};S.lumiTunnelReply=sealed%2Breply%2F%3D%3D;end`
+            : undefined);
+    }
+});
+
 test('a failed PWA host import exposes the startup error and a working retry without that module', async () => {
     const app = startup('./pwaHost.js');
     await app.ready;

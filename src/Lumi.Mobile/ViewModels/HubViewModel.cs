@@ -41,15 +41,16 @@ public sealed partial class HubViewModel : HubPickerViewModel
     }
 
     public bool IsDesktop => _store.IsDesktop;
+    [ObservableProperty] private string _localDeviceName = "";
     /// <summary>The desktop chooses its network in Settings, where it also applies to incoming connections.</summary>
     public bool CanChooseNetwork => !IsDesktop;
     public string TunnelAction => _store.TunnelAction;
     public PairingApprovalViewModel Approval { get; } = new();
     public string PairInstructions => Strings.Get(IsDesktop ? "HubPair" : "PairCodeInstructions");
-    public override string OpenLabel => Strings.Get("HubConnect");
+    public override string OpenLabel => Strings.Get(!IsDesktop && IsDevTunnel ? "AndroidSetup" : "HubConnect");
     public override string? AddressHint => IsDesktop ? null : Strings.Get("HubScan");
-    // Computers behind a Dev Tunnel are found through the user's account, never by address.
-    public override bool ShowAddressEntry => !IsDevTunnel;
+    // Desktop discovers tunnels through the CLI. A phone can also open a computer's Android QR.
+    public override bool ShowAddressEntry => !IsDevTunnel || !IsDesktop && _invitation?.Invitation is not null;
 
     protected override string WrongNetworkMessage => Strings.Get("HubWrongNetwork");
     protected override MobileShellViewModel? CurrentSession => Session;
@@ -76,8 +77,14 @@ public sealed partial class HubViewModel : HubPickerViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsChoosing), nameof(TargetName))]
     private RemoteComputer? _forgetTarget;
-    public bool IsChoosing => PairTarget is null && ForgetTarget is null;
-    public string? TargetName => (PairTarget ?? ForgetTarget)?.HostName;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsChoosing), nameof(TargetName))]
+    private RemoteComputer? _replaceTarget;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsChoosing), nameof(CancelLabel))]
+    private string? _qrTarget;
+    public bool IsChoosing => PairTarget is null && ForgetTarget is null && ReplaceTarget is null && QrTarget is null;
+    public string CancelLabel => Strings.Get(QrTarget is null ? "Cancel" : "Back");
+    public string? TargetName => (PairTarget ?? ForgetTarget ?? ReplaceTarget)?.HostName;
     public string? PairAddress => PairTarget?.BaseUrl;
 
     // ── Sessions ────────────────────────────────────────────────────────────────────────────
@@ -105,6 +112,9 @@ public sealed partial class HubViewModel : HubPickerViewModel
     {
         oldValue?.PropertyChanged -= OnSessionPropertyChanged;
         newValue?.PropertyChanged += OnSessionPropertyChanged;
+        // A phone asks the selected PC. A desktop always discovers from This PC, even while viewing another.
+        if (!IsDesktop)
+            ResetDiscovery();
         ShowRows();
     }
 
@@ -152,15 +162,28 @@ public sealed partial class HubViewModel : HubPickerViewModel
 
     // ── Connecting and pairing ──────────────────────────────────────────────────────────────
 
+    [RelayCommand]
+    private Task ReplacePairingAsync() => RunAsync(ct => ReplaceTarget is { } target
+        ? OpenComputerAsync(target, ct) : Task.CompletedTask);
+
     protected override async Task OpenComputerAsync(RemoteComputer computer, CancellationToken cancellationToken)
     {
-        Back();
+        var replacing = ReplaceTarget == computer;
+        var invitation = _invitation?.BaseUrl == computer.BaseUrl ? _invitation : null;
+        if (!replacing)
+            Back();
         EnsureCanSwitch();
         var settings = await _store.LoadAsync(computer);
         cancellationToken.ThrowIfCancellationRequested();
-        if (settings.Token.Length > 0)
+        if (settings.Token.Length > 0 && !replacing)
         {
             await ActivateAsync(settings, cancellationToken);
+            return;
+        }
+        if (!IsDesktop && IsDevTunnel && invitation?.Invitation is null)
+        {
+            // Discovery can tell us where a PC is, but only that PC can invite this phone.
+            QrTarget = computer.HostName;
             return;
         }
 
@@ -169,6 +192,8 @@ public sealed partial class HubViewModel : HubPickerViewModel
         var client = _store.CreateClient(settings);
         try
         {
+            if (!IsDesktop && IsDevTunnel)
+                await client.SignInForPairingAsync(settings.BaseUrl, invitation, cancellationToken);
             var hello = await client.HelloAsync(settings.BaseUrl, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (hello is null)
@@ -176,18 +201,19 @@ public sealed partial class HubViewModel : HubPickerViewModel
             if (!RemoteProtocol.IsCompatibleVersion(hello.ProtocolVersion) || !RemoteProtocol.HasRequiredCapabilities(hello.Capabilities)
                 || IsDesktop && !client.SupportsDevices)
                 throw new InvalidOperationException(Strings.Get("VersionMismatch"));
-            _pairing = (settings, client);
-            PairTarget = computer with { HostName = hello.HostName };
-            if (!client.OffersPairingApproval(hello))
-                return;
+            if (!replacing)
+            {
+                _pairing = (settings, client);
+                PairTarget = computer with { HostName = hello.HostName };
+                if (!client.OffersPairingApproval(hello))
+                    return;
+                _invitation = null;
+            }
 
-            // An invitation works once, so an attempt that never got this far keeps it.
-            var invitation = _invitation;
-            _invitation = null;
-            var response = invitation?.BaseUrl == computer.BaseUrl && invitation.Invitation is { } ticket
+            var response = invitation?.Invitation is { } ticket
                 ? await client.ExchangePairingAsync(computer.BaseUrl, RemotePairMethod.Invitation, ticket, cancellationToken)
                 : await Approval.RequestAsync(client, computer.BaseUrl, hello.HostName, cancellationToken);
-            if (response is not null && _pairing?.Client == client)
+            if (response is not null && (replacing || _pairing?.Client == client))
                 await CompletePairingAsync(settings, client, response, cancellationToken);
         }
         finally
@@ -214,6 +240,15 @@ public sealed partial class HubViewModel : HubPickerViewModel
         cancellationToken.ThrowIfCancellationRequested();
         if (!response.Ok || string.IsNullOrEmpty(response.Token))
             throw new InvalidOperationException(response.Error ?? Strings.Get("PairingFailed"));
+        // An expired grant isn't a revocation. Keep the previous pairing and offline copy
+        // until the user confirms replacement and the PC actually accepts the invitation.
+        if (ReplaceTarget is { } previous)
+        {
+            if (Session is { } session && previous.BaseUrl == session.Client.BaseUrl)
+                await session.ForgetPcLocallyCommand.ExecuteAsync(null);
+            else
+                await ForgetSavedAsync(previous);
+        }
         settings.Token = response.Token;
         settings.HostId = response.HostId;
         if (response.HostName.Length > 0)
@@ -225,6 +260,11 @@ public sealed partial class HubViewModel : HubPickerViewModel
     [RelayCommand]
     private void Cancel()
     {
+        if (ReplaceTarget is not null)
+        {
+            IsOpen = false;
+            return;
+        }
         CancelAction();
         Back();
     }
@@ -244,11 +284,14 @@ public sealed partial class HubViewModel : HubPickerViewModel
         Code = "";
         PairTarget = null;
         ForgetTarget = null;
+        ReplaceTarget = null;
+        QrTarget = null;
     }
 
     protected override void Reset()
     {
         _invitation = null;
+        OnPropertyChanged(nameof(ShowAddressEntry));
         Back();
     }
 
@@ -260,6 +303,13 @@ public sealed partial class HubViewModel : HubPickerViewModel
             return;
         Reset();
         _invitation = request;
+        OnPropertyChanged(nameof(ShowAddressEntry));
+        if (!IsDesktop && RemoteTunnelSignIn.IsOrigin(request.BaseUrl))
+        {
+            SelectNetwork(RemoteNetwork.DevTunnel);
+            if (request.Invitation is not null)
+                ReplaceTarget = SavedComputers.FirstOrDefault(pc => pc.BaseUrl == request.BaseUrl);
+        }
         ShowAddress = true;
         Address = request.BaseUrl;
         if (!IsOnNetwork(Address))
@@ -269,7 +319,7 @@ public sealed partial class HubViewModel : HubPickerViewModel
     [RelayCommand]
     private void SelectNetwork(RemoteNetwork network)
     {
-        if (!CanChooseNetwork || Session is null || IsBusy || network == Network || network == RemoteNetwork.DevTunnel)
+        if (!CanChooseNetwork || Session is null || IsBusy || network == Network)
             return;
         Session.SetDiscoveryNetwork(network);
         Address = _invitation?.BaseUrl ?? "";
@@ -296,13 +346,18 @@ public sealed partial class HubViewModel : HubPickerViewModel
     {
         if (ForgetTarget is not { } target || target.BaseUrl == Session?.Client.BaseUrl)
             return;
+        await ForgetSavedAsync(target);
+        Back();
+        ShowRows();
+    });
+
+    private async Task ForgetSavedAsync(RemoteComputer target)
+    {
         await _store.ForgetAsync(target);
         // The session in use saves this list with its own settings, and must not bring the computer back.
         _sessionSettings?.Load().OtherComputers?.RemoveAll(other => other.BaseUrl == target.BaseUrl);
         _parked.Remove(target.BaseUrl);
-        Back();
-        ShowRows();
-    });
+    }
 
     /// <summary>The computer in use no longer accepts this device.</summary>
     internal async Task OnRevokedAsync(MobileShellViewModel shell, RemoteComputer target)

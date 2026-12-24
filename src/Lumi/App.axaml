@@ -141,6 +141,10 @@
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Simple.xaml" />
     <StyleInclude Source="avares://StrataTheme/StrataTheme.axaml" />
 
+    <Style Selector="sc|StrataChatComposer">
+      <Setter Property="HighlightsMarkdown" Value="True" />
+    </Style>
+
     <!-- Hide the fullscreen button from drawn window decorations (added by Simple theme) -->
     <Style Selector="Button#PART_FullScreenButton">
       <Setter Property="IsVisible" Value="False" />

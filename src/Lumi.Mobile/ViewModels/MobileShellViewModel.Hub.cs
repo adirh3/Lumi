@@ -44,7 +44,7 @@ public sealed partial class MobileShellViewModel
 
     internal void SetDiscoveryNetwork(RemoteNetwork network)
     {
-        _settings.DiscoverOnLocalNetwork = network == RemoteNetwork.LocalNetwork;
+        _settings.DiscoveryNetwork = network;
         _store.Save(_settings);
     }
 
