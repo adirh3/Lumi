@@ -553,10 +553,15 @@ public sealed class TranscriptTextContentHeadlessTests
     [InlineData(@"Inline parenthesis math \(E = mc^2\) in prose.", true)]
     [InlineData("Display equation:\n\n$$\n\\sum_{i=1}^{n} x_i\n$$", true)]
     [InlineData(@"Bracket equation: \[\int_0^1 x^2\,dx = \frac{1}{3}\]", true)]
+    [InlineData("What is $x$?", true)]
+    [InlineData(@"What is \(x\)?", true)]
     [InlineData("The ticket costs $5 to $10 per seat.", false)]
     [InlineData(@"Look in C:\Users\jesama\source\repos for logs.", false)]
+    [InlineData(@"Copy \\srv1\c$\temp\a.txt to \\srv2\c$\temp\a.txt.", false)]
     [InlineData("Plain sentence without markdown or math.", false)]
-    public void TranscriptMarkdown_DetectsLatexMathWithoutCurrencyOrPathFalsePositives(string text, bool expected)
+    [InlineData("- first\n- second", true)]
+    [InlineData("1. first\n2. second", true)]
+    public void TranscriptMarkdown_DetectsListsAndMathWithoutCurrencyOrPathFalsePositives(string text, bool expected)
     {
         Assert.Equal(expected, Lumi.Services.TranscriptMarkdown.ShouldRender(text));
     }

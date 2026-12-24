@@ -56,6 +56,11 @@ public sealed class ChatListStateTests
             {"id":"next","title":"Next step","items":[{"id":"a","label":"Tests"}]}
             ```
             """));
+        Assert.Equal("Travel dates", InteractiveResponseState.FindInputTitle("""
+            ~~~form
+            {"id":"dates","title":"Travel dates","fields":[{"id":"day","label":"Day"}]}
+            ~~~
+            """));
         Assert.Null(InteractiveResponseState.FindInputTitle("""
             ```checklist
             {"id":"list","title":"Packing","items":[{"id":"a","label":"Passport"}]}
