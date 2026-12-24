@@ -597,6 +597,12 @@ window-wide default. Chip and selection fills still provide contrast independent
   **All chats**.
   Set up projects in **Customize → Projects**. A project's gear on the shelf opens its settings;
   **New project** and **Manage projects** open that section too.
+- **Archive chats.** Right-click a chat or open its title menu and choose **Archive**.
+  It moves with its parent and sub-chats into **Archived**, below the active chats.
+  This section starts collapsed and follows the same project, tag and status filters.
+  Choose **Unarchive** to bring the family back, preserving its pins and history.
+  Archived chats remain searchable and their running sessions and jobs continue.
+  Opening an archived search result expands the section without unarchiving it.
 - **Chat tags** are colored tag icons with a name. In Comfortable, narrowing the list to a project
   hides the repeated project name but keeps the tag. Right-click a chat and choose **Tag** to apply or remove a tag,
   or **Tag → Manage tags** to edit your tags. Each chat can have one tag.

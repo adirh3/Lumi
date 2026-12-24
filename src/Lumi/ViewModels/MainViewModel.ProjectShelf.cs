@@ -130,7 +130,7 @@ public partial class MainViewModel
         var chat = _dataStore.FindChat(place.ChatId);
         // An empty New Chat is not a destination once there is no draft to return to.
         var restoreDraft = known && place.ChatId is null && (ActiveChatId is null || _parkedNewChat is not null);
-        if (!HasChatFilters && ((chat is null && !restoreDraft)
+        if (!HasChatFilters && ((chat is null && !restoreDraft) || chat is { IsArchived: true }
             || (chat is { IsCompanion: false } && to.HasValue && chat.ProjectId != to)))
         {
             if (project is null) ClearProjectFilter();

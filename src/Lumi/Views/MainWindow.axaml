@@ -2048,6 +2048,14 @@
                                              <PathIcon Data="{StaticResource Icon.Pin}" Width="14" Height="14" />
                                            </MenuItem.Icon>
                                          </MenuItem>
+                                         <MenuItem x:Name="ToggleArchiveChatMenuItem"
+                                                   Header="{loc:Str Menu_Archive}"
+                                                   Command="{Binding $parent[Window].DataContext.ToggleChatArchiveCommand}"
+                                                   CommandParameter="{Binding}">
+                                           <MenuItem.Icon>
+                                             <PathIcon Data="{StaticResource Icon.Folder}" Width="14" Height="14" />
+                                           </MenuItem.Icon>
+                                         </MenuItem>
                                          <MenuItem x:Name="MarkChatUnreadMenuItem"
                                                    Header="{loc:Str Menu_MarkAsUnread}"
                                                    IsVisible="{Binding !HasUnreadMessages}"
@@ -2257,6 +2265,29 @@
                       <Button x:Name="ChatFilterEmptyClear" Classes="subtle" Content="{loc:Str Library_ClearFilters}"
                               HorizontalAlignment="Center" CornerRadius="16" MinHeight="30" FontSize="12"
                               Foreground="{DynamicResource Brush.AccentDefault}" Command="{Binding ClearChatFiltersCommand}" />
+                    </StackPanel>
+                    <StackPanel Margin="8,8,8,0" IsVisible="{Binding HasArchivedChats}">
+                      <ToggleButton x:Name="ArchivedChatsToggle" Classes="subtle"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                    Padding="10,8" MinHeight="32"
+                                    AutomationProperties.Name="{loc:Str Sidebar_ArchivedChats}"
+                                    IsChecked="{Binding IsArchiveExpanded, Mode=TwoWay}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                          <PathIcon Classes="mg-side-chevron" Classes.open="{Binding IsArchiveExpanded}"
+                                    Data="{StaticResource Icon.ChevronRight}" Width="8" Height="8"
+                                    VerticalAlignment="Center" />
+                          <TextBlock Grid.Column="1" Text="{loc:Str Sidebar_ArchivedChats}" FontSize="12"
+                                     Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center" />
+                        </Grid>
+                      </ToggleButton>
+                      <StackPanel IsVisible="{Binding IsArchiveExpanded}">
+                        <ItemsControl x:Name="ArchivedChatGroupsHost" ItemsSource="{Binding ArchivedChatGroups}"
+                                      ItemTemplate="{Binding #ChatGroupsHost.ItemTemplate}" />
+                        <Button x:Name="LoadMoreArchivedChatsButton" Classes="subtle"
+                                Content="{loc:Str Discover_LoadMore}" HorizontalAlignment="Center"
+                                IsVisible="{Binding HasMoreArchivedChats}"
+                                Command="{Binding LoadMoreArchivedChatsCommand}" />
+                      </StackPanel>
                     </StackPanel>
                     <Border Height="{Binding #SidebarNav.Bounds.Height}" IsHitTestVisible="False" />
                     </StackPanel>
