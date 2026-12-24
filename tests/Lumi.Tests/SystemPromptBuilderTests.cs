@@ -939,6 +939,7 @@ public sealed class SystemPromptBuilderTests
         Assert.DoesNotContain("lumi_browser_open", prompt);
         Assert.DoesNotContain("**Automate the browser**", prompt);
         Assert.DoesNotContain("and browser automation.", prompt);
+        Assert.DoesNotContain("built-in browser", prompt);
         Assert.DoesNotContain("## Window Automation (UI Automation)", prompt);
         Assert.DoesNotContain("**Automate any desktop window**", prompt);
         Assert.DoesNotContain("lumi_fetch", prompt);
@@ -948,14 +949,20 @@ public sealed class SystemPromptBuilderTests
         Assert.DoesNotContain("ask_question", prompt);
         Assert.DoesNotContain("ask_input", prompt);
         Assert.DoesNotContain("## Keeping the Current Chat Aligned", prompt);
-        Assert.DoesNotContain("## Skill reuse", prompt);
         Assert.DoesNotContain("## Managing Lumi Itself", prompt);
         Assert.DoesNotContain("## Searching Past Chats", prompt);
         Assert.DoesNotContain("## Orchestrating Chats (Lumi as a manager)", prompt);
         Assert.DoesNotContain("## Background Jobs", prompt);
         Assert.DoesNotContain("--- Background Jobs ---", prompt);
         Assert.DoesNotContain("Daily digest", prompt);
-        Assert.DoesNotContain("## Memory", prompt);
+        Assert.DoesNotContain("recall_memory", prompt);
+        Assert.DoesNotContain("manage_memories", prompt);
+        Assert.DoesNotContain("**Tools available in this chat:**", prompt);
+
+        // Memories are saved in the background, and Copilot's own skills load, whatever the agent's tools.
+        Assert.Contains("background sync will handle persistence.", prompt);
+        Assert.Contains("explicitly tell the user that automatic memory saving is off", prompt);
+        Assert.Contains("## Skill reuse", prompt);
 
         // Built-in search, declarative blocks, agent header, and injected memory facts stay intact.
         Assert.Contains("## Web Search & Research", prompt);

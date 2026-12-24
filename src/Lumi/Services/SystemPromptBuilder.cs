@@ -685,7 +685,7 @@ public static class SystemPromptBuilder
             """;
         if (isCompanion)
             prompt = WithoutRichPresentation(prompt);
-        prompt = WithoutDisabledToolSections(prompt, agent, allowedTools);
+        prompt = WithoutDisabledToolSections(prompt, allowedTools);
         var promptBuilder = new StringBuilder(prompt);
 
         if (!string.IsNullOrWhiteSpace(settings.GlobalCustomInstructions))
@@ -852,10 +852,7 @@ public static class SystemPromptBuilder
         return prompt;
     }
 
-    private static string WithoutDisabledToolSections(
-        string prompt,
-        LumiAgent? agent,
-        HashSet<string>? allowedTools)
+    private static string WithoutDisabledToolSections(string prompt, HashSet<string>? allowedTools)
     {
         if (allowedTools is null)
             return prompt;
@@ -920,9 +917,6 @@ public static class SystemPromptBuilder
         if (!allowedTools.Contains("manage_current_chat"))
             prompt = RemoveMarkdownSection(prompt, "## Keeping the Current Chat Aligned");
 
-        if (!LumiSkillProvider.IsAllowedForAgent(agent))
-            prompt = RemoveMarkdownSection(prompt, "## Skill reuse");
-
         if (!ManagementToolNames.Any(allowedTools.Contains))
             prompt = RemoveMarkdownSection(prompt, "## Managing Lumi Itself");
 
@@ -944,7 +938,16 @@ public static class SystemPromptBuilder
             prompt = RemoveMarkdownSection(prompt, "## Background Jobs");
 
         if (!allowedTools.Contains("recall_memory") && !allowedTools.Contains("manage_memories"))
-            prompt = RemoveMarkdownSection(prompt, "## Memory");
+        {
+            // Lumi saves memories in the background whatever the agent's tools, so the section's other rules stay.
+            prompt = RemoveSection(prompt, "**Tools available in this chat:**", "**Guidelines:**");
+            prompt = RemoveTextBlock(
+                prompt,
+                """
+                - Use `manage_memories` only when the user explicitly asks to manage memories directly.
+                - Use `recall_memory` only when a memory listed by title is relevant and you need its details.
+                """);
+        }
 
         return prompt;
     }
