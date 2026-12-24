@@ -7,6 +7,7 @@
     <SimpleTheme />
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Simple.xaml" />
     <StyleInclude Source="avares://StrataTheme/StrataTheme.axaml" />
+    <StyleInclude Source="avares://Lumi.Mobile/Styles/Touch.axaml" />
     <StyleInclude Source="avares://Lumi.Mobile/Styles/MobileStyles.axaml" />
   </Application.Styles>
 

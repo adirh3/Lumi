@@ -71,20 +71,21 @@ public partial class SimulatorWindow
             ModelDefaults = [new() { Model = "gpt-6.1-sol", Quality = "medium", ContextWindowTier = "Default" }]
         });
         shell.Chat.PlanContent = "## A calmer mobile experience\n\n- [x] Create a consistent visual language\n- [x] Add gentle background frost\n- [ ] Review the final details on phone and Fold";
-        shell.Chat.SelectedSourceAnswer = new AssistantItemViewModel(new RemoteTranscriptItem
+        var agent = (AgentCardViewModel)WorkCardViewModel.Create(new RemoteTranscriptItem
         {
-            Id = "preview-answer", Text = "A focused, touch-friendly mobile experience.",
-            Sources =
+            Id = "preview-agent", Kind = RemoteProtocol.ItemKinds.Activity,
+            Cards =
             [
-                new() { Title = "Mobile design guidelines", Snippet = "Clear hierarchy, generous touch targets and restrained motion." },
-                new() { Title = "Accessible interaction patterns", Snippet = "Visible dismissal and consistent selection states." }
+                new()
+                {
+                    Id = "preview-agent", Kind = RemoteProtocol.WorkCardKinds.Agent,
+                    Agents = [new() { Id = "preview-agent", Name = "Code review", Title = "Check the new sheets on a phone", Initial = "C", StatusText = "Done" }]
+                }
             ]
-        });
-        shell.Chat.SelectedJobWake = new JobWakeItemViewModel(new RemoteTranscriptItem
-        {
-            Id = "preview-job", Author = "Lumi Job - Morning briefing",
-            Text = "Background job triggered: Morning briefing\n\nJob instructions:\nPrepare a short morning briefing.\n\nTrigger context:\nYour briefing is ready.\nExit code: 0\nStarted: 08:00\nCompleted: 08:01\nFull script output:\nAll checks completed.\n\nRespond as Lumi"
-        });
+        }, null);
+        agent.Run!.Answer = "Every sheet keeps **48 dp** targets, and Back closes the topmost one.";
+        agent.Run.Prompt = "Look over the sheets of the mobile app at phone and Fold sizes.";
+        shell.Chat.SelectedAgent = agent.Run;
         var actionChat = new ChatListItemViewModel(new RemoteChat
         {
             Id = Guid.NewGuid(), Title = "Designing a calmer mobile experience"
@@ -110,8 +111,7 @@ public partial class SimulatorWindow
             (Strings.Get("ChatDetails"), "RunSettingsSheet", MobilePage.Chat),
             (Strings.Get("ChatActions"), "ChatActionsSheet", MobilePage.Chat),
             (Strings.Get("Plan"), "PlanSheet", MobilePage.Chat),
-            (Strings.Get("Sources"), "SourcesSheet", MobilePage.Chat),
-            (Strings.Get("JobDetails"), "JobWakeSheet", MobilePage.Chat),
+            ("Code review", "AgentSheet", MobilePage.Chat),
             (Strings.Get("LibraryActions"), "LibraryActionsSheet", MobilePage.Library),
             (Strings.Get("DiscardChanges"), "LibraryDiscardSheet", MobilePage.Library),
             (Strings.Get("Disconnect"), "DisconnectSheet", MobilePage.Settings),

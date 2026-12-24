@@ -35,6 +35,8 @@ public partial class App : Application
     public override void Initialize()
     {
         UIText.Lookup = ChatSessionStrings.Get;
+        // The phone has message actions of its own: the ones beside a bubble need a pointer to show.
+        UserMessageThemeExtension.Key = "StrataChatMessage.Hosted";
         UIText.Language = static () => ChatSessionStrings.Language;
         AvaloniaXamlLoader.Load(this);
     }

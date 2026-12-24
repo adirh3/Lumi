@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -862,7 +863,9 @@ public partial class TranscriptBuilder
             {
                 var chip = new SkillChipItem(skillRef, () => _openSkillAction?.Invoke(skillRef));
                 CloseCurrentToolGroup();
-                AppendToCurrentTurn(new SkillLoadedItem(chip), TurnStableIdFor($"skill-loaded:{skillName}"));
+                AppendToCurrentTurn(
+                    new SkillLoadedItem(chip, $"skill-loaded:{msgVm.Message.ToolCallId ?? msgVm.Message.Id.ToString()}"),
+                    TurnStableIdFor($"skill-loaded:{skillName}"));
             }
             return;
         }
@@ -1182,7 +1185,7 @@ public partial class TranscriptBuilder
         var chip = new LinkedChatChipItem(chatId, msgVm.Message.LinkedChatTitle ?? string.Empty,
             () => _openChatAction?.Invoke(chatId));
         CloseCurrentToolGroup();
-        AppendToCurrentTurn(new LinkedChatItem(chip), TurnStableIdFor($"linked-chat:{key}"));
+        AppendToCurrentTurn(new LinkedChatItem(chip, $"linked-chat:{key}"), TurnStableIdFor($"linked-chat:{key}"));
     }
 
     /// <summary>
@@ -1793,7 +1796,7 @@ public partial class TranscriptBuilder
         group.FailedCount = failed;
         group.RunningCount = running;
         group.IsActive = running > 0;
-        group.ApplyAutoExpansion(running > 0 && !IsRebuildingTranscript);
+        group.ApplyAutoExpansion(running > 0 && ShowsLiveWork);
         group.HeaderLabel = running > 0
             ? string.Format(Loc.SubagentGroup_Working, total)
             : string.Format(Loc.SubagentGroup_Finished, total);
@@ -3129,7 +3132,7 @@ public partial class TranscriptBuilder
         {
             label = Loc.Get(
                 totalToolCalls > 0 || hasNarration ? "TurnSummary_WorkedFor" : "TurnSummary_ThoughtFor",
-                FormatWorkDuration(worked));
+                UIText.Duration(worked));
         }
         else if (hasTodoProgress)
             label = !string.IsNullOrWhiteSpace(todoMeta) ? $"{Loc.ToolTodo_Title} · {todoMeta}" : Loc.ToolTodo_Title;
@@ -3225,27 +3228,6 @@ public partial class TranscriptBuilder
 
         var duration = answer.Timestamp - startedAt;
         return duration >= TimeSpan.Zero && duration < TimeSpan.FromDays(1) ? duration : null;
-    }
-
-    /// <summary>"8s", "1m 42s", "2m", "1h 5m".</summary>
-    internal static string FormatWorkDuration(TimeSpan duration)
-    {
-        var totalSeconds = Math.Max(1, (long)Math.Round(duration.TotalSeconds));
-        if (totalSeconds < 60)
-            return Loc.Get(nameof(Loc.Chat_DurationSeconds), totalSeconds);
-
-        var minutes = totalSeconds / 60;
-        var seconds = totalSeconds % 60;
-        if (minutes < 60)
-            return seconds == 0
-                ? Loc.Get(nameof(Loc.Chat_DurationMinutes), minutes)
-                : Loc.Get(nameof(Loc.Chat_DurationMinutesSeconds), minutes, seconds);
-
-        var hours = minutes / 60;
-        minutes %= 60;
-        return minutes == 0
-            ? Loc.Get(nameof(Loc.Chat_DurationHours), hours)
-            : Loc.Get(nameof(Loc.Chat_DurationHoursMinutes), hours, minutes);
     }
 
     /// <summary>

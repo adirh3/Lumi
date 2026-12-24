@@ -208,6 +208,8 @@ public partial class FilePreviewView : UserControl
         this.FindControl<DockPanel>("PreviewCsvTable")!.Margin = new Thickness(insets.Left, 0, insets.Right, 0);
         this.FindControl<ItemsControl>("PreviewPdfPages")!.Margin =
             new Thickness(16 + insets.Left, 16, 16 + insets.Right, bottom);
+        this.FindControl<ContentControl>("PreviewDiff")!.Margin =
+            new Thickness(insets.Left, 0, insets.Right, insets.Bottom);
     }
 
     private void ApplyNativePreviewClearance()

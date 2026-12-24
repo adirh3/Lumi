@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using System.Windows.Input;
 using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Mobile.ViewModels;
@@ -9,6 +10,7 @@ using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
+using StrataTheme.Diff;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -374,21 +376,245 @@ public sealed class RemoteWorkCardsTests
         AssertSame(shown, Read(phone.DisplayItems, opened: true));
     }
 
-    [Fact]
-    public void AnAgentsRunIsACardThatOpensOntoItsTaskAndItsAnswer()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AgentsAtWorkTogetherAreTheLinesTheDesktopShows(bool isWorking)
     {
-        var run = Step("agent", "task", """{"description":"Look for races","prompt":"Read the hub and list races.","agent_type":"explore"}""");
-        run.ToolOutput = "Two races found.";
+        List<ChatMessage> messages =
+        [
+            User("Review it."),
+            Step("a", "task", """{"description":"Look for races","prompt":"List them.","agent_type":"explore"}""", output: "Two."),
+            Step("b", "task", """{"description":"Check the docs","prompt":"Read them.","agent_type":"code-review"}""", "Failed", "It ran out of time."),
+            Step("c", "task", """{"description":"Run the tests","prompt":"All of them.","agent_type":"general-purpose"}""", isWorking ? "InProgress" : "Completed")
+        ];
+        if (!isWorking)
+            messages.Add(Said("There are two."));
+
+        var shown = Read(Desktop(messages, isWorking), opened: true);
+        Assert.Equal(3, shown.Count(line => line.Contains("agent | ", StringComparison.Ordinal)));
+        using var phone = Phone(messages, isWorking);
+        AssertSame(shown, Read(phone.DisplayItems, opened: true));
+        // They are listed while they work in another desktop's window too. A phone leaves that to a tap.
+        using var window = Window(messages, isWorking);
+        AssertSame(Opened(Desktop(messages, isWorking)), Opened(window.DisplayItems));
+        Assert.Equal(["agents"], Opened(phone.DisplayItems));
+    }
+
+    /// <summary>What an agent was asked and what it answered travels when its line is opened, and not before.</summary>
+    [Fact]
+    public void AnAgentsLineOpensOntoItsTaskAndItsAnswer()
+    {
+        var run = Step("agent", "task",
+            """{"description":"Look for races","prompt":"Read the hub and list races.","agent_type":"explore","transcript":"Two races found."}""");
         var inner = Step("inner", "view", """{"path":"hub.cs"}""");
         inner.ParentToolCallId = "agent";
         List<ChatMessage> messages = [User("Review it."), run, inner, Said("There are two.")];
-        using var phone = Phone(messages, isWorking: false);
+        AssertSame(Read(Desktop(messages, isWorking: false), opened: true), Read(Phone(messages, isWorking: false).DisplayItems, opened: true));
 
-        var card = Assert.Single(phone.Items.OfType<StepCardViewModel>());
-        Assert.Equal((TranscriptIcons.Agent, false), (card.IconKey, card.IsActive));
-        Assert.Contains("Look for races", card.Label);
-        card.IsExpanded = true;
-        Assert.Contains("Read the hub and list races.", card.InputParameters);
+        var card = Assert.Single(Sent(messages, isWorking: false).Items.SelectMany(item => item.Cards ?? []));
+        var line = JsonSerializer.Serialize(card, RemoteJsonContext.Default.RemoteWorkCard);
+        Assert.DoesNotContain("Read the hub", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("Two races", line, StringComparison.Ordinal);
+        var whole = Assert.Single(new RemoteWorkCards(_store).BuildDetails(
+            Guid.Empty, messages, card.Id, Assert.Single(card.Agents!).Id, isWorking: false, null)!.Steps!);
+        Assert.Equal(("Read the hub and list races.", "Two races found."), (whole.Parameters, whole.Result));
+        // It says how its line stands, which a phone may hold from before it ended.
+        Assert.Equal((card.Agents![0].StatusText, card.Agents[0].Name), (whole.Agent!.StatusText, whole.Agent.Name));
+    }
+
+    /// <summary>
+    /// What goes with the messages of a chat: what a message answers, brings and asks for, the skills Lumi used (each
+    /// shown once), the chats it wrote to, and the pages an answer came from.
+    /// </summary>
+    [Fact]
+    public void MessagesCarryWhatTheDesktopShowsWithThem()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"lumi-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(file, new string('x', 2_048));
+        try
+        {
+            SkillReference Skill(string name) => new() { Name = name, Description = $"What {name} does" };
+            var ask = User("Compare these.");
+            ask.Attachments = [file, Path.Combine(Path.GetTempPath(), "gone.pdf")];
+            ask.ActiveSkills = [Skill("Web Researcher")];
+            ask.ReferencedChats = [new() { ChatId = Guid.NewGuid(), Title = "Last week's plan" }, new() { ChatId = Guid.NewGuid(), Title = "" }];
+            ask.RunOptions = ChatRunOptions.Autopilot | ChatRunOptions.Parallel;
+            var chat = Step("a", "manage_chats", """{"action":"create","title":"Read the docs"}""");
+            (chat.LinkedChatId, chat.LinkedChatTitle) = (Guid.NewGuid(), "Read the docs");
+            _store.Data.Skills.AddRange([new() { Name = "Code Reviewer Pro", Description = "Reviews" }, new() { Name = "Web Researcher", Description = "Searches" }]);
+            var loaded = Step("b", "fetch_skill", """{"name":"Code Reviewer Pro"}""");
+            var loadedAgain = Step("c", "fetch_skill", """{"name":"Web Researcher"}""");
+            var answer = Said("They match.");
+            answer.ActiveSkills = [Skill("Web Researcher"), Skill("Code Reviewer Pro"), Skill("Debug Expert")];
+            answer.Sources = [new() { Title = "The docs", Url = "https://docs.example.com/a" }, new() { Title = "", Url = "https://www.example.org/b" }];
+            var reply = User("And this?");
+            reply.ReplyTo = new() { MessageId = answer.Id, Quote = "They **match**.", Author = "Lumi" };
+            reply.Comments = [new() { MessageId = answer.Id, Quote = "match", Text = "Which ones?" }, new() { MessageId = answer.Id, Quote = "They" }];
+            reply.ActiveSkills = [Skill("Debug Expert")];
+            var failed = new ChatMessage { Role = "error", Content = "The connection was lost." };
+            List<ChatMessage> messages = [ask, Thought("Both."), chat, loaded, loadedAgain, answer, reply, failed];
+
+            var shown = Read(Desktop(messages, isWorking: false), opened: true);
+            foreach (var part in new[] { "2.0 KB", "Last week's plan", "Read the docs", "reply | Lumi | They match.", "comment | match | Which ones?", "source | docs.example.com" })
+                Assert.Contains(shown, line => line.Contains(part, StringComparison.Ordinal));
+            foreach (var skill in new[] { "Web Researcher", "Code Reviewer Pro", "Debug Expert" })
+                Assert.Single(shown, line => line.Contains($"skill | {skill}", StringComparison.Ordinal));
+            var phone = Exchanges(messages);
+            AssertSame(shown, Read(phone.SelectMany(turn => turn.DisplayItems), opened: true));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    /// <summary>What a job's wake says is read from the same text on both sides: why it ran, what came of it and what it printed.</summary>
+    [Fact]
+    public void AJobsWakeSaysWhatTheDesktopSaysOfIt()
+    {
+        ChatMessage Wake(string name, string context) => At1(new()
+        {
+            Role = "user", Author = $"Lumi Job - {name}",
+            Content = ChatViewModel.BuildBackgroundJobPrompt(new BackgroundJob { Name = name, Prompt = $"Do {name}." }, context)
+        });
+        List<ChatMessage> messages =
+        [
+            Wake("Report", $"{BackgroundJobService.ScheduledRunContextPrefix}{At:yyyy-MM-dd HH:mm:ss zzz}."), Said("All quiet."),
+            Wake("Watcher", BackgroundJobService.ParseScriptOutput("Checking…", "error: no answer", 1, "PowerShell", At, At.AddMinutes(2)).Context), Said("I'll try again."),
+            Wake("Follow", BackgroundJobService.BuildChatEventTriggerContext(new ChatLifecycleEvent(Guid.NewGuid(), "Docs", ChatLifecycleEventTypes.Idle, At))), Said("Docs is done.")
+        ];
+
+        var shown = Read(Desktop(messages, isWorking: false), opened: true);
+        foreach (var part in new[] { "Report | Scheduled run", "Wake script failed with exit code 1 | ran 2m | error: no answer", "Follow | “Docs” finished" })
+            Assert.Contains(shown, line => line.Contains(part, StringComparison.Ordinal));
+        AssertSame(shown, Read(Exchanges(messages).SelectMany(turn => turn.DisplayItems), opened: true));
+    }
+
+    /// <summary>Trying again belongs to the end of a chat that isn't at work, for a failure that may pass.</summary>
+    [Fact]
+    public void OnlyTheErrorAChatEndedOnOffersToTryAgain()
+    {
+        ChatMessage Error(SessionFailureDisposition disposition) => new() { Role = "error", Content = "Failed.", FailureDisposition = disposition };
+        bool[] Offered(bool isWorking, params ChatMessage[] messages) =>
+            [.. Project([.. messages], isWorking).Turns.SelectMany(turn => turn.Items).Where(item => item.Kind == RemoteProtocol.ItemKinds.Error).Select(item => item.CanRetry)];
+
+        Assert.Equal([true], Offered(false, User("Go"), Error(SessionFailureDisposition.RetrySameSession)));
+        Assert.Equal([false], Offered(true, User("Go"), Error(SessionFailureDisposition.RetrySameSession)));
+        Assert.Equal([false], Offered(false, User("Go"), Error(SessionFailureDisposition.Fatal)));
+        Assert.Equal([false, true], Offered(false, User("Go"), Error(SessionFailureDisposition.RetrySameSession), User("Again"), Error(SessionFailureDisposition.RetrySameSession)));
+        Assert.Equal([false], Offered(false, User("Go"), Error(SessionFailureDisposition.RetrySameSession), Said("Done")));
+    }
+
+    [Fact]
+    public async Task EveryDiffIsTheOneTheDesktopDraws()
+    {
+        const string view = """E:\\Git\\Lumi\\src\\Lumi\\Views\\ChatView.axaml""";
+        List<ChatMessage> messages =
+        [
+            User("Rename the card and write it down."),
+            Step("a", "edit", $$"""{"path":"{{view}}","old_str":"<Grid>\n  <Old />\n</Grid>","new_str":"<Grid>\n  <New />\n  <More />\n</Grid>"}"""),
+            Step("b", "view", """{"path":"README.md"}"""),
+            Step("c", "create", """{"path":"E:\\Git\\Lumi\\docs\\notes.md","file_text":"# Notes\n\nThe card is called New."}"""),
+            Step("d", "edit", $$"""{"path":"{{view}}","old_str":"Width=\"1\"","new_str":"Width=\"2\""}"""),
+            Step("e", "apply_patch", """{"input":"*** Begin Patch\n*** Update File: src/a.cs\n@@\n-one\n+two\n*** Add File: src/b.cs\n+new\n*** Delete File: src/c.cs\n*** End Patch"}"""),
+            Step("f", "edit", $$"""{"path":"{{view}}","old_str":"x","new_str":"y"}""", "Failed", "No match"),
+            Said("Renamed."),
+            User("And the title."),
+            Step("g", "edit", """{"path":"docs/notes.md","old_str":"# Notes","new_str":"# The card"}"""),
+            Said("Done."),
+        ];
+
+        // Opens each diff there is to open and draws what it shows.
+        FileChangeItem? opened = null;
+        var desktop = Builder(item => opened = item).Rebuild(messages.Select(message => new ChatMessageViewModel(message)))
+            .SelectMany(turn => turn.Items).SelectMany(DiffCommands).Select(command =>
+            {
+                command.Execute(null);
+                return Draw(opened!.FileName, opened.ActionLabel, UnifiedDiffBuilder.BuildFromEdits(opened.ReadEdits(), opened.IsCreate));
+            }).ToList();
+
+        var phone = new List<string>();
+        foreach (var turn in Exchanges(messages))
+        {
+            foreach (var command in turn.DisplayItems.SelectMany(DiffCommands))
+            {
+                command.Execute(null);
+                var diff = await _openedDiff!;
+                Assert.False(diff.IsTruncated);
+                phone.Add(Draw(Path.GetFileName(diff.Path), diff.Operation, UnifiedDiffBuilder.BuildFromUnifiedDiff(diff.UnifiedDiff)));
+            }
+            turn.Dispose();
+        }
+
+        Assert.Contains(desktop, drawn => drawn.StartsWith("ChatView.axaml | Modified | +3 | -2\nEdit 1\n", StringComparison.Ordinal));
+        // A phone also says of a deleted file that it is.
+        Assert.Contains(phone, drawn => drawn.StartsWith("c.cs | Deleted", StringComparison.Ordinal));
+        AssertSame(desktop, phone.Select(drawn => drawn.Replace("| Deleted |", "| Modified |")).ToList());
+    }
+
+    [Fact]
+    public async Task AFileMadeSomeOtherWayShowsWhatIsInItAndAnotherSaysItsChangesAreUnknown()
+    {
+        var folder = Directory.CreateTempSubdirectory("lumi-diff-");
+        try
+        {
+            var made = Path.Combine(folder.FullName, "report.txt");
+            await File.WriteAllTextAsync(made, "First\nSecond");
+            List<ChatMessage> messages =
+            [
+                User("Write the report."),
+                Changed(made, "create"),
+                Changed(Path.Combine(folder.FullName, "gone.txt"), "create"),
+                Changed(Path.Combine(folder.FullName, "log.txt"), "modify"),
+                Step("a", "edit", """{"path":"notes.md","old_str":"a","new_str":"b"}"""),
+                Said("Done."),
+            ];
+
+            var files = Sent(messages, isWorking: false);
+            // What Lumi edited itself comes first, as on the desktop.
+            Assert.Equal(["notes.md", "report.txt", "gone.txt", "log.txt"], files.FileChanges!.Select(file => file.FileName));
+            async Task<RemoteFileDiff> Diff(int place) => (await new RemoteWorkCards(_store).BuildDiffAsync(
+                Guid.Empty, messages, files.FileChangesId!, stepId: null, place, isWorking: false, folder.FullName, default))!.Diff!;
+
+            var report = await Diff(1);
+            Assert.Equal(("report.txt", "Created"), (report.Path, report.Operation));
+            Assert.Equal(["First", "Second"], Assert.Single(UnifiedDiffBuilder.BuildFromUnifiedDiff(report.UnifiedDiff).Hunks).Lines.Select(line => line.Text));
+            Assert.Equal(InteractiveLabels.Current["diffNoVisibleChanges"], (await Diff(2)).UnifiedDiff);
+            Assert.Equal(InteractiveLabels.Current["diffNotCaptured"], (await Diff(3)).UnifiedDiff);
+            Assert.Null(await new RemoteWorkCards(_store).BuildDiffAsync(
+                Guid.Empty, messages, files.FileChangesId!, stepId: null, place: 4, isWorking: false, folder.FullName, default));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+
+        ChatMessage Changed(string path, string operation) => Step(path, ToolDisplayHelper.WorkspaceFileChangedToolName,
+            JsonSerializer.Serialize(new Dictionary<string, string> { ["path"] = path, ["operation"] = operation }));
+    }
+
+    [Fact]
+    public async Task ALongDiffSendsItsBeginning()
+    {
+        var text = string.Join("\\n", Enumerable.Range(1, RemoteProtocol.GitDiffLineLimit + 500));
+        List<ChatMessage> messages =
+        [
+            User("Write numbers."),
+            Step("a", "create", $$"""{"path":"numbers.txt","file_text":"{{text}}"}"""),
+            Step("b", "create", $$"""{"path":"line.txt","file_text":"{{new string('x', RemoteProtocol.GitDiffCharacterLimit + 10)}}"}"""),
+            Said("Done."),
+        ];
+        var files = Sent(messages, isWorking: false);
+        async Task<RemoteFileDiff> Diff(int place) => (await new RemoteWorkCards(_store).BuildDiffAsync(
+            Guid.Empty, messages, files.FileChangesId!, stepId: null, place, isWorking: false, null, default))!.Diff!;
+
+        var numbers = await Diff(0);
+        Assert.True(numbers.IsTruncated);
+        var lines = Assert.Single(UnifiedDiffBuilder.BuildFromUnifiedDiff(numbers.UnifiedDiff).Hunks).Lines;
+        Assert.Equal((RemoteProtocol.GitDiffLineLimit - 1, "1999"), (lines.Count, lines[^1].Text));
+        var line = await Diff(1);
+        Assert.Equal((true, RemoteProtocol.GitDiffCharacterLimit), (line.IsTruncated, line.UnifiedDiff.Length));
     }
 
     [Fact]
@@ -460,7 +686,8 @@ public sealed class RemoteWorkCardsTests
 
     // ── Both apps' items ────────────────────────────────────────────────────
 
-    private TranscriptBuilder Builder() => new(_store, _ => { }, (_, _) => { }, _ => { }, (_, _) => Task.CompletedTask, () => null);
+    private TranscriptBuilder Builder(Action<FileChangeItem>? showDiff = null) =>
+        new(_store, showDiff ?? (_ => { }), (_, _) => { }, _ => { }, (_, _) => Task.CompletedTask, () => null);
 
     private IEnumerable<object> Desktop(List<ChatMessage> messages, bool isWorking)
     {
@@ -494,13 +721,69 @@ public sealed class RemoteWorkCardsTests
 
     private TranscriptTurnViewModel Remote(List<ChatMessage> messages, bool isWorking, bool opensLikePc, IReadOnlySet<string>? running = null)
     {
-        var cards = new RemoteWorkCards(_store);
-        var remote = new TranscriptTurnViewModel("turn-0", new WorkSource(
-            (cardId, stepId) => Task.FromResult(Travel(cards.BuildDetails(Guid.Empty, Copies(messages), cardId, stepId, isWorking, running))),
-            OpensLikePc: opensLikePc));
+        var remote = new TranscriptTurnViewModel("turn-0", Reader(messages, isWorking, opensLikePc, running));
         if (messages.Count > 0)
             remote.Apply(Sent(messages, isWorking, running));
         return remote;
+    }
+
+    private WorkSource Reader(List<ChatMessage> messages, bool isWorking, bool opensLikePc = false, IReadOnlySet<string>? running = null)
+    {
+        var cards = new RemoteWorkCards(_store);
+        return new WorkSource(
+            (cardId, stepId) => Task.FromResult(Travel(cards.BuildDetails(Guid.Empty, Copies(messages), cardId, stepId, isWorking, running))),
+            OpensLikePc: opensLikePc)
+        {
+            OpenDiff = diff => _openedDiff = ReadAsync(diff),
+        };
+
+        async Task<RemoteFileDiff> ReadAsync(FileDiffSource diff) => Travel(await cards.BuildDiffAsync(
+            Guid.Empty, Copies(messages), diff.CardId, diff.StepId, diff.Place, isWorking, @"E:\Git\Lumi", default))!.Diff!;
+    }
+
+    /// <summary>What a phone reads for the diff it opened last.</summary>
+    private Task<RemoteFileDiff>? _openedDiff;
+
+    /// <summary>Everything that offers a diff, once it is open.</summary>
+    private static IEnumerable<ICommand> DiffCommands(object item)
+    {
+        switch (item)
+        {
+            case IWorkSummary fold:
+                fold.IsExpanded = true;
+                return fold.InnerItems.Cast<object>().ToList().SelectMany(DiffCommands);
+            case IToolGroup group:
+                group.IsExpanded = true;
+                return group.ToolCalls.Cast<object>().ToList().SelectMany(DiffCommands);
+            case ISingleTool { HasDiff: true } step:
+                return [step.ShowDiffCommand!];
+            case IToolCall { HasDiff: true } step:
+                return [step.ShowDiffCommand!];
+            case IFileChanges files:
+                return files.FileChanges.Cast<IFileChange>().Select(file => file.ShowDiffCommand!);
+            default:
+                return [];
+        }
+    }
+
+    private static string Draw(string file, string action, DiffDocument diff) => string.Join('\n',
+    [
+        $"{file} | {action} | +{diff.AddedLineCount} | -{diff.RemovedLineCount}",
+        .. diff.Hunks.Count == 0 ? [diff.EmptyStateText] : diff.Hunks.SelectMany(hunk =>
+            hunk.Lines.Select(line => $"{line.Kind} {line.OldLineNumber} {line.NewLineNumber} {line.Text}").Prepend(hunk.Header))
+    ]);
+
+    /// <summary>A finished chat of any length as a phone holds it. The PC reads a card from its own exchange.</summary>
+    private List<TranscriptTurnViewModel> Exchanges(List<ChatMessage> messages)
+    {
+        var sent = JsonSerializer.Serialize(Project(messages, isWorking: false), RemoteJsonContext.Default.RemoteTranscript);
+        var starts = messages.Index().Where(static message => message.Item.Role == "user").Select(static message => message.Index).Append(messages.Count).ToList();
+        return JsonSerializer.Deserialize(sent, RemoteJsonContext.Default.RemoteTranscript)!.Turns.Select((turn, index) =>
+        {
+            var held = new TranscriptTurnViewModel(turn.Id, Reader(messages[starts[index]..starts[index + 1]], isWorking: false));
+            held.Apply(turn);
+            return held;
+        }).ToList();
     }
 
     /// <summary>The turn as it travels.</summary>
@@ -530,6 +813,7 @@ public sealed class RemoteWorkCardsTests
         IToolGroup { IsSingleTool: true, SingleTool: ITerminalStep command } => [command.IsExpanded ? "command open" : "command"],
         IToolGroup group => [group.IsExpanded ? "group open" : "group", .. group.IsExpanded
             ? group.ToolCalls.OfType<ITerminalStep>().Select(command => command.IsExpanded ? "command open" : "command") : []],
+        IAgentGroup agents => [agents.IsExpanded ? "agents open" : "agents"],
         IWorkSummary fold => [fold.IsExpanded ? "fold open" : "fold"],
         _ => Array.Empty<string>()
     }).ToList();
@@ -578,13 +862,23 @@ public sealed class RemoteWorkCardsTests
                     yield return $"  {Row(step, opened)}";
                 break;
 
-            // An agent has a card of its own on the desktop, and is a step's chip on a phone.
-            case SubagentToolCallItem agent:
-                yield return $"agent | {agent.Title} | {Active(agent.IsActive)}";
+            // On a phone the line of an agent on its own is on a card.
+            case AgentCardViewModel { Run: { } run }:
+                yield return Agent(run);
                 break;
 
-            case ISingleTool { IconKey: TranscriptIcons.Agent } agent:
-                yield return $"agent | {agent.Label} | {Active(agent.IsActive)}";
+            case IAgentRun run:
+                yield return Agent(run);
+                break;
+
+            case IAgentGroup agents:
+                yield return $"agents | {agents.HeaderLabel} | {agents.Meta} | {Failed(agents.HasFailed)} | {Active(agents.IsActive)} | {agents.ProgressValue:0.#}";
+                foreach (var run in agents.Subagents.Cast<IAgentRun>())
+                    yield return $"  {Agent(run)}";
+                break;
+
+            case IChipRow row:
+                yield return Chip(row.Chip);
                 break;
 
             case ISingleTool step:
@@ -610,14 +904,33 @@ public sealed class RemoteWorkCardsTests
                 break;
 
             case AssistantMessageItem answer:
-                yield return $"answer | {answer.Content}";
+                foreach (var line in Answer(answer.Content, answer.DisplaySkills, answer.DisplayFileAttachments, answer.DisplaySourcesSection))
+                    yield return line;
                 break;
 
             case AssistantItemViewModel answer:
-                yield return $"answer | {answer.Text}";
+                foreach (var line in Answer(answer.Text, answer.Skills, answer.Files, answer.Sources))
+                    yield return line;
                 break;
 
-            case UserMessageItem or UserTurnItemViewModel:
+            case IUserMessage said:
+                yield return $"said | {said.Content} | {said.ExternalSender}";
+                if (said.DisplayReply is { } reply)
+                    yield return $"  reply | {reply.ReplyAuthor} | {reply.ReplyPreview}";
+                foreach (var comment in said.DisplayComments?.Cast<ISentComment>() ?? [])
+                    yield return $"  comment | {comment.QuotePreview} | {(comment.HasText ? comment.Text : "")}";
+                foreach (var part in new[] { said.DisplayAttachments, said.DisplayReferencedChats, said.DisplaySkills, said.DisplayRunOptions })
+                    foreach (var chip in part?.Cast<object>() ?? [])
+                        yield return $"  {Chip(chip)}";
+                break;
+
+            case IErrorMessage error:
+                yield return $"error | {error.Content}";
+                break;
+
+            case IJobWake wake:
+                yield return $"wake | {wake.JobName} | {wake.ReasonText} | {wake.DurationText} | {wake.BodyText} | {Failed(wake.IsFailed)} | {wake.IsScheduled} | {wake.IsScript} | {wake.IsChatEvent} | {wake.IsStatusLine}";
+                yield return $"  {wake.Instructions} | {wake.RunText} | {wake.DisplayOutput} | {wake.SourceChatTitle}";
                 break;
 
             default:
@@ -625,6 +938,29 @@ public sealed class RemoteWorkCardsTests
                 break;
         }
     }
+
+    private static IEnumerable<string> Answer(string text, System.Collections.IEnumerable? skills, System.Collections.IEnumerable? files, AnswerSources? sources)
+    {
+        yield return $"answer | {text}";
+        foreach (var chip in (skills?.Cast<object>() ?? []).Concat(files?.Cast<object>() ?? []))
+            yield return $"  {Chip(chip)}";
+        if (sources is not null)
+            yield return $"  sources | {sources.Label} | {sources.Domains}";
+        foreach (var source in sources?.Sources ?? [])
+            yield return $"  source | {source.Domain} | {source.Title} | {source.Url} | {source.InitialLetter} | {source.AccentBrush}";
+    }
+
+    private static string Chip(object chip) => chip switch
+    {
+        IFileChip file => $"file | {file.FileName} | {file.FileSize} | {file.IsPreviewable}",
+        ISkillChip skill => $"skill | {skill.Name} | {skill.Description}",
+        IChatChip chat => $"chat | {chat.Title}",
+        IRunOptionChip option => $"option | {option.Label} | {option.IconKey}",
+        _ => $"unread {chip.GetType().Name}"
+    };
+
+    private static string Agent(IAgentRun run) =>
+        $"agent | {run.DisplayName} | {run.Title} | {run.Initial} | {run.AccentIndex} | {run.Status} | {run.StatusText} | {(run.Status == StrataAiToolCallStatus.InProgress ? $"{run.StartedAt:O}" : run.DurationMs)}";
 
     private static string Row(object row, bool? opened)
     {

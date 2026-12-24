@@ -19,6 +19,8 @@ internal static class TestProfile
     internal static void Isolate()
     {
         Environment.SetEnvironmentVariable("LUMI_MOBILE_DATA_DIR", Root);
+        // The app sets the shared UI's words as it starts, which a test of one view model never does.
+        Lumi.UI.UIText.Lookup = Localization.ChatSessionStrings.Get;
         AppDomain.CurrentDomain.ProcessExit += static (_, _) =>
         {
             try

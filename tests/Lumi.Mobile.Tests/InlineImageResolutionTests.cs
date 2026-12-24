@@ -97,7 +97,7 @@ public sealed class InlineImageResolutionTests
                 var answer = Assert.IsType<AssistantItemViewModel>(echo.Items[1]);
                 Assert.Equal("![Local](/cache/local.png)", answer.Text);
                 Assert.Equal((id, messageId, 0), sink.LastRequest);
-                Assert.NotNull(answer.OpenActionsCommand);
+                Assert.NotNull(echo.Items[0].OpenActionsCommand);
                 chat.ResetHostState();
                 Assert.Equal((id, messageId, 0), sink.LastRelease);
             }

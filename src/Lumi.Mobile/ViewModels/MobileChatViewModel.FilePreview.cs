@@ -67,15 +67,30 @@ public sealed partial class MobileChatViewModel
             && current.File.AttachmentIndex == file.AttachmentIndex)
             return;
 
-        var preview = CreateFilePreview(file, ChatId, images, index);
+        ShowFilePreview(CreateFilePreview(file, ChatId, images, index));
+    }
 
+    /// <summary>Opens what changed in a file where a file opens, as the desktop's Workspace shows both.</summary>
+    private void OpenFileDiff(FileDiffSource source)
+    {
+        var chatId = ChatId;
+        if (chatId == Guid.Empty || FilePreview is { } current && current.DiffSource == source && current.ChatId == chatId)
+            return;
+
+        ShowFilePreview(new FilePreviewViewModel(source, chatId, token => _sink is IRemoteActivityDetailSink sink
+            ? sink.GetFileDiffAsync(chatId, source, token)
+            : Task.FromResult<RemoteFileDiff?>(null)));
+    }
+
+    private void ShowFilePreview(FilePreviewViewModel preview)
+    {
         // Beside the chat there is room for one supporting surface, as in the desktop's Workspace: the
         // preview takes the place of a panel or of the chat's changes.
         if (UseSidePanels)
         {
             IsPlanOpen = false;
-            IsSourcesSheetOpen = false;
-            }
+            IsAgentSheetOpen = false;
+        }
         IsGitChangesOpen = false;
         CloseLiveBrowser();
         ReplaceFilePreview(preview);

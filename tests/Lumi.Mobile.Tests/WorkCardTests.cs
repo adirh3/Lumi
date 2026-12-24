@@ -361,7 +361,7 @@ public sealed class WorkCardTests
         Assert.False(Assert.IsType<ReasoningCardViewModel>(phone.Turns[0].Items[0]).IsExpanded);
         Assert.Equal(0, pc.Requests);
 
-        pc = new Pc { OpensWorkLikePc = true };
+        pc = new Pc { ShowsLikePc = true };
         var chat = pc.Chat(Turn(Open(true)));
         var thought = Assert.IsType<ReasoningCardViewModel>(chat.Turns[0].Items[0]);
         Assert.True(thought.IsExpanded);
@@ -383,7 +383,7 @@ public sealed class WorkCardTests
         Assert.True(thought.IsExpanded);
 
         // A command left running keeps its card and its console open.
-        pc = new Pc { OpensWorkLikePc = true };
+        pc = new Pc { ShowsLikePc = true };
         chat = pc.Chat(Turn(new RemoteWorkCard { Id = "work", Label = "Serve the site", IsActive = true, IsOpen = true }));
         await pc.AnswerAsync("work", null, Steps(
             new() { Id = "terminal:serve", Command = "npm start", IsInBackground = true, IsOpen = true },
@@ -687,7 +687,7 @@ public sealed class WorkCardTests
         private readonly Guid _chatId = Guid.NewGuid();
 
         public int Requests { get; private set; }
-        public bool OpensWorkLikePc { get; init; }
+        public bool ShowsLikePc { get; init; }
 
         public MobileChatViewModel Chat(RemoteTranscriptTurn turn)
         {

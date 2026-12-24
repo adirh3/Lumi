@@ -71,10 +71,6 @@
   <data name="Plan" xml:space="preserve"><value>Plano</value></data>
   <data name="Sources" xml:space="preserve"><value>Fontes</value></data>
   <data name="Instructions" xml:space="preserve"><value>Instruções</value></data>
-  <data name="Output" xml:space="preserve"><value>Saída</value></data>
-  <data name="Started" xml:space="preserve"><value>Iniciado</value></data>
-  <data name="Completed" xml:space="preserve"><value>Concluído</value></data>
-  <data name="ExitCode" xml:space="preserve"><value>Código de saída</value></data>
   <data name="Preferences" xml:space="preserve"><value>Preferências</value></data>
   <data name="Workspace" xml:space="preserve"><value>Espaço de trabalho</value></data>
   <data name="LocalCheckout" xml:space="preserve"><value>Checkout local</value></data>
@@ -122,7 +118,6 @@
   <data name="ChatActions" xml:space="preserve"><value>Ações da conversa</value></data>
   <data name="OpenNamed" xml:space="preserve"><value>Abrir {0}</value></data>
   <data name="RemoveNamed" xml:space="preserve"><value>Remover {0}</value></data>
-  <data name="JobWakeNamed" xml:space="preserve"><value>Tarefa despertada: {0}</value></data>
   <data name="ChatDetailsNamed" xml:space="preserve"><value>Detalhes da conversa: {0}</value></data>
   <data name="ModelNamed" xml:space="preserve"><value>Modelo: {0}</value></data>
   <data name="ModelSwitchAfterReply" xml:space="preserve"><value>{0} assume após esta resposta</value></data>
@@ -144,8 +139,6 @@
   <data name="ProfileNamed" xml:space="preserve"><value>{0}: perfil e memórias</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>Perfil · {0}</value></data>
   <data name="ConnectionNamed" xml:space="preserve"><value>Conexão: {0}</value></data>
-  <data name="JobWokeChat" xml:space="preserve"><value>Uma tarefa em segundo plano despertou esta conversa</value></data>
-  <data name="CopyAnswer" xml:space="preserve"><value>Copiar resposta</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>Compartilhar resposta</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>Modelo, esforço de raciocínio, contexto, plano, espaço de trabalho e ações da conversa</value></data>
   <data name="BackToYourMessage" xml:space="preserve"><value>Voltar à sua mensagem</value></data>
@@ -158,7 +151,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>Adiciona isto à sua mensagem</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>Inserir</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Atualize o Lumi no computador para ver suas configurações habituais aqui.</value></data>
-  <data name="JobDetails" xml:space="preserve"><value>Detalhes da tarefa</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>Contexto usado</value></data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>Créditos de IA do Copilot</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>Uso registrado de modelos do GitHub Copilot nesta conversa</value></data>
@@ -416,19 +408,7 @@
   <data name="InteractionInterrupted" xml:space="preserve"><value>A conexão foi interrompida. Suas escolhas foram mantidas.</value></data>
   <data name="AnswerPlaceholder" xml:space="preserve"><value>Digite sua resposta...</value></data>
   <data name="You" xml:space="preserve"><value>Você</value></data>
-  <data name="Queued" xml:space="preserve"><value>Na fila...</value></data>
-  <data name="Steering" xml:space="preserve"><value>Redirecionando...</value></data>
-  <data name="Steered" xml:space="preserve"><value>Redirecionado</value></data>
-  <data name="SteerFailed" xml:space="preserve"><value>Não foi possível redirecionar</value></data>
-  <data name="JobWakeSummary" xml:space="preserve"><value>A tarefa despertou esta conversa.</value></data>
-  <data name="JobStatusLineCaption" xml:space="preserve"><value>Verificado, nada novo</value></data>
-  <data name="JobStatusLineNoStatus" xml:space="preserve"><value>Nenhuma mudança desde a última atualização.</value></data>
-  <data name="JobStatusLineChecking" xml:space="preserve"><value>Verificando…</value></data>
-  <data name="SourceCountOne" xml:space="preserve"><value>1 fonte</value></data>
-  <data name="SourceCountMany" xml:space="preserve"><value>{0} fontes</value></data>
   <data name="Thinking" xml:space="preserve"><value>Pensando</value></data>
-  <data name="DurationSeconds" xml:space="preserve"><value>{0}s</value></data>
-  <data name="DurationMinutesSeconds" xml:space="preserve"><value>{0}m {1}s</value></data>
   <data name="Worked" xml:space="preserve"><value>Trabalhou</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 ação</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} ações</value></data>
@@ -700,8 +680,6 @@
   <data name="Close" xml:space="preserve"><value>Fechar</value></data>
   <data name="ComposerFilesPhotos" xml:space="preserve"><value>Arquivos e fotos</value></data>
   <data name="CopyDetails" xml:space="preserve"><value>Copiar detalhes</value></data>
-  <data name="BackgroundJob" xml:space="preserve"><value>Tarefa em segundo plano</value></data>
-  <data name="WakeSignalReceived" xml:space="preserve"><value>Sinal de despertar recebido.</value></data>
   <data name="MobileTruncationNotice" xml:space="preserve"><value>[truncado no celular; abra no desktop para a saída completa]</value></data>
   <data name="EffortStandard" xml:space="preserve"><value>Padrão</value></data>
   <data name="FusionEffort" xml:space="preserve"><value>Esforço do Fusion</value></data>
@@ -895,7 +873,6 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Detalhada</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Indisponível</value></data>
   <data name="Reply" xml:space="preserve"><value>Responder</value></data>
-  <data name="ReplyToAnswer" xml:space="preserve"><value>Responder a esta resposta</value></data>
   <data name="ReplyingTo" xml:space="preserve"><value>Respondendo a {0}</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>Cancelar resposta</value></data>
@@ -1039,4 +1016,40 @@
   <data name="Steer_SendNow" xml:space="preserve"><value>Enviar agora</value></data>
   <data name="Steer_SendNowTooltip" xml:space="preserve"><value>Entregar esta mensagem ao turno em execução agora</value></data>
   <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>Abrir execução do agente</value></data>
+  <data name="Steer_Queued" xml:space="preserve"><value>Na fila…</value></data>
+  <data name="Steer_Steering" xml:space="preserve"><value>Redirecionando…</value></data>
+  <data name="Steer_Delivered" xml:space="preserve"><value>Incorporado à resposta</value></data>
+  <data name="Steer_Failed" xml:space="preserve"><value>Não entregue</value></data>
+  <data name="Chat_ReplyToSelection" xml:space="preserve"><value>Responder à seleção</value></data>
+  <data name="Chat_CommentOnSelection" xml:space="preserve"><value>Comentar a seleção</value></data>
+  <data name="Chat_CommentPlaceholder" xml:space="preserve"><value>Adicione um comentário…</value></data>
+  <data name="Chat_CommentRemove" xml:space="preserve"><value>Remover</value></data>
+  <data name="Subagent_Task" xml:space="preserve"><value>Tarefa</value></data>
+  <data name="JobWake_Scheduled" xml:space="preserve"><value>Execução agendada</value></data>
+  <data name="JobWake_RunManually" xml:space="preserve"><value>Executada manualmente</value></data>
+  <data name="JobWake_ScriptFinished" xml:space="preserve"><value>O script de despertar terminou</value></data>
+  <data name="JobWake_ScriptFailed" xml:space="preserve"><value>O script de despertar falhou com o código de saída {0}</value></data>
+  <data name="JobWake_RanFor" xml:space="preserve"><value>durou {0}</value></data>
+  <data name="JobWake_EventIdle" xml:space="preserve"><value>“{0}” terminou</value></data>
+  <data name="JobWake_EventTurnStart" xml:space="preserve"><value>“{0}” iniciou um turno</value></data>
+  <data name="JobWake_EventTurnEnd" xml:space="preserve"><value>“{0}” terminou um turno</value></data>
+  <data name="JobWake_EventError" xml:space="preserve"><value>“{0}” encontrou um erro</value></data>
+  <data name="JobWake_EventAborted" xml:space="preserve"><value>“{0}” foi interrompida</value></data>
+  <data name="JobWake_EventOther" xml:space="preserve"><value>Atividade em “{0}”</value></data>
+  <data name="JobWake_StatusLineChecked" xml:space="preserve"><value>Verificado {0}</value></data>
+  <data name="JobWake_StatusLineChecking" xml:space="preserve"><value>Verificando…</value></data>
+  <data name="JobWake_StatusLineQuietRuns" xml:space="preserve"><value>{0} verificações, nada novo</value></data>
+  <data name="JobWake_StatusLineNoStatus" xml:space="preserve"><value>Nenhuma mudança desde a última atualização.</value></data>
+  <data name="Jobs_ChatWakeEyebrow" xml:space="preserve"><value>Uma tarefa em segundo plano despertou esta conversa</value></data>
+  <data name="Jobs_WakeFallbackName" xml:space="preserve"><value>Tarefa em segundo plano</value></data>
+  <data name="Jobs_WakeFallbackSignal" xml:space="preserve"><value>Sinal de despertar recebido.</value></data>
+  <data name="Sidebar_NewChat" xml:space="preserve"><value>Nova conversa</value></data>
+  <data name="Chat_DurationSeconds" xml:space="preserve"><value>{0}s</value></data>
+  <data name="Chat_DurationMinutes" xml:space="preserve"><value>{0}m</value></data>
+  <data name="Chat_DurationMinutesSeconds" xml:space="preserve"><value>{0}m {1}s</value></data>
+  <data name="Chat_DurationHours" xml:space="preserve"><value>{0}h</value></data>
+  <data name="Chat_DurationHoursMinutes" xml:space="preserve"><value>{0}h {1}m</value></data>
+  <data name="DiffTruncated" xml:space="preserve"><value>Mostrando apenas o início destas alterações.</value></data>
+  <data name="FileChange_Created" xml:space="preserve"><value>Criado</value></data>
+  <data name="FileChange_Modified" xml:space="preserve"><value>Modificado</value></data>
 </root>

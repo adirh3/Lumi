@@ -209,9 +209,11 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
     [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
     private string? _timeHeader;
 
-    public CompanionBubbleItemViewModel(RemoteTranscriptItem item, CompanionBubbleContext context) : base(item)
+    public CompanionBubbleItemViewModel(RemoteTranscriptItem item, CompanionBubbleContext context, MessageSource? messages = null)
+        : base(item)
     {
         _context = context;
+        OpenActionsCommand = MessageSource.CommandFor(messages?.OpenActions, this);
         IsOutgoing = item.Kind == RemoteProtocol.ItemKinds.User;
         ReactCommand = new RelayCommand<string>(emoji =>
         {
@@ -243,7 +245,9 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
     /// <summary>Lumi's words (not a file it shared) can take a reaction once the PC knows the message.</summary>
     public bool CanReact => IsIncoming && MessageId is not null && !IsLocalEcho && Kind == RemoteProtocol.ItemKinds.Assistant;
 
-    public System.Collections.ObjectModel.ObservableCollection<RemoteAttachment> Attachments { get; } = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAttachments), nameof(ShowsFiles))]
+    private IReadOnlyList<FileChipViewModel> _attachments = [];
     public bool HasAttachments => Attachments.Count > 0;
     public bool HasText => !string.IsNullOrWhiteSpace(Text);
 
@@ -273,15 +277,15 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
         {
             var content = RemoteUserMessageContent.Parse(item.Text, item.Author);
             Text = content.Text;
-            ReplaceAttachments((item.Attachments ?? []).Concat(content.Attachments.Where(file =>
+            ShowFiles((item.Attachments ?? []).Concat(content.Attachments.Where(file =>
                 item.Attachments?.Any(existing => existing.Path == file.Path) != true)));
         }
         else
         {
             Text = item.Text ?? "";
-            ReplaceAttachments(item.Kind == RemoteProtocol.ItemKinds.File ? item.Attachments ?? [] : []);
+            ShowFiles(item.Kind == RemoteProtocol.ItemKinds.File ? item.Attachments ?? [] : []);
         }
-        ShowPicture(Attachments is [{ MessageId: not null } shared] && IsIncoming
+        ShowPicture(Attachments is [{ File: { MessageId: not null } shared }] && IsIncoming
                     && FilePreviewContent.Classify(shared.FileName) == FilePreviewKind.Image
             ? shared
             : null);
@@ -302,14 +306,9 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
     internal void ToggleReaction(string emoji) =>
         Reaction = string.Equals(Reaction, emoji, StringComparison.Ordinal) ? null : emoji;
 
-    private void ReplaceAttachments(IEnumerable<RemoteAttachment> attachments)
-    {
-        Attachments.Clear();
-        foreach (var attachment in attachments)
-            Attachments.Add(attachment);
-        OnPropertyChanged(nameof(HasAttachments));
-        OnPropertyChanged(nameof(ShowsFiles));
-    }
+    private void ShowFiles(IEnumerable<RemoteAttachment> files) =>
+        Attachments = UserTurnItemViewModel.Keep(Attachments, files, static file => new FileChipViewModel(file),
+            static part => (part.File.Path, part.FileName, part.FileSize, part.File.MessageId, part.File.AttachmentIndex));
 
     private void ShowPicture(RemoteAttachment? file)
     {
@@ -399,23 +398,21 @@ public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewM
 }
 
 /// <summary>
-/// What woke My Lumi, as a quiet line between the bubbles: a job or a finished chat (which the line opens), or an
+/// What woke My Lumi, as a quiet line between the bubbles: a job or a chat it follows, which the line opens, or an
 /// update another chat sent it.
 /// </summary>
 public sealed partial class CompanionEventItemViewModel : TranscriptItemViewModel, ICompanionRow
 {
     private readonly JobWakeItemViewModel? _wake;
-    private readonly Action<JobWakeItemViewModel>? _open;
     private readonly string? _sender;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
     private string? _timeHeader;
 
-    public CompanionEventItemViewModel(RemoteTranscriptItem item, Action<JobWakeItemViewModel>? open) : base(item)
+    public CompanionEventItemViewModel(RemoteTranscriptItem item, MessageSource? messages) : base(item)
     {
-        _wake = new JobWakeItemViewModel(item);
-        _open = open;
+        _wake = new JobWakeItemViewModel(item, messages);
         Update(item);
     }
 
@@ -426,13 +423,16 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
         Update(item);
     }
 
-    public string Label => _wake?.Details.JobName
-        ?? (string.IsNullOrEmpty(_sender) ? Strings.Get("CompanionChatUpdateUnnamed") : Strings.Get("CompanionChatUpdate", _sender));
+    public string Label => _wake switch
+    {
+        { IsChatEvent: true } => _wake.ReasonText,
+        { } job => job.JobName,
+        _ => string.IsNullOrEmpty(_sender) ? Strings.Get("CompanionChatUpdateUnnamed") : Strings.Get("CompanionChatUpdate", _sender)
+    };
 
-    public string AccessibilityName => _wake is null ? Label : Strings.Get("JobWakeNamed", Label);
-
-    /// <summary>Another chat sent this; the line wears the chat icon rather than the clock.</summary>
-    public bool IsChatUpdate => _wake is null;
+    /// <summary>It came from another chat, so the line wears the chat icon rather than the clock.</summary>
+    public bool IsChatEvent => _wake?.IsChatEvent ?? true;
+    public bool CanOpen => _wake?.HasActions == true;
 
     public DateTimeOffset? Timestamp { get; private set; }
     public bool StartsExchange => true;
@@ -443,13 +443,14 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
         _wake?.Update(item);
         Timestamp = item.Timestamp;
         OnPropertyChanged(nameof(Label));
-        OnPropertyChanged(nameof(AccessibilityName));
     }
 
     [RelayCommand]
     private void Open()
     {
-        if (_wake is not null)
-            _open?.Invoke(_wake);
+        if (_wake?.CanOpenSourceChat == true)
+            _wake.OpenSourceChatCommand.Execute(null);
+        else
+            _wake?.OpenJobCommand.Execute(null);
     }
 }

@@ -27,9 +27,22 @@ public delegate Task<RemoteActivityDetails?> WorkReader(string cardId, string? s
 /// </param>
 public sealed record WorkSource(WorkReader ReadAsync, Action? OpenWorkChanged = null, bool OpensLikePc = false)
 {
+    /// <summary>Opens what an agent was asked and what it answered.</summary>
+    public Action<AgentRunViewModel>? OpenAgent { get; init; }
+    public Action<Guid, string>? OpenChat { get; init; }
+    /// <summary>Opens what changed in a file.</summary>
+    public Action<FileDiffSource>? OpenDiff { get; init; }
+
+    /// <summary>Opens the diff of a file. Null for work that changed none, or that a PC without cards sent.</summary>
+    internal ICommand? DiffCommand(string? fileName, string? cardId, string? stepId = null, int place = 0) =>
+        fileName is null || cardId is null ? null : MessageSource.CommandFor(OpenDiff, new FileDiffSource(fileName, cardId, stepId, place));
+
     /// <summary>Makes the rows a fold covers, keeping those it already shows.</summary>
     internal Func<IReadOnlyList<TranscriptItemViewModel>, IReadOnlyList<RemoteTranscriptItem>, List<TranscriptItemViewModel>>? MergeRows { get; init; }
 }
+
+/// <summary>Where the PC finds what changed in a file: the step that edited it, or its place among the files a turn changed.</summary>
+public sealed record FileDiffSource(string FileName, string CardId, string? StepId, int Place);
 
 /// <summary>
 /// A card of Lumi's work, as the PC made it (<see cref="RemoteWorkCard"/>). The templates that draw it are the
@@ -64,6 +77,9 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
             RemoteProtocol.WorkCardKinds.Reasoning => new ReasoningCardViewModel(row, source),
             RemoteProtocol.WorkCardKinds.Step => new StepCardViewModel(row, source),
             RemoteProtocol.WorkCardKinds.Fold => new WorkSummaryItemViewModel(row, source),
+            RemoteProtocol.WorkCardKinds.Agent => new AgentCardViewModel(row, source),
+            RemoteProtocol.WorkCardKinds.Agents => new AgentGroupViewModel(row, source),
+            RemoteProtocol.WorkCardKinds.Skill or RemoteProtocol.WorkCardKinds.Chat => new ChipCardViewModel(row, source),
             _ => new WorkGroupViewModel(row, source)
         };
         card.Update(row);
@@ -76,6 +92,9 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
         RemoteProtocol.WorkCardKinds.Reasoning => this is ReasoningCardViewModel,
         RemoteProtocol.WorkCardKinds.Step => this is StepCardViewModel,
         RemoteProtocol.WorkCardKinds.Fold => this is WorkSummaryItemViewModel,
+        RemoteProtocol.WorkCardKinds.Agent => this is AgentCardViewModel,
+        RemoteProtocol.WorkCardKinds.Agents => this is AgentGroupViewModel,
+        RemoteProtocol.WorkCardKinds.Skill or RemoteProtocol.WorkCardKinds.Chat => this is ChipCardViewModel,
         _ => this is WorkGroupViewModel
     };
 
@@ -87,6 +106,9 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     /// first what it says by then, so it isn't read again until it ended.
     /// </summary>
     internal virtual IEnumerable<string> OpenWork => [];
+
+    /// <summary>The agents it lists.</summary>
+    internal virtual IEnumerable<AgentRunViewModel> Agents => [];
 
     /// <summary>Shows words the PC streamed to one of its <see cref="OpenWork"/>.</summary>
     internal virtual void ShowStreamed(RemoteStreamDelta delta)
@@ -127,8 +149,11 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     /// <summary>Shows the card itself, which says nothing of what it holds.</summary>
     private protected abstract void Show(RemoteWorkCard card);
 
+    /// <summary>What it holds is read when it opens. False for a card that came whole.</summary>
+    private protected virtual bool HoldsMore => true;
+
     /// <summary>Shows what was read. False when there was nothing for this card.</summary>
-    private protected abstract bool ShowHeld(RemoteActivityDetails details);
+    private protected virtual bool ShowHeld(RemoteActivityDetails details) => false;
 
     /// <summary>Whether what was read is what the card holds by now, as it hasn't changed since it was asked for.</summary>
     private protected bool IsReadCurrent => _askedVersion == _version;
@@ -137,7 +162,9 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     private protected virtual string? LastRead => null;
 
     /// <summary>Says something in place of what the card holds: that it is on its way, or didn't come.</summary>
-    private protected abstract void ShowNote(string text, bool isFailure);
+    private protected virtual void ShowNote(string text, bool isFailure)
+    {
+    }
 
     internal async Task<RemoteWorkStep?> ReadStepAsync(string stepId) =>
         Source is not null && !_isDisposed && await Source.ReadAsync(Id, stepId) is { Steps: [var step, ..] } ? step : null;
@@ -158,7 +185,7 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
 
     private protected void ReadIfOpen(bool again = false)
     {
-        if (IsExpanded && Source is not null && !_isReading && !_isDisposed && (again || _heldVersion != _version))
+        if (IsExpanded && HoldsMore && Source is not null && !_isReading && !_isDisposed && (again || _heldVersion != _version))
             _ = ReadAsync();
     }
 
@@ -262,7 +289,7 @@ public sealed partial class ReasoningCardViewModel : WorkCardViewModel, IReasoni
     private protected override void OnOpenChanged() => OnPropertyChanged(nameof(Summary));
 }
 
-/// <summary>One finished step, or an agent, as a chip that opens onto its details.</summary>
+/// <summary>One finished step, as a chip that opens onto its details.</summary>
 public sealed partial class StepCardViewModel : WorkCardViewModel, ISingleTool
 {
     [ObservableProperty] private string _label = "";
@@ -274,6 +301,7 @@ public sealed partial class StepCardViewModel : WorkCardViewModel, ISingleTool
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlan))] private IPlan? _plan;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTerminal))] private string? _terminalCommand;
     [ObservableProperty] private string? _terminalOutput;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasDiff))] private ICommand? _showDiffCommand;
     private string? _note;
 
     internal StepCardViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
@@ -284,8 +312,7 @@ public sealed partial class StepCardViewModel : WorkCardViewModel, ISingleTool
     public bool IsPlan => Plan is not null;
     public bool IsTerminal => TerminalCommand is not null;
     public ICommand? HeaderCommand => null;
-    public ICommand? ShowDiffCommand => null;
-    public bool HasDiff => false;
+    public bool HasDiff => ShowDiffCommand is not null;
     public IImageStep? ImageStep => null;
 
     /// <summary>What the step showed while it was at work stays there until the whole of it is read.</summary>
@@ -315,6 +342,7 @@ public sealed partial class StepCardViewModel : WorkCardViewModel, ISingleTool
         Meta = card.Meta;
         IconKey = card.Icon ?? TranscriptIcons.Tool;
         HasError = card.HasFailures;
+        ShowDiffCommand ??= Source?.DiffCommand(card.EditedFile, Id);
     }
 
     private protected override bool ShowHeld(RemoteActivityDetails details)
@@ -607,6 +635,8 @@ public abstract partial class WorkStepViewModel : ObservableObject
 
     private protected abstract void ShowDetails(RemoteWorkStep step);
 
+    private protected ICommand? DiffCommand(string? editedFile) => _card.Source?.DiffCommand(editedFile, _card.Id, Id);
+
     private protected static StrataAiToolCallStatus StatusOf(RemoteWorkStep step) =>
         Enum.TryParse<StrataAiToolCallStatus>(step.Status, out var status) ? status : StrataAiToolCallStatus.Completed;
 
@@ -660,6 +690,7 @@ public sealed partial class ToolStepViewModel : WorkStepViewModel, IToolCall
     [ObservableProperty] private DateTimeOffset? _runningSince;
     [ObservableProperty] private string? _inputParameters;
     [ObservableProperty] private string? _resultText;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasDiff))] private ICommand? _showDiffCommand;
 
     internal ToolStepViewModel(RemoteWorkStep step, WorkCardViewModel card) : base(step, card)
     {
@@ -667,8 +698,7 @@ public sealed partial class ToolStepViewModel : WorkStepViewModel, IToolCall
 
     public string? ProgressText => null;
     public ICommand? HeaderCommand => null;
-    public ICommand? ShowDiffCommand => null;
-    public bool HasDiff => false;
+    public bool HasDiff => ShowDiffCommand is not null;
 
     private protected override void ShowRow(RemoteWorkStep step)
     {
@@ -679,6 +709,7 @@ public sealed partial class ToolStepViewModel : WorkStepViewModel, IToolCall
         Status = StatusOf(step);
         DurationMs = step.DurationMs ?? 0;
         RunningSince = step.StartedAt;
+        ShowDiffCommand ??= DiffCommand(step.EditedFile);
     }
 
     private protected override void ShowDetails(RemoteWorkStep step)
@@ -744,6 +775,211 @@ public sealed partial class PlanStepsViewModel : WorkStepViewModel, IPlan
     }
 
     private protected override void ShowDetails(RemoteWorkStep step) => Steps = (step.Plan ?? []).Select(WorkPlanStep.From).ToList();
+}
+
+/// <summary>
+/// An agent Lumi gave part of the work, as its line shows it. What it was asked and what it answered is read when that is
+/// opened, and again once it ended.
+/// </summary>
+public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun
+{
+    private readonly WorkSource? _source;
+    private readonly string _cardId;
+    private StrataAiToolCallStatus? _readWhile;
+    private bool _isOpen;
+    private bool _isReading;
+
+    [ObservableProperty] private string _displayName = "";
+    [ObservableProperty] private string _title = "";
+    [ObservableProperty] private string _initial = "";
+    [ObservableProperty] private int _accentIndex = 1;
+    [ObservableProperty] private StrataAiToolCallStatus _status;
+    [ObservableProperty] private string _statusText = "";
+    [ObservableProperty] private double _durationMs;
+    [ObservableProperty] private DateTimeOffset? _startedAt;
+
+    [ObservableProperty] private string? _prompt;
+    [ObservableProperty] private string? _answer;
+    /// <summary>In place of the answer: that it is on its way, or didn't come.</summary>
+    [ObservableProperty] private string? _note;
+
+    internal AgentRunViewModel(RemoteAgentRun run, string cardId, WorkSource? source)
+    {
+        Id = run.Id;
+        _cardId = cardId;
+        _source = source;
+        OpenRunCommand = MessageSource.CommandFor(source?.OpenAgent, this);
+        Update(run);
+    }
+
+    public string Id { get; }
+    public ICommand? OpenRunCommand { get; }
+
+    internal void Update(RemoteAgentRun run)
+    {
+        DisplayName = run.Name;
+        Title = run.Title;
+        Initial = run.Initial;
+        AccentIndex = run.Accent;
+        Status = Enum.TryParse<StrataAiToolCallStatus>(run.Status, out var status) ? status : StrataAiToolCallStatus.Completed;
+        StatusText = run.StatusText;
+        DurationMs = run.DurationMs ?? 0;
+        StartedAt = run.StartedAt;
+        ReadIfOpen();
+    }
+
+    /// <summary>What it was asked and what it answered is in view, or no longer.</summary>
+    internal void SetOpen(bool isOpen)
+    {
+        _isOpen = isOpen;
+        ReadIfOpen();
+    }
+
+    /// <summary>Takes the place of the same agent's line before, with what was read for it.</summary>
+    internal void OpenInPlaceOf(AgentRunViewModel line)
+    {
+        line._isOpen = false;
+        Prompt = line.Prompt;
+        Answer = line.Answer;
+        Note = line.Note;
+        _readWhile = line._readWhile;
+        SetOpen(true);
+    }
+
+    /// <summary>Asks how it stands when its line, which would say so, has folded.</summary>
+    internal void ReadAgain()
+    {
+        if (Status == StrataAiToolCallStatus.InProgress)
+            _readWhile = null;
+        ReadIfOpen();
+    }
+
+    private void ReadIfOpen()
+    {
+        if (_isOpen && _source is not null && !_isReading && _readWhile != Status)
+            _ = ReadAsync();
+    }
+
+    private async Task ReadAsync()
+    {
+        _isReading = true;
+        if (Prompt is null)
+            Note = Strings.Get("LoadingDetails");
+        RemoteWorkStep? run = null;
+        try
+        {
+            run = await _source!.ReadAsync(_cardId, Id) is { Steps: [var step, ..] } ? step : null;
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Mobile] Could not read what an agent did: {ex}");
+        }
+        finally
+        {
+            _isReading = false;
+        }
+
+        if (run is null)
+        {
+            // Opening it again tries again.
+            if (Prompt is null)
+                Note = Strings.Get("ActivityDetailsFailed");
+            return;
+        }
+
+        _readWhile = Enum.TryParse<StrataAiToolCallStatus>(run.Status, out var status) ? status : StrataAiToolCallStatus.Completed;
+        Prompt = Strings.LocalizeMobileTruncation(run.Parameters) ?? "";
+        Answer = Strings.LocalizeMobileTruncation(run.Result);
+        Note = null;
+        if (run.Agent is { } line)
+            Update(line);
+    }
+}
+
+/// <summary>One agent, whose line stands among the work.</summary>
+public sealed partial class AgentCardViewModel : WorkCardViewModel
+{
+    [ObservableProperty] private AgentRunViewModel? _run;
+
+    internal AgentCardViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
+    {
+    }
+
+    internal override IEnumerable<AgentRunViewModel> Agents => Run is { } run ? [run] : [];
+
+    private protected override bool HoldsMore => false;
+
+    private protected override void Show(RemoteWorkCard card)
+    {
+        if (card.Agents is not [var agent, ..])
+            return;
+        if (Run?.Id == agent.Id)
+            Run.Update(agent);
+        else
+            Run = new AgentRunViewModel(agent, Id, Source);
+    }
+}
+
+/// <summary>Agents at work together. Who they are comes with the card.</summary>
+public sealed partial class AgentGroupViewModel : WorkCardViewModel, IAgentGroup
+{
+    [ObservableProperty] private string _headerLabel = "";
+    [ObservableProperty] private string? _meta;
+    [ObservableProperty] private bool _hasFailed;
+    [ObservableProperty] private double _progressValue = -1;
+
+    internal AgentGroupViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
+    {
+    }
+
+    public ObservableCollection<AgentRunViewModel> Subagents { get; } = [];
+    IEnumerable IAgentGroup.Subagents => Subagents;
+
+    internal override IEnumerable<AgentRunViewModel> Agents => Subagents;
+
+    private protected override bool HoldsMore => false;
+
+    private protected override void Show(RemoteWorkCard card)
+    {
+        HeaderLabel = card.Label ?? "";
+        Meta = card.Meta;
+        HasFailed = card.HasFailures;
+        ProgressValue = card.Progress ?? -1;
+        var known = Subagents.ToDictionary(static run => run.Id, StringComparer.Ordinal);
+        TranscriptTurnViewModel.Synchronize(Subagents, (card.Agents ?? []).Select(agent =>
+        {
+            if (!known.TryGetValue(agent.Id, out var run))
+                return new AgentRunViewModel(agent, Id, Source);
+            run.Update(agent);
+            return run;
+        }).ToList());
+    }
+}
+
+/// <summary>A skill Lumi loaded, or a chat it started or wrote to, where that happened.</summary>
+public sealed partial class ChipCardViewModel : WorkCardViewModel, IChipRow
+{
+    [ObservableProperty] private object _chip = "";
+
+    internal ChipCardViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
+    {
+    }
+
+    private protected override bool HoldsMore => false;
+
+    private protected override void Show(RemoteWorkCard card)
+    {
+        if (card is { Kind: RemoteProtocol.WorkCardKinds.Chat, ChatId: { } chatId })
+        {
+            // A new chat is named after its first reply.
+            if (Chip is not ChatChipViewModel shown || shown.ChatId != chatId || shown.Title != card.Label)
+                Chip = new ChatChipViewModel(chatId, card.Label, Source?.OpenChat);
+        }
+        else if (Chip is not SkillChipViewModel)
+        {
+            Chip = new SkillChipViewModel(card.Label ?? "", card.Meta);
+        }
+    }
 }
 
 /// <summary>The "Worked for" line over earlier work. The rows it folds stay on the PC until it opens.</summary>
@@ -854,13 +1090,15 @@ public sealed partial class FileChangesItemViewModel : TranscriptItemViewModel, 
 
     IEnumerable IFileChanges.FileChanges => FileChanges;
 
-    internal void Update(IReadOnlyList<RemoteFileChange> changes, int count)
+    /// <param name="filesId">What the PC finds them by. Null from one that sends no diffs.</param>
+    internal void Update(IReadOnlyList<RemoteFileChange> changes, int count, string? filesId = null, WorkSource? source = null)
     {
         if (ReferenceEquals(changes, _shown))
             return;
 
         _shown = changes;
-        FileChanges = changes.Select(static change => new FileChangeViewModel(change)).ToList();
+        FileChanges = changes.Select((change, place) =>
+            new FileChangeViewModel(change, source?.DiffCommand(change.FileName, filesId, place: place))).ToList();
         var removed = changes.Sum(static change => change.LinesRemoved);
         TotalStatsAdded = $"+{changes.Sum(static change => change.LinesAdded)}";
         TotalStatsRemoved = $"\u2212{removed}";
@@ -869,7 +1107,7 @@ public sealed partial class FileChangesItemViewModel : TranscriptItemViewModel, 
     }
 }
 
-public sealed class FileChangeViewModel(RemoteFileChange change) : ObservableObject, IFileChange
+public sealed class FileChangeViewModel(RemoteFileChange change, ICommand? showDiff = null) : ObservableObject, IFileChange
 {
     public string FilePath => change.Path;
     public string FileName => change.FileName;
@@ -885,5 +1123,5 @@ public sealed class FileChangeViewModel(RemoteFileChange change) : ObservableObj
     public string StatsAdded => $"+{change.LinesAdded}";
     public string StatsRemoved => $"\u2212{change.LinesRemoved}";
     public bool HasRemovals => change.LinesRemoved > 0;
-    public ICommand? ShowDiffCommand => null;
+    public ICommand? ShowDiffCommand => showDiff;
 }

@@ -149,18 +149,6 @@
   <data name="Instructions" xml:space="preserve">
     <value>التعليمات</value>
   </data>
-  <data name="Output" xml:space="preserve">
-    <value>المخرجات</value>
-  </data>
-  <data name="Started" xml:space="preserve">
-    <value>بدأ</value>
-  </data>
-  <data name="Completed" xml:space="preserve">
-    <value>اكتمل</value>
-  </data>
-  <data name="ExitCode" xml:space="preserve">
-    <value>رمز الخروج</value>
-  </data>
   <data name="Preferences" xml:space="preserve">
     <value>التفضيلات</value>
   </data>
@@ -298,9 +286,6 @@
   <data name="RemoveNamed" xml:space="preserve">
     <value>إزالة {0}</value>
   </data>
-  <data name="JobWakeNamed" xml:space="preserve">
-    <value>إيقاظ مهمة: {0}</value>
-  </data>
   <data name="ChatDetailsNamed" xml:space="preserve">
     <value>تفاصيل المحادثة: {0}</value>
   </data>
@@ -352,12 +337,6 @@
   <data name="ConnectionNamed" xml:space="preserve">
     <value>الاتصال: {0}</value>
   </data>
-  <data name="JobWokeChat" xml:space="preserve">
-    <value>أيقظت مهمة خلفية هذه المحادثة</value>
-  </data>
-  <data name="CopyAnswer" xml:space="preserve">
-    <value>نسخ الإجابة</value>
-  </data>
   <data name="ShareAnswer" xml:space="preserve">
     <value>مشاركة الإجابة</value>
   </data>
@@ -391,9 +370,6 @@
   </data>
   <data name="SetupsRequireUpdate" xml:space="preserve">
     <value>حدّث Lumi على حاسوبك لرؤية إعداداتك المعتادة هنا.</value>
-  </data>
-  <data name="JobDetails" xml:space="preserve">
-    <value>تفاصيل المهمة</value>
   </data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>أرصدة Copilot للذكاء الاصطناعي</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>استخدام نماذج GitHub Copilot المُبلّغ عنه في هذه المحادثة</value></data>
@@ -1156,44 +1132,8 @@
   <data name="You" xml:space="preserve">
     <value>أنت</value>
   </data>
-  <data name="Queued" xml:space="preserve">
-    <value>في الانتظار…</value>
-  </data>
-  <data name="Steering" xml:space="preserve">
-    <value>جارٍ التوجيه…</value>
-  </data>
-  <data name="Steered" xml:space="preserve">
-    <value>وُجّه</value>
-  </data>
-  <data name="SteerFailed" xml:space="preserve">
-    <value>تعذّر التوجيه</value>
-  </data>
-  <data name="JobWakeSummary" xml:space="preserve">
-    <value>أيقظت المهمة هذه المحادثة.</value>
-  </data>
-  <data name="JobStatusLineCaption" xml:space="preserve">
-    <value>تم التحقق، لا جديد</value>
-  </data>
-  <data name="JobStatusLineNoStatus" xml:space="preserve">
-    <value>لا تغيير منذ آخر تحديث.</value>
-  </data>
-  <data name="JobStatusLineChecking" xml:space="preserve">
-    <value>جارٍ التحقق…</value>
-  </data>
-  <data name="SourceCountOne" xml:space="preserve">
-    <value>مصدر 1</value>
-  </data>
-  <data name="SourceCountMany" xml:space="preserve">
-    <value>{0} من المصادر</value>
-  </data>
   <data name="Thinking" xml:space="preserve">
     <value>التفكير</value>
-  </data>
-  <data name="DurationSeconds" xml:space="preserve">
-    <value>{0} ث</value>
-  </data>
-  <data name="DurationMinutesSeconds" xml:space="preserve">
-    <value>{0} د {1} ث</value>
   </data>
   <data name="Worked" xml:space="preserve">
     <value>عمل</value>
@@ -2006,12 +1946,6 @@
   <data name="CopyDetails" xml:space="preserve">
     <value>نسخ التفاصيل</value>
   </data>
-  <data name="BackgroundJob" xml:space="preserve">
-    <value>مهمة خلفية</value>
-  </data>
-  <data name="WakeSignalReceived" xml:space="preserve">
-    <value>استُلمت إشارة إيقاظ.</value>
-  </data>
   <data name="MobileTruncationNotice" xml:space="preserve">
     <value>[مقتطع على الهاتف؛ افتح سطح المكتب للمخرجات الكاملة]</value>
   </data>
@@ -2207,7 +2141,6 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>مفصّل</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>غير متاح</value></data>
   <data name="Reply" xml:space="preserve"><value>رد</value></data>
-  <data name="ReplyToAnswer" xml:space="preserve"><value>الرد على هذه الإجابة</value></data>
   <data name="ReplyingTo" xml:space="preserve"><value>الرد على {0}</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>إلغاء الرد</value></data>
@@ -2351,4 +2284,40 @@
   <data name="Steer_SendNow" xml:space="preserve"><value>إرسال الآن</value></data>
   <data name="Steer_SendNowTooltip" xml:space="preserve"><value>إيصال هذه الرسالة إلى الجولة الجارية الآن</value></data>
   <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>فتح تشغيل الوكيل</value></data>
+  <data name="Steer_Queued" xml:space="preserve"><value>في الانتظار…</value></data>
+  <data name="Steer_Steering" xml:space="preserve"><value>جارٍ التوجيه…</value></data>
+  <data name="Steer_Delivered" xml:space="preserve"><value>وُجّه إلى الرد</value></data>
+  <data name="Steer_Failed" xml:space="preserve"><value>لم يصل</value></data>
+  <data name="Chat_ReplyToSelection" xml:space="preserve"><value>الرد على التحديد</value></data>
+  <data name="Chat_CommentOnSelection" xml:space="preserve"><value>التعليق على التحديد</value></data>
+  <data name="Chat_CommentPlaceholder" xml:space="preserve"><value>أضف تعليقًا…</value></data>
+  <data name="Chat_CommentRemove" xml:space="preserve"><value>إزالة</value></data>
+  <data name="Subagent_Task" xml:space="preserve"><value>المهمة</value></data>
+  <data name="JobWake_Scheduled" xml:space="preserve"><value>تشغيل مجدول</value></data>
+  <data name="JobWake_RunManually" xml:space="preserve"><value>تم التشغيل يدويًا</value></data>
+  <data name="JobWake_ScriptFinished" xml:space="preserve"><value>انتهى نص الإيقاظ</value></data>
+  <data name="JobWake_ScriptFailed" xml:space="preserve"><value>فشل نص الإيقاظ برمز الخروج {0}</value></data>
+  <data name="JobWake_RanFor" xml:space="preserve"><value>استغرق {0}</value></data>
+  <data name="JobWake_EventIdle" xml:space="preserve"><value>انتهت «{0}»</value></data>
+  <data name="JobWake_EventTurnStart" xml:space="preserve"><value>بدأت «{0}» دورًا</value></data>
+  <data name="JobWake_EventTurnEnd" xml:space="preserve"><value>أنهت «{0}» دورًا</value></data>
+  <data name="JobWake_EventError" xml:space="preserve"><value>واجهت «{0}» خطأ</value></data>
+  <data name="JobWake_EventAborted" xml:space="preserve"><value>تم إيقاف «{0}»</value></data>
+  <data name="JobWake_EventOther" xml:space="preserve"><value>نشاط في «{0}»</value></data>
+  <data name="JobWake_StatusLineChecked" xml:space="preserve"><value>تم التحقق {0}</value></data>
+  <data name="JobWake_StatusLineChecking" xml:space="preserve"><value>جارٍ التحقق…</value></data>
+  <data name="JobWake_StatusLineQuietRuns" xml:space="preserve"><value>{0} عمليات تحقق، لا جديد</value></data>
+  <data name="JobWake_StatusLineNoStatus" xml:space="preserve"><value>لا تغيير منذ آخر تحديث.</value></data>
+  <data name="Jobs_ChatWakeEyebrow" xml:space="preserve"><value>أيقظت مهمة خلفية هذه المحادثة</value></data>
+  <data name="Jobs_WakeFallbackName" xml:space="preserve"><value>مهمة خلفية</value></data>
+  <data name="Jobs_WakeFallbackSignal" xml:space="preserve"><value>استُلمت إشارة إيقاظ.</value></data>
+  <data name="Sidebar_NewChat" xml:space="preserve"><value>محادثة جديدة</value></data>
+  <data name="Chat_DurationSeconds" xml:space="preserve"><value>{0} ث</value></data>
+  <data name="Chat_DurationMinutes" xml:space="preserve"><value>{0} د</value></data>
+  <data name="Chat_DurationMinutesSeconds" xml:space="preserve"><value>{0} د {1} ث</value></data>
+  <data name="Chat_DurationHours" xml:space="preserve"><value>{0} س</value></data>
+  <data name="Chat_DurationHoursMinutes" xml:space="preserve"><value>{0} س {1} د</value></data>
+  <data name="DiffTruncated" xml:space="preserve"><value>يتم عرض بداية هذه التغييرات فقط.</value></data>
+  <data name="FileChange_Created" xml:space="preserve"><value>أُنشئ</value></data>
+  <data name="FileChange_Modified" xml:space="preserve"><value>عُدّل</value></data>
 </root>

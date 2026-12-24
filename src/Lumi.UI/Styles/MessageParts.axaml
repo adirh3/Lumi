@@ -305,6 +305,7 @@
     <!-- What a message replies to and the comments it went with, inside the user's bubble. -->
     <Style Selector="#Transcript Button#ReplyQuote.reply-quote">
       <Setter Property="Padding" Value="0" />
+      <Setter Property="BorderThickness" Value="1" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />

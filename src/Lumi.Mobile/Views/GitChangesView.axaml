@@ -204,7 +204,7 @@
         <sc:StrataDiffView x:Name="GitSharedDiff" Grid.Row="1"
                            FlowDirection="LeftToRight"
                            UnifiedDiffText="{Binding GitDiffText}" FilePath="{Binding SelectedGitFilePath}"
-                           CodeFontSize="14" TouchMode="True" IsVisible="{Binding HasGitDiffText}" />
+                           IsVisible="{Binding HasGitDiffText}" />
         <TextBlock Grid.Row="1" Text="{loc:Str LoadingFileChanges}" IsVisible="{Binding IsGitDiffLoading}"
                    HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
                    Foreground="{DynamicResource Brush.TextSecondary}" />

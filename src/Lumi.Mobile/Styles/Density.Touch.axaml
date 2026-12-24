@@ -110,6 +110,43 @@
   <!-- What a step opens to is animated, so these are numbers no step reaches. -->
   <x:Double x:Key="Size.WorkStepHeight">1000000</x:Double>
   <x:Double x:Key="Size.WorkCommandHeight">1000000</x:Double>
+  <x:Double x:Key="Size.WorkAction">40</x:Double>
+  <Thickness x:Key="Margin.WorkAction">0,-9</Thickness>
+  <!-- An agent's line, and the card of what woke a chat. -->
+  <x:Double x:Key="Font.SizeWorkAgent">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentMark">13</x:Double>
+  <Thickness x:Key="Padding.WorkAgent">9,9,13,9</Thickness>
+  <x:Double x:Key="Size.WorkAgentMark">20</x:Double>
+  <x:Double x:Key="Font.SizeWorkJob">15</x:Double>
+  <x:Double x:Key="Font.LineHeightWorkText">21</x:Double>
+  <Thickness x:Key="Padding.WorkJobHeader">13,12,14,12</Thickness>
+  <x:Double x:Key="Size.WorkJobTile">36</x:Double>
+  <Thickness x:Key="Padding.WorkJobDetails">14,0,14,14</Thickness>
+
+  <!-- ── Messages ──────────────────────────────────────────────────────────────────────────────
+    What surrounds a message's words, as on the desktop (Lumi.UI) at touch size. The user's own keep
+    clear of the other edge, and a gap above them parts one exchange from the next.
+  -->
+  <x:Double x:Key="Font.SizeMessage">16</x:Double>
+  <x:Double x:Key="Font.SizeMessageMeta">13</x:Double>
+  <x:Double x:Key="Font.LineHeightMessageNote">20.3</x:Double>
+  <x:Double x:Key="Font.LineHeightMessageExcerpt">18</x:Double>
+  <x:Double x:Key="Font.SizeMessageFile">14.5</x:Double>
+  <x:Double x:Key="Font.SizeMessageFileMeta">13</x:Double>
+  <x:Double x:Key="Font.SizeMessageMark">13</x:Double>
+  <Thickness x:Key="Padding.Message">48,18,0,0</Thickness>
+  <x:Double x:Key="Size.MessageChip">40</x:Double>
+  <Thickness x:Key="Padding.MessageChip">13,0,14,0</Thickness>
+  <Thickness x:Key="Padding.MessageNote">13,9,14,10</Thickness>
+  <Thickness x:Key="Margin.MessageNoteIcon">0,2,10,0</Thickness>
+  <Thickness x:Key="Margin.MessageRetry">10,-10,-8,-10</Thickness>
+  <x:Double x:Key="Size.MessageMark">22</x:Double>
+  <Thickness x:Key="Padding.MessageFile">8,8,14,8</Thickness>
+  <x:Double x:Key="Size.MessageFileTile">36</x:Double>
+  <x:Double x:Key="Size.MessageFileIcon">22</x:Double>
+  <x:Double x:Key="Size.MessageFileName">240</x:Double>
+  <x:Double x:Key="Size.MessageAction">40</x:Double>
+  <Thickness x:Key="Padding.MessageAction">12,0</Thickness>
 
   <!-- The composer chips' remove affordances are 16dp on desktop, which is under half a fingertip. -->
   <x:Double x:Key="Size.IconButtonXS">28</x:Double>

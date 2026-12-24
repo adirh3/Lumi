@@ -50,15 +50,15 @@ public sealed class TranscriptGlassTests
             {
                 Id = "a", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Done", Model = "claude-opus-5.5", Timestamp = time
             },
-            displayModel: model => model == "claude-opus-5.5" ? "Claude Opus 5.5" : null);
-        Assert.Equal($"Claude Opus 5.5 · {time.ToLocalTime():HH:mm}", answer.FooterText);
+            new MessageSource { DisplayModel = model => model == "claude-opus-5.5" ? "Claude Opus 5.5" : null });
+        Assert.Equal(("Claude Opus 5.5", $"{time.ToLocalTime():HH:mm}"), (answer.HeaderLabel, answer.TimestampText));
 
         var unknown = new AssistantItemViewModel(
             new RemoteTranscriptItem { Id = "b", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Done", Model = "new-model" },
-            displayModel: _ => null);
-        Assert.Equal("new-model", unknown.FooterText);
+            new MessageSource { DisplayModel = _ => null });
+        Assert.Equal(("new-model", ""), (unknown.HeaderLabel, unknown.TimestampText));
         Assert.Equal("", new AssistantItemViewModel(
-            new RemoteTranscriptItem { Id = "c", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Done" }).FooterText);
+            new RemoteTranscriptItem { Id = "c", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Done" }).HeaderLabel);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class TranscriptGlassTests
         Assert.Equal(new[] { "u", "a" }, turn.DisplayItems.Select(item => item.Id));
         var answer = Assert.IsType<AssistantItemViewModel>(turn.DisplayItems[^1]);
         var shown = Assert.Single(answer.Files);
-        Assert.Equal(fileId, shown.MessageId);
+        Assert.Equal(fileId, shown.File.MessageId);
         Assert.True(answer.HasFiles);
 
         // A refresh carrying the same files leaves the chips alone.
@@ -100,37 +100,41 @@ public sealed class TranscriptGlassTests
     }
 
     /// <summary>
-    /// The cards of Lumi's work are the desktop's; only their sizes are the phone's own. A size it doesn't
-    /// restate, or restates under a name the cards no longer read, would quietly be a mouse's.
+    /// The cards of Lumi's work and what surrounds a message are the desktop's; only their sizes are the phone's
+    /// own. A size it doesn't restate, or restates under a name they no longer read, would quietly be a mouse's.
     /// </summary>
     [Fact]
-    public async Task EverySizeOfLumisWorkHasATouchValueThatFollowsThePhonesFontSize()
+    public async Task EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize()
     {
         using var session = HeadlessMobileSession.Start();
-        List<string> cards = [], touch = [];
+        List<string> shared = [], touch = [];
         await session.Dispatch(() =>
         {
-            cards = [.. Sizes("StrataTheme/Tokens/Geometry.axaml").Concat(Sizes("StrataTheme/Tokens/Typography.axaml")).Order()];
+            shared = [.. Sizes("StrataTheme/Tokens/Geometry.axaml").Concat(Sizes("StrataTheme/Tokens/Typography.axaml")).Order()];
             touch = [.. Sizes("Lumi.Mobile/Styles/Density.Touch.axaml").Order()];
         }, CancellationToken.None);
-        Assert.NotEmpty(cards);
-        Assert.Equal(cards, touch);
+        Assert.NotEmpty(shared);
+        Assert.Equal(shared, touch);
+        // The letter in a mark keeps the size its tile has.
         Assert.Equal(
-            touch.Where(key => key.StartsWith("Font.", StringComparison.Ordinal)),
-            MobileTypeScale.Keys.Concat(MobileTypeScale.LineHeightKeys.Select(pair => pair.LineHeight)).Where(IsOfWork).Order());
+            touch.Where(key => key.StartsWith("Font.", StringComparison.Ordinal)
+                               && key is not ("Font.SizeWorkAgent" or "Font.SizeWorkAgentMark" or "Font.SizeMessageMark")),
+            MobileTypeScale.Keys.Concat(MobileTypeScale.LineHeightKeys.Select(pair => pair.LineHeight)).Where(IsShared).Order());
 
         static IEnumerable<string> Sizes(string file) =>
-            ((ResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"avares://{file}"))).Keys.OfType<string>().Where(IsOfWork);
+            ((ResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"avares://{file}"))).Keys.OfType<string>().Where(IsShared);
 
-        static bool IsOfWork(string key) => key.Contains("Work", StringComparison.Ordinal);
+        static bool IsShared(string key) => key.Contains("Work", StringComparison.Ordinal) || key.Contains("Message", StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task FilesAreDrawnAsLineIconsNamedByTheirType()
+    public async Task FilesSayTheirSizeOrTheirTypeAndAreDrawnAsLineIcons()
     {
-        Assert.Equal("PNG", FileTypeLabelConverter.Instance.Convert(".png", typeof(string), null, System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal("MD", FileTypeLabelConverter.Instance.Convert("md", typeof(string), null, System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Null(FileTypeLabelConverter.Instance.Convert("", typeof(string), null, System.Globalization.CultureInfo.InvariantCulture));
+        static string? Caption(string extension, string? size = null) =>
+            new FileChipViewModel(new RemoteAttachment { FileName = "file", Extension = extension, SizeText = size }).FileSize;
+        Assert.Equal("12.3 KB", Caption(".png", "12.3 KB"));
+        // Until the PC says how big it is.
+        Assert.Equal(("PNG", "MD", null), (Caption(".png"), Caption("md"), Caption("")));
 
         // A drawing needs the render platform, so the icons are checked inside a headless app.
         using var session = HeadlessMobileSession.Start();

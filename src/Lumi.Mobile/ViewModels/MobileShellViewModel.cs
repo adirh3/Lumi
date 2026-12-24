@@ -598,6 +598,12 @@ public sealed partial class MobileShellViewModel :
                 ReturnToLatestCommand.Execute(null);
         });
         Chat.LinkedChatOpenRequested += (chatId, title) => _post(() => OpenChatFromNotification(chatId, title));
+        Chat.JobRequested += name => _post(() =>
+        {
+            var chatId = Chat.ChatId;
+            SelectPlace(MobilePlace.Jobs);
+            Library.OpenJob(name, chatId);
+        });
         Chat.ChatActivitySubmissionFailed += _failedChatId =>
             _post(() =>
             {
@@ -1941,7 +1947,7 @@ public sealed partial class MobileShellViewModel :
     private void CloseSidePanels()
     {
         Chat.IsPlanOpen = false;
-        Chat.IsSourcesSheetOpen = false;
+        Chat.IsAgentSheetOpen = false;
     }
 
     /// <summary>Raises everything that follows from the place and the window together.</summary>
@@ -5003,9 +5009,10 @@ public sealed partial class MobileShellViewModel :
 #if DEBUG
     /// <summary>DEBUG only: what the design preview's cards hold, as there is no PC behind it.</summary>
     internal WorkReader? DesignPreviewWork { get; set; }
+    internal Func<FileDiffSource, RemoteFileDiff?>? DesignPreviewDiff { get; set; }
 #endif
 
-    bool IRemoteActivityDetailSink.OpensWorkLikePc => Client.IsDesktop;
+    bool IRemoteActivityDetailSink.ShowsLikePc => Client.IsDesktop;
 
     public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
     {
@@ -5025,11 +5032,15 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
-    internal async Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken)
+    public async Task<RemoteFileDiff?> GetFileDiffAsync(Guid chatId, FileDiffSource source, CancellationToken cancellationToken)
     {
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(
-            _lifetime.Token, _connectionLifetime.Token, cancellationToken);
-        return await Client.GetSourcesAsync(chatId, messageId, request.Token);
+#if DEBUG
+        if (DesignPreviewDiff is { } preview)
+            return preview(source);
+#endif
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        return await Client.GetFileDiffAsync(chatId, source.CardId, source.StepId, source.Place, linked.Token);
     }
 
     public async ValueTask DisposeAsync()

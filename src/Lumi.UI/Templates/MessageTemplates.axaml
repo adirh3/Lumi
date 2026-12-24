@@ -27,7 +27,7 @@
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <sc:StrataLineIcon Classes="chip-icon" Data="{x:Static sc:StrataIcons.Chat}" />
           <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
-                     TextTrimming="CharacterEllipsis" MaxWidth="220" />
+                     TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="220" />
           <sc:StrataLineIcon Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}"
                              IsVisible="{Binding OpenCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
         </StackPanel>

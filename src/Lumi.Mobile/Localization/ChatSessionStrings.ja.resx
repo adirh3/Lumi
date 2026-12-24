@@ -149,18 +149,6 @@
   <data name="Instructions" xml:space="preserve">
     <value>指示</value>
   </data>
-  <data name="Output" xml:space="preserve">
-    <value>出力</value>
-  </data>
-  <data name="Started" xml:space="preserve">
-    <value>開始</value>
-  </data>
-  <data name="Completed" xml:space="preserve">
-    <value>完了</value>
-  </data>
-  <data name="ExitCode" xml:space="preserve">
-    <value>終了コード</value>
-  </data>
   <data name="Preferences" xml:space="preserve">
     <value>環境設定</value>
   </data>
@@ -298,9 +286,6 @@
   <data name="RemoveNamed" xml:space="preserve">
     <value>{0} を削除</value>
   </data>
-  <data name="JobWakeNamed" xml:space="preserve">
-    <value>ジョブの呼び出し: {0}</value>
-  </data>
   <data name="ChatDetailsNamed" xml:space="preserve">
     <value>チャットの詳細: {0}</value>
   </data>
@@ -352,12 +337,6 @@
   <data name="ConnectionNamed" xml:space="preserve">
     <value>接続: {0}</value>
   </data>
-  <data name="JobWokeChat" xml:space="preserve">
-    <value>バックグラウンドジョブがこのチャットを呼び出しました</value>
-  </data>
-  <data name="CopyAnswer" xml:space="preserve">
-    <value>回答をコピー</value>
-  </data>
   <data name="ShareAnswer" xml:space="preserve">
     <value>回答を共有</value>
   </data>
@@ -391,9 +370,6 @@
   </data>
   <data name="SetupsRequireUpdate" xml:space="preserve">
     <value>よく使う設定をここに表示するには、端末の Lumi を更新してください。</value>
-  </data>
-  <data name="JobDetails" xml:space="preserve">
-    <value>ジョブの詳細</value>
   </data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI クレジット</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>このチャットで報告された GitHub Copilot モデルの使用量</value></data>
@@ -1156,44 +1132,8 @@
   <data name="You" xml:space="preserve">
     <value>あなた</value>
   </data>
-  <data name="Queued" xml:space="preserve">
-    <value>待機列に追加中...</value>
-  </data>
-  <data name="Steering" xml:space="preserve">
-    <value>方針を伝えています...</value>
-  </data>
-  <data name="Steered" xml:space="preserve">
-    <value>方針を反映しました</value>
-  </data>
-  <data name="SteerFailed" xml:space="preserve">
-    <value>方針を反映できませんでした</value>
-  </data>
-  <data name="JobWakeSummary" xml:space="preserve">
-    <value>ジョブがこのチャットを呼び出しました。</value>
-  </data>
-  <data name="JobStatusLineCaption" xml:space="preserve">
-    <value>確認済み、変更なし</value>
-  </data>
-  <data name="JobStatusLineNoStatus" xml:space="preserve">
-    <value>前回の更新から変更はありません。</value>
-  </data>
-  <data name="JobStatusLineChecking" xml:space="preserve">
-    <value>確認中…</value>
-  </data>
-  <data name="SourceCountOne" xml:space="preserve">
-    <value>情報源 1 件</value>
-  </data>
-  <data name="SourceCountMany" xml:space="preserve">
-    <value>情報源 {0} 件</value>
-  </data>
   <data name="Thinking" xml:space="preserve">
     <value>考え中</value>
-  </data>
-  <data name="DurationSeconds" xml:space="preserve">
-    <value>{0} 秒</value>
-  </data>
-  <data name="DurationMinutesSeconds" xml:space="preserve">
-    <value>{0} 分 {1} 秒</value>
   </data>
   <data name="Worked" xml:space="preserve">
     <value>作業完了</value>
@@ -2006,12 +1946,6 @@
   <data name="CopyDetails" xml:space="preserve">
     <value>詳細をコピー</value>
   </data>
-  <data name="BackgroundJob" xml:space="preserve">
-    <value>バックグラウンドジョブ</value>
-  </data>
-  <data name="WakeSignalReceived" xml:space="preserve">
-    <value>呼び出しシグナルを受信しました。</value>
-  </data>
   <data name="MobileTruncationNotice" xml:space="preserve">
     <value>[モバイルでは省略。全出力はデスクトップで確認してください]</value>
   </data>
@@ -2207,7 +2141,6 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>詳細</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>利用できません</value></data>
   <data name="Reply" xml:space="preserve"><value>返信</value></data>
-  <data name="ReplyToAnswer" xml:space="preserve"><value>この回答に返信</value></data>
   <data name="ReplyingTo" xml:space="preserve"><value>{0} に返信中</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>返信をキャンセル</value></data>
@@ -2351,4 +2284,40 @@
   <data name="Steer_SendNow" xml:space="preserve"><value>今すぐ送信</value></data>
   <data name="Steer_SendNowTooltip" xml:space="preserve"><value>このメッセージを実行中のターンに今すぐ届ける</value></data>
   <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>エージェントの実行を開く</value></data>
+  <data name="Steer_Queued" xml:space="preserve"><value>待機列に追加中…</value></data>
+  <data name="Steer_Steering" xml:space="preserve"><value>方針を伝えています…</value></data>
+  <data name="Steer_Delivered" xml:space="preserve"><value>返信に反映しました</value></data>
+  <data name="Steer_Failed" xml:space="preserve"><value>未配信</value></data>
+  <data name="Chat_ReplyToSelection" xml:space="preserve"><value>選択範囲に返信</value></data>
+  <data name="Chat_CommentOnSelection" xml:space="preserve"><value>選択範囲にコメント</value></data>
+  <data name="Chat_CommentPlaceholder" xml:space="preserve"><value>コメントを追加…</value></data>
+  <data name="Chat_CommentRemove" xml:space="preserve"><value>削除</value></data>
+  <data name="Subagent_Task" xml:space="preserve"><value>タスク</value></data>
+  <data name="JobWake_Scheduled" xml:space="preserve"><value>スケジュール実行</value></data>
+  <data name="JobWake_RunManually" xml:space="preserve"><value>手動で実行</value></data>
+  <data name="JobWake_ScriptFinished" xml:space="preserve"><value>呼び出しスクリプトが完了しました</value></data>
+  <data name="JobWake_ScriptFailed" xml:space="preserve"><value>呼び出しスクリプトが終了コード {0} で失敗しました</value></data>
+  <data name="JobWake_RanFor" xml:space="preserve"><value>実行時間 {0}</value></data>
+  <data name="JobWake_EventIdle" xml:space="preserve"><value>「{0}」が完了しました</value></data>
+  <data name="JobWake_EventTurnStart" xml:space="preserve"><value>「{0}」がターンを開始しました</value></data>
+  <data name="JobWake_EventTurnEnd" xml:space="preserve"><value>「{0}」がターンを終えました</value></data>
+  <data name="JobWake_EventError" xml:space="preserve"><value>「{0}」でエラーが発生しました</value></data>
+  <data name="JobWake_EventAborted" xml:space="preserve"><value>「{0}」が停止されました</value></data>
+  <data name="JobWake_EventOther" xml:space="preserve"><value>「{0}」のアクティビティ</value></data>
+  <data name="JobWake_StatusLineChecked" xml:space="preserve"><value>確認: {0}</value></data>
+  <data name="JobWake_StatusLineChecking" xml:space="preserve"><value>確認中…</value></data>
+  <data name="JobWake_StatusLineQuietRuns" xml:space="preserve"><value>{0} 回確認、変化なし</value></data>
+  <data name="JobWake_StatusLineNoStatus" xml:space="preserve"><value>前回の更新から変更はありません。</value></data>
+  <data name="Jobs_ChatWakeEyebrow" xml:space="preserve"><value>バックグラウンドジョブがこのチャットを呼び出しました</value></data>
+  <data name="Jobs_WakeFallbackName" xml:space="preserve"><value>バックグラウンドジョブ</value></data>
+  <data name="Jobs_WakeFallbackSignal" xml:space="preserve"><value>呼び出しシグナルを受信しました。</value></data>
+  <data name="Sidebar_NewChat" xml:space="preserve"><value>新しいチャット</value></data>
+  <data name="Chat_DurationSeconds" xml:space="preserve"><value>{0} 秒</value></data>
+  <data name="Chat_DurationMinutes" xml:space="preserve"><value>{0} 分</value></data>
+  <data name="Chat_DurationMinutesSeconds" xml:space="preserve"><value>{0} 分 {1} 秒</value></data>
+  <data name="Chat_DurationHours" xml:space="preserve"><value>{0} 時間</value></data>
+  <data name="Chat_DurationHoursMinutes" xml:space="preserve"><value>{0} 時間 {1} 分</value></data>
+  <data name="DiffTruncated" xml:space="preserve"><value>変更の先頭部分だけを表示しています。</value></data>
+  <data name="FileChange_Created" xml:space="preserve"><value>作成済み</value></data>
+  <data name="FileChange_Modified" xml:space="preserve"><value>変更済み</value></data>
 </root>

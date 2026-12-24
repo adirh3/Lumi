@@ -45,7 +45,7 @@ public sealed partial class MobileChatViewModel
         }
         if (!HasBrowser || ChatId == Guid.Empty || _sink is not ILiveBrowserSink { SupportsLiveBrowser: true } host)
             return;
-        IsRunSettingsSheetOpen = IsPlanOpen = IsSourcesSheetOpen = IsGitChangesOpen = false;
+        IsRunSettingsSheetOpen = IsPlanOpen = IsAgentSheetOpen = IsGitChangesOpen = false;
         FinishVoiceForLeaving();
         ReplaceFilePreview(null);
         var browser = new LiveBrowserViewModel(ChatId, host, CloseLiveBrowser,

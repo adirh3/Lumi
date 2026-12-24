@@ -612,8 +612,8 @@ public class RemoteClientEndToEndTests
             .SelectMany(turn => turn.Items)
             .OfType<UserTurnItemViewModel>()
             .Last(item => item.Text == "steered");
-        Assert.True(steeringBubble.HasSteerStatus);
-        Assert.Equal("Steering...", steeringBubble.SteerStatusText);
+        Assert.True(steeringBubble is { HasSteerBadge: true, IsSteerInProgress: true });
+        Assert.Equal("Steering\u2026", steeringBubble.SteerBadgeText);
 
         static RemoteCommand? LastSend(FakeLumiDesktop desktop)
         {

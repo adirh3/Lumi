@@ -702,14 +702,17 @@ public sealed class PopulatedTemplateRenderTests
                 var answer = window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataMarkdown>()
                     .Single(markdown => markdown.DataContext is AssistantItemViewModel { Id: "a1" });
                 var files = Named<ItemsControl>(window, "AnswerFiles");
-                var sources = Named<Button>(window, "SourcesChip");
-                var footer = Named<TextBlock>(window, "AnswerFooter");
+                var sources = window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>()
+                    .Single(card => card.DataContext is Lumi.UI.AnswerSources);
+                var footer = Named<Grid>(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataChatMessage>()
+                    .Single(message => message.DataContext is AssistantItemViewModel { Id: "a1" }), "PART_MetaRow");
                 Assert.Single(files.GetVisualDescendants().OfType<StrataTheme.Controls.StrataFileAttachment>());
                 Assert.True(Top(files) >= Bottom(answer) - 0.5);
                 Assert.True(Top(sources) >= Bottom(files) - 0.5);
                 Assert.True(Top(footer) >= Bottom(sources) - 0.5);
-                Assert.Equal($"Claude Opus 5.5 · {Time(answered)}", footer.Text);
-                AssertChatCardSurface(sources, "PART_Surface");
+                Assert.Equal("Claude Opus 5.5", Named<TextBlock>(footer, "PART_Author").Text);
+                Assert.Equal(Time(answered), Named<TextBlock>(footer, "PART_Timestamp").Text);
+                AssertChatCardSurface(sources, "PART_Pill");
 
                 // Live work is the desktop's card: what it is doing now, and how far along it is. A lone step at
                 // work stands as its own chip with the Strata line under it.
@@ -903,20 +906,12 @@ public sealed class PopulatedTemplateRenderTests
                     AssertChatCardSurface(card, "PART_Root");
                 foreach (var card in window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>().Where(control => control.IsEffectivelyVisible))
                     AssertChatCardSurface(card, "PART_Pill");
-                var sourcesChip = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
-                    button => button.Name == "SourcesChip" && button.IsEffectivelyVisible);
-                AssertChatCardSurface(sourcesChip, "PART_Surface");
-
-                var sourceAnswer = Assert.IsType<AssistantItemViewModel>(
-                    shell.Chat.Turns[0].Items.Single(item =>
-                        item is AssistantItemViewModel { HasSources: true }));
-                sourceAnswer.OpenSourcesCommand.Execute(null);
-                var sourcesSheet = window.GetVisualDescendants()
-                    .OfType<StrataTheme.Controls.StrataBottomSheet>()
-                    .Single(sheet => sheet.Name == "SourcesSheet");
-                Assert.True(sourcesSheet.IsOpen);
-                Assert.Single(sourceAnswer.Sources);
-                Assert.True(shell.Chat.DismissTopmostSheet());
+                // Sources open in place, onto the pages.
+                var sources = window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataThink>()
+                    .Single(card => card.DataContext is Lumi.UI.AnswerSources);
+                sources.IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.Single(sources.GetVisualDescendants().OfType<Button>(), row => row.Classes.Contains("transcript-row"));
 
                 shell.Chat.OpenRunSettingsSheetCommand.Execute(null);
                 window.InvalidateMeasure();
@@ -965,7 +960,7 @@ public sealed class PopulatedTemplateRenderTests
             {
                 var view = new ChatDetailView { DataContext = shell };
                 // Put decoys for ChatDetailView-internal styles inside ChatDetailView itself (outside
-                // the transcript and without #SourcesChip) so the assertions prove the tighter scope.
+                // the transcript) so the assertions prove the tighter scope.
                 var chatRoot = view.FindControl<Panel>("ChatRoot")!;
                 chatRoot.Children.Add(new Border { Name = "ForeignWell", Classes = { "transcript-well" } });
                 chatRoot.Children.Add(new Button { Name = "ForeignTranscriptChip", Classes = { "transcript-chip" }, Content = "Other" });

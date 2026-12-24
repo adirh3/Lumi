@@ -140,7 +140,7 @@ public sealed class MobileMessageActionsTests
     public Task HoldingTheBubblePaddingOpensReachableUserActionsAndCopyCopiesTheWholeMessage() =>
         RunUiAsync(412, async (shell, view, window) =>
         {
-            var bubble = Named<StrataChatMessage>(view, "UserMessageBubble");
+            var bubble = UserBubble(view);
             Assert.True(MessageLongPress.GetIsEnabled(bubble));
             var point = bubble.TranslatePoint(new Point(6, bubble.Bounds.Height - 6), window)!.Value;
             var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
@@ -231,7 +231,7 @@ public sealed class MobileMessageActionsTests
             Assert.False(shell.Chat.HasPendingReply);
             // The message shows what it replied to at once.
             var echo = shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<UserTurnItemViewModel>().Last();
-            Assert.Equal(("Lumi", "message"), (echo.QuoteAuthor, echo.QuoteText));
+            Assert.Equal(("Lumi", "message"), (echo.Reply!.ReplyAuthor, echo.Reply.ReplyPreview));
         });
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed class MobileMessageActionsTests
     public Task SelectTextSelectsTheBubbleInPlace_WhoseBarCopiesIt() =>
         RunUiAsync(412, async (shell, view, window) =>
         {
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Tap(window, Named<Button>(view, "SelectMessageTextButton"));
             await SettleAsync(window);
@@ -304,7 +304,7 @@ public sealed class MobileMessageActionsTests
     public Task APcWithoutRepliesOffersOnlyCopy() =>
         RunUiAsync(412, async (shell, view, window, _) =>
         {
-            Assert.False(Named<Button>(view, "ReplyAnswerButton").IsEffectivelyVisible);
+            Assert.False(AnswerAction(view, "PART_ReplyButton").IsEffectivelyVisible);
             await LongPressAsync(window, AnswerWord(view, window, "message"));
             Assert.Equal(["Copy", "Select All"], BarLabels());
         }, replies: false);
@@ -447,11 +447,18 @@ public sealed class MobileMessageActionsTests
             shell.Chat.ApplyTranscript(Answer(streaming: false, revision: 2));
             await SettleAsync(window);
 
-            var reply = Named<Button>(view, "ReplyAnswerButton");
+            var reply = AnswerAction(view, "PART_ReplyButton");
             Assert.True(reply.IsEffectivelyEnabled);
             Tap(window, reply);
             Assert.Equal(AnswerId, shell.Chat.PendingReply!.MessageId);
         });
+
+    private static StrataChatMessage UserBubble(Control view) =>
+        view.GetVisualDescendants().OfType<StrataChatMessage>().First(message => message.DataContext is UserTurnItemViewModel);
+
+    private static Button AnswerAction(Control view, string name) =>
+        view.GetVisualDescendants().OfType<StrataChatMessage>().First(message => message.DataContext is AssistantItemViewModel)
+            .GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
 
     private static Point AnswerWord(Control view, Window window, string word)
     {
@@ -509,7 +516,7 @@ public sealed class MobileMessageActionsTests
         RunUiAsync(width, async (shell, view, window) =>
         {
             shell.Chat.PromptText = "Newer draft";
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Tap(window, Named<Button>(view, "EditMessageButton"));
             await SettleAsync(window);
@@ -550,7 +557,7 @@ public sealed class MobileMessageActionsTests
         double width, double height, string language, double keyboardTop, bool hostResizesViewport) =>
         RunUiAsync(width, async (shell, view, window) =>
         {
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Tap(window, Named<Button>(view, "EditMessageButton"));
             await SettleAsync(window);
@@ -620,7 +627,7 @@ public sealed class MobileMessageActionsTests
         RunUiAsync(width, async (shell, view, window) =>
         {
             var chatView = view.GetVisualDescendants().OfType<ChatDetailView>().Single();
-            var bubble = Named<StrataChatMessage>(view, "UserMessageBubble");
+            var bubble = UserBubble(view);
             Hold(bubble);
             await SettleAsync(window);
             Assert.True(shell.Chat.IsMessageMenuOpen);
@@ -670,7 +677,7 @@ public sealed class MobileMessageActionsTests
     public Task TouchingTheDimOrPressingBackClosesTheMenu() =>
         RunUiAsync(412, async (shell, view, window) =>
         {
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             var layer = Named<Panel>(view, "MessageMenuLayer");
             var point = layer.TranslatePoint(new Point(layer.Bounds.Width / 2, 24), window)!.Value;
@@ -682,7 +689,7 @@ public sealed class MobileMessageActionsTests
             Assert.False(shell.Chat.IsMessageActionsOpen);
             Assert.False(layer.IsVisible);
 
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Assert.True(shell.Chat.IsMessageMenuOpen);
             Assert.True(shell.Chat.DismissTopmostSheet());
@@ -745,7 +752,7 @@ public sealed class MobileMessageActionsTests
             await SettleAsync(window);
 
             var chatView = view.GetVisualDescendants().OfType<ChatDetailView>().Single();
-            var bubble = Named<StrataChatMessage>(view, "UserMessageBubble");
+            var bubble = UserBubble(view);
             var scroller = bubble.GetVisualAncestors().OfType<ScrollViewer>().First();
             scroller.Offset = new Vector(0, 0);
             await SettleAsync(window);

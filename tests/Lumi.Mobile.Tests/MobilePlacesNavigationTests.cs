@@ -455,7 +455,7 @@ public sealed class MobilePlacesNavigationTests
         var shell = scope.Paired(1280, 800);
         shell.Chat.Reset(Guid.NewGuid(), "Three panes");
 
-        shell.Chat.IsSourcesSheetOpen = true;
+        shell.Chat.IsAgentSheetOpen = true;
 
         Assert.True(shell.IsThreePane);
         Assert.True(shell.Chat.HasSidePanelOpen);
@@ -485,13 +485,13 @@ public sealed class MobilePlacesNavigationTests
         await using var scope = new ShellScope();
         var shell = scope.Paired(984, 1092);
         shell.Chat.Reset(Guid.NewGuid(), "Plan chat");
-        shell.Chat.IsSourcesSheetOpen = true;
+        shell.Chat.IsAgentSheetOpen = true;
         Assert.False(shell.IsDrawerDocked);
 
         shell.ToggleDrawerCommand.Execute(null);
 
         Assert.True(shell.IsDrawerDocked);
-        Assert.False(shell.Chat.IsSourcesSheetOpen);
+        Assert.False(shell.Chat.IsAgentSheetOpen);
         Assert.False(shell.IsSidebarCollapsed);
         // The chat stays an island while the list slides into the panel's place.
         shell.IsDrawerMoving = true;
@@ -531,11 +531,11 @@ public sealed class MobilePlacesNavigationTests
         shell.Chat.PlanContent = "## Plan\n\n- [ ] Step";
 
         shell.Chat.IsPlanOpen = true;
-        shell.Chat.IsSourcesSheetOpen = true;
-        Assert.False(shell.Chat.IsPlanOpen, "sources must not open hidden under the plan");
+        shell.Chat.IsAgentSheetOpen = true;
+        Assert.False(shell.Chat.IsPlanOpen, "the agent must not open hidden under the plan");
 
         shell.Chat.IsPlanOpen = true;
-        Assert.False(shell.Chat.IsSourcesSheetOpen);
+        Assert.False(shell.Chat.IsAgentSheetOpen);
         Assert.True(shell.Chat.HasSidePanelOpen);
     }
 

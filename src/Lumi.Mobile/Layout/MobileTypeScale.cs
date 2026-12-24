@@ -43,6 +43,11 @@ public static class MobileTypeScale
         "Font.SizeWorkMeta",
         "Font.SizeWorkSmall",
         "Font.SizeWorkThought",
+        "Font.SizeWorkJob",
+        "Font.SizeMessage",
+        "Font.SizeMessageMeta",
+        "Font.SizeMessageFile",
+        "Font.SizeMessageFileMeta",
         "Mobile.Sheet.TitleSize",
         "Mobile.Place.TitleSize"
     ];
@@ -55,7 +60,10 @@ public static class MobileTypeScale
     [
         ("Font.LineHeightBody", "Font.SizeBody"),
         ("Font.LineHeightMeta", "Font.SizeMeta"),
-        ("Font.LineHeightWork", "Font.SizeWorkSmall")
+        ("Font.LineHeightWork", "Font.SizeWorkSmall"),
+        ("Font.LineHeightWorkText", "Font.SizeWorkCardLabel"),
+        ("Font.LineHeightMessageNote", "Font.SizeWorkLabel"),
+        ("Font.LineHeightMessageExcerpt", "Font.SizeWorkMeta")
     ];
 
     /// <summary>

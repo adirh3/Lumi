@@ -57,6 +57,8 @@ public partial class App : Application
     {
         UIText.Lookup = Loc.Get;
         UIText.Language = static () => Loc.Culture.Name;
+        // Another computer's files (Devices) wear this one's icons, as its own do.
+        Mobile.Services.MobilePlatformServices.FileIcon = FileIconHelper.GetFileIcon;
         AvaloniaXamlLoader.Load(this);
         // After the app's own: an image step has its own row, and the shared ones would show it as any step.
         DataTemplates.AddRange(new WorkRowTemplates());

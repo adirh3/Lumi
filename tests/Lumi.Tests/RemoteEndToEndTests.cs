@@ -2152,7 +2152,7 @@ public sealed class RemoteEndToEndTests
             rig.Shell.Chat.Turns.SelectMany(t => t.Items).SingleOrDefault(i => i is FileItemViewModel));
 
         Assert.Equal("report.docx", Assert.Single(file.Files).FileName);
-        Assert.NotNull(Assert.Single(file.Files).MessageId);
+        Assert.NotNull(Assert.Single(file.Files).File.MessageId);
     },
     seed: data =>
     {
@@ -2192,6 +2192,14 @@ public sealed class RemoteEndToEndTests
                 Assert.Contains("mobile transcript UX", held.Steps![0].Parameters);
                 var whole = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards[1].Id, held.Steps[0].Id, CancellationToken.None);
                 Assert.Equal(held.Steps[0].Id, Assert.Single(whole!.Steps!).Id);
+                // What an edit did is read as its diff opens, from the step or from the files the turn changed.
+                Assert.Equal((null, "Auth.cs"), (held.Steps[0].EditedFile, held.Steps[1].EditedFile));
+                var edit = await rig.Client.GetFileDiffAsync(chat.Id, row.Cards[1].Id, held.Steps[1].Id, 0, CancellationToken.None);
+                var changed = await rig.Client.GetFileDiffAsync(chat.Id, current.FileChangesId!, null, 0, CancellationToken.None);
+                Assert.StartsWith("@@ \n-", edit!.UnifiedDiff);
+                Assert.Equal((edit.Path, edit.UnifiedDiff), (changed!.Path, changed.UnifiedDiff));
+                Assert.Null(await rig.Client.GetFileDiffAsync(chat.Id, current.FileChangesId!, null, 1, CancellationToken.None));
+                Assert.Null(await rig.Client.GetFileDiffAsync(chat.Id, row.Cards[1].Id, held.Steps[0].Id, 0, CancellationToken.None));
                 Assert.Null(await rig.Client.GetActivityDetailsAsync(chat.Id, Guid.NewGuid().ToString("N"), null, CancellationToken.None));
                 // Asked for by its own id, a card is as it stands among its rows.
                 var itself = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards[1].Id, row.Cards[1].Id, CancellationToken.None);
@@ -2208,7 +2216,7 @@ public sealed class RemoteEndToEndTests
                 http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
                 async Task<string> Older(string query) => await http.GetStringAsync($"{rig.BaseUrl}{query}");
                 var json = await Older($"{RemoteProtocol.Routes.Transcript}?chatId={chat.Id}&limit=40&mode=compact");
-                foreach (var added in new[] { "\"cards\"", "\"hasWorkCards\"", "\"sameAs\"", "\"itemsHeld\"" })
+                foreach (var added in new[] { "\"cards\"", "\"hasWorkCards\"", "\"sameAs\"", "\"itemsHeld\"", "\"fileChangesId\"" })
                     Assert.DoesNotContain(added, json, StringComparison.Ordinal);
                 var transcript = JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteTranscript)!;
                 var items = Assert.Single(transcript.Turns).Items;
@@ -2393,8 +2401,9 @@ public sealed class RemoteEndToEndTests
         data.Chats.Add(chat);
     });
 
+    /// <summary>An answer lists its sources as the PC does. Their excerpts are for older phones, which ask for them.</summary>
     [Fact]
-    public Task SourceExcerptsReachThePhoneOnlyWhenSourcesOpens() => RunAsync(async rig =>
+    public Task AnAnswersSourcesComeWithItAndTheirExcerptsOnlyWhenAsked() => RunAsync(async rig =>
     {
         await PairAsync(rig);
         var chat = Assert.Single(rig.DataStore.Data.Chats);
@@ -2404,22 +2413,15 @@ public sealed class RemoteEndToEndTests
             .SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>().SingleOrDefault();
         await WaitAsync(() => FindAnswer()?.HasSources == true, "source metadata to arrive");
         var answer = FindAnswer()!;
-        Assert.Null(Assert.Single(answer.Sources).Snippet);
-        Assert.Equal(0, rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Sources));
+        Assert.Equal(("The source", "https://example.test"), (Assert.Single(answer.Sources!.Sources).Title, answer.Sources.Sources[0].Url));
 
-        answer.OpenSourcesCommand.Execute(null);
-        await WaitAsync(() => answer.Sources.SingleOrDefault()?.Snippet == "The excerpt.",
-            "the selected answer's source excerpt to arrive");
-        answer.OpenSourcesCommand.Execute(null);
-        Assert.Equal(1, rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Sources));
+        var read = await rig.Client.GetTranscriptAsync(chat.Id, null, 40, knownVersion: null, CancellationToken.None, scoped: true);
+        Assert.Null(Assert.Single(Assert.Single(read!.Turns.SelectMany(turn => turn.Items)).Sources!).Snippet);
 
-        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
-        var desktopAnswer = rig.Main.ChatVM.Messages.Single(message => message.Role == "assistant");
-        desktopAnswer.Message.Sources[0].Snippet = "The revised excerpt.";
-        desktopAnswer.Message.Content = "Here is the revised result.";
-        desktopAnswer.NotifyContentChanged();
-        await WaitAsync(() => rig.Shell.Chat.SelectedSourceAnswer?.Sources.SingleOrDefault()?.Snippet == "The revised excerpt.",
-            "the open Sources sheet to show the revised excerpt");
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
+        var sources = await http.GetStringAsync($"{rig.BaseUrl}{RemoteProtocol.Routes.Sources}?chatId={chat.Id}&messageId={chat.Messages[0].Id}");
+        Assert.Contains("The excerpt.", sources, StringComparison.Ordinal);
     }, seed: data =>
     {
         var chat = new Chat { Title = "Sources on demand" };

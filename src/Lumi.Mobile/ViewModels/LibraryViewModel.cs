@@ -1207,6 +1207,22 @@ public sealed partial class LibraryViewModel : ObservableObject
             await ViewEntryAsync(entry);
     }
 
+    /// <summary>
+    /// Opens the job a wake names, which is all it knows of it: the one that runs in <paramref name="chatId"/> before
+    /// another of that name. One that is gone leaves the list of jobs.
+    /// </summary>
+    internal void OpenJob(string name, Guid chatId)
+    {
+        // Edits not saved yet keep the page.
+        if (Scope != LibraryScope.Jobs)
+            return;
+
+        SearchText = "";
+        if (Entries.Where(entry => entry.Section == LibrarySection.Jobs && entry.Name == name)
+                .OrderByDescending(entry => entry.ChatId == chatId).FirstOrDefault() is { } job)
+            OpenEntryCommand.Execute(job);
+    }
+
     private async Task ViewEntryAsync(LibraryEntryViewModel entry)
     {
         if (IsEditorLoading || HasUnsavedChanges || IsActionBusy || IsRowActionsOpen || IsDiscardConfirmationOpen)

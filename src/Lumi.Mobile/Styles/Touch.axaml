@@ -1,0 +1,141 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:behaviors="using:Lumi.Mobile.Behaviors"
+        xmlns:sc="using:StrataTheme.Controls">
+
+  <!--
+    What a finger needs of controls the desktop has too: 48dp to hit, and no tools it has no use for. Only the phone
+    apps include this. In a desktop's window showing another computer, the same controls keep the desktop's sizes.
+  -->
+
+  <!--
+    The switch GRAPHIC stays 40x20 — its knob travel is computed in code against those numbers, and
+    Material keeps the visual small anyway. What has to grow is the TARGET: the template's root grid
+    is hit-testable, so a taller control gives a full-height target around an unchanged switch.
+  -->
+  <Style Selector="ToggleSwitch">
+    <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+
+  <!-- The effort slider is a primary control in its sheet, so it gets a finger-sized thumb. -->
+  <Style Selector="Slider">
+    <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+  </Style>
+  <Style Selector="Slider /template/ Thumb">
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+  </Style>
+
+  <Style Selector="sc|StrataChatShell.mobile /template/ Button#PART_ScrollToBottomButton">
+    <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+    <Setter Property="CornerRadius" Value="24" />
+  </Style>
+
+  <Style Selector="sc|StrataMermaid /template/ Button,
+                   sc|StrataChart /template/ Button,
+                   :is(sc|StrataMarkdown) Button.strata-md-image-expand,
+                   Grid#MarkdownImageViewer Button.strata-md-image-viewer-close,
+                   Grid#MarkdownImageViewer Button.strata-md-image-viewer-action">
+    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="MinHeight" Value="48" />
+  </Style>
+
+  <!-- The class in each selector below is what lets it outrank values the controls' templates set. -->
+  <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool TextBlock#PART_ZoomLabel">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+  </Style>
+
+  <!-- A diagram's and a chart's toolbar keep the desktop's quiet ink on a phone: a finger never raises its glass,
+       only full screen does, where the pills are about the desktop's height, 40dp. Each button keeps its 48dp touch
+       target, reaching 4dp past its pill (the pill's margin keeps that inside the block), and its lit and pressed
+       surface stays inside the pill. A table's tools, under it, are the same row. -->
+  <Style Selector="sc|StrataMermaid /template/ Border.mermaid-pill,
+                   sc|StrataChart /template/ Border.chart-pill">
+    <Setter Property="Margin" Value="0,2,0,4" />
+  </Style>
+  <Style Selector=":is(sc|StrataMarkdown) :is(Border).strata-md-table-tools,
+                   Grid#MarkdownTableViewer :is(Border).strata-md-table-tools">
+    <Setter Property="Margin" Value="0,8,0,4" />
+  </Style>
+  <Style Selector="sc|StrataMermaid /template/ StackPanel.mermaid-row,
+                   sc|StrataChart /template/ StackPanel.chart-row,
+                   :is(sc|StrataMarkdown) StackPanel.strata-md-table-tool-row,
+                   Grid#MarkdownTableViewer StackPanel.strata-md-table-tool-row">
+    <Setter Property="Margin" Value="3,1" />
+  </Style>
+  <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool,
+                   sc|StrataMermaid /template/ Button.mermaid-segment,
+                   sc|StrataChart /template/ Button.chart-tool,
+                   sc|StrataChart /template/ Button.chart-segment,
+                   :is(sc|StrataMarkdown) Button.strata-md-table-tool,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool">
+    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="Margin" Value="0,-5" />
+  </Style>
+  <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool /template/ Border#PART_Surface,
+                   sc|StrataMermaid /template/ Button.mermaid-segment /template/ Border,
+                   sc|StrataChart /template/ Button.chart-tool /template/ Border#PART_Surface,
+                   sc|StrataChart /template/ Button.chart-segment /template/ Border,
+                   :is(sc|StrataMarkdown) Button.strata-md-table-tool /template/ Border#PART_Surface,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool /template/ Border#PART_Surface">
+    <Setter Property="Margin" Value="0,7" />
+  </Style>
+  <Style Selector="sc|StrataMermaid /template/ Button.mermaid-tool sc|StrataLineIcon,
+                   sc|StrataChart /template/ Button.chart-tool sc|StrataLineIcon,
+                   :is(sc|StrataMarkdown) Button.strata-md-table-tool sc|StrataLineIcon,
+                   Grid#MarkdownTableViewer Button.strata-md-table-tool sc|StrataLineIcon">
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+  </Style>
+  <Style Selector="sc|StrataMermaid /template/ Button.mermaid-segment,
+                   sc|StrataChart /template/ Button.chart-segment">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+  </Style>
+
+  <!-- A phone's toolbar keeps copy and full screen. The source view stays on the desktop, and zoom in full screen,
+       where a pinch does it too. -->
+  <Style Selector="sc|StrataMermaid /template/ Border#PART_ViewSwitch">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="sc|StrataMermaid:not(:fullscreen) /template/ Border#PART_ZoomGroup">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+
+  <!-- A card's Read more pill keeps its place and size; only its touch target grows to 48. -->
+  <Style Selector="sc|StrataCard /template/ Button#PART_MoreButton">
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="Margin" Value="16,-9,0,5" />
+  </Style>
+
+  <!-- So does a table's copy chip, in the header's corner: its touch target reaches into the table. -->
+  <Style Selector=":is(sc|StrataMarkdown) Button.strata-md-table-copy-button">
+    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="Height" Value="48" />
+  </Style>
+
+  <!-- A quote's copy chip stays compact in its top-trailing corner; only its touch target grows to 48dp. -->
+  <Style Selector=":is(sc|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy">
+    <Setter Property="MinWidth" Value="48" />
+    <Setter Property="MinHeight" Value="48" />
+    <Setter Property="Height" Value="48" />
+    <Setter Property="Margin" Value="0,-11,-8,-11" />
+    <Setter Property="Opacity" Value="0.85" />
+    <Setter Property="behaviors:TouchScrollClickGuard.IsEnabled" Value="True" />
+  </Style>
+  <Style Selector=":is(sc|StrataMarkdown) Button#PART_CopyQuoteButton.strata-md-quote-copy /template/ Panel#PART_Chip">
+    <Setter Property="MinWidth" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Margin" Value="0,8,4,0" />
+  </Style>
+
+  <!-- A diff's code at a size to read on a phone, with buttons to step through its changes. -->
+  <Style Selector="sc|StrataDiffView">
+    <Setter Property="TouchMode" Value="True" />
+    <Setter Property="CodeFontSize" Value="14" />
+  </Style>
+</Styles>

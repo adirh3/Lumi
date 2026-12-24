@@ -10,7 +10,12 @@ public sealed partial class MobileChatViewModel
     private WorkSource Work => _work ??= new WorkSource(
         ReadWorkAsync,
         () => _post(() => RefreshOpenWork(toggled: true)),
-        (_sink as IRemoteActivityDetailSink)?.OpensWorkLikePc == true);
+        ShowsLikePc)
+    {
+        OpenAgent = OpenAgent,
+        OpenChat = Messages.OpenChat,
+        OpenDiff = OpenFileDiff,
+    };
 
     private IEnumerable<WorkCardViewModel> WorkCards => Turns.SelectMany(static turn => turn.Items).OfType<WorkCardViewModel>();
 

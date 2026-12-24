@@ -4,6 +4,7 @@
              xmlns:vm="using:Lumi.Mobile.ViewModels"
              xmlns:views="using:Lumi.Mobile.Views"
              xmlns:behaviors="using:Lumi.Mobile.Behaviors"
+             xmlns:rp="using:Lumi.Remote.Protocol"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:sa="using:StrataTheme.Animation"
              x:Class="Lumi.Mobile.Views.FilePreviewView"
@@ -416,6 +417,17 @@
         </Panel>
       </ScrollViewer>
 
+      <!-- What Lumi changed in a file. -->
+      <ContentControl x:Name="PreviewDiff" Content="{Binding ShownDiff}"
+                      IsVisible="{Binding ShownDiff, Converter={x:Static ObjectConverters.IsNotNull}}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="rp:RemoteFileDiff">
+            <sc:StrataDiffView FilePath="{Binding Path}" UnifiedDiffText="{Binding UnifiedDiff}" />
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+
       <!-- Loading: the file's own tile breathing where the file will be. -->
       <StackPanel x:Name="PreviewLoadingState" Classes="preview-state" IsVisible="{Binding ShowLoading}">
         <Border Classes="preview-tile large"
@@ -444,6 +456,7 @@
                   Content="{loc:Str TryAgain}" />
           <Button Classes="subtle touch preview-state-action"
                   Click="OnOpenClick"
+                  IsVisible="{Binding HasFile}"
                   IsEnabled="{Binding !IsActionRunning}"
                   Content="{Binding OpenLabel}" />
         </StackPanel>

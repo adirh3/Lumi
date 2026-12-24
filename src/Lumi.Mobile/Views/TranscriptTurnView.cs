@@ -5,6 +5,7 @@ using System.Diagnostics;
 #endif
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -30,7 +31,9 @@ internal sealed class TranscriptTurnView : Decorator
     private const double RealizeBand = 1;
     private const double RetainBand = 1.5;
 
-    private static readonly Thickness WorkMargin = new(0, 4);
+    // A turn's rows are as far apart as the desktop's. My Lumi's bubbles space themselves.
+    private static readonly FuncTemplate<Panel?> Rows = new(static () => new StackPanel { Spacing = 8 });
+    private static readonly FuncTemplate<Panel?> Bubbles = new(static () => new StackPanel());
 
     private TranscriptTurnViewModel? _turn;
     private ItemsControl? _items;
@@ -300,6 +303,7 @@ internal sealed class TranscriptTurnView : Decorator
             _items = new ItemsControl
             {
                 DataContext = _turn,
+                ItemsPanel = _turn.IsCompanion ? Bubbles : Rows,
                 ItemsSource = IsPreparing
                     ? new ObservableCollection<TranscriptItemViewModel> { _turn.DisplayItems[0] }
                     : new ObservableCollection<TranscriptItemViewModel>(_turn.DisplayItems),
@@ -365,9 +369,6 @@ internal sealed class TranscriptTurnView : Decorator
     {
         var version = _version;
         var container = e.Container;
-        // The desktop's templates leave the gap between rows to what lists them.
-        if (container.DataContext is WorkCardViewModel or FileChangesItemViewModel)
-            container.Margin = WorkMargin;
         if (container.DataContext is not TranscriptItemViewModel item
             || !item.TryConsumeEntranceAnimation()
             || _chat?.CanAnimateArrival != true)
@@ -440,7 +441,7 @@ internal sealed class TranscriptTurnView : Decorator
         return turn.DisplayItems.Sum(item => item switch
         {
             AssistantItemViewModel answer => 10 + Math.Ceiling(answer.Text.Length / 44d) * 25
-                                                + (answer.ShowAnswerActions ? 40 : 0),
+                                                + (answer.ShowsActions ? 40 : 0),
             UserTurnItemViewModel user => 66 + Math.Ceiling(user.Text.Length / 42d) * 24,
             WorkCardViewModel or FileChangesItemViewModel => 48,
             _ => 64d

@@ -33,21 +33,14 @@
       <Setter Property="ClipToBounds" Value="False" />
     </Style>
 
-    <!-- The user's bubble: the desktop's, lit and rimmed the same, a step larger for the phone's 16dp text. -->
-    <Style Selector="sc|StrataChatMessage.mobile-message:user /template/ Border#PART_Bubble">
-      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserSurfaceFill}" />
-      <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Padding" Value="14,10,14,11" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ChatUserBubble}" />
-    </Style>
-    <!-- Keyboard focus keeps the bubble's shape and draws its ring just inside the edge, as the desktop's does. -->
-    <Style Selector="sc|StrataChatMessage.mobile-message:user:focus-visible /template/ Border#PART_Bubble">
-      <Setter Property="BoxShadow" Value="inset 0 0 0 2 #A6818CF8" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage.mobile-message:user.reply-flash /template/ Border#PART_Bubble,
+    <!-- The message a jump lands on lights for a moment, as the desktop's does. -->
+    <Style Selector="sc|StrataChatMessage.reply-flash:user /template/ Border#PART_Bubble,
                      sc|StrataChatBubble.reply-flash /template/ Border#PART_Bubble">
       <Setter Property="BoxShadow" Value="inset 0 0 0 2 #D0818CF8, inset 0 0 12 2 #60818CF8" />
+    </Style>
+    <Style Selector="sc|StrataChatMessage.reply-flash:assistant /template/ Border#PART_Bubble">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="CornerRadius" Value="10" />
     </Style>
     <!-- Extend the existing frost, not the header's layout, while the pill covers the first lines. -->
     <Style Selector="Panel#TopEdgeMaterial">
@@ -59,12 +52,6 @@
     <Style Selector="Button#BackToMessageButton.floating-action /template/ Border#PART_Surface">
       <Setter Property="Margin" Value="2,5" />
     </Style>
-    <!-- The desktop's hover toolbar beside a message never shows on a phone, so it must not keep its
-         room either: it would squeeze every bubble into a narrow column. -->
-    <Style Selector="sc|StrataChatMessage.mobile-message /template/ Border#PART_ActionLayer">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-
     <!--
       Comfortable reading column. On an unfolded fold or a tablet the conversation would otherwise
       run the full width of the pane, which reads badly. A max width with the default Stretch
@@ -263,28 +250,6 @@
     <Style Selector="#AddSheet Border.row-tile.strategy sc|StrataLineIcon,
                      #ContextPickerSheet Border.row-tile.strategy sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
-    </Style>
-    <Style Selector="#UserRunOptions Border.user-run-option">
-      <Setter Property="Background" Value="{DynamicResource Brush.ComposerChipFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ComposerChipBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="Height" Value="28" />
-      <Setter Property="Padding" Value="9,0,10,0" />
-      <Setter Property="Margin" Value="0,0,6,6" />
-    </Style>
-    <Style Selector="#UserRunOptions Border.user-run-option sc|StrataLineIcon">
-      <Setter Property="Width" Value="13" />
-      <Setter Property="Height" Value="13" />
-      <Setter Property="StrokeThickness" Value="1.9" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="#UserRunOptions Border.user-run-option TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
     </Styles>
     <Styles x:Key="Chat.ComposerStyles">
@@ -678,39 +643,6 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
 
-    <!-- The user's bubble: what it replied to, and the comments it went with. -->
-    <Style Selector="sc|StrataChatMessage.mobile-message Border.sent-quote">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="ClipToBounds" Value="True" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage.mobile-message Border.sent-quote-bar">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage.mobile-message sc|StrataLineIcon.sent-quote-icon">
-      <Setter Property="Width" Value="12" />
-      <Setter Property="Height" Value="12" />
-      <Setter Property="StrokeThickness" Value="2" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage.mobile-message TextBlock.sent-quote-author">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage.mobile-message TextBlock.sent-quote-text">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage.mobile-message TextBlock.sent-comment-text">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
     <!-- My Lumi's outgoing bubbles select in the bubble's own colours, as the user's bubble does. -->
     <Style Selector="sc|StrataChatBubble:outgoing SelectableTextBlock#CompanionOutgoingText">
       <Setter Property="SelectionBrush" Value="{DynamicResource Brush.ChatUserBubbleSelection}" />
@@ -1751,99 +1683,6 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
 
-    <!-- Folded with the work it narrates, an update reads quieter than an answer, as the desktop's does. -->
-    <Style Selector="views|AnswerViewportPanel[(sc|StrataTurnSummary.IsWithinSummary)=True]">
-      <Setter Property="sc:StrataChatMessage.IsWithinQuietUpdate" Value="True" />
-    </Style>
-
-    <Style Selector="StackPanel#AnswerActions Button.answer-action /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action">
-      <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <!-- Each glyph sits at the edge its target shares with the next, so the glyphs are a short step
-         apart while every target stays 48dp; the footer then follows a short step after the last. -->
-    <Style Selector="StackPanel#AnswerActions Button.answer-action.leading">
-      <Setter Property="Padding" Value="18,0,0,0" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions.answer-actions TextBlock.answer-footer">
-      <Setter Property="Margin" Value="6.5,0,0,0" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions.answer-actions.can-share TextBlock.answer-footer,
-                     StackPanel#AnswerActions.answer-actions.can-reply TextBlock.answer-footer">
-      <Setter Property="Margin" Value="-11.5,0,0,0" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action /template/ Border#PART_Surface,
-                     StackPanel#AnswerActions Button.answer-action:pointerover /template/ Border#PART_Surface,
-                     StackPanel#AnswerActions Button.answer-action:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="RenderTransform" Value="none" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Panel.answer-glyph-host">
-      <Setter Property="Width" Value="30" />
-      <Setter Property="Height" Value="30" />
-      <Setter Property="RenderTransform" Value="scale(1)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <!-- A press lights a small circle around the glyph, not the whole target. -->
-    <Style Selector="StackPanel#AnswerActions Border.answer-halo">
-      <Setter Property="CornerRadius" Value="15" />
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action:pressed Border.answer-halo">
-      <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action:pressed Panel.answer-glyph-host">
-      <Setter Property="RenderTransform" Value="scale(0.92)" />
-    </Style>
-    <!-- The desktop's message actions: its stroked copy and share glyphs, drawn in their 16-unit box. -->
-    <Style Selector="StackPanel#AnswerActions Button.answer-action Viewbox">
-      <Setter Property="Width" Value="19" />
-      <Setter Property="Height" Value="19" />
-      <Setter Property="RenderTransform" Value="scale(1)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="BackEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action Path.answer-glyph">
-      <Setter Property="Stroke" Value="{Binding $parent[Button].Foreground}" />
-      <Setter Property="StrokeThickness" Value="1.3" />
-      <Setter Property="StrokeLineCap" Value="Round" />
-      <Setter Property="StrokeJoin" Value="Round" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action Viewbox.copied-glyph">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="RenderTransform" Value="scale(0.6)" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action Viewbox.copied-glyph Path.answer-glyph">
-      <Setter Property="Stroke" Value="{DynamicResource Brush.SuccessDefault}" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action.copied Viewbox.copy-glyph">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="RenderTransform" Value="scale(0.6)" />
-    </Style>
-    <Style Selector="StackPanel#AnswerActions Button.answer-action.copied Viewbox.copied-glyph">
-      <Setter Property="Opacity" Value="1" />
-      <Setter Property="RenderTransform" Value="scale(1)" />
-    </Style>
-
     <!-- My Lumi: what woke it sits between the bubbles as a quiet glass line. -->
     <Style Selector="Button#CompanionEventPill.companion-event">
       <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
@@ -1928,111 +1767,90 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
 
-    <!-- An answer's sources: the desktop's glass chip, a 38dp pill inside a 48dp touch band. -->
-    <Style Selector="Button#SourcesChip.transcript-chip">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="19" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="Padding" Value="12,0,13,0" />
-      <Setter Property="HorizontalAlignment" Value="Left" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="FontWeight" Value="Normal" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip /template/ Border#PART_Surface">
-      <Setter Property="Margin" Value="0,5" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-    </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip:pointerover /template/ Border#PART_Surface,
-                     Button#SourcesChip.transcript-chip:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-    </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip:pressed /template/ Border#PART_Surface">
-      <Setter Property="RenderTransform" Value="scale(0.98)" />
-    </Style>
-    <!-- Strata styles every TextBlock as body text, so a chip's words take its size and colour here. -->
-    <Style Selector="Button#SourcesChip.transcript-chip TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="1" />
-    </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip TextBlock.chip-meta">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="Margin" Value="8,0,0,0" />
-    </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip sc|StrataLineIcon.chip-icon">
-      <Setter Property="Width" Value="16" />
-      <Setter Property="Height" Value="16" />
-      <Setter Property="Margin" Value="0,0,8,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Button#SourcesChip.transcript-chip sc|StrataLineIcon.chip-chevron">
-      <Setter Property="Width" Value="12" />
-      <Setter Property="Height" Value="12" />
-      <Setter Property="Margin" Value="7,0,0,0" />
-      <Setter Property="StrokeThickness" Value="2" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="Opacity" Value="0.7" />
-    </Style>
     <!-- Everything Lumi did: the desktop's own cards and rows, at this size (Lumi.UI). -->
     <StyleInclude Source="avares://Lumi.UI/Styles/WorkCards.axaml" />
     <StyleInclude Source="avares://Lumi.UI/Styles/WorkRows.axaml" />
+    <!-- And what surrounds the words of a message. -->
+    <StyleInclude Source="avares://Lumi.UI/Styles/MessageParts.axaml" />
 
-    <!-- Files Lumi made or used: the glass chip, the file's type on a quiet tile, no status stripe. -->
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+    <!-- With a finger: a long press selects words of an answer in place, and opens the menu of the user's own message,
+         which also says when it was sent once it is tapped. -->
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user" x:DataType="vm:UserTurnItemViewModel">
+      <Setter Property="RevealActionsOnClick" Value="True" />
+      <Setter Property="behaviors:MessageLongPress.IsEnabled" Value="True" />
+      <Setter Property="behaviors:MessageLongPress.Command" Value="{Binding OpenActionsCommand}" />
     </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file:pressed /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user /template/ Border#PART_Bubble">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserSurfaceFill}" />
+      <Setter Property="Padding" Value="14,10,14,11" />
     </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Border#PART_Stratum">
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant">
+      <Setter Property="HasContextMenu" Value="False" />
+    </Style>
+    <!-- An answer's actions stay a short step apart, as on the desktop, though each is a full target: a glyph sits at the
+         edge its target shares with the next, the first in line with the text. So a press shows on the glyph. -->
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Border#PART_ActionLayer">
+      <Setter Property="Margin" Value="-23.5,0,-11.5,0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant:not(:can-reply):not(:can-share) /template/ Border#PART_ActionLayer">
+      <Setter Property="Margin" Value="-23.5,0,6.5,0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ StackPanel#PART_ActionButtons">
+      <Setter Property="Spacing" Value="0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button.strata-message-action">
+      <Setter Property="Padding" Value="0,0,18,0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button#PART_CopyButton">
+      <Setter Property="Padding" Value="18,0,0,0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button.strata-message-action:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     #Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button.strata-message-action:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Path.strata-message-icon">
+      <Setter Property="RenderTransform" Value="scale(1.1875)" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button.strata-message-action:pressed Path.strata-message-icon">
+      <Setter Property="RenderTransform" Value="scale(1.06)" />
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataMarkdown#AnswerMarkdown" x:DataType="vm:AssistantItemViewModel">
+      <Setter Property="InteractionTouchMode" Value="True" />
+      <Setter Property="sc:StrataTextSelection.IsLongPressSelectionEnabled" Value="True" />
+      <Setter Property="CommentHighlights" Value="{Binding CommentHighlights}" />
+      <Setter Property="ActiveCommentHighlight" Value="{Binding ActiveCommentHighlight}" />
+    </Style>
+    <!-- A tap anywhere on a file opens it. -->
+    <Style Selector="#Transcript:not(.desktop) sc|StrataFileAttachment.transcript-file /template/ Button#PART_PreviewButton,
+                     #Transcript:not(.desktop) sc|StrataFileAttachment.transcript-file /template/ Border#PART_PreviewDivider">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Grid#PART_ContentGrid">
-      <Setter Property="Margin" Value="8,8,14,8" />
+    <Style Selector="#Transcript:not(.desktop) sc|StrataInteractiveBlock">
+      <Setter Property="TouchMode" Value="True" />
     </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Border#PART_IconBox">
-      <Setter Property="Width" Value="36" />
-      <Setter Property="Height" Value="36" />
-      <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+    <Style Selector="#Transcript:not(.desktop) sc|StrataActionReceipt">
+      <Setter Property="TouchMode" Value="True" />
     </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Image#PART_IconImage">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
+    <Style Selector="#Transcript:not(.desktop) sc|StrataQuestionCard">
+      <Setter Property="TouchMode" Value="True" />
     </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ TextBlock#PART_FileName">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="MaxWidth" Value="240" />
-      <Setter Property="TextWrapping" Value="NoWrap" />
-      <Setter Property="MaxLines" Value="1" />
+    <!-- A wake opens an exchange as the user's message does, with the same gap before it. -->
+    <Style Selector="#Transcript:not(.desktop) Border#JobWakeCard.job-wake">
+      <Setter Property="Margin" Value="0,18,0,4" />
     </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ StackPanel#PART_MetaRow TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-    </Style>
-    <Style Selector="sc|StrataFileAttachment.transcript-file /template/ Border#PART_FocusRing">
-      <Setter Property="CornerRadius" Value="16" />
+    <Style Selector="#Transcript:not(.desktop) Border#JobWakeCard SelectableTextBlock">
+      <Setter Property="sc:StrataTextSelection.IsLongPressSelectionEnabled" Value="True" />
     </Style>
 
+    <!-- In a desktop's window an answer reads and works as the window's own do, down to the comment written over the
+         words it is about. -->
+    <Style Selector="#Transcript.desktop sc|StrataChatMessage.answer" x:DataType="vm:AssistantItemViewModel">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="MaxWidth" Value="900" />
+      <Setter Property="CanComment" Value="{Binding CanComment}" />
+      <Setter Property="CommentHighlights" Value="{Binding CommentHighlights}" />
+    </Style>
     <!-- A question at the phone's rungs: Strata sizes its options and reply field for touch; its label,
          and once answered its one line and the answer, take the caption and meta rungs. -->
     <Style Selector="sc|StrataQuestionCard:touch /template/ StackPanel#PART_Body > DockPanel > StackPanel > TextBlock">
@@ -2043,58 +1861,6 @@
     </Style>
     <Style Selector="sc|StrataQuestionCard:touch /template/ TextBlock#PART_AnswerText">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-    </Style>
-    <!-- Inside the user's bubble the chip is a light glass on its colour rather than a dark tile. -->
-    <Style Selector="sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChip}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ChatUserBubbleChipRim}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file:pressed /template/ Border#PART_Root">
-      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChipHover}" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file /template/ Border#PART_IconBox">
-      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChip}" />
-    </Style>
-    <Style Selector="sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file /template/ StackPanel#PART_MetaRow > TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
-    </Style>
-    <Style Selector="#Transcript WrapPanel.transcript-files">
-      <Setter Property="ItemSpacing" Value="8" />
-      <Setter Property="LineSpacing" Value="8" />
-    </Style>
-
-    <!-- An error: the step's glass, the danger colour only on its icon. -->
-    <Style Selector="#Transcript Border#TranscriptError.transcript-error">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-      <Setter Property="Padding" Value="13,9,14,10" />
-      <Setter Property="HorizontalAlignment" Value="Left" />
-    </Style>
-
-    <!-- A job that woke the chat: a glass card that opens what it brought. -->
-    <Style Selector="Button#JobWakeEvent.transcript-card">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Padding" Value="13,11,13,12" />
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    </Style>
-    <Style Selector="Button#JobWakeEvent.transcript-card /template/ Border#PART_Surface">
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-    </Style>
-    <Style Selector="Button#JobWakeEvent.transcript-card /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Button#JobWakeEvent.transcript-card:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
-      <Setter Property="RenderTransform" Value="scale(0.99)" />
     </Style>
     </Styles>
 
@@ -2247,119 +2013,6 @@
 
   <UserControl.DataTemplates>
 
-    <!-- The user's turn: the desktop's bubble with what they attached inside, and its time under it once tapped
-         (the phone's stand-in for the desktop's hover). -->
-    <DataTemplate DataType="vm:UserTurnItemViewModel">
-      <StackPanel Spacing="4" Margin="48,16,0,6">
-        <sc:StrataChatMessage x:Name="UserMessageBubble" Role="User" Classes="mobile-message compact-user-meta"
-                              Theme="{StaticResource StrataChatMessage.Hosted}"
-                              HorizontalAlignment="Right"
-                              Author="{Binding ExternalSender}"
-                              Timestamp="{Binding TimestampText}"
-                              RevealActionsOnClick="True"
-                              behaviors:MessageLongPress.IsEnabled="True"
-                              behaviors:MessageLongPress.Command="{Binding OpenActionsCommand}">
-          <sc:StrataChatMessage.Content>
-            <StackPanel Spacing="8">
-              <!-- What this message replies to, then the comments it went with, as the desktop's bubble shows them. -->
-              <ContentControl Content="{Binding}" IsVisible="{Binding HasQuote}" HorizontalContentAlignment="Stretch">
-                <ContentControl.ContentTemplate>
-                  <DataTemplate x:DataType="vm:UserTurnItemViewModel">
-                    <Border x:Name="UserReplyQuote" Classes="sent-quote">
-                      <Grid ColumnDefinitions="3,*">
-                        <Border Classes="sent-quote-bar" />
-                        <StackPanel Grid.Column="1" Spacing="1" Margin="9,6,10,7">
-                          <StackPanel Orientation="Horizontal" Spacing="5">
-                            <sc:StrataLineIcon Classes="sent-quote-icon" Data="{x:Static sc:StrataIcons.Reply}" />
-                            <TextBlock Classes="sent-quote-author" Text="{Binding QuoteAuthor}" />
-                          </StackPanel>
-                          <TextBlock Classes="sent-quote-text" Text="{Binding QuoteText}" MaxLines="2" />
-                        </StackPanel>
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ContentControl.ContentTemplate>
-              </ContentControl>
-              <ItemsControl x:Name="UserComments" ItemsSource="{Binding Comments}" IsVisible="{Binding HasComments}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:SentCommentViewModel">
-                    <Border Classes="sent-quote">
-                      <Grid ColumnDefinitions="3,*">
-                        <Border Classes="sent-quote-bar" />
-                        <StackPanel Grid.Column="1" Spacing="2" Margin="9,6,10,7">
-                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
-                            <sc:StrataLineIcon Classes="sent-quote-icon" VerticalAlignment="Top" Margin="0,2,0,0"
-                                               Data="{x:Static sc:StrataIcons.ChatMessage}" />
-                            <TextBlock Grid.Column="1" Classes="sent-quote-text"
-                                       Text="{Binding Excerpt, StringFormat='“{0}”'}" MaxLines="2" />
-                          </Grid>
-                          <TextBlock Classes="sent-comment-text" Text="{Binding Text}" IsVisible="{Binding HasText}" />
-                        </StackPanel>
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <!-- Spaced as the desktop's bubbles are (Segoe UI's own line height, 1.33 of the text's size). -->
-              <SelectableTextBlock x:Name="UserMessageText" Text="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                                   IsVisible="{Binding Text, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                   TextWrapping="Wrap"
-                                   FontSize="{DynamicResource Font.SizeBody}"
-                                   LineHeight="{DynamicResource Font.LineHeightBody}"
-                                   Foreground="{DynamicResource Brush.TextPrimary}" />
-              <ItemsControl x:Name="UserRunOptions" ItemsSource="{Binding RunOptions}"
-                            IsVisible="{Binding HasRunOptions}" Margin="0,0,0,-6">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:RunOptionBadge">
-                    <Border x:Name="RunOptionChip" Classes="user-run-option">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <sc:StrataLineIcon IsVisible="{Binding IsAutopilot}" Data="{x:Static sc:StrataIcons.Bolt}" />
-                        <sc:StrataLineIcon IsVisible="{Binding IsParallel}" Data="{x:Static sc:StrataIcons.Branch}" />
-                        <sc:StrataLineIcon IsVisible="{Binding IsResearch}" Data="{x:Static sc:StrataIcons.Search}" />
-                        <TextBlock Text="{Binding Label}" />
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <ItemsControl x:Name="UserAttachments" ItemsSource="{Binding Attachments}"
-                            IsVisible="{Binding HasAttachments}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="proto:RemoteAttachment">
-                    <sc:StrataFileAttachment Classes="transcript-file"
-                                             FileName="{Binding FileName}"
-                                             FileSize="{Binding Extension, Converter={x:Static views:FileTypeLabelConverter.Instance}}"
-                                             IconImage="{Binding FileName, Converter={x:Static views:FileTypeIconConverter.Instance}}"
-                                             Status="Completed"
-                                             IsRemovable="False" OpenRequested="OnAttachmentOpenRequested" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </sc:StrataChatMessage.Content>
-        </sc:StrataChatMessage>
-        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right"
-                    Margin="0,-2,8,0" IsVisible="{Binding HasSteerStatus}">
-          <TextBlock Text="{Binding SteerStatusText}" VerticalAlignment="Center"
-                     FontSize="{DynamicResource Font.SizeCaption}"
-                     Foreground="{DynamicResource Brush.TextTertiary}" />
-          <Button x:Name="SteerSendNowButton" Classes="subtle touch"
-                  Content="{loc:Str SendNow}" IsVisible="{Binding CanSendNow}"
-                  Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.SendSteeredNowCommand}"
-                  CommandParameter="{Binding}" />
-        </StackPanel>
-      </StackPanel>
-    </DataTemplate>
-
     <!-- My Lumi: the PC's bubbles at touch size. A long press opens the phone's own message menu (reactions on
          Lumi's bubbles, then copy); the time sits over an exchange after a pause, and the user's newest message
          says how far it got. -->
@@ -2395,16 +2048,6 @@
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="proto:RemoteAttachment">
-                  <sc:StrataFileAttachment Classes="transcript-file"
-                                           FileName="{Binding FileName}"
-                                           FileSize="{Binding Extension, Converter={x:Static views:FileTypeLabelConverter.Instance}}"
-                                           IconImage="{Binding FileName, Converter={x:Static views:FileTypeIconConverter.Instance}}"
-                                           Status="Completed"
-                                           IsRemovable="False" OpenRequested="OnAttachmentOpenRequested" />
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
             </ItemsControl>
             <SelectableTextBlock x:Name="CompanionOutgoingText"
                        Text="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
@@ -2453,15 +2096,16 @@
         <TextBlock Classes="companion-time" Text="{Binding TimeHeader}" IsVisible="{Binding HasTimeHeader}" />
         <Button x:Name="CompanionEventPill" Classes="companion-event" HorizontalAlignment="Center" Margin="0,10,0,4"
                 Command="{Binding OpenCommand}"
-                AutomationProperties.Name="{Binding AccessibilityName}">
+                IsHitTestVisible="{Binding CanOpen}"
+                AutomationProperties.Name="{Binding Label}">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2" VerticalAlignment="Center"
                                Data="{x:Static sc:StrataIcons.Clock}"
-                               IsVisible="{Binding !IsChatUpdate}"
+                               IsVisible="{Binding !IsChatEvent}"
                                Foreground="{DynamicResource Brush.TextTertiary}" />
             <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2" VerticalAlignment="Center"
                                Data="{x:Static sc:StrataIcons.Chat}"
-                               IsVisible="{Binding IsChatUpdate}"
+                               IsVisible="{Binding IsChatEvent}"
                                Foreground="{DynamicResource Brush.TextTertiary}" />
             <TextBlock Text="{Binding Label}" MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                        FontSize="{DynamicResource Font.SizeCaption}" FontWeight="Medium"
@@ -2470,175 +2114,63 @@
         </Button>
       </StackPanel>
     </DataTemplate>
-    <!-- A job that woke this chat, on the desktop's glass card; it opens what the job brought. -->
-    <DataTemplate DataType="vm:JobWakeItemViewModel">
-      <Button x:Name="JobWakeEvent" Classes="transcript-card" Margin="0,14,0,8"
-              Command="{Binding OpenCommand}"
-              AutomationProperties.Name="{Binding Details.JobName, StringFormat={loc:Str JobWakeNamed}}">
-        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
-          <sc:StrataLineIcon Width="17" Height="17" Margin="0,2,11,0" VerticalAlignment="Top"
-                             Data="{x:Static sc:StrataIcons.Clock}"
-                             Foreground="{DynamicResource Brush.TextTertiary}" />
-          <StackPanel Grid.Column="1" Spacing="2">
-            <TextBlock Text="{Binding Caption}"
-                       FontSize="{DynamicResource Font.SizeCaption}"
-                       Foreground="{DynamicResource Brush.TextTertiary}" />
-            <TextBlock Text="{Binding Details.JobName}"
-                       FontSize="{DynamicResource Font.SizeMeta}" FontWeight="Medium"
-                       Foreground="{DynamicResource Brush.TextPrimary}"
-                       TextTrimming="CharacterEllipsis" MaxLines="1" />
-          </StackPanel>
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top" Margin="10,0,0,0">
-            <TextBlock Text="{Binding TimestampText}"
-                       FontSize="{DynamicResource Font.SizeCaption}"
-                       Foreground="{DynamicResource Brush.TextTertiary}" />
-            <sc:StrataLineIcon Width="13" Height="13" StrokeThickness="2" VerticalAlignment="Center"
-                               Data="{x:Static sc:StrataIcons.ChevronRight}"
-                               Foreground="{DynamicResource Brush.TextTertiary}" />
-          </StackPanel>
-          <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,6,0,0"
-                     Text="{Binding Summary}"
-                     FontSize="{DynamicResource Font.SizeMeta}"
-                     Foreground="{DynamicResource Brush.TextSecondary}"
-                     TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-        </Grid>
-      </Button>
-    </DataTemplate>
-
-    <!--
-      Assistant answer. NO bubble: ChatGPT, Claude and Gemini all render the assistant as plain
-      full-width text on the page background, and only the user gets a bubble. On a phone that is
-      not a style choice — a bubble around a long answer wastes horizontal room the text needs, and
-      the asymmetry is what makes the two speakers instantly distinguishable while scrolling.
-    -->
+    <!-- An answer: the desktop's, plain text on the page with what came with it. Its words are the phone's own text
+         control, which builds a long answer in parts ahead of the reader and selects at a long press. -->
     <DataTemplate DataType="vm:AssistantItemViewModel">
-      <views:AnswerViewportPanel Margin="0,6,0,4" Spacing="6">
-        <!-- IsInline drops StrataMarkdown's card surface. An answer is the page, not a document
-             pinned to it, and a card border here would just be a bubble by another name.
-             A long press (or a double tap) selects words in place, with handles and a bar of actions; the words
-             the next message comments on stay marked, and a tap on them opens their comment. -->
-        <views:TranscriptMarkdown x:Name="AnswerMarkdown"
-                           Markdown="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                           InteractionStates="{Binding InteractionStates}"
-                           InteractionLanguage="{Binding InteractionLanguage}"
-                           InteractionTouchMode="True"
-                           InteractionPickerHost="{Binding $parent[views:ChatDetailView].InteractivePickerHost}"
-                           InteractionsHosted="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.SupportsInteractiveResponses}"
-                           CanSubmitInteractions="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanSubmitInteractions}"
-                           IsInline="True"
-                           RetainContentOnDetach="True"
-                           sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
-                           CommentHighlights="{Binding CommentHighlights}"
-                           ActiveCommentHighlight="{Binding ActiveCommentHighlight}"
-                           CommentHighlightTapped="OnAnswerCommentTapped" />
-
-        <!-- The files this turn made, as the desktop's file chips: tap one to open it. -->
-        <ItemsControl x:Name="AnswerFiles" ItemsSource="{Binding Files}" IsVisible="{Binding HasFiles}"
-                      Margin="0,4,0,0">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="proto:RemoteAttachment">
-              <sc:StrataFileAttachment Classes="transcript-file" FileName="{Binding FileName}"
-                                       FileSize="{Binding Extension, Converter={x:Static views:FileTypeLabelConverter.Instance}}"
-                                       IconImage="{Binding FileName, Converter={x:Static views:FileTypeIconConverter.Instance}}"
-                                       Status="Completed" IsRemovable="False"
-                                       AutomationProperties.Name="{Binding FileName, StringFormat={loc:Str OpenNamed}}"
-                                       OpenRequested="OnAttachmentOpenRequested" />
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-
-        <!-- Where the answer came from: the desktop's sources chip, opening the list. -->
-        <ContentControl Content="{Binding}" IsVisible="{Binding HasSources}" HorizontalContentAlignment="Stretch">
-          <ContentControl.ContentTemplate>
-            <DataTemplate x:DataType="vm:AssistantItemViewModel">
-              <Button x:Name="SourcesChip" Classes="transcript-chip"
-                      Command="{Binding OpenSourcesCommand}"
-                      AutomationProperties.Name="{Binding SourceCountText}">
-                <DockPanel>
-                  <sc:StrataLineIcon DockPanel.Dock="Left" Classes="chip-icon" Data="{x:Static sc:StrataIcons.Globe}" />
-                  <sc:StrataLineIcon DockPanel.Dock="Right" Classes="chip-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
-                  <TextBlock DockPanel.Dock="Left" Classes="chip-label" Text="{Binding SourceCountText}" />
-                  <TextBlock Classes="chip-meta" Text="{Binding SourceDomains}"
-                             IsVisible="{Binding SourceDomains, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                </DockPanel>
-              </Button>
-            </DataTemplate>
-          </ContentControl.ContentTemplate>
-        </ContentControl>
-
-        <!-- The everyday actions on a finished answer, then which model answered and when, as on the
-             desktop: glyphs a short step apart, then the footer. Each action keeps a full 48dp target, so
-             each glyph sits at the edge its target shares with its neighbour; the copy target reaches
-             into the gutter so its glyph lines up with the text. -->
-        <StackPanel x:Name="AnswerActions" Orientation="Horizontal"
-                    Classes="answer-actions" Classes.can-share="{Binding CanShare}"
-                    Classes.can-reply="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanReplyToAnswers}"
-                    Margin="-23.5,-4,0,-10" IsVisible="{Binding ShowAnswerActions}">
-          <Button x:Name="CopyAnswerButton" Classes="answer-action leading"
-                  AutomationProperties.Name="{loc:Str CopyAnswer}"
-                  Click="OnCopyAnswerClick">
-            <Panel Classes="answer-glyph-host">
-              <Border Classes="answer-halo" />
-              <Viewbox x:Name="CopyGlyph" Classes="copy-glyph">
-                <Canvas Width="16" Height="16">
-                  <Path Classes="answer-glyph" Data="{DynamicResource Icon.MessageCopy}" />
-                </Canvas>
-              </Viewbox>
-              <Viewbox x:Name="CopiedGlyph" Classes="copied-glyph">
-                <Canvas Width="16" Height="16">
-                  <Path Classes="answer-glyph" Data="{DynamicResource Icon.MessageCopied}" />
-                </Canvas>
-              </Viewbox>
-            </Panel>
-          </Button>
-          <!-- Reply quotes the whole answer in the next message, as the desktop's Reply does. -->
-          <Button x:Name="ReplyAnswerButton" Classes="answer-action trailing"
-                  AutomationProperties.Name="{loc:Str ReplyToAnswer}"
-                  IsVisible="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanReplyToAnswers}"
-                  Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.ReplyToMessageCommand}"
-                  CommandParameter="{Binding}">
-            <Panel Classes="answer-glyph-host">
-              <Border Classes="answer-halo" />
-              <Viewbox>
-                <Canvas Width="16" Height="16">
-                  <Path Classes="answer-glyph" Data="{DynamicResource Icon.MessageReply}" />
-                </Canvas>
-              </Viewbox>
-            </Panel>
-          </Button>
-          <Button x:Name="ShareAnswerButton" Classes="answer-action trailing"
-                  AutomationProperties.Name="{loc:Str ShareAnswer}"
-                  IsVisible="{Binding CanShare}"
-                  Click="OnShareAnswerClick">
-            <Panel Classes="answer-glyph-host">
-              <Border Classes="answer-halo" />
-              <Viewbox>
-                <Canvas Width="16" Height="16">
-                  <Path Classes="answer-glyph" Data="{DynamicResource Icon.MessageShare}" />
-                </Canvas>
-              </Viewbox>
-            </Panel>
-          </Button>
-          <TextBlock x:Name="AnswerFooter" Text="{Binding FooterText}"
-                     Classes="answer-footer"
-                     IsHitTestVisible="False"
-                     VerticalAlignment="Center"
-                     FontSize="{DynamicResource Font.SizeCaption}"
-                     Foreground="{DynamicResource Brush.TextTertiary}"
-                     TextTrimming="CharacterEllipsis" MaxLines="1" />
-        </StackPanel>
-
-      </views:AnswerViewportPanel>
+      <sc:StrataChatMessage Classes="answer" Role="Assistant" Theme="{StaticResource StrataChatMessage.Answer}"
+                            Author="{Binding HeaderLabel}"
+                            Timestamp="{Binding TimestampText}"
+                            TimestampToolTip="{Binding TimestampToolTip}"
+                            IsEditable="False"
+                            CanRegenerate="False"
+                            CanReply="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanReplyToAnswers}"
+                            CanShare="{Binding CanShare}"
+                            ShareLabel="{loc:Str ShareAnswer}"
+                            ReplyLabel="{loc:Str Reply}"
+                            ReplySelectionLabel="{loc:Str Chat_ReplyToSelection}"
+                            CommentLabel="{loc:Str CommentAction}"
+                            CommentSelectionLabel="{loc:Str Chat_CommentOnSelection}"
+                            CommentPlaceholder="{loc:Str Chat_CommentPlaceholder}"
+                            CommentRemoveLabel="{loc:Str Chat_CommentRemove}"
+                            IsProgressUpdate="{Binding IsProgressUpdate}"
+                            IsStreaming="{Binding IsStreaming}">
+        <sc:StrataChatMessage.Content>
+          <views:AnswerViewportPanel Spacing="6">
+            <views:TranscriptMarkdown x:Name="AnswerMarkdown"
+                                      Markdown="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
+                                      InteractionStates="{Binding InteractionStates}"
+                                      InteractionLanguage="{Binding InteractionLanguage}"
+                                      InteractionPickerHost="{Binding $parent[views:ChatDetailView].InteractivePickerHost}"
+                                      InteractionsHosted="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.SupportsInteractiveResponses}"
+                                      CanSubmitInteractions="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanSubmitInteractions}"
+                                      IsInline="True"
+                                      RetainContentOnDetach="True"
+                                      CommentHighlightTapped="OnAnswerCommentTapped" />
+            <ItemsControl ItemsSource="{Binding Skills}" IsVisible="{Binding HasSkills}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <ItemsControl x:Name="AnswerFiles" ItemsSource="{Binding Files}" IsVisible="{Binding HasFiles}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <ContentControl Content="{Binding Sources}" IsVisible="{Binding HasSources}" />
+          </views:AnswerViewportPanel>
+        </sc:StrataChatMessage.Content>
+      </sc:StrataChatMessage>
     </DataTemplate>
 
+    <!-- An agent on its own is the line a card of several lists. -->
+    <DataTemplate DataType="vm:AgentCardViewModel">
+      <ContentControl Content="{Binding Run}" />
+    </DataTemplate>
     <!-- A request is answered only once the desktop confirms the chat it was read with. -->
     <DataTemplate DataType="vm:InputRequestItemViewModel">
       <sc:StrataInteractiveBlock Definition="{Binding Definition}" StateJson="{Binding StateJson}"
                                 Language="{Binding Language}" InputStatus="{Binding InputStatus}"
-                                IsHosted="True" TouchMode="True"
+                                IsHosted="True"
                                 PickerHost="{Binding $parent[views:ChatDetailView].InteractivePickerHost}">
         <sc:StrataInteractiveBlock.CanSubmit>
           <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -2653,13 +2185,13 @@
       <sc:StrataActionReceipt Title="{Binding Receipt.Title}" Summary="{Binding Receipt.Summary}"
                              Detail="{Binding Receipt.Detail}" Status="{Binding Receipt.Status}"
                              Error="{Binding Receipt.Error}" Action="{Binding Receipt.Action}"
-                             Language="{Binding Language}" TouchMode="True" />
+                             Language="{Binding Language}" Margin="0,4" />
     </DataTemplate>
 
     <!-- A question Lumi asks: Strata's glass card, folded to one line once answered. An open one waits for the
          desktop to confirm the chat it was read with. -->
     <DataTemplate DataType="vm:QuestionItemViewModel">
-      <sc:StrataQuestionCard x:Name="QuestionCard" TouchMode="True" Margin="0,4"
+      <sc:StrataQuestionCard x:Name="QuestionCard" Margin="0,4"
                              FreeTextPlaceholder="{loc:Str AnswerPlaceholder}"
                              Question="{Binding Text}"
                              OptionsList="{Binding Options}"
@@ -2679,38 +2211,13 @@
       </sc:StrataQuestionCard>
     </DataTemplate>
 
-    <!-- Files Lumi makes while a turn is still under way follow its work as the desktop's file chips;
-         once an answer closes the turn they move into it. -->
+    <!-- Files Lumi makes while a turn is still under way follow its work; the answer that closes the turn takes them. -->
     <DataTemplate DataType="vm:FileItemViewModel">
-      <ItemsControl x:Name="ProducedFiles" ItemsSource="{Binding Files}" Margin="0,4,0,2">
+      <ItemsControl x:Name="ProducedFiles" ItemsSource="{Binding Files}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="proto:RemoteAttachment">
-            <sc:StrataFileAttachment Classes="transcript-file" FileName="{Binding FileName}"
-                                     FileSize="{Binding Extension, Converter={x:Static views:FileTypeLabelConverter.Instance}}"
-                                     IconImage="{Binding FileName, Converter={x:Static views:FileTypeIconConverter.Instance}}"
-                                     Status="Completed" IsRemovable="False"
-                                     AutomationProperties.Name="{Binding FileName, StringFormat={loc:Str OpenNamed}}"
-                                     OpenRequested="OnAttachmentOpenRequested" />
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
       </ItemsControl>
-    </DataTemplate>
-
-    <!-- An error: the step's glass, the danger colour only on its icon, as on the desktop. -->
-    <DataTemplate DataType="vm:ErrorItemViewModel">
-      <Border x:Name="TranscriptError" Classes="transcript-error" Margin="0,4">
-        <Grid ColumnDefinitions="Auto,*">
-          <sc:StrataLineIcon Width="17" Height="17" Margin="0,2,10,0" VerticalAlignment="Top"
-                             Data="{x:Static sc:StrataIcons.Alert}"
-                             Foreground="{DynamicResource Brush.DangerDefault}" />
-          <TextBlock Grid.Column="1" Text="{Binding Text, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}" TextWrapping="Wrap"
-                     FontSize="{DynamicResource Font.SizeMeta}" LineHeight="{DynamicResource Font.LineHeightMeta}"
-                     Foreground="{DynamicResource Brush.TextSecondary}" />
-        </Grid>
-      </Border>
     </DataTemplate>
   </UserControl.DataTemplates>
 
@@ -2977,10 +2484,11 @@
                        Foreground="{DynamicResource Brush.TextTertiary}" />
           </StackPanel>
 
-          <ItemsControl x:Name="Transcript" ItemsSource="{Binding Chat.Turns}" FlowDirection="LeftToRight" ClipToBounds="False">
+          <ItemsControl x:Name="Transcript" Classes.desktop="{Binding IsDesktopHub}" ItemsSource="{Binding Chat.Turns}"
+                        FlowDirection="LeftToRight" ClipToBounds="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TranscriptTurnViewModel">
-                <views:TranscriptTurnView Margin="0,0,0,10" />
+                <views:TranscriptTurnView Margin="0,0,0,8" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -3845,121 +3353,47 @@
       </ScrollViewer>
     </sc:StrataBottomSheet>
 
-    <sc:StrataBottomSheet x:Name="SourcesSheet"
+    <!-- What an agent was asked and what it answered, which its line in the transcript leads to. Its steps stay on
+         the PC. -->
+    <sc:StrataBottomSheet x:Name="AgentSheet"
                           Classes="safe-area"
                           Classes.side-panel="{Binding Chat.UseSidePanels}"
-                          IsOpen="{Binding Chat.IsSourcesSheetOpen, Mode=TwoWay}"
-                          Title="{loc:Str Sources}">
-      <Border x:Name="SourcesSheetSideInset">
-        <ContentControl Content="{Binding Chat.SelectedSourceAnswer}">
+                          IsOpen="{Binding Chat.IsAgentSheetOpen, Mode=TwoWay}"
+                          Title="{Binding Chat.SelectedAgent.DisplayName, FallbackValue=''}">
+      <Border x:Name="AgentSheetSideInset">
+        <ContentControl Content="{Binding Chat.SelectedAgent}">
           <ContentControl.ContentTemplate>
-            <DataTemplate x:DataType="vm:AssistantItemViewModel">
+            <DataTemplate x:DataType="vm:AgentRunViewModel">
               <ScrollViewer Classes="mobile-scroll sheet-scroll"
                             HorizontalScrollBarVisibility="Disabled"
                             VerticalScrollBarVisibility="Hidden">
-                <ItemsControl ItemsSource="{Binding Sources}" Margin="0,0,0,4">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="proto:RemoteSource">
-                      <Button Classes="sheet-item source-option" Padding="16,12"
-                              Click="OnSourceClick">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
-                          <StackPanel Spacing="3">
-                            <TextBlock Text="{Binding Title}"
-                                       FontWeight="Medium"
-                                       TextWrapping="Wrap" MaxLines="2"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding Snippet, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                                       IsVisible="{Binding Snippet, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       FontSize="{DynamicResource Font.SizeMeta}"
-                                       Foreground="{DynamicResource Brush.TextSecondary}"
-                                       TextWrapping="Wrap" MaxLines="2"
-                                       TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding Url}"
-                                       IsVisible="{Binding Url, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       FontSize="{DynamicResource Font.SizeCaption}"
-                                       Foreground="{DynamicResource Brush.TextTertiary}"
-                                       TextTrimming="CharacterEllipsis" />
-                          </StackPanel>
-                          <PathIcon Grid.Column="1" Classes="sheet-chevron" Width="16" Height="16"
-                                    Data="M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42 9.3-9.29H14V3zM5 5h5V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5h-2v5H5V5z" />
-                        </Grid>
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <StackPanel Spacing="16" Margin="{DynamicResource Mobile.Sheet.ContentMargin}">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"
+                               FontSize="{DynamicResource Font.SizeSubtitle}" />
+                    <TextBlock Classes="sheet-body" Text="{Binding StatusText}" />
+                  </StackPanel>
+                  <TextBlock Classes="sheet-body" Text="{Binding Note}"
+                             IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <sc:StrataMarkdown x:Name="AgentAnswer" Markdown="{Binding Answer}" IsInline="True"
+                                     IsVisible="{Binding Answer, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                     InteractionLanguage="{x:Static loc:ChatSessionStrings.Language}"
+                                     sc:StrataTextSelection.IsLongPressSelectionEnabled="True" />
+                  <StackPanel Spacing="8" IsVisible="{Binding Prompt, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <TextBlock Text="{loc:Str Subagent_Task}" Classes="sheet-label" Margin="4,0" />
+                    <Border Classes="sheet-card">
+                      <sc:StrataMarkdown x:Name="AgentTask" Markdown="{Binding Prompt}" IsInline="True"
+                                         InteractionLanguage="{x:Static loc:ChatSessionStrings.Language}"
+                                         sc:StrataTextSelection.IsLongPressSelectionEnabled="True" />
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
               </ScrollViewer>
             </DataTemplate>
           </ContentControl.ContentTemplate>
         </ContentControl>
       </Border>
     </sc:StrataBottomSheet>
-
-    <sc:StrataBottomSheet x:Name="JobWakeSheet" Classes="safe-area"
-                          IsOpen="{Binding Chat.IsJobWakeSheetOpen, Mode=TwoWay}"
-                          Title="{loc:Str JobDetails}">
-      <Border x:Name="JobWakeSideInset">
-        <ScrollViewer Classes="mobile-scroll" MaxHeight="560" HorizontalScrollBarVisibility="Disabled">
-          <ContentControl Content="{Binding Chat.SelectedJobWake}" Margin="{DynamicResource Mobile.Sheet.ContentMargin}">
-            <ContentControl.ContentTemplate>
-              <DataTemplate x:DataType="vm:JobWakeItemViewModel">
-                <StackPanel Spacing="16">
-                  <StackPanel Spacing="4">
-                    <TextBlock Text="{Binding Details.JobName}" FontWeight="SemiBold"
-                               FontSize="{DynamicResource Font.SizeSubtitle}" TextWrapping="Wrap" />
-                    <TextBlock Text="{Binding Summary}" Classes="sheet-body" />
-                  </StackPanel>
-                  <Border Classes="sheet-card">
-                    <Border.IsVisible>
-                      <MultiBinding Converter="{x:Static BoolConverters.Or}">
-                        <Binding Path="HasStarted" />
-                        <Binding Path="HasCompleted" />
-                        <Binding Path="HasExitCode" />
-                      </MultiBinding>
-                    </Border.IsVisible>
-                    <StackPanel Spacing="10">
-                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" IsVisible="{Binding HasStarted}">
-                        <TextBlock Text="{loc:Str Started}" Classes="sheet-body" />
-                        <TextBlock Grid.Column="1" Text="{Binding Details.StartedText}" FontSize="{DynamicResource Font.SizeMeta}"
-                                   TextAlignment="Right" TextWrapping="Wrap" />
-                      </Grid>
-                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" IsVisible="{Binding HasCompleted}">
-                        <TextBlock Text="{loc:Str Completed}" Classes="sheet-body" />
-                        <TextBlock Grid.Column="1" Text="{Binding Details.CompletedText}" FontSize="{DynamicResource Font.SizeMeta}"
-                                   TextAlignment="Right" TextWrapping="Wrap" />
-                      </Grid>
-                      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" IsVisible="{Binding HasExitCode}">
-                        <TextBlock Text="{loc:Str ExitCode}" Classes="sheet-body" />
-                        <TextBlock Grid.Column="1" Text="{Binding Details.ExitCode}" FontSize="{DynamicResource Font.SizeMeta}"
-                                   TextAlignment="Right" TextWrapping="Wrap" />
-                      </Grid>
-                    </StackPanel>
-                  </Border>
-                  <StackPanel Spacing="8" IsVisible="{Binding HasInstructions}">
-                    <TextBlock Text="{loc:Str Instructions}" Classes="sheet-label" Margin="4,0" />
-                    <Border Classes="sheet-card">
-                      <SelectableTextBlock Text="{Binding Details.Instructions, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                                           FontSize="{DynamicResource Font.SizeMeta}" LineHeight="{DynamicResource Font.LineHeightMeta}" TextWrapping="Wrap"
-                                           sc:StrataTextSelection.IsLongPressSelectionEnabled="True" />
-                    </Border>
-                  </StackPanel>
-                  <StackPanel Spacing="8" IsVisible="{Binding HasOutput}">
-                    <TextBlock Text="{loc:Str Output}" Classes="sheet-label" Margin="4,0" />
-                    <Border Classes="sheet-card">
-                      <SelectableTextBlock Text="{Binding Details.OutputText, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
-                                           FontFamily="{DynamicResource Font.FamilyMono}"
-                                           FontSize="13.5" LineHeight="20" TextWrapping="Wrap"
-                                           sc:StrataTextSelection.IsLongPressSelectionEnabled="True" />
-                    </Border>
-                  </StackPanel>
-                </StackPanel>
-              </DataTemplate>
-            </ContentControl.ContentTemplate>
-          </ContentControl>
-        </ScrollViewer>
-      </Border>
-    </sc:StrataBottomSheet>
-
-
 
     <!--
       The composer's +, as the desktop's + menu and its Skills and Connectors buttons: files and photos, a

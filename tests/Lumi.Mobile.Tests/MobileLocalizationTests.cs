@@ -793,15 +793,15 @@ public sealed class MobileLocalizationTests
         {
             Id = "wake-fallback", Kind = RemoteProtocol.ItemKinds.User, Text = ""
         });
-        Assert.Equal("משימה ברקע", fallback.Details.JobName);
-        Assert.Equal("התקבל אות הפעלה.", fallback.Details.WakeSignal);
+        Assert.Equal("משימת רקע", fallback.JobName);
+        Assert.Equal("התקבל אות השכמה.", fallback.BodyText);
 
         using var named = new JobWakeItemViewModel(new RemoteTranscriptItem
         {
             Id = "wake-named", Kind = RemoteProtocol.ItemKinds.User,
             Author = "Lumi Job - Keep my English job name", Text = ""
         });
-        Assert.Equal("Keep my English job name", named.Details.JobName);
+        Assert.Equal("Keep my English job name", named.JobName);
     }
 
     [Theory]

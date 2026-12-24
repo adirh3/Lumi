@@ -2371,7 +2371,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 capture.LoadedMessages,
                 cancellationToken)
             .ConfigureAwait(false);
-        var messageId = RemoteWorkCards.FirstRowOf(activityId) ?? activityId;
+        var messageId = RemoteWorkCards.MessageOf(activityId);
         var isLatest = false;
         if (messages is RemoteMessageSource paged)
         {
@@ -2392,17 +2392,27 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         }
 
         var details = context.Request.QueryValue("work") == "cards"
-            ? _workCards.BuildDetails(
-                capture.Chat.Id,
-                messages,
-                activityId,
-                context.Request.QueryValue("step"),
-                isWorking: isLatest && capture.IsWorking,
-                capture.RunningBackgroundToolCallIds,
-                messageId == activityId
-                    ? null
-                    : await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
-                        .ConfigureAwait(false))
+            ? int.TryParse(context.Request.QueryValue("diff"), NumberStyles.None, CultureInfo.InvariantCulture, out var place)
+                ? await _workCards.BuildDiffAsync(
+                    capture.Chat.Id,
+                    messages,
+                    activityId,
+                    context.Request.QueryValue("step"),
+                    place,
+                    isWorking: isLatest && capture.IsWorking,
+                    capture.WorkingDirectory,
+                    cancellationToken).ConfigureAwait(false)
+                : _workCards.BuildDetails(
+                    capture.Chat.Id,
+                    messages,
+                    activityId,
+                    context.Request.QueryValue("step"),
+                    isWorking: isLatest && capture.IsWorking,
+                    capture.RunningBackgroundToolCallIds,
+                    RemoteWorkCards.FirstRowOf(activityId) is null
+                        ? null
+                        : await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
+                            .ConfigureAwait(false))
             : RemoteProjector.BuildActivityDetails(
                 capture.Chat,
                 messages,
@@ -4029,7 +4039,9 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             Reaction = message.Reaction,
             EditedAt = message.EditedAt,
             ReplyTo = message.ReplyTo,
-            Comments = message.Comments
+            Comments = message.Comments,
+            ReferencedChats = message.ReferencedChats,
+            FailureDisposition = message.FailureDisposition
         };
 
     private static T? Deserialize<T>(string body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)

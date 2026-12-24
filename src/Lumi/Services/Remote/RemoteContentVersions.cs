@@ -190,6 +190,7 @@ internal static class RemoteContentVersions
         hash.Add(message.EditedAt?.UtcTicks ?? -1);
         hash.Add(message.Sources.Count);
         hash.Add(message.Attachments.Count);
+        hash.Add(message.ActiveSkills.Count);
         if (message.InteractionReceipt is { } receipt)
         {
             hash.Add(receipt.Status);

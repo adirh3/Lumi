@@ -7,7 +7,7 @@ namespace Lumi.Mobile.Tests;
 public sealed class CompactTranscriptTests
 {
     [Fact]
-    public void SourcesOpenAsOneAnswerOwnedDisclosureAndRebindAcrossRefresh()
+    public void AnAnswersSourcesNameTheirSites_AndKeepTheirListUntilThePagesChange()
     {
         var chatId = Guid.NewGuid();
         var chat = new MobileChatViewModel(new NullSink());
@@ -20,27 +20,23 @@ public sealed class CompactTranscriptTests
         var answer = Assert.IsType<AssistantItemViewModel>(
             Assert.Single(Assert.Single(chat.Turns).Items));
 
-        Assert.True(answer.HasSources);
-        Assert.Equal("1 source", answer.SourceCountText);
-        Assert.Equal("example.com", answer.SourceDomains);
-        answer.OpenSourcesCommand.Execute(null);
+        var sources = answer.Sources!;
+        Assert.Equal(("1 source", "example.com"), (sources.Label, sources.Domains));
+        string? opened = null;
+        chat.PageRequested += url => opened = url;
+        Assert.Single(sources.Sources).OpenCommand.Execute(null);
+        Assert.Equal("https://www.example.com/original", opened);
 
-        Assert.True(chat.IsSourcesSheetOpen);
-        Assert.Same(answer, chat.SelectedSourceAnswer);
+        // The PC sends the answer again with every change of its chat; the list, which may be open, stays.
+        chat.ApplyTranscript(SourceTranscript(
+            chatId, revision: 1, title: "Original source", url: "https://www.example.com/original"));
+        Assert.Same(sources, answer.Sources);
 
         chat.ApplyTranscript(SourceTranscript(
-            chatId,
-            revision: 2,
-            title: "Updated source",
-            url: "https://docs.example.net/current"));
-
-        Assert.True(chat.IsSourcesSheetOpen);
-        Assert.NotSame(answer, chat.SelectedSourceAnswer);
-        Assert.Equal("Updated source", Assert.Single(chat.SelectedSourceAnswer!.Sources).Title);
-        Assert.Equal("docs.example.net", chat.SelectedSourceAnswer.SourceDomains);
-
-        Assert.True(chat.DismissTopmostSheet());
-        Assert.False(chat.IsSourcesSheetOpen);
+            chatId, revision: 2, title: "Updated source", url: "https://docs.example.net/current"));
+        var updated = Assert.IsType<AssistantItemViewModel>(Assert.Single(Assert.Single(chat.Turns).Items)).Sources!;
+        Assert.Equal("Updated source", Assert.Single(updated.Sources).Title);
+        Assert.Equal("docs.example.net", updated.Domains);
     }
 
     private static RemoteTranscript SourceTranscript(

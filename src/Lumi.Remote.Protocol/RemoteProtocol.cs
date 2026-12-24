@@ -414,8 +414,9 @@ public static class RemoteProtocol
         /// Lumi's work reaches the phone as the desktop's own cards: a compact transcript asked for with
         /// <c>work=cards</c> gives each run of work its <see cref="RemoteTranscriptItem.Cards"/> and each fold as one card,
         /// and <see cref="Routes.Activity"/> asked the same way reads what one card holds, or one of its steps with all of it
-        /// (<c>step=</c>). What grows while a card is open is streamed (<see cref="RemoteEventSubscription.OpenWork"/>). A
-        /// refresh can also leave out whole turns and the first rows of a long one (<see cref="RemoteTranscriptBaseline"/>).
+        /// (<c>step=</c>), or what one of the files it lists became (<c>diff=</c> with its place in that list). What grows
+        /// while a card is open is streamed (<see cref="RemoteEventSubscription.OpenWork"/>). A refresh can also leave out
+        /// whole turns and the first rows of a long one (<see cref="RemoteTranscriptBaseline"/>).
         /// </summary>
         public const string WorkCardsV1 = "work-cards-v1";
 
@@ -832,12 +833,20 @@ public static class RemoteProtocol
     public static class WorkCardKinds
     {
         public const string Reasoning = "reasoning";
-        /// <summary>One finished step, or an agent, as a chip that opens onto its details.</summary>
+        /// <summary>One finished step, as a chip that opens onto its details.</summary>
         public const string Step = "step";
         /// <summary>One step while it is at work, as its own row (<see cref="RemoteWorkCard.Steps"/>).</summary>
         public const string StepAtWork = "step-at-work";
         /// <summary>Steps taken together.</summary>
         public const string Group = "group";
+        /// <summary>An agent at part of the work, as a line of its own (<see cref="RemoteWorkCard.Agents"/>).</summary>
+        public const string Agent = "agent";
+        /// <summary>Agents at work together, as one card.</summary>
+        public const string Agents = "agents";
+        /// <summary>A skill Lumi loaded there, by its name; <see cref="RemoteWorkCard.Meta"/> says what it does.</summary>
+        public const string Skill = "skill";
+        /// <summary>A chat Lumi started or wrote to there (<see cref="RemoteWorkCard.ChatId"/>).</summary>
+        public const string Chat = "chat";
         /// <summary>The desktop's history row over earlier work, "Worked for 2m 14s · 1 failed", which opens onto its rows.</summary>
         public const string Fold = "fold";
     }

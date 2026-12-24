@@ -3560,7 +3560,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task JobWakeIsTouchReachableAndOpensItsDetailsSheet()
+    public async Task JobWakeOpensInPlaceUnderAFinger()
     {
         await RunAsync(async (shell, window) =>
         {
@@ -3585,8 +3585,8 @@ public sealed class MobileShellViewTests
             Pump(window);
             await Task.Delay(250);
             Pump(window);
-            var button = window.GetVisualDescendants().OfType<Button>()
-                .Single(control => control.DataContext is JobWakeItemViewModel);
+            var wake = Assert.IsType<JobWakeItemViewModel>(shell.Chat.Turns[0].Items[0]);
+            var button = window.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "JobWakeHeader");
             Assert.True(button.Bounds.Height >= 48);
             var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
             var hit = window.InputHitTest(center) as Visual;
@@ -3595,14 +3595,16 @@ public sealed class MobileShellViewTests
             window.MouseDown(center, MouseButton.Left);
             window.MouseUp(center, MouseButton.Left);
             Pump(window);
-            var sheet = window.GetVisualDescendants().OfType<StrataBottomSheet>()
-                .Single(control => control.Name == "JobWakeSheet");
-            Assert.True(sheet.IsOpen);
-            Assert.True(shell.Chat.HasOpenSheet);
-            Assert.False(shell.CanDragDrawer);
-            shell.GoBackCommand.Execute(null);
+            await Task.Delay(400);
             Pump(window);
-            Assert.False(sheet.IsOpen);
+            Assert.True(wake.IsExpanded);
+            Assert.False(shell.Chat.HasOpenSheet);
+            var output = window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Single(text => text.Classes.Contains("job-wake-output"));
+            Assert.Equal("{\"status\":\"passed\"}", output.Text);
+            Assert.True(output.Bounds.Height > 0 && StrataTextSelection.GetIsLongPressSelectionEnabled(output));
+            // What it opens onto grows below it.
+            Assert.Equal(center.Y, button.TranslatePoint(new Point(0, button.Bounds.Height / 2), window)!.Value.Y, 1);
         });
     }
 

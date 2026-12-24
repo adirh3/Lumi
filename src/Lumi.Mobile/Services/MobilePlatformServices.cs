@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Lumi.Mobile.Views;
@@ -462,6 +463,12 @@ public static class MobilePlatformServices
 
     /// <summary>A host that can play audio and video in the preview; elsewhere they open in another app.</summary>
     public static IMediaPreviewPlayer? MediaPreviewPlayer { get; set; }
+
+    /// <summary>
+    /// This computer's icon for a kind of file, by the file's name, where it has one. Null elsewhere: files then show
+    /// Lumi's own line icons.
+    /// </summary>
+    public static Func<string, IImage?>? FileIcon { get; set; }
 
     public static ITextShareService TextShare { get; set; } = new DefaultTextShareService();
 

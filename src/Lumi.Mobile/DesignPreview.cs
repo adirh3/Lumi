@@ -55,7 +55,7 @@ public static class DesignPreview
             };
             if (files?.FirstOrDefault(file => file.FileName == fileName) is { } selected)
             {
-                shell.Chat.OpenAttachmentPreview(selected, files);
+                shell.Chat.OpenAttachmentPreview(selected.File, files.Select(static file => file.File));
                 return;
             }
         }

@@ -7540,8 +7540,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private static partial Regex VersionRegex();
 
     /// <summary>
-    /// Formats a model ID into a display name by splitting on hyphens and applying
-    /// known token mappings (e.g. "claude-opus-4.6-1m" → "Claude Opus 4.6 1M").
+    /// Formats a model ID into a display name (<see cref="ModelNames.FromId"/>).
     /// For BYOK tokens (e.g. "byok:abc123") the display is resolved from the
     /// display-name cache maintained by <see cref="MainViewModel"/>.
     /// </summary>
@@ -7563,55 +7562,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return modelId;
         }
 
-        var segments = CopilotAccountSelection.ModelOf(modelId)!.Split('-');
-        var parts = new List<string>(segments.Length);
-
-        foreach (var seg in segments)
-        {
-            var lower = seg.ToLowerInvariant();
-
-            // Context-window indicators like "1m", "2m" → "1M", "2M"
-            if (ContextWindowRegex().IsMatch(lower))
-            {
-                parts.Add(seg.ToUpperInvariant());
-                continue;
-            }
-
-            // Version numbers like "4.6", "5", "5.1" — keep as-is
-            if (VersionSegmentRegex().IsMatch(lower))
-            {
-                parts.Add(seg);
-                continue;
-            }
-
-            // Known tokens → proper casing
-            if (KnownModelTokens.TryGetValue(lower, out var display))
-            {
-                parts.Add(display);
-                continue;
-            }
-
-            // Unknown segment — title-case
-            if (seg.Length > 0)
-                parts.Add(char.ToUpperInvariant(seg[0]) + seg[1..]);
-        }
-
-        return string.Join(" ", parts);
+        return ModelNames.FromId(CopilotAccountSelection.ModelOf(modelId)!);
     }
-
-    private static readonly Dictionary<string, string> KnownModelTokens = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["claude"] = "Claude", ["opus"] = "Opus", ["sonnet"] = "Sonnet", ["haiku"] = "Haiku",
-        ["gpt"] = "GPT", ["gemini"] = "Gemini", ["o1"] = "o1", ["o3"] = "o3", ["o4"] = "o4",
-        ["codex"] = "Codex", ["mini"] = "Mini", ["max"] = "Max",
-        ["pro"] = "Pro", ["preview"] = "Preview", ["turbo"] = "Turbo",
-    };
-
-    [GeneratedRegex(@"^\d+m$", RegexOptions.IgnoreCase)]
-    private static partial Regex ContextWindowRegex();
-
-    [GeneratedRegex(@"^\d+(\.\d+)?$")]
-    private static partial Regex VersionSegmentRegex();
 
     /// <summary>
     /// Removes the user message and its response, then resends.

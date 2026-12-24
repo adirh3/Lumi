@@ -678,19 +678,35 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         Guid chatId,
         string cardId,
         string? stepId,
+        CancellationToken cancellationToken) =>
+        GetAsync(ActivityRoute(chatId, cardId, stepId), RemoteJsonContext.Default.RemoteActivityDetails, cancellationToken);
+
+    /// <summary>What a step changed in a file, or a turn in the one at this place of its list. Only a PC with work cards tells.</summary>
+    public async Task<RemoteFileDiff?> GetFileDiffAsync(
+        Guid chatId,
+        string cardId,
+        string? stepId,
+        int place,
         CancellationToken cancellationToken)
+    {
+        if (!SupportsWorkCards)
+            return null;
+        var details = await GetAsync(
+            $"{ActivityRoute(chatId, cardId, stepId)}&diff={place}",
+            RemoteJsonContext.Default.RemoteActivityDetails,
+            cancellationToken).ConfigureAwait(false);
+        return details?.Diff;
+    }
+
+    private string ActivityRoute(Guid chatId, string cardId, string? stepId)
     {
         var route = $"{RemoteProtocol.Routes.Activity}?chatId={chatId}&activityId={Uri.EscapeDataString(cardId)}";
         if (SupportsWorkCards)
             route += "&work=cards";
         if (SupportsWorkCards && stepId is not null)
             route += $"&step={Uri.EscapeDataString(stepId)}";
-        return GetAsync(route, RemoteJsonContext.Default.RemoteActivityDetails, cancellationToken);
+        return route;
     }
-
-    public Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken) =>
-        GetAsync($"{RemoteProtocol.Routes.Sources}?chatId={chatId}&messageId={messageId}",
-            RemoteJsonContext.Default.ListRemoteSource, cancellationToken);
 
     public async Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command, CancellationToken cancellationToken)
     {
@@ -2507,7 +2523,6 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         RemoteProtocol.Routes.GitChanges or RemoteProtocol.Routes.GitDiff => RemoteProtocol.MaxGitJsonBytes,
         // An opened fold holds as much of a turn as a transcript can.
         RemoteProtocol.Routes.Transcript or RemoteProtocol.Routes.Activity => RemoteProtocol.MobileTranscriptJsonByteLimit + 64 * 1024,
-        RemoteProtocol.Routes.Sources => RemoteProtocol.MobileTranscriptJsonByteLimit,
         _ => RemoteProtocol.MaxCommandResponseJsonBytes
     };
 

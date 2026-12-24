@@ -403,6 +403,8 @@ public sealed class RemoteActivityDetails
     /// when they are all it covers.
     /// </summary>
     public string? After { get; set; }
+    /// <summary>What changed in a file, when that was asked for (<c>diff=</c>).</summary>
+    public RemoteFileDiff? Diff { get; set; }
 }
 
 public sealed class RemoteAttachment
@@ -415,7 +417,16 @@ public sealed class RemoteAttachment
     /// <summary>Position of a file in a user message's attachments. Null for announced files.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AttachmentIndex { get; set; }
+    /// <summary>"12.3 KB". Empty for a file that is gone, and null when the PC doesn't say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SizeText { get; set; }
 }
+
+/// <summary>A skill a message used.</summary>
+public sealed record RemoteMessageSkill(string Name, string? Description);
+
+/// <summary>Another chat a message brought in.</summary>
+public sealed record RemoteChatLink(Guid Id, string Title);
 
 public sealed class RemoteSource
 {
@@ -539,6 +550,9 @@ public sealed class RemoteTranscriptItem
     public string? QuoteAuthor { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteText { get; set; }
+    /// <summary>The message <see cref="QuoteText"/> is from, which the quote leads to.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? QuoteMessageId { get; set; }
     /// <summary>The comments a user message carries, each excerpt on one line.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<RemoteMessageComment>? Comments { get; set; }
@@ -548,6 +562,15 @@ public sealed class RemoteTranscriptItem
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasOnlyComments { get; set; }
+    /// <summary>An error the chat ended on that sending its message again may get past.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanRetry { get; set; }
+    /// <summary>The skills a message used that the messages before it didn't show, as on the desktop.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteMessageSkill>? Skills { get; set; }
+    /// <summary>The other chats a user message brought in.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteChatLink>? ReferencedChats { get; set; }
     /// <summary>
     /// For a job wake shown as its job's single status line: the latest status a run that found
     /// nothing new reported. Null for any other row, and from hosts that predate status lines.
@@ -556,6 +579,9 @@ public sealed class RemoteTranscriptItem
     /// <summary>For a status line: its run is still checking (<see cref="JobRunStatus"/> is the status before it).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? JobRunChecking { get; set; }
+    /// <summary>For a status line: how many quiet checks it stands for, when that is more than its own.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? JobRunCount { get; set; }
 }
 
 /// <summary>One user turn plus everything the assistant produced in response.</summary>
@@ -583,6 +609,8 @@ public sealed class RemoteTranscriptTurn
     public bool HasWorkCards { get; set; }
     /// <summary>The files the whole turn changed, once it ends. Only with <see cref="HasWorkCards"/>.</summary>
     public List<RemoteFileChange>? FileChanges { get; set; }
+    /// <summary>What a file of <see cref="FileChanges"/> is asked for by, to read its <see cref="RemoteActivityDetails.Diff"/>.</summary>
+    public string? FileChangesId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int FileChangeCount { get; set; }
     public List<RemoteTranscriptItem> Items { get; set; } = [];

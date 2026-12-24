@@ -88,10 +88,11 @@ public sealed partial class MobileChatViewModel
 
     public bool HasMessageEditUnavailableReason => MessageEditUnavailableReason is not null;
 
-    public bool CanEditSelectedMessage => SelectedUserMessage is { } user
-        && _sink.SupportsMessageEditing
-        && Guid.TryParse(user.Id, out _)
-        && !user.Text.Contains(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
+    public bool CanEditSelectedMessage => SelectedUserMessage is { } user && CanEdit(user.Id, user.Text);
+
+    private bool CanEdit(string messageId, string text) => _sink.SupportsMessageEditing
+        && Guid.TryParse(messageId, out _)
+        && !text.Contains(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
         && !IsLoading && !IsConfirmingTranscript && !IsSavingMessageEdit;
 
     public string? MessageEditUnavailableReason => SelectedUserMessage is not { } user ? null
@@ -160,20 +161,7 @@ public sealed partial class MobileChatViewModel
         IsSavingMessageEdit = true;
         MessageActionError = null;
 
-        RemoteCommandResult result;
-        try
-        {
-            result = await _sink.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.EditMessage)
-            {
-                RequestId = requestId
-            }.With("chatId", chatId.ToString()).With("messageId", user.Id).With("message", text));
-        }
-        catch (Exception ex)
-        {
-            Trace.TraceWarning($"[Mobile] Message edit failed: {ex}");
-            result = new RemoteCommandResult { Error = Strings.Get("MessageEditFailed"), IsOutcomeUnknown = true };
-        }
-
+        var result = await SendMessageEditAsync(chatId, user.Id, text, requestId);
         if (!IsCurrentHost(host) || _surfaceActivationGeneration != activation
             || version != _messageActionsVersion || ChatId != chatId)
             return;
@@ -190,6 +178,22 @@ public sealed partial class MobileChatViewModel
         CloseMessageActions();
         ChatActivitySubmitted?.Invoke(chatId, text);
         MessageEditAccepted?.Invoke(chatId);
+    }
+
+    private async Task<RemoteCommandResult> SendMessageEditAsync(Guid chatId, string messageId, string text, string requestId)
+    {
+        try
+        {
+            return await _sink.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.EditMessage)
+            {
+                RequestId = requestId
+            }.With("chatId", chatId.ToString()).With("messageId", messageId).With("message", text));
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Mobile] Message edit failed: {ex}");
+            return new RemoteCommandResult { Error = Strings.Get("MessageEditFailed"), IsOutcomeUnknown = true };
+        }
     }
 
     partial void OnIsMessageActionsOpenChanged(bool value)

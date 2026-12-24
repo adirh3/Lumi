@@ -291,7 +291,7 @@ public sealed class MyLumiMobileTests
                 };
                 CompanionBubbleItemViewModel Showing(RemoteAttachment file) => chat.Turns
                     .SelectMany(static turn => turn.Items).OfType<CompanionBubbleItemViewModel>()
-                    .Single(bubble => bubble.Attachments.Contains(file));
+                    .Single(bubble => bubble.Attachments.Any(shown => shown.File == file));
 
                 // The PC numbers the turns of the window it sends; the oldest exchange leaves as new ones come.
                 chat.ApplyTranscript(Companion(chatId, revision: 1,
@@ -395,11 +395,39 @@ public sealed class MyLumiMobileTests
 
         var items = chat.Turns.SelectMany(static turn => turn.Items).ToList();
         var line = Assert.IsType<CompanionEventItemViewModel>(items[1]);
-        Assert.True(line.IsChatUpdate);
+        Assert.True(line.IsChatEvent);
+        Assert.False(line.CanOpen);
         Assert.Equal(Strings.Get("CompanionChatUpdate", "Eilat Facts"), line.Label);
         Assert.Equal(
             ["find 3 fun facts about Eilat", "Here they are 😊"],
             items.OfType<CompanionBubbleItemViewModel>().Select(static bubble => bubble.Text));
+    }
+
+    /// <summary>A line says what woke Lumi and opens it, as on the desktop: the chat that finished, else the job.</summary>
+    [Fact]
+    public void WhatWokeLumiOpensFromItsLine()
+    {
+        var chatId = Guid.NewGuid();
+        var docs = Guid.NewGuid();
+        var chat = new MobileChatViewModel(new RecordingSink());
+        var opened = new List<string>();
+        chat.LinkedChatOpenRequested += (id, title) => opened.Add($"{id == docs} {title}");
+        chat.JobRequested += opened.Add;
+        chat.Reset(chatId, "Pixel");
+        RemoteTranscriptItem Wake(string id, string job, string trigger) => new()
+        {
+            Id = id, Kind = RemoteProtocol.ItemKinds.User, Author = $"Lumi Job - {job}", Timestamp = DateTimeOffset.Now,
+            Text = $"Background job triggered: {job}\n\nJob instructions:\nTell me.\n\nTrigger context:\n{trigger}\n\nRespond as Lumi"
+        };
+        chat.ApplyTranscript(Companion(chatId, revision: 1,
+            Turn("t0", Wake("w0", "Follow docs", $"Chat event 'idle' occurred in source chat \"Docs\" ({docs}) at 2026-12-01 10:00:00 +00:00.")),
+            Turn("t1", Wake("w1", "Stretch", "Scheduled background job run at 2026-12-01 11:00:00 +00:00."))));
+
+        var lines = chat.Turns.SelectMany(static turn => turn.Items).Cast<CompanionEventItemViewModel>().ToList();
+        Assert.Equal([("“Docs” finished", true), ("Stretch", false)], lines.Select(static line => (line.Label, line.IsChatEvent)));
+        foreach (var line in lines)
+            line.OpenCommand.Execute(null);
+        Assert.Equal(["True Docs", "Stretch"], opened);
     }
 
     [Fact]

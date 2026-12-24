@@ -589,7 +589,7 @@ public sealed class MobileFilePreviewTests
         chat.IsPlanOpen = true;
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
         Assert.False(chat.IsPlanOpen);
-        chat.IsSourcesSheetOpen = true;
+        chat.IsAgentSheetOpen = true;
         Assert.False(chat.IsFilePreviewOpen);
 
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
@@ -1438,6 +1438,90 @@ public sealed class MobileFilePreviewTests
             AssertNoBindingErrors(logs);
         });
 
+#if DEBUG
+    /// <summary>
+    /// The diff of a step, or of a file a turn changed, opens where files do. It is read as it opens and sized for a finger,
+    /// and there is no file to hand to another app.
+    /// </summary>
+    [Fact]
+    public Task WhatChangedInAFileOpensWhereFilesDo() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            var asked = new List<FileDiffSource>();
+            RemoteFileDiff? answer = null;
+            shell.DesignPreviewDiff = source =>
+            {
+                asked.Add(source);
+                return answer;
+            };
+            var turn = new RemoteTranscriptTurn
+            {
+                Id = "turn-0", HasWorkCards = true, IsSettled = true, FileChangeCount = 2, FileChangesId = "files-1",
+                FileChanges =
+                [
+                    new() { Path = "src/Lumi/Views/a.cs", FileName = "a.cs", LinesAdded = 1, LinesRemoved = 1 },
+                    new() { Path = "b.cs", FileName = "b.cs", LinesAdded = 1 }
+                ],
+                Items =
+                [
+                    new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Fix it" },
+                    new()
+                    {
+                        Id = "row", Kind = RemoteProtocol.ItemKinds.Activity,
+                        Cards = [new() { Id = "edit", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Edited a.cs", Icon = "edit", EditedFile = "a.cs" }]
+                    }
+                ]
+            };
+            Apply(revision: 1);
+            await SettleAsync(window);
+
+            // The PC doesn't answer: the pane says so and asks again.
+            Tap(window, Shown<Button>("TranscriptAction").Single());
+            await SettleAsync(window, () => !shell.IsFilePreviewMoving && shell.Chat.FilePreview!.HasError);
+            await SettleAsync(window);
+            var pane = Find<FilePreviewView>(view, "FilePreviewPane");
+            AssertShows(pane, "PreviewErrorState");
+            Assert.Single(pane.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("preview-state-action") && button.IsEffectivelyVisible);
+            answer = new() { Path = "src/Lumi/Views/a.cs", UnifiedDiff = "@@ \n-old\n+new\n", IsTruncated = true };
+            Tap(window, Find<Button>(pane, "PreviewRetryButton"));
+            await SettleAsync(window);
+            AssertShows(pane, "PreviewDiff");
+            var diff = pane.GetVisualDescendants().OfType<StrataDiffView>().Single();
+            Assert.Equal((true, "+1"), (diff.TouchMode, diff.GetVisualDescendants().OfType<TextBlock>().First(text => text.Name == "StatsText").Text![..2]));
+            Assert.Equal("a.cs", Find<TextBlock>(pane, "PreviewTitle").Text);
+            Assert.Equal("Modified · …/Lumi/Views", Find<TextBlock>(pane, "PreviewSubtitle").Text);
+            Assert.False(Find<Control>(pane, "PreviewActionsBar").IsEffectivelyVisible);
+            Assert.True(Find<Control>(pane, "PreviewLimitNotice").IsEffectivelyVisible);
+            Assert.Equal([new("a.cs", "edit", null, 0), new("a.cs", "edit", null, 0)], asked);
+
+            // One of the files the turn changed, by its place in the list.
+            Tap(window, Find<Button>(pane, "PreviewBackButton"));
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Tap(window, Shown<StrataThink>().Single(card => card.Label == "2 files changed").GetVisualDescendants().OfType<Border>().First(border => border.Name == "PART_Header"));
+            await SettleAsync(window);
+            Tap(window, Shown<Button>("TranscriptRow")[1]);
+            await SettleAsync(window, () => !shell.IsFilePreviewMoving && shell.Chat.FilePreview?.ShownDiff is not null);
+            Assert.Equal(new FileDiffSource("b.cs", "files-1", null, 1), asked[^1]);
+            AssertNoBindingErrors(logs);
+
+            // An older PC has none to send, so its files are only listed.
+            shell.Chat.CloseFilePreviewCommand.Execute(null);
+            turn.FileChangesId = null;
+            turn.FileChanges = [.. turn.FileChanges];
+            Apply(revision: 2);
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Assert.All(Shown<Button>("TranscriptRow"), row => Assert.False(row.IsHitTestVisible));
+
+            void Apply(long revision) => shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, Revision = revision, IsLatestWindow = true, Status = new() { ChatId = shell.Chat.ChatId }, Turns = [turn]
+            });
+
+            List<T> Shown<T>(string? name = null) where T : Control => Find<Control>(view, "Transcript").GetVisualDescendants().OfType<T>()
+                .Where(control => (name is null || control.Name == name) && control.IsEffectivelyVisible).ToList();
+        });
+#endif
+
     [Fact]
     public Task HtmlPreviewKeepsWrappedActionFeedbackOutsideItsNativeSurface() =>
         RunViewAsync(async (view, window, logs) =>
@@ -1658,7 +1742,7 @@ public sealed class MobileFilePreviewTests
     [
         "PreviewHtml", "PreviewMedia", "PreviewImage", "PreviewMarkdownScroll", "PreviewCodeScroll", "PreviewTextScroll",
         "PreviewCsvScroll", "PreviewPdfScroll", "PreviewLoadingState", "PreviewEmptyState", "PreviewErrorState",
-        "PreviewUnsupportedState"
+        "PreviewUnsupportedState", "PreviewDiff"
     ];
 
     /// <summary>Exactly one of the pane's states shows.</summary>

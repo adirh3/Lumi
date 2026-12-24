@@ -13,6 +13,7 @@ using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Permissions;
 using Lumi.Services.Remote;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Xunit;
 using Chat = Lumi.Models.Chat;
@@ -466,8 +467,15 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
         var row = Assert.Single(items, item => item.JobRunStatus is not null);
         Assert.Equal("Pending, 1 of 2.", row.JobRunStatus);
         Assert.Null(row.JobRunChecking);
+        Assert.Equal(2, row.JobRunCount);
         Assert.Equal(At.AddHours(4), row.Timestamp);
         Assert.Equal(2, transcript.Turns.Count);
+        // It says there what it says on the PC.
+        var phone = (IJobWake)Lumi.Mobile.ViewModels.TranscriptItemFactory.Create(row);
+        var desktop = (IJobWake)Assert.Single(Rebuild(messages).SelectMany(turn => turn.Items).OfType<JobWakeItem>());
+        Assert.Equal(
+            (desktop.JobName, desktop.ReasonText, desktop.BodyText, desktop.DurationText, desktop.IsStatusLine, desktop.HasTimestamp),
+            (phone.JobName, phone.ReasonText, phone.BodyText, phone.DurationText, phone.IsStatusLine, phone.HasTimestamp));
     }
 
     [Fact]

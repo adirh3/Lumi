@@ -35,7 +35,6 @@ namespace Lumi.Mobile.Views;
 public partial class ChatDetailView : UserControl
 {
     /// <summary>Latest copy confirmation per button, so an earlier tap's timer cannot cut a newer one short.</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Button, object> CopyFeedback = new();
 
     public Panel? InteractivePickerHost => this.FindControl<Panel>("ChatRoot");
     private MobilePresenceController? _presence;
@@ -103,9 +102,10 @@ public partial class ChatDetailView : UserControl
     public ChatDetailView()
     {
         InitializeComponent();
-        // Lumi's work is drawn by the desktop's own templates.
+        // Lumi's work and what surrounds a message's words are drawn by the desktop's own templates.
         DataTemplates.AddRange(new WorkCardTemplates());
         DataTemplates.AddRange(new WorkRowTemplates());
+        DataTemplates.AddRange(new MessageTemplates());
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
         _transcript = this.FindControl<ItemsControl>("Transcript")!;
         // A swipe can start on the floating button. Only the transcript should own a fling.
@@ -119,8 +119,15 @@ public partial class ChatDetailView : UserControl
         AddHandler(StrataInteractiveBlock.RequestedEvent, OnInteractiveRequest);
         AddHandler(StrataActionReceipt.SourceRequestedEvent, OnInteractionSourceRequested);
         AddHandler(StrataInteractiveBlock.PickerPresentationChangedEvent, OnPickerPresentationChanged);
+        AddHandler(StrataChatMessage.CopyRequestedEvent, OnMessageCopyRequested);
+        AddHandler(StrataChatMessage.ReplyRequestedEvent, OnMessageReplyRequested);
+        AddHandler(StrataChatMessage.CommentRequestedEvent, OnMessageCommentRequested);
+        AddHandler(StrataChatMessage.ShareRequestedEvent, OnMessageShareRequested);
+        AddHandler(StrataFileAttachment.OpenRequestedEvent, OnFileOpenRequested);
+        AddHandler(StrataFileAttachment.PreviewRequestedEvent, OnFileOpenRequested);
         AddHandler(StrataTextSelection.TouchSelectionStartedEvent, OnTouchSelectionStarted);
         AddHandler(PointerPressedEvent, OnSurfacePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(Button.ClickEvent, OnTranscriptClick);
         LayoutUpdated += (_, _) =>
         {
             if (_awaitingChatEntrance)
@@ -214,13 +221,45 @@ public partial class ChatDetailView : UserControl
 
     private async void OnInteractionSourceRequested(object? sender, RoutedEventArgs args)
     {
-        if (_shell is null || args.Source is not Control { DataContext: InteractionReceiptItemViewModel item })
+        if (args.Source is not Control { DataContext: InteractionReceiptItemViewModel item })
             return;
         args.Handled = true;
-        var shell = _shell;
-        var chatId = shell.Chat.ChatId;
         var sourceId = item.Receipt.SourceMessageId.ToString("N");
-        while (!shell.Chat.Turns.SelectMany(turn => turn.Items).Any(item => item.Id == sourceId)
+        if (!await ShowMessageAsync(sourceId, InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"]))
+            return;
+        var target = this.GetVisualDescendants().OfType<StrataInteractiveBlock>()
+            .FirstOrDefault(control => control.DataContext is AssistantItemViewModel answer && answer.Id == sourceId
+                && control.Definition?.Id == item.Receipt.BlockId);
+        if (target is null && _shell is { } shell)
+            shell.Chat.ErrorText = InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"];
+        target?.BringIntoView();
+        target?.Focus();
+    }
+
+    /// <summary>A quote leads to the message it is from, which lights up for a moment.</summary>
+    private async void OnMessageRequested(Guid messageId)
+    {
+        var id = messageId.ToString("N");
+        if (!await ShowMessageAsync(id, InteractiveLabels.ForLanguage(Strings.Language)["sourceUnavailable"])
+            || _transcript.GetVisualDescendants().OfType<StrataChatMessage>()
+                .FirstOrDefault(message => (message.DataContext as TranscriptItemViewModel)?.Id == id) is not { } target)
+            return;
+        if (Shell is { } shell && _transcript.ItemsPanelRoot is { } panel
+            && shell.GetUnobscuredTranscriptBounds(panel, panel) is { Height: > 0 } area
+            && target.TranslatePoint(default, panel) is { } top)
+            PositionTranscript(shell, shell.VerticalOffset + top.Y - area.Top - shell.ReadingLineGap);
+        else
+            target.BringIntoView();
+        Flash(target);
+    }
+
+    /// <summary>Brings a message's turn into view, reading earlier ones until the phone has it. False when it can't.</summary>
+    private async Task<bool> ShowMessageAsync(string messageId, string unavailable)
+    {
+        if (_shell is not { } shell)
+            return false;
+        var chatId = shell.Chat.ChatId;
+        while (!shell.Chat.Turns.Any(turn => turn.AllItems.Any(item => item.Id == messageId))
             && shell.Chat.HasEarlierMessages && shell.Chat.CanNavigateTranscript)
         {
             var start = shell.Chat.WindowStartMessageIndex;
@@ -228,29 +267,25 @@ public partial class ChatDetailView : UserControl
             if (_shell != shell || shell.Chat.ChatId != chatId || shell.Chat.WindowStartMessageIndex >= start)
                 break;
         }
-        if (shell.Chat.ChatId != chatId) return;
-        var source = shell.Chat.Turns.SelectMany(turn => turn.Items).FirstOrDefault(item => item.Id == sourceId);
-        if (source is null)
+        if (_shell != shell || shell.Chat.ChatId != chatId)
+            return false;
+        if (shell.Chat.Turns.FirstOrDefault(turn => turn.AllItems.Any(item => item.Id == messageId)) is not { } found)
         {
-            shell.Chat.ErrorText = InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"];
-            return;
+            shell.Chat.ErrorText = unavailable;
+            return false;
         }
-        var turn = shell.Chat.Turns.First(turn => turn.Items.Contains(source));
-        if (this.FindControl<ItemsControl>("Transcript") is { } transcript)
-        {
-            transcript.GetVisualDescendants().OfType<TranscriptTurnView>()
-                .FirstOrDefault(view => ReferenceEquals(view.DataContext, turn))?.BringIntoView();
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-        }
-        var target = this.GetVisualDescendants().OfType<StrataInteractiveBlock>()
-            .FirstOrDefault(control => control.DataContext is AssistantItemViewModel answer && answer.Id == sourceId
-                && control.Definition?.Id == item.Receipt.BlockId);
-        if (target is null)
-            shell.Chat.ErrorText = InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"];
-        target?.BringIntoView();
-        target?.Focus();
+
+        _transcript.GetVisualDescendants().OfType<TranscriptTurnView>()
+            .FirstOrDefault(view => ReferenceEquals(view.DataContext, found))?.BringIntoView();
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        return true;
     }
 
+    private static void Flash(Control message)
+    {
+        message.Classes.Add("reply-flash");
+        DispatcherTimer.RunOnce(() => message.Classes.Remove("reply-flash"), TimeSpan.FromSeconds(1.5));
+    }
     private void AttachNativeComposerEditor()
     {
         DetachNativeComposerEditor();
@@ -1495,6 +1530,8 @@ public partial class ChatDetailView : UserControl
         shell.Chat.ComposerFocusRequested += OnComposerFocusRequested;
         shell.Chat.ComposerCaretToEndRequested += OnComposerCaretToEndRequested;
         shell.Chat.CopyTextRequested += OnCopyTextRequested;
+        shell.Chat.PageRequested += OnPageRequested;
+        shell.Chat.MessageRequested += OnMessageRequested;
         shell.StarterApplied += OnStarterApplied;
         shell.StarterNameFocusRequested += OnStarterNameFocusRequested;
         SetTouchSelectionActions(shell.Chat);
@@ -1524,6 +1561,8 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.ComposerFocusRequested -= OnComposerFocusRequested;
         _shell.Chat.ComposerCaretToEndRequested -= OnComposerCaretToEndRequested;
         _shell.Chat.CopyTextRequested -= OnCopyTextRequested;
+        _shell.Chat.PageRequested -= OnPageRequested;
+        _shell.Chat.MessageRequested -= OnMessageRequested;
         _shell.StarterApplied -= OnStarterApplied;
         _shell.StarterNameFocusRequested -= OnStarterNameFocusRequested;
         _shell.PropertyChanged -= OnShellPropertyChanged;
@@ -1816,10 +1855,7 @@ public partial class ChatDetailView : UserControl
         _lastTranscriptOffset = shell.VerticalOffset;
         if (target.Container.GetVisualDescendants().OfType<Control>().FirstOrDefault(
                 control => control is StrataChatMessage or StrataChatBubble) is { } bubble)
-        {
-            bubble.Classes.Add("reply-flash");
-            DispatcherTimer.RunOnce(() => bubble.Classes.Remove("reply-flash"), TimeSpan.FromSeconds(1.5));
-        }
+            Flash(bubble);
     }
 
     private void OnBackToMessageWheel(object? sender, PointerWheelEventArgs e)
@@ -1958,6 +1994,13 @@ public partial class ChatDetailView : UserControl
         shell.PreserveViewport();
         _positionedGeneration = shell.ScrollGeneration;
         shell.ScrollToVerticalOffset(offset);
+    }
+
+    // A wake opens where it is, as every other card does.
+    private void OnTranscriptClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { Name: "JobWakeHeader" })
+            Shell?.PreserveViewport();
     }
 
     private void NoteInteraction()
@@ -2525,40 +2568,51 @@ public partial class ChatDetailView : UserControl
             _ = shell.Chat.AnswerQuestionAsync(question.QuestionId, answer);
     }
 
-    private async void OnCopyAnswerClick(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// An answer asked to be copied. A desktop takes it with its formatting; a phone's clipboard takes the words, without
+    /// the paths its pictures have here.
+    /// </summary>
+    private void OnMessageCopyRequested(object? sender, StrataCopyRequestedEventArgs e)
     {
-        if (sender is not Button { DataContext: AssistantItemViewModel answer } button
-            || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
-        {
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer }
+            || e.IsSelection || _shell?.IsDesktopHub != false)
             return;
-        }
+        e.Handled = true;
+        e.ClipboardWriteTask = CopyAnswerAsync(answer);
+    }
 
-        // Confirm on tap: a platform clipboard can take a moment, and the check must not lag the finger.
-        var feedback = new object();
-        CopyFeedback.AddOrUpdate(button, feedback);
-        button.Classes.Set("copied", true);
+    private async Task CopyAnswerAsync(AssistantItemViewModel answer)
+    {
         try
         {
-            var data = new DataTransfer();
-            data.Add(DataTransferItem.CreateText(answer.SelectionText));
-            await clipboard.SetDataAsync(data);
+            await CopyMessageTextAsync(answer.SelectionText);
         }
         catch (Exception ex)
         {
-            button.Classes.Set("copied", false);
             if (_shell is { } shell)
                 shell.Chat.ErrorText = Strings.Get("CopyAnswerFailed");
             Trace.TraceWarning($"[Mobile] Answer copy failed: {ex}");
-            return;
+            // The answer doesn't say it was copied.
+            throw;
         }
-
-        DispatcherTimer.RunOnce(() =>
-        {
-            if (CopyFeedback.TryGetValue(button, out var current) && ReferenceEquals(current, feedback))
-                button.Classes.Set("copied", false);
-        }, TimeSpan.FromSeconds(1.6));
     }
 
+    private void OnMessageReplyRequested(object? sender, StrataReplyRequestedEventArgs e)
+    {
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer })
+            return;
+        e.Handled = true;
+        _shell?.Chat.ReplyToAnswer(answer, e.IsSelection ? e.Text : null);
+    }
+
+    /// <summary>In a desktop's window a comment is written right where its words are.</summary>
+    private void OnMessageCommentRequested(object? sender, StrataCommentRequestedEventArgs e)
+    {
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer })
+            return;
+        e.Handled = true;
+        _shell?.Chat.ApplyComment(answer, e.Text, e.Comment, e.Highlight, e.IsRemoval);
+    }
     /// <summary>A bubble of My Lumi's asked to be copied.</summary>
     private async void OnCopyTextRequested(string text)
     {
@@ -2633,11 +2687,12 @@ public partial class ChatDetailView : UserControl
             new StrataTextSelectionAction(Strings.Get("CommentAction"), StrataIcons.ChatMessage, chat.CommentOnSelectionCommand)
         ]);
 
-    private void OnShareAnswerClick(object? sender, RoutedEventArgs e)
+    private void OnMessageShareRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: AssistantItemViewModel answer })
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer })
             return;
 
+        e.Handled = true;
         if (!MobilePlatformServices.TextShare.TryShare(answer.SelectionText, _shell?.Chat.Title)
             && _shell is { } shell)
         {
@@ -2645,10 +2700,10 @@ public partial class ChatDetailView : UserControl
         }
     }
 
-    private async void OnSourceClick(object? sender, RoutedEventArgs e)
+    /// <summary>A page an answer came from opens in the browser.</summary>
+    private async void OnPageRequested(string url)
     {
-        if (sender is not Control { DataContext: RemoteSource { Url: { Length: > 0 } url } }
-            || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || uri.Scheme is not ("http" or "https")
             || TopLevel.GetTopLevel(this)?.Launcher is not { } launcher)
         {
@@ -2668,17 +2723,17 @@ public partial class ChatDetailView : UserControl
         }
     }
 
-    /// <summary>Downloadable files open in their preview, scoped to this attachment list.</summary>
-    private void OnAttachmentOpenRequested(object? sender, RoutedEventArgs e)
+    /// <summary>A file the PC still has opens in its preview, where a picture leads on to those beside it.</summary>
+    private void OnFileOpenRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control { DataContext: RemoteAttachment { MessageId: not null, FileName.Length: > 0 } file } chip
+        if (e.Source is not Control { DataContext: FileChipViewModel { File: { MessageId: not null, FileName.Length: > 0 } file } } chip
             || _shell is not { } shell)
         {
             return;
         }
 
-        shell.Chat.OpenAttachmentPreview(file,
-            chip.FindAncestorOfType<ItemsControl>()?.ItemsSource as IEnumerable<RemoteAttachment>);
         e.Handled = true;
+        shell.Chat.OpenAttachmentPreview(file,
+            (chip.FindAncestorOfType<ItemsControl>()?.ItemsSource as IEnumerable<FileChipViewModel>)?.Select(static item => item.File));
     }
 }

@@ -199,7 +199,7 @@ public sealed class WorkTimelineTests
         Assert.Equal("Recovered issue", Assert.IsType<ErrorItemViewModel>(turn.DisplayItems[3]).Text);
         // A generated file goes with the answer that closes the turn, as the desktop shows it.
         var closing = Assert.IsType<AssistantItemViewModel>(turn.DisplayItems[^1]);
-        Assert.NotNull(Assert.Single(closing.Files).MessageId);
+        Assert.NotNull(Assert.Single(closing.Files).File.MessageId);
         Assert.Equal("file", turn.Items[4].Id);
 
         var protectedRows = turn.DisplayItems.Where(item =>
@@ -245,8 +245,8 @@ public sealed class WorkTimelineTests
         Assert.Equal(new[] { "answer", "followup", "file-a", "file-b" }, turn.DisplayItems.Select(item => item.Id));
         Assert.Same(first, turn.DisplayItems[^2]);
         Assert.Same(last, turn.DisplayItems[^1]);
-        Assert.Equal(firstId, Assert.Single(first.Files).MessageId);
-        Assert.Equal(secondId, Assert.Single(last.Files).MessageId);
+        Assert.Equal(firstId, Assert.Single(first.Files).File.MessageId);
+        Assert.Equal(secondId, Assert.Single(last.Files).File.MessageId);
 
         remote.Items.RemoveRange(1, 3);
         turn.Apply(remote);

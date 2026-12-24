@@ -71,10 +71,6 @@
   <data name="Plan" xml:space="preserve"><value>План</value></data>
   <data name="Sources" xml:space="preserve"><value>Источники</value></data>
   <data name="Instructions" xml:space="preserve"><value>Инструкции</value></data>
-  <data name="Output" xml:space="preserve"><value>Выход</value></data>
-  <data name="Started" xml:space="preserve"><value>Начало</value></data>
-  <data name="Completed" xml:space="preserve"><value>Завершено</value></data>
-  <data name="ExitCode" xml:space="preserve"><value>Код выхода</value></data>
   <data name="Preferences" xml:space="preserve"><value>Параметры</value></data>
   <data name="Workspace" xml:space="preserve"><value>Рабочее пространство</value></data>
   <data name="LocalCheckout" xml:space="preserve"><value>Локальная рабочая копия</value></data>
@@ -122,7 +118,6 @@
   <data name="ChatActions" xml:space="preserve"><value>Действия чата</value></data>
   <data name="OpenNamed" xml:space="preserve"><value>Открыть {0}</value></data>
   <data name="RemoveNamed" xml:space="preserve"><value>Удалить {0}</value></data>
-  <data name="JobWakeNamed" xml:space="preserve"><value>Задача активации: {0}</value></data>
   <data name="ChatDetailsNamed" xml:space="preserve"><value>Детали чата: {0}</value></data>
   <data name="ModelNamed" xml:space="preserve"><value>Модель: {0}</value></data>
   <data name="ModelSwitchAfterReply" xml:space="preserve"><value>{0} начнёт работу после этого ответа</value></data>
@@ -144,8 +139,6 @@
   <data name="ProfileNamed" xml:space="preserve"><value>{0}: профиль и воспоминания</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>Профиль · {0}</value></data>
   <data name="ConnectionNamed" xml:space="preserve"><value>Соединение: {0}</value></data>
-  <data name="JobWokeChat" xml:space="preserve"><value>Фоновая задача разбудила этот чат</value></data>
-  <data name="CopyAnswer" xml:space="preserve"><value>Скопировать ответ</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>Поделиться ответом</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>Модель, усилия рассуждения, контекст, план, рабочая область и действия в чате</value></data>
   <data name="BackToYourMessage" xml:space="preserve"><value>Вернуться к своему сообщению</value></data>
@@ -158,7 +151,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>Добавить это к вашему сообщению</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>Вставить</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Обновите Lumi на вашем компьютере, чтобы увидеть ваши обычные настройки здесь.</value></data>
-  <data name="JobDetails" xml:space="preserve"><value>Детали задания</value></data>
   <data name="ContextUsed" xml:space="preserve"><value>Используемый контекст</value></data>
   <data name="CopilotUsageTitle" xml:space="preserve"><value>ИИ-кредиты Copilot</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>Учтённое использование моделей GitHub Copilot в этом чате</value></data>
@@ -416,19 +408,7 @@
   <data name="InteractionInterrupted" xml:space="preserve"><value>Связь была прервана. Ваши выборы сохранены.</value></data>
   <data name="AnswerPlaceholder" xml:space="preserve"><value>Введите ваш ответ…</value></data>
   <data name="You" xml:space="preserve"><value>Вы</value></data>
-  <data name="Queued" xml:space="preserve"><value>В очереди...</value></data>
-  <data name="Steering" xml:space="preserve"><value>Управление...</value></data>
-  <data name="Steered" xml:space="preserve"><value>Управление завершено</value></data>
-  <data name="SteerFailed" xml:space="preserve"><value>Не удалось управлять</value></data>
-  <data name="JobWakeSummary" xml:space="preserve"><value>Задача разбудила этот чат.</value></data>
-  <data name="JobStatusLineCaption" xml:space="preserve"><value>Проверено, ничего нового</value></data>
-  <data name="JobStatusLineNoStatus" xml:space="preserve"><value>Без изменений с последнего обновления.</value></data>
-  <data name="JobStatusLineChecking" xml:space="preserve"><value>Проверка…</value></data>
-  <data name="SourceCountOne" xml:space="preserve"><value>1 источник</value></data>
-  <data name="SourceCountMany" xml:space="preserve"><value>{0} источников</value></data>
   <data name="Thinking" xml:space="preserve"><value>Размышление</value></data>
-  <data name="DurationSeconds" xml:space="preserve"><value>{0}с</value></data>
-  <data name="DurationMinutesSeconds" xml:space="preserve"><value>{0}м {1}с</value></data>
   <data name="Worked" xml:space="preserve"><value>Работал</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 действие</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} действий</value></data>
@@ -700,8 +680,6 @@
   <data name="Close" xml:space="preserve"><value>Закрыть</value></data>
   <data name="ComposerFilesPhotos" xml:space="preserve"><value>Файлы и фотографии</value></data>
   <data name="CopyDetails" xml:space="preserve"><value>Копировать детали</value></data>
-  <data name="BackgroundJob" xml:space="preserve"><value>Фоновая задача</value></data>
-  <data name="WakeSignalReceived" xml:space="preserve"><value>Получен сигнал пробуждения.</value></data>
   <data name="MobileTruncationNotice" xml:space="preserve"><value>[сокращено на мобильном; откройте настольную версию для полного вывода]</value></data>
   <data name="EffortStandard" xml:space="preserve"><value>Стандартный</value></data>
   <data name="FusionEffort" xml:space="preserve"><value>Совместная работа</value></data>
@@ -895,7 +873,6 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Подробно</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Недоступно</value></data>
   <data name="Reply" xml:space="preserve"><value>Ответить</value></data>
-  <data name="ReplyToAnswer" xml:space="preserve"><value>Ответить на этот ответ</value></data>
   <data name="ReplyingTo" xml:space="preserve"><value>Ответ на {0}</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>Отменить ответ</value></data>
@@ -1039,4 +1016,40 @@
   <data name="Steer_SendNow" xml:space="preserve"><value>Отправить сейчас</value></data>
   <data name="Steer_SendNowTooltip" xml:space="preserve"><value>Доставить это сообщение в текущий ход сейчас</value></data>
   <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>Открыть протокол агента</value></data>
+  <data name="Steer_Queued" xml:space="preserve"><value>В очереди…</value></data>
+  <data name="Steer_Steering" xml:space="preserve"><value>Управление…</value></data>
+  <data name="Steer_Delivered" xml:space="preserve"><value>Управление завершено</value></data>
+  <data name="Steer_Failed" xml:space="preserve"><value>Не доставлено</value></data>
+  <data name="Chat_ReplyToSelection" xml:space="preserve"><value>Ответить на выделенный текст</value></data>
+  <data name="Chat_CommentOnSelection" xml:space="preserve"><value>Прокомментировать выделенное</value></data>
+  <data name="Chat_CommentPlaceholder" xml:space="preserve"><value>Добавьте комментарий…</value></data>
+  <data name="Chat_CommentRemove" xml:space="preserve"><value>Удалить</value></data>
+  <data name="Subagent_Task" xml:space="preserve"><value>Задача</value></data>
+  <data name="JobWake_Scheduled" xml:space="preserve"><value>Запланированный запуск</value></data>
+  <data name="JobWake_RunManually" xml:space="preserve"><value>Запуск вручную</value></data>
+  <data name="JobWake_ScriptFinished" xml:space="preserve"><value>Сценарий пробуждения завершен</value></data>
+  <data name="JobWake_ScriptFailed" xml:space="preserve"><value>Сценарий пробуждения завершился с кодом ошибки {0}</value></data>
+  <data name="JobWake_RanFor" xml:space="preserve"><value>запущен {0}</value></data>
+  <data name="JobWake_EventIdle" xml:space="preserve"><value>«{0}» завершился</value></data>
+  <data name="JobWake_EventTurnStart" xml:space="preserve"><value>«{0}» начал новый цикл</value></data>
+  <data name="JobWake_EventTurnEnd" xml:space="preserve"><value>«{0}» завершил цикл</value></data>
+  <data name="JobWake_EventError" xml:space="preserve"><value>«{0}» столкнулся с ошибкой</value></data>
+  <data name="JobWake_EventAborted" xml:space="preserve"><value>«{0}» был остановлен</value></data>
+  <data name="JobWake_EventOther" xml:space="preserve"><value>Деятельность в «{0}»</value></data>
+  <data name="JobWake_StatusLineChecked" xml:space="preserve"><value>Проверено {0}</value></data>
+  <data name="JobWake_StatusLineChecking" xml:space="preserve"><value>Проверка…</value></data>
+  <data name="JobWake_StatusLineQuietRuns" xml:space="preserve"><value>Проверок: {0}, ничего нового</value></data>
+  <data name="JobWake_StatusLineNoStatus" xml:space="preserve"><value>Без изменений с последнего обновления.</value></data>
+  <data name="Jobs_ChatWakeEyebrow" xml:space="preserve"><value>Фоновая задача разбудила этот чат</value></data>
+  <data name="Jobs_WakeFallbackName" xml:space="preserve"><value>Фоновая задача</value></data>
+  <data name="Jobs_WakeFallbackSignal" xml:space="preserve"><value>Получен сигнал пробуждения.</value></data>
+  <data name="Sidebar_NewChat" xml:space="preserve"><value>Новый чат</value></data>
+  <data name="Chat_DurationSeconds" xml:space="preserve"><value>{0}с</value></data>
+  <data name="Chat_DurationMinutes" xml:space="preserve"><value>{0}м</value></data>
+  <data name="Chat_DurationMinutesSeconds" xml:space="preserve"><value>{0}м {1}с</value></data>
+  <data name="Chat_DurationHours" xml:space="preserve"><value>{0}ч</value></data>
+  <data name="Chat_DurationHoursMinutes" xml:space="preserve"><value>{0}ч {1}м</value></data>
+  <data name="DiffTruncated" xml:space="preserve"><value>Показано только начало этих изменений.</value></data>
+  <data name="FileChange_Created" xml:space="preserve"><value>Создан</value></data>
+  <data name="FileChange_Modified" xml:space="preserve"><value>Изменён</value></data>
 </root>

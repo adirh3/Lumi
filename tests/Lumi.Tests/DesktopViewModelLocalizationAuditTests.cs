@@ -1,6 +1,7 @@
 using System;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Xunit;
 
@@ -30,13 +31,13 @@ public sealed class DesktopViewModelLocalizationAuditTests : IDisposable
     [Fact]
     public void WorkDurationUsesHebrewUnitsWithoutChangingItsRounding()
     {
-        Assert.Equal("1m 5s", TranscriptBuilder.FormatWorkDuration(TimeSpan.FromSeconds(65)));
+        Assert.Equal("1m 5s", UIText.Duration(TimeSpan.FromSeconds(65)));
 
         Loc.Load("he");
 
-        Assert.Equal("1 דק׳ 5 שנ׳", TranscriptBuilder.FormatWorkDuration(TimeSpan.FromSeconds(65)));
-        Assert.Equal("1 שנ׳", TranscriptBuilder.FormatWorkDuration(TimeSpan.FromMilliseconds(400)));
-        Assert.Equal("1 שע׳ 5 דק׳", TranscriptBuilder.FormatWorkDuration(TimeSpan.FromMinutes(65)));
+        Assert.Equal("1 דק׳ 5 שנ׳", UIText.Duration(TimeSpan.FromSeconds(65)));
+        Assert.Equal("1 שנ׳", UIText.Duration(TimeSpan.FromMilliseconds(400)));
+        Assert.Equal("1 שע׳ 5 דק׳", UIText.Duration(TimeSpan.FromMinutes(65)));
     }
 
     [Fact]
@@ -95,9 +96,9 @@ public sealed class DesktopViewModelLocalizationAuditTests : IDisposable
         Loc.Load("he");
         var fallback = new JobWakeItem(new ChatMessageViewModel(new ChatMessage { Role = "user" }), false);
         Assert.Equal(Loc.Jobs_WakeFallbackName, fallback.JobName);
-        Assert.Equal(Loc.Jobs_WakeFallbackSignal, fallback.WakeSignal);
+        Assert.Equal(Loc.Jobs_WakeFallbackSignal, fallback.BodyText);
         Assert.NotEqual("Background job", fallback.JobName);
-        Assert.NotEqual("Wake signal received.", fallback.WakeSignal);
+        Assert.NotEqual("Wake signal received.", fallback.BodyText);
 
         const string author = "Lumi Job - My job";
         const string content = "Background job triggered: My job\n\nJob instructions:\nKeep my instructions.\n\nTrigger context:\n\nRespond as Lumi";
@@ -108,7 +109,7 @@ public sealed class DesktopViewModelLocalizationAuditTests : IDisposable
         Assert.True(JobWakeItem.IsJobWakeMessage(source));
         Assert.Equal("My job", item.JobName);
         Assert.Equal("Keep my instructions.", item.Instructions);
-        Assert.Equal(Loc.Jobs_WakeFallbackSignal, item.WakeSignal);
+        Assert.Equal(Loc.Jobs_WakeFallbackSignal, item.BodyText);
         Assert.Equal(author, message.Author);
         Assert.Equal(content, message.Content);
     }

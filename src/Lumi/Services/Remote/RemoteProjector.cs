@@ -1202,6 +1202,7 @@ internal static class RemoteProjector
         }
 
         var inQuietJobRun = startsInQuietJobRun;
+        var shownSkills = new ShownSkills();
         foreach (var message in window.Messages)
         {
             // A quiet job run shows at most as its job's status row, as on the desktop (JobRunVisibility).
@@ -1219,6 +1220,7 @@ internal static class RemoteProjector
                     row.Timestamp = jobRow.At;
                     row.JobRunStatus = jobRow.Status ?? "";
                     row.JobRunChecking = jobRow.IsPending ? true : null;
+                    row.JobRunCount = jobRow.RunCount > 1 ? jobRow.RunCount : null;
                     turn.Items.Add(row);
                 }
 
@@ -1228,6 +1230,7 @@ internal static class RemoteProjector
             if (!IsCompactTechnicalMessage(message))
                 compactActivity = null;
 
+            var skills = shownSkills.Take(message);
             switch (message.Role)
             {
                 case "user":
@@ -1236,14 +1239,18 @@ internal static class RemoteProjector
                     transcript.Turns.Add(turn);
                     toolGroup = null;
                     compactActivity = null;
-                    turn.Items.Add(BuildUserItem(message));
+                    var said = BuildUserItem(message);
+                    said.Skills = skills;
+                    turn.Items.Add(said);
                     break;
 
                 case "assistant" when !string.IsNullOrWhiteSpace(message.Content):
                     toolGroup = null;
-                    EnsureTurn().Items.Add(BuildAssistantItem(
+                    var answered = BuildAssistantItem(
                         message,
-                        imagePaths));
+                        imagePaths);
+                    answered.Skills = skills;
+                    EnsureTurn().Items.Add(answered);
                     break;
 
                 case "reasoning":
@@ -1263,7 +1270,11 @@ internal static class RemoteProjector
                         Text = RemoteProtocol.TruncateForMobile(
                             message.Content,
                             RemoteProtocol.MobileAssistantTextLimit),
-                        Timestamp = message.Timestamp
+                        Timestamp = message.Timestamp,
+                        // As the PC's own card: only where the chat ended, and only what trying again may get past.
+                        CanRetry = window.IsLatestWindow && ReferenceEquals(message, window.Messages[^1])
+                                   && !status.IsBusy && !status.IsStreaming
+                                   && CopilotService.ClassifyPersistedSendFailure(message.FailureDisposition, message.Content).Recoverable
                     });
                     break;
 
@@ -2343,7 +2354,8 @@ internal static class RemoteProjector
                             Path = "",
                             FileName = SafeFileName(path!),
                             Extension = SafeExtension(path!),
-                            MessageId = message.Id
+                            MessageId = message.Id,
+                            SizeText = SizeOf(path!)
                         }
                     ]
                 });
@@ -2706,9 +2718,23 @@ internal static class RemoteProjector
 
     internal static List<RemoteFileChange> BuildFileChanges(
         IReadOnlyList<ChatMessage> messages,
+        string? workingDirectory) =>
+        CollectFileChanges(messages, workingDirectory).Select(static file => file.Change).ToList();
+
+    /// <param name="IsCreated">Its diff is that of a new file.</param>
+    /// <param name="Edits">What each edit took out and put in. None for a file that changed without Lumi's editing tools.</param>
+    internal sealed record ChangedFile(
+        RemoteFileChange Change,
+        string FullPath,
+        bool IsCreated,
+        List<(string? OldText, string? NewText)> Edits);
+
+    /// <summary>The files of <see cref="BuildFileChanges"/>, in its order, with what was done to each.</summary>
+    internal static List<ChangedFile> CollectFileChanges(
+        IReadOnlyList<ChatMessage> messages,
         string? workingDirectory)
     {
-        var changes = new List<RemoteFileChange>();
+        var changes = new List<ChangedFile>();
         var indexes = new Dictionary<string, int>(
             OperatingSystem.IsWindows()
                 ? StringComparer.OrdinalIgnoreCase
@@ -2730,7 +2756,7 @@ internal static class RemoteProjector
                            ?? ToolDisplayHelper.ExtractJsonField(message.Content, "path");
                 var operation = NormalizeFileOperation(
                     ToolDisplayHelper.ExtractJsonField(message.Content, "operation"));
-                AddFileChange(path, operation, 0, 0, authoritative: true);
+                AddFileChange(path, operation, isCreated: operation == "Created", authoritative: true);
                 continue;
             }
 
@@ -2739,9 +2765,7 @@ internal static class RemoteProjector
                 AddFileChange(
                     ToolDisplayHelper.ExtractJsonField(message.Content, "filePath")
                     ?? ToolDisplayHelper.ExtractJsonField(message.Content, "path"),
-                    "Deleted",
-                    0,
-                    0);
+                    "Deleted");
                 continue;
             }
 
@@ -2759,8 +2783,8 @@ internal static class RemoteProjector
                 AddFileChange(
                     diff.FilePath,
                     operation,
-                    CountLines(diff.NewText),
-                    CountLines(diff.OldText));
+                    (diff.OldText, diff.NewText),
+                    TranscriptBuilder.IsCreateDiff(toolName, diff.OldText));
             }
         }
 
@@ -2769,8 +2793,8 @@ internal static class RemoteProjector
         void AddFileChange(
             string? rawPath,
             string operation,
-            int linesAdded,
-            int linesRemoved,
+            (string? OldText, string? NewText)? edit = null,
+            bool isCreated = false,
             bool authoritative = false)
         {
             if (string.IsNullOrWhiteSpace(rawPath))
@@ -2783,29 +2807,33 @@ internal static class RemoteProjector
 
             if (indexes.TryGetValue(canonicalPath, out var existingIndex))
             {
-                var existing = changes[existingIndex];
-                if (authoritative)
-                {
-                    existing.Operation = operation;
-                }
-                else
-                {
-                    existing.Operation = MergeFileOperation(existing.Operation, operation);
-                }
-                existing.LinesAdded += linesAdded;
-                existing.LinesRemoved += linesRemoved;
-                return;
+                var existing = changes[existingIndex].Change;
+                existing.Operation = authoritative ? operation : MergeFileOperation(existing.Operation, operation);
+            }
+            else
+            {
+                existingIndex = indexes[canonicalPath] = changes.Count;
+                changes.Add(new ChangedFile(
+                    new RemoteFileChange
+                    {
+                        Path = displayPath,
+                        FileName = SafeFileName(displayPath),
+                        Operation = operation,
+                    },
+                    canonicalPath,
+                    isCreated,
+                    []));
             }
 
-            indexes[canonicalPath] = changes.Count;
-            changes.Add(new RemoteFileChange
-            {
-                Path = displayPath,
-                FileName = SafeFileName(displayPath),
-                Operation = operation,
-                LinesAdded = linesAdded,
-                LinesRemoved = linesRemoved
-            });
+            if (edit is not { } made)
+                return;
+            // As on the desktop, its first edit says whether it is a new file.
+            var file = changes[existingIndex];
+            if (file.Edits.Count == 0)
+                changes[existingIndex] = file = file with { IsCreated = isCreated };
+            file.Edits.Add(made);
+            file.Change.LinesAdded += CountLines(made.NewText);
+            file.Change.LinesRemoved += CountLines(made.OldText);
         }
     }
 
@@ -2830,7 +2858,7 @@ internal static class RemoteProjector
             _ => "Modified"
         };
 
-    private static string BuildDisplayFileChangePath(string rawPath, string? workingDirectory)
+    internal static string BuildDisplayFileChangePath(string rawPath, string? workingDirectory)
     {
         var path = rawPath.Trim();
         try
@@ -2910,6 +2938,7 @@ internal static class RemoteProjector
             Timestamp = message.Timestamp,
             QuoteAuthor = message.ReplyTo is { } reply ? reply.Author ?? Loc.Author_Lumi : null,
             QuoteText = message.ReplyTo is { } quoted ? MessageReplyFormatter.BuildPreview(quoted) : null,
+            QuoteMessageId = message.ReplyTo?.MessageId,
             Comments = comments is { Count: > 0 } ? comments : null,
             HasOnlyComments = hasOnlyComments,
             InteractionReceipt = message.InteractionReceipt is { } receipt ? new RemoteInteractionReceipt
@@ -2925,6 +2954,10 @@ internal static class RemoteProjector
             CanSendNow = message.SteerDelivery == MessageSteerState.Steering
                          || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
             Attachments = attachments,
+            ReferencedChats = message.ReferencedChats is { Count: > 0 } chats
+                ? chats.Select(static chat => new RemoteChatLink(
+                    chat.ChatId, BoundRequired(chat.Title, RemoteProtocol.MobileTranscriptTitleLimit))).ToList()
+                : null,
             RunOptions = FormatRunOptionsOrNull(message.RunOptions)
         };
     }
@@ -3381,6 +3414,8 @@ internal static class RemoteProjector
 
         foreach (var planned in card.Plan ?? [])
             planned.Title = CompactRequired(planned.Title, minimumLength, ref changed);
+        foreach (var agent in card.Agents ?? [])
+            agent.Title = CompactRequired(agent.Title, minimumLength, ref changed);
     }
 
     private static RemoteChatStatus CompactStatus(
@@ -3666,7 +3701,8 @@ internal static class RemoteProjector
                 FileName = entry.DisplayName ?? SafeFileName(path),
                 Extension = SafeExtension(path),
                 MessageId = canPreview ? message.Id : null,
-                AttachmentIndex = canPreview ? index : null
+                AttachmentIndex = canPreview ? index : null,
+                SizeText = SizeOf(path)
             });
         }
 
@@ -3702,7 +3738,8 @@ internal static class RemoteProjector
                     attachment.Extension,
                     RemoteProtocol.MobileFileExtensionLimit),
                 MessageId = attachment.MessageId,
-                AttachmentIndex = attachment.AttachmentIndex
+                AttachmentIndex = attachment.AttachmentIndex,
+                SizeText = attachment.SizeText
             });
         }
 
@@ -3710,6 +3747,25 @@ internal static class RemoteProjector
             bounded.Add(OmittedAttachment(attachments.Count - retainedCount));
 
         return bounded;
+    }
+
+    /// <summary>
+    /// A local file's size, for its chip; empty for one that is gone, as on the desktop. Not asked of a network path,
+    /// which could keep the phone waiting.
+    /// </summary>
+    private static string? SizeOf(string path)
+    {
+        if (!RemoteAttachmentFiles.TryResolveLocalPath(path, out var local))
+            return null;
+        try
+        {
+            var file = new FileInfo(local);
+            return file.Exists ? ToolDisplayHelper.FormatFileSize(file.Length) : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 
     private static RemoteAttachment OmittedAttachment(int omitted) =>

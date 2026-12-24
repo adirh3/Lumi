@@ -3,6 +3,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Xunit;
 

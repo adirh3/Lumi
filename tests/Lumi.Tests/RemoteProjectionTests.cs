@@ -85,11 +85,10 @@ public sealed class RemoteProjectionTests
         var wake = new JobWakeItem(viewModel, showTimestamps: false);
         Assert.Equal("Watcher", wake.JobName);
         Assert.Equal("Report progress.", wake.Instructions);
-        Assert.Equal("Build complete.", wake.WakeSignal);
-        Assert.Equal("0", wake.ExitCode);
-        Assert.Equal("18:00", wake.StartedText);
-        Assert.Equal("18:01", wake.CompletedText);
-        Assert.Equal("{\"status\":\"passed\"}", wake.OutputText);
+        Assert.Equal("Build complete.", wake.BodyText);
+        Assert.False(wake.IsFailed);
+        Assert.Equal("18:00 – 18:01", wake.RunText);
+        Assert.Equal("{\"status\":\"passed\"}", wake.DisplayOutput);
     }
 
     [Fact]

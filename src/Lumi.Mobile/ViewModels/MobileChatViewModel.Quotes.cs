@@ -196,6 +196,15 @@ public sealed partial class MobileChatViewModel
         }
     }
 
+    /// <summary>An answer's own Reply: the next message quotes the whole of it, or the words selected in it.</summary>
+    internal void ReplyToAnswer(AssistantItemViewModel answer, string? selection)
+    {
+        if (selection is null)
+            ReplyToMessage(answer);
+        else if (ReplyTarget(answer) is { } target)
+            BeginReply(target.MessageId, selection, isSelection: true, target.Author);
+    }
+
     [RelayCommand]
     private void CancelReply()
     {
@@ -291,6 +300,31 @@ public sealed partial class MobileChatViewModel
                 Author = comment.Comment.Author
             },
             comment));
+    }
+
+    /// <summary>A comment written, changed or removed right in the answer.</summary>
+    /// <param name="highlight">The mark of the comment it changes. Null for a new one.</param>
+    internal void ApplyComment(
+        AssistantItemViewModel answer, string quote, string text, StrataCommentHighlight? highlight, bool isRemoval)
+    {
+        if (highlight?.Tag is PendingCommentViewModel comment)
+        {
+            if (isRemoval)
+                RemoveComment(comment);
+            else
+                CurrentComment(comment)?.ApplyText(text.Trim());
+        }
+        else if (!isRemoval && quote.Trim() is { Length: > 0 } words && ReplyTarget(answer) is { } target
+                 && PendingComments.Count < RemoteProtocol.MobileCommentCountLimit)
+        {
+            PendingComments.Add(new PendingCommentViewModel(new RemoteMessageComment
+            {
+                MessageId = target.MessageId, Quote = words, Text = text.Trim(), Author = target.Author
+            }));
+        }
+
+        ClearPendingRetryIfPayloadChanged();
+        UpdateCommentHighlights();
     }
 
     /// <summary>A tap on commented words in an answer opens that comment.</summary>

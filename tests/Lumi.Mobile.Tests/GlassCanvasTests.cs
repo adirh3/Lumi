@@ -28,34 +28,44 @@ public sealed class GlassCanvasTests
     public Task FinalAnswerCopiesItsTextAndConfirmsOnTheTap() =>
         RunChatAsync(Turn(finalAnswerId: "answer"), async (_, view, window) =>
         {
-            var copy = Assert.Single(Named<Button>(view, "CopyAnswerButton"), button => button.IsEffectivelyVisible);
-            Assert.Equal("answer", Assert.IsType<AssistantItemViewModel>(copy.DataContext).Id);
+            var copy = Assert.Single(Named<Button>(view, "PART_CopyButton"), button => button.IsEffectivelyVisible);
+            var answer = copy.FindAncestorOfType<StrataChatMessage>()!;
+            Assert.Equal("answer", Assert.IsType<AssistantItemViewModel>(answer.DataContext).Id);
             Assert.True(copy.Bounds.Width >= 48 && copy.Bounds.Height >= 48);
-            Assert.DoesNotContain(Named<Button>(view, "ShareAnswerButton"), button => button.IsEffectivelyVisible);
+            // A long press selects words here, so the desktop's menu isn't offered, nor what this phone can't do.
+            foreach (var name in new[] { "PART_ShareButton", "PART_MoreButton", "PART_EditButton", "PART_RegenerateButton" })
+                Assert.DoesNotContain(Named<Button>(view, name), button => button.IsEffectivelyVisible);
+            Assert.Null(answer.ContextMenu);
             // Without share, the footer follows the copy glyph by the same short step.
-            var copyGlyph = copy.GetVisualDescendants().OfType<Viewbox>().First(box => box.IsEffectivelyVisible);
-            var glyphRight = copyGlyph.TranslatePoint(new Point(copyGlyph.Bounds.Width, 0), view)!.Value.X;
-            var footer = Assert.Single(Named<TextBlock>(view, "AnswerFooter"), item => item.IsEffectivelyVisible);
-            Assert.InRange(footer.TranslatePoint(default, view)!.Value.X - glyphRight, 10, 14);
+            Assert.InRange(FooterLeft(view) - Glyph(copy, view).Right, 10, 14);
 
             copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Contains("copied", copy.Classes);
-
             await SettleAsync(window);
-            Assert.Contains("copied", copy.Classes);
+            Assert.Contains(":copied", answer.Classes);
             Assert.Equal(FinalAnswer, await TopLevel.GetTopLevel(view)!.Clipboard!.TryGetTextAsync());
 
-            await Task.Delay(1700);
+            await Task.Delay(2100);
             Dispatcher.UIThread.RunJobs();
-            Assert.DoesNotContain("copied", copy.Classes);
+            Assert.DoesNotContain(":copied", answer.Classes);
         });
+
+    /// <summary>Where an action's glyph shows: its 16-unit drawing at the phone's larger size.</summary>
+    private static Rect Glyph(Button host, Visual view)
+    {
+        var glyph = host.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().First(path => path.IsEffectivelyVisible);
+        return new Rect(glyph.TranslatePoint(default, view)!.Value, glyph.TranslatePoint(new Point(glyph.Bounds.Width, glyph.Bounds.Height), view)!.Value);
+    }
+
+    private static double FooterLeft(Visual view) =>
+        Assert.Single(view.GetVisualDescendants().OfType<Grid>(), row => row.Name == "PART_MetaRow" && row.IsEffectivelyVisible)
+            .TranslatePoint(default, view)!.Value.X;
 
     [Fact]
     public Task StreamingAndPreambleAnswersOfferNoActions() =>
         RunChatAsync(Turn(finalAnswerId: null, streaming: true), (_, view, _) =>
         {
             Assert.NotEmpty(view.GetVisualDescendants().OfType<StrataMarkdown>());
-            Assert.DoesNotContain(Named<Button>(view, "CopyAnswerButton"), button => button.IsEffectivelyVisible);
+            Assert.DoesNotContain(Named<Button>(view, "PART_CopyButton"), button => button.IsEffectivelyVisible);
             return Task.CompletedTask;
         });
 
@@ -68,26 +78,20 @@ public sealed class GlassCanvasTests
         {
             await RunChatAsync(Turn(finalAnswerId: "answer"), (model, view, _) =>
             {
-                var button = Assert.Single(Named<Button>(view, "ShareAnswerButton"), item => item.IsEffectivelyVisible);
+                var button = Assert.Single(Named<Button>(view, "PART_ShareButton"), item => item.IsEffectivelyVisible);
                 // Two full targets, yet the glyphs sit a short step apart, as the desktop's actions do, with
                 // the copy glyph on the answer's text edge and the footer a short step after share.
-                var copy = Assert.Single(Named<Button>(view, "CopyAnswerButton"), item => item.IsEffectivelyVisible);
+                var copy = Assert.Single(Named<Button>(view, "PART_CopyButton"), item => item.IsEffectivelyVisible);
                 Assert.True(button.Bounds.Width >= 48 && button.Bounds.Height >= 48);
                 Assert.True(copy.Bounds.Width >= 48 && copy.Bounds.Height >= 48);
-                Rect Glyph(Button host)
-                {
-                    var glyph = host.GetVisualDescendants().OfType<Viewbox>().First(box => box.IsEffectivelyVisible);
-                    return new Rect(glyph.TranslatePoint(default, view)!.Value, glyph.Bounds.Size);
-                }
-                var copyGlyph = Glyph(copy);
-                var shareGlyph = Glyph(button);
+                var copyGlyph = Glyph(copy, view);
+                var shareGlyph = Glyph(button, view);
                 Assert.InRange(shareGlyph.Center.X - copyGlyph.Center.X, 29, 31);
                 Assert.InRange(shareGlyph.Left - copyGlyph.Right, 9, 13);
                 var text = view.GetVisualDescendants().OfType<StrataMarkdown>()
                     .First(markdown => markdown.DataContext == copy.DataContext);
                 Assert.InRange(copyGlyph.Left - text.TranslatePoint(default, view)!.Value.X, -1.5, 1.5);
-                var footer = Assert.Single(Named<TextBlock>(view, "AnswerFooter"), item => item.IsEffectivelyVisible);
-                Assert.InRange(footer.TranslatePoint(default, view)!.Value.X - shareGlyph.Right, 10, 14);
+                Assert.InRange(FooterLeft(view) - shareGlyph.Right, 10, 14);
                 // The targets meet but never overlap, so every tap lands on exactly one of them.
                 Assert.InRange(button.TranslatePoint(default, view)!.Value.X - copy.TranslatePoint(new Point(copy.Bounds.Width, 0), view)!.Value.X, -0.5, 0.5);
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -534,7 +538,7 @@ public sealed class GlassCanvasTests
         Items =
         [
             new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Help me out" },
-            new() { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = FinalAnswer, IsStreaming = streaming }
+            new() { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = FinalAnswer, IsStreaming = streaming, Timestamp = DateTimeOffset.Now }
         ]
     };
 

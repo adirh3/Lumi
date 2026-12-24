@@ -78,16 +78,8 @@ internal static class RemoteGitChangesService
         var diff = await GitService.GetReadOnlyDiffAsync(
             scope.Repository, path, RemoteProtocol.GitFileLimit,
             RemoteProtocol.GitDiffCharacterLimit, cancellationToken).ConfigureAwait(false);
-        var lines = 0;
-        for (var index = 0; index < diff.Text.Length; index++)
-        {
-            if (diff.Text[index] == '\n' && ++lines == RemoteProtocol.GitDiffLineLimit
-                && index + 1 < diff.Text.Length)
-            {
-                diff = (diff.Text[..(index + 1)], true);
-                break;
-            }
-        }
+        var (text, isCut) = BoundDiff(diff.Text);
+        diff = (text, diff.Truncated || isCut);
         var document = UnifiedDiffBuilder.BuildFromUnifiedDiff(diff.Text);
         return new RemoteGitDiff
         {
@@ -99,5 +91,20 @@ internal static class RemoteGitChangesService
                     ? Loc.Remote_GitNoTextDiff
                     : null
         };
+    }
+
+    /// <summary>As much of a diff as a phone draws.</summary>
+    internal static (string Text, bool IsTruncated) BoundDiff(string diff)
+    {
+        const int limit = RemoteProtocol.GitDiffCharacterLimit;
+        var end = diff.Length <= limit ? diff.Length : char.IsHighSurrogate(diff[limit - 1]) ? limit - 1 : limit;
+        var lines = 0;
+        for (var index = 0; index < end; index++)
+        {
+            if (diff[index] == '\n' && ++lines == RemoteProtocol.GitDiffLineLimit)
+                end = index + 1;
+        }
+
+        return (diff[..end], end < diff.Length);
     }
 }

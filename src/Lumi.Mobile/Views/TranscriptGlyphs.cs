@@ -125,17 +125,3 @@ public sealed class FileTypeIconConverter : IValueConverter
         });
     }
 }
-
-/// <summary>A file's type in a word for its chip ("PNG", "MD"), where the desktop shows its size.</summary>
-public sealed class FileTypeLabelConverter : IValueConverter
-{
-    public static readonly FileTypeLabelConverter Instance = new();
-
-    public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        value is string extension && extension.TrimStart('.') is { Length: > 0 } bare
-            ? bare.ToUpperInvariant()
-            : null;
-
-    public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-        throw new NotSupportedException();
-}

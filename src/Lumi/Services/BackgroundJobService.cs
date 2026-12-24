@@ -22,10 +22,10 @@ internal sealed class BackgroundJobDeliveryInvalidatedException : Exception
 public sealed class BackgroundJobService : IDisposable
 {
     /// <summary>How a time job's wake begins; a job wake in the transcript reads it as a scheduled run.</summary>
-    internal const string ScheduledRunContextPrefix = "Scheduled background job run at ";
+    internal const string ScheduledRunContextPrefix = Lumi.UI.JobWakeWords.ScheduledPrefix;
 
     /// <summary>How a chat-event job run from the Jobs page begins its wake.</summary>
-    internal const string ManualChatEventRunContextPrefix = "Chat-event background job was run manually at ";
+    internal const string ManualChatEventRunContextPrefix = Lumi.UI.JobWakeWords.RunManuallyPrefix;
 
     private static readonly TimeSpan MaxWallClockWaitSlice = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SchedulerRetryDelay = TimeSpan.FromSeconds(15);
@@ -1433,7 +1433,7 @@ public sealed class BackgroundJobService : IDisposable
 
     /// <summary>
     /// What a chat event's wake says. A job wake in the transcript reads its first line
-    /// (<see cref="Lumi.ViewModels.JobWakeItem"/>) to name the source chat and its event, so keep the two in step.
+    /// (<see cref="Lumi.UI.JobWakeWords"/>) to name the source chat and its event, so keep the two in step.
     /// </summary>
     internal static string BuildChatEventTriggerContext(ChatLifecycleEvent chatEvent)
     {

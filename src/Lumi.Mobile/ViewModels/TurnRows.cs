@@ -1,19 +1,22 @@
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
 /// <summary>A turn as the phone lists it: each card a row of its own, and the files it changed.</summary>
+/// <param name="FilesId">What the PC finds the files by (<see cref="RemoteTranscriptTurn.FileChangesId"/>).</param>
 /// <param name="Fold">What the phone itself folded, for a PC without cards.</param>
 internal sealed record TurnRows(
     IReadOnlyList<RemoteTranscriptItem> Rows,
     IReadOnlyList<RemoteFileChange> FileChanges,
     int FileChangeCount,
+    string? FilesId = null,
     TurnFold? Fold = null)
 {
     public static TurnRows Of(RemoteTranscriptTurn turn) => turn.HasWorkCards
-        ? new(turn.Items.SelectMany(RowsOf).ToList(), turn.FileChanges ?? [], turn.FileChangeCount)
+        ? new(turn.Items.SelectMany(RowsOf).ToList(), turn.FileChanges ?? [], turn.FileChangeCount, turn.FileChangesId)
         : WorkWithoutCards.RowsOf(turn);
 
     public static RemoteTranscriptItem RowOf(RemoteWorkCard card) =>
@@ -48,7 +51,7 @@ internal static class WorkWithoutCards
         var line = FoldOver(turn, folded);
         var shown = rows.Where((_, index) => !folded.Contains(index)).ToList();
         shown.Insert(folded.Min(), TurnRows.RowOf(line));
-        return new TurnRows(shown, files, files.Count, new TurnFold(line.Id, rows.Where((_, index) => folded.Contains(index)).ToList()));
+        return new TurnRows(shown, files, files.Count, Fold: new TurnFold(line.Id, rows.Where((_, index) => folded.Contains(index)).ToList()));
     }
 
     /// <summary>The steps such a PC reports, as a card lists them.</summary>
@@ -159,14 +162,6 @@ internal static class WorkWithoutCards
         _ => Strings.Get("ActionCountMany", count)
     };
 
-    private static string FormatDuration(double? milliseconds)
-    {
-        if (milliseconds is null or <= 0)
-            return "";
-
-        var seconds = Math.Max(1, (int)Math.Round(milliseconds.Value / 1000));
-        return seconds < 60
-            ? Strings.Get("DurationSeconds", seconds)
-            : Strings.Get("DurationMinutesSeconds", seconds / 60, seconds % 60);
-    }
+    private static string FormatDuration(double? milliseconds) =>
+        milliseconds is > 0 and { } worked ? UIText.Duration(TimeSpan.FromMilliseconds(worked)) : "";
 }

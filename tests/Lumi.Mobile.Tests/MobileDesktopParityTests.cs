@@ -111,7 +111,7 @@ public sealed class MobileDesktopParityTests
         }));
         Assert.Equal("Review this report.", row.Text);
         Assert.Equal("Quarterly report.pdf", Assert.Single(row.Attachments).FileName);
-        Assert.Equal(path, row.Attachments[0].Path);
+        Assert.Equal(path, row.Attachments[0].File.Path);
         Assert.DoesNotContain(path, row.Text);
     }
 
@@ -175,20 +175,18 @@ public sealed class MobileDesktopParityTests
     public void LegacyJobWakeBecomesAnEventWithDetailsAndNotAUserBubble()
     {
         const string content = "Background job triggered: Build watcher\n\nJob instructions:\nReport the build.\n\nTrigger context:\nWake script exited with code 0.\nStarted: 18:00\nCompleted: 18:01\nBuild finished.\nFull script output:\n{\"status\":\"passed\"}\n\nRespond as Lumi";
-        JobWakeItemViewModel? opened = null;
+        string? opened = null;
         var wake = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(
             new RemoteTranscriptItem
             {
                 Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
                 Author = "Lumi Job - Build watcher", Text = content
-            }, openJobWake: item => opened = item));
-        Assert.Equal("Build watcher", wake.Details.JobName);
-        Assert.Equal("Build finished.", wake.Summary);
-        Assert.Equal("0", wake.Details.ExitCode);
-        Assert.Equal("{\"status\":\"passed\"}", wake.Details.OutputText);
-        Assert.True(wake.HasInstructions);
-        wake.OpenCommand.Execute(null);
-        Assert.Same(wake, opened);
+            }, messages: new MessageSource { OpenJob = name => opened = name }));
+        Assert.Equal(("Build watcher", "Wake script finished", "Build finished."), (wake.JobName, wake.ReasonText, wake.BodyText));
+        Assert.Equal(("Report the build.", "18:00 – 18:01", "{\"status\":\"passed\"}"), (wake.Instructions, wake.RunText, wake.DisplayOutput));
+        Assert.False(wake.CanOpenSourceChat);
+        wake.OpenJobCommand.Execute(null);
+        Assert.Equal("Build watcher", opened);
         Assert.IsType<UserTurnItemViewModel>(TranscriptItemFactory.Create(
             new RemoteTranscriptItem { Kind = RemoteProtocol.ItemKinds.User, Author = "You", Text = content }));
     }
@@ -200,24 +198,29 @@ public sealed class MobileDesktopParityTests
         var item = new RemoteTranscriptItem
         {
             Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
-            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = "Pending, 1 of 2 approvals."
+            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = "Pending, 1 of 2 approvals.", Timestamp = DateTimeOffset.Now
         };
         using var line = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(item));
-        Assert.True(line.IsStatusLine);
-        Assert.Equal(ChatSessionStrings.Get("JobStatusLineCaption"), line.Caption);
-        Assert.Equal("Pending, 1 of 2 approvals.", line.Summary);
+        Assert.True(line is { IsStatusLine: true, HasTimestamp: false, HasDuration: false });
+        Assert.StartsWith("Checked ", line.ReasonText);
+        Assert.Equal("Pending, 1 of 2 approvals.", line.BodyText);
 
+        var changed = 0;
+        line.PropertyChanged += (_, _) => changed++;
+        line.Update(item);
+        Assert.Equal(0, changed);
         line.Update(new RemoteTranscriptItem
         {
             Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
-            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = ""
+            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = "", JobRunCount = 3
         });
-        Assert.Equal(ChatSessionStrings.Get("JobStatusLineNoStatus"), line.Summary);
+        Assert.Equal(1, changed);
+        Assert.Equal(("No change since the last update.", "3 checks, nothing new"), (line.BodyText, line.DurationText));
 
         using var reply = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(
             new RemoteTranscriptItem { Id = "wake2", Kind = RemoteProtocol.ItemKinds.User, Author = "Lumi Job - BAMI watch", Text = content }));
         Assert.False(reply.IsStatusLine);
-        Assert.NotEqual(ChatSessionStrings.Get("JobStatusLineCaption"), reply.Caption);
+        Assert.Equal("Background job woke this chat", reply.ReasonText);
     }
 
     [Fact]
@@ -262,32 +265,30 @@ public sealed class MobileDesktopParityTests
         await sending;
     }
 
+    /// <summary>A wake knows its job by name only, so this chat's own is opened before another of that name.</summary>
     [Fact]
-    public void JobDetailsCloseWhenTheSameChatSurfaceIsReset()
+    public void AWakesJobOpensAmongTheJobs()
     {
-        var chat = new MobileChatViewModel(new RecordingSink());
         var chatId = Guid.NewGuid();
-        chat.Reset(chatId, "Job");
-        chat.ApplyTranscript(new RemoteTranscript
+        var mine = Guid.NewGuid();
+        var library = new LibraryViewModel(new RecordingSink());
+        library.Apply(new RemoteLibrary
         {
-            ChatId = chatId,
-            Revision = 1,
-            Turns = [new RemoteTranscriptTurn
-            {
-                Id = "turn",
-                Items = [new RemoteTranscriptItem
-                {
-                    Id = "wake", Kind = RemoteProtocol.ItemKinds.User, Author = "Lumi Job - Watcher",
-                    Text = "Background job triggered: Watcher\nJob instructions:\nReport progress."
-                }]
-            }]
+            Jobs =
+            [
+                new RemoteJob { Id = Guid.NewGuid(), Name = "Watcher", ChatId = Guid.NewGuid() },
+                new RemoteJob { Id = mine, Name = "Watcher", ChatId = chatId }
+            ]
         });
-        Assert.IsType<JobWakeItemViewModel>(chat.Turns[0].Items[0]).OpenCommand.Execute(null);
-        Assert.True(chat.IsJobWakeSheetOpen);
-        Assert.True(chat.HasOpenSheet);
-        chat.Reset(chatId, "Job");
-        Assert.False(chat.IsJobWakeSheetOpen);
-        Assert.Null(chat.SelectedJobWake);
+        library.RequestScope(LibraryScope.Jobs);
+        library.SearchText = "something else";
+
+        library.OpenJob("Watcher", chatId);
+        Assert.Equal(mine.ToString(), library.ViewedEntry?.Identifier, ignoreCase: true);
+        library.CloseViewCommand.Execute(null);
+        library.OpenJob("A job since deleted", chatId);
+        Assert.Null(library.ViewedEntry);
+        Assert.Equal(2, library.Entries.Count);
     }
 
     [Theory]

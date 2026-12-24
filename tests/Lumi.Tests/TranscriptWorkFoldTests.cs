@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Xunit;
 
@@ -781,8 +782,8 @@ public sealed class TranscriptWorkFoldTests
     [InlineData(120, "2m")]
     [InlineData(3600, "1h")]
     [InlineData(3900, "1h 5m")]
-    public void FormatWorkDuration_IsCompact(double seconds, string expected)
-        => Assert.Equal(expected, TranscriptBuilder.FormatWorkDuration(TimeSpan.FromSeconds(seconds)));
+    public void AWorkDurationIsCompact(double seconds, string expected)
+        => Assert.Equal(expected, UIText.Duration(TimeSpan.FromSeconds(seconds)));
 
     private static ChatMessage Assistant(string content, string? apiCallId = null)
         => new() { Role = "assistant", Content = content, ApiCallId = apiCallId };

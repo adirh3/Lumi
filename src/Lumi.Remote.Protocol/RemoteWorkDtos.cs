@@ -41,6 +41,16 @@ public sealed class RemoteWorkCard
     /// <summary>The plan a group at work follows: the steps around the current one.</summary>
     public List<RemotePlanStep>? Plan { get; set; }
 
+    /// <summary>Who works on it: the one agent of an <c>agent</c> card, or all those of an <c>agents</c> card.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteAgentRun>? Agents { get; set; }
+    /// <summary>The chat a <c>chat</c> chip opens.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ChatId { get; set; }
+
+    /// <summary>The file a finished step edited, whose <see cref="RemoteActivityDetails.Diff"/> can be read.</summary>
+    public string? EditedFile { get; set; }
+
     /// <summary>
     /// Changes whenever what the card holds does, so an open card reads it again. Not with the text of a thought being
     /// written or a command still running, which is streamed instead (<see cref="RemoteEventSubscription.OpenWork"/>).
@@ -82,12 +92,54 @@ public sealed class RemoteWorkStep
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsOpen { get; set; }
 
+    /// <summary>As <see cref="RemoteWorkCard.EditedFile"/>.</summary>
+    public string? EditedFile { get; set; }
+
     /// <summary>The steps of a plan. Null for any other step.</summary>
     public List<RemotePlanStep>? Plan { get; set; }
+
+    /// <summary>For an agent read whole, how it stands by then.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteAgentRun? Agent { get; set; }
 
     /// <summary>Some of what the step was given or reported was left out; reading it alone brings that.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasMore { get; set; }
+}
+
+/// <summary>An agent Lumi gave part of the work, as its line shows it. What it was asked and what it answered is read by its id.</summary>
+public sealed class RemoteAgentRun
+{
+    public string Id { get; set; } = "";
+    /// <summary>What kind of agent: "Code review".</summary>
+    public string Name { get; set; } = "";
+    /// <summary>What it works on.</summary>
+    public string Title { get; set; } = "";
+    /// <summary>The letter and the chart colour (from 1) that stand for its kind.</summary>
+    public string Initial { get; set; } = "";
+    public int Accent { get; set; } = 1;
+    /// <summary>InProgress | Failed | Stopped. Null once it completed.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Status { get; set; }
+    public string StatusText { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? DurationMs { get; set; }
+    /// <summary>When it started, while it is still at work.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? StartedAt { get; set; }
+}
+
+/// <summary>What a step, or a whole turn, changed in a file.</summary>
+public sealed class RemoteFileDiff
+{
+    public string Path { get; set; } = "";
+    /// <summary>As <see cref="RemoteFileChange.Operation"/>.</summary>
+    public string Operation { get; set; } = "Modified";
+    /// <summary>The diff to draw, or in words why there is none.</summary>
+    public string UnifiedDiff { get; set; } = "";
+    /// <summary>This is only the beginning of it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsTruncated { get; set; }
 }
 
 public sealed class RemotePlanStep

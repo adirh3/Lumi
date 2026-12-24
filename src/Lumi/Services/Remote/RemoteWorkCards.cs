@@ -1,11 +1,15 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
+using StrataTheme.Diff;
 
 namespace Lumi.Services.Remote;
 
@@ -22,9 +26,13 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     /// </summary>
     public static RemoteTranscriptItem PlaceFor(ChatMessage message) => WorkRow(message.Id.ToString("N"));
 
-    /// <summary>The first row the fold with this id covers, by which its exchange is found. Null for any other card.</summary>
+    /// <summary>The first row the fold with this id covers. Null for any other card.</summary>
     public static string? FirstRowOf(string cardId) =>
         cardId.StartsWith(FoldPrefix, StringComparison.Ordinal) ? cardId[FoldPrefix.Length..] : null;
+
+    /// <summary>The message by which the exchange of a card, or of a list of changed files, is found.</summary>
+    public static string MessageOf(string cardId) =>
+        cardId.StartsWith(FilesPrefix, StringComparison.Ordinal) ? cardId[FilesPrefix.Length..] : FirstRowOf(cardId) ?? cardId;
 
     /// <summary>A row whose fold is read: <see cref="Apply"/> then leaves the turn only what that fold covers.</summary>
     private string? OpenFoldOf { get; init; }
@@ -45,28 +53,37 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
         var chatIsWorking = transcript.IsLatestWindow
                             && (transcript.Status.IsBusy || transcript.Status.IsStreaming);
+        var shownSkills = new ShownSkills();
+        var skillsShownUpTo = 0;
         foreach (var turn in transcript.Turns)
         {
             turn.HasWorkCards = true;
             if (FindExchange(turn, messages, positions) is not (var start, var end))
                 continue;
 
+            for (; skillsShownUpTo < start; skillsShownUpTo++)
+                shownSkills.Take(messages[skillsShownUpTo]);
             var exchange = new Exchange(messages, start, end);
             var isWorking = chatIsWorking && end == messages.Count;
-            Arrange(turn, exchange, Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: false));
+            Arrange(turn, exchange, Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: false, shownSkills));
             if (isWorking || OpenFoldOf is not null)
                 continue;
 
             // As on the desktop, what the turn changed is listed once it ends.
-            var changes = RemoteProjector.BuildFileChanges(
-                exchange.Where(static message => message.Role == "tool").ToList(), workingDirectory);
+            var steps = exchange.Where(static message => message.Role == "tool").ToList();
+            var changes = FilesOf(steps, workingDirectory);
             if (changes.Count > 0)
             {
-                turn.FileChanges = changes;
+                turn.FileChanges = changes.Select(static file => file.Change).ToList();
                 turn.FileChangeCount = changes.Count;
+                turn.FileChangesId = FilesPrefix + steps[0].Id.ToString("N");
             }
         }
     }
+
+    /// <summary>The files an exchange changed. As on the desktop, those Lumi edited come before those that changed otherwise.</summary>
+    private static List<RemoteProjector.ChangedFile> FilesOf(IReadOnlyList<ChatMessage> steps, string? workingDirectory) =>
+        RemoteProjector.CollectFileChanges(steps, workingDirectory).OrderBy(static file => file.Edits.Count == 0).ToList();
 
     /// <summary>
     /// What an opened card lists, or a step with all it holds. <paramref name="messages"/> is the
@@ -153,6 +170,90 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         return null;
     }
 
+    /// <summary>
+    /// The diff of a file: the one at <paramref name="place"/> in the list of those an exchange changed, or the one a
+    /// step edited. <paramref name="messages"/> is that exchange. Null when there is none (any more).
+    /// </summary>
+    /// <param name="stepId">The step, unless <paramref name="cardId"/> is a step by itself.</param>
+    public async Task<RemoteActivityDetails?> BuildDiffAsync(
+        Guid chatId,
+        IReadOnlyList<ChatMessage> messages,
+        string cardId,
+        string? stepId,
+        int place,
+        bool isWorking,
+        string? workingDirectory,
+        CancellationToken cancellationToken)
+    {
+        var diff = cardId.StartsWith(FilesPrefix, StringComparison.Ordinal)
+            ? FilesOf(messages.Where(static message => message.Role == "tool").ToList(), workingDirectory).ElementAtOrDefault(place) is { } file
+                ? await DiffOfAsync(file, cancellationToken).ConfigureAwait(false)
+                : null
+            : EditOf(messages, cardId, stepId, isWorking) is { } step
+                ? DiffOf(step, workingDirectory)
+                : null;
+        return diff is null ? null : new RemoteActivityDetails { ChatId = chatId, ActivityId = cardId, Diff = diff };
+    }
+
+    private ToolCallItem? EditOf(IReadOnlyList<ChatMessage> messages, string cardId, string? stepId, bool isWorking)
+    {
+        var exchange = new Exchange(messages, 0, messages.Count);
+        return Build(exchange, isWorking, runningBackgroundToolCallIds: null, wholeRuns: false)
+            .Where(built => exchange.CardIdOf(built.Item) == cardId)
+            .SelectMany(static built => built.Item switch
+            {
+                SingleToolItem single => [single.Inner],
+                ToolGroupItem group => group.ToolCalls,
+                _ => (IEnumerable<ToolCallItemBase>)[],
+            })
+            .OfType<ToolCallItem>()
+            .FirstOrDefault(call => call.HasDiff && (stepId is null || call.StableId == stepId));
+    }
+
+    private static async Task<RemoteFileDiff> DiffOfAsync(RemoteProjector.ChangedFile file, CancellationToken cancellationToken)
+    {
+        // As on the desktop, a file made some other way shows what is in it now.
+        IReadOnlyList<(string? OldText, string? NewText)> edits = file.Edits;
+        var isCut = false;
+        if (file is { IsCreated: true, Edits.Count: 0 })
+        {
+            try
+            {
+                if (await FilePreviewText.ReadAsync(file.FullPath, cancellationToken).ConfigureAwait(false) is { } text)
+                {
+                    edits = [(null, text.Text)];
+                    isCut = text.IsTruncated;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+            {
+                // Gone or in use, it has nothing to show.
+            }
+        }
+
+        var diff = DiffOf(file.Change.Path, file.Change.Operation, edits, file.IsCreated);
+        diff.IsTruncated |= isCut;
+        return diff;
+    }
+
+    private static RemoteFileDiff DiffOf(ToolCallItem step, string? workingDirectory)
+    {
+        var isCreated = step.DiffToolName is { } tool && ToolDisplayHelper.IsFileCreateTool(tool);
+        return DiffOf(
+            RemoteProjector.BuildDisplayFileChangePath(step.DiffFilePath ?? "", workingDirectory),
+            isCreated ? "Created" : "Modified",
+            step.DiffEdits ?? [],
+            isCreated);
+    }
+
+    private static RemoteFileDiff DiffOf(
+        string path, string operation, IReadOnlyList<(string? OldText, string? NewText)> edits, bool isCreated)
+    {
+        var (text, isTruncated) = RemoteGitChangesService.BoundDiff(
+            UnifiedDiffBuilder.ToUnifiedDiff(UnifiedDiffBuilder.BuildFromEdits(edits, isCreated)));
+        return new RemoteFileDiff { Path = path, Operation = operation, UnifiedDiff = text, IsTruncated = isTruncated };
+    }
+
     /// <summary>Drops the rows up to and with this one, which finished work leaves as they are. False when there is none.</summary>
     private static bool SkipThrough(List<RemoteTranscriptItem> rows, string id)
     {
@@ -174,11 +275,13 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     // ── What the desktop makes of an exchange ───────────────────────────────
 
     /// <param name="wholeRuns">Agents' runs come with their answers, which only an opened card shows.</param>
+    /// <param name="shownSkills">The skills earlier exchanges showed, which this one doesn't repeat.</param>
     private List<(TranscriptItem Item, TurnSummaryItem? Summary)> Build(
         Exchange exchange,
         bool isWorking,
         IReadOnlySet<string>? runningBackgroundToolCallIds,
-        bool wholeRuns)
+        bool wholeRuns,
+        ShownSkills? shownSkills = null)
     {
         var builder = new TranscriptBuilder(
             dataStore,
@@ -198,7 +301,10 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 .ToDictionary(static calls => calls.Key, static calls => calls.First().ToolStartedAt ?? calls.First().Timestamp));
         }
 
-        builder.BeginRebuild(forkOrigin: null, asLive: isWorking);
+        builder.BeginRebuild(
+            forkOrigin: null,
+            shownSkills is null ? null : new TranscriptSeed(0, shownSkills.Names, new Dictionary<string, int>()),
+            asLive: isWorking);
         var calls = new HashSet<string>(StringComparer.Ordinal);
         foreach (var message in exchange)
         {
@@ -230,7 +336,8 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
     /// <summary>
     /// A message as the work around it needs it. What people and Lumi wrote only marks a place and a time there,
-    /// and a step's pictures would be decoded for thumbnails, so neither goes along.
+    /// and a step's pictures would be decoded for thumbnails, so neither goes along. The skills it used do: one it
+    /// shows isn't shown again where Lumi loads it.
     /// </summary>
     private static ChatMessage ForWork(ChatMessage message)
     {
@@ -252,6 +359,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             Timestamp = message.Timestamp,
             IsProgress = message.IsProgress,
             IsStreaming = message.IsStreaming,
+            ActiveSkills = message.ActiveSkills,
         };
     }
 
@@ -275,7 +383,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         {
             var cardId = exchange.CardIdOf(item);
             var rowId = exchange.RowIdOf(item);
-            // What else the desktop shows between them, such as a loaded skill's chip, isn't a row here.
+            // Whatever else the desktop shows between them isn't a row here.
             if (rowId is null || cardId is null && !rows.ContainsKey(rowId))
                 continue;
 
@@ -335,6 +443,8 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
     private const string WorkRowPrefix = "activity-";
     private const string FoldPrefix = "fold-";
+    private const string FilesPrefix = "files-";
+    private const string ChipPrefix = "chip-";
 
     private static RemoteTranscriptItem WorkRow(string firstCardId) => new()
     {
@@ -386,6 +496,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 Meta = single.Meta,
                 Icon = single.IconKey,
                 HasFailures = single.HasError,
+                EditedFile = EditedBy(single.Inner),
             },
             ToolGroupItem { IsSingleTool: true } single => new RemoteWorkCard
             {
@@ -413,25 +524,33 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             },
             SubagentToolCallItem agent => new RemoteWorkCard
             {
-                Kind = RemoteProtocol.WorkCardKinds.Step,
-                Label = agent.Title,
-                Meta = MetaOf(agent),
-                Icon = TranscriptIcons.Agent,
+                Kind = RemoteProtocol.WorkCardKinds.Agent,
                 IsActive = agent.IsActive,
                 HasFailures = agent.IsFailed,
+                Agents = [ToRun(agent)],
             },
             SubagentGroupItem agents => new RemoteWorkCard
             {
+                Kind = RemoteProtocol.WorkCardKinds.Agents,
                 Label = agents.HeaderLabel,
                 Meta = agents.Meta,
-                Icon = TranscriptIcons.Agent,
                 IsActive = agents.IsActive,
+                IsOpen = agents.IsExpanded,
                 HasFailures = agents.HasFailed,
                 Progress = agents.HasProgressValue ? Math.Round(agents.ProgressValue, 1) : null,
-                Steps = AtWork(agents),
-                MoreRunning = agents.RunningCount > AtWorkLimit
-                    ? string.Format(Localization.Loc.ToolGroup_MoreRunning, agents.RunningCount - AtWorkLimit)
-                    : null,
+                Agents = agents.Subagents.Take(RemoteProtocol.WorkStepCountLimit).Select(ToRun).ToList(),
+            },
+            SkillLoadedItem skill => new RemoteWorkCard
+            {
+                Kind = RemoteProtocol.WorkCardKinds.Skill,
+                Label = skill.Chip.Name,
+                Meta = skill.Chip.Description,
+            },
+            LinkedChatItem chat => new RemoteWorkCard
+            {
+                Kind = RemoteProtocol.WorkCardKinds.Chat,
+                Label = chat.Chip.Title,
+                ChatId = chat.Chip.ChatId,
             },
             _ => throw new ArgumentException($"{item.GetType().Name} is no work.", nameof(item)),
         };
@@ -459,29 +578,18 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         return steps.Count > 0 ? steps : null;
     }
 
-    private static List<RemoteWorkStep>? AtWork(SubagentGroupItem agents)
+    private static RemoteAgentRun ToRun(SubagentToolCallItem agent) => new()
     {
-        var steps = agents.Subagents.Where(static agent => agent.IsActive).Take(AtWorkLimit).Select(static agent => new RemoteWorkStep
-        {
-            Id = agent.StableId,
-            Name = Clip(agent.Title),
-            Detail = Clip(MetaOf(agent)),
-            Icon = TranscriptIcons.Agent,
-            Status = "InProgress",
-            StartedAt = agent.StartedAt,
-        }).ToList();
-        return steps.Count > 0 ? steps : null;
-    }
-
-    // A run's card on the desktop has room for who works on it and what it does now; a chip shows the one that matters.
-    private static string? MetaOf(SubagentToolCallItem agent)
-    {
-        if (agent.IsActive)
-            return agent.LatestActivityText is { Length: > 0 } doing ? doing : agent.AgentSubtitle;
-
-        var parts = new[] { agent.AgentSubtitle, agent.DurationText };
-        return string.Join(" · ", parts.Where(static part => !string.IsNullOrWhiteSpace(part)));
-    }
+        Id = agent.StableId,
+        Name = Clip(agent.DisplayName) ?? "",
+        Title = Clip(agent.Title) ?? "",
+        Initial = agent.Initial,
+        Accent = agent.AccentIndex,
+        Status = agent.IsCompleted ? null : agent.Status.ToString(),
+        StatusText = agent.StatusText,
+        DurationMs = agent.DurationMs > 0 && !agent.IsActive ? agent.DurationMs : null,
+        StartedAt = agent.IsActive ? agent.StartedAt : null,
+    };
 
     // ── Steps ───────────────────────────────────────────────────────────────
 
@@ -512,6 +620,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 SetProgress(step, tool.Status, tool.DurationMs, tool.RunningSince);
                 step.Parameters = Take(step, tool.InputParameters, detail);
                 step.Result = Take(step, tool.ResultText, detail);
+                step.EditedFile = EditedBy(tool);
                 break;
 
             case TerminalPreviewItem terminal:
@@ -539,20 +648,26 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         return step;
     }
 
+    private static string? EditedBy(ToolCallItemBase call) =>
+        call is ToolCallItem { HasDiff: true, DiffFilePath: { } path } ? Clip(ToolDisplayHelper.GetDisplayFileName(path)) : null;
+
     private static RemoteWorkStep ToStep(SubagentToolCallItem agent, Exchange exchange, StepDetail detail)
     {
         var step = new RemoteWorkStep
         {
             Id = agent.StableId,
             Name = Clip(agent.Title),
-            Detail = Clip(MetaOf(agent)),
+            Detail = Clip(agent.AgentSubtitle),
             Icon = TranscriptIcons.Agent,
         };
         SetProgress(step, agent.Status, agent.DurationMs, agent.StartedAt);
         // What it was asked, and its answer or why it failed. Its own steps stay on the PC.
         var launch = exchange.CallOf(agent.ToolCallId);
-        step.Parameters = Take(step, ToolDisplayHelper.FormatToolArgsFriendly(launch?.ToolName ?? "task", launch?.Content, null), detail);
+        step.Parameters = Take(step, agent.Prompt
+            ?? ToolDisplayHelper.FormatToolArgsFriendly(launch?.ToolName ?? "task", launch?.Content, null), detail);
         step.Result = Take(step, agent.ErrorText ?? (agent.IsActive ? null : agent.TranscriptText), detail);
+        if (detail == StepDetail.Whole)
+            step.Agent = ToRun(agent);
         return step;
     }
 
@@ -640,7 +755,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
     // ── Text and versions ───────────────────────────────────────────────────
 
-    private static string? Clip(string? text, int limit = RemoteProtocol.WorkCardTextLimit)
+    internal static string? Clip(string? text, int limit = RemoteProtocol.WorkCardTextLimit)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length <= limit)
             return text;
@@ -772,15 +887,21 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         public ChatMessage? CallOf(string? toolCallId) =>
             toolCallId is not null && _calls.TryGetValue(toolCallId, out var message) ? message : null;
 
-        /// <summary>The id of an item's card: that of its first message. Null for an item that isn't work.</summary>
-        public string? CardIdOf(TranscriptItem item)
+        /// <summary>
+        /// The id of an item's card: that of its first message, which a chip shares with the step it came from. Null for
+        /// an item that isn't work.
+        /// </summary>
+        public string? CardIdOf(TranscriptItem item) =>
+            FirstMessageOf(item) is not { } id ? null : item is IChipRow ? ChipPrefix + id : id;
+
+        private string? FirstMessageOf(TranscriptItem item)
         {
             if (item is ReasoningItem reasoning)
                 return reasoning.MessageId.ToString("N");
 
             var named = item switch
             {
-                ToolGroupItem or SubagentToolCallItem => item.StableId,
+                ToolGroupItem or SubagentToolCallItem or IChipRow => item.StableId,
                 SingleToolItem single => single.Inner.StableId,
                 SubagentGroupItem { Subagents: [var first, ..] } => first.StableId,
                 _ => null,
@@ -799,8 +920,8 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             return null;
         }
 
-        /// <summary>The id of an item's row: that of its card, or of the message it shows. Null for what has none on a phone.</summary>
-        public string? RowIdOf(TranscriptItem item) => CardIdOf(item) ?? MessageIdOf(item);
+        /// <summary>The message an item's row starts with. Null for what has no row on a phone.</summary>
+        public string? RowIdOf(TranscriptItem item) => FirstMessageOf(item) ?? MessageIdOf(item);
 
         private string? MessageIdOf(TranscriptItem item) => item switch
         {
@@ -821,5 +942,38 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         }
 
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+}
+
+/// <summary>
+/// The skills a transcript showed so far. As on the desktop, each shows once: with the message that first used it, or
+/// where Lumi loaded it.
+/// </summary>
+internal sealed class ShownSkills
+{
+    private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
+    private bool _isInQuietJobRun;
+
+    public IReadOnlyCollection<string> Names => _names;
+
+    /// <summary>The skills a message shows of its own. Messages are taken in their order.</summary>
+    public List<RemoteMessageSkill>? Take(ChatMessage message)
+    {
+        if (message.Role == "user")
+            _isInQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
+        if (_isInQuietJobRun)
+            return null;
+
+        // One Lumi loads is a chip among its work (RemoteProtocol.WorkCardKinds.Skill).
+        if (message.ToolName == "fetch_skill" && ToolDisplayHelper.ExtractJsonField(message.Content, "name") is { Length: > 0 } loaded)
+            _names.Add(loaded);
+
+        List<RemoteMessageSkill>? skills = null;
+        foreach (var skill in message.ActiveSkills)
+            if (_names.Add(skill.Name))
+                (skills ??= []).Add(new RemoteMessageSkill(
+                    skill.Name,
+                    RemoteWorkCards.Clip(Localization.Loc.GetBuiltInDescription(skill.Name, skill.Description))));
+        return skills;
     }
 }
