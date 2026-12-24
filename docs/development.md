@@ -1040,8 +1040,8 @@ overlapping rule order and theme resources intact, and check detached popups at
 their own root before moving their styles.
 
 For the same reason the shell builds a page (`EnsureInitialized`) and a sheet's
-template only when they first open. That is nearly half of the work at start, and of
-switching computers in a desktop window. Test a page on its own by calling
+template only when they first open. That is nearly half of the work at start, and about a
+third of the pause when a desktop window switches computers. Test a page on its own by calling
 `EnsureInitialized`, or by opening it as the shell does.
 
 Mobile connection bandwidth is a feature boundary. A foreground subscription names the surfaces

@@ -649,6 +649,22 @@ public sealed class RemoteEndToEndTests
             await hub.LocalCommand.ExecuteAsync(null);
             await WaitAsync(() => remote.Children.Count == 0, "the unseen view to be gone");
             Assert.True(local.IsVisible && local.IsHitTestVisible);
+
+            // From one other computer to the next: the first one's session is over, so it only stays to be looked at.
+            await using (var next = CreateRig(data => data.Chats.Add(new Chat { Title = "Further away" }), null))
+            {
+                hub.Open();
+                await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows, row => row.IsSaved));
+                await WaitAsync(() => remote.Children is [{ IsHitTestVisible: true }], "the other computer again");
+                view = Assert.Single(remote.Children);
+                ComposerIn(remote).GetVisualDescendants().OfType<TextBox>().First(box => box.IsEffectivelyVisible).Focus();
+                Assert.True(view.IsKeyboardFocusWithin);
+                await OpenComputerAsync(hub, next);
+                Assert.Contains(view, remote.Children);
+                Assert.False(view.IsHitTestVisible);
+                Assert.False(view.IsKeyboardFocusWithin);
+                await WaitAsync(() => remote.Children is [{ IsHitTestVisible: true } shown] && shown != view, "the next computer");
+            }
         }
         finally
         {

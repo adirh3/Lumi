@@ -1454,10 +1454,13 @@ public partial class ChatDetailView : UserControl
 
     private StrataChatShell? Shell => this.FindControl<StrataChatShell>("ChatShell");
 
-    internal bool CanAnimateArrival =>
-        !_awaitingChatEntrance && IsEffectivelyVisible && !UIMotion.GetIsOff(this)
+    /// <summary>The conversation is on screen and has settled, at its latest messages.</summary>
+    internal bool IsConversationInView =>
+        !_awaitingChatEntrance && IsEffectivelyVisible
         && _shell is { IsChatPage: true, HasPageOverlay: false }
         && _shell.Chat.IsLatestWindow;
+
+    internal bool CanAnimateArrival => IsConversationInView && !UIMotion.GetIsOff(this);
 
     internal bool ShouldDeferTranscriptRealization =>
         _awaitingChatEntrance && _shell is not null
@@ -1975,7 +1978,7 @@ public partial class ChatDetailView : UserControl
         _readingPause.Start();
     }
 
-    private bool IsQuiet => CanAnimateArrival && !_isFullScreenPresented
+    private bool IsQuiet => IsConversationInView && !_isFullScreenPresented
         && _shell is { IsDrawerMoving: false, IsDrawerOverlay: false, IsModalSheetPresented: false, IsKeyboardOpen: false };
 
     internal bool CanWarm(TranscriptTurnView turn) =>

@@ -469,11 +469,13 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         };
     }
 
-    public void Apply(IEnumerable<RemoteChatGroup> groups)
+    public void Apply(IEnumerable<RemoteChatGroup> groups) => Apply(groups, isFirstPage: true);
+
+    private void Apply(IEnumerable<RemoteChatGroup> groups, bool isFirstPage)
     {
         LoadErrorText = null;
         _serverPaged = false;
-        _hasFirstPage = true;
+        _hasFirstPage = isFirstPage;
         _serverHasMore = false;
         var hadChats = TotalChats > 0;
         var previousIds = _source.SelectMany(group => group.Chats).Select(chat => chat.Id).ToHashSet();
@@ -500,12 +502,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Another PC: what it has isn't known until its first page.</summary>
-    internal void Clear()
-    {
-        Apply([]);
-        _hasFirstPage = false;
-        OnPropertyChanged(nameof(ShowEmptyState));
-    }
+    internal void Clear() => Apply([], isFirstPage: false);
 
     public void Apply(RemoteChatPage page, bool reset = true) => ApplyPage(page, reset, keepOrder: false);
 

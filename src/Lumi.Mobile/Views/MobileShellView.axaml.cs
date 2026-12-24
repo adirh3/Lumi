@@ -115,10 +115,16 @@ public partial class MobileShellView : UserControl
     /// with the chat that was open on it, or after <paramref name="limit"/>, when the app's own loading and connection
     /// states say more than waiting would.
     /// </summary>
-    public Task WaitForChatsAsync(TimeSpan limit) =>
-        DataContext is MobileShellViewModel shell && this.FindControl<ChatDetailView>("ChatSurface") is { } chat
-            ? Task.WhenAll(shell.WaitForChatsAsync(limit), chat.WaitForStartupChatAsync(limit))
-            : Task.CompletedTask;
+    public async Task WaitForChatsAsync(TimeSpan limit)
+    {
+        if (DataContext is not MobileShellViewModel shell || this.FindControl<ChatDetailView>("ChatSurface") is not { } chat)
+            return;
+        var started = Stopwatch.GetTimestamp();
+        await shell.WaitForChatsAsync(limit);
+        // On a first visit, which chat is open on that computer is only known now.
+        if (limit - Stopwatch.GetElapsedTime(started) is { Ticks: > 0 } left)
+            await chat.WaitForStartupChatAsync(left);
+    }
 
     private void OnChatSettingsSheetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {

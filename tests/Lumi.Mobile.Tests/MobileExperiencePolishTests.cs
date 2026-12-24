@@ -3334,11 +3334,17 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         list.Apply(new RemoteChatPage());
         Assert.True(list.ShowEmptyState);
 
-        // Another PC's chats aren't known until it answers either.
+        // Another PC's chats aren't known until it answers either, also for what follows the rows as they go.
+        bool? knownAsTheyWent = null;
+        list.Rebuilt += Note;
         list.Clear();
+        list.Rebuilt -= Note;
+        Assert.False(knownAsTheyWent);
         Assert.False(list.ShowEmptyState);
         list.Apply(new RemoteChatPage());
         Assert.True(list.ShowEmptyState);
+
+        void Note() => knownAsTheyWent = list.HasFirstPage;
     }
 
     [Fact]

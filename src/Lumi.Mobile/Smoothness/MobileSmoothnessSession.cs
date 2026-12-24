@@ -292,7 +292,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
             _shell.ChatList.OpenChatCommand.Execute(row);
             await WaitAsync(() => _shell.Chat.ChatId == row.Id && !_shell.Chat.IsLoading
                 && !_shell.Chat.IsConfirmingTranscript
-                && chatView.CanAnimateArrival && !_shell.IsDrawerMoving, "The setup chat did not appear.", OpenTimeoutMs);
+                && chatView.IsConversationInView && !_shell.IsDrawerMoving, "The setup chat did not appear.", OpenTimeoutMs);
         }
         if (scenario.StartsWith("switch-", StringComparison.Ordinal) || scenario is "scroll-chats" or "popup-project"
             || scenario.StartsWith("nav-", StringComparison.Ordinal))
@@ -365,7 +365,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
             target = _view.GetVisualDescendants().OfType<Button>().First(button =>
                 button.IsEffectivelyVisible && button.DataContext is ChatListItemViewModel chat && chat.Id == id);
             _ready = () => _shell.Chat.ChatId == id && !_shell.Chat.IsLoading && TailIsLaidOut()
-                && chatView.CanAnimateArrival && !_shell.IsNavigationCoveringContent;
+                && chatView.IsConversationInView && !_shell.IsNavigationCoveringContent;
         }
         else if (_sendText is not null)
         {
@@ -752,7 +752,7 @@ internal sealed class MobileSmoothnessSession : IDisposable
         measurement.Error = error + $" Chat={_shell.Chat.ChatId}; page={_shell.Page}; " +
             $"loading={_shell.Chat.IsLoading}; confirming={_shell.Chat.IsConfirmingTranscript}; " +
             $"drawer={_shell.IsDrawerPresented}/{_shell.IsDrawerMoving}; " +
-            $"arrivalReady={chatView?.CanAnimateArrival}; tailGap={chatShell?.CurrentDistanceFromBottom}.";
+            $"arrivalReady={chatView?.IsConversationInView}; tailGap={chatShell?.CurrentDistanceFromBottom}.";
         measurement.EndMs = Now;
         measurement.Complete = true;
     }

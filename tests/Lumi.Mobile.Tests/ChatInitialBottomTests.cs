@@ -8,6 +8,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Xunit;
 using Xunit.Abstractions;
@@ -306,6 +307,49 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>While the user reads, the next turns up are made ready, whether or not the app moves things.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APauseInReadingPreparesTheTurnsFurtherUp(bool motionIsOff)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            await using var model = new MobileShellViewModel(store: session.NewStore(), post: action => action());
+            var view = new ChatDetailView { DataContext = model };
+            var window = new Window { Width = 412, Height = 892, Content = view };
+            UIMotion.SetIsOff(window, motionIsOff);
+            window.Show();
+            try
+            {
+                var chatId = Guid.NewGuid();
+                model.Chat.Reset(chatId, "A pause", isLoading: true);
+                model.Chat.ApplyTranscript(Transcript(chatId));
+                model.Chat.IsLoading = false;
+                await PumpAsync();
+                var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+                var scroll = shell.TranscriptScrollViewer!;
+                var transcript = view.FindControl<ItemsControl>("Transcript")!;
+
+                shell.PreserveViewport();
+                shell.ScrollToVerticalOffset(scroll.Offset.Y - 2 * scroll.Viewport.Height);
+                for (var i = 0; i < 40 && FurtherUp() == 0; i++)
+                {
+                    await Task.Delay(50);
+                    await PumpAsync();
+                }
+                Assert.NotEqual(0, FurtherUp());
+
+                // Beyond the next screen, whose turns are made ready while scrolling.
+                int FurtherUp() => transcript.GetVisualDescendants().OfType<TranscriptTurnView>().Count(turn =>
+                    turn.IsRealized && DistanceFromViewport(scroll, turn) > scroll.Viewport.Height
+                    && turn.TranslatePoint(default, scroll)!.Value.Y < 0);
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 

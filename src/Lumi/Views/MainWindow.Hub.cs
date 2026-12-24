@@ -30,6 +30,13 @@ public partial class MainWindow
             return;
         }
 
+        // Another computer's session has ended, so its chats only stay to be looked at.
+        if (_shownExperience is RemoteChatHost { IsHitTestVisible: true } ended)
+        {
+            ended.IsHitTestVisible = false;
+            FocusManager?.Focus(null);
+        }
+
         session.PreferredDrawerWidth = _expandedSidebarWidth;
         _chatWorkspace?.CloseWorkspacePages();
         // Building the other computer's view holds the window up for a moment, so the picker closes and the title

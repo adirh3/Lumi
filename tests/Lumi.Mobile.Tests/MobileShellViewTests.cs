@@ -2308,6 +2308,7 @@ public sealed class MobileShellViewTests
     /// <summary>What a desktop window waits for before it shows another computer.</summary>
     [Theory]
     [InlineData("its chats came")]
+    [InlineData("the chat open on it came")]
     [InlineData("it can't be reached")]
     [InlineData("it takes too long")]
     public Task ComputerIsReadyToShowWhen(string reason) => RunAsync(async (shell, window) =>
@@ -2319,6 +2320,22 @@ public sealed class MobileShellViewTests
         Assert.False(ready.IsCompleted);
         if (reason == "its chats came")
             shell.ChatList.Apply(new RemoteChatPage());
+        else if (reason == "the chat open on it came")
+        {
+            // Which chat is open there is only known together with its chats.
+            var chatId = Guid.NewGuid();
+            shell.ChatList.Apply(new RemoteChatPage());
+            shell.Chat.Reset(chatId, "Open there", isLoading: true);
+            await Task.Delay(60);
+            Assert.False(ready.IsCompleted);
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = chatId,
+                Turns = [new() { Id = "turn", Items = [new() { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Hello" }] }],
+            });
+            shell.Chat.IsLoading = false;
+            Pump(window);
+        }
         else if (reason == "it can't be reached")
             shell.IsConnectionOffline = true;
         await ready.WaitAsync(TimeSpan.FromSeconds(10));
