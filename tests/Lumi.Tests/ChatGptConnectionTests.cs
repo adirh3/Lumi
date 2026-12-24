@@ -182,6 +182,13 @@ public sealed class ChatGptConnectionTests
             ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.LongContext,
             ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.LongContext), model);
         Assert.Equal(100_000, capped.ModelCapabilities?.Limits?.MaxPromptTokens);
+
+        // Without a context size, that limit stays in the session's catalog, so sub-agents keep their own.
+        model.DefaultContextWindowTokens = model.LongContextWindowTokens = null;
+        var promptLimitOnly = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", null,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, null), model);
+        Assert.Null(promptLimitOnly.ModelCapabilities);
     }
 
     internal static ByokEndpoint ChatGptEndpoint(string id) => new()

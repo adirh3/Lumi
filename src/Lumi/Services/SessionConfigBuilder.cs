@@ -331,32 +331,28 @@ public sealed class LightweightSessionOptions
     }
 
     /// <summary>
-    /// The token limits of the model a session switches to, which follow the chosen context size. What the model
-    /// supports is left out: the runtime applies this to the session's sub-agents too, and the session's catalog
-    /// already has each model's own answer.
+    /// The token limits that go with the context size chosen for a session. Everything else is left out: the
+    /// runtime applies this to the session's sub-agents too, and the session's catalog already has what each model
+    /// supports and its own prompt limit.
     /// </summary>
     private static ModelCapabilitiesOverride? CreateSessionLimits(
         ModelCapabilitiesOverride? capabilities,
         ByokModel? byokModel)
     {
-        if (capabilities is null || byokModel is null)
-            return null;
-
-        var maxPrompt = ResolveEffectiveMaxPromptTokens(
-            byokModel.MaxPromptTokens,
-            ResolveMaxContextWindowTokens(capabilities),
-            byokModel.MaxOutputTokens);
-        if (maxPrompt is null)
+        if (capabilities?.Limits is not { } limits || byokModel is null)
             return null;
 
         return new ModelCapabilitiesOverride
         {
             Limits = new ModelCapabilitiesOverrideLimits
             {
-                MaxContextWindowTokens = capabilities.Limits?.MaxContextWindowTokens,
-                MaxPromptTokens = maxPrompt,
-                MaxOutputTokens = capabilities.Limits?.MaxOutputTokens,
-                Vision = capabilities.Limits?.Vision
+                MaxContextWindowTokens = limits.MaxContextWindowTokens,
+                MaxPromptTokens = ResolveEffectiveMaxPromptTokens(
+                    byokModel.MaxPromptTokens,
+                    ResolveMaxContextWindowTokens(capabilities),
+                    byokModel.MaxOutputTokens),
+                MaxOutputTokens = limits.MaxOutputTokens,
+                Vision = limits.Vision
             }
         };
     }
