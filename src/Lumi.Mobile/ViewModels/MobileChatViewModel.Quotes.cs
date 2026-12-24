@@ -209,7 +209,7 @@ public sealed partial class MobileChatViewModel
     /// </summary>
     private (Guid MessageId, string? Author)? ReplyTarget(object? item)
     {
-        if (!SupportsRepliesAndComments || !HasChat || !Turns.Any(turn => turn.Items.Contains(item)))
+        if (!SupportsRepliesAndComments || !HasChat || !Turns.Any(turn => turn.AllItems.Contains(item)))
             return null;
 
         return item switch
@@ -401,7 +401,7 @@ public sealed partial class MobileChatViewModel
             : default((Guid MessageId, StrataCommentHighlight Highlight)?);
         var editing = openEditor?.Existing is { } existing ? CurrentComment(existing) : null;
         var shows = false;
-        foreach (var answer in Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>())
+        foreach (var answer in Turns.SelectMany(turn => turn.AllItems).OfType<AssistantItemViewModel>())
         {
             if (!Guid.TryParse(answer.Id, out var messageId))
             {

@@ -178,7 +178,7 @@ public sealed class ObserverPruningTests
             Text = text
         });
 
-    private static WorkCardViewModel WorkAtHand(string step) => WorkCardViewModel.Create(WorkRow(step), read: null);
+    private static WorkCardViewModel WorkAtHand(string step) => WorkCardViewModel.Create(WorkRow(step), source: null);
 
     private static RemoteTranscriptItem WorkRow(string step) => new()
     {

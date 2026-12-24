@@ -521,7 +521,7 @@ public sealed partial class MobileShellViewModel :
                 else
                     QueueSubscriptionUpdate();
             }
-            if (e.PropertyName == nameof(MobileChatViewModel.IsLatestWindow))
+            if (e.PropertyName is nameof(MobileChatViewModel.IsLatestWindow) or nameof(MobileChatViewModel.OpenWork))
                 QueueSubscriptionUpdate();
 
             if (e.PropertyName is nameof(MobileChatViewModel.IsBusy)
@@ -2991,6 +2991,7 @@ public sealed partial class MobileShellViewModel :
         LoadUnfilteredChatList = Client.SupportsScopedPayloads && IsDrawerVisible,
         IncludeLaunchpad = Page == MobilePage.Chat && !Chat.HasChat && !IsDrawerOverlay,
         IsChatCovered = IsTranscriptCovered,
+        OpenWork = Client.SupportsWorkCards ? [.. Chat.OpenWork] : null,
         TranscriptInterest = !Client.SupportsScopedPayloads
             ? RemoteTranscriptInterest.Latest
             : IsTranscriptCovered ? RemoteTranscriptInterest.Covered
@@ -4671,6 +4672,12 @@ public sealed partial class MobileShellViewModel :
             {
                 if (TryParse(frame.Data, RemoteJsonContext.Default.RemoteStreamDelta) is { } delta)
                 {
+                    if (delta.IsWork)
+                    {
+                        Post(() => Chat.ShowStreamedWork(delta));
+                        return;
+                    }
+
                     if (delta.IsReasoning && Client.SupportsCompactTranscript)
                         return;
 
@@ -4997,6 +5004,8 @@ public sealed partial class MobileShellViewModel :
     /// <summary>DEBUG only: what the design preview's cards hold, as there is no PC behind it.</summary>
     internal WorkReader? DesignPreviewWork { get; set; }
 #endif
+
+    bool IRemoteActivityDetailSink.OpensWorkLikePc => Client.IsDesktop;
 
     public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
     {

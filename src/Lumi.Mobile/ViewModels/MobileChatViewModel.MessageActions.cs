@@ -105,7 +105,7 @@ public sealed partial class MobileChatViewModel
     private void OpenMessageActions(TranscriptItemViewModel item)
     {
         if (item is not (UserTurnItemViewModel or AssistantItemViewModel or CompanionBubbleItemViewModel) || HasOpenSheet
-            || !Turns.Any(turn => turn.Items.Contains(item)))
+            || !Turns.Any(turn => turn.AllItems.Contains(item)))
             return;
 
         SelectedMessage = item;

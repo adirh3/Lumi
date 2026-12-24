@@ -126,7 +126,7 @@ public sealed class WorkCardTouchTests
             ]
         });
         Show(shell, new RemoteWorkCard { Id = "work", Label = "Finished 2 actions", Icon = "mixed" },
-            new RemoteWorkCard { Id = "step", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Build", Icon = "terminal", Steps = [new() { Id = "only", Command = "dotnet build", Output = output }] });
+            new RemoteWorkCard { Id = "step", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Build", Icon = "terminal" });
         await SettleAsync(window);
         foreach (var card in shell.Chat.Turns[^1].Items.OfType<WorkCardViewModel>())
             card.IsExpanded = true;
@@ -161,14 +161,14 @@ public sealed class WorkCardTouchTests
             [
                 .. Enumerable.Range(0, 6).Select(turn => new RemoteTranscriptTurn
                 {
-                    Id = $"turn-{turn}", Folds = [],
+                    Id = $"turn-{turn}", HasWorkCards = true,
                     Items =
                     [
                         new() { Id = $"user-{turn}", Kind = RemoteProtocol.ItemKinds.User, Text = "Go on" },
                         new() { Id = $"answer-{turn}", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "An answer long enough that the chat fills more than the screen." }
                     ]
                 }),
-                new RemoteTranscriptTurn { Id = "last", Folds = [], Items = [new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Fix it" }, new() { Id = "row", Kind = RemoteProtocol.ItemKinds.Activity, Cards = cards }] }
+                new RemoteTranscriptTurn { Id = "last", HasWorkCards = true, Items = [new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Fix it" }, new() { Id = "row", Kind = RemoteProtocol.ItemKinds.Activity, Cards = cards }] }
             ]
         });
     }

@@ -70,7 +70,7 @@
       alignment centres the column, so wide screens gain whitespace instead of longer lines.
     -->
     <Style Selector="sc|StrataChatShell /template/ Border#PART_ScrollContent">
-      <Setter Property="MaxWidth" Value="{DynamicResource Chat.ReadingColumnWidth}" />
+      <Setter Property="MaxWidth" Value="{DynamicResource Mobile.Chat.TranscriptMaxWidth}" />
     </Style>
 
     <!-- The top bar owns the full width: the hamburger must sit hard left and the new-chat
@@ -1721,6 +1721,11 @@
       <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="Padding" Value="14,8" />
       <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+
+    <!-- Folded with the work it narrates, an update reads quieter than an answer, as the desktop's does. -->
+    <Style Selector="views|AnswerViewportPanel[(sc|StrataTurnSummary.IsWithinSummary)=True]">
+      <Setter Property="sc:StrataChatMessage.IsWithinQuietUpdate" Value="True" />
     </Style>
 
     <Style Selector="StackPanel#AnswerActions Button.answer-action /template/ Border#PART_Aurora">

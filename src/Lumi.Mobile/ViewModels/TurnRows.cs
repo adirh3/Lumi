@@ -4,33 +4,27 @@ using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
-/// <summary>A turn as the phone lists it: each card a row of its own, what folds, and the files it changed.</summary>
+/// <summary>A turn as the phone lists it: each card a row of its own, and the files it changed.</summary>
+/// <param name="Fold">What the phone itself folded, for a PC without cards.</param>
 internal sealed record TurnRows(
-    IReadOnlyList<(RemoteTranscriptItem Row, string? FoldId)> Rows,
-    IReadOnlyList<RemoteWorkFold> Folds,
+    IReadOnlyList<RemoteTranscriptItem> Rows,
     IReadOnlyList<RemoteFileChange> FileChanges,
-    int FileChangeCount)
+    int FileChangeCount,
+    TurnFold? Fold = null)
 {
-    public static TurnRows Of(RemoteTranscriptTurn turn)
-    {
-        if (turn.Folds is not { } folds)
-            return WorkWithoutCards.RowsOf(turn);
-
-        var rows = new List<(RemoteTranscriptItem, string?)>(turn.Items.Count);
-        foreach (var item in turn.Items)
-        {
-            if (item.Cards is not { } cards)
-                rows.Add((item, item.FoldId));
-            else
-                rows.AddRange(cards.Select(card => (RowOf(card), item.FoldId)));
-        }
-
-        return new TurnRows(rows, folds, turn.FileChanges ?? [], turn.FileChangeCount);
-    }
+    public static TurnRows Of(RemoteTranscriptTurn turn) => turn.HasWorkCards
+        ? new(turn.Items.SelectMany(RowsOf).ToList(), turn.FileChanges ?? [], turn.FileChangeCount)
+        : WorkWithoutCards.RowsOf(turn);
 
     public static RemoteTranscriptItem RowOf(RemoteWorkCard card) =>
         new() { Id = card.Id, Kind = RemoteProtocol.ItemKinds.Activity, Cards = [card] };
+
+    public static IEnumerable<RemoteTranscriptItem> RowsOf(RemoteTranscriptItem item) =>
+        item.Cards is { } cards ? cards.Select(RowOf) : [item];
 }
+
+/// <summary>The rows behind one "Worked for" line, by the id of its card.</summary>
+internal sealed record TurnFold(string Id, List<RemoteTranscriptItem> Rows);
 
 /// <summary>
 /// Work from a PC that sends no cards (Lumi 1.2 and earlier) but one row for each stretch of it. Each reads as one
@@ -41,17 +35,20 @@ internal static class WorkWithoutCards
     public static TurnRows RowsOf(RemoteTranscriptTurn turn)
     {
         var folded = FoldedRows(turn);
-        var fold = folded.Count == 0 ? null : FoldOver(turn, folded);
         var rows = turn.Items
-            .Select((item, index) => (
-                item.Kind == RemoteProtocol.ItemKinds.Activity ? TurnRows.RowOf(CardOf(item)) : item,
-                folded.Contains(index) ? fold!.Id : null))
+            .Select(static item => item.Kind == RemoteProtocol.ItemKinds.Activity ? TurnRows.RowOf(CardOf(item)) : item)
             .ToList();
         // As with cards, the files a turn changed are listed once it ends.
         var files = turn.FinalAnswerId is not null || turn.IsSettled == true
             ? turn.Items.SelectMany(static item => item.FileChanges ?? []).ToList()
             : [];
-        return new TurnRows(rows, fold is null ? [] : [fold], files, files.Count);
+        if (folded.Count == 0)
+            return new TurnRows(rows, files, files.Count);
+
+        var line = FoldOver(turn, folded);
+        var shown = rows.Where((_, index) => !folded.Contains(index)).ToList();
+        shown.Insert(folded.Min(), TurnRows.RowOf(line));
+        return new TurnRows(shown, files, files.Count, new TurnFold(line.Id, rows.Where((_, index) => folded.Contains(index)).ToList()));
     }
 
     /// <summary>The steps such a PC reports, as a card lists them.</summary>
@@ -100,17 +97,20 @@ internal static class WorkWithoutCards
         };
     }
 
-    private static RemoteWorkFold FoldOver(RemoteTranscriptTurn turn, HashSet<int> folded)
+    private static RemoteWorkCard FoldOver(RemoteTranscriptTurn turn, HashSet<int> folded)
     {
         var work = folded.Select(index => turn.Items[index]).ToList();
         var duration = FormatDuration(turn.WorkDurationMs);
         var label = duration.Length > 0 ? Strings.Get("WorkedForDuration", duration) : Strings.Get("Worked");
         var actions = ActionsOf(work.Sum(static item => Math.Max(0, item.ActionCount ?? 0)));
-        return new RemoteWorkFold
+        return new RemoteWorkCard
         {
             Id = $"work-{turn.Items[folded.Min()].Id}",
+            Kind = RemoteProtocol.WorkCardKinds.Fold,
             Label = actions is null ? label : $"{label} · {actions}",
-            HasFailures = work.Exists(static item => item.Kind == RemoteProtocol.ItemKinds.Activity && item.Status == "Failed")
+            HasFailures = work.Exists(static item => item.Kind == RemoteProtocol.ItemKinds.Activity && item.Status == "Failed"),
+            // Work it still ran in the background folds once that ends.
+            DetailVersion = folded.Count
         };
     }
 

@@ -133,7 +133,11 @@ internal sealed class RemoteEventHub : IDisposable
         client.RememberCatalogVersion(initialCatalogVersion);
         client.RememberLaunchpadVersion(initialLaunchpadVersion);
         _clients[client.Id] = client;
-        Dispatcher.UIThread.Post(ReconcileMessageObservers);
+        Dispatcher.UIThread.Post(() =>
+        {
+            ReconcileMessageObservers();
+            SendOpenWork(client);
+        });
         return client;
     }
 
@@ -207,6 +211,7 @@ internal sealed class RemoteEventHub : IDisposable
                 if (!change.Previous.IsForeground && change.Current.IsForeground)
                     CatchUpReturningClient(change.Client);
                 PrimeNewChatScope(change);
+                SendOpenWork(change.Client);
                 var latest = change.Client.SnapshotSubscription();
                 if (change.Client.UsesScopedPayloads && change.Client.WantsNewChatExperience
                     && !(change.Previous.IsForeground && change.Previous.IncludeLaunchpad))
@@ -801,10 +806,12 @@ internal sealed class RemoteEventHub : IDisposable
                           ?? "";
             var messageId = message.Message.Id;
             // A phone's card names a live thought by its first line, so it hears of the thought once more, when
-            // that line is whole, instead of every word.
+            // that line is whole, instead of every word. Those go to a phone that has the thought open.
             var isNamed = isReasoning && observer.NamedThoughtId != messageId && HasWholeFirstLine(message.Content);
             if (isNamed)
                 observer.NamedThoughtId = messageId;
+            if (isReasoning)
+                StreamOpenWork(observer, message, streamingChatId);
             foreach (var client in _clients.Values)
             {
                 if (!client.WantsStreamText(streamingChatId)
@@ -822,7 +829,74 @@ internal sealed class RemoteEventHub : IDisposable
             return;
         }
 
+        if (e.PropertyName == nameof(ChatMessage.ToolOutput)
+            && hasChatSubscriber
+            && chatId is { } workingChatId
+            && StreamConsole(observer, message, workingChatId))
+        {
+            return;
+        }
+
         MarkTranscriptDirty(chatId);
+    }
+
+    /// <summary>
+    /// What a command at work prints goes to the phones that have its console open. To the others only its first words
+    /// matter, which make it something to open. False when a phone still has to refresh: for those words, for one without
+    /// cards, and once the command is no longer at work, which one left running says the same way.
+    /// </summary>
+    private bool StreamConsole(SurfaceObserver observer, ChatMessageViewModel command, Guid chatId)
+    {
+        var message = command.Message;
+        var isAtWork = message.ToolStatus == "InProgress"
+                       || message.ToolCallId is { } call && observer.Surface.GetRunningBackgroundShellIds(chatId).Contains(call);
+        if (!isAtWork || string.IsNullOrEmpty(message.ToolOutput))
+        {
+            observer.Printing.Remove(message.Id);
+            return false;
+        }
+
+        StreamOpenWork(observer, command, chatId);
+        return !observer.Printing.Add(message.Id)
+               && !_clients.Values.Any(client => client.WantsChat(chatId) && !client.HasWorkCards);
+    }
+
+    /// <summary>Sends what a thought or a command says by now to the phones that have it open, or to <paramref name="only"/> one.</summary>
+    private void StreamOpenWork(
+        SurfaceObserver observer, ChatMessageViewModel message, Guid chatId, RemoteEventClient? only = null)
+    {
+        var isConsole = message.Message.Role == "tool";
+        (string Id, string Text)? work = null;
+        foreach (var client in only is null ? _clients.Values : [only])
+        {
+            if (!client.HasOpenWork(chatId))
+                continue;
+
+            var (id, text) = work ??= isConsole
+                ? RemoteWorkCards.ConsoleOf(message.Message)
+                : RemoteWorkCards.ThoughtOf(observer.Surface.Messages, message);
+            if (client.HasOpenWork(chatId, id) && !client.EnqueueWorkText(chatId, id, text, isConsole))
+                RemoveClient(client);
+        }
+    }
+
+    /// <summary>
+    /// A phone that opens a thought or a console, or comes back to one, gets what it says by now, and what it says next
+    /// follows. So a phone never asks for it again, and never shows less than there is.
+    /// </summary>
+    private void SendOpenWork(RemoteEventClient client)
+    {
+        foreach (var observer in _surfaceObservers.Values)
+        {
+            if (observer.Surface.CurrentChat?.Id is not { } chatId || !client.HasOpenWork(chatId))
+                continue;
+
+            foreach (var message in observer.Surface.Messages)
+            {
+                if (message is { IsStreaming: true, Message.Role: "reasoning" } || message.Message.ToolOutput is { Length: > 0 })
+                    StreamOpenWork(observer, message, chatId, client);
+            }
+        }
     }
 
     private static bool HasWholeFirstLine(string thought)
@@ -1253,6 +1327,8 @@ internal sealed class RemoteEventHub : IDisposable
         public ChatViewModel Surface { get; }
         public Guid? CurrentChatId { get; set; }
         public Guid NamedThoughtId { get; set; }
+        /// <summary>The commands at work whose first words the phones were told of.</summary>
+        public HashSet<Guid> Printing { get; } = [];
         public HashSet<ChatMessageViewModel> Messages { get; } =
             new(ReferenceEqualityComparer.Instance);
         public PropertyChangedEventHandler PropertyChanged { get; }

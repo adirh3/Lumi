@@ -476,6 +476,9 @@ public sealed class RemoteEndToEndTests
             Assert.Equal(localInput.FontSize, remoteInput.FontSize);
             Assert.Equal(localInput.FontFamily, remoteInput.FontFamily);
             Assert.False(composer.IsCompact);
+            // What it says is as wide as in this window's own chats, so its lines break in the same places.
+            var column = remote.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_ScrollContent");
+            Assert.Equal(local.FindResource("Chat.ReadingColumnWidth"), column.MaxWidth - column.Padding.Left - column.Padding.Right);
             Assert.False(local.IsEffectivelyVisible);
             var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             window.KeyPressQwerty(PhysicalKey.Minus, command);
@@ -2092,8 +2095,9 @@ public sealed class RemoteEndToEndTests
                 // This phone gets the desktop's cards, and reads what they hold as they open.
                 var current = Assert.Single(Assert.IsType<RemoteTranscript>(
                     await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None)).Turns);
-                var row = Assert.Single(current.Items, item => item.Cards is not null);
-                Assert.Equal(Assert.Single(current.Folds!).Id, row.FoldId);
+                var fold = Assert.Single(Assert.Single(current.Items, item => item.Cards is not null).Cards!);
+                Assert.Equal(RemoteProtocol.WorkCardKinds.Fold, fold.Kind);
+                var row = Assert.Single((await rig.Client.GetActivityDetailsAsync(chat.Id, fold.Id, null, CancellationToken.None))!.Rows!, item => item.Cards is not null);
                 Assert.Equal("Auth.cs", Assert.Single(current.FileChanges!).FileName);
                 Assert.Equal([RemoteProtocol.WorkCardKinds.Reasoning, RemoteProtocol.WorkCardKinds.Group], row.Cards!.Select(card => card.Kind));
                 var thought = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards![0].Id, null, CancellationToken.None);
@@ -2104,6 +2108,9 @@ public sealed class RemoteEndToEndTests
                 var whole = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards[1].Id, held.Steps[0].Id, CancellationToken.None);
                 Assert.Equal(held.Steps[0].Id, Assert.Single(whole!.Steps!).Id);
                 Assert.Null(await rig.Client.GetActivityDetailsAsync(chat.Id, Guid.NewGuid().ToString("N"), null, CancellationToken.None));
+                // Asked for by its own id, a card is as it stands among its rows.
+                var itself = await rig.Client.GetActivityDetailsAsync(chat.Id, row.Cards[1].Id, row.Cards[1].Id, CancellationToken.None);
+                Assert.Equivalent(row.Cards[1], Assert.Single(Assert.Single(itself!.Rows!).Cards!), strict: true);
 
                 // What the phone holds already stays there when the chat is read again.
                 Task<RemoteTranscript?> Read(RemoteTranscript? held) => rig.Client.GetTranscriptAsync(chat.Id, null, 40,
@@ -2116,7 +2123,7 @@ public sealed class RemoteEndToEndTests
                 http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
                 async Task<string> Older(string query) => await http.GetStringAsync($"{rig.BaseUrl}{query}");
                 var json = await Older($"{RemoteProtocol.Routes.Transcript}?chatId={chat.Id}&limit=40&mode=compact");
-                foreach (var added in new[] { "\"cards\"", "\"folds\"", "\"foldId\"", "\"sameAs\"", "\"itemsHeld\"" })
+                foreach (var added in new[] { "\"cards\"", "\"hasWorkCards\"", "\"sameAs\"", "\"itemsHeld\"" })
                     Assert.DoesNotContain(added, json, StringComparison.Ordinal);
                 var transcript = JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteTranscript)!;
                 var items = Assert.Single(transcript.Turns).Items;
@@ -2183,6 +2190,123 @@ public sealed class RemoteEndToEndTests
                 chat.MessageCount = chat.Messages.Count;
                 data.Chats.Add(chat);
             });
+
+    /// <summary>
+    /// What a command prints and a thought says costs a phone nothing while they are closed. Opened, they are streamed,
+    /// so watching Lumi work asks for nothing either.
+    /// </summary>
+    [Fact]
+    public Task WhatGrowsWhileLumiWorksIsStreamedToWhatThePhoneHasOpen() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        await WaitAsync(() => rig.Shell.IsConnected, "the event stream to attach");
+        var chat = Assert.Single(rig.DataStore.Data.Chats);
+        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+        GetPrivateField<Dictionary<Guid, ChatRuntimeState>>(rig.Main.ChatVM, "_runtimeStates")[chat.Id] =
+            new ChatRuntimeState { Chat = chat, IsBusy = true, TurnInProgress = true };
+        rig.Main.ChatVM.IsBusy = true;
+        var command = Add(new ChatMessage
+        {
+            Role = "tool", ToolName = "powershell", ToolCallId = "run", ToolStatus = "InProgress", Content = """{"command":"dotnet test"}"""
+        });
+        var thought = Add(new ChatMessage { Role = "reasoning", Content = "**Waiting for the tests**\n\n", IsStreaming = true });
+
+        rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+        await WaitAsync(() => Cards<ReasoningCardViewModel>().Any(card => card.IsActive), "the work to arrive");
+        var console = Assert.IsType<TerminalStepViewModel>(Assert.Single(Cards<WorkGroupViewModel>()).SingleTool);
+        await WaitAsync(() => rig.Server.EventHub?.HasChatSubscriber(chat.Id) == true, "the phone's subscription");
+        // Its first words make a command something to open, and a thought's first line names it. Each is worth a refresh.
+        Print("line 0");
+        Say("Word 0. ");
+        await Task.Delay(600);
+        var asked = Asked();
+        for (var line = 1; line <= 20; line++)
+        {
+            Print(command.Message.ToolOutput + $"\nline {line}");
+            Say($"Word {line}. ");
+            await Task.Delay(10);
+        }
+        await Task.Delay(600);
+        Assert.Equal((asked, 0), (Asked(), Streamed()));
+
+        console.IsExpanded = true;
+        var open = Assert.Single(Cards<ReasoningCardViewModel>());
+        open.IsExpanded = true;
+        await WaitAsync(() => console.Output.EndsWith("line 20", StringComparison.Ordinal) && open.Content.EndsWith("Word 20. ", StringComparison.Ordinal),
+            "what they said until now");
+        // The first words tell that the PC has heard what is open.
+        Print(command.Message.ToolOutput + "\nline 21");
+        Say("Word 21. ");
+        await WaitAsync(() => console.Output.EndsWith("line 21", StringComparison.Ordinal) && open.Content.EndsWith("Word 21. ", StringComparison.Ordinal),
+            "the words that follow");
+        asked = Asked();
+        for (var line = 22; line <= 40; line++)
+        {
+            Print(command.Message.ToolOutput + $"\nline {line}");
+            Say($"Word {line}. ");
+            await Task.Delay(10);
+        }
+        await WaitAsync(() => console.Output == command.Message.ToolOutput && open.Content == thought.Content, "all of it");
+        Assert.Equal(asked, Asked());
+        Assert.InRange(Streamed(), 2, 80);
+
+        // Closed they miss what is said. Opened again they have it, without the phone asking for them.
+        console.IsExpanded = open.IsExpanded = false;
+        await Task.Delay(400);
+        Print(command.Message.ToolOutput + "\nmissed");
+        Say("Missed. ");
+        console.IsExpanded = open.IsExpanded = true;
+        await WaitAsync(() => console.Output.EndsWith("missed", StringComparison.Ordinal) && open.Content.EndsWith("Missed. ", StringComparison.Ordinal),
+            "what they said while closed");
+        Assert.Equal(asked, Asked());
+
+        // A long run costs about what it prints. Its console shows the end of it, however far that moved.
+        var printed = 0;
+        var streamed = StreamedBytes();
+        for (var line = 0; line < 400; line++)
+        {
+            var text = $"\n  Passed Lumi.Tests.WindowTests.Case{line:000} opens the window in {line * 7 % 90} ms";
+            printed += text.Length;
+            var all = command.Message.ToolOutput + text;
+            // The PC itself keeps the latest 16 KB of what a command says live.
+            Print(all.Length > LiveShellOutput.MaxLength ? all[^LiveShellOutput.MaxLength..] : all);
+            await Task.Delay(5);
+        }
+
+        await WaitAsync(() => console.Output.EndsWith("Case399 opens the window in 3 ms", StringComparison.Ordinal), "the end of a long run");
+        Assert.EndsWith(console.Output, command.Message.ToolOutput, StringComparison.Ordinal);
+        Assert.InRange(console.Output.Length, RemoteProtocol.WorkConsoleTextLimit, 2 * RemoteProtocol.WorkConsoleTextLimit);
+        Assert.InRange(StreamedBytes() - streamed, printed, 3 * printed);
+        Assert.Equal(asked, Asked());
+
+        IEnumerable<T> Cards<T>() where T : WorkCardViewModel => rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<T>();
+        int Asked() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript) + rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Activity);
+        int Streamed() => rig.Client.Stats.Snapshot().Frames.GetValueOrDefault(RemoteProtocol.Events.StreamDelta).Count;
+        long StreamedBytes() => rig.Client.Stats.Snapshot().Frames.GetValueOrDefault(RemoteProtocol.Events.StreamDelta).Bytes;
+        void Print(string output) => typeof(ChatViewModel).GetMethod("ApplyTerminalOutputAndNotify", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(rig.Main.ChatVM, [chat, "run", output, true]);
+
+        void Say(string words)
+        {
+            thought.Message.Content += words;
+            thought.NotifyContentChanged();
+        }
+
+        ChatMessageViewModel Add(ChatMessage message)
+        {
+            chat.Messages.Add(message);
+            var row = new ChatMessageViewModel(message);
+            rig.Main.ChatVM.Messages.Add(row);
+            return row;
+        }
+    },
+    seed: data =>
+    {
+        var chat = new Chat { Title = "At work", UpdatedAt = DateTimeOffset.Now };
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Run the tests" });
+        chat.MessageCount = 1;
+        data.Chats.Add(chat);
+    });
 
     [Fact]
     public Task SourceExcerptsReachThePhoneOnlyWhenSourcesOpens() => RunAsync(async rig =>

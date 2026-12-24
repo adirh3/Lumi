@@ -5,8 +5,7 @@ namespace Lumi.Remote.Protocol;
 /// <summary>
 /// A piece of Lumi's work as the desktop's transcript shows it: its reasoning, one step, or steps taken
 /// together. The grouping, words and icons are what the desktop's own transcript made of the same messages,
-/// so a phone draws the same card. What a card holds is read when it is opened
-/// (<see cref="RemoteActivityDetails.Steps"/>, <see cref="RemoteActivityDetails.Text"/>).
+/// so a phone draws the same card. What a card holds is read when it is opened (<see cref="RemoteActivityDetails"/>).
 /// </summary>
 public sealed class RemoteWorkCard
 {
@@ -20,6 +19,12 @@ public sealed class RemoteWorkCard
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsActive { get; set; }
+    /// <summary>
+    /// The PC's own transcript has it open by itself: a thought while it is written, or a command left running. Another
+    /// desktop opens it too; a phone leaves that to the user.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsOpen { get; set; }
     /// <summary>A step failed, whether or not others are still at work.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasFailures { get; set; }
@@ -27,8 +32,8 @@ public sealed class RemoteWorkCard
     public double? Progress { get; set; }
 
     /// <summary>
-    /// The steps a group at work is taking now (at most three), or the only step of a card in view, so it opens at
-    /// once. A finished one leaves out what the card already says: its name, detail and icon.
+    /// The steps a group at work is taking now (at most three), or the step that stands as its own row while it is at
+    /// work. A finished card says only what it is called.
     /// </summary>
     public List<RemoteWorkStep>? Steps { get; set; }
     /// <summary>"+2 more running", when more steps are at work than <see cref="Steps"/> lists.</summary>
@@ -37,7 +42,8 @@ public sealed class RemoteWorkCard
     public List<RemotePlanStep>? Plan { get; set; }
 
     /// <summary>
-    /// Changes whenever what the card holds does, so an open card reads it again. Zero once its turn ended.
+    /// Changes whenever what the card holds does, so an open card reads it again. Not with the text of a thought being
+    /// written or a command still running, which is streamed instead (<see cref="RemoteEventSubscription.OpenWork"/>).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public long DetailVersion { get; set; }
@@ -72,6 +78,9 @@ public sealed class RemoteWorkStep
     /// <summary>The call returned, but the command it started still runs.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsInBackground { get; set; }
+    /// <summary>As <see cref="RemoteWorkCard.IsOpen"/>, for a command in a card of several steps.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsOpen { get; set; }
 
     /// <summary>The steps of a plan. Null for any other step.</summary>
     public List<RemotePlanStep>? Plan { get; set; }
@@ -86,16 +95,4 @@ public sealed class RemotePlanStep
     public string Title { get; set; } = "";
     /// <summary>done | current | failed | blocked. Null for a step still to come.</summary>
     public string? State { get; set; }
-}
-
-/// <summary>
-/// The desktop's history row over earlier work, "Worked for 2m 14s · 1 failed". It covers the rows that name
-/// it (<see cref="RemoteTranscriptItem.FoldId"/>).
-/// </summary>
-public sealed class RemoteWorkFold
-{
-    public string Id { get; set; } = "";
-    public string Label { get; set; } = "";
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool HasFailures { get; set; }
 }

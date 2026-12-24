@@ -194,10 +194,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsPlanOpen = false;
     }
 
-    private Task<RemoteActivityDetails?> ReadWorkAsync(string cardId, string? stepId) =>
-        _sink is IRemoteActivityDetailSink sink
-            ? sink.GetActivityDetailsAsync(ChatId, cardId, stepId)
-            : Task.FromResult<RemoteActivityDetails?>(null);
     private void OpenSources(AssistantItemViewModel answer)
     {
         if (!answer.HasSources)
@@ -653,7 +649,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             if (value)
                 return;
             // Pictures the phone didn't have when it showed the chat can be read now.
-            foreach (var answer in Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>())
+            foreach (var answer in Turns.SelectMany(turn => turn.AllItems).OfType<AssistantItemViewModel>())
                 answer.StartInlineImagesIfNeeded();
         }
     }
@@ -2794,7 +2790,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
             var created = new TranscriptTurnViewModel(
                 incoming.Id,
-                ReadWorkAsync,
+                Work,
                 OpenSources,
                 resolveInlineImages,
                 releaseInlineImages,
@@ -2832,7 +2828,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (selectedSourceAnswerId is { Length: > 0 })
         {
             var reconciledAnswer = Turns
-                .SelectMany(turn => turn.Items)
+                .SelectMany(turn => turn.AllItems)
                 .OfType<AssistantItemViewModel>()
                 .FirstOrDefault(answer => string.Equals(
                     answer.Id,
@@ -2862,6 +2858,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         _hasAuthoritativeTranscript = !preview;
+        RefreshOpenWork();
         RefreshCompanionBubbles();
         // A local projection supplies rows and their conditional version only. Never
         // replay its status, reconcile a send or change the user's pending configuration.
@@ -3037,6 +3034,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         HasNewerActivity = false;
         TranscriptErrorText = null;
         _hasAuthoritativeTranscript = true;
+        foreach (var turn in Turns)
+            turn.RetryFailedReads();
         ApplyTranscriptStatus(transcript.Status, statusVersionAtRequest, copilotUsageVersionAtRequest);
         return true;
     }
@@ -3770,7 +3769,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
                         if (outcome != StreamDeltaOutcome.Applied)
                             return outcome;
                         assistant.ApplyStreamText(assistantText);
-                        turn.ResumeStreaming();
                         MarkVisibleResponseActivity();
                         return outcome;
                     }
@@ -4299,7 +4297,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             latestTurn.Id,
             _visibleActivityBaselineTurnId,
             StringComparison.Ordinal);
-        foreach (var (item, _) in TurnRows.Of(latestTurn).Rows)
+        foreach (var item in TurnRows.Of(latestTurn).Rows)
         {
             if (!IsVisibleResponseActivity(item))
                 continue;
@@ -4365,7 +4363,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         var imageChatId = surface.ChatId;
         var turn = new TranscriptTurnViewModel(
             EchoTurnId,
-            ReadWorkAsync,
+            Work,
             OpenSources,
             (messageId, markdown, images, cancellationToken) =>
             {
@@ -5228,6 +5226,9 @@ public interface IRemoteActivityDetailSink
 {
     /// <summary>What a work card holds, or one of its steps whole. Null when it can't be read.</summary>
     Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId);
+
+    /// <summary>The chat shows in a desktop's window, so it opens by itself what the PC's own does.</summary>
+    bool OpensWorkLikePc => false;
 }
 
 public interface IRemoteMarkdownImageSink

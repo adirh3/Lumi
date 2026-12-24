@@ -29,9 +29,6 @@ public abstract partial class TranscriptItemViewModel : ObservableObject, IDispo
 
     public string Id { get; private set; }
 
-    /// <summary>The "Worked for" line this folds behind.</summary>
-    internal string? FoldId { get; set; }
-
     internal void AdoptServerIdentity(string id)
     {
         Id = id;
@@ -712,7 +709,7 @@ public static class TranscriptItemFactory
 {
     public static TranscriptItemViewModel Create(
         RemoteTranscriptItem item,
-        WorkReader? readWork = null,
+        WorkSource? work = null,
         Action<AssistantItemViewModel>? openSources = null,
         Func<
             string,
@@ -731,7 +728,7 @@ public static class TranscriptItemFactory
             new JobWakeItemViewModel(item, openJobWake),
         RemoteProtocol.ItemKinds.User when item.InteractionReceipt is not null => new InteractionReceiptItemViewModel(item),
         RemoteProtocol.ItemKinds.User => new UserTurnItemViewModel(item),
-        RemoteProtocol.ItemKinds.Activity => WorkCardViewModel.Create(item, readWork),
+        RemoteProtocol.ItemKinds.Activity => WorkCardViewModel.Create(item, work),
         RemoteProtocol.ItemKinds.Question => new QuestionItemViewModel(item),
         RemoteProtocol.ItemKinds.Input => new InputRequestItemViewModel(item),
         RemoteProtocol.ItemKinds.Error => new ErrorItemViewModel(item),
@@ -790,6 +787,7 @@ public static class TranscriptItemFactory
 public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposable
 {
     private readonly WorkReader? _readWork;
+    private readonly WorkSource _work;
     private readonly Action<AssistantItemViewModel>? _openSources;
     private readonly Action<JobWakeItemViewModel>? _openJobWake;
     private readonly Func<
@@ -800,17 +798,19 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
         Task<string>>? _resolveInlineImages;
     private readonly Action<string, IReadOnlyList<RemoteInlineImage>>? _releaseInlineImages;
     private readonly Func<string, string?>? _displayModel;
-    private readonly Dictionary<string, WorkSummaryItemViewModel> _folds = new(StringComparer.Ordinal);
-    // Set for a PC without cards, whose turns the phone folds itself.
-    private bool _foldsHere;
+    // What the phone itself folds, in a turn of a PC without cards.
+    private TurnFold? _foldedHere;
     private FileChangesItemViewModel? _fileChanges;
     private readonly Action<TranscriptItemViewModel>? _openMessageActions;
     // Set for My Lumi, whose rows are bubbles.
     private readonly CompanionBubbleContext? _companion;
+    // Cards the user holds open though they folded, and those whose end the PC was asked for.
+    private IReadOnlyList<WorkCardViewModel> _held = [];
+    private readonly HashSet<string> _ended = new(StringComparer.Ordinal);
 
     public TranscriptTurnViewModel(
         string id,
-        WorkReader? readWork = null,
+        WorkSource? work = null,
         Action<AssistantItemViewModel>? openSources = null,
         Func<
             string,
@@ -826,7 +826,8 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
     {
         Id = id;
         _companion = companion;
-        _readWork = readWork;
+        _readWork = work?.ReadAsync;
+        _work = new WorkSource(ReadWorkAsync, work?.OpenWorkChanged, work?.OpensLikePc == true) { MergeRows = MergeFolded };
         _openSources = openSources;
         _resolveInlineImages = resolveInlineImages;
         _releaseInlineImages = releaseInlineImages;
@@ -854,6 +855,10 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
 
     public ObservableCollection<TranscriptItemViewModel> Items { get; } = [];
 
+    /// <summary>The turn's rows with those an opened fold shows.</summary>
+    public IEnumerable<TranscriptItemViewModel> AllItems =>
+        Items.Concat(Items.OfType<WorkSummaryItemViewModel>().SelectMany(static fold => fold.InnerItems));
+
     public ObservableCollection<TranscriptItemViewModel> DisplayItems { get; } = [];
     private bool _applying;
 
@@ -861,79 +866,15 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
     {
         _applying = true;
         var rows = TurnRows.Of(turn);
-        _foldsHere = turn.Folds is null;
-        var known = new Dictionary<string, TranscriptItemViewModel>(StringComparer.Ordinal);
-        foreach (var item in Items)
-            known.TryAdd(item.Id, item);
-
-        // As on the desktop, a card the user has open stays where it is while Lumi works, with what follows it. The end
-        // of the turn folds them too, and the line they fold behind opens around the card.
-        var isAtWork = turn is { FinalAnswerId: null, IsSettled: not true };
-        string? held = null;
-        var opened = new HashSet<string>(StringComparer.Ordinal);
-        var items = new List<TranscriptItemViewModel>(rows.Rows.Count);
-        foreach (var (row, foldId) in rows.Rows)
-        {
-            if (known.TryGetValue(row.Id, out var item) && TranscriptItemFactory.CanReuse(item, row, _companion is not null))
-            {
-                known.Remove(row.Id);
-                item.Update(row);
-            }
-            else
-            {
-                var created = TranscriptItemFactory.Create(
-                    row,
-                    _readWork,
-                    _openSources,
-                    _resolveInlineImages,
-                    _releaseInlineImages,
-                    _openJobWake,
-                    _displayModel,
-                    _companion);
-                if (created is UserTurnItemViewModel or AssistantItemViewModel or CompanionBubbleItemViewModel
-                    && _openMessageActions is not null)
-                    created.OpenActionsCommand = new RelayCommand(() => _openMessageActions(created));
-                // A step that ended or was joined by another is a new card, open if its last one was.
-                if (created is WorkCardViewModel card && item is WorkCardViewModel { IsOpen: true })
-                    card.IsExpanded = true;
-                item = created;
-            }
-
-            if (foldId is not null && foldId != item.FoldId)
-            {
-                if (item.FoldId is { } before && _folds.TryGetValue(before, out var line) && line.IsExpanded)
-                    opened.Add(foldId);
-                else if (item is WorkCardViewModel { IsOpen: true })
-                {
-                    if (isAtWork)
-                        held = foldId;
-                    else
-                        opened.Add(foldId);
-                }
-            }
-
-            item.FoldId = foldId == held ? null : foldId;
-            items.Add(item);
-        }
-
+        _foldedHere = rows.Fold;
+        var items = Merge(Items, rows.Rows);
+        var gone = KeepOpen(Items, items, isAtWork: turn is { FinalAnswerId: null, IsSettled: not true });
         Synchronize(Items, items);
-        foreach (var removed in known.Values)
-            removed.Dispose();
+        foreach (var item in gone)
+            item.Dispose();
 
         foreach (var answer in Items.OfType<AssistantItemViewModel>())
             answer.IsFinalAnswer = answer is { IsStreaming: false } && answer.Id == turn.FinalAnswerId;
-
-        foreach (var gone in _folds.Keys.Except(rows.Folds.Select(static fold => fold.Id)).ToList())
-            _folds.Remove(gone);
-        foreach (var fold in rows.Folds)
-        {
-            if (_folds.TryGetValue(fold.Id, out var summary))
-                summary.Update(fold);
-            else
-                _folds[fold.Id] = summary = new WorkSummaryItemViewModel(fold, RefreshDisplayItems);
-            if (opened.Contains(fold.Id))
-                summary.IsExpanded = true;
-        }
 
         if (rows.FileChanges.Count == 0)
             _fileChanges = null;
@@ -942,17 +883,160 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
 
         _applying = false;
         RefreshDisplayItems();
+        _held = Items.ExceptBy(rows.Rows.Select(static row => row.Id), static item => item.Id).OfType<WorkCardViewModel>().ToList();
+        AskHowHeldCardsEnded();
     }
 
-    /// <summary>A reply the phone took for finished goes on, so the work it had folded shows again.</summary>
-    internal void ResumeStreaming()
+    /// <summary>The PC answers again, so what couldn't be read before is asked for once more.</summary>
+    internal void RetryFailedReads()
     {
-        if (!_foldsHere || _folds.Count == 0)
+        foreach (var card in Items.OfType<WorkCardViewModel>().ToList())
+            card.RetryFailedRead();
+        AskHowHeldCardsEnded();
+    }
+
+    private void AskHowHeldCardsEnded()
+    {
+        foreach (var card in _held)
+            _ = ShowHowItEndedAsync(card);
+    }
+
+    /// <summary>
+    /// Only finished work folds, often in the very update that ends it. A card that stays in view because the user has it
+    /// open is no longer among the turn's rows then, so the PC is asked once how it ended. A finished step's chip says so.
+    /// </summary>
+    private async Task ShowHowItEndedAsync(WorkCardViewModel card)
+    {
+        if (card is StepCardViewModel { IsActive: false } || !_ended.Add(card.Id))
             return;
-        foreach (var fold in _folds.Values)
-            fold.InnerItems.Clear();
-        _folds.Clear();
-        RefreshDisplayItems();
+
+        RemoteTranscriptItem? row = null;
+        try
+        {
+            row = (await ReadWorkAsync(card.Id, card.Id))?.Rows?.FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Mobile] Could not read how a work card ended: {ex}");
+        }
+
+        var place = Items.IndexOf(card);
+        if (row is null || place < 0)
+        {
+            // The next change asks again, and so does the next time the PC answers.
+            _ended.Remove(card.Id);
+            return;
+        }
+
+        var shown = Merge([card], TurnRows.RowsOf(row).ToList())[0];
+        if (ReferenceEquals(shown, card))
+            return;
+        Items[place] = shown;
+        card.Dispose();
+    }
+
+    private Task<RemoteActivityDetails?> ReadWorkAsync(string cardId, string? stepId) =>
+        cardId == _foldedHere?.Id ? Task.FromResult<RemoteActivityDetails?>(new RemoteActivityDetails { Rows = _foldedHere.Rows })
+        : _readWork?.Invoke(cardId, stepId) ?? Task.FromResult<RemoteActivityDetails?>(null);
+
+    /// <summary>The PC's rows as the phone shows them, keeping the ones it has. The caller lets go of the others.</summary>
+    private List<TranscriptItemViewModel> Merge(IReadOnlyList<TranscriptItemViewModel> shown, IReadOnlyList<RemoteTranscriptItem> rows)
+    {
+        var known = new Dictionary<string, TranscriptItemViewModel>(StringComparer.Ordinal);
+        foreach (var item in shown)
+            known.TryAdd(item.Id, item);
+
+        var items = new List<TranscriptItemViewModel>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (known.Remove(row.Id, out var item) && TranscriptItemFactory.CanReuse(item, row, _companion is not null))
+            {
+                item.Update(row);
+                items.Add(item);
+                continue;
+            }
+
+            var created = TranscriptItemFactory.Create(
+                row,
+                _work,
+                _openSources,
+                _resolveInlineImages,
+                _releaseInlineImages,
+                _openJobWake,
+                _displayModel,
+                _companion);
+            if (created is UserTurnItemViewModel or AssistantItemViewModel or CompanionBubbleItemViewModel
+                && _openMessageActions is not null)
+                created.OpenActionsCommand = new RelayCommand(() => _openMessageActions(created));
+            // A step that ended or was joined by another is a new card, open if its last one was.
+            if (created is WorkCardViewModel card && item is WorkCardViewModel { IsOpen: true } open)
+                card.OpenInPlaceOf(open);
+            items.Add(created);
+        }
+
+        return items;
+    }
+
+    /// <summary>What an opened line covers. A card that stayed in view when it folded, because it was open, moves in with it.</summary>
+    private List<TranscriptItemViewModel> MergeFolded(IReadOnlyList<TranscriptItemViewModel> shown, IReadOnlyList<RemoteTranscriptItem> rows)
+    {
+        // While a turn is applied, KeepOpen sees to that.
+        var stayed = _applying ? [] : Items.Where(item => rows.Any(row => row.Id == item.Id)).ToList();
+        foreach (var item in stayed)
+            Items.Remove(item);
+        if (stayed.Count > 0)
+            RefreshDisplayItems();
+        return Merge([.. stayed, .. shown], rows);
+    }
+
+    /// <summary>
+    /// As on the desktop, a card the user has open stays where it is while Lumi works, though the PC folded it, unless the
+    /// line it folds behind is open too. The end of the turn folds it as well, and the line opens around it.
+    /// </summary>
+    /// <returns>The rows that are no longer shown.</returns>
+    private static List<TranscriptItemViewModel> KeepOpen(
+        IReadOnlyList<TranscriptItemViewModel> shown, List<TranscriptItemViewModel> items, bool isAtWork)
+    {
+        var gone = new List<TranscriptItemViewModel>();
+        var next = 0;
+        WorkSummaryItemViewModel? fold = null;
+        foreach (var item in shown)
+        {
+            var place = items.FindIndex(row => row.Id == item.Id);
+            if (place >= 0)
+            {
+                // A step that ended has a new card there.
+                if (!ReferenceEquals(items[place], item))
+                    gone.Add(item);
+                next = place + 1;
+                fold = null;
+                continue;
+            }
+
+            // It folded behind the line before it, which grew, or behind the one that now stands in its place.
+            fold ??= items.ElementAtOrDefault(next - 1) as WorkSummaryItemViewModel
+                     ?? items.ElementAtOrDefault(next) as WorkSummaryItemViewModel;
+            if (fold is null || item is not WorkCardViewModel { IsOpen: true })
+            {
+                gone.Add(item);
+            }
+            else if (item is WorkSummaryItemViewModel line)
+            {
+                fold.OpenAround(line.TakeRows());
+                gone.Add(line);
+            }
+            else if (isAtWork && !fold.IsExpanded)
+            {
+                next = Math.Max(next, items.IndexOf(fold) + 1);
+                items.Insert(next++, item);
+            }
+            else
+            {
+                fold.OpenAround([item]);
+            }
+        }
+
+        return gone;
     }
 
     private void RefreshDisplayItems()
@@ -967,39 +1051,22 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
         foreach (var answer in Items.OfType<AssistantItemViewModel>())
             answer.ShowFiles(ReferenceEquals(answer, closing) ? files.SelectMany(static item => item.Files).ToArray() : []);
 
-        var desired = new List<TranscriptItemViewModel>();
-        var folded = new Dictionary<WorkSummaryItemViewModel, List<TranscriptItemViewModel>>();
-        foreach (var item in Items)
-        {
-            if (item is FileItemViewModel)
-                continue;
-            if (item.FoldId is not { } foldId || !_folds.TryGetValue(foldId, out var fold))
-            {
-                desired.Add(item);
-                continue;
-            }
-
-            if (!folded.TryGetValue(fold, out var inner))
-            {
-                folded[fold] = inner = [];
-                desired.Add(fold);
-            }
-            inner.Add(item);
-        }
-
+        var desired = Items.Where(static item => item is not FileItemViewModel).ToList();
         // Keep deliverables below the reply while preserving canonical order for streaming and paging.
         if (closing is null)
             desired.AddRange(files);
         if (_fileChanges is not null)
             desired.Add(_fileChanges);
-        // Folded work is built the first time it is opened, then kept in step so it can close with
-        // its content rather than emptying first.
-        foreach (var (fold, inner) in folded)
-        {
-            if (fold.IsExpanded || fold.InnerItems.Count > 0)
-                Synchronize(fold.InnerItems, inner);
-        }
         Synchronize(DisplayItems, desired);
+    }
+
+    /// <summary>Makes a list the desired one and lets go of the rows that left it.</summary>
+    internal static void Replace(ObservableCollection<TranscriptItemViewModel> target, IReadOnlyList<TranscriptItemViewModel> desired)
+    {
+        var gone = target.Except(desired).ToList();
+        Synchronize(target, desired);
+        foreach (var item in gone)
+            item.Dispose();
     }
 
     /// <summary>Makes a list the desired one, moving what it has rather than building it again.</summary>
@@ -1030,8 +1097,5 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
             item.Dispose();
         Items.Clear();
         DisplayItems.Clear();
-        foreach (var fold in _folds.Values)
-            fold.InnerItems.Clear();
-        _folds.Clear();
     }
 }

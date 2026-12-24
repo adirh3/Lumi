@@ -30,7 +30,7 @@ public sealed class WorkTimelineTests
         work.IsExpanded = !work.IsExpanded;
         Assert.Equal(3, turn.DisplayItems.Count);
         Assert.Same(work, turn.DisplayItems[1]);
-        Assert.Equal(turn.Items.Skip(1).SkipLast(1), work.InnerItems);
+        Assert.Equal(5, work.InnerItems.Count);
         Assert.Equal(new[] { "QA PREAMBLE ONE\n", "QA PREAMBLE TWO\n" },
             work.InnerItems.OfType<AssistantItemViewModel>().Select(item => item.Text));
         Assert.Equal("QA FINAL ANSWER", Assert.IsType<AssistantItemViewModel>(turn.DisplayItems[^1]).Text);
@@ -103,11 +103,10 @@ public sealed class WorkTimelineTests
         Assert.False(work.IsExpanded);
         Assert.False(work.HasFailures);
         Assert.DoesNotContain(turn.DisplayItems, item => item.Id is "preamble" or "interim");
-        var original = turn.Items.ToArray();
 
         work.IsExpanded = !work.IsExpanded;
         Assert.True(work.IsExpanded);
-        Assert.Equal(original, VisibleChronology(turn));
+        Assert.Equal(new[] { "user", "preamble", "research-detail", "interim", "verify-detail", "answer" }, VisibleChronology(turn));
         Assert.Equal(new[] { "user", "work-preamble", "answer" }, turn.DisplayItems.Select(item => item.Id));
         Assert.Equal(new[] { "preamble", "research-detail", "interim", "verify-detail" }, work.InnerItems.Select(item => item.Id));
         Assert.Equal(0, sink.DetailRequests);
@@ -120,7 +119,6 @@ public sealed class WorkTimelineTests
         work.IsExpanded = !work.IsExpanded;
         Assert.False(work.IsExpanded);
         Assert.Equal(new[] { "user", "work-preamble", "answer" }, turn.DisplayItems.Select(item => item.Id));
-        Assert.Equal(original, turn.Items);
         Assert.Equal(new[] { "preamble", "research-detail", "interim", "verify-detail" }, work.InnerItems.Select(item => item.Id));
     }
 
@@ -202,7 +200,7 @@ public sealed class WorkTimelineTests
         // A generated file goes with the answer that closes the turn, as the desktop shows it.
         var closing = Assert.IsType<AssistantItemViewModel>(turn.DisplayItems[^1]);
         Assert.NotNull(Assert.Single(closing.Files).MessageId);
-        Assert.Equal("file", turn.Items[5].Id);
+        Assert.Equal("file", turn.Items[4].Id);
 
         var protectedRows = turn.DisplayItems.Where(item =>
             item is QuestionItemViewModel or ErrorItemViewModel).ToArray();
@@ -307,35 +305,26 @@ public sealed class WorkTimelineTests
         Assert.IsType<ErrorItemViewModel>(turn.DisplayItems[^1]);
     }
 
+    /// <summary>Words for a row the phone folded mean the turn goes on after all, so it is read again, and stays as it is until then.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DeltaFindsCanonicalHiddenRowsAndOffsetMismatchDoesNotAlterDisclosure(bool expanded)
+    public void WordsForAFoldedRowAskForTheTurnAgain(bool expanded)
     {
         var chatId = Guid.NewGuid();
         var chat = new MobileChatViewModel(new TimelineSink());
         chat.Reset(chatId, "Late stream");
         chat.ApplyTranscript(Timeline(chatId, completed: true));
         var turn = Assert.Single(chat.Turns);
-        var preamble = Assert.IsType<AssistantItemViewModel>(turn.Items[1]);
         var work = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
-        if (expanded)
-            work.IsExpanded = !work.IsExpanded;
-        var delta = new RemoteStreamDelta
-        {
-            ChatId = chatId, ItemId = "preamble", Offset = preamble.Text.Length + 1, Text = " more"
-        };
-        Assert.False(chat.ApplyDelta(delta));
+        work.IsExpanded = expanded;
+
+        Assert.False(chat.ApplyDelta(new RemoteStreamDelta { ChatId = chatId, ItemId = "preamble", Offset = "Checking first".Length, Text = " more" }));
         Assert.Same(work, turn.DisplayItems[1]);
         Assert.Equal(expanded, work.IsExpanded);
 
-        delta.Offset = preamble.Text.Length;
-        Assert.True(chat.ApplyDelta(delta));
-        Assert.Equal("Checking first more", preamble.Text);
-        Assert.True(preamble.IsStreaming);
-        Assert.Equal(turn.Items, turn.DisplayItems);
-        Assert.Equal("answer", turn.DisplayItems[^1].Id);
-        Assert.Empty(work.InnerItems);
+        chat.ApplyTranscript(Timeline(chatId, completed: false));
+        Assert.Equal(new[] { "user", "preamble", "research-detail", "interim", "verify-detail", "answer" }, turn.DisplayItems.Select(item => item.Id));
     }
 
     private static RemoteTranscript Timeline(Guid chatId, bool completed) => new()
@@ -376,10 +365,10 @@ public sealed class WorkTimelineTests
         ]
     };
 
-    private static IEnumerable<TranscriptItemViewModel> VisibleChronology(TranscriptTurnViewModel turn) =>
+    private static IEnumerable<string> VisibleChronology(TranscriptTurnViewModel turn) =>
         turn.DisplayItems.SelectMany(item => item is WorkSummaryItemViewModel work
             ? (IEnumerable<TranscriptItemViewModel>)work.InnerItems
-            : new[] { item });
+            : [item]).Select(item => item.Id);
 
     internal static RemoteTranscript RecordedQaTranscript(Guid chatId)
     {

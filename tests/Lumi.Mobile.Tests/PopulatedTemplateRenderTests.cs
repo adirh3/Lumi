@@ -378,7 +378,7 @@ public sealed class PopulatedTemplateRenderTests
                     [
                         new()
                         {
-                            Id = "turn", Folds = [],
+                            Id = "turn", HasWorkCards = true,
                             Items = [new() { Id = "row", Kind = RemoteProtocol.ItemKinds.Activity, Cards = [new() { Id = "work", Label = "Finished 1 action", Icon = "search" }] }]
                         }
                     ]
@@ -425,6 +425,27 @@ public sealed class PopulatedTemplateRenderTests
                     button => ReferenceEquals(button.Command, shell.Library.OpenEntryCommand));
                 Assert.Same(shell.Library.OpenEntryCommand, row.Command);
             });
+    }
+
+    /// <summary>On a slow connection an opened step says that it is loading, and then what came of it.</summary>
+    [Fact]
+    public async Task AStepThatCannotBeReadSaysSoInPlaceOfLoading()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var answer = new TaskCompletionSource<RemoteActivityDetails?>();
+            using var step = Assert.IsType<StepCardViewModel>(WorkCardViewModel.Create(
+                TurnRows.RowOf(new() { Id = "step", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Run the tests" }),
+                new WorkSource((_, _) => answer.Task)));
+            step.IsExpanded = true;
+            Assert.Null(step.ResultText);
+            await Task.Delay(400);
+            Assert.Equal("Loading details\u2026", step.ResultText);
+            answer.SetResult(null);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("Activity details could not be loaded.", step.ResultText);
+        }, CancellationToken.None);
     }
 
     [Theory]
@@ -536,6 +557,11 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.True(summary.IsExpanded);
                 Assert.Equal(new[] { "progress", "answer-1", "answer-2" }, VisibleAnswers());
                 Assert.Equal(new[] { "progress", "activity" }, work.InnerItems.Select(item => item.Id));
+                // What Lumi said along the way reads quieter there than its answers, as on the desktop.
+                Assert.True(window.TryFindResource("Brush.TextSecondary", window.ActualThemeVariant, out var quiet));
+                Assert.Equal(new[] { "progress" }, window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataMarkdown>()
+                    .Where(text => text.IsEffectivelyVisible && ReferenceEquals(text.Foreground, quiet))
+                    .Select(text => ((AssistantItemViewModel)text.DataContext!).Id));
 
                 work.IsExpanded = !work.IsExpanded;
                 Dispatcher.UIThread.RunJobs();
@@ -583,7 +609,7 @@ public sealed class PopulatedTemplateRenderTests
                         new RemoteTranscriptTurn
                         {
                             Id = "t1", FinalAnswerId = "a1",
-                            Folds = [new() { Id = "fold", Label = "Worked for 12s" }],
+                            HasWorkCards = true,
                             FileChangeCount = 1,
                             FileChanges = [new RemoteFileChange { Path = "src/A.cs", FileName = "A.cs", Operation = "Modified", LinesAdded = 14, LinesRemoved = 5 }],
                             Items =
@@ -596,8 +622,8 @@ public sealed class PopulatedTemplateRenderTests
                                 },
                                 new RemoteTranscriptItem
                                 {
-                                    Id = "row1", Kind = RemoteProtocol.ItemKinds.Activity, FoldId = "fold",
-                                    Cards = [new() { Id = "w1", Label = "Finished 3 actions", Meta = "3/3 done", Icon = "edit" }]
+                                    Id = "row1", Kind = RemoteProtocol.ItemKinds.Activity,
+                                    Cards = [new() { Id = "fold", Kind = RemoteProtocol.WorkCardKinds.Fold, Label = "Worked for 12s" }]
                                 },
                                 new RemoteTranscriptItem
                                 {
@@ -614,7 +640,7 @@ public sealed class PopulatedTemplateRenderTests
                         new RemoteTranscriptTurn
                         {
                             Id = "t2",
-                            Folds = [],
+                            HasWorkCards = true,
                             Items =
                             [
                                 new RemoteTranscriptItem { Id = "u2", Kind = RemoteProtocol.ItemKinds.User, Timestamp = answered,
@@ -716,7 +742,9 @@ public sealed class PopulatedTemplateRenderTests
                 var fold = Assert.Single(window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataTurnSummary>());
                 Assert.Equal("Worked for 12s", fold.Label);
                 Assert.True(fold.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_Header").Bounds.Height >= 44);
-                fold.IsExpanded = true;
+                Assert.IsType<WorkSummaryItemViewModel>(fold.DataContext).OpenAround([
+                    WorkCardViewModel.Create(TurnRows.RowOf(new() { Id = "w1", Label = "Finished 3 actions", Meta = "3/3 done", Icon = "edit" }), source: null)]);
+                Assert.True(fold.IsExpanded);
                 Thread.Sleep(100);
                 Dispatcher.UIThread.RunJobs();
                 var done = Card("w1");
@@ -747,7 +775,7 @@ public sealed class PopulatedTemplateRenderTests
                         new RemoteTranscriptTurn
                         {
                             Id = "t1",
-                            Folds = [],
+                            HasWorkCards = true,
                             Items =
                             [
                                 new RemoteTranscriptItem { Id = "u1", Kind = RemoteProtocol.ItemKinds.User, Text = "hi" },
@@ -759,7 +787,7 @@ public sealed class PopulatedTemplateRenderTests
                                     [
                                         new() { Id = "r1", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "thinking" },
                                         new() { Id = "g1", Label = "Finished 2 actions", Icon = "mixed" },
-                                        new() { Id = "s1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Reading file", Icon = "read", Steps = [new() { Id = "s1" }] },
+                                        new() { Id = "s1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Reading file", Icon = "read" },
                                         new()
                                         {
                                             Id = "term1", Kind = RemoteProtocol.WorkCardKinds.StepAtWork, Label = "Check the date", IsActive = true,
@@ -919,13 +947,13 @@ public sealed class PopulatedTemplateRenderTests
                     [
                         new()
                         {
-                            Id = "turn", Folds = [],
+                            Id = "turn", HasWorkCards = true,
                             Items =
                             [
                                 new()
                                 {
                                     Id = "row", Kind = RemoteProtocol.ItemKinds.Activity,
-                                    Cards = [new() { Id = "w1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Reading file", Steps = [new() { Id = "w1", Parameters = "**Path:** a.cs" }] }]
+                                    Cards = [new() { Id = "w1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Reading file" }]
                                 }
                             ]
                         }

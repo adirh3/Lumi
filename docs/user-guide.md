@@ -1795,7 +1795,11 @@ work still running in the background stays in view, and the thinking behind an a
 the work even when it was recorded after it. Among assistant messages, only progress updates fold;
 every recorded part of an answer stays visible, even when a turn contains several assistant messages.
 A chip opens where it stands, onto its steps, and each step onto its details or its console output;
-work scrolls with the page, so a finger that starts a scroll on a card opens nothing. The files a turn
+work scrolls with the page, so a finger that starts a scroll on a card opens nothing. What a chip or a
+**Worked for …** line holds comes from the PC when you open it, and a thought or a console follows along
+live only while it is open, which keeps chats quick to open and easy on battery and data. In a desktop
+window, another computer's chat also opens by itself a thought while it is being written and a command
+left running, as that computer's Lumi does. The files a turn
 changed are listed under it, with the lines each gained and lost. With a PC that hasn't been updated yet,
 the phone shows the same cards from what that PC sends. An answer ends with its sources as one chip, the files
 it made as file chips, and its model and time beside copy and share, whose glyphs sit a short
@@ -2176,8 +2180,9 @@ on this phone**. The switch stays in the phone's **Settings → Connection**, wi
 - **What waits for the PC.** Sending, answering a question or approval, editing, and anything else
   that changes something. Send stays quiet until the PC has confirmed the chat on screen. A chat the
   phone doesn't have says so, and opens by itself once the PC answers.
-- **What it doesn't keep.** Files Lumi shared, and the pictures My Lumi sends you. A reply still being
-  written when you left shows as it stood until the PC says how it went.
+- **What it doesn't keep.** Files Lumi shared, the pictures My Lumi sends you, and what a step, a thought
+  or a **Worked for …** line opens onto, which comes from the PC. A reply still being written when you left
+  shows as it stood until the PC says how it went.
 - **For how long.** Up to 64 MB of conversations and 64 MB of pictures; the chats you left alone
   longest go first. A chat you delete goes with its pictures. One deleted on the PC while the phone was
   away goes when you next open it, or within seven days.

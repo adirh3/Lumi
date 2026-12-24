@@ -2221,7 +2221,8 @@ public partial class ChatDetailView : UserControl
         // content: it must not re-arm the "unseen content" badge on every token.
         if (e.PropertyName is nameof(AssistantItemViewModel.Text)
             or nameof(WorkCardViewModel.IsActive)
-            or nameof(WorkGroupViewModel.ActivityPreview))
+            or nameof(WorkGroupViewModel.ActivityPreview)
+            or nameof(ReasoningCardViewModel.Content))
             RequestFollow(newContent: false);
     }
 

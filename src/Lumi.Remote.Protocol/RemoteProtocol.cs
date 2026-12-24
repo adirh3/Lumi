@@ -116,12 +116,11 @@ public static class RemoteProtocol
     public const int MobileActivityToolInputLimit = 4 * 1024;
     public const int MobileActivityToolOutputLimit = 12 * 1024;
     /// <summary>
-    /// A card's words in a transcript (more than a line of the widest card), the cards one run of work shows, the
-    /// steps an opened card lists, and what a step was given or reported: in that list, then read alone. A console
-    /// shows its last characters, as many as the desktop's does.
+    /// A card's words in a transcript (more than a line of the widest card), the steps an opened card lists, and
+    /// what a step was given or reported: in that list, then read alone. A console shows its last characters, as
+    /// many as the desktop's does.
     /// </summary>
     public const int WorkCardTextLimit = 120;
-    public const int WorkCardCountLimit = 80;
     public const int WorkStepCountLimit = 120;
     public const int WorkStepListedTextLimit = 1024;
     public const int WorkStepTextLimit = 8 * 1024;
@@ -413,10 +412,10 @@ public static class RemoteProtocol
 
         /// <summary>
         /// Lumi's work reaches the phone as the desktop's own cards: a compact transcript asked for with
-        /// <c>work=cards</c> gives each run of work its <see cref="RemoteTranscriptItem.Cards"/> and each turn its
-        /// <see cref="RemoteTranscriptTurn.Folds"/>, and <see cref="Routes.Activity"/> asked the same way reads what one
-        /// card holds, or one of its steps with all of it (<c>step=</c>). A refresh can also leave out whole turns and the
-        /// first rows of a long one (<see cref="RemoteTranscriptBaseline"/>).
+        /// <c>work=cards</c> gives each run of work its <see cref="RemoteTranscriptItem.Cards"/> and each fold as one card,
+        /// and <see cref="Routes.Activity"/> asked the same way reads what one card holds, or one of its steps with all of it
+        /// (<c>step=</c>). What grows while a card is open is streamed (<see cref="RemoteEventSubscription.OpenWork"/>). A
+        /// refresh can also leave out whole turns and the first rows of a long one (<see cref="RemoteTranscriptBaseline"/>).
         /// </summary>
         public const string WorkCardsV1 = "work-cards-v1";
 
@@ -839,6 +838,8 @@ public static class RemoteProtocol
         public const string StepAtWork = "step-at-work";
         /// <summary>Steps taken together.</summary>
         public const string Group = "group";
+        /// <summary>The desktop's history row over earlier work, "Worked for 2m 14s · 1 failed", which opens onto its rows.</summary>
+        public const string Fold = "fold";
     }
 
     /// <summary>Discriminators for <see cref="RemoteTranscriptItem.Kind"/>.</summary>

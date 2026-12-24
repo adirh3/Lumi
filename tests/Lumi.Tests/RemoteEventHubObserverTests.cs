@@ -1104,8 +1104,14 @@ public sealed class RemoteEventHubObserverTests
         failure?.Throw();
     }
 
-    [Fact]
-    public async Task LiveTerminalDetailChangesInvalidateCompactTranscript()
+    /// <summary>
+    /// The first words of a command make it something to open. Whatever it prints after them refreshes only a phone
+    /// without cards, which has no other way to hear of it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARunningCommandWakesAPhoneWithCardsOnlyWithItsFirstWords(bool hasCards)
     {
         using var session = HeadlessTestSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -1147,7 +1153,8 @@ public sealed class RemoteEventHubObserverTests
                     {
                         ChatId = chat.Id,
                         CompactTranscript = true,
-                        IsForeground = true
+                        IsForeground = true,
+                        OpenWork = hasCards ? [] : null
                     });
                 cancellation = new CancellationTokenSource();
                 writer = client.RunAsync(cancellation.Token);
@@ -1160,18 +1167,89 @@ public sealed class RemoteEventHubObserverTests
                     stream.Text,
                     RemoteProtocol.Events.TranscriptInvalidated);
 
-                typeof(ChatViewModel)
-                    .GetMethod(
-                        "ApplyTerminalOutputAndNotify",
-                        BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(main.ChatVM, [chat, "terminal-1", "partial output", false]);
-                Flush(hub);
-                WriteBarrierAndWait(hub, stream);
-
+                Print("partial output");
                 Assert.Equal("partial output", toolMessage.ToolOutput);
                 Assert.Equal(
                     invalidationsBefore + 1,
                     CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated));
+                Print("partial output, and more");
+                Assert.Equal(
+                    invalidationsBefore + (hasCards ? 1 : 2),
+                    CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated));
+                Assert.Equal(0, CountEvent(stream.Text, RemoteProtocol.Events.StreamDelta));
+                if (hasCards)
+                {
+                    // One that opens the console gets what it says by now, and one that was away what it missed.
+                    Show(RemoteTranscriptInterest.Latest);
+                    Assert.Equal([(-1, "partial output, and more")], Streamed(stream));
+                    Show(RemoteTranscriptInterest.Covered);
+                    Print("partial output, and more, meanwhile");
+                    Assert.Single(Streamed(stream));
+                    Show(RemoteTranscriptInterest.Latest);
+                    Assert.Equal((24, ", meanwhile"), Streamed(stream)[^1]);
+                    // Coming back to nothing new brings nothing.
+                    Show(RemoteTranscriptInterest.Covered);
+                    Show(RemoteTranscriptInterest.Latest);
+                    Assert.Equal(2, Streamed(stream).Count);
+
+                    // One that connects with it open has it at once.
+                    var reconnected = new RecordingStream();
+                    var again = hub.AddClient(reconnected, "again", subscription: Watching(RemoteTranscriptInterest.Latest));
+                    Dispatcher.UIThread.RunJobs();
+                    var anotherWriter = again.RunAsync(cancellation.Token);
+                    WriteBarrierAndWait(hub, reconnected);
+                    Assert.Equal([(-1, "partial output, and more, meanwhile")], Streamed(reconnected));
+                    hub.RemoveClient(again);
+                    Pump(anotherWriter);
+                }
+
+                // Its call ends, and it goes on in the background, where what it prints is no news either.
+                toolMessage.ToolStatus = "Completed";
+                var runtime = new ChatRuntimeState { Chat = chat };
+                ((Dictionary<Guid, ChatRuntimeState>)typeof(ChatViewModel)
+                    .GetField("_runtimeStates", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main.ChatVM)!)[chat.Id] = runtime;
+                runtime.RunningBackgroundShells["terminal-1"] = DateTimeOffset.Now;
+                Print("In the background");
+                var beforeTheEnd = CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated);
+                Assert.Equal(invalidationsBefore + (hasCards ? 1 : 3), beforeTheEnd);
+                // Its end is news to every phone, whatever it said since that nobody announced.
+                toolMessage.ToolOutput = "Done";
+                runtime.RunningBackgroundShells.Clear();
+                main.ChatVM.Messages[^1].NotifyToolDetailsChanged();
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                Assert.Equal(beforeTheEnd + 1, CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated));
+
+                RemoteEventSubscription Watching(RemoteTranscriptInterest interest) => new()
+                {
+                    ChatId = chat.Id,
+                    CompactTranscript = true,
+                    IsForeground = true,
+                    TranscriptInterest = interest,
+                    OpenWork = ["terminal:terminal-1"]
+                };
+
+                void Show(RemoteTranscriptInterest interest)
+                {
+                    Pump(hub.UpdateSubscriptionAsync("compact", Watching(interest)));
+                    WriteBarrierAndWait(hub, stream);
+                }
+
+                static List<(int Offset, string Text)> Streamed(RecordingStream to) => to.Text.Split("event: " + RemoteProtocol.Events.StreamDelta)[1..]
+                    .Select(frame => JsonSerializer.Deserialize(
+                        frame.Split("data: ")[1].Split('\n')[0], RemoteJsonContext.Default.RemoteStreamDelta)!)
+                    .Select(delta => (delta.Offset, delta.Text)).ToList();
+
+                void Print(string output)
+                {
+                    typeof(ChatViewModel)
+                        .GetMethod(
+                            "ApplyTerminalOutputAndNotify",
+                            BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(main.ChatVM, [chat, "terminal-1", output, true]);
+                    Flush(hub);
+                    WriteBarrierAndWait(hub, stream);
+                }
             }
             catch (Exception ex)
             {

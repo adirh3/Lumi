@@ -946,6 +946,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             query.Add("loadChats=true");
         if (subscription.IncludeLaunchpad)
             query.Add("launchpad=true");
+        if (subscription.OpenWork is { } openWork)
+            query.Add($"work={Uri.EscapeDataString(string.Join(',', openWork))}");
         if (subscription.TranscriptInterest != RemoteTranscriptInterest.Latest)
             query.Add($"transcript={subscription.TranscriptInterest}");
         if (KnownSnapshotSections?.Invoke() is { Count: > 0 } known
@@ -2503,8 +2505,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         RemoteProtocol.Routes.FileSuggestions => RemoteProtocol.MaxFileSuggestionsJsonBytes,
         RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
         RemoteProtocol.Routes.GitChanges or RemoteProtocol.Routes.GitDiff => RemoteProtocol.MaxGitJsonBytes,
-        RemoteProtocol.Routes.Transcript => RemoteProtocol.MobileTranscriptJsonByteLimit + 64 * 1024,
-        RemoteProtocol.Routes.Activity => RemoteProtocol.MaxActivityJsonBytes,
+        // An opened fold holds as much of a turn as a transcript can.
+        RemoteProtocol.Routes.Transcript or RemoteProtocol.Routes.Activity => RemoteProtocol.MobileTranscriptJsonByteLimit + 64 * 1024,
         RemoteProtocol.Routes.Sources => RemoteProtocol.MobileTranscriptJsonByteLimit,
         _ => RemoteProtocol.MaxCommandResponseJsonBytes
     };

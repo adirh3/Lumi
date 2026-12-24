@@ -1742,11 +1742,11 @@ public sealed class TranscriptRefreshStateMachineTests
 [Collection("Headless mobile UI")]
 public sealed class BoundedTranscriptRenderRegressionTests
 {
-    [Fact]
-    public async Task TheLongestRunOfWork_KeepsViewModelsAndRenderedCardsBounded()
-    {
-        Assert.Equal(80, RemoteProtocol.WorkCardCountLimit);
+    private const int RunLength = 80;
 
+    [Fact]
+    public async Task ReplacingALongRunOfWork_UpdatesItInPlace()
+    {
         using var session = HeadlessMobileSession.Start();
         ExceptionDispatchInfo? failure = null;
 
@@ -1761,8 +1761,8 @@ public sealed class BoundedTranscriptRenderRegressionTests
                     post: action => action());
                 shell.IsPaired = true;
                 var chatId = Guid.NewGuid();
-                shell.Chat.Reset(chatId, "Longest run of work");
-                shell.Chat.ApplyTranscript(LongestRunOfWork(chatId, revision: 1));
+                shell.Chat.Reset(chatId, "A long run of work");
+                shell.Chat.ApplyTranscript(LongRunOfWork(chatId, revision: 1));
 
                 window = new Window
                 {
@@ -1775,20 +1775,20 @@ public sealed class BoundedTranscriptRenderRegressionTests
 
                 // Replacing the same bounded response must update the existing graph, not append a
                 // second set of rows or controls.
-                shell.Chat.ApplyTranscript(LongestRunOfWork(chatId, revision: 2));
+                shell.Chat.ApplyTranscript(LongRunOfWork(chatId, revision: 2));
                 Pump(window);
 
                 var turn = Assert.Single(shell.Chat.Turns);
-                Assert.Equal(RemoteProtocol.WorkCardCountLimit, turn.Items.OfType<StepCardViewModel>().Count());
+                Assert.Equal(RunLength, turn.Items.OfType<StepCardViewModel>().Count());
 
                 var cards = window.GetVisualDescendants().OfType<StrataThink>().ToList();
-                Assert.Equal(RemoteProtocol.WorkCardCountLimit, cards.Count);
+                Assert.Equal(RunLength, cards.Count);
 
                 var totalControls = window.GetVisualDescendants().OfType<Control>().Count() + 1;
-                var maximumExpectedControls = RemoteProtocol.WorkCardCountLimit * 25 + 500;
+                var maximumExpectedControls = RunLength * 25 + 500;
                 Assert.True(
                     totalControls <= maximumExpectedControls,
-                    $"The longest run of work materialized {totalControls:N0} controls.");
+                    $"A run of {RunLength} steps materialized {totalControls:N0} controls.");
             }
             catch (Exception ex)
             {
@@ -1805,10 +1805,10 @@ public sealed class BoundedTranscriptRenderRegressionTests
         failure?.Throw();
     }
 
-    private static RemoteTranscript LongestRunOfWork(Guid chatId, long revision) => new()
+    private static RemoteTranscript LongRunOfWork(Guid chatId, long revision) => new()
     {
         ChatId = chatId,
-        Title = "Longest run of work",
+        Title = "A long run of work",
         Revision = revision,
         IsLatestWindow = true,
         Turns =
@@ -1816,19 +1816,18 @@ public sealed class BoundedTranscriptRenderRegressionTests
             new RemoteTranscriptTurn
             {
                 Id = "tool-turn",
-                Folds = [],
+                HasWorkCards = true,
                 Items =
                 [
                     new RemoteTranscriptItem
                     {
                         Id = "work",
                         Kind = RemoteProtocol.ItemKinds.Activity,
-                        Cards = Enumerable.Range(0, RemoteProtocol.WorkCardCountLimit).Select(index => new RemoteWorkCard
+                        Cards = Enumerable.Range(0, RunLength).Select(index => new RemoteWorkCard
                         {
                             Id = $"tool-{index}",
                             Kind = RemoteProtocol.WorkCardKinds.Step,
-                            Label = $"Tool {index}",
-                            Steps = [new() { Id = $"tool-{index}", Parameters = new string('x', RemoteProtocol.WorkStepListedTextLimit) }]
+                            Label = $"Tool {index}"
                         }).ToList()
                     }
                 ]

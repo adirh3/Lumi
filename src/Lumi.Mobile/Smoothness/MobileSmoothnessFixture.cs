@@ -193,7 +193,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         var sent = new RemoteTranscriptTurn
         {
             IsSettled = finished, FinalAnswerId = finished ? "sent-answer" : null,
-            Folds = finished ? [new() { Id = "sent-fold", Label = "Worked for 1s" }] : [],
+            HasWorkCards = true,
             Items = [new()
             {
                 Id = SentUserId, RequestId = reply.RequestId, Kind = RemoteProtocol.ItemKinds.User,
@@ -202,7 +202,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         };
         if (reply.Phase != Phase.Confirm)
         {
-            sent.Items.Add(Work("sent-work", "Checked the viewport", "2/2 done", finished ? "sent-fold" : null));
+            sent.Items.Add(finished ? Fold("sent-fold", "Worked for 1s") : Work("sent-work", "Checked the viewport", "2/2 done"));
             sent.Items.Add(new()
             {
                 Id = "sent-answer", Kind = RemoteProtocol.ItemKinds.Assistant, IsStreaming = !finished,
@@ -375,7 +375,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 }
             };
             if (kind == "rich")
-                items.Add(Work($"{index}-work-{turn}", "Checked the implementation", "8/8 done", "fold"));
+                items.Add(Fold($"{index}-fold-{turn}", "Worked for 12s"));
             items.Add(new()
             {
                 Id = $"{index}-answer-{turn}", Kind = RemoteProtocol.ItemKinds.Assistant,
@@ -388,7 +388,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             return new RemoteTranscriptTurn
             {
                 Id = $"turn-{turn - start}", FinalAnswerId = answerId, IsSettled = true, Items = items,
-                Folds = kind == "rich" ? [new() { Id = "fold", Label = "Worked for 12s" }] : [],
+                HasWorkCards = true,
                 FileChangeCount = kind == "rich" ? 1 : 0,
                 FileChanges = kind == "rich"
                     ? [new() { Path = "Views\\Chat.axaml", FileName = "Chat.axaml", Operation = "Modified", LinesAdded = 18, LinesRemoved = 6 }]
@@ -434,10 +434,16 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             $"var frame{line} = RenderFrame({turn}, {line}, viewport, cancellationToken);\n")) + "```";
     }
 
-    private static RemoteTranscriptItem Work(string id, string label, string meta, string? foldId = null) => new()
+    private static RemoteTranscriptItem Work(string id, string label, string meta) => new()
     {
-        Id = $"row-{id}", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Completed", FoldId = foldId,
+        Id = $"row-{id}", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Completed",
         Cards = [new() { Id = id, Label = label, Meta = meta, Icon = "mixed" }]
+    };
+
+    private static RemoteTranscriptItem Fold(string id, string label) => new()
+    {
+        Id = $"row-{id}", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Completed",
+        Cards = [new() { Id = id, Kind = RemoteProtocol.WorkCardKinds.Fold, Label = label }]
     };
 
     private static RemoteTranscriptItem MixedItem(int index, int turn)
@@ -469,7 +475,6 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 item = Work(item.Id, "Run focused checks", "dotnet test \u00b7 4.2s");
                 item.Cards![0].Kind = RemoteProtocol.WorkCardKinds.Step;
                 item.Cards[0].Icon = "terminal";
-                item.Cards[0].Steps = [new() { Id = item.Id, Command = "dotnet test", Output = "All focused cases passed." }];
                 break;
             case 4:
                 item.Kind = RemoteProtocol.ItemKinds.File;

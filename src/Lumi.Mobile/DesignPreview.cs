@@ -505,7 +505,7 @@ public static class DesignPreview
             {
                 Id = "turn-1",
                 FinalAnswerId = answer1,
-                Folds = [new() { Id = "fold-1", Label = "Worked for 2m 14s" }],
+                HasWorkCards = true,
                 FileChangeCount = 2,
                 FileChanges =
                 [
@@ -524,16 +524,7 @@ public static class DesignPreview
                             new() { FileName = "fold-resume-notes.md", Extension = ".md", MessageId = attachmentMessageId, AttachmentIndex = 1 }
                         ]
                     },
-                    Work("fold-1",
-                        new() { Id = "thought-1", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "The gap is as tall as the keyboard, so something keeps its last inset." },
-                        new() { Id = "work-1", Label = "Finished 6 actions", Meta = "6/6 done", Icon = "mixed" }),
-                    new()
-                    {
-                        Id = "progress-1", Kind = RemoteProtocol.ItemKinds.Assistant, Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-25),
-                        Text = "Fixed: Android kept the keyboard's last inset while Lumi was in the background. Now checking it.",
-                        IsProgress = true, FoldId = "fold-1"
-                    },
-                    Work("fold-1", new RemoteWorkCard { Id = "work-2", Label = "Finished 4 actions", Meta = "4/4 done", Icon = "mixed" }),
+                    Work(new RemoteWorkCard { Id = "fold-1", Kind = RemoteProtocol.WorkCardKinds.Fold, Label = "Worked for 2m 14s" }),
                     new()
                     {
                         Id = answer1, Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol", Timestamp = now.AddMinutes(-24),
@@ -562,16 +553,11 @@ public static class DesignPreview
             {
                 Id = "turn-2",
                 FinalAnswerId = answer2,
-                Folds = [new() { Id = "fold-2", Label = "Worked for 21s" }],
+                HasWorkCards = true,
                 Items =
                 [
                     new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-12), Text = "Also check the unfolded screen at large display size." },
-                    new()
-                    {
-                        Id = "progress-2", Kind = RemoteProtocol.ItemKinds.Assistant,
-                        Text = "Checking the unfolded layout at large display size.", IsProgress = true, FoldId = "fold-2"
-                    },
-                    Work("fold-2", new RemoteWorkCard { Id = "work-3", Label = "Finished 3 actions", Meta = "3/3 done", Icon = "mixed" }),
+                    Work(new RemoteWorkCard { Id = "fold-2", Kind = RemoteProtocol.WorkCardKinds.Fold, Label = "Worked for 21s" }),
                     new()
                     {
                         Id = "question-1", Kind = RemoteProtocol.ItemKinds.Question, Timestamp = now.AddMinutes(-11),
@@ -655,16 +641,12 @@ public static class DesignPreview
             new()
             {
                 Id = "turn-3",
-                Folds = [],
+                HasWorkCards = true,
                 Items =
                 [
                     new() { Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-1), Text = "Run them on my Fold now." },
-                    Work(null,
-                        new()
-                        {
-                            Id = "step-1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Build the test APK", Meta = "34s", Icon = "terminal",
-                            Steps = [new() { Id = "step-1", Command = "dotnet publish -f net11.0-android", Output = "Lumi-mobile.apk" }]
-                        },
+                    Work(
+                        new() { Id = "step-1", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Build the test APK", Meta = "34s", Icon = "terminal" },
                         new()
                         {
                             Id = "work-4", Label = "Working on 3 actions", Meta = "1/3 done", Icon = "mixed", IsActive = true, Progress = 33, DetailVersion = 1,
@@ -689,8 +671,11 @@ public static class DesignPreview
         ];
     }
 
-    private static RemoteTranscriptItem Work(string? foldId, params List<RemoteWorkCard> cards) =>
-        new() { Id = $"row-{cards[0].Id}", Kind = RemoteProtocol.ItemKinds.Activity, FoldId = foldId, Cards = cards };
+    private static RemoteTranscriptItem Work(params List<RemoteWorkCard> cards) =>
+        new() { Id = $"row-{cards[0].Id}", Kind = RemoteProtocol.ItemKinds.Activity, Cards = cards };
+
+    private static RemoteTranscriptItem Progress(string id, string text) =>
+        new() { Id = id, Kind = RemoteProtocol.ItemKinds.Assistant, Text = text, IsProgress = true };
 
     private static RemoteActivityDetails HeldWork(string cardId)
     {
@@ -699,9 +684,29 @@ public static class DesignPreview
         static RemoteWorkStep Command(string name, string command, string output, double seconds) =>
             new() { Id = command, Name = name, Icon = "terminal", DurationMs = seconds * 1000, Command = command, Output = output };
 
-        return cardId == "thought-1"
-            ? new() { Text = "The gap is as tall as the keyboard, so something keeps its last inset.\n\nAndroid reports insets while the app is in front. Coming back from the file picker, the **last value** is still cached, so the composer stays lifted." }
-            : new()
+        return cardId switch
+        {
+            "fold-1" => new()
+            {
+                Rows =
+                [
+                    Work(
+                        new() { Id = "thought-1", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "The gap is as tall as the keyboard, so something keeps its last inset." },
+                        new() { Id = "work-1", Label = "Finished 6 actions", Meta = "6/6 done", Icon = "mixed" }),
+                    Progress("progress-1", "Fixed: Android kept the keyboard's last inset while Lumi was in the background. Now checking it."),
+                    Work(new RemoteWorkCard { Id = "work-2", Label = "Finished 4 actions", Meta = "4/4 done", Icon = "mixed" })
+                ]
+            },
+            "fold-2" => new()
+            {
+                Rows =
+                [
+                    Progress("progress-2", "Checking the unfolded layout at large display size."),
+                    Work(new RemoteWorkCard { Id = "work-3", Label = "Finished 3 actions", Meta = "3/3 done", Icon = "mixed" })
+                ]
+            },
+            "thought-1" => new() { Text = "The gap is as tall as the keyboard, so something keeps its last inset.\n\nAndroid reports insets while the app is in front. Coming back from the file picker, the **last value** is still cached, so the composer stays lifted." },
+            _ => new()
             {
                 Steps = cardId switch
                 {
@@ -727,6 +732,7 @@ public static class DesignPreview
                         Step("Taking a screenshot", "Galaxy Fold, unfolded", "screenshot", 2),
                         Command("Run the layout tests", "dotnet test --filter Layout", "Passed!  - Failed: 0, Passed: 48", 16)
                     ],
+                    "step-1" => [Command("Build the test APK", "dotnet publish -f net11.0-android", "Lumi-mobile.apk", 34)],
                     _ =>
                     [
                         Step("Reading file", "device-matrix.md", "read", 1),
@@ -734,7 +740,8 @@ public static class DesignPreview
                         new() { Id = "at-work-1", Name = "Reading file", Detail = "ComposerInsetTests.cs", Icon = "read", Status = "InProgress", StartedAt = DateTimeOffset.Now.AddSeconds(-2) }
                     ]
                 }
-            };
+            }
+        };
     }
 }
 #endif

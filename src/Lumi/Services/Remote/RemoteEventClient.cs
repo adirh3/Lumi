@@ -160,6 +160,15 @@ internal sealed class RemoteEventClient : IDisposable
     internal bool WantsStreamText(Guid chatId) =>
         WantsChat(chatId) && Volatile.Read(ref _subscription).TranscriptInterest == RemoteTranscriptInterest.Latest;
 
+    /// <summary>The phone shows work as cards, and says which it has open.</summary>
+    internal bool HasWorkCards => Volatile.Read(ref _subscription).OpenWork is not null;
+
+    /// <summary>The phone has a thought or a console of the chat on its screen open: this one, or any without an id.</summary>
+    internal bool HasOpenWork(Guid chatId, string? id = null) =>
+        WantsStreamText(chatId)
+        && Volatile.Read(ref _subscription).OpenWork is { Count: > 0 } open
+        && (id is null || open.Contains(id));
+
     internal bool EnqueueTranscriptChange(Guid chatId, RemoteEventFrame frame)
     {
         lock (_queueGate)
@@ -269,9 +278,16 @@ internal sealed class RemoteEventClient : IDisposable
     /// Records the latest bounded text of a streaming message. The frame is built when written, from
     /// the text this phone already received: an append when it is a prefix, otherwise a replacement.
     /// </summary>
-    public bool EnqueueStreamText(Guid chatId, Guid messageId, string text, bool isReasoning)
+    public bool EnqueueStreamText(Guid chatId, Guid messageId, string text, bool isReasoning) =>
+        EnqueueStreamText(chatId, messageId.ToString("N"), text, isReasoning, isWork: false, isConsole: false);
+
+    /// <summary>The same for a thought or a console the phone has open, by the id of its card or step.</summary>
+    public bool EnqueueWorkText(Guid chatId, string id, string text, bool isConsole) =>
+        EnqueueStreamText(chatId, id, text, isReasoning: false, isWork: true, isConsole);
+
+    private bool EnqueueStreamText(Guid chatId, string itemId, string text, bool isReasoning, bool isWork, bool isConsole)
     {
-        var key = $"stream:{chatId:N}:{messageId:N}";
+        var key = $"stream:{chatId:N}:{isWork}:{itemId}";
         lock (_queueGate)
         {
             if (_disposed || _overflowed)
@@ -280,7 +296,7 @@ internal sealed class RemoteEventClient : IDisposable
             if (!_streams.TryGetValue(key, out var slot))
             {
                 TrimStreamsLocked();
-                slot = new StreamSlot(chatId, messageId);
+                slot = new StreamSlot(chatId, itemId, isWork, isConsole);
                 _streams[key] = slot;
             }
 
@@ -507,6 +523,7 @@ internal sealed class RemoteEventClient : IDisposable
     /// <summary>
     /// A new observed chat starts from a clean slate: the next stream frame is a full replacement,
     /// the next status carries its plan and catalogs, and the next chat-list push is a full page.
+    /// Work opened again starts over too, since the phone let go of its stream when it closed.
     /// </summary>
     private void ResetDeliveredScope(RemoteEventSubscription previous, RemoteEventSubscription current)
     {
@@ -528,6 +545,12 @@ internal sealed class RemoteEventClient : IDisposable
                 }
 
                 _deliveredStatus.Clear();
+            }
+
+            foreach (var slot in _streams.Values)
+            {
+                if (slot.IsWork && previous.OpenWork?.Contains(slot.ItemId) != true)
+                    slot.Sent = null;
             }
 
             if (!(previous.IsForeground && previous.IncludeChatList)
@@ -559,11 +582,14 @@ internal sealed class RemoteEventClient : IDisposable
 
     private byte[]? BuildStreamFrameLocked(StreamSlot slot)
     {
-        if (UsesScopedPayloads && !WantsStreamText(slot.ChatId))
+        if (UsesScopedPayloads && !WantsStreamText(slot.ChatId)
+            || slot.IsWork && !HasOpenWork(slot.ChatId, slot.ItemId))
+        {
             return null;
+        }
 
-        var latest = slot.Latest;
         var sent = slot.Sent;
+        var latest = slot.IsConsole ? RemoteWorkCards.EndOf(slot.Latest, sent) : slot.Latest;
         int offset;
         string chunk;
         if (sent is not null && latest.StartsWith(sent, StringComparison.Ordinal))
@@ -584,10 +610,11 @@ internal sealed class RemoteEventClient : IDisposable
         var json = JsonSerializer.Serialize(new RemoteStreamDelta
         {
             ChatId = slot.ChatId,
-            ItemId = slot.MessageId.ToString("N"),
+            ItemId = slot.ItemId,
             Offset = offset,
             Text = chunk,
-            IsReasoning = slot.IsReasoning
+            IsReasoning = slot.IsReasoning,
+            IsWork = slot.IsWork
         }, RemoteJsonContext.Default.RemoteStreamDelta);
         return Encoding.UTF8.GetBytes(
             new RemoteEventFrame(RemoteProtocol.Events.StreamDelta, json).ToWire());
@@ -714,10 +741,12 @@ internal sealed class RemoteEventClient : IDisposable
 
     private readonly record struct PendingStatus(RemoteStatusFrames Frames, bool ListOnly);
 
-    private sealed class StreamSlot(Guid chatId, Guid messageId)
+    private sealed class StreamSlot(Guid chatId, string itemId, bool isWork, bool isConsole)
     {
         public Guid ChatId { get; } = chatId;
-        public Guid MessageId { get; } = messageId;
+        public string ItemId { get; } = itemId;
+        public bool IsWork { get; } = isWork;
+        public bool IsConsole { get; } = isConsole;
         public string Latest { get; set; } = "";
         public string? Sent { get; set; }
         public bool IsReasoning { get; set; }

@@ -103,27 +103,27 @@ public sealed class WorkCardTests
     }
 
     [Fact]
-    public async Task ALongStepIsReadWholeWhenItOpensAndItsBeginningNeverReplacesIt()
+    public async Task AStepIsReadWholeWhenItOpensAndKept()
     {
         var pc = new Pc();
-        var beginning = new RemoteWorkStep { Id = "s", Command = "dotnet build", HasMore = true };
-        var card = new RemoteWorkCard { Id = "work", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Build", Meta = "21s", Icon = "terminal", Steps = [beginning] };
+        var card = new RemoteWorkCard { Id = "work", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Build", Meta = "21s", Icon = "terminal" };
         var chat = pc.Chat(Turn(card, new RemoteWorkCard { Id = "group", Label = "Finished 2 actions" }));
         var step = Assert.IsType<StepCardViewModel>(chat.Turns[0].Items[0]);
-        Assert.Equal(("dotnet build", true, false), (step.TerminalCommand, step.IsTerminal, step.HasDetails));
+        Assert.Equal(("Build", "21s", "terminal"), (step.Label, step.Meta, step.IconKey));
         Assert.Equal(0, pc.Requests);
 
         step.IsExpanded = true;
         await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "s", Command = "dotnet build", Output = "Build succeeded." }));
-        Assert.Equal("Build succeeded.", step.TerminalOutput);
+        Assert.Equal(("dotnet build", "Build succeeded."), (step.TerminalCommand, step.TerminalOutput));
         chat.ApplyTranscript(pc.Transcript(2, Turn(card, new RemoteWorkCard { Id = "group", Label = "Finished 2 actions" })));
         Assert.Equal("Build succeeded.", step.TerminalOutput);
         Assert.Equal(1, pc.Requests);
 
-        // The same for a step in a card's list, which is read on its own.
+        // A long step in a card's list is read on its own. The others came whole.
         var group = Assert.IsType<WorkGroupViewModel>(chat.Turns[0].Items[1]);
         group.IsExpanded = true;
-        await pc.AnswerAsync("group", null, Steps(beginning, new() { Id = "t", Name = "Reading file", Parameters = "**Path:** a.cs" }));
+        await pc.AnswerAsync("group", null, Steps(
+            new() { Id = "s", Command = "dotnet build", HasMore = true }, new() { Id = "t", Name = "Reading file", Parameters = "**Path:** a.cs" }));
         var row = Assert.IsType<TerminalStepViewModel>(group.ToolCalls[0]);
         group.ToolCalls[1].IsExpanded = true;
         Assert.Equal(2, pc.Requests);
@@ -152,11 +152,12 @@ public sealed class WorkCardTests
 
         chat.ApplyTranscript(pc.Transcript(2, Turn(new RemoteWorkCard
         {
-            Id = "work", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Run the tests", Meta = "4s", Icon = "terminal",
-            Steps = [new() { Id = "s", Command = "dotnet test", HasMore = true }]
+            Id = "work", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Run the tests", Meta = "4s", Icon = "terminal"
         })));
         var done = Assert.IsType<StepCardViewModel>(chat.Turns[0].Items[0]);
         Assert.True(done.IsExpanded);
+        // What the user was reading stays there until the whole of it comes.
+        Assert.Equal(("dotnet test", "Starting"), (done.TerminalCommand, done.TerminalOutput));
         await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "s", Command = "dotnet test", Output = "Passed" }));
         Assert.Equal("Passed", done.TerminalOutput);
     }
@@ -229,40 +230,212 @@ public sealed class WorkCardTests
             new() { Id = "run", Command = "dotnet test", Status = status, HasMore = true });
     }
 
+    /// <summary>
+    /// A phone hears nothing of a thought's words until it is opened. Then the PC streams them, and is asked for the
+    /// whole only when it opens, when some went missing and once it is done.
+    /// </summary>
     [Fact]
-    public async Task AThoughtBeingWrittenIsReadAgainWhenItOpensAgain()
+    public async Task AnOpenThoughtGoesOnWithTheWordsThePcStreams()
     {
         var pc = new Pc();
-        var chat = pc.Chat(Turn(new RemoteWorkCard { Id = "thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, IsActive = true, DetailVersion = 1 }));
+        var chat = pc.Chat(Turn(Writing));
+        var told = Told(chat);
         var thought = Assert.IsType<ReasoningCardViewModel>(chat.Turns[0].Items[0]);
-        thought.IsExpanded = true;
-        await pc.AnswerAsync("thought", null, new RemoteActivityDetails { Text = "It races" });
-        thought.IsExpanded = false;
+        chat.ShowStreamedWork(Words(chat, "thought", -1, "It races"));
+        Assert.Equal((0, 0), (told.Count, pc.Requests));
 
-        // The PC says nothing of each word, so its version is still the one held.
         thought.IsExpanded = true;
-        await pc.AnswerAsync("thought", null, new RemoteActivityDetails { Text = "It races its own server" });
+        Assert.Equal("thought", Assert.Single(told));
+        var read = await pc.NextAsync("thought", null);
+        chat.ShowStreamedWork(Words(chat, "thought", -1, "It races its own"));
+        chat.ShowStreamedWork(Words(chat, "thought", 16, " server"));
         Assert.Equal("It races its own server", thought.Content);
+        // What was read is older than the words streamed since.
+        read.SetResult(new RemoteActivityDetails { Text = "It races" });
+        await Task.Delay(30);
+        Assert.Equal("It races its own server", thought.Content);
+
+        chat.ShowStreamedWork(Words(chat, "thought", 40, "later"));
+        await pc.AnswerAsync("thought", null, new RemoteActivityDetails { Text = "It races its own server. The lock goes " });
+        chat.ShowStreamedWork(Words(chat, "thought", 39, "first."));
+        Assert.Equal("It races its own server. The lock goes first.", thought.Content);
+        // Another step refreshes the turn, which is no reason to read a thought that is streamed.
+        chat.ApplyTranscript(pc.Transcript(2, Turn(Writing, new RemoteWorkCard { Id = "work", Label = "Working…", IsActive = true, DetailVersion = 5 })));
+        Assert.Equal(2, pc.Requests);
+
+        // Opened again, it is sent what it says by now.
+        thought.IsExpanded = false;
+        thought.IsExpanded = true;
+        Assert.Equal(new[] { "thought", "", "thought" }, told);
+        chat.ShowStreamedWork(Words(chat, "thought", -1, "It races its own server. The lock goes first. Then the test.\n\n"));
+        Assert.EndsWith("Then the test.\n\n", thought.Content);
+        Assert.Equal(2, pc.Requests);
+
+        // The PC knows by itself that it ended. Its final text is all of it, also without the blank lines a model ends with.
+        chat.ApplyTranscript(pc.Transcript(3, Turn(new RemoteWorkCard { Id = "thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, DetailVersion = 9 })));
+        await pc.AnswerAsync("thought", null, new RemoteActivityDetails { Text = "It races its own server. The lock goes first. Then the test." });
+        Assert.EndsWith("Then the test.", thought.Content);
+        Assert.Empty(chat.OpenWork);
+        Assert.Equal(3, told.Count);
     }
 
     [Fact]
-    public void WorkFoldsWhereThePcSaysAndOpensAroundACardTheUserHasOpen()
+    public async Task AnOpenConsoleGoesOnWithWhatItsCommandPrintsUntilItsCardCloses()
+    {
+        var pc = new Pc();
+        var chat = pc.Chat(Turn(Live(1)));
+        var told = Told(chat);
+        var card = Assert.IsType<WorkGroupViewModel>(chat.Turns[0].Items[0]);
+        card.IsExpanded = true;
+        await pc.AnswerAsync("work", null, Held());
+        Assert.Empty(told);
+        var command = Assert.IsType<TerminalStepViewModel>(card.ToolCalls[0]);
+        command.IsExpanded = true;
+        // Nothing was printed when it was listed, so there is nothing to read.
+        Assert.Equal((1, "terminal:run"), (pc.Requests, Assert.Single(told)));
+        chat.ShowStreamedWork(Words(chat, "terminal:run", -1, "Starting"));
+        chat.ShowStreamedWork(Words(chat, "terminal:run", 8, "\nPassed 1"));
+        Assert.Equal("Starting\nPassed 1", command.Output);
+        // Past what a console shows, its end is sent anew.
+        chat.ShowStreamedWork(Words(chat, "terminal:run", -1, "Passed 1\nPassed 2"));
+        Assert.Equal("Passed 1\nPassed 2", command.Output);
+        // Its card lists it anew without what it printed.
+        chat.ApplyTranscript(pc.Transcript(2, Turn(Live(2))));
+        await pc.AnswerAsync("work", null, Held());
+        Assert.Equal("Passed 1\nPassed 2", command.Output);
+
+        card.IsExpanded = false;
+        Assert.False(command.IsExpanded);
+        Assert.Equal(new[] { "terminal:run", "" }, told);
+        chat.ShowStreamedWork(Words(chat, "terminal:run", 17, "\nPassed 3"));
+        Assert.Equal("Passed 1\nPassed 2", command.Output);
+
+        static RemoteWorkCard Live(long version) => new() { Id = "work", Label = "Working…", IsActive = true, DetailVersion = version };
+        static RemoteActivityDetails Held() => Steps(
+            new() { Id = "terminal:run", Name = "Run the tests", Command = "dotnet test", Status = "InProgress" },
+            new() { Id = "read", Name = "Reading file" });
+    }
+
+    /// <summary>
+    /// Of a long output a read and the stream each hold the end, from another place on. So while the command runs, a read
+    /// never takes the place of what the next words go on from.
+    /// </summary>
+    [Fact]
+    public async Task WhatIsReadOfARunningCommandLeavesItsStreamAsItIs()
+    {
+        var pc = new Pc();
+        var chat = pc.Chat(Turn(Live(1)));
+        var card = Assert.IsType<WorkGroupViewModel>(chat.Turns[0].Items[0]);
+        card.IsExpanded = true;
+        await pc.AnswerAsync("work", null, Held("InProgress"));
+        var command = Assert.IsType<TerminalStepViewModel>(card.ToolCalls[0]);
+        command.IsExpanded = true;
+        var late = await pc.NextAsync("work", "terminal:run");
+        chat.ShowStreamedWork(Words(chat, "terminal:run", -1, "3\n4\n5"));
+        late.SetResult(Steps(new RemoteWorkStep { Id = "terminal:run", Command = "count", Status = "InProgress", Output = "2\n3\n4" }));
+        await Task.Delay(30);
+        chat.ShowStreamedWork(Words(chat, "terminal:run", 5, "\n6"));
+        Assert.Equal("3\n4\n5\n6", command.Output);
+
+        // Its card lists it anew with more to read, which the stream brings already. How it ended is read.
+        chat.ApplyTranscript(pc.Transcript(2, Turn(Live(2))));
+        await pc.AnswerAsync("work", null, Held("InProgress"));
+        Assert.Equal(3, pc.Requests);
+        chat.ApplyTranscript(pc.Transcript(3, Turn(Live(3))));
+        await pc.AnswerAsync("work", null, Held(null));
+        await pc.AnswerAsync("work", "terminal:run", Steps(new RemoteWorkStep { Id = "terminal:run", Command = "count", Output = "5\n6\n7" }));
+        Assert.Equal("5\n6\n7", command.Output);
+
+        static RemoteWorkCard Live(long version) => new() { Id = "work", Label = "Working…", IsActive = true, DetailVersion = version };
+        static RemoteActivityDetails Held(string? status) => Steps(
+            new() { Id = "terminal:run", Command = "count", Status = status, HasMore = true },
+            new() { Id = "read", Name = "Reading file" });
+    }
+
+    /// <summary>In a desktop's window another computer's chat opens and closes with that computer's own transcript.</summary>
+    [Fact]
+    public async Task ADesktopsWindowOpensWhatThePcsTranscriptOpensAndAPhoneLeavesItToATap()
+    {
+        var pc = new Pc();
+        var phone = pc.Chat(Turn(Open(true)));
+        Assert.False(Assert.IsType<ReasoningCardViewModel>(phone.Turns[0].Items[0]).IsExpanded);
+        Assert.Equal(0, pc.Requests);
+
+        pc = new Pc { OpensWorkLikePc = true };
+        var chat = pc.Chat(Turn(Open(true)));
+        var thought = Assert.IsType<ReasoningCardViewModel>(chat.Turns[0].Items[0]);
+        Assert.True(thought.IsExpanded);
+        Assert.Equal(["thought"], chat.OpenWork);
+        await pc.AnswerAsync("thought", null, new RemoteActivityDetails { Text = "It races" });
+        // It is no card the user opened, so nothing keeps it in view once it folds.
+        Assert.False(thought.IsOpen);
+        chat.ApplyTranscript(pc.Transcript(2, Turn(Open(false))));
+        Assert.False(thought.IsExpanded);
+        Assert.Equal(1, pc.Requests);
+
+        // Closed by the user, it stays closed while it goes on. Opened again, it stays open when it ends.
+        chat.ApplyTranscript(pc.Transcript(3, Turn(Open(true))));
+        thought.IsExpanded = false;
+        chat.ApplyTranscript(pc.Transcript(4, Turn(Open(true))));
+        Assert.False(thought.IsExpanded);
+        thought.IsExpanded = true;
+        chat.ApplyTranscript(pc.Transcript(5, Turn(Open(false))));
+        Assert.True(thought.IsExpanded);
+
+        // A command left running keeps its card and its console open.
+        pc = new Pc { OpensWorkLikePc = true };
+        chat = pc.Chat(Turn(new RemoteWorkCard { Id = "work", Label = "Serve the site", IsActive = true, IsOpen = true }));
+        await pc.AnswerAsync("work", null, Steps(
+            new() { Id = "terminal:serve", Command = "npm start", IsInBackground = true, IsOpen = true },
+            new() { Id = "read", Name = "Reading file" }));
+        var card = Assert.IsType<WorkGroupViewModel>(chat.Turns[0].Items[0]);
+        Assert.Equal((true, true, false), (card.IsExpanded, card.ToolCalls[0].IsExpanded, card.ToolCalls[1].IsExpanded));
+        Assert.Equal(["terminal:serve"], chat.OpenWork);
+
+        static RemoteWorkCard Open(bool isOpen) => new()
+        {
+            Id = "thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, IsActive = isOpen, IsOpen = isOpen, DetailVersion = isOpen ? 1 : 2
+        };
+    }
+
+    [Fact]
+    public async Task WorkFoldsWhereThePcSaysAndIsReadWhenItsLineOpens()
     {
         var pc = new Pc();
         var chat = pc.Chat(Conversation(fold: null));
         var turn = Assert.Single(chat.Turns);
         // Each card is a row of its own, as on the desktop.
-        Assert.Equal(new[] { "user", "thought", "work", "progress", "check", "answer" }, turn.DisplayItems.Select(item => item.Id));
-        var thought = Assert.IsType<ReasoningCardViewModel>(turn.DisplayItems[1]);
+        Assert.Equal(new[] { "user", "thought", "work", "answer" }, turn.DisplayItems.Select(item => item.Id));
         var work = Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[2]);
         work.IsExpanded = true;
+        await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "a", Name = "Reading file" }));
 
+        // The line opens around a card the user has open: with that at once, and with the rest once it is read.
         chat.ApplyTranscript(pc.Transcript(2, Conversation(fold: "Worked for 2m 14s · 1 failed")));
         Assert.Equal(new[] { "user", "fold", "answer", "files-user" }, turn.DisplayItems.Select(item => item.Id));
         var fold = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
         Assert.Equal(("Worked for 2m 14s · 1 failed", true, true), (fold.Label, fold.HasFailures, fold.IsExpanded));
+        Assert.Same(work, Assert.Single(fold.InnerItems));
+        await pc.AnswerAsync("fold", null, Folded());
         Assert.Equal(new[] { "thought", "work", "progress", "check" }, fold.InnerItems.Select(item => item.Id));
-        Assert.Same(thought, fold.InnerItems[0]);
+        Assert.Same(work, fold.InnerItems[1]);
+        Assert.True(work.IsExpanded);
+
+        // What it folds is the chat's as much as any row: an update there can be replied to and copied.
+        chat.OpenMessageActionsCommand.Execute(fold.InnerItems[2]);
+        Assert.True(chat.IsMessageActionsOpen);
+        chat.IsMessageActionsOpen = false;
+
+        // Closed and opened again, it is all there. Only more work is read.
+        fold.IsExpanded = false;
+        fold.IsExpanded = true;
+        chat.ApplyTranscript(pc.Transcript(3, Conversation(fold: "Worked for 2m 14s · 1 failed")));
+        Assert.Equal(2, pc.Requests);
+        var more = Conversation(fold: "Worked for 3m");
+        more.Items[1].Cards![0].DetailVersion = 2;
+        chat.ApplyTranscript(pc.Transcript(4, more));
+        await pc.AnswerAsync("fold", "check", new RemoteActivityDetails { After = "check", Rows = [Row(new RemoteWorkCard { Id = "late" })] });
+        Assert.Equal(new[] { "thought", "work", "progress", "check", "late" }, fold.InnerItems.Select(item => item.Id));
         Assert.Same(work, fold.InnerItems[1]);
 
         var files = Assert.IsType<FileChangesItemViewModel>(turn.DisplayItems[^1]);
@@ -274,86 +447,226 @@ public sealed class WorkCardTests
         Assert.True(chat.ApplyDelta(new RemoteStreamDelta { ChatId = chat.ChatId, ItemId = "answer", Offset = 4, Text = " more" }));
         Assert.Same(fold, turn.DisplayItems[1]);
 
-        static RemoteTranscriptTurn Conversation(string? fold)
+        static RemoteActivityDetails Folded() => new()
         {
-            var id = fold is null ? null : "fold";
-            return new()
-            {
-                Id = "turn", FinalAnswerId = fold is null ? null : "answer",
-                Folds = fold is null ? [] : [new() { Id = "fold", Label = fold, HasFailures = true }],
-                FileChangeCount = fold is null ? 0 : 2,
-                FileChanges = fold is null ? null :
-                [
-                    new() { Path = @"C:\src\Lumi\Views\App.cs", FileName = "App.cs", Operation = "Modified", LinesAdded = 10, LinesRemoved = 5 },
-                    new() { Path = "docs/notes.md", FileName = "notes.md", Operation = "Created", LinesAdded = 8 }
-                ],
-                Items =
-                [
-                    new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Fix it" },
-                    Row(id, new() { Id = "thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "Looking" }, new() { Id = "work", Label = "Finished 2 actions" }),
-                    new() { Id = "progress", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Found it.", IsProgress = true, FoldId = id },
-                    Row(id, new RemoteWorkCard { Id = "check", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Run the tests" }),
-                    new() { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Done" }
-                ]
-            };
-        }
+            Rows =
+            [
+                Row(new() { Id = "thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "Looking" }, new() { Id = "work", Label = "Finished 2 actions" }),
+                new() { Id = "progress", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Found it.", IsProgress = true },
+                Row(new RemoteWorkCard { Id = "check", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Run the tests" })
+            ]
+        };
+
+        static RemoteTranscriptTurn Conversation(string? fold) => new()
+        {
+            Id = "turn", HasWorkCards = true, FinalAnswerId = fold is null ? null : "answer",
+            FileChangeCount = fold is null ? 0 : 2,
+            FileChanges = fold is null ? null :
+            [
+                new() { Path = @"C:\src\Lumi\Views\App.cs", FileName = "App.cs", Operation = "Modified", LinesAdded = 10, LinesRemoved = 5 },
+                new() { Path = "docs/notes.md", FileName = "notes.md", Operation = "Created", LinesAdded = 8 }
+            ],
+            Items =
+            [
+                new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Fix it" },
+                fold is null ? Folded().Rows![0] : Row(new RemoteWorkCard { Id = "fold", Kind = RemoteProtocol.WorkCardKinds.Fold, Label = fold, HasFailures = true }),
+                new() { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Done" }
+            ]
+        };
     }
 
     [Fact]
-    public void ACardTheUserHasOpenStaysInViewUntilTheTurnEnds()
+    public async Task ACardTheUserHasOpenStaysInViewUntilTheTurnEnds()
     {
         var pc = new Pc();
-        var chat = pc.Chat(Live([], ["thought", "work"]));
+        var chat = pc.Chat(Live(0, "thought", "work"));
         var turn = Assert.Single(chat.Turns);
         var work = Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[2]);
         work.IsExpanded = true;
+        await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "a" }));
 
-        chat.ApplyTranscript(pc.Transcript(2, Live(["thought", "work", "second"], ["third"])));
-        Assert.Equal(new[] { "user", "fold", "work", "second", "third" }, turn.DisplayItems.Select(item => item.Id));
+        // The PC folded it with the step after it, and goes on.
+        chat.ApplyTranscript(pc.Transcript(2, Live(3, "third")));
+        chat.ApplyTranscript(pc.Transcript(3, Live(4, "fourth")));
+        Assert.Equal(new[] { "user", "fold", "work", "fourth" }, turn.DisplayItems.Select(item => item.Id));
+        Assert.Same(work, turn.DisplayItems[2]);
         Assert.False(Fold().IsExpanded);
 
-        // Closed, it folds away with the rest.
+        // The PC is asked once how it ended, and again when it didn't say, also when it answers with nothing new.
+        Assert.Equal(2, pc.Requests);
+        await pc.AnswerAsync("work", "work", null);
+        Assert.True(chat.ApplyUnchangedTranscript(pc.Unchanged(3), statusVersionAtRequest: null));
+        await pc.AnswerAsync("work", "work", new RemoteActivityDetails { Rows = [Row(new RemoteWorkCard { Id = "work", Label = "Finished 2 actions" })] });
+        chat.ApplyTranscript(pc.Transcript(5, Live(4, "fourth")));
+        Assert.Equal(("Finished 2 actions", 3), (work.Label, pc.Requests));
+
+        // A step that ends right after the line is a new card in its place, not one that folded.
+        var step = Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[3]);
+        step.IsExpanded = true;
+        await pc.AnswerAsync("fourth", null, Steps(new RemoteWorkStep { Id = "a" }));
+        var done = Live(4, "fourth");
+        done.Items[^1].Cards![0].Kind = RemoteProtocol.WorkCardKinds.Step;
         work.IsExpanded = false;
-        chat.ApplyTranscript(pc.Transcript(3, Live(["thought", "work", "second", "third"], ["fourth"])));
+        chat.ApplyTranscript(pc.Transcript(6, done));
+        await pc.AnswerAsync("fourth", null, Steps(new RemoteWorkStep { Id = "a" }));
         Assert.Equal(new[] { "user", "fold", "fourth" }, turn.DisplayItems.Select(item => item.Id));
+        Assert.True(Assert.IsType<StepCardViewModel>(turn.DisplayItems[2]).IsExpanded);
+
+        // Its chip says how it ended, so nothing is asked of that. Closed, it folds away with the rest.
+        var requests = pc.Requests;
+        chat.ApplyTranscript(pc.Transcript(7, Live(5, "fifth")));
+        Assert.Equal(new[] { "user", "fold", "fourth", "fifth" }, turn.DisplayItems.Select(item => item.Id));
+        Assert.Equal(requests, pc.Requests);
+        Assert.IsType<StepCardViewModel>(turn.DisplayItems[2]).IsExpanded = false;
+        chat.ApplyTranscript(pc.Transcript(8, Live(5, "fifth")));
+        Assert.Equal(new[] { "user", "fold", "fifth" }, turn.DisplayItems.Select(item => item.Id));
 
         // The end of the turn folds an open card too, and the line opens around it.
-        var fourth = Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[2]);
-        fourth.IsExpanded = true;
-        chat.ApplyTranscript(pc.Transcript(4, Live(["thought", "work", "second", "third", "fourth"], [], isSettled: true)));
+        Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[2]).IsExpanded = true;
+        await pc.AnswerAsync("fifth", null, Steps(new RemoteWorkStep { Id = "b" }));
+        var ended = Live(6);
+        ended.IsSettled = true;
+        chat.ApplyTranscript(pc.Transcript(9, ended));
         Assert.Equal(new[] { "user", "fold" }, turn.DisplayItems.Select(item => item.Id));
         Assert.True(Fold().IsExpanded);
+        Assert.Equal("fifth", Assert.Single(Fold().InnerItems).Id);
 
-        // So does an open line whose work another line takes in.
-        chat = pc.Chat(Live(["thought", "work"], ["second"]));
+        // So does an open line whose work another one takes in, with the rows it had.
+        chat = pc.Chat(Live(2, "third"));
         turn = Assert.Single(chat.Turns);
         Fold().IsExpanded = true;
-        var ended = Live(["thought", "work", "second"], [], isSettled: true);
-        ended.Folds![0].Id = ended.Items[1].FoldId = "another";
+        await pc.AnswerAsync("fold", null, new RemoteActivityDetails { Rows = [Row(new() { Id = "thought" }, new() { Id = "work" })] });
+        var rows = Fold().InnerItems.ToArray();
+        ended = Live(3);
+        ended.IsSettled = true;
+        ended.Items[1].Cards![0].Id = "another";
         chat.ApplyTranscript(pc.Transcript(2, ended));
         Assert.Equal(("another", true), (Fold().Id, Fold().IsExpanded));
+        Assert.Equal(rows, Fold().InnerItems);
 
         WorkSummaryItemViewModel Fold() => Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
     }
 
-    /// <summary>A turn at work: what the PC folded, then what it is doing.</summary>
-    private static RemoteTranscriptTurn Live(string[] folded, string[] now, bool isSettled = false) => new()
+    /// <summary>
+    /// A line opened while Lumi works takes in the card that stayed in view, so nothing shows twice, and from then on
+    /// what folds while it is open.
+    /// </summary>
+    [Fact]
+    public async Task AnOpenLineTakesInACardThatStayedInViewAndReadsOnlyWhatFoldsNext()
     {
-        Id = "turn", IsSettled = isSettled,
-        Folds = folded.Length == 0 ? [] : [new() { Id = "fold", Label = "Earlier work" }],
+        var pc = new Pc();
+        var chat = pc.Chat(Live(0, "thought", "work"));
+        var turn = Assert.Single(chat.Turns);
+        var work = Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[2]);
+        work.IsExpanded = true;
+        await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "a" }));
+        chat.ApplyTranscript(pc.Transcript(2, Live(2, "third")));
+        await pc.AnswerAsync("work", "work", Folded(after: null, "work"));
+        Assert.Equal(new[] { "user", "fold", "work", "third" }, turn.DisplayItems.Select(item => item.Id));
+
+        // Closed again before its rows came, it doesn't take the card along.
+        var fold = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
+        fold.IsExpanded = true;
+        var late = await pc.NextAsync("fold", null);
+        fold.IsExpanded = false;
+        late.SetResult(Folded(after: null, "thought", "work"));
+        await Task.Delay(30);
+        Assert.Equal(new[] { "user", "fold", "work", "third" }, turn.DisplayItems.Select(item => item.Id));
+
+        fold.IsExpanded = true;
+        await pc.AnswerAsync("fold", null, Folded(after: null, "thought", "work"));
+        Assert.Equal(new[] { "user", "fold", "third" }, turn.DisplayItems.Select(item => item.Id));
+        Assert.Same(work, fold.InnerItems[1]);
+        Assert.True(work.IsExpanded);
+
+        // An open card folds into the open line too. Its last words come with what is read.
+        var third = Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[2]);
+        third.IsExpanded = true;
+        await pc.AnswerAsync("third", null, Steps(new RemoteWorkStep { Id = "b" }));
+        chat.ApplyTranscript(pc.Transcript(3, Live(4, "fifth")));
+        Assert.Equal(new[] { "user", "fold", "fifth" }, turn.DisplayItems.Select(item => item.Id));
+        Assert.Same(third, fold.InnerItems[^1]);
+        await pc.AnswerAsync("fold", "work", Folded(after: "work", "third", "fourth"));
+        Assert.Equal(new[] { "thought", "work", "third", "fourth" }, fold.InnerItems.Select(item => item.Id));
+        Assert.Same(third, fold.InnerItems[2]);
+        Assert.Equal("Finished third", third.Label);
+
+        // A PC that no longer knows the last row sends all of them.
+        chat.ApplyTranscript(pc.Transcript(4, Live(5, "sixth")));
+        await pc.AnswerAsync("fold", "fourth", Folded(after: null, "thought", "fifth"));
+        Assert.Equal(new[] { "thought", "fifth" }, fold.InnerItems.Select(item => item.Id));
+
+        // A card that folds into the line while its rows are on their way stays open there until its own row comes.
+        chat = pc.Chat(Live(2, "third"));
+        turn = Assert.Single(chat.Turns);
+        fold = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
+        third = Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[2]);
+        third.IsExpanded = true;
+        await pc.AnswerAsync("third", null, Steps(new RemoteWorkStep { Id = "b" }));
+        fold.IsExpanded = true;
+        late = await pc.NextAsync("fold", null);
+        chat.ApplyTranscript(pc.Transcript(2, Live(3, "fourth")));
+        late.SetResult(Folded(after: null, "thought", "work"));
+        await pc.AnswerAsync("fold", "work", Folded(after: "work", "third"));
+        Assert.Equal(new[] { "thought", "work", "third" }, fold.InnerItems.Select(item => item.Id));
+        Assert.Same(third, fold.InnerItems[2]);
+        Assert.Equal((true, "Finished third"), (third.IsExpanded, third.Label));
+
+        static RemoteActivityDetails Folded(string? after, params string[] ids) =>
+            new() { After = after, Rows = [Row([.. ids.Select(id => new RemoteWorkCard { Id = id, Label = $"Finished {id}" })])] };
+    }
+
+    /// <summary>A chat opened while the PC can't be reached says so in an open line, and reads it once the PC answers.</summary>
+    [Fact]
+    public async Task AFoldThatCouldNotBeReadIsReadOnceThePcAnswersAgain()
+    {
+        var pc = new Pc();
+        var chat = pc.Chat(Live(2, "third"));
+        var fold = Assert.IsType<WorkSummaryItemViewModel>(chat.Turns[0].Items[1]);
+        fold.IsExpanded = true;
+        await pc.AnswerAsync("fold", null, null);
+        Assert.Equal("Activity details could not be loaded.", Assert.IsType<StepCardViewModel>(Assert.Single(fold.InnerItems)).Label);
+
+        Assert.True(chat.ApplyUnchangedTranscript(pc.Unchanged(1), statusVersionAtRequest: null));
+        await pc.AnswerAsync("fold", null, new RemoteActivityDetails { Rows = [Row(new RemoteWorkCard { Id = "work" })] });
+        Assert.Equal("work", Assert.Single(fold.InnerItems).Id);
+    }
+
+    private static readonly RemoteWorkCard Writing = new() { Id = "thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, IsActive = true, DetailVersion = 1 };
+
+    private static RemoteStreamDelta Words(MobileChatViewModel chat, string id, int offset, string text) =>
+        new() { ChatId = chat.ChatId, ItemId = id, Offset = offset, Text = text, IsWork = true };
+
+    /// <summary>What the PC is told is open, each time that changes.</summary>
+    private static List<string> Told(MobileChatViewModel chat)
+    {
+        var told = new List<string>();
+        chat.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(MobileChatViewModel.OpenWork))
+                told.Add(string.Join(',', chat.OpenWork));
+        };
+        return told;
+    }
+
+    /// <summary>A turn at work: how much the PC folded, then what it is doing.</summary>
+    private static RemoteTranscriptTurn Live(int folded, params string[] now) => new()
+    {
+        Id = "turn", HasWorkCards = true,
         Items =
         [
             new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Go" },
-            .. folded.Length == 0 ? Array.Empty<RemoteTranscriptItem>() : [Row("fold", [.. folded.Select(id => new RemoteWorkCard { Id = id })])],
-            .. now.Length == 0 ? Array.Empty<RemoteTranscriptItem>() : [Row(null, [.. now.Select(id => new RemoteWorkCard { Id = id })])]
+            .. folded == 0 ? Array.Empty<RemoteTranscriptItem>()
+                : [Row(new RemoteWorkCard { Id = "fold", Kind = RemoteProtocol.WorkCardKinds.Fold, Label = "Earlier work", DetailVersion = folded })],
+            .. now.Length == 0 ? Array.Empty<RemoteTranscriptItem>() : [Row([.. now.Select(id => new RemoteWorkCard { Id = id })])]
         ]
     };
 
-    private static RemoteTranscriptItem Row(string? fold, params List<RemoteWorkCard> cards) =>
-        new() { Id = $"activity-{cards[0].Id}", Kind = RemoteProtocol.ItemKinds.Activity, FoldId = fold, Cards = cards };
+    private static RemoteTranscriptItem Row(params List<RemoteWorkCard> cards) =>
+        new() { Id = $"activity-{cards[0].Id}", Kind = RemoteProtocol.ItemKinds.Activity, Cards = cards };
 
     private static RemoteTranscriptTurn Turn(params List<RemoteWorkCard> cards) =>
-        new() { Id = "turn", Folds = [], Items = [Row(null, cards)] };
+        new() { Id = "turn", HasWorkCards = true, Items = [Row(cards)] };
 
     private static RemoteActivityDetails Steps(params List<RemoteWorkStep> steps) => new() { Steps = steps };
 
@@ -374,6 +687,7 @@ public sealed class WorkCardTests
         private readonly Guid _chatId = Guid.NewGuid();
 
         public int Requests { get; private set; }
+        public bool OpensWorkLikePc { get; init; }
 
         public MobileChatViewModel Chat(RemoteTranscriptTurn turn)
         {
@@ -385,7 +699,13 @@ public sealed class WorkCardTests
 
         public RemoteTranscript Transcript(long revision, RemoteTranscriptTurn turn) => new()
         {
-            ChatId = _chatId, Revision = revision, IsLatestWindow = true, Turns = [turn],
+            ChatId = _chatId, Revision = revision, IsLatestWindow = true, TranscriptVersion = $"{revision}", Turns = [turn],
+            Status = new RemoteChatStatus { ChatId = _chatId }
+        };
+
+        public RemoteTranscript Unchanged(long revision) => new()
+        {
+            ChatId = _chatId, Revision = revision, IsUnchanged = true, IsLatestWindow = true, TranscriptVersion = $"{revision}",
             Status = new RemoteChatStatus { ChatId = _chatId }
         };
 

@@ -364,7 +364,7 @@ internal sealed class TranscriptTurnView : Decorator
         var version = _version;
         var container = e.Container;
         // The desktop's templates leave the gap between rows to what lists them.
-        if (container.DataContext is WorkCardViewModel or WorkSummaryItemViewModel or FileChangesItemViewModel)
+        if (container.DataContext is WorkCardViewModel or FileChangesItemViewModel)
             container.Margin = WorkMargin;
         if (container.DataContext is not TranscriptItemViewModel item
             || !item.TryConsumeEntranceAnimation()
@@ -440,7 +440,7 @@ internal sealed class TranscriptTurnView : Decorator
             AssistantItemViewModel answer => 10 + Math.Ceiling(answer.Text.Length / 44d) * 25
                                                 + (answer.ShowAnswerActions ? 40 : 0),
             UserTurnItemViewModel user => 66 + Math.Ceiling(user.Text.Length / 42d) * 24,
-            WorkCardViewModel or WorkSummaryItemViewModel or FileChangesItemViewModel => 48,
+            WorkCardViewModel or FileChangesItemViewModel => 48,
             _ => 64d
         });
     }

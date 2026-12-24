@@ -689,11 +689,11 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
                     tool.Status = Completed;
             foreach (var card in item.Cards ?? [])
             {
-                card.IsActive = false;
+                card.IsActive = card.IsOpen = false;
                 foreach (var step in card.Steps ?? [])
                 {
                     step.StartedAt = null;
-                    step.IsInBackground = false;
+                    step.IsInBackground = step.IsOpen = false;
                     if (step.Status == InProgress)
                         step.Status = null;
                 }

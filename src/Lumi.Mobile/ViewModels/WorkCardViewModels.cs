@@ -13,81 +13,134 @@ using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 namespace Lumi.Mobile.ViewModels;
 
 /// <summary>
-/// Reads what a card of Lumi's work holds, or one of its steps whole. Null when the PC has it no more or can't
-/// be reached.
+/// Reads what a card of Lumi's work holds, or one of its steps whole; of a fold, the rows after the one named instead
+/// of a step. Null when the PC has it no more or can't be reached.
 /// </summary>
 public delegate Task<RemoteActivityDetails?> WorkReader(string cardId, string? stepId);
+
+/// <summary>What the cards of a chat ask of it.</summary>
+/// <param name="ReadAsync">Reads what a card holds.</param>
+/// <param name="OpenWorkChanged">A card Lumi is at opened or closed, so other text is to be streamed.</param>
+/// <param name="OpensLikePc">
+/// A desktop's window opens what the PC's own transcript opens by itself (<see cref="RemoteWorkCard.IsOpen"/>). A phone,
+/// with less room and a battery, leaves it to a tap.
+/// </param>
+public sealed record WorkSource(WorkReader ReadAsync, Action? OpenWorkChanged = null, bool OpensLikePc = false)
+{
+    /// <summary>Makes the rows a fold covers, keeping those it already shows.</summary>
+    internal Func<IReadOnlyList<TranscriptItemViewModel>, IReadOnlyList<RemoteTranscriptItem>, List<TranscriptItemViewModel>>? MergeRows { get; init; }
+}
 
 /// <summary>
 /// A card of Lumi's work, as the PC made it (<see cref="RemoteWorkCard"/>). The templates that draw it are the
 /// desktop's own (Lumi.ChatUI) and know it only by its contract. What it holds is read from the PC when it opens,
-/// and again when that changed while it is open.
+/// and again when that changed while it is open. What grows by the word is streamed meanwhile.
 /// </summary>
 public abstract partial class WorkCardViewModel : TranscriptItemViewModel
 {
     /// <summary>A PC nearby answers sooner, so a card usually opens straight onto what it holds.</summary>
     private static readonly TimeSpan LoadingNoteDelay = TimeSpan.FromMilliseconds(300);
 
-    private readonly WorkReader? _read;
     private long _version;
+    private long _askedVersion;
     private long? _heldVersion;
-    private int _failedReads;
+    private bool _readFailed;
     private bool _isReading;
     private bool _isDisposed;
-    private IDisposable? _reread;
+    private bool _isOpenOnPc;
+    private bool _openedItself;
 
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private bool _isExpanded;
 
-    private protected WorkCardViewModel(RemoteTranscriptItem row, WorkReader? read) : base(row)
-    {
-        _read = read;
-        Update(row);
-    }
+    private protected WorkCardViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row) => Source = source;
 
-    public static WorkCardViewModel Create(RemoteTranscriptItem row, WorkReader? read) => row.Cards![0].Kind switch
+    internal WorkSource? Source { get; }
+
+    public static WorkCardViewModel Create(RemoteTranscriptItem row, WorkSource? source)
     {
-        RemoteProtocol.WorkCardKinds.Reasoning => new ReasoningCardViewModel(row, read),
-        RemoteProtocol.WorkCardKinds.Step => new StepCardViewModel(row, read),
-        _ => new WorkGroupViewModel(row, read)
-    };
+        WorkCardViewModel card = row.Cards![0].Kind switch
+        {
+            RemoteProtocol.WorkCardKinds.Reasoning => new ReasoningCardViewModel(row, source),
+            RemoteProtocol.WorkCardKinds.Step => new StepCardViewModel(row, source),
+            RemoteProtocol.WorkCardKinds.Fold => new WorkSummaryItemViewModel(row, source),
+            _ => new WorkGroupViewModel(row, source)
+        };
+        card.Update(row);
+        return card;
+    }
 
     /// <summary>Whether this can go on showing the card, which a step that ended or was joined by another may not.</summary>
     internal bool CanShow(RemoteWorkCard card) => card.Kind switch
     {
         RemoteProtocol.WorkCardKinds.Reasoning => this is ReasoningCardViewModel,
         RemoteProtocol.WorkCardKinds.Step => this is StepCardViewModel,
+        RemoteProtocol.WorkCardKinds.Fold => this is WorkSummaryItemViewModel,
         _ => this is WorkGroupViewModel
     };
 
     /// <summary>The user has it open, so it stays open when it folds or becomes another kind of card.</summary>
-    internal virtual bool IsOpen => IsExpanded;
+    internal virtual bool IsOpen => IsExpanded && !_openedItself;
+
+    /// <summary>
+    /// What it shows that grows by the word: the ids by which the PC streams it (<see cref="RemoteEventSubscription.OpenWork"/>),
+    /// first what it says by then, so it isn't read again until it ended.
+    /// </summary>
+    internal virtual IEnumerable<string> OpenWork => [];
+
+    /// <summary>Shows words the PC streamed to one of its <see cref="OpenWork"/>.</summary>
+    internal virtual void ShowStreamed(RemoteStreamDelta delta)
+    {
+    }
 
     public sealed override void Update(RemoteTranscriptItem row)
     {
         var card = row.Cards![0];
         _version = card.DetailVersion;
         IsActive = card.IsActive;
-        if (Show(card))
-            _heldVersion = _version;
-        // The PC sent this, so what it didn't answer before it may answer now.
-        ReadIfOpen(again: _failedReads > 0);
+        Show(card);
+        if (Source?.OpensLikePc == true && card.IsOpen != _isOpenOnPc)
+        {
+            _isOpenOnPc = card.IsOpen;
+            // It closes with the PC's too, unless the user took over.
+            if (card.IsOpen ? !IsExpanded : _openedItself)
+            {
+                IsExpanded = card.IsOpen;
+                _openedItself = card.IsOpen;
+            }
+        }
+
+        ReadIfOpen();
+        RetryFailedRead();
     }
 
-    /// <summary>Shows the card itself. True when it came with all it holds.</summary>
-    private protected abstract bool Show(RemoteWorkCard card);
+    /// <summary>The PC answers again, so an open card asks for what didn't come before.</summary>
+    internal virtual void RetryFailedRead()
+    {
+        if (_readFailed)
+            ReadIfOpen(again: true);
+    }
+
+    /// <summary>Takes the place of a card the user had open, as a step does that ended or was joined by another.</summary>
+    internal virtual void OpenInPlaceOf(WorkCardViewModel card) => IsExpanded = true;
+
+    /// <summary>Shows the card itself, which says nothing of what it holds.</summary>
+    private protected abstract void Show(RemoteWorkCard card);
 
     /// <summary>Shows what was read. False when there was nothing for this card.</summary>
     private protected abstract bool ShowHeld(RemoteActivityDetails details);
 
+    /// <summary>Whether what was read is what the card holds by now, as it hasn't changed since it was asked for.</summary>
+    private protected bool IsReadCurrent => _askedVersion == _version;
+
+    /// <summary>The last row it has of a fold, which only what follows is read of.</summary>
+    private protected virtual string? LastRead => null;
+
     /// <summary>Says something in place of what the card holds: that it is on its way, or didn't come.</summary>
     private protected abstract void ShowNote(string text, bool isFailure);
 
-    private protected async Task<RemoteWorkStep?> ReadStepAsync(string stepId) =>
-        _read is not null && !_isDisposed && await _read(Id, stepId) is { Steps: [var step, ..] } ? step : null;
-
-    /// <summary>How soon to read what an open card holds again, for one that grows without the PC saying so.</summary>
-    private protected virtual TimeSpan? RereadDelay => null;
+    internal async Task<RemoteWorkStep?> ReadStepAsync(string stepId) =>
+        Source is not null && !_isDisposed && await Source.ReadAsync(Id, stepId) is { Steps: [var step, ..] } ? step : null;
 
     private protected virtual void OnOpenChanged()
     {
@@ -95,31 +148,32 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
 
     partial void OnIsExpandedChanged(bool value)
     {
+        _openedItself = false;
+        _readFailed = false;
         OnOpenChanged();
-        _failedReads = 0;
-        // What grows without the PC saying so may have grown while it was closed.
-        ReadIfOpen(again: RereadDelay is not null);
+        ReadIfOpen();
+        if (IsActive)
+            Source?.OpenWorkChanged?.Invoke();
     }
 
-    private void ReadIfOpen(bool again = false)
+    private protected void ReadIfOpen(bool again = false)
     {
-        if (IsExpanded && !_isReading && !_isDisposed && (again || _heldVersion != _version))
+        if (IsExpanded && Source is not null && !_isReading && !_isDisposed && (again || _heldVersion != _version))
             _ = ReadAsync();
     }
 
     private async Task ReadAsync()
     {
         _isReading = true;
-        var version = _version;
+        _askedVersion = _version;
         // What it showed before stays until there is something newer.
-        var note = _heldVersion is null && _failedReads == 0
+        var note = _heldVersion is null && !_readFailed
             ? DispatcherTimer.RunOnce(() => ShowNote(Strings.Get("LoadingDetails"), isFailure: false), LoadingNoteDelay)
             : null;
         RemoteActivityDetails? details = null;
         try
         {
-            if (_read is not null)
-                details = await _read(Id, null);
+            details = await Source!.ReadAsync(Id, LastRead);
         }
         catch (Exception ex)
         {
@@ -131,33 +185,26 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
             _isReading = false;
         }
 
-        if (_isDisposed)
+        // Closed meanwhile, it is read when it opens again.
+        if (_isDisposed || !IsExpanded)
             return;
         if (details is not null && ShowHeld(details))
         {
-            _heldVersion = version;
-            _failedReads = 0;
+            _heldVersion = _askedVersion;
+            _readFailed = false;
             ReadIfOpen();
-        }
-        else
-        {
-            _failedReads++;
-            // Opening it again, or the next change to it, tries again.
-            if (_heldVersion is null)
-                ShowNote(Strings.Get("ActivityDetailsFailed"), isFailure: true);
+            return;
         }
 
-        _reread?.Dispose();
-        // A PC that doesn't answer is asked less and less often.
-        _reread = RereadDelay is { } delay
-            ? DispatcherTimer.RunOnce(() => ReadIfOpen(again: RereadDelay is not null), delay * (1 << Math.Min(_failedReads, 5)))
-            : null;
+        // Opening it again, or the next word from the PC, tries again.
+        _readFailed = true;
+        if (_heldVersion is null)
+            ShowNote(Strings.Get("ActivityDetailsFailed"), isFailure: true);
     }
 
     public override void Dispose()
     {
         _isDisposed = true;
-        _reread?.Dispose();
         base.Dispose();
     }
 }
@@ -166,32 +213,51 @@ public sealed partial class ReasoningCardViewModel : WorkCardViewModel, IReasoni
 {
     [ObservableProperty, NotifyPropertyChangedFor(nameof(Summary))] private string? _firstLine;
     [ObservableProperty] private string _content = "";
+    private string _text = "";
 
     /// <summary>Hidden while the card is open, where the whole text shows.</summary>
     public string? Summary => IsExpanded ? null : FirstLine;
 
-    /// <summary>A PC doesn't send a phone every word of a thought, so while one is written and open it is read again.</summary>
-    private protected override TimeSpan? RereadDelay => IsActive ? TimeSpan.FromSeconds(1) : null;
-
-    internal ReasoningCardViewModel(RemoteTranscriptItem row, WorkReader? read) : base(row, read)
+    internal ReasoningCardViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
     {
     }
 
-    private protected override bool Show(RemoteWorkCard card)
+    internal override IEnumerable<string> OpenWork => IsActive && IsExpanded ? [Id] : [];
+
+    internal override void ShowStreamed(RemoteStreamDelta delta)
     {
-        FirstLine = card.Meta;
-        return false;
+        // Words went missing on the way, so it is read as it is by now.
+        if (!TryShow(delta))
+            ReadIfOpen(again: true);
     }
+
+    private bool TryShow(RemoteStreamDelta delta)
+    {
+        if (MobileChatViewModel.MergeStreamChunk(_text, delta, int.MaxValue, out var text) == StreamDeltaOutcome.Gap)
+            return false;
+        _text = text;
+        Content = Strings.LocalizeMobileTruncation(text) ?? "";
+        return true;
+    }
+
+    private protected override void Show(RemoteWorkCard card) => FirstLine = card.Meta;
 
     private protected override bool ShowHeld(RemoteActivityDetails details)
     {
         if (details.Text is not { } text)
             return false;
-        Content = Strings.LocalizeMobileTruncation(text) ?? "";
-        return true;
+        // Words streamed since it was asked are newer than an answer they go on from. But what a thought ended with is
+        // all of it, though a model's last words may have been blank lines its final text leaves out.
+        if (!IsActive && IsReadCurrent)
+            _text = "";
+        return TryShow(new RemoteStreamDelta { Offset = -1, Text = text });
     }
 
-    private protected override void ShowNote(string text, bool isFailure) => Content = text;
+    private protected override void ShowNote(string text, bool isFailure)
+    {
+        if (_text.Length == 0)
+            Content = text;
+    }
 
     private protected override void OnOpenChanged() => OnPropertyChanged(nameof(Summary));
 }
@@ -208,9 +274,9 @@ public sealed partial class StepCardViewModel : WorkCardViewModel, ISingleTool
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsPlan))] private IPlan? _plan;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsTerminal))] private string? _terminalCommand;
     [ObservableProperty] private string? _terminalOutput;
-    private bool _wasRead;
+    private string? _note;
 
-    internal StepCardViewModel(RemoteTranscriptItem row, WorkReader? read) : base(row, read)
+    internal StepCardViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
     {
     }
 
@@ -222,44 +288,53 @@ public sealed partial class StepCardViewModel : WorkCardViewModel, ISingleTool
     public bool HasDiff => false;
     public IImageStep? ImageStep => null;
 
-    private protected override bool Show(RemoteWorkCard card)
+    /// <summary>What the step showed while it was at work stays there until the whole of it is read.</summary>
+    internal override void OpenInPlaceOf(WorkCardViewModel card)
+    {
+        switch ((card as WorkGroupViewModel)?.SingleTool)
+        {
+            case TerminalStepViewModel command:
+                TerminalCommand = command.Command;
+                TerminalOutput = command.Output;
+                break;
+            case ToolStepViewModel tool:
+                InputParameters = tool.InputParameters;
+                ResultText = tool.ResultText;
+                break;
+            case PlanStepsViewModel plan:
+                Plan = plan;
+                break;
+        }
+
+        base.OpenInPlaceOf(card);
+    }
+
+    private protected override void Show(RemoteWorkCard card)
     {
         Label = card.Label ?? "";
         Meta = card.Meta;
         IconKey = card.Icon ?? TranscriptIcons.Tool;
         HasError = card.HasFailures;
-        if (card.Steps is not [var step])
-            return false;
-        // It came with the beginning of a long step, which never replaces the whole of it.
-        if (step.HasMore && _wasRead)
-            return false;
-        ShowStep(step);
-        return !step.HasMore;
     }
 
     private protected override bool ShowHeld(RemoteActivityDetails details)
     {
         if (details.Steps is not [var step, ..])
             return false;
-        _wasRead = true;
-        ShowStep(step);
-        return true;
-    }
 
-    private void ShowStep(RemoteWorkStep step)
-    {
         InputParameters = Strings.LocalizeMobileTruncation(step.Parameters);
         ResultText = Strings.LocalizeMobileTruncation(step.Result);
-        Plan = step.Plan is null ? null : new PlanStepsViewModel(step);
+        Plan = step.Plan is null ? null : (IPlan)WorkStepViewModel.Create(step, this);
         TerminalCommand = Strings.LocalizeMobileTruncation(step.Command);
         TerminalOutput = step.Output;
+        return true;
     }
 
     private protected override void ShowNote(string text, bool isFailure)
     {
-        // A long step came with its beginning, which says more.
-        if (!HasDetails && !IsPlan && !IsTerminal)
-            ResultText = text;
+        // What it showed while it was at work says more.
+        if (InputParameters is null && ResultText == _note && !IsPlan && !IsTerminal)
+            ResultText = _note = text;
     }
 }
 
@@ -278,7 +353,7 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasActivityPreview))] private IReadOnlyList<WorkPreview> _activityPreview = [];
     [ObservableProperty] private string? _additionalActivityLabel;
 
-    internal WorkGroupViewModel(RemoteTranscriptItem row, WorkReader? read) : base(row, read)
+    internal WorkGroupViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
     {
     }
 
@@ -289,9 +364,26 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
     IEnumerable IToolGroup.ActivityPreview => ActivityPreview;
     IEnumerable IToolGroup.ToolCalls => ToolCalls;
 
-    internal override bool IsOpen => IsSingleTool ? SingleTool?.IsExpanded == true : IsExpanded;
+    internal override bool IsOpen => IsSingleTool ? SingleTool?.IsOpen == true : base.IsOpen;
 
-    private protected override bool Show(RemoteWorkCard card)
+    internal override IEnumerable<string> OpenWork =>
+        ShownSteps.Where(static step => step.IsConsoleAtWork).Select(static step => step.Id);
+
+    private IEnumerable<WorkStepViewModel> ShownSteps => IsSingleTool ? [SingleTool!] : IsExpanded ? ToolCalls : [];
+
+    internal override void ShowStreamed(RemoteStreamDelta delta) =>
+        ShownSteps.FirstOrDefault(step => step.Id == delta.ItemId)?.ShowStreamed(delta);
+
+    /// <summary>As on the desktop, a card opens onto closed steps.</summary>
+    private protected override void OnOpenChanged()
+    {
+        if (IsExpanded)
+            return;
+        foreach (var step in ToolCalls)
+            step.IsExpanded = false;
+    }
+
+    private protected override void Show(RemoteWorkCard card)
     {
         Label = card.Label ?? "";
         Meta = card.Meta;
@@ -304,18 +396,20 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
             if (SingleTool?.CanShow(step) == true)
                 SingleTool.Update(step);
             else
-                SingleTool = WorkStepViewModel.Create(step, ReadStepAsync);
+                SingleTool = WorkStepViewModel.Create(step, this);
             IsSingleTool = true;
             ActivityPreview = [];
             AdditionalActivityLabel = null;
-            return false;
+            return;
         }
 
-        // As on the desktop, a step the user has open stays open in the card another step makes of it.
+        // As on the desktop, a step the user has open stays open in the card another step makes of it. Whether one the PC
+        // opened does is the PC's to say.
         if (SingleTool is { IsExpanded: true } open)
         {
             TranscriptTurnViewModel.Synchronize(ToolCalls, [open]);
-            IsExpanded = true;
+            if (open.IsOpen)
+                IsExpanded = true;
         }
 
         IsSingleTool = false;
@@ -329,7 +423,6 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
         if (!preview.SequenceEqual(ActivityPreview))
             ActivityPreview = preview;
         AdditionalActivityLabel = card.MoreRunning;
-        return false;
     }
 
     private protected override bool ShowHeld(RemoteActivityDetails details)
@@ -344,11 +437,13 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
             if (known.Remove(step.Id, out var row) && row.CanShow(step))
                 row.Update(step);
             else
-                row = WorkStepViewModel.Create(step, ReadStepAsync);
+                row = WorkStepViewModel.Create(step, this);
             rows.Add(row);
         }
 
         TranscriptTurnViewModel.Synchronize(ToolCalls, rows);
+        if (OpenWork.Any())
+            Source?.OpenWorkChanged?.Invoke();
         return true;
     }
 
@@ -366,7 +461,7 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
                 Name = text,
                 Icon = TranscriptIcons.Mixed,
                 Status = isFailure ? "Failed" : "InProgress"
-            }, ReadStepAsync)
+            }, this)
         ]);
     }
 }
@@ -399,31 +494,38 @@ public sealed record WorkPlanStep(string Title, bool IsDone, bool IsCurrent, boo
 /// <summary>One step inside a card, drawn by its own row.</summary>
 public abstract partial class WorkStepViewModel : ObservableObject
 {
-    private readonly Func<string, Task<RemoteWorkStep?>>? _readWhole;
+    private readonly WorkCardViewModel _card;
     private RemoteWorkStep _listed;
+    private bool _isOpenOnPc;
+    private bool _openedItself;
     private bool _isReading;
     private bool _wasRead;
     private bool _wasReadEnded;
     private bool _hasMore;
+    private bool _isStreamed;
 
     [ObservableProperty] private bool _isExpanded;
 
-    private protected WorkStepViewModel(RemoteWorkStep step, Func<string, Task<RemoteWorkStep?>>? readWhole)
+    private protected WorkStepViewModel(RemoteWorkStep step, WorkCardViewModel card)
     {
         Id = step.Id;
-        _readWhole = readWhole;
+        _card = card;
         _listed = step;
-        Update(step);
     }
 
     public string Id { get; }
 
-    public static WorkStepViewModel Create(RemoteWorkStep step, Func<string, Task<RemoteWorkStep?>>? readWhole) => step switch
+    public static WorkStepViewModel Create(RemoteWorkStep step, WorkCardViewModel card)
     {
-        { Plan: not null } => new PlanStepsViewModel(step),
-        { Command: not null } => new TerminalStepViewModel(step, readWhole),
-        _ => new ToolStepViewModel(step, readWhole)
-    };
+        WorkStepViewModel row = step switch
+        {
+            { Plan: not null } => new PlanStepsViewModel(step, card),
+            { Command: not null } => new TerminalStepViewModel(step, card),
+            _ => new ToolStepViewModel(step, card)
+        };
+        row.Update(step);
+        return row;
+    }
 
     internal bool CanShow(RemoteWorkStep step) => Id == step.Id && this switch
     {
@@ -431,6 +533,29 @@ public abstract partial class WorkStepViewModel : ObservableObject
         TerminalStepViewModel => step is { Command: not null, Plan: null },
         _ => step is { Command: null, Plan: null }
     };
+
+    /// <summary>The user has it open.</summary>
+    internal bool IsOpen => IsExpanded && !_openedItself;
+
+    /// <summary>An open console whose command still prints, which the PC streams.</summary>
+    internal bool IsConsoleAtWork => IsExpanded && this is TerminalStepViewModel && !HasEnded(_listed);
+
+    /// <summary>
+    /// The PC streams what it prints. That goes on from what was streamed before, which a read must not replace: of a long
+    /// output each holds only the end, and not from the same place.
+    /// </summary>
+    private protected bool IsFollowed => _isStreamed && IsConsoleAtWork;
+
+    /// <summary>Shows words the PC streamed for it.</summary>
+    internal void ShowStreamed(RemoteStreamDelta delta)
+    {
+        // Some went missing on the way, so it is read as it is by now.
+        _isStreamed = TryShowStreamed(delta);
+        if (!_isStreamed)
+            ReadIfOpen(again: true);
+    }
+
+    private protected virtual bool TryShowStreamed(RemoteStreamDelta delta) => true;
 
     /// <summary>Shows the step as its card lists it now.</summary>
     internal void Update(RemoteWorkStep step)
@@ -441,7 +566,17 @@ public abstract partial class WorkStepViewModel : ObservableObject
         if (!step.HasMore || !_wasRead)
             ShowDetails(step);
         // Nothing about a step changes once it ended, so read whole since then, it isn't read again.
-        _hasMore = step.HasMore && !(_wasReadEnded && HasEnded(step));
+        _hasMore = step.HasMore && !(_wasReadEnded && HasEnded(step)) && !IsFollowed;
+        if (_card.Source?.OpensLikePc == true && step.IsOpen != _isOpenOnPc)
+        {
+            _isOpenOnPc = step.IsOpen;
+            if (step.IsOpen ? !IsExpanded : _openedItself)
+            {
+                IsExpanded = step.IsOpen;
+                _openedItself = step.IsOpen;
+            }
+        }
+
         ReadIfOpen();
     }
 
@@ -475,22 +610,29 @@ public abstract partial class WorkStepViewModel : ObservableObject
     private protected static StrataAiToolCallStatus StatusOf(RemoteWorkStep step) =>
         Enum.TryParse<StrataAiToolCallStatus>(step.Status, out var status) ? status : StrataAiToolCallStatus.Completed;
 
-    partial void OnIsExpandedChanged(bool value) => ReadIfOpen();
-
-    private void ReadIfOpen()
+    partial void OnIsExpandedChanged(bool value)
     {
-        if (IsExpanded && _hasMore && !_isReading && _readWhole is not null)
-            _ = ReadAsync(_readWhole);
+        _openedItself = false;
+        _isStreamed = false;
+        ReadIfOpen();
+        if (this is TerminalStepViewModel && !HasEnded(_listed))
+            _card.Source?.OpenWorkChanged?.Invoke();
     }
 
-    private async Task ReadAsync(Func<string, Task<RemoteWorkStep?>> readWhole)
+    private void ReadIfOpen(bool again = false)
+    {
+        if (IsExpanded && (_hasMore || again) && !_isReading)
+            _ = ReadAsync();
+    }
+
+    private async Task ReadAsync()
     {
         _isReading = true;
         var asked = _listed;
         RemoteWorkStep? whole = null;
         try
         {
-            whole = await readWhole(Id);
+            whole = await _card.ReadStepAsync(Id);
         }
         catch (Exception ex)
         {
@@ -519,7 +661,7 @@ public sealed partial class ToolStepViewModel : WorkStepViewModel, IToolCall
     [ObservableProperty] private string? _inputParameters;
     [ObservableProperty] private string? _resultText;
 
-    internal ToolStepViewModel(RemoteWorkStep step, Func<string, Task<RemoteWorkStep?>>? readWhole) : base(step, readWhole)
+    internal ToolStepViewModel(RemoteWorkStep step, WorkCardViewModel card) : base(step, card)
     {
     }
 
@@ -556,8 +698,16 @@ public sealed partial class TerminalStepViewModel : WorkStepViewModel, ITerminal
     [ObservableProperty] private double _durationMs;
     [ObservableProperty] private DateTimeOffset? _runningSince;
 
-    internal TerminalStepViewModel(RemoteWorkStep step, Func<string, Task<RemoteWorkStep?>>? readWhole) : base(step, readWhole)
+    internal TerminalStepViewModel(RemoteWorkStep step, WorkCardViewModel card) : base(step, card)
     {
+    }
+
+    private protected override bool TryShowStreamed(RemoteStreamDelta delta)
+    {
+        if (MobileChatViewModel.MergeStreamChunk(Output, delta, int.MaxValue, out var output) == StreamDeltaOutcome.Gap)
+            return false;
+        Output = output;
+        return true;
     }
 
     private protected override void ShowRow(RemoteWorkStep step)
@@ -572,7 +722,9 @@ public sealed partial class TerminalStepViewModel : WorkStepViewModel, ITerminal
     private protected override void ShowDetails(RemoteWorkStep step)
     {
         Command = Strings.LocalizeMobileTruncation(step.Command) ?? "";
-        Output = step.Output ?? "";
+        // Its card lists a command without what it printed.
+        if (step.Output is { } output && !IsFollowed)
+            Output = output;
     }
 }
 
@@ -581,7 +733,7 @@ public sealed partial class PlanStepsViewModel : WorkStepViewModel, IPlan
 {
     [ObservableProperty] private IReadOnlyList<WorkPlanStep> _steps = [];
 
-    internal PlanStepsViewModel(RemoteWorkStep step) : base(step, readWhole: null)
+    internal PlanStepsViewModel(RemoteWorkStep step, WorkCardViewModel card) : base(step, card)
     {
     }
 
@@ -594,31 +746,95 @@ public sealed partial class PlanStepsViewModel : WorkStepViewModel, IPlan
     private protected override void ShowDetails(RemoteWorkStep step) => Steps = (step.Plan ?? []).Select(WorkPlanStep.From).ToList();
 }
 
-/// <summary>The "Worked for" line of a finished turn, folding the work before its answer.</summary>
-public sealed partial class WorkSummaryItemViewModel : TranscriptItemViewModel, IWorkSummary
+/// <summary>The "Worked for" line over earlier work. The rows it folds stay on the PC until it opens.</summary>
+public sealed partial class WorkSummaryItemViewModel : WorkCardViewModel, IWorkSummary
 {
-    private readonly Action _expansionChanged;
+    private const string NoteId = "note";
+    private string? _lastRead;
 
     [ObservableProperty] private string _label = "";
     [ObservableProperty] private bool _hasFailures;
-    [ObservableProperty] private bool _isExpanded;
 
-    internal WorkSummaryItemViewModel(RemoteWorkFold fold, Action expansionChanged) : base(fold.Id, "work")
+    internal WorkSummaryItemViewModel(RemoteTranscriptItem row, WorkSource? source) : base(row, source)
     {
-        _expansionChanged = expansionChanged;
-        Update(fold);
     }
 
     public ObservableCollection<TranscriptItemViewModel> InnerItems { get; } = [];
     IEnumerable IWorkSummary.InnerItems => InnerItems;
 
-    internal void Update(RemoteWorkFold fold)
+    private protected override void Show(RemoteWorkCard card)
     {
-        Label = fold.Label;
-        HasFailures = fold.HasFailures;
+        Label = card.Label ?? "";
+        HasFailures = card.HasFailures;
     }
 
-    partial void OnIsExpandedChanged(bool value) => _expansionChanged();
+    private protected override bool ShowHeld(RemoteActivityDetails details)
+    {
+        if (details.Rows is not { } rows || Source?.MergeRows is not { } merge)
+            return false;
+
+        var kept = details.After is { } last ? InnerItems.TakeWhile(row => row.Id != last).Count() + 1 : 0;
+        var shown = InnerItems.Skip(kept).ToList();
+        var read = merge(shown, rows.SelectMany(TurnRows.RowsOf).ToList());
+        // A card that folded in here since it was asked isn't among them. It stays until it is.
+        var newer = IsReadCurrent ? [] : shown.Where(row => row.Id != NoteId).ExceptBy(read.Select(static row => row.Id), static row => row.Id);
+        TranscriptTurnViewModel.Replace(InnerItems, [.. InnerItems.Take(kept), .. read, .. newer]);
+        _lastRead = read.LastOrDefault()?.Id ?? _lastRead;
+        return true;
+    }
+
+    // Finished work stays as it is, so a line that is open while more folds behind it reads only that.
+    private protected override string? LastRead => _lastRead;
+
+    private protected override void ShowNote(string text, bool isFailure)
+    {
+        // The rows it opened around say more.
+        if (InnerItems.Any(static row => row.Id != NoteId))
+            return;
+
+        var note = new RemoteWorkCard
+        {
+            Id = NoteId, Kind = RemoteProtocol.WorkCardKinds.Step, Label = text, Icon = TranscriptIcons.Mixed, HasFailures = isFailure
+        };
+        TranscriptTurnViewModel.Replace(InnerItems, [Create(TurnRows.RowOf(note), source: null)]);
+    }
+
+    internal override void RetryFailedRead()
+    {
+        base.RetryFailedRead();
+        foreach (var card in InnerItems.OfType<WorkCardViewModel>().ToList())
+            card.RetryFailedRead();
+    }
+
+    /// <summary>Opens with rows that were in view until now, which stay as they are while the rest is read.</summary>
+    internal void OpenAround(IEnumerable<TranscriptItemViewModel> rows)
+    {
+        foreach (var row in rows)
+        {
+            // Read before, it has a row of its own for this one, which the one the user was in takes the place of.
+            if (InnerItems.FirstOrDefault(inner => inner.Id == row.Id) is { } copy)
+                InnerItems[InnerItems.IndexOf(copy)] = row;
+            else
+                InnerItems.Add(row);
+        }
+
+        IsExpanded = true;
+    }
+
+    /// <summary>Hands its rows to the fold that took its place.</summary>
+    internal IReadOnlyList<TranscriptItemViewModel> TakeRows()
+    {
+        var rows = InnerItems.Where(static row => row.Id != NoteId).ToList();
+        InnerItems.Clear();
+        _lastRead = null;
+        return rows;
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        TranscriptTurnViewModel.Replace(InnerItems, []);
+    }
 }
 
 /// <summary>The files a turn changed, listed after its answer.</summary>

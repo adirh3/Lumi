@@ -79,7 +79,7 @@ public sealed class PhoneCopyTests
         window.Turns[0].Items.Add(new RemoteTranscriptItem
         {
             Id = "work", Kind = RemoteProtocol.ItemKinds.Activity, Status = "InProgress",
-            Cards = [new() { Id = "card", IsActive = true, Steps = [new() { Id = "step", Status = "InProgress", StartedAt = DateTimeOffset.UtcNow }] }]
+            Cards = [new() { Id = "card", IsActive = true, IsOpen = true, Steps = [new() { Id = "step", Status = "InProgress", StartedAt = DateTimeOffset.UtcNow, IsOpen = true }] }]
         });
         window.Turns[0].Items.Add(new RemoteTranscriptItem { Id = "reply", Text = "So far", IsStreaming = true });
         copy.Store(window, "stamp");
@@ -88,6 +88,8 @@ public sealed class PhoneCopyTests
         Assert.Equal("Completed", shown.Turns[0].Items[1].Status);
         var card = Assert.Single(shown.Turns[0].Items[1].Cards!);
         Assert.False(card.IsActive);
+        // Nothing opens by itself that only the PC can fill.
+        Assert.False(card.IsOpen || card.Steps![0].IsOpen);
         // Its clock would otherwise count on from when the step started.
         Assert.Equal((null, null), (card.Steps![0].Status, card.Steps[0].StartedAt));
         Assert.False(shown.Turns[0].Items[2].IsStreaming);

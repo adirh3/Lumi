@@ -50,6 +50,8 @@
       <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">18,14,18,4</Thickness>
       <CornerRadius x:Key="Mobile.Island.CornerRadius">18</CornerRadius>
       <x:Double x:Key="Chat.ReadingColumnWidth">900</x:Double>
+      <!-- The desktop's column has its gutters outside it, so lines break where the desktop's do. -->
+      <x:Double x:Key="Mobile.Chat.TranscriptMaxWidth">932</x:Double>
       <Thickness x:Key="Mobile.Chat.ComposerHostPadding">16,8,16,16</Thickness>
       <Thickness x:Key="Mobile.Chat.TranscriptPadding">16,10,16,16</Thickness>
       <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-16,0,-16,-16</Thickness>

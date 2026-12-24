@@ -396,6 +396,13 @@ public sealed class RemoteActivityDetails
     public List<RemoteWorkStep>? Steps { get; set; }
     /// <summary>What opened reasoning says.</summary>
     public string? Text { get; set; }
+    /// <summary>The rows an opened fold covers, or the one of a card that was asked for by its own id.</summary>
+    public List<RemoteTranscriptItem>? Rows { get; set; }
+    /// <summary>
+    /// The row <see cref="Rows"/> go on from: the last one the phone said it has of the fold, which only ever grows. Null
+    /// when they are all it covers.
+    /// </summary>
+    public string? After { get; set; }
 }
 
 public sealed class RemoteAttachment
@@ -499,8 +506,6 @@ public sealed class RemoteTranscriptItem
     /// kind and status of the row accompany them; the turn has the files the work changed.
     /// </summary>
     public List<RemoteWorkCard>? Cards { get; set; }
-    /// <summary>The <see cref="RemoteWorkFold"/> of the turn this row is folded behind. Null for a row in view.</summary>
-    public string? FoldId { get; set; }
     public List<RemoteAttachment>? Attachments { get; set; }
     public List<string>? RunOptions { get; set; }
     public List<RemoteSource>? Sources { get; set; }
@@ -571,11 +576,12 @@ public sealed class RemoteTranscriptTurn
     /// </summary>
     public bool? IsSettled { get; set; }
     /// <summary>
-    /// With <see cref="RemoteProtocol.Capabilities.WorkCardsV1"/>, the desktop's history rows over the turn's finished
-    /// work; empty when nothing folds. Null from hosts that predate it, and the phone works out its own.
+    /// With <see cref="RemoteProtocol.Capabilities.WorkCardsV1"/>, the turn's work comes as the desktop's cards, folded as
+    /// it folds them. False from hosts that predate it, and the phone arranges the work itself.
     /// </summary>
-    public List<RemoteWorkFold>? Folds { get; set; }
-    /// <summary>The files the whole turn changed, once it ends. Only with <see cref="Folds"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasWorkCards { get; set; }
+    /// <summary>The files the whole turn changed, once it ends. Only with <see cref="HasWorkCards"/>.</summary>
     public List<RemoteFileChange>? FileChanges { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public int FileChangeCount { get; set; }
@@ -658,6 +664,9 @@ public sealed class RemoteStreamDelta
     /// <summary>Only the newly appended bounded text.</summary>
     public string Text { get; set; } = "";
     public bool IsReasoning { get; set; }
+    /// <summary>The text is of work the phone has open (<see cref="RemoteEventSubscription.OpenWork"/>), not of a row.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsWork { get; set; }
 }
 
 /// <summary>

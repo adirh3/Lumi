@@ -1046,8 +1046,8 @@ latest transcript sends only what changed when the phone can say what it holds; 
 sends a complete bounded window. The phone names each finished turn, the beginning of a long newest
 one and its last rows (`RemoteTranscriptBaseline`), the PC leaves those out (`RemoteTranscriptReuse`), and
 an answer the phone can't put back together is read again whole. Keep UI-only plan and picker details
-versioned, and fetch large disclosures (what a card of Lumi's work holds, source excerpts, inline images)
-only when shown. Changes to
+versioned, and fetch large disclosures (what a card of Lumi's work holds, the rows it folded, source
+excerpts, inline images) only when shown. Changes to
 these paths must preserve the capability fallback for older peers. Measure compressed HTTP bytes
 and request counts on the same replay and visibility scopes, not the decoded diagnostic counters.
 
@@ -1079,6 +1079,26 @@ three steps, each checked on its own:
    they were, at 125% and 150% scale too, where a margin split in two rounds differently.
 2. Name the sizes a finger needs different, with the desktop's values as defaults.
 3. Have the phone's items implement the contract, then delete the phone's own drawing of it.
+
+Three rules hold for every piece:
+
+1. **On a phone it adapts to the phone:** touch sizes, one column, nothing that needs a pointer.
+2. **In a desktop window showing another computer it is the desktop:** the desktop's sizes, and what the PC's
+   own transcript opens by itself opens there too (`RemoteWorkCard.IsOpen`).
+3. **What travels is what the user looks at,** since a phone pays for the rest in battery and data.
+
+| What the user has | What the PC sends |
+|---|---|
+| A closed card, or a closed "Worked for" line | Its words and state, and what a card at work is doing. What it holds stays on the PC |
+| One opened | What it holds, and again only when its `DetailVersion` changed. Of an open "Worked for" line, only what folded since |
+| A thought or a console open while Lumi is at it | What it says by then, then its text as it grows (`RemoteEventSubscription.OpenWork`) |
+| The same, closed | One refresh for its first line, then nothing until it ends |
+| A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |
+
+A phone reads such work once, when it opens. From then on its text comes from the stream alone until the work ends: the PC
+sends a phone what it missed whenever it opens the work or comes back to it. Of a long console only the end travels. It
+goes on from what the phone has and starts over once that is twice as long as a console shows (`RemoteWorkCards.EndOf`),
+so a command costs about twice what it prints, however long it runs.
 
 `RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
 Phones from before cards get the rows they always got, and a phone with cards shows an older PC's

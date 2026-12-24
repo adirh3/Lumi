@@ -83,6 +83,51 @@ public sealed class StrataTurnSummaryMotionTests
         Assert.All(closing.Zip(closing.Skip(1)), step => Assert.True(step.Second <= step.First + 0.5, $"Closing stepped back: {string.Join(", ", closing)}"));
     }
 
+    /// <summary>A phone reads what a row folds only once it is tapped.</summary>
+    [Fact]
+    public async Task ContentThatComesLate_StillGlidesOpenAndIsNotWaitedForLong()
+    {
+        using var session = HeadlessTestSession.Start();
+        double whileReading = -1, openSettled = -1, neverCame = -1;
+        List<double> opening = [];
+
+        await session.Dispatch(async () =>
+        {
+            var row = Show();
+            try
+            {
+                await SettleAsync(row.Window);
+                var host = ContentHost(row.Summary);
+                var content = (StackPanel)row.Summary.Content!;
+                var rows = content.Children.ToList();
+                content.Children.Clear();
+
+                ClickHeader(row.Window, row.Summary);
+                await SampleHeightsAsync(row.Window, host, 150);
+                whileReading = host.Reveal;
+                content.Children.AddRange(rows);
+                opening = await SampleHeightsAsync(row.Window, host, 350);
+                openSettled = host.Bounds.Height;
+
+                ClickHeader(row.Window, row.Summary);
+                await SampleHeightsAsync(row.Window, host, 300);
+                content.Children.Clear();
+                ClickHeader(row.Window, row.Summary);
+                await SampleHeightsAsync(row.Window, host, 900);
+                neverCame = host.Reveal;
+            }
+            finally
+            {
+                row.Window.Close();
+            }
+        }, CancellationToken.None);
+
+        Assert.Equal(0, whileReading);
+        Assert.Contains(opening, height => height > 1 && height < openSettled - 1);
+        Assert.True(openSettled > ScrollAreaHeight);
+        Assert.Equal(1, neverCame, 3);
+    }
+
     [Fact]
     public async Task InterruptedToggle_ContinuesFromWhereTheContentIs()
     {

@@ -20,11 +20,18 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     /// Holds a run of work's place among the rows a transcript is projected with, until <see cref="Apply"/>
     /// puts the desktop's cards there.
     /// </summary>
-    public static RemoteTranscriptItem PlaceFor(ChatMessage message) => WorkRow(message.Id.ToString("N"), foldId: null);
+    public static RemoteTranscriptItem PlaceFor(ChatMessage message) => WorkRow(message.Id.ToString("N"));
+
+    /// <summary>The first row the fold with this id covers, by which its exchange is found. Null for any other card.</summary>
+    public static string? FirstRowOf(string cardId) =>
+        cardId.StartsWith(FoldPrefix, StringComparison.Ordinal) ? cardId[FoldPrefix.Length..] : null;
+
+    /// <summary>A row whose fold is read: <see cref="Apply"/> then leaves the turn only what that fold covers.</summary>
+    private string? OpenFoldOf { get; init; }
 
     /// <summary>
-    /// Gives every turn of <paramref name="transcript"/> the desktop's cards in the desktop's order, the rows
-    /// they fold behind and the files the turn changed. <paramref name="messages"/> holds the turns' messages whole.
+    /// Gives every turn of <paramref name="transcript"/> the desktop's cards in the desktop's order, with one for the
+    /// work that folded, and the files the turn changed. <paramref name="messages"/> holds the turns' messages whole.
     /// </summary>
     public void Apply(
         RemoteTranscript transcript,
@@ -40,14 +47,14 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                             && (transcript.Status.IsBusy || transcript.Status.IsStreaming);
         foreach (var turn in transcript.Turns)
         {
-            turn.Folds = [];
+            turn.HasWorkCards = true;
             if (FindExchange(turn, messages, positions) is not (var start, var end))
                 continue;
 
             var exchange = new Exchange(messages, start, end);
             var isWorking = chatIsWorking && end == messages.Count;
-            Arrange(turn, exchange, Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: false), isWorking);
-            if (isWorking)
+            Arrange(turn, exchange, Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: false));
+            if (isWorking || OpenFoldOf is not null)
                 continue;
 
             // As on the desktop, what the turn changed is listed once it ends.
@@ -65,21 +72,59 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     /// What an opened card lists, or a step with all it holds. <paramref name="messages"/> is the
     /// exchange the card belongs to. Null when the exchange has no such card (any more).
     /// </summary>
+    /// <param name="stepId">
+    /// One of the card's steps, or the card's own id for its row as it is now. For a fold, the last row the phone has of
+    /// it, whose followers it needs.
+    /// </param>
+    /// <param name="imagePaths">The local pictures the chat made showable, for the updates an opened fold covers.</param>
     public RemoteActivityDetails? BuildDetails(
         Guid chatId,
         IReadOnlyList<ChatMessage> messages,
         string cardId,
         string? stepId,
         bool isWorking,
-        IReadOnlySet<string>? runningBackgroundToolCallIds)
+        IReadOnlySet<string>? runningBackgroundToolCallIds,
+        IReadOnlySet<string>? imagePaths = null)
     {
+        if (FirstRowOf(cardId) is { } firstRow)
+        {
+            // Its rows are made as any transcript's are, so they read the same as when they were in view.
+            var transcript = RemoteProjector.BuildTranscript(
+                new Chat { Id = chatId },
+                new TranscriptMessageWindow(messages, 0, messages.Count, messages.Count),
+                new RemoteChatStatus { IsBusy = isWorking },
+                showReasoning: true,
+                showToolCalls: true,
+                revision: 0,
+                compact: true,
+                runningBackgroundToolCallIds: runningBackgroundToolCallIds,
+                authorizedImagePaths: imagePaths,
+                workCards: new RemoteWorkCards(dataStore) { OpenFoldOf = firstRow });
+            var rows = transcript.Turns.SelectMany(static turn => turn.Items).ToList();
+            return rows.Count == 0 ? null : new RemoteActivityDetails
+            {
+                ChatId = chatId,
+                ActivityId = cardId,
+                Rows = rows,
+                After = stepId is not null && SkipThrough(rows, stepId) ? stepId : null,
+            };
+        }
+
         var exchange = new Exchange(messages, 0, messages.Count);
-        foreach (var (item, _) in Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: true))
+        foreach (var (item, _) in Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: stepId != cardId))
         {
             if (exchange.CardIdOf(item) != cardId)
                 continue;
 
             var details = new RemoteActivityDetails { ChatId = chatId, ActivityId = cardId };
+            if (stepId == cardId)
+            {
+                var row = WorkRow(cardId);
+                row.Cards!.Add(ToCard(item, cardId, exchange));
+                details.Rows = [row];
+                return details;
+            }
+
             if (item is ReasoningItem reasoning)
             {
                 details.Text = RemoteProtocol.TruncateForMobile(reasoning.Content, RemoteProtocol.MobileReasoningTextLimit);
@@ -106,6 +151,24 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         }
 
         return null;
+    }
+
+    /// <summary>Drops the rows up to and with this one, which finished work leaves as they are. False when there is none.</summary>
+    private static bool SkipThrough(List<RemoteTranscriptItem> rows, string id)
+    {
+        for (var index = 0; index < rows.Count; index++)
+        {
+            var cards = rows[index].Cards;
+            var place = cards?.FindIndex(card => card.Id == id) ?? (rows[index].Id == id ? 0 : -1);
+            if (place < 0)
+                continue;
+
+            cards?.RemoveRange(0, place + 1);
+            rows.RemoveRange(0, cards is { Count: > 0 } ? index : index + 1);
+            return true;
+        }
+
+        return false;
     }
 
     // ── What the desktop makes of an exchange ───────────────────────────────
@@ -141,12 +204,14 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         {
             if (message.ToolCallId is { Length: > 0 } call)
                 calls.Add(call);
-            // A run an earlier exchange started keeps the steps it took since on its own card there.
-            if (message.ParentToolCallId is { Length: > 0 } parent && !calls.Contains(parent))
+            // A run an earlier exchange started keeps the steps it took since on its own card there. Files are rows of
+            // their own on the phone, and the builder would look for them on disk.
+            if (message.ParentToolCallId is { Length: > 0 } parent && !calls.Contains(parent)
+                || message.ToolName is "announce_file" or ToolDisplayHelper.WorkspaceFileChangedToolName)
+            {
+                builder.NoteOmittedMessage();
                 continue;
-            // Files are rows of their own on the phone, and the builder would look for them on disk.
-            if (message.ToolName is "announce_file" or ToolDisplayHelper.WorkspaceFileChangedToolName)
-                continue;
+            }
 
             builder.ProcessMessageToTranscript(new ChatMessageViewModel(ForWork(message)));
         }
@@ -192,46 +257,51 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
     // ── Rows ────────────────────────────────────────────────────────────────
 
-    private static void Arrange(
+    private void Arrange(
         RemoteTranscriptTurn turn,
         Exchange exchange,
-        List<(TranscriptItem Item, TurnSummaryItem? Summary)> items,
-        bool isWorking)
+        List<(TranscriptItem Item, TurnSummaryItem? Summary)> items)
     {
         var rows = turn.Items.Where(static row => row.Kind != RemoteProtocol.ItemKinds.Activity)
             .ToDictionary(static row => row.Id, StringComparer.Ordinal);
         var arranged = new List<RemoteTranscriptItem>(turn.Items.Count);
+        var folded = new Dictionary<string, RemoteTranscriptItem>(StringComparer.Ordinal);
         TurnSummaryItem? summary = null;
-        RemoteWorkFold? fold = null;
+        RemoteTranscriptItem? fold = null;
         RemoteTranscriptItem? work = null;
+        // What folded stays on the PC until its line opens, and then only that is asked for.
+        var isShown = OpenFoldOf is null;
         foreach (var (item, itemSummary) in items)
         {
-            var card = ToCard(item, exchange, isFolded: itemSummary is not null, isWorking);
-            var rowId = card?.Id ?? exchange.MessageIdOf(item);
+            var cardId = exchange.CardIdOf(item);
+            var rowId = exchange.RowIdOf(item);
             // What else the desktop shows between them, such as a loaded skill's chip, isn't a row here.
-            if (rowId is null || card is null && !rows.ContainsKey(rowId))
+            if (rowId is null || cardId is null && !rows.ContainsKey(rowId))
                 continue;
 
             if (!ReferenceEquals(itemSummary, summary))
             {
                 summary = itemSummary;
-                // Named after the first row it covers, so it is the same fold as more work joins it.
-                fold = summary is null ? null : new RemoteWorkFold
-                {
-                    Id = $"fold-{rowId[..8]}",
-                    Label = Clip(summary.Label) ?? "",
-                    HasFailures = summary.HasFailures,
-                };
-                if (fold is not null)
-                    turn.Folds!.Add(fold);
+                fold = summary is null ? null : FoldRow(summary, rowId, exchange);
+                if (fold is not null && OpenFoldOf is null)
+                    arranged.Add(fold);
+                isShown = OpenFoldOf is null
+                    ? fold is null
+                    : summary?.InnerItems.Any(covered => exchange.RowIdOf(covered) == OpenFoldOf) == true;
                 work = null;
             }
 
-            if (card is null)
+            if (!isShown)
+            {
+                if (fold is not null && rows.Remove(rowId))
+                    folded[rowId] = fold;
+                continue;
+            }
+
+            if (cardId is null)
             {
                 rows.Remove(rowId, out var row);
-                row!.FoldId = fold?.Id;
-                row.FileChanges = null;
+                row!.FileChanges = null;
                 arranged.Add(row);
                 work = null;
                 continue;
@@ -239,72 +309,66 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
             if (work is null)
             {
-                work = WorkRow(card.Id, fold?.Id);
+                work = WorkRow(cardId);
                 arranged.Add(work);
             }
 
+            var card = ToCard(item, cardId, exchange);
             work.Cards!.Add(card);
             if (card.IsActive)
                 work.Status = "InProgress";
         }
 
-        foreach (var row in arranged)
-            LimitCards(row);
-
-        // Rows the builder wasn't given (files), after the row they followed.
+        // Rows the builder wasn't given (files), after the row they followed or the fold that took it.
         RemoteTranscriptItem? previous = null;
-        foreach (var row in turn.Items)
+        foreach (var row in OpenFoldOf is null ? turn.Items : [])
         {
             if (row.Kind == RemoteProtocol.ItemKinds.Activity)
                 continue;
             if (rows.ContainsKey(row.Id))
                 arranged.Insert(previous is null ? 0 : arranged.IndexOf(previous) + 1, row);
-            previous = row;
+            previous = folded.GetValueOrDefault(row.Id, row);
         }
 
         turn.Items = arranged;
     }
 
     private const string WorkRowPrefix = "activity-";
+    private const string FoldPrefix = "fold-";
 
-    private static RemoteTranscriptItem WorkRow(string firstMessageId, string? foldId) => new()
+    private static RemoteTranscriptItem WorkRow(string firstCardId) => new()
     {
-        Id = WorkRowPrefix + firstMessageId,
+        Id = WorkRowPrefix + firstCardId,
         Kind = RemoteProtocol.ItemKinds.Activity,
         Status = "Completed",
         Cards = [],
-        FoldId = foldId,
     };
 
-    /// <summary>Keeps the newest cards of a run no phone should have to lay out whole, and says how many it leaves out.</summary>
-    private static void LimitCards(RemoteTranscriptItem row)
+    /// <summary>A fold is named after the first row it covers, so it is the same one as more work joins it.</summary>
+    private static RemoteTranscriptItem FoldRow(TurnSummaryItem summary, string firstRowId, Exchange exchange)
     {
-        if (row.Cards is not { Count: > RemoteProtocol.WorkCardCountLimit } cards)
-            return;
+        // Only finished work folds, so nothing but more of it changes what a fold covers.
+        var covered = new RemoteContentHash();
+        foreach (var item in summary.InnerItems)
+            covered.Add(exchange.RowIdOf(item));
 
-        var omitted = cards.Count - RemoteProtocol.WorkCardCountLimit + 1;
-        row.Cards =
-        [
-            new RemoteWorkCard
-            {
-                Id = $"omitted-{row.Id}",
-                Kind = RemoteProtocol.WorkCardKinds.Step,
-                Label = Localization.Loc.Get("Remote_ActionsOmitted", omitted),
-                Icon = TranscriptIcons.Mixed,
-                // It opens onto nothing, rather than asking for steps it doesn't stand for.
-                Steps = [new RemoteWorkStep { Id = "omitted" }],
-            },
-            .. cards.Skip(omitted),
-        ];
+        var row = WorkRow(FoldPrefix + firstRowId);
+        row.Cards!.Add(new RemoteWorkCard
+        {
+            Id = FoldPrefix + firstRowId,
+            Kind = RemoteProtocol.WorkCardKinds.Fold,
+            Label = Clip(summary.Label),
+            HasFailures = summary.HasFailures,
+            DetailVersion = Shorten(covered),
+        });
+        return row;
     }
 
     // ── Cards ───────────────────────────────────────────────────────────────
 
-    private static RemoteWorkCard? ToCard(TranscriptItem item, Exchange exchange, bool isFolded, bool isWorking)
+    /// <param name="id">The item's <see cref="Exchange.CardIdOf"/>, which only work has.</param>
+    private static RemoteWorkCard ToCard(TranscriptItem item, string id, Exchange exchange)
     {
-        if (exchange.CardIdOf(item) is not { } id)
-            return null;
-
         var card = item switch
         {
             ReasoningItem reasoning => new RemoteWorkCard
@@ -313,6 +377,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 // Named by its first line from the start: one still being written is open on the desktop, which hides it.
                 Meta = ReasoningItem.SummarizeReasoning(reasoning.Content, fromEnd: false),
                 IsActive = reasoning.IsActive,
+                IsOpen = reasoning.IsExpanded,
             },
             SingleToolItem single => new RemoteWorkCard
             {
@@ -321,7 +386,6 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 Meta = single.Meta,
                 Icon = single.IconKey,
                 HasFailures = single.HasError,
-                Steps = isFolded ? null : WhatItHolds(StepsOf(single, exchange, StepDetail.Listed)),
             },
             ToolGroupItem { IsSingleTool: true } single => new RemoteWorkCard
             {
@@ -338,6 +402,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                 Meta = group.Meta,
                 Icon = group.IconKey,
                 IsActive = group.IsActive,
+                IsOpen = group.IsExpanded,
                 HasFailures = group.HasFailures,
                 Progress = group.ProgressValue >= 0 ? Math.Round(group.ProgressValue, 1) : null,
                 Steps = AtWork(group),
@@ -368,30 +433,13 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
                     ? string.Format(Localization.Loc.ToolGroup_MoreRunning, agents.RunningCount - AtWorkLimit)
                     : null,
             },
-            _ => null,
+            _ => throw new ArgumentException($"{item.GetType().Name} is no work.", nameof(item)),
         };
-        if (card is null)
-            return null;
-
         card.Id = id;
         card.Label = Clip(card.Label);
         card.Meta = Clip(card.Meta);
-        // Work left running after its turn goes on changing too.
-        if (isWorking || card.IsActive)
-            card.DetailVersion = VersionOf(item, exchange);
+        card.DetailVersion = VersionOf(item, exchange);
         return card;
-    }
-
-    /// <summary>A finished card's step without what the card says of it already.</summary>
-    private static List<RemoteWorkStep> WhatItHolds(List<RemoteWorkStep> steps)
-    {
-        foreach (var step in steps)
-        {
-            step.Name = step.Detail = step.Icon = null;
-            step.IsCompact = false;
-        }
-
-        return steps;
     }
 
     /// <summary>The steps a live card lists, as the desktop's does.</summary>
@@ -469,6 +517,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             case TerminalPreviewItem terminal:
                 step.Name = terminal.ToolName;
                 step.IsInBackground = terminal.IsRunningInBackground;
+                step.IsOpen = terminal.IsExpanded;
                 SetProgress(step, terminal.Status, terminal.DurationMs, terminal.RunningSince);
                 if (step.IsInBackground)
                     step.StartedAt = terminal.RunningSince;
@@ -549,6 +598,46 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         Icon = TranscriptIcons.Mixed,
     };
 
+    // ── What grows while Lumi works ─────────────────────────────────────────
+
+    /// <summary>
+    /// The card of a thought being written and what it says so far. As in the transcript, it goes on from the
+    /// thoughts right before it.
+    /// </summary>
+    public static (string CardId, string Text) ThoughtOf(IList<ChatMessageViewModel> messages, ChatMessageViewModel message)
+    {
+        var end = messages.Count - 1;
+        while (end > 0 && !ReferenceEquals(messages[end], message))
+            end--;
+        var start = end;
+        while (start > 0 && messages[start - 1].Role == "reasoning")
+            start--;
+
+        var parts = messages.Skip(start).Take(end - start + 1).Select(static part => part.Content)
+            .Where(static part => !string.IsNullOrWhiteSpace(part));
+        return (messages[start].Message.Id.ToString("N"),
+            RemoteProtocol.TruncateForMobile(string.Join("\n\n", parts), RemoteProtocol.MobileReasoningTextLimit) ?? "");
+    }
+
+    /// <summary>The step of a command, as <see cref="TranscriptBuilder"/> names it, and what it printed so far.</summary>
+    public static (string StepId, string Output) ConsoleOf(ChatMessage command) =>
+        ($"terminal:{command.ToolCallId}", command.ToolOutput ?? "");
+
+    /// <summary>
+    /// What a console shows of a long output: the end of it. It goes on from what the console has
+    /// (<paramref name="shown"/>) until that is twice as long as need be, so a line travels once or twice instead of
+    /// each new one bringing the whole end along.
+    /// </summary>
+    public static string EndOf(string output, string? shown)
+    {
+        const int limit = RemoteProtocol.WorkConsoleTextLimit;
+        if (output.Length <= limit)
+            return output;
+
+        var start = string.IsNullOrEmpty(shown) ? -1 : output.IndexOf(shown, StringComparison.Ordinal);
+        return start >= 0 && output.Length - start <= 2 * limit ? output[start..] : LastOf(output, limit)!;
+    }
+
     // ── Text and versions ───────────────────────────────────────────────────
 
     private static string? Clip(string? text, int limit = RemoteProtocol.WorkCardTextLimit)
@@ -576,7 +665,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         var hash = new RemoteContentHash();
         if (item is ReasoningItem reasoning)
         {
-            hash.Add(reasoning.Content.Length);
+            hash.Add(reasoning.IsActive ? -1L : reasoning.Content.Length);
         }
         else
         {
@@ -599,9 +688,11 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             hash.Add(item is ToolGroupItem or SingleToolItem ? OutputLengthOf(item) : -1L);
         }
 
-        // Short on the wire: it only has to differ from the version before it.
-        return (long)(hash.Value & uint.MaxValue);
+        return Shorten(hash);
     }
+
+    /// <summary>Short on the wire: a version only has to differ from the one before it.</summary>
+    private static long Shorten(RemoteContentHash hash) => (long)(hash.Value & uint.MaxValue);
 
     private static long OutputLengthOf(TranscriptItem item)
     {
@@ -613,6 +704,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         };
         return calls.Sum(static call => call switch
         {
+            TerminalPreviewItem { Status: StrataAiToolCallStatus.InProgress } or TerminalPreviewItem { IsRunningInBackground: true } => 0,
             TerminalPreviewItem terminal => (long)terminal.Output.Length,
             ToolCallItem tool => tool.ResultText?.Length ?? 0,
             _ => 0,
@@ -707,8 +799,10 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             return null;
         }
 
-        /// <summary>The message an item other than work shows.</summary>
-        public string? MessageIdOf(TranscriptItem item) => item switch
+        /// <summary>The id of an item's row: that of its card, or of the message it shows. Null for what has none on a phone.</summary>
+        public string? RowIdOf(TranscriptItem item) => CardIdOf(item) ?? MessageIdOf(item);
+
+        private string? MessageIdOf(TranscriptItem item) => item switch
         {
             UserMessageItem user => user.Message.Id.ToString("N"),
             AssistantMessageItem assistant => assistant.MessageId.ToString("N"),

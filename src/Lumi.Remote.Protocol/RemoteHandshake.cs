@@ -82,6 +82,13 @@ public sealed class RemoteEventSubscription
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IncludeLaunchpad { get; set; }
 
+    /// <summary>
+    /// The thoughts and commands the phone has open while Lumi is at them, by the id of the card or step. The PC sends
+    /// what they say by then and streams what follows, and the text of a closed one never leaves it. Null from phones
+    /// without cards, which refresh whenever a command prints something.
+    /// </summary>
+    public List<string>? OpenWork { get; set; }
+
     /// <summary>True when every scope that decides what the desktop pushes, or notifies about, matches.</summary>
     public bool HasSameScope(RemoteEventSubscription other) =>
         WindowId == other.WindowId
@@ -97,7 +104,8 @@ public sealed class RemoteEventSubscription
         && TranscriptInterest == other.TranscriptInterest
         && ScopedPayloads == other.ScopedPayloads
         && LoadUnfilteredChatList == other.LoadUnfilteredChatList
-        && IncludeLaunchpad == other.IncludeLaunchpad;
+        && IncludeLaunchpad == other.IncludeLaunchpad
+        && (OpenWork ?? []).SequenceEqual(other.OpenWork ?? []);
 
     public RemoteEventSubscription Copy() => new()
     {
@@ -115,7 +123,8 @@ public sealed class RemoteEventSubscription
         TranscriptInterest = TranscriptInterest,
         ScopedPayloads = ScopedPayloads,
         LoadUnfilteredChatList = LoadUnfilteredChatList,
-        IncludeLaunchpad = IncludeLaunchpad
+        IncludeLaunchpad = IncludeLaunchpad,
+        OpenWork = OpenWork
     };
 }
 

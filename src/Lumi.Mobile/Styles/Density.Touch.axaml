@@ -166,6 +166,8 @@
 
   <!-- The chat column is the full width of a phone; there is no room for a desktop reading column. -->
   <x:Double x:Key="Chat.ReadingColumnWidth">760</x:Double>
+  <!-- The transcript's column with its gutters (Mobile.Chat.TranscriptPadding). -->
+  <x:Double x:Key="Mobile.Chat.TranscriptMaxWidth">760</x:Double>
 
   <Thickness x:Key="Touch.TargetPadding">16,14</Thickness>
   <Thickness x:Key="Touch.ListItemPadding">18,16</Thickness>

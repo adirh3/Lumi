@@ -81,6 +81,15 @@ public sealed class RemoteWorkCardsTests
         var messages = new List<ChatMessage>();
         var rows = new Dictionary<ChatMessage, ChatMessageViewModel>();
         var seen = new HashSet<string>();
+        using var other = Window(messages, isWorking: true);
+        // One whose lines are all open reads each row that folds once.
+        var read = new List<string>();
+        using var open = new TranscriptTurnViewModel("turn-0", new WorkSource((cardId, stepId) =>
+        {
+            var details = Travel(new RemoteWorkCards(_store).BuildDetails(Guid.Empty, Copies(messages), cardId, stepId, isWorking: true, null));
+            read.AddRange(RowIds(details?.Rows ?? []));
+            return Task.FromResult(details);
+        }));
 
         Add(User("Fix the flaky test."));
         var thought = Add(Writing(Thought("**Finding")));
@@ -120,6 +129,9 @@ public sealed class RemoteWorkCardsTests
         Finish(answer, isProgress: false);
         foreach (var state in new[] { "fold | Earlier work · reasoned", "now | Run the hub tests", "at work | command | Run all tests", "fold | Worked for" })
             Assert.True(seen.Any(line => line.Contains(state, StringComparison.Ordinal)), $"Never saw: {state}\n{string.Join('\n', seen)}");
+        // Only the end of the turn joins its lines into one, which is read whole.
+        var folded = open.Items.OfType<WorkSummaryItemViewModel>().Sum(line => line.InnerItems.Count);
+        Assert.InRange(read.Count, folded, 2 * folded);
 
         ChatMessage Add(ChatMessage message)
         {
@@ -158,7 +170,19 @@ public sealed class RemoteWorkCardsTests
             var shown = Read(turns.SelectMany(turn => turn.Items), null);
             seen.UnionWith(shown);
             AssertSame([$"after {messages.Count}: {after}", .. shown], [$"after {messages.Count}: {after}", .. Read(phone.DisplayItems, null)]);
+
+            // Another desktop's window that watched it too has open what this one opened by itself.
+            other.Apply(Sent(messages, isWorking: true));
+            AssertSame([after, .. Opened(turns.SelectMany(turn => turn.Items))], [after, .. Opened(other.DisplayItems)]);
+
+            open.Apply(Sent(messages, isWorking: true));
+            foreach (var line in open.DisplayItems.OfType<WorkSummaryItemViewModel>())
+                line.IsExpanded = true;
+            AssertSame([after, .. InLines(turns.SelectMany(turn => turn.Items))], [after, .. InLines(open.DisplayItems)]);
         }
+
+        static List<string> InLines(IEnumerable<object> items) =>
+            Read(items.OfType<IWorkSummary>().SelectMany(line => line.InnerItems.Cast<object>()).ToList(), null);
 
         IEnumerable<RemoteWorkCard> Cards() => Project(messages, isWorking: true).Turns[0].Items.SelectMany(item => item.Cards ?? []);
 
@@ -167,6 +191,170 @@ public sealed class RemoteWorkCardsTests
             message.IsStreaming = true;
             return message;
         }
+    }
+
+    /// <summary>
+    /// A phone hears no more of a card that folded while the user has it open, and work often folds in the very update
+    /// that ends it. So it asks once how the card ended.
+    /// </summary>
+    [Fact]
+    public void ACardHeldOpenShowsHowItEnded()
+    {
+        List<ChatMessage> messages = [User("Fix it."), Thought("First."), Step("a", "view", """{"path":"a.cs"}"""), Thought("It races")];
+        messages[^1].IsStreaming = true;
+        using var phone = Phone(messages, isWorking: true);
+        var thought = Assert.IsType<ReasoningCardViewModel>(phone.Items[^1]);
+        thought.IsExpanded = true;
+        Assert.Equal((true, "It races"), (thought.IsActive, thought.Content));
+
+        (messages[^1].Content, messages[^1].IsStreaming) = ("It races its own server.", false);
+        messages.Add(Step("b", "powershell", """{"command":"dotnet test","description":"Run the tests"}""", "InProgress"));
+        phone.Apply(Sent(messages, isWorking: true));
+        Assert.Equal([typeof(WorkSummaryItemViewModel), typeof(ReasoningCardViewModel), typeof(WorkGroupViewModel)], phone.Items.Skip(1).Select(item => item.GetType()));
+        Assert.Same(thought, phone.Items[2]);
+        Assert.Equal((false, "It races its own server."), (thought.IsActive, thought.Content));
+        thought.IsExpanded = false;
+
+        // A command is a chip once it ended, as on the desktop.
+        Assert.IsType<WorkGroupViewModel>(phone.Items[^1]).SingleTool!.IsExpanded = true;
+        (messages[^1].ToolStatus, messages[^1].ToolOutput, messages[^1].ToolDurationMs) = ("Failed", "Failed: 1", 4_000);
+        messages.Add(Thought("Now the lock."));
+        phone.Apply(Sent(messages, isWorking: true));
+        var command = Assert.IsType<StepCardViewModel>(phone.Items[2]);
+        Assert.Equal(("Run the tests", "dotnet test · 4.0s", true, true, "Failed: 1"), (command.Label, command.Meta, command.HasError, command.IsExpanded, command.TerminalOutput));
+        Assert.Equal(4, phone.Items.Count);
+    }
+
+    /// <summary>Alone it shows its console. With other steps its card opens onto all of them.</summary>
+    [Theory]
+    [InlineData(true, "command open")]
+    [InlineData(false, "group open")]
+    public void ACommandLeftRunningIsOpenInAnotherDesktopsWindowUntilItEnds(bool isAlone, string open)
+    {
+        List<ChatMessage> messages =
+        [
+            User("Serve the site."),
+            Step("a", "view", """{"path":"site.md"}"""),
+            Step("b", "powershell", """{"command":"npm start","mode":"async"}""", output: "Listening"),
+            Thought("It is up.")
+        ];
+        if (isAlone)
+            messages.RemoveAt(1);
+        var command = messages.Single(message => message.ToolCallId == "b");
+        var turns = new ObservableCollection<TranscriptTurn>();
+        var window = Builder();
+        window.SetLiveTarget(turns);
+        foreach (var message in messages)
+            window.ProcessMessageToTranscript(new ChatMessageViewModel(message));
+        window.SetTerminalRunningInBackground("b", true);
+        HashSet<string> running = ["b"];
+        using var other = Window(messages, isWorking: false, running);
+        Assert.Contains(open, Opened(other.DisplayItems));
+        AssertSame(Opened(turns.SelectMany(turn => turn.Items)), Opened(other.DisplayItems));
+        // Its console is streamed, by the id the hub knows its command by.
+        var group = Assert.Single(other.Items.OfType<WorkGroupViewModel>());
+        Assert.Contains(RemoteWorkCards.ConsoleOf(command).StepId, (isAlone ? [group.SingleTool!] : group.ToolCalls.AsEnumerable()).Select(step => step.Id));
+
+        // Once it ends its card closes again, and folds with the rest.
+        other.Apply(Sent(messages, isWorking: false));
+        Assert.Equal(["fold"], Opened(other.DisplayItems));
+    }
+
+    /// <summary>What the PC opened stays the PC's to close, also once another step joins the one it showed.</summary>
+    [Fact]
+    public void ACommandThatAnotherStepJoinsStillClosesWithThePcsTranscript()
+    {
+        List<ChatMessage> messages = [User("Serve the site."), Step("a", "powershell", """{"command":"npm start","mode":"async"}""", output: "Listening")];
+        var turns = new ObservableCollection<TranscriptTurn>();
+        var window = Builder();
+        window.SetLiveTarget(turns);
+        foreach (var message in messages)
+            window.ProcessMessageToTranscript(new ChatMessageViewModel(message));
+        window.SetTerminalRunningInBackground("a", true);
+        HashSet<string> running = ["a"];
+        using var other = Window(messages, isWorking: true, running);
+        Compare("command open");
+
+        messages.Add(Step("b", "view", """{"path":"site.md"}"""));
+        window.ProcessMessageToTranscript(new ChatMessageViewModel(messages[^1]));
+        other.Apply(Sent(messages, isWorking: true, running));
+        Compare("group open");
+
+        window.SetTerminalRunningInBackground("a", false);
+        other.Apply(Sent(messages, isWorking: true));
+        Compare("group");
+
+        void Compare(string shown)
+        {
+            Assert.Equal(shown, Opened(other.DisplayItems)[0]);
+            AssertSame(Opened(turns.SelectMany(turn => turn.Items)), Opened(other.DisplayItems));
+        }
+    }
+
+    /// <summary>The words of a thought go to the card that shows them, which goes on from the thoughts right before it.</summary>
+    [Fact]
+    public void AThoughtBeingWrittenIsStreamedToTheCardItBelongsTo()
+    {
+        var announced = Step("a", "announce_file", """{"filePath":"C:\\report.pdf"}""");
+        List<ChatMessage> messages = [User("Go"), Thought("First."), Thought("Second."), announced, Thought("Third."), Thought("Fourth")];
+        messages[^1].IsStreaming = true;
+        var rows = messages.Select(message => new ChatMessageViewModel(message)).ToList();
+        var cards = Sent(messages, isWorking: true).Items.SelectMany(item => item.Cards ?? []).ToList();
+
+        var (cardId, text) = RemoteWorkCards.ThoughtOf(rows, rows[^1]);
+        Assert.Equal((messages[4].Id.ToString("N"), "Third.\n\nFourth"), (cardId, text));
+        // A file between two thoughts parts them, as on the desktop.
+        Assert.Equal([messages[1].Id.ToString("N"), cardId], cards.Select(card => card.Id));
+        Assert.True(cards[^1].IsOpen);
+        Assert.Equal(text, new RemoteWorkCards(_store).BuildDetails(Guid.Empty, messages, cardId, stepId: null, isWorking: true, null)!.Text);
+    }
+
+    /// <summary>What folded stays on the PC until its line opens, and then comes as it was in view.</summary>
+    [Fact]
+    public void AFoldLeavesItsRowsOnThePcAndReadsThemAsTheyWere()
+    {
+        var messages = FinishedWork();
+        var file = Step("t10", "announce_file", """{"filePath":"C:\\report.pdf"}""");
+        messages.Insert(10, file);
+        var turn = Sent(messages, isWorking: false);
+        Assert.Equal(["user", "activity", "file", "assistant"], turn.Items.Select(item => item.Kind));
+        var fold = Assert.Single(turn.Items[1].Cards!);
+        Assert.Equal((RemoteProtocol.WorkCardKinds.Fold, "Worked for 1m 56s · 1 failed", true), (fold.Kind, fold.Label!, fold.HasFailures));
+        Assert.DoesNotContain("I'll go by the code", JsonSerializer.Serialize(turn, RemoteJsonContext.Default.RemoteTranscriptTurn));
+
+        var cards = new RemoteWorkCards(_store);
+        Assert.Equal(messages[1].Id.ToString("N"), RemoteWorkCards.FirstRowOf(fold.Id));
+        var rows = cards.BuildDetails(Guid.Empty, messages, fold.Id, stepId: null, isWorking: false, null)!.Rows!;
+        Assert.Equal(["activity", "assistant", "activity"], rows.Select(row => row.Kind));
+        Assert.Contains("I'll go by the code", rows[1].Text);
+        // Each of its cards says what its line shows, and is read as it opens.
+        Assert.All(rows.SelectMany(row => row.Cards ?? []), card => Assert.Null(card.Steps));
+        Assert.Null(cards.BuildDetails(Guid.Empty, messages, $"fold-{Guid.NewGuid():N}", stepId: null, isWorking: false, null));
+        // One that has the first of them needs only the rest.
+        var ids = RowIds(rows).ToList();
+        Assert.Equal(6, ids.Count);
+        for (var index = 0; index < ids.Count; index++)
+        {
+            var rest = cards.BuildDetails(Guid.Empty, messages, fold.Id, ids[index], isWorking: false, null)!;
+            Assert.Equal(ids[index], rest.After);
+            Assert.Equal(ids.Skip(index + 1), RowIds(rest.Rows!));
+        }
+        var whole = cards.BuildDetails(Guid.Empty, messages, fold.Id, "gone", isWorking: false, null)!;
+        Assert.Null(whole.After);
+        Assert.Equal(ids, RowIds(whole.Rows!));
+        // The turn may have ended since the phone was told of the line, which then covers more and is named anew.
+        Assert.Equal(rows.Select(row => row.Id), cards.BuildDetails(Guid.Empty, messages, $"fold-{rows[1].Id}", stepId: null, isWorking: false, null)!.Rows!.Select(row => row.Id));
+
+        // Only more work changes what a line covers, not that its turn ended.
+        List<ChatMessage> live = [.. messages.Take(4), Thought("Next."), Step("u", "view", "{}", "InProgress")];
+        long Version() => Assert.Single(Sent(live, isWorking: true).Items.SelectMany(item => item.Cards ?? []), card => card.Kind == RemoteProtocol.WorkCardKinds.Fold).DetailVersion;
+        var first = Version();
+        live[^1].ToolOutput = "Reading";
+        Assert.Equal(first, Version());
+        live[^1].ToolStatus = "Completed";
+        live.Add(Step("v", "view", "{}", "InProgress"));
+        live.Insert(live.Count - 1, Thought("And then."));
+        Assert.NotEqual(first, Version());
     }
 
     /// <summary>What only the desktop used to read of a live step: the plan its query changed, and the skill it loaded.</summary>
@@ -215,11 +403,8 @@ public sealed class RemoteWorkCardsTests
             Said("Done")
         ];
         var cards = new RemoteWorkCards(_store);
-        var transcript = Project(messages, isWorking: false);
-        // Folded away, a card says only what its line shows.
-        var card = Assert.Single(transcript.Turns[0].Items.SelectMany(item => item.Cards ?? []));
+        var card = Assert.Single(Sent(messages, isWorking: false).Items.SelectMany(item => item.Cards ?? []));
         Assert.Null(card.Steps);
-        Assert.Equal(0, card.DetailVersion);
 
         var listed = cards.BuildDetails(Guid.Empty, messages, card.Id, stepId: null, isWorking: false, null)!.Steps!;
         Assert.All(listed, step => Assert.True(step.HasMore));
@@ -233,29 +418,44 @@ public sealed class RemoteWorkCardsTests
         Assert.InRange(whole.Output!.Length, RemoteProtocol.WorkConsoleTextLimit - 1, RemoteProtocol.WorkConsoleTextLimit + 1);
         Assert.Null(cards.BuildDetails(Guid.Empty, messages, "gone", stepId: null, isWorking: false, null));
         Assert.Null(cards.BuildDetails(Guid.Empty, messages, card.Id, "gone", isWorking: false, null));
+
+        // On its own it says as little of what it holds until it is opened.
+        messages.RemoveAt(1);
+        var alone = Assert.Single(Sent(messages, isWorking: false).Items.SelectMany(item => item.Cards ?? []));
+        Assert.Equal((RemoteProtocol.WorkCardKinds.Step, null), (alone.Kind, alone.Steps));
     }
 
     [Fact]
-    public void ACardsVersionMovesWithItsStepsAndTheLongestRunIsBounded()
+    public void ACardsVersionMovesWithItsStepsAndTheLongestRunIsListedWhole()
     {
         List<ChatMessage> messages = [User("Go"), Step("a", "view", "{}"), Step("b", "powershell", """{"command":"dotnet test"}""", "InProgress")];
         long Version() => Assert.Single(Project(messages, isWorking: true).Turns[0].Items.SelectMany(item => item.Cards ?? [])).DetailVersion;
         var first = Version();
         Assert.NotEqual(0, first);
         Assert.Equal(first, Version());
+        // The first words of a running command make it something to open. The rest are streamed to who has it open.
         messages[2].ToolOutput = "Passed 12";
         var second = Version();
         Assert.NotEqual(first, second);
+        messages[2].ToolOutput = "Passed 12\nPassed 13";
+        Assert.Equal(second, Version());
         messages[2].ToolStatus = "Completed";
         Assert.NotEqual(second, Version());
+        // Nor do they count while it goes on in the background, only that it does.
+        long InBackground() => Assert.Single(Project(messages, isWorking: true, new HashSet<string> { "b" }).Turns[0].Items.SelectMany(item => item.Cards ?? [])).DetailVersion;
+        var left = InBackground();
+        Assert.NotEqual(left, Version());
+        messages[2].ToolOutput += "\nPassed 14";
+        Assert.Equal(left, InBackground());
+        // A card left open when its turn ends has nothing new to read.
+        var ended = Version();
+        Assert.Equal(ended, Assert.Single(Sent(messages, isWorking: false).Items.SelectMany(item => item.Cards ?? [])).DetailVersion);
 
         List<ChatMessage> run = [User("Go")];
-        for (var index = 0; index < RemoteProtocol.WorkCardCountLimit + 20; index++)
+        for (var index = 0; index < 100; index++)
             run.AddRange([Thought($"Thought {index}"), Step($"s{index}", "view", """{"path":"a.cs"}""")]);
         run.Add(Said("Done"));
-        var cards = Assert.Single(Project(run, isWorking: false).Turns[0].Items, item => item.Cards is not null).Cards!;
-        Assert.Equal(RemoteProtocol.WorkCardCountLimit, cards.Count);
-        Assert.Contains("more actions omitted", cards[0].Label);
+        Assert.Equal(200, Assert.Single(Folded(run)).Cards!.Count);
     }
 
     // ── Both apps' items ────────────────────────────────────────────────────
@@ -286,23 +486,60 @@ public sealed class RemoteWorkCardsTests
     }
 
     /// <summary>The turn as a phone holds it, from what travels, reading what its cards hold from the PC.</summary>
-    private TranscriptTurnViewModel Phone(List<ChatMessage> messages, bool isWorking)
+    private TranscriptTurnViewModel Phone(List<ChatMessage> messages, bool isWorking) => Remote(messages, isWorking, opensLikePc: false);
+
+    /// <summary>The same in another desktop's window, which opens what the PC's own transcript does.</summary>
+    private TranscriptTurnViewModel Window(List<ChatMessage> messages, bool isWorking, IReadOnlySet<string>? running = null) =>
+        Remote(messages, isWorking, opensLikePc: true, running);
+
+    private TranscriptTurnViewModel Remote(List<ChatMessage> messages, bool isWorking, bool opensLikePc, IReadOnlySet<string>? running = null)
     {
-        var sent = JsonSerializer.Serialize(Project(messages, isWorking), RemoteJsonContext.Default.RemoteTranscript);
-        var turn = Assert.Single(JsonSerializer.Deserialize(sent, RemoteJsonContext.Default.RemoteTranscript)!.Turns);
         var cards = new RemoteWorkCards(_store);
-        var phone = new TranscriptTurnViewModel(turn.Id, (cardId, stepId) =>
-            Task.FromResult(cards.BuildDetails(Guid.Empty, Copies(messages), cardId, stepId, isWorking, null)));
-        phone.Apply(turn);
-        return phone;
+        var remote = new TranscriptTurnViewModel("turn-0", new WorkSource(
+            (cardId, stepId) => Task.FromResult(Travel(cards.BuildDetails(Guid.Empty, Copies(messages), cardId, stepId, isWorking, running))),
+            OpensLikePc: opensLikePc));
+        if (messages.Count > 0)
+            remote.Apply(Sent(messages, isWorking, running));
+        return remote;
     }
+
+    /// <summary>The turn as it travels.</summary>
+    private RemoteTranscriptTurn Sent(List<ChatMessage> messages, bool isWorking, IReadOnlySet<string>? running = null)
+    {
+        var sent = JsonSerializer.Serialize(Project(messages, isWorking, running), RemoteJsonContext.Default.RemoteTranscript);
+        return Assert.Single(JsonSerializer.Deserialize(sent, RemoteJsonContext.Default.RemoteTranscript)!.Turns);
+    }
+
+    private static RemoteActivityDetails? Travel(RemoteActivityDetails? details) => details is null ? null
+        : JsonSerializer.Deserialize(JsonSerializer.Serialize(details, RemoteJsonContext.Default.RemoteActivityDetails), RemoteJsonContext.Default.RemoteActivityDetails);
+
+    /// <summary>The rows behind the only line of a finished turn.</summary>
+    private List<RemoteTranscriptItem> Folded(List<ChatMessage> messages)
+    {
+        var fold = Assert.Single(Sent(messages, isWorking: false).Items.SelectMany(item => item.Cards ?? []));
+        return new RemoteWorkCards(_store).BuildDetails(Guid.Empty, messages, fold.Id, stepId: null, isWorking: false, null)!.Rows!;
+    }
+
+    /// <summary>The rows as a phone lists them, each card on its own.</summary>
+    private static IEnumerable<string> RowIds(IEnumerable<RemoteTranscriptItem> rows) => rows.SelectMany(row => row.Cards?.Select(card => card.Id) ?? [row.Id]);
+
+    /// <summary>What stands open without anyone having opened it.</summary>
+    private static List<string> Opened(IEnumerable<object> items) => items.SelectMany(item => item switch
+    {
+        IReasoning thought => [thought.IsExpanded ? "thought open" : "thought"],
+        IToolGroup { IsSingleTool: true, SingleTool: ITerminalStep command } => [command.IsExpanded ? "command open" : "command"],
+        IToolGroup group => [group.IsExpanded ? "group open" : "group", .. group.IsExpanded
+            ? group.ToolCalls.OfType<ITerminalStep>().Select(command => command.IsExpanded ? "command open" : "command") : []],
+        IWorkSummary fold => [fold.IsExpanded ? "fold open" : "fold"],
+        _ => Array.Empty<string>()
+    }).ToList();
 
     // The PC projects copies of a live chat's messages.
     private static List<ChatMessage> Copies(IEnumerable<ChatMessage> messages) => messages.Select(LumiRemoteServer.CloneMessageForRemote).ToList();
 
-    private RemoteTranscript Project(List<ChatMessage> messages, bool isWorking) => RemoteProjector.BuildTranscript(
+    private RemoteTranscript Project(List<ChatMessage> messages, bool isWorking, IReadOnlySet<string>? running = null) => RemoteProjector.BuildTranscript(
         new Chat(), Copies(messages), new RemoteChatStatus { IsBusy = isWorking }, showReasoning: true, showToolCalls: true,
-        revision: 1, compact: true, workingDirectory: @"E:\Git\Lumi", workCards: new RemoteWorkCards(_store));
+        revision: 1, compact: true, workingDirectory: @"E:\Git\Lumi", runningBackgroundToolCallIds: running, workCards: new RemoteWorkCards(_store));
 
     // ── What a template would show of them ──────────────────────────────────
 
