@@ -1,0 +1,224 @@
+using System.Collections;
+using System.ComponentModel;
+using System.Windows.Input;
+using Avalonia.Media;
+using StrataTheme.Controls;
+
+namespace Lumi.UI;
+
+// What the shared message templates bind to, as WorkContracts does for Lumi's work. What an app can't do is
+// null: the template then shows the piece without that action.
+
+/// <summary>A message of the user's: its words, what it answers and what went with it.</summary>
+public interface IUserMessage : INotifyPropertyChanged
+{
+    /// <summary>Who sent it when it wasn't the user here: another chat, or one of the user's devices.</summary>
+    string? ExternalSender { get; }
+    string Content { get; }
+    bool HasContent { get; }
+    string TimestampText { get; }
+    string? TimestampToolTip { get; }
+
+    /// <summary>The answer it replies to. Null for most messages, so the quote is built only for those that have one.</summary>
+    IReplyQuote? DisplayReply { get; }
+    bool HasReply { get; }
+
+    /// <summary>What went along, each shown by its own template; null when there is none.</summary>
+    IEnumerable? DisplayComments { get; }
+    bool HasComments { get; }
+    IEnumerable? DisplayAttachments { get; }
+    bool HasAttachments { get; }
+    IEnumerable? DisplayReferencedChats { get; }
+    bool HasReferencedChats { get; }
+    IEnumerable? DisplaySkills { get; }
+    bool HasSkills { get; }
+    IEnumerable? DisplayRunOptions { get; }
+    bool HasRunOptions { get; }
+
+    bool IsEditEnabled { get; }
+
+    /// <summary>The composer holds it, to change what was sent.</summary>
+    bool IsBeingEdited { get; }
+    ICommand? BeginEditCommand { get; }
+    ICommand? ResendCommand { get; }
+
+    /// <summary>A new chat can branch off from here.</summary>
+    bool CanFork { get; }
+
+    /// <summary>What still changes on it once it was sent.</summary>
+    ISentState Source { get; }
+
+    /// <summary>Hands a message still on its way to Lumi at once, interrupting what it is doing.</summary>
+    ICommand? SendNowCommand { get; }
+}
+
+/// <summary>What still changes on a sent message: how far it got into a running reply, and what became of its files.</summary>
+public interface ISentState : INotifyPropertyChanged
+{
+    bool HasSteerBadge { get; }
+    string SteerBadgeText { get; }
+    bool IsSteerInProgress { get; }
+    bool IsSteerDelivered { get; }
+    bool IsSteerFailed { get; }
+    bool ShowSteerDot { get; }
+    bool CanSendNow { get; }
+
+    /// <summary>What going back to this message did to the files Lumi had changed, shown by the app's own template.</summary>
+    object? FileRewind { get; }
+    bool HasFileRewind { get; }
+}
+
+/// <summary>The answer a message replies to, as its quote shows it.</summary>
+public interface IReplyQuote
+{
+    string ReplyAuthor { get; }
+    string ReplyPreview { get; }
+    ICommand? OpenReplySourceCommand { get; }
+}
+
+/// <summary>A note on part of an answer, as the message that carried it shows it.</summary>
+public interface ISentComment
+{
+    string QuotePreview { get; }
+    string Text { get; }
+    bool HasText { get; }
+    ICommand? OpenCommand { get; }
+}
+
+/// <summary>A file someone attached or Lumi made.</summary>
+public interface IFileChip : INotifyPropertyChanged
+{
+    string FileName { get; }
+
+    /// <summary>How big it is, or what kind of file where the size isn't known.</summary>
+    string? FileSize { get; }
+    IImage? IconImage { get; }
+    bool IsPreviewable { get; }
+    bool IsEdited { get; }
+}
+
+/// <summary>A skill a message used.</summary>
+public interface ISkillChip
+{
+    string Name { get; }
+    string? Description { get; }
+    ICommand? OpenCommand { get; }
+}
+
+/// <summary>Another chat, brought into a message or started by Lumi.</summary>
+public interface IChatChip
+{
+    string Title { get; }
+    ICommand? OpenCommand { get; }
+}
+
+/// <summary>How a message asked Lumi to work: on its own, in parallel, with research.</summary>
+public interface IRunOptionChip
+{
+    string Label { get; }
+    string IconKey { get; }
+}
+
+/// <summary>A chip standing between the messages, where it happened.</summary>
+public interface IChipRow
+{
+    /// <summary>The chip, shown by its own template.</summary>
+    object Chip { get; }
+}
+
+/// <summary>A page an answer came from (<see cref="AnswerSources"/>).</summary>
+public interface IAnswerSource
+{
+    string Title { get; }
+    string Domain { get; }
+    string Url { get; }
+
+    /// <summary>The site's initial and colour, standing in for its icon.</summary>
+    string InitialLetter { get; }
+    IBrush AccentBrush { get; }
+    ICommand OpenCommand { get; }
+}
+
+/// <summary>Something went wrong, with a way to try again where there is one.</summary>
+public interface IErrorMessage : INotifyPropertyChanged
+{
+    string Content { get; }
+    ICommand? RetryCommand { get; }
+    bool ShowRetryButton { get; }
+}
+
+/// <summary>Lumi made or changed a plan.</summary>
+public interface IPlanCard : INotifyPropertyChanged
+{
+    string StatusText { get; }
+    ICommand? OpenCommand { get; }
+}
+
+/// <summary>An agent Lumi gave part of the work: one line, with how it stands.</summary>
+public interface IAgentRun : INotifyPropertyChanged
+{
+    string DisplayName { get; }
+    string Title { get; }
+    string Initial { get; }
+
+    /// <summary>Which of the theme's chart colours stands for this kind of agent, from 1.</summary>
+    int AccentIndex { get; }
+    StrataAiToolCallStatus Status { get; }
+    string StatusText { get; }
+    double DurationMs { get; }
+    DateTimeOffset? StartedAt { get; }
+
+    /// <summary>Opens the agent's own work. Null where the app can't show it.</summary>
+    ICommand? OpenRunCommand { get; }
+}
+
+/// <summary>Agents working at the same time, as one card.</summary>
+public interface IAgentGroup : INotifyPropertyChanged
+{
+    string HeaderLabel { get; }
+    string? Meta { get; }
+    bool HasFailed { get; }
+    bool IsActive { get; }
+    bool IsExpanded { get; set; }
+    double ProgressValue { get; }
+
+    /// <summary>The agents, as <see cref="IAgentRun"/>.</summary>
+    IEnumerable Subagents { get; }
+}
+
+/// <summary>What woke a chat without the user: a job on its schedule, its script, or another chat.</summary>
+public interface IJobWake : INotifyPropertyChanged
+{
+    string JobName { get; }
+
+    /// <summary>Why it ran, in a few words.</summary>
+    string ReasonText { get; }
+    bool IsScheduled { get; }
+    bool IsScript { get; }
+    bool IsChatEvent { get; }
+    bool IsFailed { get; }
+
+    /// <summary>The card only says where a job that has nothing new stands.</summary>
+    bool IsStatusLine { get; }
+    string DurationText { get; }
+    bool HasDuration { get; }
+    string BodyText { get; }
+    bool HasBody { get; }
+    string TimestampText { get; }
+    bool HasTimestamp { get; }
+
+    bool IsExpanded { get; }
+    ICommand ToggleExpandedCommand { get; }
+    string Instructions { get; }
+    bool HasInstructions { get; }
+    string DisplayOutput { get; }
+    bool HasOutput { get; }
+    string RunText { get; }
+    bool HasRunText { get; }
+    bool HasActions { get; }
+    string SourceChatTitle { get; }
+    bool CanOpenSourceChat { get; }
+    ICommand? OpenSourceChatCommand { get; }
+    bool CanOpenJob { get; }
+    ICommand? OpenJobCommand { get; }
+}

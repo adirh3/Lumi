@@ -408,7 +408,7 @@ public sealed class TranscriptWorkTrailGlanceTests
     [InlineData("rtings.com", "rtings.com")]
     [InlineData("| ", null)]
     public void SourcesDomains_NameTheFirstTwoSitesAndCountTheRest(string domains, string? expected)
-        => Assert.Equal(expected, AssistantMessageItem.SummarizeDomains(domains.Split('|')));
+        => Assert.Equal(expected, WebSite.Summarize(domains.Split('|')));
 
     [Theory]
     // The row already shows the detail, so the opened step does not repeat it.

@@ -911,7 +911,7 @@ internal sealed class HistoryScaleHarness
         switch (item)
         {
             case UserMessageItem user:
-                lines.Add($"{indent}user {user.Message.Id} {user.TimestampText} {Digest(user.Content)} {Digest(user.ReplyPreview)} " +
+                lines.Add($"{indent}user {user.Message.Id} {user.TimestampText} {Digest(user.Content)} {Digest(user.DisplayReply?.ReplyPreview)} " +
                     $"{Files(user.Attachments)} {string.Join(',', user.Skills.Select(skill => skill.Name))}");
                 break;
             case AssistantMessageItem answer:

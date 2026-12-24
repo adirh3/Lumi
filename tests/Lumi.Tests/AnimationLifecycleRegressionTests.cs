@@ -35,7 +35,7 @@ public sealed class AnimationLifecycleRegressionTests
         new("Views/OnboardingView.axaml", "Border.ob-scan-dot[IsVisible=True]", 0.4, 1, 0.8, "Alternate"),
         new("Views/Controls/EasyConnectView.axaml", "Border.acct-pulse", 0.3, 1, 1.1, "Alternate", "SineEaseInOut"),
         new("Views/Controls/EasyConnectDialogView.axaml", "Border.ec-pulse", 0.3, 1, 0.9, "Alternate", "SineEaseInOut"),
-        new("Views/ChatView.axaml", "Border#SteerBadge.steer-pill.steering Ellipse.steer-dot", 1, 0.25, 1.1, Easing: "SineEaseInOut"),
+        new("../Lumi.UI/Styles/MessageParts.axaml", "Border#SteerBadge.steer-pill.steering Ellipse.steer-dot", 1, 0.25, 1.1, Easing: "SineEaseInOut"),
         new("Views/ChatView.axaml", "#SuggestionLoadingRow Border.suggestion-pill.pill-a", 0.3, 0.6, 0.95, PeakAt: 0.38),
         new("Views/ChatView.axaml", "#SuggestionLoadingRow Border.suggestion-pill.pill-b", 0.3, 0.6, 0.95, HoldUntil: 0.18, PeakAt: 0.56),
         new("Views/ChatView.axaml", "#SuggestionLoadingRow Border.suggestion-pill.pill-c", 0.3, 0.6, 0.95, HoldUntil: 0.36, PeakAt: 0.74),

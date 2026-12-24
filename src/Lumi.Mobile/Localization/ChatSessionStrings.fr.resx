@@ -1023,4 +1023,20 @@
   <data name="PairRequestBusy" xml:space="preserve"><value>Une autre demande est en cours ou vient d’être fermée. Réessayez dans un instant.</value></data>
   <data name="PairNotApproved" xml:space="preserve"><value>La demande a été refusée ou a expiré. Aucun accès n’a été accordé.</value></data>
   <data name="PairInvitationExpired" xml:space="preserve"><value>Cette invitation a expiré ou a déjà servi. Scannez un nouveau code QR sur l’ordinateur.</value></data>
+  <data name="Chat_EditSourceMarker" xml:space="preserve"><value>Modification de ce message</value></data>
+  <data name="Chat_ShowReplySource" xml:space="preserve"><value>Afficher dans la conversation</value></data>
+  <data name="Common_TryAgain" xml:space="preserve"><value>Réessayer</value></data>
+  <data name="Jobs_FieldPrompt" xml:space="preserve"><value>Ce que Lumi doit faire</value></data>
+  <data name="Jobs_OpenChat" xml:space="preserve"><value>Ouvrir la conversation</value></data>
+  <data name="Jobs_ResultOutput" xml:space="preserve"><value>Sortie du script</value></data>
+  <data name="JobWake_OpenJob" xml:space="preserve"><value>Ouvrir dans Tâches</value></data>
+  <data name="Menu_ForkAndEdit" xml:space="preserve"><value>Créer une branche et modifier…</value></data>
+  <data name="OpenChat" xml:space="preserve"><value>Ouvrir la conversation</value></data>
+  <data name="Preview_Edited" xml:space="preserve"><value>Modifié</value></data>
+  <data name="Preview_Open" xml:space="preserve"><value>Ouvrir l’aperçu</value></data>
+  <data name="Sources_N" xml:space="preserve"><value>{0} sources</value></data>
+  <data name="Sources_One" xml:space="preserve"><value>1 source</value></data>
+  <data name="Steer_SendNow" xml:space="preserve"><value>Envoyer maintenant</value></data>
+  <data name="Steer_SendNowTooltip" xml:space="preserve"><value>Transmettre ce message au tour en cours maintenant</value></data>
+  <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>Ouvrir l’exécution de l’agent</value></data>
 </root>

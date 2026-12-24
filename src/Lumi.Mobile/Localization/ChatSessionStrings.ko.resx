@@ -1019,4 +1019,20 @@
   <data name="PairRequestBusy" xml:space="preserve"><value>다른 요청이 진행 중이거나 방금 닫혔어요. 잠시 후 다시 시도하세요.</value></data>
   <data name="PairNotApproved" xml:space="preserve"><value>요청이 거절되었거나 만료됐어요. 액세스가 허용되지 않았어요.</value></data>
   <data name="PairInvitationExpired" xml:space="preserve"><value>초대가 만료되었거나 이미 사용됐어요. 컴퓨터에서 새 QR 코드를 스캔하세요.</value></data>
+  <data name="Chat_EditSourceMarker" xml:space="preserve"><value>이 메시지 편집 중</value></data>
+  <data name="Chat_ShowReplySource" xml:space="preserve"><value>대화에서 보기</value></data>
+  <data name="Common_TryAgain" xml:space="preserve"><value>다시 시도</value></data>
+  <data name="Jobs_FieldPrompt" xml:space="preserve"><value>Lumi가 할 일</value></data>
+  <data name="Jobs_OpenChat" xml:space="preserve"><value>채팅 열기</value></data>
+  <data name="Jobs_ResultOutput" xml:space="preserve"><value>스크립트 출력</value></data>
+  <data name="JobWake_OpenJob" xml:space="preserve"><value>작업에서 열기</value></data>
+  <data name="Menu_ForkAndEdit" xml:space="preserve"><value>분기 후 편집…</value></data>
+  <data name="OpenChat" xml:space="preserve"><value>채팅 열기</value></data>
+  <data name="Preview_Edited" xml:space="preserve"><value>편집됨</value></data>
+  <data name="Preview_Open" xml:space="preserve"><value>미리 보기 열기</value></data>
+  <data name="Sources_N" xml:space="preserve"><value>출처 {0}개</value></data>
+  <data name="Sources_One" xml:space="preserve"><value>출처 1개</value></data>
+  <data name="Steer_SendNow" xml:space="preserve"><value>지금 보내기</value></data>
+  <data name="Steer_SendNowTooltip" xml:space="preserve"><value>현재 진행 중인 턴에 이 메시지를 바로 전달</value></data>
+  <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>에이전트 실행 열기</value></data>
 </root>

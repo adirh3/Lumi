@@ -1023,4 +1023,20 @@
   <data name="PairRequestBusy" xml:space="preserve"><value>Another request is active or was just dismissed. Try again in a moment.</value></data>
   <data name="PairNotApproved" xml:space="preserve"><value>The request was declined or expired. No access was granted.</value></data>
   <data name="PairInvitationExpired" xml:space="preserve"><value>This invitation has expired or was already used. Scan a new QR code from the computer.</value></data>
+  <data name="Chat_EditSourceMarker" xml:space="preserve"><value>Editing this message</value></data>
+  <data name="Chat_ShowReplySource" xml:space="preserve"><value>Show in conversation</value></data>
+  <data name="Common_TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="Jobs_FieldPrompt" xml:space="preserve"><value>What Lumi should do</value></data>
+  <data name="Jobs_OpenChat" xml:space="preserve"><value>Open chat</value></data>
+  <data name="Jobs_ResultOutput" xml:space="preserve"><value>Script output</value></data>
+  <data name="JobWake_OpenJob" xml:space="preserve"><value>Open in Jobs</value></data>
+  <data name="Menu_ForkAndEdit" xml:space="preserve"><value>Fork And Edit…</value></data>
+  <data name="OpenChat" xml:space="preserve"><value>Open chat</value></data>
+  <data name="Preview_Edited" xml:space="preserve"><value>Edited</value></data>
+  <data name="Preview_Open" xml:space="preserve"><value>Open preview</value></data>
+  <data name="Sources_N" xml:space="preserve"><value>{0} sources</value></data>
+  <data name="Sources_One" xml:space="preserve"><value>1 source</value></data>
+  <data name="Steer_SendNow" xml:space="preserve"><value>Send now</value></data>
+  <data name="Steer_SendNowTooltip" xml:space="preserve"><value>Deliver this message to the running turn now</value></data>
+  <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>Open agent run</value></data>
 </root>

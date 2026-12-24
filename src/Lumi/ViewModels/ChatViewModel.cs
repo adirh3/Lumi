@@ -25,6 +25,7 @@ using Lumi.Services.Sources;
 using Lumi.Services.Capabilities;
 using Lumi.Services.EmbeddedApps;
 using Lumi.Services.ImageGeneration;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -8360,7 +8361,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
 }
 
-public partial class ChatMessageViewModel : ObservableObject
+public partial class ChatMessageViewModel : ObservableObject, ISentState
 {
     public ChatMessage Message { get; }
 
@@ -8391,6 +8392,7 @@ public partial class ChatMessageViewModel : ObservableObject
     private FileRewindReceipt? _fileRewind;
 
     public bool HasFileRewind => FileRewind is not null;
+    object? ISentState.FileRewind => FileRewind;
 
     /// <summary>Shows what going back did to the files, kept on the message so it survives transcript rebuilds.</summary>
     public void ShowFileRewind(RewindFilesOutcome outcome)

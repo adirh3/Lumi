@@ -12,6 +12,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 
 namespace Lumi.Views;
@@ -246,8 +247,8 @@ public partial class BrowserView
         chip.Glyph.IsVisible = !isSite;
         if (isSite)
         {
-            chip.BadgeLetter.Text = SourceItem.ComputeInitial(siteKey, title);
-            chip.Badge.Background = SourceItem.ComputeAccent(siteKey);
+            chip.BadgeLetter.Text = WebSite.InitialOf(siteKey, title);
+            chip.Badge.Background = WebSite.AccentOf(siteKey);
         }
         else
         {

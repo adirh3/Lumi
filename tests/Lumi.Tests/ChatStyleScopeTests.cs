@@ -225,6 +225,30 @@ public sealed class ChatStyleScopeTests
         }
     });
 
+    /// <summary>The chip is shared with the phone; what a file on this computer can do is added here.</summary>
+    [Fact]
+    public Task AFileInAMessageDragsOutAndHasItsMenu() => WithWindowAsync(async (window, chat) =>
+    {
+        var path = Path.Combine(TestProfile.Root, "Budget.md");
+        await File.WriteAllTextAsync(path, "# Budget");
+        var conversation = new Chat { Title = "A file" };
+        conversation.Messages.Add(new ChatMessage { Role = "user", Content = "Check this", Attachments = [path] });
+        await Assert.IsType<ChatViewModel>(chat.DataContext).LoadChatAsync(conversation);
+        var panel = chat.FindControl<TranscriptViewport>("Transcript")!;
+        await RenderUntilAsync(window, () => !chat.IsChatSurfaceLoading && !panel.HasPendingWork);
+
+        var chip = Assert.Single(panel.GetVisualDescendants().OfType<StrataFileAttachment>());
+        Assert.Equal("Budget.md", chip.FileName);
+        Assert.Equal(path, FileDrag.GetFilePath(chip));
+        var menu = chip.ContextMenu!;
+        menu.Open(chip);
+        Pump(window);
+        var file = Assert.IsType<FileAttachmentItem>(chip.DataContext);
+        Assert.Equal([file.OpenCommand, file.ShowInFolderCommand, file.CopyCommand, file.CopyPathCommand, file.CopyNameCommand],
+            menu.Items.OfType<MenuItem>().Select(item => item.Command));
+        menu.Close();
+    });
+
     [Fact]
     public Task SurfaceStylesStayWithTheirOwnersIncludingTheDerivedTranscriptControl() => WithWindow((window, chat) =>
     {

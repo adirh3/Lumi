@@ -156,6 +156,7 @@ public partial class ChatView : UserControl
     {
         AvaloniaXamlLoader.Load(this);
         DataTemplates.AddRange(new WorkCardTemplates());
+        DataTemplates.AddRange(new MessageTemplates());
 
         _chatShell = this.FindControl<StrataChatShell>("ChatShell");
         ApplyShellChrome();
@@ -207,6 +208,7 @@ public partial class ChatView : UserControl
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        AddHandler(Button.ClickEvent, OnTranscriptClick);
         AddHandler(StrataFileAttachment.OpenRequestedEvent, OnFileAttachmentOpenRequested);
         AddHandler(StrataFileAttachment.PreviewRequestedEvent, OnFileAttachmentPreviewRequested);
         AddHandler(StrataChatMessage.CopyRequestedEvent, OnCopyMessageRequested);
@@ -489,7 +491,11 @@ public partial class ChatView : UserControl
     private void OnScrollToEndRequested() => _chatShell?.NotifyTranscriptContentChanged();
 
     // Expanding from a search jump must not cancel the jump as a reader's click would.
-    private void OnJobWakeHeaderClick(object? sender, RoutedEventArgs e) => _chatShell?.PreserveViewport();
+    private void OnTranscriptClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { Name: "JobWakeHeader" })
+            _chatShell?.PreserveViewport();
+    }
 
     private void OnChatReadingKeyDown(object? sender, KeyEventArgs e)
     {

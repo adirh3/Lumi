@@ -1,0 +1,629 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:sa="using:StrataTheme.Animation">
+
+    <!-- ── What surrounds the words of a message ──
+         Chips, files, quotes, errors, agents and job wakes, on the same glass as Lumi's work (WorkCards), and
+         in the user's bubble a light glass on its colour. Each app includes these rules inside its transcript,
+         named Transcript, after WorkCards. -->
+    <!-- A source's site initial, like a favicon. -->
+    <Style Selector="#Transcript Border#SourceInitial.source-initial">
+      <Setter Property="Width" Value="{DynamicResource Size.MessageMark}" />
+      <Setter Property="Height" Value="{DynamicResource Size.MessageMark}" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Margin" Value="0,0,9,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="#Transcript Border#SourceInitial.source-initial > TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMessageMark}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#FFFFFFFF" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- A chip that opens something elsewhere (a plan, a skill, a chat): the step's glass, with a chevron. -->
+    <Style Selector="#Transcript Button.transcript-chip">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
+      <Setter Property="Height" Value="{DynamicResource Size.MessageChip}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.MessageChip}" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip /template/ Border#PART_Aurora">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <!-- Strata styles every TextBlock as body text, so a chip's label takes its size and colour here. -->
+    <Style Selector="#Transcript Button.transcript-chip TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip:pointerover TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.98)" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip sc|StrataLineIcon.chip-icon">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkIcon}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkIcon}" />
+      <Setter Property="Margin" Value="0,0,7,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip sc|StrataLineIcon.chip-chevron">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkRowChevron}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkRowChevron}" />
+      <Setter Property="Margin" Value="6,0,0,0" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
+    <Style Selector="#Transcript Button.transcript-chip:pointerover sc|StrataLineIcon.chip-chevron">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="#Transcript Border#RunOptionChip.transcript-chip-static">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="Padding" Value="9,0,10,0" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="#Transcript Border#RunOptionChip.transcript-chip-static TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript Border#RunOptionChip.transcript-chip-static sc|StrataLineIcon.chip-icon">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkRowIcon}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkRowIcon}" />
+      <Setter Property="Margin" Value="0,0,6,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
+    <!-- An error: the step's glass, the danger colour only on its icon, and a way to try again. -->
+    <Style Selector="#Transcript Border#TranscriptError.transcript-error">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.MessageNote}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.MessageChip}" />
+      <Setter Property="Margin" Value="0,4" />
+    </Style>
+
+    <!-- Files Lumi made or used: the same glass, without the status stripe. -->
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ Border#PART_Stratum">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ Border#PART_IconBox">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+      <Setter Property="CornerRadius" Value="7" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ Border#PART_FocusRing">
+      <Setter Property="CornerRadius" Value="14" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ Grid#PART_ContentGrid">
+      <Setter Property="Margin" Value="{DynamicResource Padding.MessageFile}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ Border#PART_IconBox">
+      <Setter Property="Width" Value="{DynamicResource Size.MessageFileTile}" />
+      <Setter Property="Height" Value="{DynamicResource Size.MessageFileTile}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ Image#PART_IconImage">
+      <Setter Property="Width" Value="{DynamicResource Size.MessageFileIcon}" />
+      <Setter Property="Height" Value="{DynamicResource Size.MessageFileIcon}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ TextBlock#PART_FileName">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMessageFile}" />
+      <Setter Property="MaxWidth" Value="{DynamicResource Size.MessageFileName}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataFileAttachment.transcript-file /template/ StackPanel#PART_MetaRow > TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMessageFileMeta}" />
+    </Style>
+    <!-- Attachments and chips sit in a wrap with even gaps, never touching. -->
+    <Style Selector="#Transcript WrapPanel.transcript-files">
+      <Setter Property="ItemSpacing" Value="8" />
+      <Setter Property="LineSpacing" Value="8" />
+    </Style>
+    <Style Selector="#Transcript WrapPanel.transcript-chips">
+      <Setter Property="ItemSpacing" Value="6" />
+      <Setter Property="LineSpacing" Value="6" />
+    </Style>
+
+    <!-- Inside your bubble, files and chips are a light glass on its colour rather than dark tiles,
+         with the bubble's own text colours. -->
+    <Style Selector="#Transcript sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChip}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ChatUserBubbleChipRim}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChipHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ChatUserBubbleChipRim}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file /template/ Border#PART_IconBox">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChip}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file /template/ TextBlock#PART_FileName">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user sc|StrataFileAttachment.transcript-file /template/ StackPanel#PART_MetaRow > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChip}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ChatUserBubbleChipRim}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleChipHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ChatUserBubbleChipRim}" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip sc|StrataLineIcon">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip:pointerover TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip:pointerover sc|StrataLineIcon">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+    </Style>
+
+    <!-- ── Sub-agent runs ──────────────────────────────────────────────
+         Chat-side density: one glass chip per agent. The row is a pure hit target — the Strata
+         agent-run chip inside owns all chrome, state and hover — so its template draws nothing but
+         keyboard focus, as an accent rim over the chip's own. (Strata's button would add its own
+         hover surface, shadow and aurora line behind the chip, and clip the chip's shadow.)
+         Nothing here moves or draws outside the chip: a turn clips to its bounds, and the row is
+         often the first thing in its turn. -->
+    <Style Selector="#Transcript Button.agent-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkChip}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <!-- As wide as a live work card at most: a long task trims rather than stretching the chip. -->
+      <Setter Property="MaxWidth" Value="560" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="Center" />
+            <Border Name="PART_FocusRing"
+                    BorderThickness="1"
+                    BorderBrush="Transparent"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    IsHitTestVisible="False" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript Button.agent-row:focus-visible /template/ Border#PART_FocusRing">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <!-- The affordance is quiet until the row is hovered, so a finished run reads as history. -->
+    <Style Selector="#Transcript sc|StrataLineIcon#AgentOpenIcon.agent-row-open">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkRowChevron}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkRowChevron}" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Opacity" Value="0.6" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript Button.agent-row:pointerover sc|StrataLineIcon#AgentOpenIcon.agent-row-open">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
+    <!-- Fan-out group: same collapsible language as a tool group. Opened, its agents are rows of
+         the card rather than chips on chips. -->
+    <Style Selector="sc|StrataThink.agent-group">
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="MaxWidth" Value="760" />
+    </Style>
+    <Style Selector="sc|StrataThink.agent-group Button.agent-row">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="MaxWidth" Value="Infinity" />
+      <Setter Property="CornerRadius" Value="9" />
+    </Style>
+    <!-- Rows of a card tint on hover rather than wearing glass of their own. -->
+    <Style Selector="sc|StrataThink.agent-group sc|StrataAgentRun.inline /template/ Border#PART_Root">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+      <Setter Property="CornerRadius" Value="9" />
+    </Style>
+    <Style Selector="sc|StrataThink.agent-group sc|StrataAgentRun.inline:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="#Transcript Border#AgentClusterAvatar.agent-cluster-avatar">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkAgentMark}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkAgentMark}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface1}" />
+    </Style>
+    <Style Selector="#Transcript Border#AgentClusterAvatar.agent-cluster-avatar > TextBlock">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkAgentMark}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#FFFFFFFF" />
+    </Style>
+
+    <!-- What a message replies to and the comments it went with, inside the user's bubble. -->
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote:pressed /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote Border.reply-quote-tint">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatUserBubbleSelection}" />
+      <Setter Property="Opacity" Value="0.38" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote:pointerover Border.reply-quote-tint">
+      <Setter Property="Opacity" Value="0.62" />
+    </Style>
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote Border.reply-quote-bar">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#Transcript Button#ReplyQuote.reply-quote sc|StrataLineIcon.sent-comment-icon">
+      <Setter Property="Width" Value="11" />
+      <Setter Property="Height" Value="11" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleTextSecondary}" />
+    </Style>
+
+    <!-- Steering delivery status pill: shown under a user message that was steered into a
+         running turn so it's clear when the message actually reaches the session. -->
+    <Style Selector="Border#SteerBadge.steer-pill">
+      <Setter Property="Background" Value="{DynamicResource Brush.SurfaceSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="Border#SteerBadge.steer-pill TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMessageMeta}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="Border#SteerBadge.steer-pill Ellipse.steer-dot">
+      <Setter Property="Fill" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <!-- In-flight steer: gently pulsing dot signals the message is being delivered. -->
+    <Style Selector="Border#SteerBadge.steer-pill.steering Ellipse.steer-dot">
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.25" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.1" />
+      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+    <!-- Failed steer: danger treatment. -->
+    <Style Selector="Border#SteerBadge.steer-pill.failed">
+      <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.DangerSubtle}" />
+    </Style>
+    <Style Selector="Border#SteerBadge.steer-pill.failed TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <Style Selector="Border#SteerBadge.steer-pill.failed Ellipse.steer-dot">
+      <Setter Property="Fill" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <!-- Delivered steer: the agent has consumed the message. Success treatment + a check glyph so
+         "applied" reads distinctly from the in-flight "Steering…" state. -->
+    <Style Selector="Border#SteerBadge.steer-pill.delivered">
+      <Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.SuccessSubtle}" />
+    </Style>
+    <Style Selector="Border#SteerBadge.steer-pill.delivered TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
+    </Style>
+    <Style Selector="Border#SteerBadge.steer-pill Path.steer-check">
+      <Setter Property="Stroke" Value="{DynamicResource Brush.SuccessDefault}" />
+      <Setter Property="StrokeThickness" Value="1.7" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="StrokeJoin" Value="Round" />
+    </Style>
+    <!-- Inline "Send now" action beside a pending steering pill. During session/MCP setup the click is
+         latched until the first SDK turn starts; only then is that turn aborted, preserving the ready
+         session and avoiding an MCP reconnect. -->
+    <Style Selector="Button#SteerSendNow.steer-send-now">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.MessageAction}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.MessageAction}" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMessageMeta}" />
+      <Setter Property="FontWeight" Value="500" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <!-- Strata's Button renders string content as a TextBlock that keeps its own Foreground, so color it
+         explicitly (mirrors Strata's own .accent/.danger TextBlock overrides). -->
+    <Style Selector="Button#SteerSendNow.steer-send-now TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <!-- Flat at rest (no surface fill or shadow); a soft rounded accent wash appears only on hover. -->
+    <Style Selector="Button#SteerSendNow.steer-send-now /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="Button#SteerSendNow.steer-send-now:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <!-- A steered message bubble stays visually tentative (ghosted) until the agent actually applies it,
+         then solidifies to full opacity. The transition is declared on the bubble itself in the template. -->
+    <Style Selector="sc|StrataChatMessage.steer-pending">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+
+    <!-- A background job's wake opens its turn: a step's glass, a tile naming what woke the chat (the
+         accent, or the danger colour when its wake script failed), and the job's instructions and the
+         script's output folded until the header is clicked. -->
+    <Style Selector="#Transcript Border#JobWakeCard.job-wake">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+      <Setter Property="Margin" Value="0,4" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.15" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript Border#JobWakeCard.job-wake:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRimHover}" />
+    </Style>
+    <!-- The header is the card's toggle: it draws nothing of its own but keyboard focus. -->
+    <Style Selector="#JobWakeCard Button.job-wake-header">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.WorkJobHeader}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Background="{TemplateBinding Background}"
+                              Padding="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+            <Border Name="PART_FocusRing"
+                    BorderThickness="1"
+                    BorderBrush="Transparent"
+                    CornerRadius="{TemplateBinding CornerRadius}"
+                    IsHitTestVisible="False" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="#JobWakeCard Button.job-wake-header:focus-visible /template/ Border#PART_FocusRing">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#JobWakeCard Border.job-wake-tile">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkJobTile}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkJobTile}" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush">
+        <SolidColorBrush Color="{DynamicResource Color.AccentDefault}" Opacity="0.28" />
+      </Setter>
+    </Style>
+    <Style Selector="#JobWakeCard Border.job-wake-tile > sc|StrataLineIcon">
+      <Setter Property="Width" Value="17" />
+      <Setter Property="Height" Value="17" />
+      <Setter Property="StrokeThickness" Value="1.8" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="Data" Value="{x:Static sc:StrataIcons.Bolt}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.scheduled Border.job-wake-tile > sc|StrataLineIcon">
+      <Setter Property="Data" Value="{x:Static sc:StrataIcons.Clock}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.script Border.job-wake-tile > sc|StrataLineIcon">
+      <Setter Property="Data" Value="{x:Static sc:StrataIcons.Terminal}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.chat-event Border.job-wake-tile > sc|StrataLineIcon">
+      <Setter Property="Data" Value="{x:Static sc:StrataIcons.Chats}" />
+    </Style>
+    <!-- A change-only job's status line: a quieter card that says where things stand, updated in place. -->
+    <Style Selector="Border#JobWakeCard.job-wake.status-line">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BoxShadow" Value="none" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.status-line Border.job-wake-tile">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="9" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.status-line Border.job-wake-tile > sc|StrataLineIcon">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Data" Value="{x:Static sc:StrataIcons.CheckCircle}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.status-line TextBlock.job-wake-body">
+      <Setter Property="MaxLines" Value="2" />
+      <Setter Property="Margin" Value="0,3,0,0" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.failed Border.job-wake-tile">
+      <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
+      <Setter Property="BorderBrush">
+        <SolidColorBrush Color="{DynamicResource Color.DangerDefault}" Opacity="0.28" />
+      </Setter>
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.failed Border.job-wake-tile > sc|StrataLineIcon">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake TextBlock.job-wake-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkJob}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake WrapPanel.job-wake-meta">
+      <Setter Property="ItemSpacing" Value="5" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake WrapPanel.job-wake-meta > TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkMeta}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.failed WrapPanel.job-wake-meta > TextBlock.job-wake-reason">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake TextBlock.job-wake-time">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake sc|StrataLineIcon.job-wake-chevron">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkChevron}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkChevron}" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Opacity" Value="0.6" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake:pointerover sc|StrataLineIcon.job-wake-chevron">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake.expanded sc|StrataLineIcon.job-wake-chevron">
+      <Setter Property="RenderTransform" Value="rotate(180deg)" />
+    </Style>
+    <!-- What the wake script said: the card's message, under its title. -->
+    <Style Selector="Border#JobWakeCard.job-wake TextBlock.job-wake-body">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkCardLabel}" />
+      <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWorkText}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="3" />
+      <Setter Property="Margin" Value="0,6,0,0" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake Border.job-wake-divider">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Margin" Value="14,0,14,12" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassDivider}" />
+    </Style>
+    <!-- Opened, the details line up under the title. -->
+    <Style Selector="Border#JobWakeCard.job-wake StackPanel.job-wake-details">
+      <Setter Property="Spacing" Value="14" />
+      <Setter Property="Margin" Value="{DynamicResource Padding.WorkJobDetails}" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake TextBlock.job-wake-label">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake TextBlock.job-wake-run">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="12,0,0,0" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake SelectableTextBlock.job-wake-instructions">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkLabel}" />
+      <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWorkText}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="Border#JobWakeCard.job-wake SelectableTextBlock.job-wake-output">
+      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightWork}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TerminalPreviewOutput}" />
+    </Style>
+</Styles>

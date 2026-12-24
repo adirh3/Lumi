@@ -75,7 +75,7 @@ public abstract partial class TranscriptItem : ObservableObject
 
 // ── User message ─────────────────────────────────────
 
-public partial class UserMessageItem : TranscriptItem
+public partial class UserMessageItem : TranscriptItem, IUserMessage
 {
     private readonly ChatMessageViewModel _source;
     private readonly Action<ChatMessage>? _beginEditAction;
@@ -122,14 +122,9 @@ public partial class UserMessageItem : TranscriptItem
     /// <summary>What this message replies to, when it was sent as a reply.</summary>
     public MessageReply? Reply => _source.Message.ReplyTo;
     public bool HasReply => Reply is { Quote.Length: > 0 };
-    public string ReplyAuthor => Reply?.Author ?? Loc.Author_Lumi;
-    public string ReplyPreview => MessageReplyFormatter.BuildPreview(Reply);
 
     /// <summary>Non-null only for replies, so the quote block is built only for messages that have one.</summary>
-    public UserMessageItem? DisplayReply => HasReply ? this : null;
-
-    /// <summary>Scrolls to the replied-to message and highlights the quoted text.</summary>
-    public IRelayCommand OpenReplySourceCommand { get; }
+    public ReplyQuoteItem? DisplayReply { get; }
 
     /// <summary>A message sent with comments alone has no text of its own.</summary>
     public bool HasContent => !string.IsNullOrWhiteSpace(Content);
@@ -149,6 +144,18 @@ public partial class UserMessageItem : TranscriptItem
     public List<RunOptionChipItem> RunOptions { get; }
     public bool HasRunOptions => RunOptions.Count > 0;
     public List<RunOptionChipItem>? DisplayRunOptions => HasRunOptions ? RunOptions : null;
+
+    IReplyQuote? IUserMessage.DisplayReply => DisplayReply;
+    IEnumerable? IUserMessage.DisplayComments => DisplayComments;
+    IEnumerable? IUserMessage.DisplayAttachments => DisplayAttachments;
+    IEnumerable? IUserMessage.DisplayReferencedChats => DisplayReferencedChats;
+    IEnumerable? IUserMessage.DisplaySkills => DisplaySkills;
+    IEnumerable? IUserMessage.DisplayRunOptions => DisplayRunOptions;
+    ICommand? IUserMessage.BeginEditCommand => BeginEditCommand;
+    ICommand? IUserMessage.ResendCommand => ResendCommand;
+    ICommand? IUserMessage.SendNowCommand => SendNowCommand;
+    ISentState IUserMessage.Source => Source;
+    bool IUserMessage.CanFork => true;
 
     public UserMessageItem(
         ChatMessageViewModel source,
@@ -185,11 +192,8 @@ public partial class UserMessageItem : TranscriptItem
         ResendCommand = new RelayCommand(ResendFromMessage);
         SendNowCommand = new AsyncRelayCommand(
             () => sendSteeredNowAsync?.Invoke(_source) ?? Task.CompletedTask);
-        OpenReplySourceCommand = new RelayCommand(() =>
-        {
-            if (Reply is { } reply)
-                openReplySourceAction?.Invoke(reply);
-        });
+        if (HasReply)
+            DisplayReply = new ReplyQuoteItem(Reply!, () => openReplySourceAction?.Invoke(Reply!));
         Comments = source.Message.Comments?
             .Where(static comment => !string.IsNullOrWhiteSpace(comment.Quote))
             .Select(comment => new SentCommentItem(comment, () =>
@@ -226,10 +230,18 @@ public partial class UserMessageItem : TranscriptItem
     }
 }
 
+/// <summary>What a message replies to. Opening it scrolls to the answer and highlights the quoted text.</summary>
+public sealed class ReplyQuoteItem(MessageReply reply, Action openSource) : IReplyQuote
+{
+    public string ReplyAuthor => reply.Author ?? Loc.Author_Lumi;
+    public string ReplyPreview => MessageReplyFormatter.BuildPreview(reply);
+    public ICommand OpenReplySourceCommand { get; } = new RelayCommand(openSource);
+}
+
 // ── Comment sent with a message (clickable; opens its excerpt) ──
 
 /// <summary>A comment a user message was sent with: its excerpt on one line and what the user wrote.</summary>
-public partial class SentCommentItem
+public partial class SentCommentItem : ISentComment
 {
     private readonly Action _openAction;
 
@@ -243,6 +255,7 @@ public partial class SentCommentItem
     public string QuotePreview { get; }
     public string Text { get; }
     public bool HasText => Text.Length > 0;
+    ICommand? ISentComment.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open() => _openAction();
@@ -254,7 +267,7 @@ public partial class SentCommentItem
 /// A loaded-skill chip shown under a message. Clicking it opens the skill's
 /// markdown in the preview island (same surface used for plans).
 /// </summary>
-public partial class SkillChipItem
+public partial class SkillChipItem : ISkillChip
 {
     private readonly Action? _openAction;
 
@@ -268,6 +281,8 @@ public partial class SkillChipItem
         _openAction = openAction;
     }
 
+    ICommand? ISkillChip.OpenCommand => OpenCommand;
+
     [RelayCommand]
     private void Open() => _openAction?.Invoke();
 }
@@ -278,9 +293,10 @@ public partial class SkillChipItem
 /// A turn-level item that renders a single skill chip inline, at the point in the
 /// conversation where the skill was loaded (e.g. via a fetch_skill tool call).
 /// </summary>
-public sealed class SkillLoadedItem : TranscriptItem
+public sealed class SkillLoadedItem : TranscriptItem, IChipRow
 {
     public SkillChipItem Chip { get; }
+    object IChipRow.Chip => Chip;
 
     public SkillLoadedItem(SkillChipItem chip, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("skill-loaded"))
@@ -297,7 +313,7 @@ public sealed class SkillLoadedItem : TranscriptItem
 /// Rendered as a first-class transcript pill (like a loaded-skill chip), so the
 /// affordance is always visible instead of buried inside the tool-call group.
 /// </summary>
-public partial class LinkedChatChipItem
+public partial class LinkedChatChipItem : IChatChip
 {
     private readonly Action? _openAction;
 
@@ -311,12 +327,14 @@ public partial class LinkedChatChipItem
         _openAction = openAction;
     }
 
+    ICommand? IChatChip.OpenCommand => OpenCommand;
+
     [RelayCommand]
     private void Open() => _openAction?.Invoke();
 }
 
 /// <summary>A Strategy option pill shown on a sent user message (Autopilot, Parallel, Research).</summary>
-public sealed record RunOptionChipItem(string Label, string IconKey)
+public sealed record RunOptionChipItem(string Label, string IconKey) : IRunOptionChip
 {
     public static List<RunOptionChipItem> FromOptions(ChatRunOptions options)
     {
@@ -346,9 +364,10 @@ public readonly record struct ForkOrigin(Guid ChatId, string? Title, bool FromMe
 /// A turn-level item that renders a single linked-chat chip inline, at the point
 /// where Lumi orchestrated (created/messaged) another chat. Mirrors <see cref="SkillLoadedItem"/>.
 /// </summary>
-public sealed class LinkedChatItem : TranscriptItem
+public sealed class LinkedChatItem : TranscriptItem, IChipRow
 {
     public LinkedChatChipItem Chip { get; }
+    object IChipRow.Chip => Chip;
 
     public LinkedChatItem(LinkedChatChipItem chip, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("linked-chat"))
@@ -374,7 +393,7 @@ public enum JobWakeKind
 /// a wake script's result or another chat's event) in words rather than the trigger text the model
 /// reads, and, opened, the job's instructions, the script's output and its run times.
 /// </summary>
-public sealed partial class JobWakeItem : TranscriptItem
+public sealed partial class JobWakeItem : TranscriptItem, IJobWake
 {
     private static readonly Regex ChatEventPattern = new(
         "^Chat event '(?<event>[^'\\r\\n]*)' occurred in source chat \"(?<title>[^\\r\\n]*)\" \\((?<id>[0-9a-fA-F-]{36})\\)",
@@ -438,6 +457,9 @@ public sealed partial class JobWakeItem : TranscriptItem
     public bool CanOpenSourceChat => SourceChatId is not null && _openChat is not null;
     public bool CanOpenJob => _openJob is not null;
     public bool HasActions => CanOpenSourceChat || CanOpenJob;
+    ICommand IJobWake.ToggleExpandedCommand => ToggleExpandedCommand;
+    ICommand? IJobWake.OpenSourceChatCommand => OpenSourceChatCommand;
+    ICommand? IJobWake.OpenJobCommand => OpenJobCommand;
 
     internal JobWakeItem(
         ChatMessageViewModel source,
@@ -691,10 +713,9 @@ public partial class AssistantMessageItem : TranscriptItem, IInteractiveAnswer
     [ObservableProperty] private bool _hasSkills;
     [ObservableProperty] private bool _hasFileAttachments;
     [ObservableProperty] private bool _hasSources;
-    [ObservableProperty] private string _sourcesLabel = "";
 
-    /// <summary>The sites the sources came from, at a glance: "rtings.com, lg.com +5".</summary>
-    [ObservableProperty] private string? _sourcesDomains;
+    /// <summary>The sources as the answer lists them; null for none, so the card is built only for answers that have them.</summary>
+    [ObservableProperty] private AnswerSources? _displaySourcesSection;
 
     partial void OnContentChanged(string value) => IsItemVisible = HasFileAttachments || !string.IsNullOrWhiteSpace(value);
 
@@ -704,7 +725,6 @@ public partial class AssistantMessageItem : TranscriptItem, IInteractiveAnswer
         IsItemVisible = value || !string.IsNullOrWhiteSpace(Content);
         OnPropertyChanged(nameof(DisplayFileAttachments));
     }
-    partial void OnHasSourcesChanged(bool value) => OnPropertyChanged(nameof(DisplaySourcesSection));
 
     public string? Author => _source.Author;
     public string HeaderLabel => string.IsNullOrWhiteSpace(ModelName) ? Loc.Chat_ModelNotRecorded : ModelName;
@@ -721,7 +741,6 @@ public partial class AssistantMessageItem : TranscriptItem, IInteractiveAnswer
     public ObservableCollection<SourceItem> Sources { get; } = [];
     public ObservableCollection<SkillChipItem>? DisplaySkills => HasSkills ? SkillChips : null;
     public ObservableCollection<FileAttachmentItem>? DisplayFileAttachments => HasFileAttachments ? FileAttachments : null;
-    public AssistantMessageItem? DisplaySourcesSection => HasSources ? this : null;
 
     public AssistantMessageItem(ChatMessageViewModel source, bool showTimestamps, Action<SkillReference>? openSkillAction = null)
         : base($"message:assistant:{source.Message.Id}")
@@ -820,27 +839,13 @@ public partial class AssistantMessageItem : TranscriptItem, IInteractiveAnswer
         foreach (var src in _source.Message.Sources)
             Sources.Add(new SourceItem(src));
         HasSources = Sources.Count > 0;
-        SourcesLabel = Sources.Count == 1 ? Loc.Sources_One : string.Format(Loc.Sources_N, Sources.Count);
-        SourcesDomains = SummarizeDomains(Sources.Select(static source => source.Domain));
-    }
-
-    /// <summary>The first two distinct sites, and how many more there are.</summary>
-    internal static string? SummarizeDomains(IEnumerable<string> domains)
-    {
-        var distinct = domains.Where(static domain => !string.IsNullOrWhiteSpace(domain))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (distinct.Count == 0)
-            return null;
-
-        var shown = string.Join(", ", distinct.Take(2));
-        return distinct.Count > 2 ? $"{shown} +{distinct.Count - 2}" : shown;
+        DisplaySourcesSection = HasSources ? new AnswerSources([.. Sources]) : null;
     }
 }
 
 // ── Error message ────────────────────────────────────
 
-public partial class ErrorMessageItem : TranscriptItem
+public partial class ErrorMessageItem : TranscriptItem, IErrorMessage
 {
     [ObservableProperty] private string _content;
     [ObservableProperty] private string _timestampText;
@@ -1314,7 +1319,7 @@ public abstract partial class ToolCallItemBase : ObservableObject
 
 // ── Subagent card (standalone turn-level item) ─────────
 
-public partial class SubagentToolCallItem : TranscriptItem
+public partial class SubagentToolCallItem : TranscriptItem, IAgentRun
 {
     /// <summary>A task longer than this folds to its opening lines on the run page.</summary>
     private const int PromptFoldLength = 320;
@@ -1616,6 +1621,8 @@ public partial class SubagentToolCallItem : TranscriptItem
     [RelayCommand]
     private void OpenRun() => OpenRunAction?.Invoke(this);
 
+    ICommand? IAgentRun.OpenRunCommand => OpenRunCommand;
+
     [RelayCommand]
     private void TogglePrompt() => IsPromptExpanded = !IsPromptExpanded;
 
@@ -1703,7 +1710,7 @@ public partial class SubagentToolCallItem : TranscriptItem
 /// scannable card with an aggregate header, instead of stacking disconnected agent cards.
 /// Only created when 2+ sub-agents run back-to-back; a lone sub-agent stays a standalone card.
 /// </summary>
-public partial class SubagentGroupItem : TranscriptItem
+public partial class SubagentGroupItem : TranscriptItem, IAgentGroup
 {
     [ObservableProperty] private string _headerLabel = "";
     [ObservableProperty] private string? _meta;
@@ -1716,6 +1723,7 @@ public partial class SubagentGroupItem : TranscriptItem
     [ObservableProperty] private int _failedCount;
 
     public ObservableCollection<SubagentToolCallItem> Subagents { get; } = [];
+    IEnumerable IAgentGroup.Subagents => Subagents;
 
     public int Count => Subagents.Count;
     public bool IsGrouped => Subagents.Count >= 2;
@@ -2331,7 +2339,7 @@ public partial class TurnSummaryItem : TranscriptItem, IWorkSummary
 
 // ── File attachment display item ─────────────────────
 
-public partial class FileAttachmentItem : ObservableObject
+public partial class FileAttachmentItem : ObservableObject, IFileChip
 {
     private readonly Action<string>? _removeAction;
 
@@ -2343,6 +2351,7 @@ public partial class FileAttachmentItem : ObservableObject
     [ObservableProperty] private Avalonia.Media.Imaging.Bitmap? _iconImage;
     [ObservableProperty] private bool _isPreviewable;
     [ObservableProperty] private bool _isEdited;
+    Avalonia.Media.IImage? IFileChip.IconImage => IconImage;
 
     /// <param name="resolveIconLater">
     /// Shows the file at once and its icon a moment later, for a batch of files listed together.
@@ -2466,7 +2475,7 @@ public partial class FileAttachmentItem : ObservableObject
 
 // ── Source citation display item ─────────────────────
 
-public partial class SourceItem : ObservableObject
+public partial class SourceItem : ObservableObject, IAnswerSource
 {
     public string Title { get; }
     public string Domain { get; }
@@ -2486,60 +2495,19 @@ public partial class SourceItem : ObservableObject
     public SourceItem(string title, string url)
     {
         Url = url;
-        Domain = ExtractDomain(url);
+        Domain = WebSite.DomainOf(url);
         Title = string.IsNullOrWhiteSpace(title) ? Domain : title.Trim();
-        InitialLetter = ComputeInitial(Domain, Title);
-        AccentBrush = ComputeAccent(Domain);
+        InitialLetter = WebSite.InitialOf(Domain, Title);
+        AccentBrush = WebSite.AccentOf(Domain);
     }
+
+    ICommand IAnswerSource.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open()
     {
         try { Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true }); }
         catch { /* ignore */ }
-    }
-
-    private static string ExtractDomain(string url)
-    {
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return uri.Host.Replace("www.", "");
-        return url;
-    }
-
-    internal static string ComputeInitial(string domain, string title)
-    {
-        var basis = !string.IsNullOrWhiteSpace(domain) ? domain : title;
-        foreach (var ch in basis)
-        {
-            if (char.IsLetterOrDigit(ch))
-                return char.ToUpperInvariant(ch).ToString();
-        }
-        return "?";
-    }
-
-    private static readonly Avalonia.Media.Color[] AccentPalette =
-    [
-        Avalonia.Media.Color.FromRgb(0x6E, 0x8B, 0xFF),
-        Avalonia.Media.Color.FromRgb(0x35, 0xC2, 0xA8),
-        Avalonia.Media.Color.FromRgb(0xF2, 0xA1, 0x4E),
-        Avalonia.Media.Color.FromRgb(0xF2, 0x6D, 0x8B),
-        Avalonia.Media.Color.FromRgb(0xA9, 0x7B, 0xFF),
-        Avalonia.Media.Color.FromRgb(0x4E, 0xB6, 0xF2),
-        Avalonia.Media.Color.FromRgb(0x5F, 0xCB, 0x7A),
-        Avalonia.Media.Color.FromRgb(0xFF, 0x8A, 0x5C),
-    ];
-
-    internal static Avalonia.Media.IBrush ComputeAccent(string key)
-    {
-        // FNV-1a over the domain → stable index (process-independent, unlike GetHashCode).
-        uint hash = 2166136261;
-        foreach (var ch in key)
-        {
-            hash ^= ch;
-            hash *= 16777619;
-        }
-        var color = AccentPalette[(int)(hash % (uint)AccentPalette.Length)];
-        return new Avalonia.Media.SolidColorBrush(color);
     }
 }
 
@@ -2731,7 +2699,7 @@ public partial class FileChangesSummaryItem : TranscriptItem, IFileChanges
 
 // ── Plan card (inline indicator when agent creates/updates a plan) ──
 
-public partial class PlanCardItem : TranscriptItem
+public partial class PlanCardItem : TranscriptItem, IPlanCard
 {
     private readonly Action? _openAction;
 
@@ -2743,6 +2711,8 @@ public partial class PlanCardItem : TranscriptItem
         _statusText = statusText;
         _openAction = openAction;
     }
+
+    ICommand? IPlanCard.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open() => _openAction?.Invoke();

@@ -276,12 +276,11 @@ public sealed class MessageReplyTests
             new ChatMessageViewModel(new ChatMessage { Role = "user", Content = "Hi" }),
             showTimestamps: false);
 
-        item.OpenReplySourceCommand.Execute(null);
+        item.DisplayReply!.OpenReplySourceCommand.Execute(null);
 
         Assert.True(item.HasReply);
-        Assert.Same(item, item.DisplayReply);
-        Assert.Equal("Keep methods small", item.ReplyPreview);
-        Assert.Equal("Lumi", item.ReplyAuthor);
+        Assert.Equal("Keep methods small", item.DisplayReply.ReplyPreview);
+        Assert.Equal("Lumi", item.DisplayReply.ReplyAuthor);
         Assert.Same(reply, opened);
         Assert.False(plain.HasReply);
         Assert.Null(plain.DisplayReply);
