@@ -492,6 +492,72 @@ public sealed class RemoteWorkCardsTests
     }
 
     /// <summary>Trying again belongs to the end of a chat that isn't at work, for a failure that may pass.</summary>
+    /// <summary>My Lumi's chat is a messaging app's on both: the same bubbles, cards and quiet lines.</summary>
+    [Fact]
+    public void MyLumisChatReadsTheSame()
+    {
+        var work = new Chat { Title = "Parser speed-up", IsRunning = true };
+        var chat = new Chat { Title = "Pixel", IsCompanion = true };
+        var question = User("Morning! Anything I should know?");
+        chat.Messages.AddRange(
+        [
+            question,
+            Said("Your release build is green."),
+            User("Start on the parser."),
+            User("And keep the notes short."),
+            Step("c1", "manage_chats", """{"action":"create","title":"Parser"}"""),
+            Said("On it."),
+            Said("```chart\n{\"type\":\"bar\"}\n```"),
+            User("Nice, thanks!"),
+            Said("Two things left."),
+            User(ChatViewModel.BuildBackgroundJobPrompt(new BackgroundJob { Name = "Water", Prompt = "Remind me to drink." },
+                $"{BackgroundJobService.ScheduledRunContextPrefix}2026-12-01 12:20:00 +00:00.")),
+            Said("Time for a glass of water 💧"),
+            User("The notes are ready."),
+            Said("The release notes are ready.")
+        ]);
+        chat.Messages[1].Reaction = "❤️";
+        chat.Messages[3].EditedAt = At.AddMinutes(1);
+        (chat.Messages[4].LinkedChatId, chat.Messages[4].LinkedChatTitle) = (work.Id, "Parser");
+        chat.Messages[7].ReplyTo = new MessageReply { MessageId = question.Id, Quote = "Morning!", Author = "Lumi" };
+        chat.Messages[9].Author = "Lumi Job - Water";
+        chat.Messages[11].Author = RemoteChatSender.AuthorFor("Release notes");
+        // Hours after the exchange before it, so the time stands over it.
+        foreach (var message in chat.Messages.Skip(9))
+            message.Timestamp = message.Timestamp.AddHours(2);
+        var store = new DataStore(new AppData { Chats = [work, chat] });
+
+        var builder = new TranscriptBuilder(store, _ => { }, (_, _) => { }, _ => { }, (_, _) => Task.CompletedTask, () => null) { IsCompanionChat = true };
+        var desktop = builder.Rebuild(chat.Messages.Select(message => new ChatMessageViewModel(message))).SelectMany(turn => turn.Items).SelectMany(Companion).ToList();
+        Assert.Contains("chat | Parser speed-up | Working | Parser", desktop);
+
+        var phone = new MobileChatViewModel(new Nothing()) { FindChat = id => id == work.Id ? work : null };
+        phone.Reset(chat.Id, chat.Title);
+        phone.ApplyTranscript(RemoteProjector.BuildTranscript(chat, Copies(chat.Messages), new RemoteChatStatus { ChatId = chat.Id },
+            showReasoning: true, showToolCalls: true, revision: 1, compact: true, workCards: new RemoteWorkCards(store)));
+        AssertSame(desktop, phone.Turns.SelectMany(turn => turn.Items).SelectMany(Companion).ToList());
+
+        static IEnumerable<string> Companion(object item)
+        {
+            if (item is ICompanionItem { HasTimeHeader: true } row)
+                yield return $"at | {row.TimeHeader}";
+            yield return item switch
+            {
+                ICompanionBubble bubble => $"{(bubble.IsOutgoing ? "you" : "lumi")} | {bubble.Text} | tucked={bubble.IsContinuation} media={bubble.IsMedia}"
+                    + $" | {(bubble.QuoteText is { } quote ? $"{bubble.QuoteAuthor}: {quote}" : "")} | {bubble.Reaction} | {bubble.Receipt} | {bubble.Delivery}",
+                ICompanionChatCard card => $"chat | {card.LinkedChat?.Title} | {card.LinkedChat?.ListState} | {card.FallbackTitle}",
+                ICompanionEvent line => $"woke | {line.Text} | chat={line.IsChatEvent}",
+                _ => $"unread {item.GetType().Name}"
+            };
+        }
+    }
+
+    private sealed class Nothing : IRemoteCommandSink
+    {
+        public Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command) => Task.FromResult(new RemoteCommandResult());
+        public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) => throw new NotSupportedException();
+    }
+
     [Fact]
     public void OnlyTheErrorAChatEndedOnOffersToTryAgain()
     {

@@ -1,0 +1,127 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:lc="using:Lumi.Views.Controls"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:sa="using:StrataTheme.Animation">
+
+    <!-- ── My Lumi ──
+         Messages as a messaging app shows them: a bubble tucks up to the one before it from the same side, the time
+         stands over an exchange after a pause, and what woke Lumi is a quiet centred line between them. Each app
+         includes these rules inside its transcript, named Transcript. -->
+    <Style Selector="#Transcript sc|StrataChatBubble.companion">
+      <Setter Property="Margin" Value="0,4,0,0" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatBubble.companion:continuation">
+      <Setter Property="Margin" Value="0,-5,0,0" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatBubble.companion lc|TranscriptTextContent">
+      <Setter Property="PlainTextSize" Value="{DynamicResource Font.SizeMessage}" />
+    </Style>
+    <Style Selector="#Transcript TextBlock#CompanionTime.companion-time">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,14,0,4" />
+    </Style>
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event">
+      <Setter Property="Padding" Value="11,4" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Margin" Value="0,6" />
+      <Setter Property="CornerRadius" Value="999" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event:disabled">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript Button#CompanionEventPill.companion-event:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+    </Style>
+
+    <!-- A chat My Lumi started: a bubble of Lumi's that opens the chat, lit like a link under the pointer. -->
+    <Style Selector="#Transcript sc|StrataChatBubble.chat-card /template/ Border#PART_Bubble">
+      <Setter Property="Padding" Value="8" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript sc|StrataChatBubble.chat-card:pointerover /template/ Border#PART_Bubble">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFillHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#Transcript Button#CompanionChatCardButton.companion-chat-card">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Background="Transparent"
+                            Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" />
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-icon">
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+    </Style>
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-icon sc|StrataLineIcon">
+      <Setter Property="Width" Value="17" />
+      <Setter Property="Height" Value="17" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#CompanionChatCardButton TextBlock.companion-chat-card-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkJob}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="#CompanionChatCardButton TextBlock.companion-chat-card-state">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkSmall}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-dot.working">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.1" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+    <Style Selector="#CompanionChatCardButton Border.companion-chat-card-dot.needs-you">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="#CompanionChatCardButton sc|StrataLineIcon.companion-chat-card-chevron">
+      <Setter Property="Width" Value="14" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="Margin" Value="0,0,4,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+</Styles>

@@ -1,0 +1,28 @@
+<Grid xmlns="https://github.com/avaloniaui"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:lc="using:Lumi.Views.Controls"
+      x:Class="Lumi.Views.Controls.CompanionRowContent"
+      ColumnDefinitions="Auto,*" ColumnSpacing="12">
+  <ContentPresenter x:Name="MyLumiRowFace" VerticalAlignment="Center" Content="{Binding $parent[lc:CompanionRow].Face}" />
+  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+      <TextBlock x:Name="MyLumiRowName" Text="{Binding $parent[lc:CompanionRow].DisplayName}" TextTrimming="CharacterEllipsis"
+                 FontSize="{DynamicResource Font.SizeCompanionName}" FontWeight="SemiBold"
+                 Foreground="{DynamicResource Brush.TextPrimary}" />
+      <TextBlock x:Name="MyLumiRowTime" Grid.Column="1" Text="{Binding $parent[lc:CompanionRow].Time}" VerticalAlignment="Center"
+                 FontSize="{DynamicResource Font.SizeCompanionTime}" FontWeight="Normal"
+                 Foreground="{DynamicResource Brush.TextSecondary}" />
+    </Grid>
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock x:Name="MyLumiRowPreview" Text="{Binding $parent[lc:CompanionRow].Preview}" MaxLines="1" TextTrimming="CharacterEllipsis"
+                 FontSize="{DynamicResource Font.SizeCompanionPreview}" />
+      <!-- Its dot sits in the column of the rows' states below it. -->
+      <Panel Grid.Column="1">
+        <Border x:Name="MyLumiUnreadDot" Width="7" Height="7" CornerRadius="3.5" Margin="10,0,2.5,0" VerticalAlignment="Center"
+                Background="{DynamicResource Brush.AccentDefault}" IsVisible="{Binding $parent[lc:CompanionRow].HasUnread}" />
+        <Border x:Name="MyLumiNeedsYouDot" Width="7" Height="7" CornerRadius="3.5" Margin="10,0,2.5,0" VerticalAlignment="Center"
+                Background="{DynamicResource Brush.NeedsYou}" IsVisible="{Binding $parent[lc:CompanionRow].NeedsYou}" />
+      </Panel>
+    </Grid>
+  </StackPanel>
+</Grid>

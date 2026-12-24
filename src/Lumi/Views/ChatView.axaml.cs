@@ -157,6 +157,7 @@ public partial class ChatView : UserControl
         AvaloniaXamlLoader.Load(this);
         DataTemplates.AddRange(new WorkCardTemplates());
         DataTemplates.AddRange(new MessageTemplates());
+        DataTemplates.AddRange(new CompanionTemplates());
 
         _chatShell = this.FindControl<StrataChatShell>("ChatShell");
         ApplyShellChrome();

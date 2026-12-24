@@ -12,6 +12,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -298,9 +299,9 @@ public sealed class MainWindowProjectBadgeTests
             try
             {
                 var groupList = window.FindControl<ItemsControl>("ChatGroupsHost")!;
-                var friend = window.FindControl<Button>("MyLumiRow")!;
+                var friend = window.FindControl<CompanionRow>("MyLumiRow")!;
                 var header = window.FindControl<Button>("ProjectSwitchButton")!;
-                var preview = window.FindControl<TextBlock>("MyLumiRowPreview")!;
+                var preview = friend.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "MyLumiRowPreview");
                 Assert.Equal(Loc.MyLumi_RowEmpty, preview.Text);
                 // Opening a stored chat loads its tail without replacing the chat object.
                 companion.Messages.Add(new() { Role = "assistant", Content = "How about burgers and a movie?" });
@@ -311,9 +312,9 @@ public sealed class MainWindowProjectBadgeTests
                     await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                     window.UpdateLayout();
                     Assert.True(friend.IsEffectivelyVisible);
-                    Assert.Equal(vm.MyLumi.Profile.DisplayName, window.FindControl<TextBlock>("MyLumiRowName")!.Text);
+                    Assert.Equal(vm.MyLumi.Profile.DisplayName, friend.DisplayName);
                     Assert.Equal("How about burgers and a movie?", preview.Text);
-                    Assert.Equal(vm.MyLumi.TimeText, window.FindControl<TextBlock>("MyLumiRowTime")!.Text);
+                    Assert.Equal(vm.MyLumi.TimeText, friend.Time);
                     Assert.True(friend.TranslatePoint(default, header)!.Value.Y + friend.Bounds.Height <= 0);
                     var first = groupList.GetVisualDescendants().OfType<ListBoxItem>().First();
                     Assert.Same(pinned, first.DataContext);
@@ -382,7 +383,7 @@ public sealed class MainWindowProjectBadgeTests
                 double Left(Visual part) => part.TranslatePoint(default, sidebar)!.Value.X;
                 double Right(Visual part) => Left(part) + part.Bounds.Width;
                 double Center(Visual part) => (Left(part) + Right(part)) / 2;
-                T Named<T>(string name) where T : Control => window.FindControl<T>(name)!;
+                T Named<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().First(part => part.Name == name);
                 var list = Named<ItemsControl>("ChatGroupsHost");
                 ListBoxItem Row(Chat chat) => list.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.DataContext == chat);
                 T In<T>(Chat chat, Func<T, bool> match) where T : Control => Row(chat).GetVisualDescendants().OfType<T>().Single(match);
@@ -390,7 +391,7 @@ public sealed class MainWindowProjectBadgeTests
                 var starts = new List<Visual>
                 {
                     Named<Panel>("SidebarToggleGlyph"), Named<TextBlock>("ProjectSwitchTitleText"),
-                    Named<Button>("MyLumiRow").GetVisualDescendants().OfType<Lumi.Views.Controls.CompanionAvatarView>().Single(),
+                    Named<Button>("MyLumiRow").GetVisualDescendants().OfType<CompanionAvatarView>().Single(),
                     list.GetVisualDescendants().OfType<TextBlock>().First(text => text.IsEffectivelyVisible && text.Classes.Contains("chat-group")),
                 };
                 starts.AddRange(new[] { pinned, idle }.Concat(states).Select(chat => In<TextBlock>(chat, text => text.Name == "ChatTitleText")));

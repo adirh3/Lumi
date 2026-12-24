@@ -2,98 +2,13 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
   <!--
-    ══ Lumi mobile — DARK surfaces ═══════════════════════════════════════════════════════════════
+    ══ Lumi mobile — what its shell draws, DARK ══════════════════════════════════════════════════
 
-    The desktop's calm graphite, at the desktop's own levels: neutral surfaces with no hue of their
-    own, so colour means something — the accent marks selection, the primary action and live work,
-    and hues appear only as small marks and line icons.
+    The islands, floating glass, sheets, grouped rows and marks that only this shell has. They are the same on the
+    phone and in a desktop window that shows another computer (RemoteChatHost), where text, controls and accents are
+    the window's own. The phone's are in Palette.Phone.Dark.
   -->
 
-  <!-- Level 0 — the canvas every pane sits on. -->
-  <Color x:Key="Color.Background">#18181B</Color>
-  <Color x:Key="Color.Surface0">#18181B</Color>
-
-  <!-- Level 1 — cards resting on the canvas. -->
-  <Color x:Key="Color.Surface1">#1F1F23</Color>
-
-  <!-- Level 2 — grouped rows, raised controls, chips. -->
-  <Color x:Key="Color.Surface2">#2A2A2F</Color>
-
-  <!-- Level 3 — sheets and popups, which float above everything. -->
-  <Color x:Key="Color.SurfaceOverlay">#303036</Color>
-
-  <Color x:Key="Color.ControlDefault">#2A2A2F</Color>
-  <Color x:Key="Color.ControlHover">#303036</Color>
-  <Color x:Key="Color.ControlPressed">#38383F</Color>
-  <Color x:Key="Color.ControlDisabled">#1F1F23</Color>
-
-  <!-- Hairlines, not keylines. -->
-  <Color x:Key="Color.BorderSubtle">#2B2B30</Color>
-  <Color x:Key="Color.BorderDefault">#34343A</Color>
-  <Color x:Key="Color.BorderStrong">#47474F</Color>
-
-  <Color x:Key="Color.TextPrimary">#ECECF0</Color>
-  <Color x:Key="Color.TextSecondary">#A3A3AE</Color>
-  <!-- Meta text stays legible at phone distance (4.5:1 even on a card in an island). -->
-  <Color x:Key="Color.TextTertiary">#90909A</Color>
-
-  <Color x:Key="Color.SubtleHover">#0FFFFFFF</Color>
-  <Color x:Key="Color.SubtlePressed">#1AFFFFFF</Color>
-
-  <Color x:Key="Color.OverlayScrim">#B3000000</Color>
-
-  <!-- The accent's quiet tints: 10% at rest, 16% under a pointer (Strata's lists and menus). -->
-  <Color x:Key="Color.AccentSubtle">#1A818CF8</Color>
-  <Color x:Key="Color.AccentSubtleHover">#29818CF8</Color>
-
-  <!-- ── Elevation shadows ──────────────────────────────────────────────────────────────────────
-    Supporting cue only (see above). Kept tight and dark so they deepen the edge of a raised surface
-    rather than smearing a grey halo across the canvas behind it.
-  -->
-  <BoxShadows x:Key="Shadow.Level1">0 1 3 0 #66000000</BoxShadows>
-  <BoxShadows x:Key="Shadow.Level2">0 2 10 0 #73000000</BoxShadows>
-  <BoxShadows x:Key="Shadow.Level3">0 -2 24 0 #80000000</BoxShadows>
-
-  <!--
-    ══ Brushes, not just colours ═══════════════════════════════════════════════════════════════
-
-    Strata's brushes are declared once as `<SolidColorBrush Color="{DynamicResource Color.X}" />`.
-    Overriding only `Color.X` here left the switch HALF applied: cards picked up the new palette
-    while the page background and the group headers stayed on the old one, because the brush object
-    resolves its inner DynamicResource against the dictionary that declared it — not against this
-    one — and whether that lands before or after the variant swap is not something to rely on.
-
-    Declaring the brushes outright removes the indirection: `Brush.X` maps straight to a value in
-    the active variant, so every surface flips together.
-  -->
-  <SolidColorBrush x:Key="Brush.Background" Color="{StaticResource Color.Background}" />
-  <SolidColorBrush x:Key="Brush.Surface0" Color="{StaticResource Color.Surface0}" />
-  <SolidColorBrush x:Key="Brush.Surface1" Color="{StaticResource Color.Surface1}" />
-  <SolidColorBrush x:Key="Brush.Surface1Translucent" Color="{StaticResource Color.Surface1}" Opacity="0.78" />
-  <SolidColorBrush x:Key="Brush.Surface1Glass" Color="{StaticResource Color.Surface1}" Opacity="0.52" />
-  <SolidColorBrush x:Key="Brush.Surface2" Color="{StaticResource Color.Surface2}" />
-  <SolidColorBrush x:Key="Brush.Surface3" Color="{StaticResource Color.SurfaceOverlay}" />
-  <SolidColorBrush x:Key="Brush.SurfaceCard" Color="{StaticResource Color.Surface1}" />
-  <SolidColorBrush x:Key="Brush.SurfaceOverlay" Color="{StaticResource Color.SurfaceOverlay}" />
-  <SolidColorBrush x:Key="Brush.TextPrimary" Color="{StaticResource Color.TextPrimary}" />
-  <SolidColorBrush x:Key="Brush.TextSecondary" Color="{StaticResource Color.TextSecondary}" />
-  <SolidColorBrush x:Key="Brush.TextTertiary" Color="{StaticResource Color.TextTertiary}" />
-  <SolidColorBrush x:Key="Brush.BorderDefault" Color="{StaticResource Color.BorderDefault}" />
-  <SolidColorBrush x:Key="Brush.BorderSubtle" Color="{StaticResource Color.BorderSubtle}" />
-  <SolidColorBrush x:Key="Brush.BorderStrong" Color="{StaticResource Color.BorderStrong}" />
-  <SolidColorBrush x:Key="Brush.ControlDefault" Color="{StaticResource Color.ControlDefault}" />
-  <SolidColorBrush x:Key="Brush.ControlHover" Color="{StaticResource Color.ControlHover}" />
-  <SolidColorBrush x:Key="Brush.ControlPressed" Color="{StaticResource Color.ControlPressed}" />
-  <SolidColorBrush x:Key="Brush.ControlDisabled" Color="{StaticResource Color.ControlDisabled}" />
-  <SolidColorBrush x:Key="Brush.SubtleHover" Color="{StaticResource Color.SubtleHover}" />
-  <SolidColorBrush x:Key="Brush.SubtlePressed" Color="{StaticResource Color.SubtlePressed}" />
-  <SolidColorBrush x:Key="Brush.OverlayScrim" Color="{StaticResource Color.OverlayScrim}" />
-  <SolidColorBrush x:Key="Brush.AccentSubtle" Color="{StaticResource Color.AccentSubtle}" />
-  <SolidColorBrush x:Key="Brush.AccentSubtleHover" Color="{StaticResource Color.AccentSubtleHover}" />
-
-  <!-- The canvas itself, where lists rest as the desktop's sidebar does. In a desktop window it is the
-       window's own material (RemoteChatHost), so what slides over something else is filled with Surface0. -->
-  <SolidColorBrush x:Key="Brush.Canvas" Color="{StaticResource Color.Background}" />
   <SolidColorBrush x:Key="Brush.NavigationControl" Color="#26262A" />
   <!-- The open row: a whisper of accent, with the slim marker doing the pointing. -->
   <SolidColorBrush x:Key="Brush.NavigationSelected" Color="#17818CF8" />
@@ -175,6 +90,10 @@
   </LinearGradientBrush>
   <BoxShadows x:Key="Shadow.FloatingGlass">0 1 2 0 #40000000, 0 8 20 -8 #99000000, inset 0 1 0 0 #12FFFFFF</BoxShadows>
   <BoxShadows x:Key="Shadow.FloatingGlassPressed">0 1 1 0 #33000000, 0 3 8 -4 #73000000, inset 0 1 0 0 #0AFFFFFF</BoxShadows>
+  <!-- The places' pill is the same glass, except in a desktop window, where it is the window's. -->
+  <StaticResource x:Key="Brush.PlacesGlass" ResourceKey="Brush.FloatingGlass" />
+  <StaticResource x:Key="Brush.PlacesRim" ResourceKey="Brush.FloatingGlassRim" />
+  <BoxShadows x:Key="Shadow.Places">0 1 2 0 #40000000, 0 8 20 -8 #99000000, inset 0 1 0 0 #12FFFFFF</BoxShadows>
   <!-- Stop, while Lumi works: the composer's quiet disc a shade lifted, its square in this theme's ink. -->
   <SolidColorBrush x:Key="Brush.ComposerOrbStop" Color="#29FFFFFF" />
 

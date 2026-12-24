@@ -108,8 +108,6 @@
   <data name="NewSubChat" xml:space="preserve"><value>תת-צ׳אט חדש</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>העברה לרמה העליונה</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>תת-צ׳אט של {0}</value></data>
-  <data name="ShowSubChats" xml:space="preserve"><value>הצגת תתי-צ׳אטים</value></data>
-  <data name="HideSubChats" xml:space="preserve"><value>הסתרת תתי-צ׳אטים</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>השיחה הזו ותת-הצ׳אט שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>השיחה הזו ו-{0} תתי-הצ׳אטים שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
   <data name="PinChat" xml:space="preserve"><value>הצמדת השיחה</value></data>
@@ -809,7 +807,6 @@
   <data name="CompanionEdited" xml:space="preserve"><value>נערכה</value></data>
   <data name="CompanionYesterday" xml:space="preserve"><value>אתמול</value></data>
   <data name="CompanionWorking" xml:space="preserve"><value>בודק משהו…</value></data>
-  <data name="CompanionOpenChat" xml:space="preserve"><value>פתיחת {0}</value></data>
   <data name="CompanionChatUpdate" xml:space="preserve"><value>עדכון מהשיחה „{0}”</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>עדכון משיחה אחרת</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>סגנון</value></data>
@@ -889,9 +886,6 @@
   <data name="CommentsClear" xml:space="preserve"><value>נקה הכול</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>הוסף הודעה, או שלח את ההערות…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>Lumi שלי</value></data>
-  <data name="CompanionMeet" xml:space="preserve"><value>הכירו את Lumi שלי</value></data>
-  <data name="CompanionInviteBody" xml:space="preserve"><value>Lumi משלך שאפשר פשוט לשלוח לו הודעה</value></data>
-  <data name="CompanionNotNow" xml:space="preserve"><value>לא עכשיו</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>עריכת Lumi שלי</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>בחרו לי שם, פנים ואת הדרך שבה אני מדבר. אפשר לשנות הכול גם אחר כך.</value></data>
   <data name="CompanionSayHello" xml:space="preserve"><value>תגידו שלום</value></data>
@@ -1052,4 +1046,28 @@
   <data name="DiffTruncated" xml:space="preserve"><value>מוצגת רק תחילת השינויים.</value></data>
   <data name="FileChange_Created" xml:space="preserve"><value>נוצר</value></data>
   <data name="FileChange_Modified" xml:space="preserve"><value>שונה</value></data>
+  <data name="ChatHover_StateInput" xml:space="preserve"><value>ממתין לקלט שלך</value></data>
+  <data name="ChatHover_StateReplyInput" xml:space="preserve"><value>התשובה מבקשת ממך קלט</value></data>
+  <data name="ChatHover_StateWorking" xml:space="preserve"><value>עובד</value></data>
+  <data name="ChatHover_StateBackground" xml:space="preserve"><value>פועל ברקע</value></data>
+  <data name="ChatHover_StateUnread" xml:space="preserve"><value>תשובה חדשה</value></data>
+  <data name="ChatHover_StateIdle" xml:space="preserve"><value>מעודכן</value></data>
+  <data name="Chat_Paused" xml:space="preserve"><value>הצ׳אט מושהה</value></data>
+  <data name="MyLumi_React" xml:space="preserve"><value>הגבה</value></data>
+  <data name="MyLumi_Reply" xml:space="preserve"><value>תגובה</value></data>
+  <data name="MyLumi_Edit" xml:space="preserve"><value>עריכה</value></data>
+  <data name="MyLumi_Copy" xml:space="preserve"><value>העתקה</value></data>
+  <data name="Chat_ShowSubChats" xml:space="preserve"><value>הצג תתי-צ׳אטים</value></data>
+  <data name="Chat_HideSubChats" xml:space="preserve"><value>הסתר תתי-צ׳אטים</value></data>
+  <data name="Menu_Pin" xml:space="preserve"><value>הצמדה</value></data>
+  <data name="Menu_Unpin" xml:space="preserve"><value>ביטול הצמדה</value></data>
+  <data name="Menu_MarkAsRead" xml:space="preserve"><value>סמן כנקרא</value></data>
+  <data name="Menu_MarkAsUnread" xml:space="preserve"><value>סמן כלא נקרא</value></data>
+  <data name="Menu_Rename" xml:space="preserve"><value>שינוי שם</value></data>
+  <data name="Menu_NewSubChat" xml:space="preserve"><value>תת-צ׳אט חדש</value></data>
+  <data name="Menu_MoveToTopLevel" xml:space="preserve"><value>העבר לרמה העליונה</value></data>
+  <data name="Menu_Delete" xml:space="preserve"><value>מחיקה</value></data>
+  <data name="MyLumi_InviteTitle" xml:space="preserve"><value>הכירו את Lumi שלי</value></data>
+  <data name="MyLumi_InviteBody" xml:space="preserve"><value>Lumi משלך שאפשר פשוט לשלוח לו הודעה</value></data>
+  <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>לא עכשיו</value></data>
 </root>

@@ -355,7 +355,7 @@
                       IsVisible="{Binding IsOpenChatSubChat}"
                       Command="{Binding OpenParentChatCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.SubChat}" />
                   <TextBlock Grid.Column="1" Text="{Binding OpenChatParentLabel}" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" />
                   <PathIcon Grid.Column="2" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
@@ -393,7 +393,7 @@
                       IsVisible="{Binding CanStartSubChatFromOpenChat}"
                       Command="{Binding StartSubChatFromOpenChatCommand}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.SubChat}" />
                   <TextBlock Grid.Column="1" Text="{loc:Str NewSubChat}" VerticalAlignment="Center" />
                 </Grid>
               </Button>
@@ -401,7 +401,7 @@
                       IsVisible="{Binding CanPromoteOpenChat}"
                       Command="{Binding PromoteOpenChatCommand}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.MoveUpLeft}" />
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.MoveUpLeft}" />
                   <TextBlock Grid.Column="1" Text="{loc:Str MoveToTopLevel}" VerticalAlignment="Center" />
                 </Grid>
               </Button>
@@ -1095,7 +1095,7 @@
                   IsVisible="{Binding CanStartSubChatFromActionChat}"
                   Command="{Binding StartSubChatFromActionChatCommand}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-              <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+              <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.SubChat}" />
               <TextBlock Grid.Column="1" Text="{loc:Str NewSubChat}" VerticalAlignment="Center" />
             </Grid>
           </Button>
@@ -1104,7 +1104,7 @@
                   IsVisible="{Binding CanPromoteActionChat}"
                   Command="{Binding PromoteActionChatCommand}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-              <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.MoveUpLeft}" />
+              <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.MoveUpLeft}" />
               <TextBlock Grid.Column="1" Text="{loc:Str MoveToTopLevel}" VerticalAlignment="Center" />
             </Grid>
           </Button>

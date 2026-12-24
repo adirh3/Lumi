@@ -618,6 +618,37 @@ public sealed class WorkCardTests
 
     /// <summary>A chat opened while the PC can't be reached says so in an open line, and reads it once the PC answers.</summary>
     [Fact]
+    public async Task AnAgentsTaskAndAnswerAreReadWhenItsLineOpens_AndOnceMoreWhenItEnds()
+    {
+        RemoteWorkCard Agent(string status) => new()
+        {
+            Id = "agent", Kind = RemoteProtocol.WorkCardKinds.Agent,
+            Agents = [new() { Id = "run", Name = "Explorer", Title = "Look for races", Initial = "E", Status = status }]
+        };
+        RemoteActivityDetails Run(string status, string? answer) =>
+            Steps(new RemoteWorkStep { Id = "run", Status = status, Parameters = "List them.", Result = answer });
+        var pc = new Pc();
+        var chat = pc.Chat(Turn(Agent("InProgress")));
+        AgentRunViewModel Line() => Assert.Single(Assert.IsType<AgentCardViewModel>(Assert.Single(Assert.Single(chat.Turns).Items)).Agents);
+        Assert.Equal(0, pc.Requests);
+
+        Line().OpenRunCommand!.Execute(null);
+        Assert.True(chat.IsAgentSheetOpen);
+        await pc.AnswerAsync("agent", "run", Run("InProgress", null));
+        Assert.Equal(("List them.", (string?)null), (chat.SelectedAgent!.Prompt, chat.SelectedAgent.Answer));
+
+        chat.ApplyTranscript(pc.Transcript(2, Turn(Agent("Completed"))));
+        await pc.AnswerAsync("agent", "run", Run("Completed", "None found."));
+        Assert.Equal("None found.", chat.SelectedAgent.Answer);
+
+        // Read once, it opens again as it was.
+        chat.IsAgentSheetOpen = false;
+        Line().OpenRunCommand!.Execute(null);
+        Assert.Equal("None found.", chat.SelectedAgent.Answer);
+        Assert.Equal(2, pc.Requests);
+    }
+
+    [Fact]
     public async Task AFoldThatCouldNotBeReadIsReadOnceThePcAnswersAgain()
     {
         var pc = new Pc();

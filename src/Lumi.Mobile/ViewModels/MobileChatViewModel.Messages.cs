@@ -17,8 +17,7 @@ public sealed partial class MobileChatViewModel
         CanEdit = message => ShowsLikePc && !IsBusy && CanEdit(message.Id, message.Text),
         Edit = EditMessage,
         Resend = message => _ = SendAgainAsync(message),
-        Retry = error => _ = SendAgainAsync(
-            Turns.FirstOrDefault(turn => turn.Items.Contains(error))?.Items.FirstOrDefault() as UserTurnItemViewModel),
+        Retry = error => _ = TryAgainAsync(error),
         SendNow = message => SendSteeredNowCommand.Execute(message),
         OpenPage = url => PageRequested?.Invoke(url),
         OpenChat = (chatId, title) => LinkedChatOpenRequested?.Invoke(chatId, title),
@@ -47,24 +46,38 @@ public sealed partial class MobileChatViewModel
     }
 
     /// <summary>Opens the editor on a message, without the menu that leads to it on a phone.</summary>
-    private void EditMessage(UserTurnItemViewModel message)
+    private void EditMessage(TranscriptItemViewModel message)
     {
-        if (HasOpenSheet || !CanEdit(message.Id, message.Text))
+        if (HasOpenSheet)
             return;
 
         SelectedMessage = message;
+        if (!CanEditSelectedMessage)
+        {
+            SelectedMessage = null;
+            return;
+        }
+
         EditedMessageText = SelectedMessageText;
         MessageActionError = null;
         IsEditingMessage = true;
         IsMessageActionsOpen = true;
     }
 
-    private async Task SendAgainAsync(UserTurnItemViewModel? message)
+    /// <summary>Sends the message an error answered again. The error offers it again when the PC didn't take it.</summary>
+    private async Task TryAgainAsync(ErrorItemViewModel error)
+    {
+        var turn = Turns.FirstOrDefault(turn => turn.Items.Contains(error));
+        error.ShowRetryButton = !await SendAgainAsync(turn?.Items.FirstOrDefault() as UserTurnItemViewModel);
+    }
+
+    /// <returns>Whether the PC took it.</returns>
+    private async Task<bool> SendAgainAsync(UserTurnItemViewModel? message)
     {
         if (message is null || !message.HasContent || !CanEdit(message.Id, message.Text))
         {
             ErrorText = Strings.Get("MessageEditUnavailable");
-            return;
+            return false;
         }
 
         var surface = CurrentSurface;
@@ -73,16 +86,17 @@ public sealed partial class MobileChatViewModel
         ErrorText = null;
         var result = await SendMessageEditAsync(surface.ChatId, message.Id, message.Text, Guid.NewGuid().ToString("N"));
         if (!IsCurrentHost(host) || !IsCurrentSurfaceActivation(surface, activation))
-            return;
+            return result.Ok;
 
         if (!result.Ok)
         {
             ErrorText = result.Error ?? Strings.Get("MessageEditFailed");
-            return;
+            return false;
         }
 
         ChatActivitySubmitted?.Invoke(surface.ChatId, message.Text);
         MessageEditAccepted?.Invoke(surface.ChatId);
+        return true;
     }
 
     // ── What an agent did ──

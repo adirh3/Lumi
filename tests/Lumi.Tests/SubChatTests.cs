@@ -200,33 +200,25 @@ public sealed class SubChatTests
             Assert.False(oldParent.IsSubChatsExpanded);
             Assert.Equal([oldParent.Id], todayGroup.Chats.Select(c => c.Id).ToArray());
             Assert.Equal(ChatListState.NeedsYouNow, oldParent.CollapsedSubChatState);
-            Assert.True(oldParent.CollapsedSubChatShowsState);
-            Assert.True(oldParent.CollapsedSubChatShowsNeedsYou);
-            Assert.True(oldParent.CollapsedSubChatPulses);
 
             // Live child state update refreshes collapsed parent badge without needing a full rebuild.
             activeSub.IsAwaitingInput = false;
             activeSub.IsRunning = true;
             Assert.Equal(ChatListState.Working, oldParent.CollapsedSubChatState);
-            Assert.False(oldParent.CollapsedSubChatShowsNeedsYou);
-            Assert.True(oldParent.CollapsedSubChatPulses);
 
-            // An unread reply shows, but doesn't blink.
             activeSub.IsRunning = false;
             activeSub.HasUnreadMessages = true;
-            Assert.True(oldParent.CollapsedSubChatShowsState);
-            Assert.False(oldParent.CollapsedSubChatPulses);
+            Assert.Equal(ChatListState.Unread, oldParent.CollapsedSubChatState);
 
             // A paused sibling, which the pill can't show, never hides one that it can.
             olderSub.IsPaused = true;
             Assert.Equal(ChatListState.Unread, oldParent.CollapsedSubChatState);
             activeSub.ReplyAwaitsInput = true;
-            Assert.True(oldParent.CollapsedSubChatShowsNeedsYou);
-            Assert.False(oldParent.CollapsedSubChatPulses);
+            Assert.Equal(ChatListState.ReplyNeedsInput, oldParent.CollapsedSubChatState);
 
             // Unfolded, the children show their own state, so the pill shows none.
             env.Main.ToggleSubChatsExpandedCommand.Execute(oldParent);
-            Assert.False(oldParent.CollapsedSubChatShowsState);
+            Assert.Equal(ChatListState.Idle, oldParent.CollapsedSubChatState);
         }, CancellationToken.None);
     }
 

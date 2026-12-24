@@ -102,10 +102,11 @@ public partial class ChatDetailView : UserControl
     public ChatDetailView()
     {
         InitializeComponent();
-        // Lumi's work and what surrounds a message's words are drawn by the desktop's own templates.
+        // Lumi's work, what surrounds a message's words and My Lumi's bubbles are drawn by the desktop's own templates.
         DataTemplates.AddRange(new WorkCardTemplates());
         DataTemplates.AddRange(new WorkRowTemplates());
         DataTemplates.AddRange(new MessageTemplates());
+        DataTemplates.AddRange(new CompanionTemplates());
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
         _transcript = this.FindControl<ItemsControl>("Transcript")!;
         // A swipe can start on the floating button. Only the transcript should own a fling.

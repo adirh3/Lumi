@@ -30,6 +30,6 @@ public partial class RemoteChatHost : UserControl
     private void ApplyAccent()
     {
         if (Application.Current is { } app)
-            MobileAccentPalettes.Apply(Resources, AccentPalettes.AppliedId(app.Resources));
+            MobileAccentPalettes.Apply(Resources, AccentPalettes.AppliedId(app.Resources), shellOnly: true);
     }
 }

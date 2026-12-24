@@ -1006,6 +1006,103 @@ public sealed class RemoteEndToEndTests
         await WaitAsync(() => hub.Session?.IsConnected == true, "pairing with the fallback code");
     });
 
+    /// <summary>
+    /// In a window, another computer's chats have the menu and the keys of the window's own, and what they do happens on
+    /// that computer.
+    /// </summary>
+    [Fact]
+    public Task AnotherComputersChatsTakeThePointerAndTheKeysAsTheWindowsOwnDo() => RunAsync(async viewer =>
+    {
+        var parent = new Chat { Title = "Parent", UpdatedAt = DateTimeOffset.Now };
+        var under = new Chat { Title = "Under it", ParentChatId = parent.Id, UpdatedAt = DateTimeOffset.Now.AddMinutes(-1) };
+        var other = new Chat { Title = "Other", UpdatedAt = DateTimeOffset.Now.AddMinutes(-2), HasUnreadMessages = true };
+        foreach (var chat in new[] { parent, under, other })
+        {
+            chat.Messages.Add(new ChatMessage { Role = "user", Content = chat.Title });
+            chat.MessageCount = 1;
+        }
+        await using var host = CreateRig(data => data.Chats.AddRange([parent, under, other]), null);
+        var hub = viewer.Main.Hub;
+        hub.Open();
+        hub.Address = host.BaseUrl;
+        await hub.ConnectCommand.ExecuteAsync(null);
+        hub.Code = host.Server.BeginComputerPairing();
+        await hub.PairCommand.ExecuteAsync(null);
+        var shell = hub.Session!;
+        await WaitAsync(() => shell.IsConnected && shell.SupportsSubChats && shell.ChatList.Rows.Count > 0, "the other computer's chats");
+
+        var window = new Window { Width = 1100, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => Rows().Count() == 3, "its rows");
+            Assert.Equal(["Pin", "Mark as unread", "Rename", "New Sub-Chat", "Delete"], await OpenAsync("Parent"));
+            Pick("Pin");
+            await WaitAsync(() => parent.IsPinned && ((ChatListItemViewModel)Row("Parent").DataContext!).IsPinned, "the pin");
+            Assert.Equal("Unpin", (await OpenAsync("Parent"))[0]);
+            await OpenAsync("Other");
+            Pick("Mark as read");
+            await WaitAsync(() => !other.HasUnreadMessages, "the chat to be read there");
+
+            // A sub-chat has no pin of its own, and a way out of its family.
+            Assert.Equal(["Mark as unread", "Rename", "New Sub-Chat", "Move to Top Level", "Delete"], await OpenAsync("Under it"));
+            Pick("Move to Top Level");
+            await WaitAsync(() => under.ParentChatId is null, "the sub-chat to move up there");
+            Assert.False(shell.IsChatActionsOpen);
+
+            // Deleting asks first, as it does from the sheet.
+            await OpenAsync("Other");
+            Pick("Delete");
+            Assert.True(shell.IsConfirmingChatDelete);
+            shell.IsChatActionsOpen = false;
+            Row("Parent").Focus(NavigationMethod.Tab);
+            Assert.Equal("Under it", Press(Key.Down));
+            Assert.Equal("Other", Press(Key.End));
+            Assert.Equal("Parent", Press(Key.Home));
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        IEnumerable<Button> Rows() => window.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("chat-row"));
+        Button Row(string title) => Rows().Single(row => ((ChatListItemViewModel)row.DataContext!).Title == title);
+
+        string? Press(Key key)
+        {
+            window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
+            Dispatcher.UIThread.RunJobs();
+            return ((window.FocusManager?.GetFocusedElement() as Control)?.DataContext as ChatListItemViewModel)?.Title;
+        }
+
+        async Task<List<string>> OpenAsync(string title)
+        {
+            Click(new Point(700, 300), MouseButton.Left);
+            await WaitAsync(() => !Items().Any(), "the last menu to close");
+            Click(Middle(Row(title)), MouseButton.Right);
+            await WaitAsync(() => Items().Any(), "the menu");
+            return Items().Select(item => (string)item.Header!).ToList();
+        }
+
+        void Pick(string word) => Click(Middle(Items().Single(item => Equals(item.Header, word))), MouseButton.Left);
+        Point Middle(Control control) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+        void Click(Point at, MouseButton button)
+        {
+            window.MouseMove(at);
+            window.MouseDown(at, button);
+            window.MouseUp(at, button);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        IEnumerable<MenuItem> Items()
+        {
+            // Menus come and go with a short animation.
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            return window.GetVisualDescendants().OfType<MenuItem>().Where(item => item.IsEffectivelyVisible);
+        }
+    });
+
     [Fact]
     public Task CancellingWhileAPairingIsSavedStaysOnThisPc() => RunAsync(async viewer =>
     {

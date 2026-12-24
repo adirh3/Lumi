@@ -256,12 +256,6 @@
   <data name="SubChatOf" xml:space="preserve">
     <value>{0} のサブチャット</value>
   </data>
-  <data name="ShowSubChats" xml:space="preserve">
-    <value>サブチャットを表示</value>
-  </data>
-  <data name="HideSubChats" xml:space="preserve">
-    <value>サブチャットを非表示</value>
-  </data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve">
     <value>この会話とそのサブチャットをスマートフォンと端末から削除します。元に戻せません。</value>
   </data>
@@ -2077,7 +2071,6 @@
   <data name="CompanionEdited" xml:space="preserve"><value>編集済み</value></data>
   <data name="CompanionYesterday" xml:space="preserve"><value>昨日</value></data>
   <data name="CompanionWorking" xml:space="preserve"><value>確認中…</value></data>
-  <data name="CompanionOpenChat" xml:space="preserve"><value>{0} を開く</value></data>
   <data name="CompanionChatUpdate" xml:space="preserve"><value>「{0}」からの更新</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>別のチャットからの更新</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>話し方</value></data>
@@ -2157,9 +2150,6 @@
   <data name="CommentsClear" xml:space="preserve"><value>すべてクリア</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>メッセージを追加するか、コメントを送信…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>マイ Lumi</value></data>
-  <data name="CompanionMeet" xml:space="preserve"><value>マイ Lumi に会おう</value></data>
-  <data name="CompanionInviteBody" xml:space="preserve"><value>気軽にメッセージできる、あなただけの Lumi</value></data>
-  <data name="CompanionNotNow" xml:space="preserve"><value>今はしない</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>マイ Lumi を編集</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>名前と顔、話し方を選んでね。あとからいつでも変えられます。</value></data>
   <data name="CompanionSayHello" xml:space="preserve"><value>あいさつする</value></data>
@@ -2320,4 +2310,28 @@
   <data name="DiffTruncated" xml:space="preserve"><value>変更の先頭部分だけを表示しています。</value></data>
   <data name="FileChange_Created" xml:space="preserve"><value>作成済み</value></data>
   <data name="FileChange_Modified" xml:space="preserve"><value>変更済み</value></data>
+  <data name="ChatHover_StateInput" xml:space="preserve"><value>入力を待っています</value></data>
+  <data name="ChatHover_StateReplyInput" xml:space="preserve"><value>返信が入力を求めています</value></data>
+  <data name="ChatHover_StateWorking" xml:space="preserve"><value>作業中</value></data>
+  <data name="ChatHover_StateBackground" xml:space="preserve"><value>バックグラウンドで実行中</value></data>
+  <data name="ChatHover_StateUnread" xml:space="preserve"><value>新しい返信</value></data>
+  <data name="ChatHover_StateIdle" xml:space="preserve"><value>最新の状態</value></data>
+  <data name="Chat_Paused" xml:space="preserve"><value>チャットを一時停止中</value></data>
+  <data name="MyLumi_React" xml:space="preserve"><value>リアクション</value></data>
+  <data name="MyLumi_Reply" xml:space="preserve"><value>返信</value></data>
+  <data name="MyLumi_Edit" xml:space="preserve"><value>編集</value></data>
+  <data name="MyLumi_Copy" xml:space="preserve"><value>コピー</value></data>
+  <data name="Chat_ShowSubChats" xml:space="preserve"><value>サブチャットを表示</value></data>
+  <data name="Chat_HideSubChats" xml:space="preserve"><value>サブチャットを非表示</value></data>
+  <data name="Menu_Pin" xml:space="preserve"><value>ピン留め</value></data>
+  <data name="Menu_Unpin" xml:space="preserve"><value>ピン留めを外す</value></data>
+  <data name="Menu_MarkAsRead" xml:space="preserve"><value>既読にする</value></data>
+  <data name="Menu_MarkAsUnread" xml:space="preserve"><value>未読にする</value></data>
+  <data name="Menu_Rename" xml:space="preserve"><value>名前を変更</value></data>
+  <data name="Menu_NewSubChat" xml:space="preserve"><value>新しいサブチャット</value></data>
+  <data name="Menu_MoveToTopLevel" xml:space="preserve"><value>トップレベルに移動</value></data>
+  <data name="Menu_Delete" xml:space="preserve"><value>削除</value></data>
+  <data name="MyLumi_InviteTitle" xml:space="preserve"><value>マイ Lumi に会おう</value></data>
+  <data name="MyLumi_InviteBody" xml:space="preserve"><value>気軽にメッセージできる、あなただけの Lumi</value></data>
+  <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>今はしない</value></data>
 </root>

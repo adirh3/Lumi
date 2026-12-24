@@ -1971,29 +1971,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>
-    /// What a folded parent's pill shows for its sub-chats: the most urgent state it can draw, a chat waiting on
-    /// the user before one that works, before one that is unread. Paused chats and background work show nothing.
-    /// </summary>
-    private static ChatListState FoldedSubChatState(IEnumerable<Chat> subChats)
-    {
-        var shown = ChatListState.Idle;
-        foreach (var subChat in subChats)
-        {
-            if (PillUrgency(subChat.ListState) > PillUrgency(shown))
-                shown = subChat.ListState;
-        }
-        return shown;
-
-        static int PillUrgency(ChatListState state) => state switch
-        {
-            ChatListState.NeedsYouNow => 4,
-            ChatListState.ReplyNeedsInput => 3,
-            ChatListState.Working => 2,
-            ChatListState.Unread => 1,
-            _ => 0
-        };
-    }
+    private static ChatListState FoldedSubChatState(IEnumerable<Chat> subChats) =>
+        Lumi.UI.ChatStates.OfFolded(subChats.Select(static subChat => subChat.ListState));
 
     /// <summary>A chat's row changed in place: its activity or read state, or the family it belongs to.</summary>
     public event Action<Guid>? ChatActivityOrReadStateChanged;

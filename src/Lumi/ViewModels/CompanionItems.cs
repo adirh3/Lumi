@@ -1,9 +1,11 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
@@ -11,6 +13,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -26,7 +29,7 @@ public sealed record CompanionBubbleActions(
 /// Something in My Lumi's chat that reads as a message: a bubble, a chat card, a quiet event line. A gap in the
 /// conversation puts the time above the first of them after it, as messaging apps do.
 /// </summary>
-public abstract partial class CompanionTranscriptItem : TranscriptItem
+public abstract partial class CompanionTranscriptItem : TranscriptItem, ICompanionItem
 {
     protected CompanionTranscriptItem(string stableId)
         : base(stableId)
@@ -64,7 +67,7 @@ public abstract partial class CompanionTranscriptItem : TranscriptItem
 /// reaction and receipt sit under the last. A bubble can also hold a file Lumi shared, or one Lumi block
 /// (a chart, a card), framed closely as media.
 /// </summary>
-public sealed partial class CompanionBubbleItem : CompanionTranscriptItem
+public sealed partial class CompanionBubbleItem : CompanionTranscriptItem, ICompanionBubble
 {
     private readonly ChatMessageViewModel _source;
     private readonly CompanionBubbleActions? _actions;
@@ -199,6 +202,13 @@ public sealed partial class CompanionBubbleItem : CompanionTranscriptItem
     public IRelayCommand? EditCommand { get; }
     public IRelayCommand? CopyCommand { get; }
 
+    string? ICompanionBubble.TimestampText => Timestamp;
+    IEnumerable ICompanionBubble.DisplayAttachments => Attachments;
+    ICommand? ICompanionBubble.ReactCommand => ReactCommand;
+    ICommand? ICompanionBubble.ReplyCommand => ReplyCommand;
+    ICommand? ICompanionBubble.EditCommand => EditCommand;
+    ICommand? ICompanionBubble.CopyCommand => CopyCommand;
+
     /// <summary>The model read the message: its receipt turns to seen.</summary>
     public void MarkSeen()
     {
@@ -242,7 +252,7 @@ public sealed partial class CompanionBubbleItem : CompanionTranscriptItem
 /// A chat My Lumi started or handed work to, as a card in its conversation: the chat's title and how it stands
 /// now (working, needs you, done), live from the chat itself. Opening it shows that chat.
 /// </summary>
-public sealed partial class CompanionChatCardItem : CompanionTranscriptItem
+public sealed partial class CompanionChatCardItem : CompanionTranscriptItem, ICompanionChatCard
 {
     private readonly Action<Guid>? _openChat;
 
@@ -264,6 +274,8 @@ public sealed partial class CompanionChatCardItem : CompanionTranscriptItem
     public string FallbackTitle { get; }
     public bool IsContinuation { get; }
     public bool CanOpen => LinkedChat is not null && _openChat is not null;
+    IChatState? ICompanionChatCard.LinkedChat => LinkedChat;
+    ICommand ICompanionChatCard.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open()
@@ -277,7 +289,7 @@ public sealed partial class CompanionChatCardItem : CompanionTranscriptItem
 /// A quiet line in My Lumi for something that woke Lumi without the user typing: a reminder it set, or
 /// a chat it started finishing. Opening it shows what woke it.
 /// </summary>
-public sealed partial class CompanionEventItem : CompanionTranscriptItem
+public sealed partial class CompanionEventItem : CompanionTranscriptItem, ICompanionEvent
 {
     private readonly Action? _open;
 
@@ -305,6 +317,7 @@ public sealed partial class CompanionEventItem : CompanionTranscriptItem
     public string Text { get; }
     public bool IsChatEvent { get; }
     public bool CanOpen => _open is not null;
+    ICommand ICompanionEvent.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open() => _open?.Invoke();

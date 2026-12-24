@@ -1,0 +1,26 @@
+<Grid xmlns="https://github.com/avaloniaui"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:sc="using:StrataTheme.Controls"
+      xmlns:lc="using:Lumi.Views.Controls"
+      x:Class="Lumi.Views.Controls.InboxSummary"
+      ColumnDefinitions="Auto,Auto,*">
+  <StackPanel x:Name="NotificationActivity" Orientation="Horizontal" Spacing="3" Margin="0,0,11,0"
+              IsVisible="{Binding !!$parent[lc:InboxSummary].ActivityCount}" VerticalAlignment="Center">
+    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Wave}" IsVisible="{Binding $parent[lc:InboxSummary].IsWorking}"
+                       Width="{DynamicResource Size.InboxActivity}" Height="{DynamicResource Size.InboxActivity}"
+                       StrokeThickness="2" Foreground="{DynamicResource Brush.AccentDefault}" />
+    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" IsVisible="{Binding !$parent[lc:InboxSummary].IsWorking}"
+                       Width="{DynamicResource Size.InboxActivity}" Height="{DynamicResource Size.InboxActivity}" StrokeThickness="2.3" />
+    <TextBlock x:Name="NotificationActivityCount" Text="{Binding $parent[lc:InboxSummary].ActivityCount}"
+               FontSize="{DynamicResource Font.SizeInbox}" FontWeight="Normal" VerticalAlignment="Center" />
+  </StackPanel>
+  <Panel Grid.Column="1" Width="{DynamicResource Size.InboxBell}" Height="{DynamicResource Size.InboxBell}" Margin="0,0,7,0">
+    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bell}" StrokeThickness="1.8" />
+    <Border x:Name="NotificationStatusDot" Classes="inbox-dot" Classes.pending="{Binding $parent[lc:InboxSummary].HasWaiting}"
+            IsVisible="{Binding $parent[lc:InboxSummary].HasItems}" HorizontalAlignment="Right" VerticalAlignment="Top"
+            Width="9" Height="9" CornerRadius="4.5" Margin="0,-1,-1,0"
+            BorderThickness="1.5" BorderBrush="{DynamicResource Brush.Surface0}" />
+  </Panel>
+  <TextBlock x:Name="UnreadSummaryLabel" Grid.Column="2" Text="{Binding $parent[lc:InboxSummary].Label}" TextTrimming="CharacterEllipsis"
+             FontSize="{DynamicResource Font.SizeInbox}" FontWeight="Normal" VerticalAlignment="Center" />
+</Grid>

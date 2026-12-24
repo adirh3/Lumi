@@ -256,12 +256,6 @@
   <data name="SubChatOf" xml:space="preserve">
     <value>محادثة فرعية من {0}</value>
   </data>
-  <data name="ShowSubChats" xml:space="preserve">
-    <value>إظهار المحادثات الفرعية</value>
-  </data>
-  <data name="HideSubChats" xml:space="preserve">
-    <value>إخفاء المحادثات الفرعية</value>
-  </data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve">
     <value>ستُحذف هذه المحادثة ومحادثتها الفرعية من هاتفك وحاسوبك. لا يمكن التراجع عن هذا.</value>
   </data>
@@ -2077,7 +2071,6 @@
   <data name="CompanionEdited" xml:space="preserve"><value>معدّلة</value></data>
   <data name="CompanionYesterday" xml:space="preserve"><value>أمس</value></data>
   <data name="CompanionWorking" xml:space="preserve"><value>يتحقق من شيء…</value></data>
-  <data name="CompanionOpenChat" xml:space="preserve"><value>فتح {0}</value></data>
   <data name="CompanionChatUpdate" xml:space="preserve"><value>تحديث من «{0}»</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>تحديث من محادثة أخرى</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>الأسلوب</value></data>
@@ -2157,9 +2150,6 @@
   <data name="CommentsClear" xml:space="preserve"><value>مسح الكل</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>أضف رسالة، أو أرسل تعليقاتك…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>Lumi الخاص بي</value></data>
-  <data name="CompanionMeet" xml:space="preserve"><value>تعرّف على Lumi الخاص بك</value></data>
-  <data name="CompanionInviteBody" xml:space="preserve"><value>Lumi خاص بك يمكنك مراسلته ببساطة</value></data>
-  <data name="CompanionNotNow" xml:space="preserve"><value>ليس الآن</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>تعديل Lumi الخاص بي</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>اختر اسمي ووجهي وطريقة كلامي. يمكنك تغيير أي شيء لاحقًا.</value></data>
   <data name="CompanionSayHello" xml:space="preserve"><value>قل مرحبًا</value></data>
@@ -2320,4 +2310,28 @@
   <data name="DiffTruncated" xml:space="preserve"><value>يتم عرض بداية هذه التغييرات فقط.</value></data>
   <data name="FileChange_Created" xml:space="preserve"><value>أُنشئ</value></data>
   <data name="FileChange_Modified" xml:space="preserve"><value>عُدّل</value></data>
+  <data name="ChatHover_StateInput" xml:space="preserve"><value>بانتظار إدخالك</value></data>
+  <data name="ChatHover_StateReplyInput" xml:space="preserve"><value>الرد يطلب إدخالك</value></data>
+  <data name="ChatHover_StateWorking" xml:space="preserve"><value>يعمل</value></data>
+  <data name="ChatHover_StateBackground" xml:space="preserve"><value>يعمل في الخلفية</value></data>
+  <data name="ChatHover_StateUnread" xml:space="preserve"><value>رد جديد</value></data>
+  <data name="ChatHover_StateIdle" xml:space="preserve"><value>محدّث</value></data>
+  <data name="Chat_Paused" xml:space="preserve"><value>المحادثة متوقفة مؤقتًا</value></data>
+  <data name="MyLumi_React" xml:space="preserve"><value>تفاعل</value></data>
+  <data name="MyLumi_Reply" xml:space="preserve"><value>رد</value></data>
+  <data name="MyLumi_Edit" xml:space="preserve"><value>تعديل</value></data>
+  <data name="MyLumi_Copy" xml:space="preserve"><value>نسخ</value></data>
+  <data name="Chat_ShowSubChats" xml:space="preserve"><value>إظهار المحادثات الفرعية</value></data>
+  <data name="Chat_HideSubChats" xml:space="preserve"><value>إخفاء المحادثات الفرعية</value></data>
+  <data name="Menu_Pin" xml:space="preserve"><value>تثبيت</value></data>
+  <data name="Menu_Unpin" xml:space="preserve"><value>إلغاء التثبيت</value></data>
+  <data name="Menu_MarkAsRead" xml:space="preserve"><value>وضع علامة مقروء</value></data>
+  <data name="Menu_MarkAsUnread" xml:space="preserve"><value>وضع علامة غير مقروء</value></data>
+  <data name="Menu_Rename" xml:space="preserve"><value>إعادة التسمية</value></data>
+  <data name="Menu_NewSubChat" xml:space="preserve"><value>محادثة فرعية جديدة</value></data>
+  <data name="Menu_MoveToTopLevel" xml:space="preserve"><value>نقل إلى المستوى الأعلى</value></data>
+  <data name="Menu_Delete" xml:space="preserve"><value>حذف</value></data>
+  <data name="MyLumi_InviteTitle" xml:space="preserve"><value>تعرّف على Lumi الخاص بك</value></data>
+  <data name="MyLumi_InviteBody" xml:space="preserve"><value>Lumi خاص بك يمكنك مراسلته ببساطة</value></data>
+  <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>ليس الآن</value></data>
 </root>

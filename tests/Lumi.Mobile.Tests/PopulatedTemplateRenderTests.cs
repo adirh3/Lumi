@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Views.Controls;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
@@ -147,135 +148,95 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.Same(shell.OpenListedChatCommand, rows[0].Command);
                 Assert.NotNull(rows[0].CommandParameter);
                 if (!search)
-                    Assert.True(
-                        rows.All(row => row.Transitions is null || row.Transitions.Count == 0),
-                        "chat selection must snap; a background transition leaves the previous row lit briefly");
+                    // Chat selection must snap; a background transition leaves the previous row lit briefly.
+                    Assert.All(rows, row => Assert.DoesNotContain(
+                        (row.GetVisualDescendants().OfType<Border>().First(part => part.Name == "PART_Surface").Transitions ?? [])
+                            .OfType<Avalonia.Animation.TransitionBase>(),
+                        transition => transition.Property == Border.BackgroundProperty));
 
-                Assert.Contains("running", rows[0].Classes);
                 T Part<T>(string cssClass) where T : Control =>
                     Assert.Single(rows[0].GetVisualDescendants().OfType<T>(), part => part.Classes.Contains(cssClass));
-                var title = Part<TextBlock>("conversation-title");
+                TextBlock Title(int index) => Assert.Single(rows[index].GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.Classes.Contains(search ? "conversation-title" : "chat-row-title"));
+                // The one state a chat is in closes its row. How each looks is the desktop's own, tested there.
+                Control? Mark()
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    return Assert.Single(rows[0].GetVisualDescendants().OfType<ChatStateMark>())
+                        .Children.SingleOrDefault(mark => mark.IsEffectivelyVisible);
+                }
+
+                var title = Title(0);
                 Assert.Equal("Pinned chat", title.Text);
-                // The desktop's row marks: one dot at the row's end (pulsing while Lumi works, steady
-                // while a reply waits), a ring while background work runs, and no time: the date
-                // groups already say when.
-                var dot = Part<Border>("chat-row-dot");
-                var background = Part<Border>("chat-row-background");
-                Assert.Equal("BackgroundActivityIndicator", background.Name);
-                Assert.False(background.IsEffectivelyVisible);
+                // No time: the date groups already say when.
                 Assert.DoesNotContain(rows[0].GetVisualDescendants().OfType<TextBlock>(),
                     text => text.Text is { Length: > 0 } value && (value.EndsWith('m') || value.EndsWith('h') || value == "now")
                             && text.IsEffectivelyVisible && !ReferenceEquals(text, title));
-                var gap = dot.TranslatePoint(default, rows[0])!.Value.X
+                var dot = Mark();
+                Assert.Equal("BusyIndicator", dot?.Name);
+                var gap = dot!.TranslatePoint(default, rows[0])!.Value.X
                           - title.TranslatePoint(new Point(title.Bounds.Width, 0), rows[0])!.Value.X;
                 Assert.True(gap >= 12, $"the dot sits {gap} dp after the title.");
                 // Only search shows the extra context. A project and tag never crowd the drawer title.
                 TextBlock? preview = search ? Part<TextBlock>("conversation-preview") : null;
-                Border? project = search ? Part<Border>("project-chip") : null;
                 TextBlock? working = search ? Part<TextBlock>("conversation-working") : null;
-                if (!search)
+                if (search)
                 {
-                    Assert.DoesNotContain(rows[0].GetVisualDescendants().OfType<Control>(),
-                        part => part.Classes.Contains("conversation-preview") || part.Classes.Contains("project-chip")
-                                || part.Classes.Contains("conversation-working"));
+                    Assert.True(Part<Border>("project-chip").IsEffectivelyVisible);
+                    // Working, said in place of the last reply.
+                    Assert.True(working!.IsEffectivelyVisible);
+                    Assert.False(preview!.IsEffectivelyVisible);
+                }
+                else
+                {
                     Assert.Same(title, Assert.Single(rows[0].GetVisualDescendants().OfType<TextBlock>(),
                         text => text.IsEffectivelyVisible));
                     Assert.InRange(rows[0].Bounds.Height, 48, 52);
                     var titleCentre = title.TranslatePoint(new Point(0, title.Bounds.Height / 2), rows[0])!.Value.Y;
                     var dotCentre = dot.TranslatePoint(new Point(0, dot.Bounds.Height / 2), rows[0])!.Value.Y;
                     Assert.InRange(dotCentre - titleCentre, -1, 1);
-                    // The pinned chat carries the desktop's quiet pin at the row's end.
-                    var pin = Assert.Single(rows[0].GetVisualDescendants().OfType<PathIcon>(),
-                        icon => icon.Name == "ChatRowPin");
-                    Assert.True(pin.IsEffectivelyVisible);
-                    Assert.False(Assert.Single(rows[1].GetVisualDescendants().OfType<PathIcon>(),
-                        icon => icon.Name == "ChatRowPin").IsEffectivelyVisible);
+                    // The pinned chat carries a quiet pin at the row's end, which is no target of its own.
+                    Button Pin(int index) => Assert.Single(rows[index].GetVisualDescendants().OfType<Button>(), part => part.Name == "ChatPinButton");
+                    Assert.True(Pin(0).IsEffectivelyVisible);
+                    Assert.False(Pin(0).IsHitTestVisible);
+                    Assert.False(Pin(1).IsEffectivelyVisible);
                 }
-
-                // Working: the dot pulses as the desktop's running marker does; search also says so in
-                // place of the last reply.
-                Assert.True(StrataTheme.Animation.LifecycleOpacityPulse.GetIsActive(dot));
-                Assert.True(dot.IsEffectivelyVisible);
-                if (search)
-                {
-                    Assert.True(working!.IsEffectivelyVisible);
-                    Assert.False(preview!.IsEffectivelyVisible);
-                    Assert.True(project!.IsEffectivelyVisible);
-                }
-                Assert.Equal(7, dot.Bounds.Width);
-                Assert.Equal(7, dot.Bounds.Height);
-                Assert.Equal(0, dot.BorderThickness.Left);
-                Assert.Equal(1, StrataTheme.Animation.LifecycleOpacityPulse.GetFromOpacity(dot));
-                Assert.Equal(0.3, StrataTheme.Animation.LifecycleOpacityPulse.GetToOpacity(dot));
-                Assert.Equal(TimeSpan.FromSeconds(1.2), StrataTheme.Animation.LifecycleOpacityPulse.GetDuration(dot));
-                Assert.Equal(Avalonia.Animation.PlaybackDirection.Alternate,
-                    StrataTheme.Animation.LifecycleOpacityPulse.GetPlaybackDirection(dot));
-                Assert.Equal(StrataTheme.Animation.LifecycleOpacityPulseEasing.Linear,
-                    StrataTheme.Animation.LifecycleOpacityPulse.GetEasing(dot));
 
                 // Titles stay aligned as a mark comes and goes.
-                var plainTitle = Assert.Single(rows[1].GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Classes.Contains("conversation-title"));
-                var olderTitle = Assert.Single(rows[2].GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Classes.Contains("conversation-title"));
-                Assert.Equal(plainTitle.TranslatePoint(default, rows[1])!.Value.X,
-                    olderTitle.TranslatePoint(default, rows[2])!.Value.X, precision: 1);
-                Assert.Equal(0, title.TranslatePoint(default, rows[0])!.Value.X
-                                - plainTitle.TranslatePoint(default, rows[1])!.Value.X, 1);
+                Assert.Equal(Title(1).TranslatePoint(default, rows[1])!.Value.X,
+                    Title(2).TranslatePoint(default, rows[2])!.Value.X, precision: 1);
+                Assert.Equal(title.TranslatePoint(default, rows[0])!.Value.X,
+                    Title(1).TranslatePoint(default, rows[1])!.Value.X, precision: 1);
                 var vm = Assert.IsType<ChatListItemViewModel>(rows[0].DataContext);
                 Assert.Equal(vm.AccessibilityName, Avalonia.Automation.AutomationProperties.GetName(rows[0]));
                 Assert.Contains("Lumi, Review", vm.AccessibilityName);
 
-                // Read while still working: the dot keeps pulsing.
+                // Read while still working: the same mark keeps its beat.
                 vm.HasUnreadMessages = false;
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(StrataTheme.Animation.LifecycleOpacityPulse.GetIsActive(dot));
-                Assert.True(dot.IsEffectivelyVisible);
+                Assert.Same(dot, Mark());
 
-                // Done with a reply waiting: the dot stays, steady.
+                // Done with a reply waiting; the PC tells of background work after it only once it is read.
                 vm.HasUnreadMessages = true;
                 vm.IsSessionActive = false;
                 vm.IsRunning = false;
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(StrataTheme.Animation.LifecycleOpacityPulse.GetIsActive(dot));
-                Assert.True(dot.IsEffectivelyVisible);
+                Assert.Equal("UnreadIndicator", Mark()?.Name);
                 if (search)
                 {
                     Assert.False(working!.IsEffectivelyVisible);
                     Assert.True(preview!.IsEffectivelyVisible);
                     Assert.Equal("last thing said", preview.Text);
                 }
-
-                // Background work after the reply shows once it is read: the desktop's ring at the row's
-                // end, and only one mark at a time.
                 vm.IsSessionActive = true;
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(background.IsEffectivelyVisible);
+                Assert.Equal("UnreadIndicator", Mark()?.Name);
                 vm.HasUnreadMessages = false;
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(background.IsEffectivelyVisible);
-                Assert.False(dot.IsEffectivelyVisible);
-                Assert.Equal(8, background.Bounds.Width);
-                Assert.Equal(8, background.Bounds.Height);
-                vm.IsSessionActive = false;
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(background.IsEffectivelyVisible);
-
-                // Waiting on the user: the desktop's apricot, pulsing while the session is blocked on it.
-                var accent = dot.Background;
+                Assert.Equal("BackgroundChatIndicator", Mark()?.Name);
                 vm.IsAwaitingInput = true;
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(dot.IsEffectivelyVisible);
-                Assert.True(StrataTheme.Animation.LifecycleOpacityPulse.GetIsActive(dot));
-                Assert.Contains("needs-you", dot.Classes);
-                Assert.NotEqual(accent, dot.Background);
-                vm.IsAwaitingInput = false;
-                Dispatcher.UIThread.RunJobs();
+                Assert.Equal("NeedsYouNowIndicator", Mark()?.Name);
 
                 // Read and idle: no mark at all.
-                vm.HasUnreadMessages = false;
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(dot.IsEffectivelyVisible);
+                vm.IsAwaitingInput = false;
+                vm.IsSessionActive = false;
+                Assert.Null(Mark());
             });
     }
 

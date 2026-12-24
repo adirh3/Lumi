@@ -1,0 +1,40 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Sizes of what Lumi draws itself, the same at every density. Both apps merge them after the theme's, and the
+       phone's Density.Touch restates them for a finger. -->
+
+  <!-- ── Over the list of chats ──
+       What waits, summed up; My Lumi's row (its face, its name, when it wrote and what), or the invitation to it. -->
+  <x:Double x:Key="Font.SizeInbox">12</x:Double>
+  <x:Double x:Key="Size.InboxActivity">17</x:Double>
+  <x:Double x:Key="Size.InboxBell">19</x:Double>
+  <x:Double x:Key="Size.CompanionRow">60</x:Double>
+  <x:Double x:Key="Size.CompanionFace">40</x:Double>
+  <CornerRadius x:Key="Radius.CompanionRow">14</CornerRadius>
+  <x:Double x:Key="Font.SizeCompanionName">15</x:Double>
+  <x:Double x:Key="Font.SizeCompanionTime">11</x:Double>
+  <x:Double x:Key="Font.SizeCompanionPreview">12.5</x:Double>
+  <x:Double x:Key="Size.CompanionInviteFace">34</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteTitle">13.5</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteText">12</x:Double>
+  <Thickness x:Key="Padding.CompanionInvite">10,10,30,10</Thickness>
+  <x:Double x:Key="Size.CompanionInviteClose">22</x:Double>
+  <x:Double x:Key="Size.CompanionInviteCloseGlyph">8</x:Double>
+  <Thickness x:Key="Margin.CompanionInviteClose">-26,5,4,0</Thickness>
+
+  <!-- ── The list ──
+       A heading, a chat, a sub-chat under it, the column at a row's end that holds its state, and a parent's pill,
+       which counts its sub-chats. -->
+  <x:Double x:Key="Font.SizeChatGroup">12</x:Double>
+  <Thickness x:Key="Margin.ChatGroup">10,14,10,4</Thickness>
+  <x:Double x:Key="Font.SizeChatRow">14</x:Double>
+  <x:Double x:Key="Font.SizeChatRowSub">12.5</x:Double>
+  <x:Double x:Key="Size.ChatState">12</x:Double>
+  <Thickness x:Key="Margin.ChatState">10,0,0,0</Thickness>
+  <x:Double x:Key="Size.ChatStateGlyph">14</x:Double>
+  <x:Double x:Key="Size.ChatRowPin">12</x:Double>
+  <x:Double x:Key="Font.SizeSubChatPill">11</x:Double>
+  <x:Double x:Key="Size.SubChatPill">20</x:Double>
+  <x:Double x:Key="Size.SubChatPillGlyph">10</x:Double>
+  <x:Double x:Key="Size.SubChatPillChevron">8</x:Double>
+</ResourceDictionary>

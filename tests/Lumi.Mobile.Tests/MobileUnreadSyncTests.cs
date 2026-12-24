@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Lumi.Models;
 using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
@@ -665,29 +666,25 @@ public sealed class MobileUnreadSyncTests
         await using var shell = CreateShell();
         await PairAsync(shell, desktop);
         var row = Assert.Single(Assert.Single(shell.ChatList.Groups).Chats);
-        Assert.False(row.ShowsStateDot);
+        Assert.Equal(ChatListState.Idle, row.ListState);
 
-        // Blocked on a question while it runs: one pulsing apricot dot, and no background ring.
+        // Blocked on a question while it runs.
         await Publish(new RemoteChatListState(chatId, IsRunning: true, IsSessionActive: true, false, IsAwaitingInput: true));
         await WaitAsync(() => row.IsAwaitingInput);
-        Assert.True(row.ShowsStateDot && row.StateDotNeedsYou && row.StateDotPulses);
-        Assert.False(row.ShowsBackgroundActivity);
+        Assert.Equal(ChatListState.NeedsYouNow, row.ListState);
 
-        // Answered and working again: the blue pulse.
+        // Answered and working again.
         await Publish(new RemoteChatListState(chatId, IsRunning: true, IsSessionActive: true, false));
         await WaitAsync(() => !row.IsAwaitingInput);
-        Assert.True(row.StateDotPulses);
-        Assert.False(row.StateDotNeedsYou);
+        Assert.Equal(ChatListState.Working, row.ListState);
 
-        // An unread reply that asks for input: a still apricot dot, which turns blue once the form is gone.
+        // An unread reply that asks for input, which is only unread once the form is gone.
         await Publish(new RemoteChatListState(chatId, false, false, true, ReplyAwaitsInput: true));
         await WaitAsync(() => row.ReplyAwaitsInput && row.HasUnreadMessages);
-        Assert.True(row.ShowsStateDot && row.StateDotNeedsYou);
-        Assert.False(row.StateDotPulses);
+        Assert.Equal(ChatListState.ReplyNeedsInput, row.ListState);
         await Publish(new RemoteChatListState(chatId, false, false, true));
         await WaitAsync(() => !row.ReplyAwaitsInput);
-        Assert.True(row.ShowsStateDot);
-        Assert.False(row.StateDotNeedsYou);
+        Assert.Equal(ChatListState.Unread, row.ListState);
 
         Task Publish(RemoteChatListState state) => desktop.PushAsync(RemoteProtocol.Events.ChatListState,
             JsonSerializer.Serialize(state, RemoteJsonContext.Default.RemoteChatListState));

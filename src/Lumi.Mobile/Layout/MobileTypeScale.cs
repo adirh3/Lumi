@@ -48,8 +48,19 @@ public static class MobileTypeScale
         "Font.SizeMessageMeta",
         "Font.SizeMessageFile",
         "Font.SizeMessageFileMeta",
+        "Font.SizeInbox",
+        "Font.SizeCompanionName",
+        "Font.SizeCompanionTime",
+        "Font.SizeCompanionPreview",
+        "Font.SizeCompanionInviteTitle",
+        "Font.SizeCompanionInviteText",
+        "Font.SizeChatGroup",
+        "Font.SizeChatRow",
+        "Font.SizeChatRowSub",
+        "Font.SizeSubChatPill",
         "Mobile.Sheet.TitleSize",
-        "Mobile.Place.TitleSize"
+        "Mobile.Place.TitleSize",
+        "Mobile.Place.NameSize"
     ];
 
     /// <summary>

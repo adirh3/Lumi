@@ -294,11 +294,10 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             // One line, as the desktop's rows: the title alone at a thumb's height. The date groups say
             // when a chat last moved, so the row carries no time.
             var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("drawer-conversation"));
+                .Single(button => button.Classes.Contains("chat-row"));
             Assert.Contains("selected", row.Classes);
             Assert.InRange(row.Bounds.Height, 48, 52);
-            var title = row.GetVisualDescendants().OfType<TextBlock>()
-                .Single(text => text.Classes.Contains("conversation-title"));
+            var title = Required<TextBlock>(row, "ChatTitleText");
             Assert.Equal("A useful conversation", title.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, title.TextTrimming);
             Assert.Equal(new[] { title }, row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible));
@@ -337,7 +336,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var picker = Required<Button>(view, "DrawerProjectButton");
             Assert.True(shortcut.Bounds.Height >= 48);
             Assert.True(shortcut.TranslatePoint(new Point(0, shortcut.Bounds.Height), picker)!.Value.Y < 0);
-            Assert.Equal(companion.Preview, Required<TextBlock>(shortcut, "DrawerMyLumiPreview").Text);
+            Assert.Equal(companion.Preview, Required<TextBlock>(shortcut, "MyLumiRowPreview").Text);
             Tap(window, picker);
             await Task.Delay(260);
             Pump(window);
@@ -445,7 +444,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
 
             // Meeting it: the sheet rises over the list, says what it is for, and ends in hello.
-            var invite = Required<Button>(view, "DrawerMeetMyLumi");
+            var invite = Required<Button>(view, "MyLumiInviteButton");
             Assert.True(Required<Button>(view, "DrawerProjectButton")
                 .TranslatePoint(default, invite)!.Value.Y >= invite.Bounds.Height);
             Tap(window, invite);
@@ -604,11 +603,11 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var list = Required<ItemsControl>(view, "DrawerChatGroups");
             var origin = list.TranslatePoint(default, window);
             Assert.DoesNotContain(list.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Pinned");
-            Assert.True(Required<PathIcon>(list, "ChatRowPin").IsEffectivelyVisible);
+            Assert.True(Required<Button>(list, "ChatPinButton").IsEffectivelyVisible);
             Assert.True(bell.Bounds.Height >= 48 && bell.Bounds.Width >= 48);
-            Assert.False(Required<StackPanel>(bell, "DrawerInboxActivity").IsEffectivelyVisible);
-            Assert.Equal("1 needs you", Required<TextBlock>(bell, "DrawerInboxLabel").Text);
-            Assert.Contains("needs-you", Required<Border>(bell, "DrawerInboxDot").Classes);
+            Assert.False(Required<StackPanel>(bell, "NotificationActivity").IsEffectivelyVisible);
+            Assert.Equal("1 needs you", Required<TextBlock>(bell, "UnreadSummaryLabel").Text);
+            Assert.Contains("pending", Required<Border>(bell, "NotificationStatusDot").Classes);
             TouchTap(window, HitPoint(window, bell, null));
             await Task.Delay(280);
             PumpFrame(window);
@@ -635,7 +634,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 1, [reply]) });
             shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true });
             PumpFrame(window);
-            Assert.Equal("1 unread", Required<TextBlock>(bell, "DrawerInboxLabel").Text);
+            Assert.Equal("1 unread", Required<TextBlock>(bell, "UnreadSummaryLabel").Text);
             TouchTap(window, HitPoint(window, bell, null));
             await Task.Delay(280);
             PumpFrame(window);
@@ -665,8 +664,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             await Task.Delay(280);
             PumpFrame(window);
             var bell = Required<Button>(view, "DrawerInboxButton");
-            Assert.True(Required<StackPanel>(bell, "DrawerInboxActivity").IsEffectivelyVisible);
-            Assert.Equal("2", Required<TextBlock>(bell, "DrawerInboxActivityCount").Text);
+            Assert.True(Required<StackPanel>(bell, "NotificationActivity").IsEffectivelyVisible);
+            Assert.Equal("2", Required<TextBlock>(bell, "NotificationActivityCount").Text);
             Assert.Contains("2 active · 1 paused", AutomationProperties.GetName(bell));
             TouchTap(window, HitPoint(window, bell, null));
             await Task.Delay(280);
@@ -693,7 +692,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var splitWidth = resume.Bounds.Width;
             shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 0, []) { PausedCount = 3 } });
             PumpFrame(window);
-            Assert.Equal("3", Required<TextBlock>(bell, "DrawerInboxActivityCount").Text);
+            Assert.Equal("3", Required<TextBlock>(bell, "NotificationActivityCount").Text);
             Assert.Equal("3", Required<TextBlock>(resume, "InboxResumeAllCount").Text);
             Assert.False(Required<Button>(view, "InboxPauseAllButton").IsEffectivelyVisible);
             Assert.True(resume.Bounds.Width > splitWidth);
@@ -4989,7 +4988,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetName(button)?.StartsWith("Actions for ") == true);
             var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("drawer-conversation"));
+                .Single(button => button.Classes.Contains("chat-row"));
             Assert.True(row.Bounds.Width >= drawer.Bounds.Width - 26);
             Assert.True(InputElement.GetIsHoldingEnabled(row));
             var center = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;

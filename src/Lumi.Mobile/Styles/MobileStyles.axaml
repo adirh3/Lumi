@@ -86,7 +86,7 @@
   <Style Selector="Button /template/ Border#PART_Surface">
     <Setter Property="RenderTransform" Value="scale(1)" />
   </Style>
-  <Style Selector="Button:not(.drawer-chat):not(.list-row):not(.place) /template/ Border#PART_Surface">
+  <Style Selector="Button:not(.chat-row):not(.list-row):not(.place) /template/ Border#PART_Surface">
     <Setter Property="Transitions">
       <Transitions>
         <BrushTransition Property="Background" Duration="0:0:0.12" />

@@ -790,7 +790,7 @@ public static class TranscriptItemFactory
             new CompanionEventItemViewModel(item, sender),
         RemoteProtocol.ItemKinds.User when item.InteractionReceipt is null => new CompanionBubbleItemViewModel(item, companion, messages),
         RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.File => new CompanionBubbleItemViewModel(item, companion, messages),
-        RemoteProtocol.ItemKinds.Chat => new CompanionChatCardItemViewModel(item, companion.OpenChat),
+        RemoteProtocol.ItemKinds.Chat => new CompanionChatCardItemViewModel(item, companion),
         _ => null
     };
 

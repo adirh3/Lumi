@@ -165,23 +165,17 @@ public sealed class OpenCanvasDesignTests
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.Text == "Conversations");
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Control>(), control => control.Name == "DrawerToggleButton");
-            foreach (var row in drawer.GetVisualDescendants().OfType<Button>()
-                         .Where(button => button.Classes.Contains("drawer-chat")))
-                Assert.Equal(default, row.BorderThickness);
-            foreach (var row in drawer.GetVisualDescendants().OfType<Button>()
-                         .Where(button => button.Classes.Contains("drawer-conversation")
-                                          && button.DataContext is ChatListItemViewModel chatRow
-                                          && !chatRow.IsRunning && !chatRow.HasBackgroundActivity))
+            var rows = drawer.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("chat-row")).ToList();
+            Assert.NotEmpty(rows);
+            foreach (var row in rows)
             {
-                // One line: the title alone, as on the desktop; only a pinned chat adds its quiet pin.
+                // One line: the title alone, without the project the desktop names under it; only a pinned chat adds
+                // its quiet pin.
                 var item = (ChatListItemViewModel)row.DataContext!;
-                Assert.True(Required<TextBlock>(row, "ChatRowTitle").IsEffectivelyVisible);
-                Assert.DoesNotContain(row.GetVisualDescendants().OfType<Control>(),
-                    control => control.Name is "ChatRowDetail" or "ChatRowPreview" or "ChatRowProject" or "ChatRowTime");
-                Assert.DoesNotContain(row.GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.IsEffectivelyVisible && text.Name != "ChatRowTitle");
-                Assert.DoesNotContain(row.GetVisualDescendants().OfType<PathIcon>(),
-                    icon => icon.IsEffectivelyVisible && !(icon.Name == "ChatRowPin" && item.IsPinned));
+                Assert.Equal(default, row.BorderThickness);
+                Assert.Equal("ChatTitleText", Assert.Single(row.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible).Name);
+                Assert.Equal(item.IsPinned, Required<Button>(row, "ChatPinButton").IsEffectivelyVisible);
             }
 
             model.ShowPageCommand.Execute("Settings");

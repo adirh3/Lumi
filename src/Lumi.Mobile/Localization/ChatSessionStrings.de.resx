@@ -108,8 +108,6 @@
   <data name="NewSubChat" xml:space="preserve"><value>Neuer Unter-Chat</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>Auf oberste Ebene verschieben</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>Unter-Chat von {0}</value></data>
-  <data name="ShowSubChats" xml:space="preserve"><value>Unter-Chats einblenden</value></data>
-  <data name="HideSubChats" xml:space="preserve"><value>Unter-Chats ausblenden</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Dieses Gespräch und sein Unter-Chat werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Dieses Gespräch und seine {0} Unter-Chats werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="PinChat" xml:space="preserve"><value>Chat anheften</value></data>
@@ -809,7 +807,6 @@
   <data name="CompanionEdited" xml:space="preserve"><value>Bearbeitet</value></data>
   <data name="CompanionYesterday" xml:space="preserve"><value>Gestern</value></data>
   <data name="CompanionWorking" xml:space="preserve"><value>prüft gerade etwas…</value></data>
-  <data name="CompanionOpenChat" xml:space="preserve"><value>{0} öffnen</value></data>
   <data name="CompanionChatUpdate" xml:space="preserve"><value>Update aus „{0}“</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>Update aus einem anderen Chat</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>Art</value></data>
@@ -889,9 +886,6 @@
   <data name="CommentsClear" xml:space="preserve"><value>Alle entfernen</value></data>
   <data name="CommentsPlaceholder" xml:space="preserve"><value>Nachricht hinzufügen oder Kommentare senden…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>Mein Lumi</value></data>
-  <data name="CompanionMeet" xml:space="preserve"><value>Lerne deinen Lumi kennen</value></data>
-  <data name="CompanionInviteBody" xml:space="preserve"><value>Ein eigener Lumi, dem du einfach schreiben kannst</value></data>
-  <data name="CompanionNotNow" xml:space="preserve"><value>Nicht jetzt</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>Meinen Lumi bearbeiten</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>Such mir einen Namen, ein Gesicht und eine Art zu reden aus. Du kannst alles später ändern.</value></data>
   <data name="CompanionSayHello" xml:space="preserve"><value>Hallo sagen</value></data>
@@ -1052,4 +1046,28 @@
   <data name="DiffTruncated" xml:space="preserve"><value>Es wird nur der Anfang dieser Änderungen angezeigt.</value></data>
   <data name="FileChange_Created" xml:space="preserve"><value>Erstellt</value></data>
   <data name="FileChange_Modified" xml:space="preserve"><value>Geändert</value></data>
+  <data name="ChatHover_StateInput" xml:space="preserve"><value>Wartet auf deine Eingabe</value></data>
+  <data name="ChatHover_StateReplyInput" xml:space="preserve"><value>Antwort braucht deine Eingabe</value></data>
+  <data name="ChatHover_StateWorking" xml:space="preserve"><value>Arbeitet</value></data>
+  <data name="ChatHover_StateBackground" xml:space="preserve"><value>Läuft im Hintergrund</value></data>
+  <data name="ChatHover_StateUnread" xml:space="preserve"><value>Neue Antwort</value></data>
+  <data name="ChatHover_StateIdle" xml:space="preserve"><value>Auf dem neuesten Stand</value></data>
+  <data name="Chat_Paused" xml:space="preserve"><value>Chat pausiert</value></data>
+  <data name="MyLumi_React" xml:space="preserve"><value>Reagieren</value></data>
+  <data name="MyLumi_Reply" xml:space="preserve"><value>Antworten</value></data>
+  <data name="MyLumi_Edit" xml:space="preserve"><value>Bearbeiten</value></data>
+  <data name="MyLumi_Copy" xml:space="preserve"><value>Kopieren</value></data>
+  <data name="Chat_ShowSubChats" xml:space="preserve"><value>Unter-Chats einblenden</value></data>
+  <data name="Chat_HideSubChats" xml:space="preserve"><value>Unter-Chats ausblenden</value></data>
+  <data name="Menu_Pin" xml:space="preserve"><value>Anheften</value></data>
+  <data name="Menu_Unpin" xml:space="preserve"><value>Lösen</value></data>
+  <data name="Menu_MarkAsRead" xml:space="preserve"><value>Als gelesen markieren</value></data>
+  <data name="Menu_MarkAsUnread" xml:space="preserve"><value>Als ungelesen markieren</value></data>
+  <data name="Menu_Rename" xml:space="preserve"><value>Umbenennen</value></data>
+  <data name="Menu_NewSubChat" xml:space="preserve"><value>Neuer Unter-Chat</value></data>
+  <data name="Menu_MoveToTopLevel" xml:space="preserve"><value>Auf oberste Ebene verschieben</value></data>
+  <data name="Menu_Delete" xml:space="preserve"><value>Löschen</value></data>
+  <data name="MyLumi_InviteTitle" xml:space="preserve"><value>Lerne deinen Lumi kennen</value></data>
+  <data name="MyLumi_InviteBody" xml:space="preserve"><value>Ein eigener Lumi, dem du einfach schreiben kannst</value></data>
+  <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>Nicht jetzt</value></data>
 </root>

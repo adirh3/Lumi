@@ -43,8 +43,7 @@ public sealed class AnimationLifecycleRegressionTests
         new("Views/ChatView.axaml", "#ComposerGitChip Button.refreshing sc|StrataLineIcon.git-icon", 1, 0.25, 0.9, "Alternate"),
         new("../Lumi.UI/Styles/WorkCards.axaml", "#Transcript Border#SingleStepLine.single-step-line", 1, 0.35, 1.6, Easing: "SineEaseInOut"),
         new("Views/MainWindow.axaml", "Border#PillBusyDot", 1, 0.3, 1.2, "Alternate"),
-        new("Views/MainWindow.axaml", "Border#BusyIndicator", 1, 0.3, 1.2, "Alternate"),
-        new("Views/MainWindow.axaml", "Border#NeedsYouNowIndicator", 1, 0.35, 0.9, "Alternate"),
+        new("../Lumi.UI/Styles/ChatRows.axaml", "lc|ChatRowContent Border.subchat-pill-dot.pulse", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#ChatHoverCard Border.chat-state-dot.live", 1, 0.3, 1.2, "Alternate"),
         new("Views/MainWindow.axaml", "Border#ProjectBusyIndicator", 1, 0.3, 1.2, "Alternate"),
     ];

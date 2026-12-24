@@ -3,13 +3,19 @@
              xmlns:mobile="using:Lumi.Mobile.Views"
              xmlns:layout="using:Lumi.Mobile.Layout"
              xmlns:sc="using:StrataTheme.Controls"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:views="using:Lumi.Views"
+             xmlns:vm="using:Lumi.ViewModels"
              x:Class="Lumi.Views.RemoteChatHost"
+             Classes.compact="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCompactDensity}"
              FontFamily="{DynamicResource Font.Family}" FontSize="{DynamicResource Font.SizeBody}"
              TextOptions.TextRenderingMode="Antialias">
   <UserControl.Resources>
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <ResourceInclude Source="avares://Lumi.Mobile/Styles/Icons.Mobile.axaml" />
+        <!-- Text, controls and accents are the window's own (the phone's are in Palette.Phone); these are only what
+             the shell draws itself. -->
         <ResourceDictionary>
           <ResourceDictionary.ThemeDictionaries>
             <ResourceInclude x:Key="Dark" Source="avares://Lumi.Mobile/Styles/Colors.Mobile.Dark.axaml" />
@@ -24,6 +30,11 @@
       <SolidColorBrush x:Key="Brush.NavigationEdgeTop" Color="Transparent" />
       <SolidColorBrush x:Key="Brush.NavigationEdgeBottom" Color="Transparent" />
       <SolidColorBrush x:Key="Brush.PageEdgeTop" Color="Transparent" />
+      <!-- And in its greys. -->
+      <SolidColorBrush x:Key="Brush.ChatCanvas" Color="{DynamicResource Color.Surface1}" />
+      <SolidColorBrush x:Key="Brush.NavigationControl" Color="{DynamicResource Color.ControlDefault}" />
+      <SolidColorBrush x:Key="Brush.ChatRowSelected" Color="{DynamicResource Color.SubtlePressed}" />
+      <BoxShadows x:Key="Shadow.Island">0 18 44 0 #14000000, 0 3 12 0 #0A000000</BoxShadows>
 
       <!-- Inherit Strata's desktop type, spacing and controls. Only the companion shell's own
            measurements need desktop values; importing Density.Touch would override both. -->
@@ -34,8 +45,18 @@
       <x:Double x:Key="Touch.RowHeight">38</x:Double>
       <x:Double x:Key="Touch.IconSize">18</x:Double>
       <x:Double x:Key="Mobile.Place.TitleSize">17</x:Double>
-      <x:Double x:Key="Mobile.Place.IconSize">18</x:Double>
-      <Thickness x:Key="Mobile.Place.Padding">10,0</Thickness>
+      <!-- The places, as the window's own bar has them. -->
+      <x:Double x:Key="Mobile.Place.IconSize">15</x:Double>
+      <x:Double x:Key="Mobile.Place.NameSize">12</x:Double>
+      <x:Double x:Key="Mobile.Place.NameLead">6</x:Double>
+      <x:Double x:Key="Mobile.Place.NameTrail">0</x:Double>
+      <x:Double x:Key="Mobile.Place.Width">31</x:Double>
+      <x:Double x:Key="Mobile.Place.Height">30</x:Double>
+      <x:Double x:Key="Mobile.Place.Spacing">3</x:Double>
+      <Thickness x:Key="Mobile.Place.Padding">8,0</Thickness>
+      <SolidColorBrush x:Key="Brush.PlacesGlass" Color="{DynamicResource Color.Surface1}" Opacity="0.4" />
+      <SolidColorBrush x:Key="Brush.PlacesRim" Color="{DynamicResource Color.TextPrimary}" Opacity="0.06" />
+      <BoxShadows x:Key="Shadow.Places">0 1 6 0 #16000000</BoxShadows>
       <Thickness x:Key="Mobile.Navigation.HeaderMargin">12,8,12,6</Thickness>
       <Thickness x:Key="Mobile.Page.HeaderMargin">14,10,14,8</Thickness>
       <Thickness x:Key="Mobile.Page.ContentMargin">14,0,14,14</Thickness>
@@ -43,11 +64,11 @@
       <Thickness x:Key="Mobile.Setup.ContentMargin">18,20,18,18</Thickness>
       <!-- The sidebar's two lines, as beside local chats: words and glyphs start and end 18 px from its
            edges, and surfaces 8 px. -->
-      <Thickness x:Key="Mobile.Drawer.HeaderMargin">18,8,18,6</Thickness>
-      <Thickness x:Key="Mobile.Drawer.ChatHeaderMargin">0,8,-14,0</Thickness>
+      <Thickness x:Key="Mobile.Drawer.HeaderMargin">18,2,18,6</Thickness>
+      <x:Double x:Key="Mobile.Drawer.HeaderRowHeight">34</x:Double>
+      <Thickness x:Key="Mobile.Drawer.ChatHeaderMargin">0,12,-10,0</Thickness>
       <Thickness x:Key="Mobile.Drawer.RowMargin">8,1</Thickness>
       <Thickness x:Key="Mobile.Drawer.RowPadding">10,6,8,6</Thickness>
-      <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">18,14,18,4</Thickness>
       <CornerRadius x:Key="Mobile.Island.CornerRadius">18</CornerRadius>
       <x:Double x:Key="Chat.ReadingColumnWidth">900</x:Double>
       <!-- The desktop's column has its gutters outside it, so lines break where the desktop's do. -->
@@ -76,6 +97,10 @@
     </Style>
     <Style Selector="ScrollViewer.content-under-footer">
       <Setter Property="OpacityMask" Value="{DynamicResource Sidebar.ListFade}" />
+    </Style>
+    <!-- Compact rows go without their project, as the window's own do. -->
+    <Style Selector="views|RemoteChatHost.compact lc|FitRowPanel.chat-row-meta">
+      <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Button.touch:not(.icon)">
       <Setter Property="Padding" Value="10,6" />

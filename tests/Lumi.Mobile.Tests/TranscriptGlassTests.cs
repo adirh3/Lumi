@@ -100,20 +100,23 @@ public sealed class TranscriptGlassTests
     }
 
     /// <summary>
-    /// The cards of Lumi's work and what surrounds a message are the desktop's; only their sizes are the phone's
-    /// own. A size it doesn't restate, or restates under a name they no longer read, would quietly be a mouse's.
+    /// The cards of Lumi's work, what surrounds a message and the list of chats are the desktop's; only their sizes
+    /// are the phone's own. A size it doesn't restate, or restates under a name they no longer read, would quietly be
+    /// a mouse's.
     /// </summary>
     [Fact]
     public async Task EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize()
     {
         using var session = HeadlessMobileSession.Start();
-        List<string> shared = [], touch = [];
+        List<string> own = [], shared = [], touch = [];
         await session.Dispatch(() =>
         {
-            shared = [.. Sizes("StrataTheme/Tokens/Geometry.axaml").Concat(Sizes("StrataTheme/Tokens/Typography.axaml")).Order()];
-            touch = [.. Sizes("Lumi.Mobile/Styles/Density.Touch.axaml").Order()];
+            own = [.. Keys("Lumi.UI/Styles/Sizes.axaml")];
+            shared = [.. Keys("StrataTheme/Tokens/Geometry.axaml").Concat(Keys("StrataTheme/Tokens/Typography.axaml"))
+                .Where(IsStratas).Concat(own).Order()];
+            touch = [.. Keys("Lumi.Mobile/Styles/Density.Touch.axaml").Where(IsShared).Order()];
         }, CancellationToken.None);
-        Assert.NotEmpty(shared);
+        Assert.NotEmpty(own);
         Assert.Equal(shared, touch);
         // The letter in a mark keeps the size its tile has.
         Assert.Equal(
@@ -121,10 +124,37 @@ public sealed class TranscriptGlassTests
                                && key is not ("Font.SizeWorkAgent" or "Font.SizeWorkAgentMark" or "Font.SizeMessageMark")),
             MobileTypeScale.Keys.Concat(MobileTypeScale.LineHeightKeys.Select(pair => pair.LineHeight)).Where(IsShared).Order());
 
-        static IEnumerable<string> Sizes(string file) =>
-            ((ResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"avares://{file}"))).Keys.OfType<string>().Where(IsShared);
+        static IEnumerable<string> Keys(string file) =>
+            ((ResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"avares://{file}"))).Keys.OfType<string>();
 
-        static bool IsShared(string key) => key.Contains("Work", StringComparison.Ordinal) || key.Contains("Message", StringComparison.Ordinal);
+        static bool IsStratas(string key) => key.Contains("Work", StringComparison.Ordinal) || key.Contains("Message", StringComparison.Ordinal);
+
+        bool IsShared(string key) => IsStratas(key) || own.Contains(key);
+    }
+
+    /// <summary>
+    /// Another computer's chats show in a desktop's window with that window's own colors. So the phone's values for the
+    /// theme's colors are apart from what its shell draws itself, which is all a window takes over.
+    /// </summary>
+    [Theory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public async Task ThePhonesOwnColorsStayApartFromTheThemesThatItRestates(string theme)
+    {
+        using var session = HeadlessMobileSession.Start();
+        HashSet<object> themes = [], restated = [], own = [];
+        await session.Dispatch(() =>
+        {
+            themes = Keys($"StrataTheme/Tokens/Colors.{theme}.axaml");
+            restated = Keys($"Lumi.Mobile/Styles/Palette.Phone.{theme}.axaml");
+            own = Keys($"Lumi.Mobile/Styles/Colors.Mobile.{theme}.axaml");
+        }, CancellationToken.None);
+        // The canvas is the phone's: a window leaves it clear, so its own material shows.
+        Assert.Equal(["Brush.Canvas"], restated.Except(themes));
+        Assert.NotEmpty(own);
+        Assert.Empty(own.Intersect(themes));
+
+        static HashSet<object> Keys(string file) => [.. ((ResourceDictionary)AvaloniaXamlLoader.Load(new Uri($"avares://{file}"))).Keys];
     }
 
     [Fact]

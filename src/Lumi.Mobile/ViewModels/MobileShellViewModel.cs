@@ -415,6 +415,8 @@ public sealed partial class MobileShellViewModel :
         ChatList.ChatRemoved += OnChatRemoved;
         ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox);
         ChatList.Rebuilt += RefreshOpenChatFamily;
+        ChatList.Rebuilt += Chat.FollowLinkedChats;
+        Chat.FindChat = ChatList.FindChat;
         ChatList.Rebuilt += () => OnPropertyChanged(nameof(ShowConnectionBanner));
         SearchChatList.ChatActivated += OnSearchResultActivated;
         Client.StreamFrameReceived += OnFrameReceived;
@@ -1379,8 +1381,7 @@ public sealed partial class MobileShellViewModel :
         if (OpenChatRow() is not { } chat)
             return;
         Chat.IsRunSettingsSheetOpen = false;
-        OpenChatActions(chat);
-        RenameActionChat();
+        RenameChat(chat);
     }
 
     [RelayCommand]
@@ -1389,8 +1390,34 @@ public sealed partial class MobileShellViewModel :
         if (OpenChatRow() is not { } chat)
             return;
         Chat.IsRunSettingsSheetOpen = false;
+        DeleteChat(chat);
+    }
+
+    // What the menu a pointer opens on a row does with its chat. Renaming and deleting ask something first, in the
+    // sheet a long press opens.
+    [RelayCommand]
+    private void RenameChat(ChatListItemViewModel? chat)
+    {
+        OpenChatActions(chat);
+        RenameActionChat();
+    }
+
+    [RelayCommand]
+    private void DeleteChat(ChatListItemViewModel? chat)
+    {
         OpenChatActions(chat);
         DeleteActionChat();
+    }
+
+    [RelayCommand]
+    private async Task ToggleReadStateAsync(ChatListItemViewModel? chat)
+    {
+        if (chat is null || !SupportsChatReadState || !IsConnected)
+            return;
+        var open = Chat.ChatId;
+        var result = await SendReadStateCommandAsync(chat.Id, BuildReadStateCommand(chat.Id, !chat.HasUnreadMessages));
+        if (!result.Ok && Chat.ChatId == open)
+            Chat.ErrorText = result.Error ?? Strings.Get("ActionIncomplete");
     }
 
     [RelayCommand]
@@ -1399,8 +1426,17 @@ public sealed partial class MobileShellViewModel :
         if (!CanManageOpenChat || OpenChatSummary is not { } chat)
             return;
         Chat.IsRunSettingsSheetOpen = false;
-        var chatId = chat.Id;
-        var pinned = !chat.IsPinned;
+        await SetPinnedAsync(chat.Id, !chat.IsPinned);
+    }
+
+    /// <summary>A row's own pin, which shows under a pointer.</summary>
+    [RelayCommand]
+    private Task TogglePinAsync(ChatListItemViewModel? chat) =>
+        chat is null || !IsConnected ? Task.CompletedTask : SetPinnedAsync(chat.Id, !chat.IsPinned);
+
+    private async Task SetPinnedAsync(Guid chatId, bool pinned)
+    {
+        var open = Chat.ChatId;
         var result = await SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.PinChat)
             .With("chatId", chatId.ToString()).With("pinned", pinned.ToString()));
         if (result.Ok)
@@ -1409,7 +1445,7 @@ public sealed partial class MobileShellViewModel :
             if (_adoptedChatSummary is { } adopted && adopted.Id == chatId)
                 adopted.IsPinned = pinned;
         }
-        else if (Chat.ChatId == chatId)
+        else if (Chat.ChatId == open)
             Chat.ErrorText = result.Error ?? Strings.Get("ActionIncomplete");
         OnPropertyChanged(nameof(OpenChatPinLabel));
     }

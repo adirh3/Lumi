@@ -15,7 +15,9 @@
     <ResourceDictionary>
       <ResourceDictionary.MergedDictionaries>
         <!-- Metrics only. Layered after StrataTheme so touch sizing wins over the desktop density. -->
+        <ResourceInclude Source="avares://Lumi.UI/Styles/Sizes.axaml" />
         <ResourceInclude Source="avares://Lumi.Mobile/Styles/Density.Touch.axaml" />
+        <ResourceInclude Source="avares://Lumi.UI/Styles/Icons.axaml" />
         <ResourceInclude Source="avares://Lumi.Mobile/Styles/Icons.Mobile.axaml" />
 
         <!--
@@ -28,6 +30,12 @@
           resolve reliably: the dark set won in both variants, so the page background stayed black
           while Strata-owned surfaces around it turned white.
         -->
+        <ResourceDictionary>
+          <ResourceDictionary.ThemeDictionaries>
+            <ResourceInclude x:Key="Dark" Source="avares://Lumi.Mobile/Styles/Palette.Phone.Dark.axaml" />
+            <ResourceInclude x:Key="Light" Source="avares://Lumi.Mobile/Styles/Palette.Phone.Light.axaml" />
+          </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
         <ResourceDictionary>
           <ResourceDictionary.ThemeDictionaries>
             <ResourceInclude x:Key="Dark" Source="avares://Lumi.Mobile/Styles/Colors.Mobile.Dark.axaml" />

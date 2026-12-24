@@ -1010,7 +1010,7 @@ public sealed class MobileShellViewTests
             Assert.False(Assert.IsType<StrataChatComposer>(Named(window, "Composer")).IsBusy);
             Assert.False(Assert.IsType<StrataTypingIndicator>(Named(window, "ChatTyping")).IsActive);
             Assert.Contains(window.GetVisualDescendants().OfType<Control>(), control =>
-                control.Name == "BackgroundActivityIndicator" && control.IsEffectivelyVisible);
+                control.Name == "BackgroundChatIndicator" && control.IsEffectivelyVisible);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), control =>
                 control.Name == "BusyIndicator" && control.IsEffectivelyVisible);
 

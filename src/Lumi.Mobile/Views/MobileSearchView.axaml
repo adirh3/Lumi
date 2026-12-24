@@ -4,7 +4,8 @@
              xmlns:views="using:Lumi.Mobile.Views"
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:textInput="using:Avalonia.Input.TextInput"
-             xmlns:sa="using:StrataTheme.Animation"
+             xmlns:conv="using:Lumi.Converters"
+             xmlns:lc="using:Lumi.Views.Controls"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:behaviors="using:Lumi.Mobile.Behaviors"
              x:Class="Lumi.Mobile.Views.MobileSearchView"
@@ -185,15 +186,7 @@
                       <TextBlock Text="{Binding Title}" Classes="conversation-title"
                                  FontSize="{DynamicResource Font.SizeBody}"
                                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      <Panel Grid.Column="1" Grid.RowSpan="2" Classes="chat-row-state">
-                        <Border Classes="chat-row-dot" Classes.needs-you="{Binding StateDotNeedsYou}"
-                                IsVisible="{Binding ShowsStateDot}"
-                                sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
-                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" IsVisible="{Binding ShowsPause}" />
-                        <Border x:Name="BackgroundActivityIndicator" Classes="chat-row-background"
-                                IsVisible="{Binding ShowsBackgroundActivity}"
-                                AutomationProperties.Name="{x:Static loc:ChatSessionStrings.ReadyWithBackgroundActivity}" />
-                      </Panel>
+                      <lc:ChatStateMark Grid.Column="1" Grid.RowSpan="2" State="{Binding ListState}" />
                       <DockPanel Grid.Row="1">
                         <DockPanel.IsVisible>
                           <MultiBinding Converter="{x:Static BoolConverters.Or}">
@@ -210,7 +203,7 @@
                                 IsVisible="{Binding IsSubChat}"
                                 AutomationProperties.Name="{Binding ParentChatTitle, StringFormat={loc:Str SubChatOf}}">
                           <StackPanel Orientation="Horizontal" Spacing="4">
-                            <PathIcon Data="{DynamicResource Mobile.Icon.SubChat}" />
+                            <PathIcon Data="{DynamicResource Icon.SubChat}" />
                             <TextBlock Text="{Binding ParentChatTitle}" />
                           </StackPanel>
                         </Border>
@@ -224,7 +217,7 @@
                         <Grid DockPanel.Dock="Left" ColumnDefinitions="Auto,*" ColumnSpacing="3" MaxWidth="110"
                               IsVisible="{Binding HasTag}" Margin="0,0,6,0">
                           <sc:StrataLineIcon Width="15" Height="15" Data="{x:Static sc:StrataIcons.Tag}"
-                                             StrokeThickness="1.9" Foreground="{Binding TagBrush}" />
+                                             StrokeThickness="1.9" Foreground="{Binding TagColor, Converter={x:Static conv:ChatTagBrushConverter.Instance}}" />
                           <TextBlock Grid.Column="1" Text="{Binding TagName}" Classes="history-meta" />
                         </Grid>
                         <TextBlock Classes="conversation-preview"

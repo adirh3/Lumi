@@ -1,4 +1,7 @@
+using System.Collections;
 using System.Diagnostics;
+using System.Globalization;
+using System.Windows.Input;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -6,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -17,7 +21,23 @@ public sealed record CompanionBubbleContext(
     Action<CompanionBubbleItemViewModel, string> React,
     Action<string> Copy,
     Action<Guid, string> OpenChat,
-    Func<RemoteAttachment, Task<Bitmap?>>? Picture = null);
+    Func<RemoteAttachment, Task<Bitmap?>>? Picture = null)
+{
+    public Action<TranscriptItemViewModel>? Reply { get; init; }
+    public Action<TranscriptItemViewModel>? Edit { get; init; }
+    public Action<RemoteAttachment>? OpenFile { get; init; }
+
+    /// <summary>A chat as it stands now, when the phone's list has it.</summary>
+    public Func<Guid, IChatState?>? FindChat { get; init; }
+}
+
+/// <summary>A picture Lumi shared, whole in its bubble. A tap opens it.</summary>
+public sealed class SharedPictureViewModel(Bitmap image, RemoteAttachment file, Action<RemoteAttachment>? open)
+{
+    public Bitmap Image => image;
+    public string FileName => file.FileName;
+    public ICommand? OpenCommand { get; } = MessageSource.CommandFor(open, file);
+}
 
 /// <summary>
 /// The pictures My Lumi shared in the open chat, each brought over from the PC and decoded once. The phone builds its
@@ -139,15 +159,16 @@ public sealed class CompanionPictures(Func<RemoteAttachment, CancellationToken, 
 /// A row of My Lumi's chat that reads as a message: a bubble, a chat card, a quiet event line. After a pause in
 /// the conversation the first row carries the time above it, as messaging apps show it.
 /// </summary>
-public interface ICompanionRow
+public interface ICompanionRow : ICompanionItem
 {
     DateTimeOffset? Timestamp { get; }
 
     /// <summary>The row starts an exchange: a message of the user's, or a wake. The time goes over these.</summary>
     bool StartsExchange { get; }
 
-    string? TimeHeader { get; set; }
+    new string? TimeHeader { get; set; }
 }
+
 /// <summary>
 /// My Lumi's face as the PC describes it: an emoji on one of the shared gradients, or Lumi's own mark, with the
 /// manner the user gave it (its id; the phone words it).
@@ -186,9 +207,12 @@ public sealed record CompanionFace(string Name, string? Glyph, IBrush Background
 /// One bubble in My Lumi: a message of the user's (right) or of Lumi's (left), a file Lumi shared, or one of its
 /// charts or cards, with its reaction, quote and receipt, drawn by the same Strata bubble as on the PC.
 /// </summary>
-public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewModel, ICompanionRow
+public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewModel, ICompanionRow, ICompanionBubble
 {
     private readonly CompanionBubbleContext _context;
+    private readonly ICommand _react;
+    private readonly ICommand? _reply;
+    private readonly ICommand _copy;
     private int _pictureVersion;
 
     [ObservableProperty]
@@ -215,12 +239,16 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
         _context = context;
         OpenActionsCommand = MessageSource.CommandFor(messages?.OpenActions, this);
         IsOutgoing = item.Kind == RemoteProtocol.ItemKinds.User;
-        ReactCommand = new RelayCommand<string>(emoji =>
+        _react = new RelayCommand<string>(emoji =>
         {
             if (!string.IsNullOrWhiteSpace(emoji))
                 _context.React(this, emoji);
         });
-        CopyCommand = new RelayCommand(() => _context.Copy(Text));
+        _copy = new RelayCommand(() => _context.Copy(Text));
+        if (IsOutgoing)
+            EditCommand = MessageSource.CommandFor(context.Edit, this);
+        else
+            _reply = MessageSource.CommandFor(context.Reply, this);
         Update(item);
     }
 
@@ -246,29 +274,38 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
     public bool CanReact => IsIncoming && MessageId is not null && !IsLocalEcho && Kind == RemoteProtocol.ItemKinds.Assistant;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasAttachments), nameof(ShowsFiles))]
+    [NotifyPropertyChangedFor(nameof(HasAttachments), nameof(DisplayAttachments))]
     private IReadOnlyList<FileChipViewModel> _attachments = [];
     public bool HasAttachments => Attachments.Count > 0;
     public bool HasText => !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>A picture Lumi shared, shown in the bubble once it arrives from the PC; its file stands in until then.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPicture), nameof(ShowsFiles), nameof(PictureName))]
+    [NotifyPropertyChangedFor(nameof(DisplayAttachments))]
     private Bitmap? _picture;
 
     /// <summary>The shared file the picture is, which a tap opens in the preview.</summary>
     public RemoteAttachment? PictureFile { get; private set; }
 
-    public string? PictureName => PictureFile?.FileName;
-
-    public bool HasPicture => Picture is not null;
-    public bool ShowsFiles => HasAttachments && !HasPicture;
+    public IEnumerable DisplayAttachments => Picture is { } picture && PictureFile is { } file
+        ? new[] { new SharedPictureViewModel(picture, file, _context.OpenFile) }
+        : Attachments;
 
     /// <summary>A file Lumi shared, or a chart, a card or a picture: framed closely, at full width.</summary>
     public bool IsMedia => IsIncoming && (HasAttachments && !HasText || IsMediaText(Text));
 
-    public IRelayCommand<string> ReactCommand { get; }
-    public IRelayCommand CopyCommand { get; }
+    // Where the PC cut a long message short, it says so.
+    string? ICompanionBubble.Text => Strings.LocalizeMobileTruncation(Text);
+
+    public string? TimestampText => Timestamp?.ToLocalTime().ToString("t", CultureInfo.CurrentCulture);
+
+    // The chat moves new rows in itself.
+    public bool PlaysEntrance => false;
+
+    public ICommand? ReactCommand => CanReact ? _react : null;
+    public ICommand? ReplyCommand => CanReact && HasText ? _reply : null;
+    public ICommand? EditCommand { get; }
+    public ICommand? CopyCommand => HasText ? _copy : null;
 
     public override void Update(RemoteTranscriptItem item)
     {
@@ -300,6 +337,10 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
         QuoteText = item.QuoteText;
         OnPropertyChanged(nameof(CanReact));
         OnPropertyChanged(nameof(IsMedia));
+        OnPropertyChanged(nameof(TimestampText));
+        OnPropertyChanged(nameof(ReactCommand));
+        OnPropertyChanged(nameof(ReplyCommand));
+        OnPropertyChanged(nameof(CopyCommand));
     }
 
     /// <summary>The reaction the phone shows at once, before the PC confirms it; the same emoji again takes it back.</summary>
@@ -320,8 +361,6 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
         _pictureVersion++;
         Picture = null;
         PictureFile = file;
-        OnPropertyChanged(nameof(PictureFile));
-        OnPropertyChanged(nameof(PictureName));
         if (file is null || _context.Picture is not { } pictures)
             return;
 
@@ -357,21 +396,24 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
     }
 }
 
-/// <summary>A chat My Lumi started or handed work to: a card with its title that opens it.</summary>
-public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewModel, ICompanionRow
+/// <summary>A chat My Lumi started or handed work to: a card with its title and how it stands, which opens it.</summary>
+public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewModel, ICompanionRow, ICompanionChatCard
 {
-    private readonly Action<Guid, string>? _open;
+    private readonly CompanionBubbleContext _context;
 
-    [ObservableProperty] private string _title = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(FallbackTitle))]
+    private string _title = "";
     [ObservableProperty] private bool _isContinuation;
+    [ObservableProperty] private IChatState? _linkedChat;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
     private string? _timeHeader;
 
-    public CompanionChatCardItemViewModel(RemoteTranscriptItem item, Action<Guid, string>? open) : base(item)
+    public CompanionChatCardItemViewModel(RemoteTranscriptItem item, CompanionBubbleContext context) : base(item)
     {
-        _open = open;
+        _context = context;
         Update(item);
     }
 
@@ -379,21 +421,26 @@ public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewM
     public DateTimeOffset? Timestamp { get; private set; }
     public bool StartsExchange => false;
     public bool HasTimeHeader => !string.IsNullOrEmpty(TimeHeader);
-    public string AccessibilityName => Strings.Get("CompanionOpenChat", Title);
+    public string FallbackTitle => Title;
+    public bool CanOpen => ChatId is not null;
+    ICommand ICompanionChatCard.OpenCommand => OpenCommand;
 
     public override void Update(RemoteTranscriptItem item)
     {
         Title = string.IsNullOrWhiteSpace(item.Label) ? Strings.Get("Chat") : item.Label.Trim();
         ChatId = item.LinkedChatId;
         Timestamp = item.Timestamp;
-        OnPropertyChanged(nameof(AccessibilityName));
+        FollowChat();
     }
+
+    /// <summary>Finds the chat again, whose row comes and goes with the phone's list.</summary>
+    internal void FollowChat() => LinkedChat = ChatId is { } chatId ? _context.FindChat?.Invoke(chatId) : null;
 
     [RelayCommand]
     private void Open()
     {
         if (ChatId is { } chatId)
-            _open?.Invoke(chatId, Title);
+            _context.OpenChat(chatId, LinkedChat?.Title ?? Title);
     }
 }
 
@@ -401,7 +448,7 @@ public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewM
 /// What woke My Lumi, as a quiet line between the bubbles: a job or a chat it follows, which the line opens, or an
 /// update another chat sent it.
 /// </summary>
-public sealed partial class CompanionEventItemViewModel : TranscriptItemViewModel, ICompanionRow
+public sealed partial class CompanionEventItemViewModel : TranscriptItemViewModel, ICompanionRow, ICompanionEvent
 {
     private readonly JobWakeItemViewModel? _wake;
     private readonly string? _sender;
@@ -423,7 +470,7 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
         Update(item);
     }
 
-    public string Label => _wake switch
+    public string Text => _wake switch
     {
         { IsChatEvent: true } => _wake.ReasonText,
         { } job => job.JobName,
@@ -433,6 +480,7 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
     /// <summary>It came from another chat, so the line wears the chat icon rather than the clock.</summary>
     public bool IsChatEvent => _wake?.IsChatEvent ?? true;
     public bool CanOpen => _wake?.HasActions == true;
+    ICommand ICompanionEvent.OpenCommand => OpenCommand;
 
     public DateTimeOffset? Timestamp { get; private set; }
     public bool StartsExchange => true;
@@ -442,7 +490,7 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
     {
         _wake?.Update(item);
         Timestamp = item.Timestamp;
-        OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(Text));
     }
 
     [RelayCommand]

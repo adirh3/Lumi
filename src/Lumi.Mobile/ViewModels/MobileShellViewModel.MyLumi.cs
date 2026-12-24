@@ -53,8 +53,8 @@ public sealed partial class MobileShellViewModel
     public bool CanChangeMyLumiDraft => !IsSavingMyLumi && !IsPickingMyLumiPhoto;
     public bool CanEditMyLumi => CanSetUpMyLumi && IsConnected && CanChangeMyLumiDraft;
     public string MyLumiSettingsSummary => _myLumi is { IsEnabled: true } profile
-        ? profile.Profile.Name : Strings.Get("CompanionMeet");
-    public string MyLumiSetupTitle => Strings.Get(MyLumiDraft?.IsEditing == true ? "CompanionEdit" : "CompanionMeet");
+        ? profile.Profile.Name : Strings.Get("MyLumi_InviteTitle");
+    public string MyLumiSetupTitle => Strings.Get(MyLumiDraft?.IsEditing == true ? "CompanionEdit" : "MyLumi_InviteTitle");
     public string MyLumiSaveLabel => Strings.Get(IsSavingMyLumi ? "Saving"
         : MyLumiDraft?.IsEditing == true ? "Save" : "CompanionSayHello");
     public IImage MyLumiMarkOrPhoto => _myLumiPhoto ?? LumiAppIcon.Image;

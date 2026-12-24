@@ -1,17 +1,17 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
-using Avalonia.Media;
-using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Localization;
+using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
-public sealed partial class ChatListItemViewModel : ObservableObject
+public sealed partial class ChatListItemViewModel : ObservableObject, IChatRow
 {
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
@@ -23,9 +23,11 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     [NotifyPropertyChangedFor(nameof(ProjectAndTag))]
+    [NotifyPropertyChangedFor(nameof(ProjectBadgeText))]
+    [NotifyPropertyChangedFor(nameof(ShowProjectBadge))]
     private string? _projectName;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TagBrush))]
+    [NotifyPropertyChangedFor(nameof(TagColor))]
     [NotifyPropertyChangedFor(nameof(TagName))]
     [NotifyPropertyChangedFor(nameof(ProjectAndTag))]
     [NotifyPropertyChangedFor(nameof(HasTag))]
@@ -33,12 +35,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     private RemoteChatTag? _tag;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
-    [NotifyPropertyChangedFor(nameof(StateDotPulses))]
-    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
-    [NotifyPropertyChangedFor(nameof(ShowsPause))]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
-    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     private bool _isPaused;
     [ObservableProperty] private Guid? _agentId;
     [ObservableProperty] private string? _agentName;
@@ -47,40 +44,26 @@ public sealed partial class ChatListItemViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
-    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
-    [NotifyPropertyChangedFor(nameof(StateDotPulses))]
-    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(CompanionPresence))]
     [NotifyPropertyChangedFor(nameof(CompanionPreview))]
     private bool _isRunning;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(CompanionPresence))]
     private bool _isSessionActive;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     [NotifyPropertyChangedFor(nameof(ReadStateActionLabel))]
-    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
-    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
-    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     private bool _hasUnreadMessages;
     /// <summary>The PC's session is blocked on the user: a question, form or approval.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    [NotifyPropertyChangedFor(nameof(ShowsStateDot))]
-    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
-    [NotifyPropertyChangedFor(nameof(StateDotPulses))]
-    [NotifyPropertyChangedFor(nameof(ShowsBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(CompanionPreview))]
-    [NotifyPropertyChangedFor(nameof(ShowsPause))]
     private bool _isAwaitingInput;
     /// <summary>The latest reply ends with a form or a pick the user hasn't answered.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    [NotifyPropertyChangedFor(nameof(StateDotNeedsYou))]
     private bool _replyAwaitsInput;
     [ObservableProperty] private bool _isSelected;
     [ObservableProperty]
@@ -105,24 +88,28 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     // Where the list lays the row out, set as it nests sub-chats under their parents (ChatListViewModel).
     /// <summary>The row sits under its parent, on the branch drawn in its indent.</summary>
-    [ObservableProperty] private bool _isNested;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSubChat))]
+    [NotifyPropertyChangedFor(nameof(ShowProjectBadge))]
+    private bool _isNested;
     /// <summary>The last sub-chat under its parent: the branch ends at it.</summary>
     [ObservableProperty] private bool _isLastSubChat;
     /// <summary>How many sub-chats the list nests under the row. Its pill counts them, and folds them away.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasNestedSubChats))]
+    [NotifyPropertyChangedFor(nameof(HasSubChats))]
+    [NotifyPropertyChangedFor(nameof(SubChatCount))]
     private int _nestedSubChatCount;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SubChatsToggleName))]
+    [NotifyPropertyChangedFor(nameof(IsSubChatsExpanded))]
     private bool _areSubChatsFolded;
     /// <summary>Folded, the pill wears the dot its most urgent sub-chat's row would show.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(FoldedShowsState))]
-    [NotifyPropertyChangedFor(nameof(FoldedNeedsYou))]
-    [NotifyPropertyChangedFor(nameof(FoldedPulses))]
-    private ChatRowSignal _foldedSignal;
+    [ObservableProperty] private ChatListState _collapsedSubChatState;
     /// <summary>Folded, one of its sub-chats is the open chat: the pill is tinted, to say where it went.</summary>
-    [ObservableProperty] private bool _holdsSelectedSubChat;
+    [ObservableProperty] private bool _holdsActiveSubChat;
+    /// <summary>The list spans projects, so its rows say which one they belong to.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowProjectBadge))]
+    private bool _listSpansProjects;
 
     public Guid Id { get; private set; }
 
@@ -130,14 +117,13 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     public bool HasAgent => !string.IsNullOrWhiteSpace(AgentName);
 
+    public string? ProjectBadgeText => ProjectName;
+    public bool ShowProjectBadge => ListSpansProjects && HasProject && !IsNested;
     public string? TagName => Tag?.Name;
+    public string? TagColor => Tag?.Color;
     public bool HasTag => Tag is not null;
     public string? ProjectAndTag => !HasProject ? TagName : HasTag ? $"{ProjectName} · {TagName}" : ProjectName;
-    public IBrush TagBrush => TagBrushFor(Tag?.Color);
-    internal static IBrush TagBrushFor(string? color) =>
-        new ImmutableSolidColorBrush(Color.TryParse(color, out var parsed) ? parsed : Color.Parse("#6E8BFF"));
 
-    public bool ShowsPause => IsPaused && !IsAwaitingInput;
     public bool HasBackgroundActivity => IsSessionActive && !IsRunning && !IsPaused;
 
     public StrataAvatarPresence CompanionPresence =>
@@ -156,7 +142,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
             var local = UpdatedAt.ToLocalTime();
             var today = DateTime.Today;
-            return local.Date == today ? local.ToString("t", CultureInfo.CurrentCulture)
+            return local.Date == today ? local.ToString("HH:mm", CultureInfo.CurrentCulture)
                 : local.Date == today.AddDays(-1) ? Strings.Get("CompanionYesterday")
                 : local.ToString("MMM d", CultureInfo.CurrentCulture);
         }
@@ -164,44 +150,43 @@ public sealed partial class ChatListItemViewModel : ObservableObject
 
     public bool IsSubChat => ParentChatId is not null;
 
-    public bool HasNestedSubChats => NestedSubChatCount > 0;
+    public bool HasSubChats => NestedSubChatCount > 0;
+    public bool IsSubChatsExpanded => !AreSubChatsFolded;
 
-    public string SubChatsToggleName => Strings.Get(AreSubChatsFolded ? "ShowSubChats" : "HideSubChats");
+    // In the list, a row is a sub-chat where it is nested, and has the sub-chats nested under it.
+    bool IChatRow.IsSubChat => IsNested;
+    int IChatRow.SubChatCount => NestedSubChatCount;
 
-    public bool FoldedShowsState => FoldedSignal != ChatRowSignal.None;
-    public bool FoldedNeedsYou => FoldedSignal >= ChatRowSignal.ReplyNeedsYou;
-    public bool FoldedPulses => FoldedSignal is ChatRowSignal.Working or ChatRowSignal.NeedsYouNow;
+    /// <summary>The one state the row shows, as the PC's own list shows it.</summary>
+    public ChatListState ListState { get; private set; }
 
-    // The row's one dot, in the desktop's order (Chat.ListState): waiting on the user now (orange,
-    // pulsing), working (blue, pulsing), a reply that asks for input (orange), unread (blue).
-    private ChatRowSignal Signal => ShowsPause ? ChatRowSignal.None
-        : SignalOf(IsAwaitingInput, IsRunning, HasUnreadMessages, ReplyAwaitsInput);
-    public bool ShowsStateDot => Signal != ChatRowSignal.None;
-    public bool StateDotNeedsYou => Signal >= ChatRowSignal.ReplyNeedsYou;
-    public bool StateDotPulses => Signal is ChatRowSignal.Working or ChatRowSignal.NeedsYouNow;
+    internal static ChatListState StateOf(RemoteChat chat) => ChatStates.Of(
+        chat.IsAwaitingInput, chat.IsPaused, chat.IsRunning, chat.HasUnreadMessages, chat.ReplyAwaitsInput, chat.IsSessionActive);
 
-    /// <summary>What a chat's dot says, ranked from quiet to most urgent as the desktop ranks it.</summary>
-    internal static ChatRowSignal SignalOf(bool isAwaitingInput, bool isRunning, bool hasUnread, bool replyAwaitsInput) =>
-        isAwaitingInput ? ChatRowSignal.NeedsYouNow
-        : !isRunning && hasUnread && replyAwaitsInput ? ChatRowSignal.ReplyNeedsYou
-        : isRunning ? ChatRowSignal.Working
-        : hasUnread ? ChatRowSignal.Unread
-        : ChatRowSignal.None;
+    partial void OnIsAwaitingInputChanged(bool value) => RefreshListState();
+    partial void OnIsPausedChanged(bool value) => RefreshListState();
+    partial void OnIsRunningChanged(bool value) => RefreshListState();
+    partial void OnHasUnreadMessagesChanged(bool value) => RefreshListState();
+    partial void OnReplyAwaitsInputChanged(bool value) => RefreshListState();
+    partial void OnIsSessionActiveChanged(bool value) => RefreshListState();
 
-    internal static ChatRowSignal SignalOf(RemoteChat chat) =>
-        chat.IsPaused && !chat.IsAwaitingInput ? ChatRowSignal.None
-            : SignalOf(chat.IsAwaitingInput, chat.IsRunning, chat.HasUnreadMessages, chat.ReplyAwaitsInput);
+    private void RefreshListState()
+    {
+        var state = ChatStates.Of(IsAwaitingInput, IsPaused, IsRunning, HasUnreadMessages, ReplyAwaitsInput, IsSessionActive);
+        if (state == ListState)
+            return;
 
-    /// <summary>The background ring shows only once nothing louder is.</summary>
-    public bool ShowsBackgroundActivity => HasBackgroundActivity && !HasUnreadMessages && !IsAwaitingInput;
+        ListState = state;
+        OnPropertyChanged(nameof(ListState));
+    }
 
     public string ReadStateActionLabel => Strings.Get(HasUnreadMessages ? "MarkAsRead" : "MarkAsUnread");
 
     public string AccessibilityName => Title
         + (HasProject ? $", {ProjectName}" : "")
         + (Tag is not null ? $", {Tag.Name}" : "")
-        + (IsAwaitingInput || StateDotNeedsYou ? Strings.Get("WaitingForYouSuffix") : "")
-        + (ShowsPause ? $", {Strings.Get("Paused")}" : IsRunning && !IsAwaitingInput ? Strings.Get("RunningSuffix") : "")
+        + (ListState.WaitsOnUser() ? Strings.Get("WaitingForYouSuffix") : "")
+        + (ListState == ChatListState.Paused ? $", {Strings.Get("Paused")}" : IsRunning && !IsAwaitingInput ? Strings.Get("RunningSuffix") : "")
         + (HasBackgroundActivity ? $", {ChatSessionStrings.ReadyWithBackgroundActivity}" : "")
         + (HasUnreadMessages ? Strings.Get("UnreadSuffix") : "");
 
@@ -242,18 +227,6 @@ public sealed partial class ChatListItemViewModel : ObservableObject
         if (hadAgent != HasAgent)
             OnPropertyChanged(nameof(HasAgent));
     }
-}
-
-/// <summary>What a chat row's dot says, from quiet to most urgent (the desktop's <c>Chat.ListState</c>).</summary>
-public enum ChatRowSignal
-{
-    None,
-    Unread,
-    Working,
-    /// <summary>The latest reply asks for input the user hasn't given.</summary>
-    ReplyNeedsYou,
-    /// <summary>The session waits on the user now: a question, form or approval.</summary>
-    NeedsYouNow
 }
 
 public sealed partial class ChatGroupViewModel : ObservableObject
@@ -1029,8 +1002,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         _retainedChatId = !HasSearchQuery && Filter.Status is ChatFilterStatus.Unread or ChatFilterStatus.NeedsYou
             && FindLoadedChat(newValue) is { HasUnreadMessages: true } opening
             && (Filter.TagIds is not { Count: > 0 } ids || opening.Tag is { } tag && ids.Contains(tag.Id))
-            && ChatListItemViewModel.SignalOf(opening) == (Filter.Status == ChatFilterStatus.Unread
-                ? ChatRowSignal.Unread : ChatRowSignal.ReplyNeedsYou) ? newValue : null;
+            && ChatListItemViewModel.StateOf(opening) == (Filter.Status == ChatFilterStatus.Unread
+                ? ChatListState.Unread : ChatListState.ReplyNeedsInput) ? newValue : null;
         if (previous.HasValue)
             RefreshFilteredWindow();
         if (FindChat(oldValue) is { } oldChat)
@@ -1241,6 +1214,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         var children = subChats.GetValueOrDefault(chat.Id);
         row.NestedSubChatCount = children?.Count ?? 0;
         row.AreSubChatsFolded = children is not null && _foldedParents.Contains(chat.Id);
+        row.ListSpansProjects = ProjectFilterId is null;
         ShowFoldedState(row, children);
     }
 
@@ -1248,10 +1222,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     private void ShowFoldedState(ChatListItemViewModel parent, IReadOnlyList<RemoteChat>? children)
     {
         IReadOnlyList<RemoteChat> hidden = parent.AreSubChatsFolded && children is not null ? children : [];
-        parent.FoldedSignal = hidden.Count == 0
-            ? ChatRowSignal.None
-            : hidden.Max(child => ChatListItemViewModel.SignalOf(child));
-        parent.HoldsSelectedSubChat = hidden.Any(child => child.Id == SelectedChatId);
+        parent.CollapsedSubChatState = ChatStates.OfFolded(hidden.Select(ChatListItemViewModel.StateOf));
+        parent.HoldsActiveSubChat = hidden.Any(child => child.Id == SelectedChatId);
     }
 
     /// <summary>A sub-chat folded out of sight changed: its parent's pill shows it.</summary>

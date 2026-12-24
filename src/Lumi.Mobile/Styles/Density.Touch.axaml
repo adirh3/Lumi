@@ -42,10 +42,16 @@
   <!-- A place's title over its list: Lumi, Jobs, Customize, Settings. -->
   <x:Double x:Key="Mobile.Place.TitleSize">24</x:Double>
   <x:Double x:Key="Mobile.Place.IconSize">22</x:Double>
+  <x:Double x:Key="Mobile.Place.NameSize">14.5</x:Double>
+  <x:Double x:Key="Mobile.Place.NameLead">8</x:Double>
+  <x:Double x:Key="Mobile.Place.NameTrail">2</x:Double>
+  <x:Double x:Key="Mobile.Place.Width">48</x:Double>
+  <x:Double x:Key="Mobile.Place.Height">52</x:Double>
+  <x:Double x:Key="Mobile.Place.Spacing">2</x:Double>
   <Thickness x:Key="Mobile.Place.Padding">13,0</Thickness>
 
   <!-- ── Surfaces ──────────────────────────────────────────────────────────────────────────────
-    Colours are NOT here. They are per-theme-variant and live in Colors.Mobile.Dark/Light.axaml,
+    Colours are NOT here. They are per-theme-variant and live in Palette.Phone and Colors.Mobile (Dark/Light),
     merged into App.axaml's ThemeDictionaries. They used to be in this file, which is merged
     variant-agnostically at application level — and application resources outrank a theme's
     ThemeDictionaries, so the dark values applied in both variants and light mode did nothing.
@@ -148,6 +154,37 @@
   <x:Double x:Key="Size.MessageAction">40</x:Double>
   <Thickness x:Key="Padding.MessageAction">12,0</Thickness>
 
+  <!-- What waits, My Lumi's row, and the chats under it. The project line, the pin and the pill's target are touch
+       rules of the list itself. -->
+  <x:Double x:Key="Font.SizeInbox">14.5</x:Double>
+  <x:Double x:Key="Size.InboxActivity">19</x:Double>
+  <x:Double x:Key="Size.InboxBell">22</x:Double>
+  <x:Double x:Key="Size.CompanionRow">66</x:Double>
+  <x:Double x:Key="Size.CompanionFace">44</x:Double>
+  <CornerRadius x:Key="Radius.CompanionRow">18</CornerRadius>
+  <x:Double x:Key="Font.SizeCompanionName">16</x:Double>
+  <x:Double x:Key="Font.SizeCompanionTime">13</x:Double>
+  <x:Double x:Key="Font.SizeCompanionPreview">14.5</x:Double>
+  <x:Double x:Key="Size.CompanionInviteFace">44</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteTitle">16</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteText">14.5</x:Double>
+  <Thickness x:Key="Padding.CompanionInvite">10,10,48,10</Thickness>
+  <x:Double x:Key="Size.CompanionInviteClose">48</x:Double>
+  <x:Double x:Key="Size.CompanionInviteCloseGlyph">11</x:Double>
+  <Thickness x:Key="Margin.CompanionInviteClose">-48,0,0,0</Thickness>
+  <x:Double x:Key="Font.SizeChatGroup">13</x:Double>
+  <x:Double x:Key="Font.SizeChatRow">16</x:Double>
+  <x:Double x:Key="Font.SizeChatRowSub">16</x:Double>
+  <x:Double x:Key="Font.SizeSubChatPill">14.5</x:Double>
+  <Thickness x:Key="Margin.ChatGroup">16,16,16,6</Thickness>
+  <x:Double x:Key="Size.ChatState">14</x:Double>
+  <Thickness x:Key="Margin.ChatState">9,0,0,0</Thickness>
+  <x:Double x:Key="Size.ChatStateGlyph">16</x:Double>
+  <x:Double x:Key="Size.ChatRowPin">14</x:Double>
+  <x:Double x:Key="Size.SubChatPill">24</x:Double>
+  <x:Double x:Key="Size.SubChatPillGlyph">12</x:Double>
+  <x:Double x:Key="Size.SubChatPillChevron">10</x:Double>
+
   <!-- The composer chips' remove affordances are 16dp on desktop, which is under half a fingertip. -->
   <x:Double x:Key="Size.IconButtonXS">28</x:Double>
 
@@ -173,13 +210,13 @@
   <Thickness x:Key="Mobile.Setup.ContentMargin">24,28,24,24</Thickness>
   <Thickness x:Key="Mobile.Drawer.RowMargin">6,1</Thickness>
   <Thickness x:Key="Mobile.Drawer.RowPadding">10,10</Thickness>
-  <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">16,16,16,6</Thickness>
   <!-- A header sits as far below the top of its surface as it sits in from the side, inside an island
        or on the canvas. Where islands rest beside lists, a list's header starts one island gap lower
        (CanvasHeaderInset), so it shares its line with the island's beside it; on a phone the header row
        stays at one height moving between the list and what it opens. -->
   <Thickness x:Key="Mobile.Navigation.HeaderMargin">16,16,16,8</Thickness>
   <Thickness x:Key="Mobile.Drawer.HeaderMargin">16,16,16,8</Thickness>
+  <x:Double x:Key="Mobile.Drawer.HeaderRowHeight">48</x:Double>
   <!-- The chat list's buttons reach past the gutter, so their glyphs end on it. -->
   <Thickness x:Key="Mobile.Drawer.ChatHeaderMargin">0,8,-15,0</Thickness>
 

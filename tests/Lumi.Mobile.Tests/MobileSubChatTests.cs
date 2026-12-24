@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Models;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
@@ -62,32 +63,30 @@ public sealed class MobileSubChatTests
         Assert.Equal(["Plan the release"], Titles(list));
         Assert.True(parentRow.AreSubChatsFolded);
         Assert.Equal(2, parentRow.NestedSubChatCount);
-        Assert.False(parentRow.FoldedShowsState);
+        Assert.Equal(ChatListState.Idle, parentRow.CollapsedSubChatState);
 
         // Out of sight, a sub-chat at work shows on the pill, and one waiting on the user outranks it.
         list.SetRunning(first.Id, true);
-        Assert.Equal(ChatRowSignal.Working, parentRow.FoldedSignal);
-        Assert.True(parentRow.FoldedPulses);
+        Assert.Equal(ChatListState.Working, parentRow.CollapsedSubChatState);
         list.SetAwaitingUser(second.Id, isAwaitingInput: true, replyAwaitsInput: false);
-        Assert.Equal(ChatRowSignal.NeedsYouNow, parentRow.FoldedSignal);
-        Assert.True(parentRow.FoldedNeedsYou);
+        Assert.Equal(ChatListState.NeedsYouNow, parentRow.CollapsedSubChatState);
 
         // Opening a sub-chat folded away (from a notification, say) unfolds its family, as on the PC.
         list.SelectedChatId = second.Id;
         Assert.Equal(["Plan the release", "Check the build", "Draft notes"], Titles(list));
         Assert.True(Rows(list)[2].IsSelected);
-        Assert.Equal(ChatRowSignal.None, parentRow.FoldedSignal);
+        Assert.Equal(ChatListState.Idle, parentRow.CollapsedSubChatState);
 
         // Folded around the open chat, the pill is tinted, to say where it went.
         list.ToggleSubChatsCommand.Execute(parentRow);
-        Assert.True(parentRow.HoldsSelectedSubChat);
+        Assert.True(parentRow.HoldsActiveSubChat);
         list.SelectedChatId = parent.Id;
-        Assert.False(parentRow.HoldsSelectedSubChat);
+        Assert.False(parentRow.HoldsActiveSubChat);
 
         list.ToggleSubChatsCommand.Execute(parentRow);
         Assert.Equal(["Plan the release", "Check the build", "Draft notes"], Titles(list));
         Assert.False(parentRow.AreSubChatsFolded);
-        Assert.Equal(ChatRowSignal.None, parentRow.FoldedSignal);
+        Assert.Equal(ChatListState.Idle, parentRow.CollapsedSubChatState);
     }
 
     [Fact]
@@ -413,8 +412,6 @@ public sealed class MobileSubChatTests
 
                 var rows = ChatRows(window);
                 Assert.Equal(3, rows.Count);
-                Assert.DoesNotContain("sub-chat", rows[0].Classes);
-                Assert.All(rows.Skip(1), row => Assert.Contains("sub-chat", row.Classes));
                 // The sub-chats sit in a lane indented under their parent, on a branch drawn in the indent.
                 Assert.True(rows[1].Bounds.X > rows[0].Bounds.X);
                 var branches = window.GetVisualDescendants().OfType<Grid>()
@@ -422,13 +419,13 @@ public sealed class MobileSubChatTests
                 Assert.Equal(2, branches.Count);
 
                 // The pill is a full-height touch target at the parent's end, and a tap folds the family.
-                var pill = rows[0].GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ChatRowSubChatsToggle");
+                var pill = rows[0].GetVisualDescendants().OfType<Button>().Single(button => button.Name == "SubChatsToggleButton");
                 Assert.True(pill.IsEffectivelyVisible);
                 Assert.True(pill.Bounds.Width >= 48);
                 Assert.True(pill.Bounds.Height >= rows[0].Bounds.Height - 1);
                 Tap(window, pill);
                 Assert.Single(ChatRows(window));
-                Assert.Contains("folded", pill.Classes);
+                Assert.DoesNotContain("expanded", pill.Classes);
                 Assert.Equal(Guid.Empty, shell.ChatList.SelectedChatId);
 
                 Tap(window, pill);
@@ -451,7 +448,7 @@ public sealed class MobileSubChatTests
     [
         .. window.GetVisualDescendants().OfType<ItemsControl>().Single(control => control.Name == "DrawerChatGroups")
             .GetVisualDescendants().OfType<Button>()
-            .Where(button => button.Classes.Contains("drawer-conversation") && button.IsEffectivelyVisible)
+            .Where(button => button.Classes.Contains("chat-row") && button.IsEffectivelyVisible)
     ];
 
     private static void Tap(Window window, Control control)

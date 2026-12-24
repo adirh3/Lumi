@@ -96,14 +96,23 @@ public sealed partial class MobileShellViewModel
             return;
 
         Chat.IsRunSettingsSheetOpen = false;
+        await StartSubChatAsync(chat);
+    }
+
+    [RelayCommand]
+    private async Task StartSubChatAsync(ChatListItemViewModel? chat)
+    {
+        if (chat is null || !IsConnected)
+            return;
+
         var surface = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
         var result = await SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.CreateSubChat)
             .With("chatId", chat.Id.ToString()));
-        // Leaving the chat meanwhile (for another chat, the list or another PC) keeps the phone there; the sub-chat
-        // waits in the list.
+        // Leaving the open chat meanwhile (for another chat, the list or another PC) keeps the phone there; the
+        // sub-chat waits in the list.
         if (connection != Volatile.Read(ref _connectionGeneration) || surface != _transcriptSurfaceGeneration
-            || Chat.ChatId != chat.Id || Page != MobilePage.Chat || IsTranscriptCovered)
+            || Page != MobilePage.Chat || IsTranscriptCovered)
             return;
 
         if (result is { Ok: true, ChatId: { } subChatId })
@@ -118,13 +127,22 @@ public sealed partial class MobileShellViewModel
         if (!CanPromoteOpenChat)
             return;
 
-        var chatId = Chat.ChatId;
         Chat.IsRunSettingsSheetOpen = false;
+        await PromoteAsync(Chat.ChatId);
+    }
+
+    [RelayCommand]
+    private Task PromoteChatAsync(ChatListItemViewModel? chat) =>
+        chat is null || !IsConnected ? Task.CompletedTask : PromoteAsync(chat.Id);
+
+    private async Task PromoteAsync(Guid chatId)
+    {
+        var open = Chat.ChatId;
         var result = await SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.PromoteSubChat)
             .With("chatId", chatId.ToString()));
         if (result.Ok)
             MoveToTopLevel(chatId);
-        else if (Chat.ChatId == chatId)
+        else if (Chat.ChatId == open)
             Chat.ErrorText = result.Error ?? Strings.Get("ActionIncomplete");
     }
 

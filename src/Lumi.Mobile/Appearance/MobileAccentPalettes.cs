@@ -98,8 +98,10 @@ public static class MobileAccentPalettes
     /// <summary>
     /// Shows <paramref name="id"/> across the app. The palette is one merged dictionary of
     /// <paramref name="resources"/>, keyed by theme and swapped whole, so a change refreshes the UI once.
+    /// With <paramref name="shellOnly"/> it holds only what this shell draws itself: a desktop window that shows
+    /// another computer has the accent already.
     /// </summary>
-    public static void Apply(IResourceDictionary resources, string? id)
+    public static void Apply(IResourceDictionary resources, string? id, bool shellOnly = false)
     {
         ArgumentNullException.ThrowIfNull(resources);
 
@@ -117,8 +119,8 @@ public static class MobileAccentPalettes
         }
 
         var replacement = new PaletteDictionary(palette.Id);
-        replacement.ThemeDictionaries[ThemeVariant.Dark] = Build(palette.Dark, dark: true);
-        replacement.ThemeDictionaries[ThemeVariant.Light] = Build(palette.Light, dark: false);
+        replacement.ThemeDictionaries[ThemeVariant.Dark] = Build(palette.Dark, dark: true, shellOnly);
+        replacement.ThemeDictionaries[ThemeVariant.Light] = Build(palette.Light, dark: false, shellOnly);
 
         if (current.Count == 0)
         {
@@ -146,10 +148,28 @@ public static class MobileAccentPalettes
     /// The desktop's accent tokens, then the phone's own: its tints are the accent at low alpha rather
     /// than opaque tones, so they read the same over the graphite cards and the canvas.
     /// </summary>
-    internal static ResourceDictionary Build(Tones tones, bool dark)
+    internal static ResourceDictionary Build(Tones tones, bool dark, bool shellOnly = false)
     {
         var dictionary = new ResourceDictionary();
+        if (!shellOnly)
+            AddAccent(dictionary, tones, dark);
 
+        // The shell's own accent tokens (Colors.Mobile.*), derived as the tuned indigo ones are.
+        dictionary["Brush.NavigationSelected"] = new SolidColorBrush(WithAlpha(tones.Accent, dark ? (byte)0x17 : (byte)0x12));
+        dictionary["Brush.AccentSelection"] = new SolidColorBrush(WithAlpha(tones.Accent, dark ? (byte)0x29 : (byte)0x1F));
+        dictionary["Brush.AccentText"] = new SolidColorBrush(tones.Link);
+        dictionary["Brush.AccentSolid"] = new SolidColorBrush(dark ? tones.Pressed : tones.Accent);
+        // Your messages: the desktop's bubble, softened toward the graphite in the dark so it sits as
+        // quietly on an OLED screen as the indigo one does, and lit as the desktop's is.
+        var surface = dark ? Mix(tones.Bubble, DarkGroupSurface, 0.3) : tones.Bubble;
+        dictionary["Brush.ChatUserSurface"] = new SolidColorBrush(surface);
+        dictionary["Brush.ChatUserSurfaceFill"] = UserSurfaceFill(surface, tones, dark);
+        return dictionary;
+    }
+
+    /// <summary>The desktop's accent tokens, with the phone's translucent tints.</summary>
+    private static void AddAccent(ResourceDictionary dictionary, Tones tones, bool dark)
+    {
         void SetColor(string name, Color color)
         {
             dictionary["Color." + name] = color;
@@ -195,18 +215,6 @@ public static class MobileAccentPalettes
             (1, WithAlpha(tones.Tertiary, dark ? (byte)0x06 : (byte)0x04)));
         dictionary["Brush.AccentGlowSoft"] = new SolidColorBrush(WithAlpha(tones.Accent, dark ? (byte)0x28 : (byte)0x20));
         dictionary["Brush.AccentGlowStrong"] = new SolidColorBrush(WithAlpha(tones.Accent, dark ? (byte)0x44 : (byte)0x38));
-
-        // The phone's own accent tokens (Colors.Mobile.*), derived as the tuned indigo ones are.
-        dictionary["Brush.NavigationSelected"] = new SolidColorBrush(WithAlpha(tones.Accent, dark ? (byte)0x17 : (byte)0x12));
-        dictionary["Brush.AccentSelection"] = new SolidColorBrush(WithAlpha(tones.Accent, dark ? (byte)0x29 : (byte)0x1F));
-        dictionary["Brush.AccentText"] = new SolidColorBrush(tones.Link);
-        dictionary["Brush.AccentSolid"] = new SolidColorBrush(dark ? tones.Pressed : tones.Accent);
-        // Your messages: the desktop's bubble, softened toward the graphite in the dark so it sits as
-        // quietly on an OLED screen as the indigo one does, and lit as the desktop's is.
-        var surface = dark ? Mix(tones.Bubble, DarkGroupSurface, 0.3) : tones.Bubble;
-        dictionary["Brush.ChatUserSurface"] = new SolidColorBrush(surface);
-        dictionary["Brush.ChatUserSurfaceFill"] = UserSurfaceFill(surface, tones, dark);
-        return dictionary;
     }
 
     /// <summary>

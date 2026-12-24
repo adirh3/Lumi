@@ -13,7 +13,7 @@ public static class UIText
     /// <summary>The language the app is shown in, as a culture name.</summary>
     public static Func<string> Language { get; set; } = static () => "en";
 
-    public static string Format(string key, params ReadOnlySpan<object?> values) =>
+    public static string Format(string key, params object?[] values) =>
         string.Format(CultureInfo.CurrentCulture, Lookup(key), values);
 
     /// <summary>"8s", "1m 42s", "2m", "1h 5m".</summary>

@@ -83,6 +83,56 @@ public sealed class MobileMessageActionsTests
     }
 
     [Fact]
+    public async Task TryAgainSendsTheSameMessage_AndIsOfferedAgainWhenThePcDidNotTakeIt()
+    {
+        var sink = new EditSink();
+        var chat = new MobileChatViewModel(sink, action => action());
+        chat.Reset(Guid.NewGuid(), "Failed");
+        var messageId = Guid.NewGuid().ToString("N");
+        chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = chat.ChatId, Revision = 1,
+            Turns = [new RemoteTranscriptTurn { Id = "turn", Items =
+            [
+                new() { Id = messageId, Kind = RemoteProtocol.ItemKinds.User, Text = "Build it" },
+                new() { Id = "error", Kind = RemoteProtocol.ItemKinds.Error, Text = "The connection dropped.", CanRetry = true }
+            ] }]
+        });
+        var error = Assert.IsType<ErrorItemViewModel>(chat.Turns[0].Items[1]);
+        Assert.True(error.ShowRetryButton);
+
+        error.RetryCommand!.Execute(null);
+        Assert.False(error.ShowRetryButton);
+        var command = Assert.Single(sink.Commands);
+        Assert.Equal((RemoteProtocol.Actions.EditMessage, messageId, "Build it"),
+            (command.Action, command.Get("messageId"), command.Get("message")));
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "The PC is busy." });
+        for (var attempt = 0; !error.ShowRetryButton && attempt < 200; attempt++)
+            await Task.Delay(10);
+        Assert.True(error.ShowRetryButton);
+        Assert.Equal("The PC is busy.", chat.ErrorText);
+    }
+
+    /// <summary>In a desktop's window a comment is written, changed and removed in the answer itself, without the sheet.</summary>
+    [Fact]
+    public void ACommentWrittenInTheAnswerJoinsTheNextMessage_AndIsChangedAndRemovedThere()
+    {
+        var chat = CreateChat(new EditSink());
+        var answer = Assert.IsType<AssistantItemViewModel>(chat.Turns[0].Items[1]);
+
+        chat.ApplyComment(answer, " message text ", " Why? ", highlight: null, isRemoval: false);
+        var comment = Assert.Single(chat.PendingComments);
+        Assert.Equal((AnswerId, "message text", "Why?"), (comment.Comment.MessageId, comment.Comment.Quote, comment.Text));
+        chat.ApplyComment(answer, "message text", "Say more", Assert.Single(answer.CommentHighlights!), isRemoval: false);
+        Assert.Equal("Say more", Assert.Single(chat.PendingComments).Text);
+        Assert.False(chat.HasOpenSheet);
+
+        chat.ApplyComment(answer, "message text", "", Assert.Single(answer.CommentHighlights!), isRemoval: true);
+        Assert.Empty(chat.PendingComments);
+        Assert.Null(answer.CommentHighlights);
+    }
+
+    [Fact]
     public async Task ChangingComputerOrChatCannotApplyAnOldEditResultToTheNewSurface()
     {
         var sink = new EditSink();

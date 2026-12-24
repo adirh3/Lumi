@@ -1,6 +1,7 @@
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.Converters;
 using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
@@ -28,7 +29,7 @@ public sealed partial class ChatFilterChoice : ObservableObject
     public string Name { get; }
     public bool IsNeedsYou => Status == ChatFilterStatus.NeedsYou;
     public bool IsRead => Status == ChatFilterStatus.Read;
-    public IBrush TagBrush => ChatListItemViewModel.TagBrushFor(Tag?.Color);
+    public IBrush TagBrush => ChatTagBrushConverter.CreateBrush(Tag?.Color);
     public Geometry Icon => Status switch
     {
         ChatFilterStatus.NeedsYou => StrataIcons.Bell,

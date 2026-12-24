@@ -1,0 +1,73 @@
+<Panel xmlns="https://github.com/avaloniaui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+       xmlns:sc="using:StrataTheme.Controls"
+       xmlns:conv="using:Lumi.Converters"
+       xmlns:lc="using:Lumi.Views.Controls"
+       xmlns:ui="using:Lumi.UI"
+       x:Class="Lumi.Views.Controls.ChatRowContent"
+       x:DataType="ui:IChatRow"
+       Background="Transparent">
+  <!-- A sub-chat's branch, drawn in the indent left of its row: down from the row above, then round into this one; it
+       runs on to the next sibling unless this is the last. Rows meet across the gap between them, so the trunk reads
+       as one line. -->
+  <Grid x:Name="SubChatBranch"
+        HorizontalAlignment="Left"
+        Width="10"
+        Margin="-20,-7,0,-7"
+        RowDefinitions="*,*"
+        IsHitTestVisible="False"
+        IsVisible="{Binding IsSubChat}">
+    <Border Grid.RowSpan="2" Classes="subchat-trunk" IsVisible="{Binding !IsLastSubChat}" />
+    <Border Classes="subchat-elbow" />
+  </Grid>
+  <Grid ColumnDefinitions="*,Auto,Auto,Auto" VerticalAlignment="Center">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto" MinHeight="20" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <lc:ChatStateMark Grid.Column="3" Grid.RowSpan="2" State="{Binding ListState}" />
+    <TextBlock x:Name="ChatTitleText" Classes="chat-row-title"
+               Classes.unread="{Binding HasUnreadMessages}" Classes.sub-chat="{Binding IsSubChat}"
+               Text="{Binding Title}" />
+    <Button x:Name="ChatPinButton" Grid.Column="1" Grid.RowSpan="2" Classes="subtle row-pin"
+            Classes.pinned="{Binding IsPinned}" Classes.sub-chat="{Binding IsSubChat}"
+            Command="{Binding $parent[lc:ChatRowContent].PinCommand}" CommandParameter="{Binding}">
+      <PathIcon />
+    </Button>
+    <Button x:Name="SubChatsToggleButton"
+            Grid.Column="2" Grid.RowSpan="2"
+            Classes="subchat-pill"
+            Classes.expanded="{Binding IsSubChatsExpanded}"
+            Classes.holds-active="{Binding HoldsActiveSubChat}"
+            IsVisible="{Binding HasSubChats}"
+            Command="{Binding $parent[lc:ChatRowContent].ToggleSubChatsCommand}"
+            CommandParameter="{Binding}"
+            ToolTip.Placement="Right"
+            ToolTip.HorizontalOffset="8">
+      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Panel Classes="subchat-pill-mark">
+          <PathIcon Classes="subchat-pill-glyph" Data="{StaticResource Icon.SubChat}"
+                    IsVisible="{Binding CollapsedSubChatState, Converter={x:Static ui:ChatStates.Hidden}}" />
+          <Border Classes="subchat-pill-dot"
+                  Classes.needs-you="{Binding CollapsedSubChatState, Converter={x:Static ui:ChatStates.Waits}}"
+                  Classes.pulse="{Binding CollapsedSubChatState, Converter={x:Static ui:ChatStates.Blinks}}"
+                  IsVisible="{Binding CollapsedSubChatState, Converter={x:Static ui:ChatStates.Shown}}" />
+        </Panel>
+        <TextBlock Text="{Binding SubChatCount}" VerticalAlignment="Center" />
+        <PathIcon Classes="subchat-pill-chevron" Data="{StaticResource Icon.ChevronRight}" VerticalAlignment="Center" />
+      </StackPanel>
+    </Button>
+    <lc:FitRowPanel Grid.Row="1" Classes="chat-row-meta" Spacing="10">
+      <Border x:Name="ProjectBadge" IsVisible="{Binding ShowProjectBadge}">
+        <TextBlock x:Name="ProjectLabel" Text="{Binding ProjectBadgeText}" TextTrimming="CharacterEllipsis" />
+      </Border>
+      <Border x:Name="ChatTagBadge" IsVisible="{Binding HasTag}">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="3">
+          <sc:StrataLineIcon Data="{StaticResource Icon.Tag}" Width="13" Height="13"
+                             Foreground="{Binding TagColor, Converter={x:Static conv:ChatTagBrushConverter.Instance}}" />
+          <TextBlock Grid.Column="1" Text="{Binding TagName}" TextTrimming="CharacterEllipsis" />
+        </Grid>
+      </Border>
+    </lc:FitRowPanel>
+  </Grid>
+</Panel>

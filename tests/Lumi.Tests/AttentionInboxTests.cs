@@ -208,7 +208,7 @@ public sealed class AttentionInboxTests
             window.UpdateLayout();
             var host = window.FindControl<Border>("UnreadRevealHost")!;
             var toggle = window.FindControl<Button>("UnreadInboxToggle")!;
-            var summary = window.FindControl<TextBlock>("UnreadSummaryLabel")!;
+            var summary = Part<TextBlock>(window, "UnreadSummaryLabel");
             var chats = window.FindControl<ScrollViewer>("ChatListScroller")!;
             var before = chats.TranslatePoint(default, window);
             Assert.True(toggle.IsEffectivelyVisible);
@@ -285,12 +285,12 @@ public sealed class AttentionInboxTests
         {
             await Settle();
             var bell = window.FindControl<Button>("UnreadInboxToggle")!;
-            var count = window.FindControl<TextBlock>("NotificationActivityCount")!;
+            var count = Part<TextBlock>(window, "NotificationActivityCount");
             var pause = window.FindControl<Button>("InboxPauseAllButton")!;
             var resume = window.FindControl<Button>("InboxResumeAllButton")!;
             Assert.True(count.IsEffectivelyVisible);
             Assert.Equal("2", count.Text);
-            Assert.False(window.FindControl<Border>("NotificationStatusDot")!.IsEffectivelyVisible);
+            Assert.False(Part<Border>(window, "NotificationStatusDot").IsEffectivelyVisible);
             Assert.Contains(expectedSummary, AutomationProperties.GetHelpText(bell));
             Assert.True(bell.Focus(NavigationMethod.Tab));
             new ButtonAutomationPeer(bell).Invoke();
@@ -571,7 +571,7 @@ public sealed class AttentionInboxTests
             await Settle();
             window.UpdateLayout();
             var toggle = window.FindControl<Button>("UnreadInboxToggle")!;
-            var dot = window.FindControl<Border>("NotificationStatusDot")!;
+            var dot = Part<Border>(window, "NotificationStatusDot");
             Assert.True(toggle.IsEffectivelyVisible);
             Assert.Equal(pending || unread, dot.IsEffectivelyVisible);
             toggle.Command!.Execute(null);
@@ -736,4 +736,8 @@ public sealed class AttentionInboxTests
         }, CancellationToken.None);
         failure?.Throw();
     }
+
+    /// <summary>A part of a control the window shows, by name.</summary>
+    private static T Part<T>(Window window, string name) where T : Control =>
+        window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 }
