@@ -687,6 +687,17 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
             foreach (var tool in item.Tools ?? [])
                 if (tool.Status == InProgress)
                     tool.Status = Completed;
+            foreach (var card in item.Cards ?? [])
+            {
+                card.IsActive = false;
+                foreach (var step in card.Steps ?? [])
+                {
+                    step.StartedAt = null;
+                    step.IsInBackground = false;
+                    if (step.Status == InProgress)
+                        step.Status = null;
+                }
+            }
         }
         return settled;
     }

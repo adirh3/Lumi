@@ -112,7 +112,7 @@ public partial class TranscriptBuilder
     private bool _rebuildsAsLive;
     public bool IsRebuildingTranscript { get; set; }
 
-    /// <summary>Work folds and reports its progress as Lumi goes, which a rebuild leaves out unless it is to read as live.</summary>
+    /// <summary>Work reports its progress as Lumi goes, which a rebuild leaves out unless it is to read as live.</summary>
     private bool ShowsLiveWork => !IsRebuildingTranscript || _rebuildsAsLive;
 
     /// <summary>
@@ -1984,7 +1984,7 @@ public partial class TranscriptBuilder
             msgVm.PropertyChanged += handler;
             _pendingToolHandlers.Add((msgVm, handler));
         }
-        else if (ShowsLiveWork)
+        else if (!IsRebuildingTranscript)
         {
             // A rebuild folds each turn once it is complete, when every message's role is known.
             CollapseCompletedTurnBlocks(turn, assistantItem);
@@ -2415,6 +2415,17 @@ public partial class TranscriptBuilder
             CollapseCompletedTurnBlocks(turn, messages[i]);
     }
 
+    /// <summary>
+    /// Leaves the turn Lumi works on as a window that watched it has it: what <see cref="CompactEarlierActivity"/> and
+    /// each finished message folded along the way, in one go, since replaying them costs the square of a turn's length.
+    /// </summary>
+    private void CollapseLiveTurnBlocks(TranscriptTurn turn)
+    {
+        CollapseActivityOnlyBlocks(turn, keepLatest: true);
+        foreach (var message in turn.Items.OfType<AssistantMessageItem>().Where(static item => !item.IsStreaming).ToList())
+            CollapseCompletedTurnBlocks(turn, message, onlyBefore: true);
+    }
+
     private void UpdateToolGroupLabel()
     {
         if (_currentToolGroup is null)
@@ -2772,7 +2783,9 @@ public partial class TranscriptBuilder
     }
 
     /// <param name="turnFinished">The turn has ended, so the work after its answer is settled too.</param>
-    private void CollapseCompletedTurnBlocks(TranscriptTurn turn, AssistantMessageItem assistantItem, bool turnFinished = false)
+    /// <param name="onlyBefore">Leaves the work after the message as it is.</param>
+    private void CollapseCompletedTurnBlocks(
+        TranscriptTurn turn, AssistantMessageItem assistantItem, bool turnFinished = false, bool onlyBefore = false)
     {
         ApplyAssistantRoles(turn);
         var items = turn.Items;
@@ -2787,7 +2800,7 @@ public partial class TranscriptBuilder
         CollapseTranscriptBlocks(turn, CollectAdjacentSummaryBlocks(items, idx - 1, -1, latest, settlesWorkBefore), assistantItem, "before");
 
         idx = items.IndexOf(assistantItem);
-        if (idx < 0)
+        if (idx < 0 || onlyBefore)
             return;
 
         CollapseTranscriptBlocks(turn, CollectAdjacentSummaryBlocks(items, idx + 1, 1, latest, turnFinished), assistantItem, "after");
@@ -2795,7 +2808,7 @@ public partial class TranscriptBuilder
 
     private void CompactEarlierActivity()
     {
-        if (ShowsLiveWork && _currentTurn is not null)
+        if (!IsRebuildingTranscript && _currentTurn is not null)
             CollapseActivityOnlyBlocks(_currentTurn, keepLatest: true);
     }
 
@@ -3263,7 +3276,9 @@ public partial class TranscriptBuilder
         {
             if (!ReferenceEquals(turn, workingTurn))
                 CollapseTurnBlocks(turn);
-            else if (!_rebuildsAsLive)
+            else if (_rebuildsAsLive)
+                CollapseLiveTurnBlocks(turn);
+            else
                 CollapseWorkingTurnBlocks(turn);
         }
     }

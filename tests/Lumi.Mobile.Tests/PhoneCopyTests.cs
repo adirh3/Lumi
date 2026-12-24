@@ -76,18 +76,27 @@ public sealed class PhoneCopyTests
         var chatId = Guid.NewGuid();
         var copy = new PhoneCopy();
         var window = Window(chatId, "t1", 0, 2);
-        window.Turns[0].Items.Add(new RemoteTranscriptItem { Id = "work", Kind = RemoteProtocol.ItemKinds.Activity, Status = "InProgress" });
+        window.Turns[0].Items.Add(new RemoteTranscriptItem
+        {
+            Id = "work", Kind = RemoteProtocol.ItemKinds.Activity, Status = "InProgress",
+            Cards = [new() { Id = "card", IsActive = true, Steps = [new() { Id = "step", Status = "InProgress", StartedAt = DateTimeOffset.UtcNow }] }]
+        });
         window.Turns[0].Items.Add(new RemoteTranscriptItem { Id = "reply", Text = "So far", IsStreaming = true });
         copy.Store(window, "stamp");
 
         var shown = (await copy.ReadLatestAsync(chatId))!;
         Assert.Equal("Completed", shown.Turns[0].Items[1].Status);
+        var card = Assert.Single(shown.Turns[0].Items[1].Cards!);
+        Assert.False(card.IsActive);
+        // Its clock would otherwise count on from when the step started.
+        Assert.Equal((null, null), (card.Steps![0].Status, card.Steps[0].StartedAt));
         Assert.False(shown.Turns[0].Items[2].IsStreaming);
         // Its rows only look finished, so the PC must not be asked to confirm them.
         Assert.Null(shown.TranscriptVersion);
 
         var held = copy.HeldWindow(chatId)!;
         Assert.Equal("InProgress", held.Turns[0].Items[1].Status);
+        Assert.True(held.Turns[0].Items[1].Cards![0].IsActive);
         Assert.Equal("t1", held.TranscriptVersion);
     }
 

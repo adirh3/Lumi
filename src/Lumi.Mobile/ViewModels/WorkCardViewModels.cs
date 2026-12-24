@@ -31,6 +31,7 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     private readonly WorkReader? _read;
     private long _version;
     private long? _heldVersion;
+    private int _failedReads;
     private bool _isReading;
     private bool _isDisposed;
     private IDisposable? _reread;
@@ -69,7 +70,8 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
         IsActive = card.IsActive;
         if (Show(card))
             _heldVersion = _version;
-        ReadIfOpen();
+        // The PC sent this, so what it didn't answer before it may answer now.
+        ReadIfOpen(again: _failedReads > 0);
     }
 
     /// <summary>Shows the card itself. True when it came with all it holds.</summary>
@@ -81,7 +83,7 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     /// <summary>Says something in place of what the card holds: that it is on its way, or didn't come.</summary>
     private protected abstract void ShowNote(string text, bool isFailure);
 
-    private protected async Task<RemoteWorkStep?> ReadStepAsync(string? stepId) =>
+    private protected async Task<RemoteWorkStep?> ReadStepAsync(string stepId) =>
         _read is not null && !_isDisposed && await _read(Id, stepId) is { Steps: [var step, ..] } ? step : null;
 
     /// <summary>How soon to read what an open card holds again, for one that grows without the PC saying so.</summary>
@@ -94,7 +96,9 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     partial void OnIsExpandedChanged(bool value)
     {
         OnOpenChanged();
-        ReadIfOpen();
+        _failedReads = 0;
+        // What grows without the PC saying so may have grown while it was closed.
+        ReadIfOpen(again: RereadDelay is not null);
     }
 
     private void ReadIfOpen(bool again = false)
@@ -108,7 +112,7 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
         _isReading = true;
         var version = _version;
         // What it showed before stays until there is something newer.
-        var note = _heldVersion is null
+        var note = _heldVersion is null && _failedReads == 0
             ? DispatcherTimer.RunOnce(() => ShowNote(Strings.Get("LoadingDetails"), isFailure: false), LoadingNoteDelay)
             : null;
         RemoteActivityDetails? details = null;
@@ -129,19 +133,24 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
 
         if (_isDisposed)
             return;
-        if (details is null || !ShowHeld(details))
+        if (details is not null && ShowHeld(details))
         {
+            _heldVersion = version;
+            _failedReads = 0;
+            ReadIfOpen();
+        }
+        else
+        {
+            _failedReads++;
             // Opening it again, or the next change to it, tries again.
             if (_heldVersion is null)
                 ShowNote(Strings.Get("ActivityDetailsFailed"), isFailure: true);
-            return;
         }
 
-        _heldVersion = version;
-        ReadIfOpen();
         _reread?.Dispose();
+        // A PC that doesn't answer is asked less and less often.
         _reread = RereadDelay is { } delay
-            ? DispatcherTimer.RunOnce(() => ReadIfOpen(again: RereadDelay is not null), delay)
+            ? DispatcherTimer.RunOnce(() => ReadIfOpen(again: RereadDelay is not null), delay * (1 << Math.Min(_failedReads, 5)))
             : null;
     }
 
@@ -257,6 +266,8 @@ public sealed partial class StepCardViewModel : WorkCardViewModel, ISingleTool
 /// <summary>Steps taken together, or the one step at work, which stands as its own row.</summary>
 public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
 {
+    private const string NoteId = "note";
+
     [ObservableProperty] private string _label = "";
     [ObservableProperty] private string? _meta;
     [ObservableProperty] private string _iconKey = TranscriptIcons.Mixed;
@@ -293,11 +304,18 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
             if (SingleTool?.CanShow(step) == true)
                 SingleTool.Update(step);
             else
-                SingleTool = WorkStepViewModel.Create(step, _ => ReadStepAsync(null));
+                SingleTool = WorkStepViewModel.Create(step, ReadStepAsync);
             IsSingleTool = true;
             ActivityPreview = [];
             AdditionalActivityLabel = null;
             return false;
+        }
+
+        // As on the desktop, a step the user has open stays open in the card another step makes of it.
+        if (SingleTool is { IsExpanded: true } open)
+        {
+            TranscriptTurnViewModel.Synchronize(ToolCalls, [open]);
+            IsExpanded = true;
         }
 
         IsSingleTool = false;
@@ -334,16 +352,23 @@ public sealed partial class WorkGroupViewModel : WorkCardViewModel, IToolGroup
         return true;
     }
 
-    private protected override void ShowNote(string text, bool isFailure) => TranscriptTurnViewModel.Synchronize(ToolCalls,
-    [
-        WorkStepViewModel.Create(new RemoteWorkStep
-        {
-            Id = "note",
-            Name = text,
-            Icon = TranscriptIcons.Mixed,
-            Status = isFailure ? "Failed" : "InProgress"
-        }, ReadStepAsync)
-    ]);
+    private protected override void ShowNote(string text, bool isFailure)
+    {
+        // The step the user already had open says more.
+        if (ToolCalls.Any(static step => step.Id != NoteId))
+            return;
+
+        TranscriptTurnViewModel.Synchronize(ToolCalls,
+        [
+            WorkStepViewModel.Create(new RemoteWorkStep
+            {
+                Id = NoteId,
+                Name = text,
+                Icon = TranscriptIcons.Mixed,
+                Status = isFailure ? "Failed" : "InProgress"
+            }, ReadStepAsync)
+        ]);
+    }
 }
 
 /// <summary>A step a live card lists, or the plan it follows.</summary>
@@ -375,9 +400,10 @@ public sealed record WorkPlanStep(string Title, bool IsDone, bool IsCurrent, boo
 public abstract partial class WorkStepViewModel : ObservableObject
 {
     private readonly Func<string, Task<RemoteWorkStep?>>? _readWhole;
+    private RemoteWorkStep _listed;
     private bool _isReading;
     private bool _wasRead;
-    private bool _isFinal;
+    private bool _wasReadEnded;
     private bool _hasMore;
 
     [ObservableProperty] private bool _isExpanded;
@@ -386,6 +412,7 @@ public abstract partial class WorkStepViewModel : ObservableObject
     {
         Id = step.Id;
         _readWhole = readWhole;
+        _listed = step;
         Update(step);
     }
 
@@ -405,21 +432,41 @@ public abstract partial class WorkStepViewModel : ObservableObject
         _ => step is { Command: null, Plan: null }
     };
 
-    internal void Update(RemoteWorkStep step, bool isWhole = false)
+    /// <summary>Shows the step as its card lists it now.</summary>
+    internal void Update(RemoteWorkStep step)
     {
+        _listed = step;
         ShowRow(step);
-        // A step that ended doesn't change any more, so once it is here it is only read again by a new card.
-        if (_isFinal)
-            return;
-
         // The beginning of a long step never replaces the whole of it.
-        if (isWhole || !step.HasMore || !_wasRead)
+        if (!step.HasMore || !_wasRead)
             ShowDetails(step);
-        _wasRead |= isWhole;
-        _hasMore = step.HasMore && !isWhole;
-        _isFinal = !_hasMore && step.Status != nameof(StrataAiToolCallStatus.InProgress) && !step.IsInBackground;
+        // Nothing about a step changes once it ended, so read whole since then, it isn't read again.
+        _hasMore = step.HasMore && !(_wasReadEnded && HasEnded(step));
         ReadIfOpen();
     }
+
+    private void ShowWhole(RemoteWorkStep step, RemoteWorkStep asked)
+    {
+        // The row changed while it was read, so its row is newer than this answer, and there may be more to it by now.
+        var isStale = !ReferenceEquals(asked, _listed);
+        if (isStale && !_hasMore)
+            return;
+
+        ShowDetails(step);
+        _wasRead = true;
+        if (isStale)
+        {
+            ReadIfOpen();
+            return;
+        }
+
+        ShowRow(step);
+        _hasMore = false;
+        _wasReadEnded = HasEnded(step);
+    }
+
+    private static bool HasEnded(RemoteWorkStep step) =>
+        step.Status != nameof(StrataAiToolCallStatus.InProgress) && !step.IsInBackground;
 
     private protected abstract void ShowRow(RemoteWorkStep step);
 
@@ -439,6 +486,7 @@ public abstract partial class WorkStepViewModel : ObservableObject
     private async Task ReadAsync(Func<string, Task<RemoteWorkStep?>> readWhole)
     {
         _isReading = true;
+        var asked = _listed;
         RemoteWorkStep? whole = null;
         try
         {
@@ -455,7 +503,7 @@ public abstract partial class WorkStepViewModel : ObservableObject
         }
 
         if (whole is not null)
-            Update(whole, isWhole: true);
+            ShowWhole(whole, asked);
     }
 }
 

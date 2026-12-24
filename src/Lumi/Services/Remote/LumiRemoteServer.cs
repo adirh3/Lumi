@@ -3963,6 +3963,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             RemoteRequestId = message.RemoteRequestId,
             Timestamp = message.Timestamp,
             ToolName = message.ToolName,
+            ToolSkillName = message.ToolSkillName,
+            PlanSnapshot = message.PlanSnapshot,
             ToolCallId = message.ToolCallId,
             ParentToolCallId = message.ParentToolCallId,
             ToolStatus = message.ToolStatus,

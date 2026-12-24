@@ -355,7 +355,11 @@ public sealed class PopulatedTemplateRenderTests
     private static Border Rim(TextBox field) => field.GetVisualDescendants()
         .OfType<Border>().Single(border => border.Name == "PART_Border");
 
-    /// <summary>What a card and its steps hold is built when they open, by the desktop's own templates.</summary>
+#if DEBUG
+    /// <summary>
+    /// What a card and its steps hold is built when they open, by the desktop's own templates. The design preview,
+    /// which only Debug builds carry, answers for the PC.
+    /// </summary>
     [Fact]
     public Task AWorkCardBuildsWhatItHoldsOnlyWhenOpened() =>
         Run(
@@ -401,6 +405,8 @@ public sealed class PopulatedTemplateRenderTests
                     .Where(text => text.IsEffectivelyVisible)
                     .Select(text => text.Inlines is { Count: > 0 } inlines ? inlines.Text : text.Text);
             });
+#endif
+
     [Fact]
     public async Task LibraryRowsRenderAndBindTheOpenCommand()
     {

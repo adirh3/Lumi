@@ -74,14 +74,12 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
               <!-- On the rows' text column: their margin, their icon and the gap after it. -->
-              <DockPanel Margin="7,2,0,2"
-                         IsVisible="{Binding AdditionalActivityLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                <Border DockPanel.Dock="Left" Width="{DynamicResource Size.WorkRowIcon}" Margin="0,0,8,0" />
-                <TextBlock Text="{Binding AdditionalActivityLabel}"
-                           FontSize="{DynamicResource Font.SizeWorkMeta}"
-                           Foreground="{DynamicResource Brush.TextTertiary}"
-                           TextTrimming="CharacterEllipsis" MaxLines="1" />
-              </DockPanel>
+              <TextBlock Text="{Binding AdditionalActivityLabel}"
+                         Margin="{DynamicResource Padding.WorkRowNote}"
+                         FontSize="{DynamicResource Font.SizeWorkMeta}"
+                         Foreground="{DynamicResource Brush.TextTertiary}"
+                         TextTrimming="CharacterEllipsis" MaxLines="1"
+                         IsVisible="{Binding AdditionalActivityLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </sc:StrataThink.PreviewContent>
           <sc:StrataThink.Content>
@@ -146,11 +144,11 @@
                              Text="{Binding TerminalCommand}"
                              Foreground="{DynamicResource Brush.TerminalPreviewCommand}" />
                 </Grid>
-                <ScrollViewer MaxHeight="260" HorizontalScrollBarVisibility="Disabled"
-                              IsVisible="{Binding TerminalOutput, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <lc:WorkScroller MaxHeight="{DynamicResource Size.WorkConsoleHeight}"
+                                 IsVisible="{Binding TerminalOutput, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                   <TextBlock Classes="console-text" Text="{Binding TerminalOutput}"
                              Foreground="{DynamicResource Brush.TerminalPreviewOutput}" />
-                </ScrollViewer>
+                </lc:WorkScroller>
               </StackPanel>
             </Border>
           </StackPanel>

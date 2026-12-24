@@ -899,12 +899,17 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
                 item = created;
             }
 
-            if (foldId is not null && foldId != item.FoldId && item is WorkCardViewModel { IsOpen: true })
+            if (foldId is not null && foldId != item.FoldId)
             {
-                if (isAtWork)
-                    held = foldId;
-                else
+                if (item.FoldId is { } before && _folds.TryGetValue(before, out var line) && line.IsExpanded)
                     opened.Add(foldId);
+                else if (item is WorkCardViewModel { IsOpen: true })
+                {
+                    if (isAtWork)
+                        held = foldId;
+                    else
+                        opened.Add(foldId);
+                }
             }
 
             item.FoldId = foldId == held ? null : foldId;

@@ -169,6 +169,23 @@ public sealed class RemoteWorkCardsTests
         }
     }
 
+    /// <summary>What only the desktop used to read of a live step: the plan its query changed, and the skill it loaded.</summary>
+    [Fact]
+    public void APlanKeptInTheAgentsTodosAndASkillsNameReachThePhone()
+    {
+        var query = Step("a", "sql", """{"query":"UPDATE todos SET status = 'done'","description":"Mark the first step done"}""");
+        query.PlanSnapshot = """{"todos":"- [x] Read the hub\n- [ ] Fix the race"}""";
+        var skill = Step("b", "skill", """{"skill":"code-reviewer-pro"}""");
+        skill.ToolSkillName = "Code Reviewer Pro";
+        List<ChatMessage> messages = [User("Fix it."), query, Thought("Now the review."), skill];
+
+        var shown = Read(Desktop(messages, isWorking: true), opened: true);
+        Assert.Contains(shown, line => line.Contains("Read the hub done, Fix the race current", StringComparison.Ordinal));
+        Assert.Contains(shown, line => line.Contains("Code Reviewer Pro", StringComparison.Ordinal));
+        using var phone = Phone(messages, isWorking: true);
+        AssertSame(shown, Read(phone.DisplayItems, opened: true));
+    }
+
     [Fact]
     public void AnAgentsRunIsACardThatOpensOntoItsTaskAndItsAnswer()
     {
@@ -275,13 +292,16 @@ public sealed class RemoteWorkCardsTests
         var turn = Assert.Single(JsonSerializer.Deserialize(sent, RemoteJsonContext.Default.RemoteTranscript)!.Turns);
         var cards = new RemoteWorkCards(_store);
         var phone = new TranscriptTurnViewModel(turn.Id, (cardId, stepId) =>
-            Task.FromResult(cards.BuildDetails(Guid.Empty, messages, cardId, stepId, isWorking, null)));
+            Task.FromResult(cards.BuildDetails(Guid.Empty, Copies(messages), cardId, stepId, isWorking, null)));
         phone.Apply(turn);
         return phone;
     }
 
+    // The PC projects copies of a live chat's messages.
+    private static List<ChatMessage> Copies(IEnumerable<ChatMessage> messages) => messages.Select(LumiRemoteServer.CloneMessageForRemote).ToList();
+
     private RemoteTranscript Project(List<ChatMessage> messages, bool isWorking) => RemoteProjector.BuildTranscript(
-        new Chat(), messages, new RemoteChatStatus { IsBusy = isWorking }, showReasoning: true, showToolCalls: true,
+        new Chat(), Copies(messages), new RemoteChatStatus { IsBusy = isWorking }, showReasoning: true, showToolCalls: true,
         revision: 1, compact: true, workingDirectory: @"E:\Git\Lumi", workCards: new RemoteWorkCards(_store));
 
     // ── What a template would show of them ──────────────────────────────────

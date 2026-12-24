@@ -147,7 +147,7 @@ public sealed class WorkCardTests
         var row = Assert.IsType<TerminalStepViewModel>(live.SingleTool);
         Assert.Equal((StrataAiToolCallStatus.InProgress, started), (row.Status, row.RunningSince!.Value));
         row.IsExpanded = true;
-        await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "s", Name = "Run the tests", Status = "InProgress", Command = "dotnet test", Output = "Starting" }));
+        await pc.AnswerAsync("work", "s", Steps(new RemoteWorkStep { Id = "s", Name = "Run the tests", Status = "InProgress", Command = "dotnet test", Output = "Starting" }));
         Assert.Equal("Starting", row.Output);
 
         chat.ApplyTranscript(pc.Transcript(2, Turn(new RemoteWorkCard
@@ -159,6 +159,90 @@ public sealed class WorkCardTests
         Assert.True(done.IsExpanded);
         await pc.AnswerAsync("work", null, Steps(new RemoteWorkStep { Id = "s", Command = "dotnet test", Output = "Passed" }));
         Assert.Equal("Passed", done.TerminalOutput);
+    }
+
+    [Fact]
+    public async Task ALoneStepTheUserOpenedStaysOpenInTheCardAnotherStepMakesOfIt()
+    {
+        var pc = new Pc();
+        var first = new RemoteWorkStep { Id = "a", Name = "Reading file", Parameters = "**Path:** a.cs" };
+        var chat = pc.Chat(Turn(new RemoteWorkCard { Id = "work", Kind = RemoteProtocol.WorkCardKinds.StepAtWork, IsActive = true, DetailVersion = 1, Steps = [first] }));
+        var card = Assert.IsType<WorkGroupViewModel>(chat.Turns[0].Items[0]);
+        var row = card.SingleTool!;
+        row.IsExpanded = true;
+
+        chat.ApplyTranscript(pc.Transcript(2, Turn(new RemoteWorkCard { Id = "work", Label = "Working…", IsActive = true, DetailVersion = 2 })));
+        Assert.True(card.IsExpanded);
+        // It is there at once, also if the card's steps don't come, and is still the same row when they do.
+        Assert.Same(row, Assert.Single(card.ToolCalls));
+        await pc.AnswerAsync("work", null, null);
+        Assert.Same(row, Assert.Single(card.ToolCalls));
+        chat.ApplyTranscript(pc.Transcript(3, Turn(new RemoteWorkCard { Id = "work", Label = "Working…", IsActive = true, DetailVersion = 3 })));
+        await pc.AnswerAsync("work", null, Steps(first, new() { Id = "b", Name = "Searching code", Status = "InProgress" }));
+        Assert.Equal(new[] { "a", "b" }, card.ToolCalls.Select(step => step.Id));
+        Assert.Same(row, card.ToolCalls[0]);
+        Assert.True(row.IsExpanded);
+    }
+
+    /// <summary>The phone's copy shows no work as running, so what it kept of a step at work isn't all there is to it.</summary>
+    [Fact]
+    public void AStepKeptOnThePhoneGoesOnWithWhatThePcHasOfIt()
+    {
+        var pc = new Pc();
+        var chat = pc.Chat(Turn(Work(new() { Id = "s", Command = "dotnet test" })));
+        var row = Assert.IsType<TerminalStepViewModel>(Assert.IsType<WorkGroupViewModel>(chat.Turns[0].Items[0]).SingleTool);
+
+        chat.ApplyTranscript(pc.Transcript(2, Turn(Work(new() { Id = "s", Command = "dotnet test", Status = "InProgress", Output = "Starting" }))));
+        Assert.Equal((StrataAiToolCallStatus.InProgress, "Starting"), (row.Status, row.Output));
+        chat.ApplyTranscript(pc.Transcript(3, Turn(Work(new() { Id = "s", Command = "dotnet test", IsInBackground = true, Output = "Listening" }))));
+        Assert.Equal((true, "Listening"), (row.IsRunningInBackground, row.Output));
+
+        static RemoteWorkCard Work(RemoteWorkStep step) => new() { Id = "work", Kind = RemoteProtocol.WorkCardKinds.StepAtWork, Steps = [step] };
+    }
+
+    [Fact]
+    public async Task AnOpenPlanAdvancesAndALateAnswerNeverSetsAStepBack()
+    {
+        var pc = new Pc();
+        var chat = pc.Chat(Turn(Live(1)));
+        var card = Assert.IsType<WorkGroupViewModel>(chat.Turns[0].Items[0]);
+        card.IsExpanded = true;
+        await pc.AnswerAsync("work", null, Held("current", "InProgress"));
+        var plan = Assert.IsType<PlanStepsViewModel>(card.ToolCalls[0]);
+        var command = Assert.IsType<TerminalStepViewModel>(card.ToolCalls[1]);
+        Assert.True(plan.Steps[0].IsCurrent);
+
+        // The command is read while it runs, and ends before that answer comes.
+        command.IsExpanded = true;
+        var late = await pc.NextAsync("work", "run");
+        chat.ApplyTranscript(pc.Transcript(2, Turn(Live(2))));
+        await pc.AnswerAsync("work", null, Held("done", null));
+        Assert.True(plan.Steps[0].IsDone);
+        Assert.Equal(StrataAiToolCallStatus.Completed, command.Status);
+        late.SetResult(Steps(new RemoteWorkStep { Id = "run", Command = "dotnet test", Status = "InProgress", Output = "Starting" }));
+        await pc.AnswerAsync("work", "run", Steps(new RemoteWorkStep { Id = "run", Command = "dotnet test", Output = "Starting\nPassed" }));
+        Assert.Equal((StrataAiToolCallStatus.Completed, "Starting\nPassed"), (command.Status, command.Output));
+
+        static RemoteWorkCard Live(long version) => new() { Id = "work", Label = "Working…", IsActive = true, DetailVersion = version };
+        static RemoteActivityDetails Held(string planned, string? status) => Steps(
+            new() { Id = "plan", Plan = [new() { Title = "Run the tests", State = planned }] },
+            new() { Id = "run", Command = "dotnet test", Status = status, HasMore = true });
+    }
+
+    [Fact]
+    public async Task AThoughtBeingWrittenIsReadAgainWhenItOpensAgain()
+    {
+        var pc = new Pc();
+        var chat = pc.Chat(Turn(new RemoteWorkCard { Id = "thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, IsActive = true, DetailVersion = 1 }));
+        var thought = Assert.IsType<ReasoningCardViewModel>(chat.Turns[0].Items[0]);
+        thought.IsExpanded = true;
+        await pc.AnswerAsync("thought", null, new RemoteActivityDetails { Text = "It races" });
+        thought.IsExpanded = false;
+
+        // The PC says nothing of each word, so its version is still the one held.
+        thought.IsExpanded = true;
+        await pc.AnswerAsync("thought", null, new RemoteActivityDetails { Text = "It races its own server" });
+        Assert.Equal("It races its own server", thought.Content);
     }
 
     [Fact]
@@ -239,6 +323,15 @@ public sealed class WorkCardTests
         chat.ApplyTranscript(pc.Transcript(4, Live(["thought", "work", "second", "third", "fourth"], [], isSettled: true)));
         Assert.Equal(new[] { "user", "fold" }, turn.DisplayItems.Select(item => item.Id));
         Assert.True(Fold().IsExpanded);
+
+        // So does an open line whose work another line takes in.
+        chat = pc.Chat(Live(["thought", "work"], ["second"]));
+        turn = Assert.Single(chat.Turns);
+        Fold().IsExpanded = true;
+        var ended = Live(["thought", "work", "second"], [], isSettled: true);
+        ended.Folds![0].Id = ended.Items[1].FoldId = "another";
+        chat.ApplyTranscript(pc.Transcript(2, ended));
+        Assert.Equal(("another", true), (Fold().Id, Fold().IsExpanded));
 
         WorkSummaryItemViewModel Fold() => Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
     }

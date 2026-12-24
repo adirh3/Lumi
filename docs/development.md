@@ -1076,7 +1076,7 @@ finger is a Strata token (`*.Work*`) that `Density.Touch.axaml` restates. Moving
 three steps, each checked on its own:
 
 1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
-   they were.
+   they were, at 125% and 150% scale too, where a margin split in two rounds differently.
 2. Name the sizes a finger needs different, with the desktop's values as defaults.
 3. Have the phone's items implement the contract, then delete the phone's own drawing of it.
 
