@@ -1081,7 +1081,14 @@ public sealed class SystemPromptBuilderTests
         Assert.Contains("If `ask_input` is", prompt);
         Assert.Contains("Use `ask_input` for a blocking form or shortlist selection.", prompt);
         Assert.DoesNotContain("ask_question", prompt);
-        Assert.DoesNotContain("## Interactive Questions", prompt);
+
+        // Blocking forms and shortlists need the same care as questions.
+        Assert.Contains("## Interactive Questions", prompt);
+        Assert.Contains("only ask when the choice genuinely affects the outcome", prompt);
+        Assert.Contains("Before asking the user to decide, briefly explain in a visible chat message", prompt);
+        Assert.Contains("answer their question first in a visible chat message", prompt);
+        Assert.Contains("A clarification isn't confirmation. Ask again with `ask_input` only if a decision is still needed.", prompt);
+        Assert.DoesNotContain("`allowFreeText`", prompt);
     }
 
     [Fact]
@@ -1105,6 +1112,7 @@ public sealed class SystemPromptBuilderTests
         Assert.Contains("## Interactive Questions", prompt);
         Assert.Contains("Keep `ask_question` for one simple choice.", prompt);
         Assert.Contains("Keep `ask_question` for one simple blocking choice.", prompt);
+        Assert.Contains("Before asking the user to decide, briefly explain in a visible chat message", prompt);
         Assert.Contains("Ask again with `ask_question` only if a decision is still needed.", prompt);
         Assert.DoesNotContain("ask_input", prompt);
     }

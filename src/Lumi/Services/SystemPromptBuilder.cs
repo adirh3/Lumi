@@ -901,7 +901,20 @@ public static class SystemPromptBuilder
                 "If `ask_input` is",
                 StringComparison.Ordinal);
             prompt = RemoveTextBlock(prompt, "Keep `ask_question` for one simple choice.");
-            prompt = RemoveMarkdownSection(prompt, "## Interactive Questions");
+            if (allowedTools.Contains("ask_input"))
+            {
+                // Blocking forms and shortlists still follow the section's rules for when to ask, explaining a
+                // decision and answering clarifications; only the description of the missing tool goes.
+                prompt = RemoveSection(prompt, "You have an `ask_question(", "Don't overuse this");
+                prompt = prompt.Replace(
+                    "Ask again with `ask_question` or `ask_input` only if a decision is still needed.",
+                    "Ask again with `ask_input` only if a decision is still needed.",
+                    StringComparison.Ordinal);
+            }
+            else
+            {
+                prompt = RemoveMarkdownSection(prompt, "## Interactive Questions");
+            }
         }
 
         if (!allowedTools.Contains("manage_current_chat"))
