@@ -472,6 +472,12 @@ public static class MobilePlatformServices
     public static Action? LongPressFeedback { get; set; }
 
     /// <summary>
+    /// Whether the phone asks its apps not to animate: Android's Remove animations or battery saver, or a browser's
+    /// reduced motion. Asked when the app starts and each time the user returns to it. Null where nothing says so.
+    /// </summary>
+    public static Func<bool>? IsMotionReduced { get; set; }
+
+    /// <summary>
     /// The camera, for a photo taken straight into a message: the Android app's, or a mobile browser's in the
     /// web app.
     /// </summary>

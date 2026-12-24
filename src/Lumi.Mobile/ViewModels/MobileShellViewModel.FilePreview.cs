@@ -48,7 +48,7 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     /// island keeps the gap before it, except across a hinge, where each side keeps its own.
     /// </summary>
     public Thickness FilePreviewPaneMargin => new(
-        HasHingeGap ? IslandGap : 0, SafeArea.Top + IslandGap, SafeArea.Right + IslandGap, IslandFootClearance + IslandGap);
+        HasHingeGap ? IslandGap : 0, SafeArea.Top + IslandEdges.Top, SafeArea.Right + IslandEdges.Right, IslandFootClearance + IslandEdges.Bottom);
 
     /// <summary>Set by the view while the preview's pane grows or shrinks beside the chat.</summary>
     [ObservableProperty] private bool _isFilePreviewMoving;

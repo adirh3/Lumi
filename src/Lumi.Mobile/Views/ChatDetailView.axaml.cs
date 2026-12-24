@@ -77,6 +77,7 @@ public partial class ChatDetailView : UserControl
     private double _lastTranscriptOffset;
     private MobileEntrance? _transcriptEntrance;
     private MobileEntrance[]? _welcomeEntrances;
+    private bool _isWelcomeLeaving;
     private MobileEntrance? _workingEntrance;
     private MobileEntrance? _followUpEntrance;
     private bool _followUpsShown;
@@ -1057,7 +1058,7 @@ public partial class ChatDetailView : UserControl
             // The nearest starter sits at the column's foot: it shows first, and the column rises from there.
             column.Offset = new Vector(0, Math.Max(0, column.Extent.Height - column.Viewport.Height));
             column.Opacity = 1;
-            if (this.FindControl<ItemsControl>("StarterDialItems") is not { } items)
+            if (UIMotion.GetIsOff(this) || this.FindControl<ItemsControl>("StarterDialItems") is not { } items)
                 return;
 
             var delay = 0;
@@ -1454,7 +1455,7 @@ public partial class ChatDetailView : UserControl
     private StrataChatShell? Shell => this.FindControl<StrataChatShell>("ChatShell");
 
     internal bool CanAnimateArrival =>
-        !_awaitingChatEntrance && IsEffectivelyVisible
+        !_awaitingChatEntrance && IsEffectivelyVisible && !UIMotion.GetIsOff(this)
         && _shell is { IsChatPage: true, HasPageOverlay: false }
         && _shell.Chat.IsLatestWindow;
 
@@ -1496,6 +1497,7 @@ public partial class ChatDetailView : UserControl
         SetTouchSelectionActions(shell.Chat);
         SynchronizeObservers();
         UpdateNativeComposerVisibility();
+        UpdateWelcome(enters: false);
         // The chat of a computer switched to opens like any other, not where the last one was scrolled to.
         if (this.IsAttachedToVisualTree())
             OnChatSurfaceReset();
@@ -1539,6 +1541,7 @@ public partial class ChatDetailView : UserControl
         _workingEntrance = null;
         _followUpEntrance?.Dispose();
         _followUpEntrance = null;
+        HideWelcome();
 
         _shell = null;
         UpdateNativeComposerVisibility();
@@ -1578,12 +1581,7 @@ public partial class ChatDetailView : UserControl
         }
 
         if (e.PropertyName == nameof(MobileShellViewModel.IsWelcomeVisible))
-        {
-            if (_shell?.IsWelcomeVisible == true && !_awaitingChatEntrance)
-                PlayWelcomeEntrance();
-            else if (_shell?.IsWelcomeVisible != true)
-                StopWelcomeEntrances();
-        }
+            UpdateWelcome();
 
         // The row fits its starters again when they change, when another is lit (it may take a learned one's place), and
         // while the draft's dashed chip comes or goes.
@@ -1752,7 +1750,7 @@ public partial class ChatDetailView : UserControl
         if (_backToMessage.IsVisible == show)
             return;
         _backToMessage.IsVisible = show;
-        if (show)
+        if (show && !UIMotion.GetIsOff(this))
             SlideFadeEntrance.PlayComposited(_backToMessage, offsetY: -6, duration: TimeSpan.FromMilliseconds(200));
     }
 
@@ -1841,8 +1839,7 @@ public partial class ChatDetailView : UserControl
         _loadingDelay?.Dispose();
         if (this.FindControl<Border>("ChatTranscriptSideInset") is { } transcript)
         {
-            _transcriptEntrance ??= new MobileEntrance(transcript);
-            _transcriptEntrance.Prepare();
+            TranscriptEntrance(transcript).Prepare();
             transcript.IsHitTestVisible = false;
         }
         Shell?.RequestInitialBottom();
@@ -2130,6 +2127,71 @@ public partial class ChatDetailView : UserControl
     }
 
     /// <summary>
+    /// Shows the new chat, or lets it leave as the desktop's does (<see cref="NewChatMotion"/>), whether for the
+    /// conversation or for the keyboard. Where nobody would see it go, it is simply gone.
+    /// </summary>
+    private void UpdateWelcome(bool enters = true)
+    {
+        if (this.FindControl<Border>("WelcomeSideInset") is not { } welcome)
+            return;
+
+        // A change of layout announces it too, which is no reason to come in or leave again.
+        var shows = _shell?.IsWelcomeVisible == true;
+        if (shows == (welcome.IsVisible && !_isWelcomeLeaving))
+            return;
+
+        if (shows)
+        {
+            HideWelcome();
+            welcome.IsVisible = true;
+            if (enters && !_awaitingChatEntrance)
+                PlayWelcomeEntrance();
+            return;
+        }
+
+        StopWelcomeEntrances();
+        if (!welcome.IsEffectivelyVisible || UIMotion.GetIsOff(this)
+            || _shell is not { IsChatPage: true, HasPageOverlay: false, HasWelcomeSpace: true } shell
+            || !shell.CanDockDrawer && (shell.IsDrawerOpen || shell.IsDrawerPresented)
+            || this.FindControl<StackPanel>("WelcomeLaunch") is not { } launch
+            || this.FindControl<StackPanel>("WelcomeDock") is not { } dock)
+        {
+            HideWelcome();
+            return;
+        }
+
+        _isWelcomeLeaving = true;
+        welcome.IsHitTestVisible = false;
+        // The composer rises over it with the keyboard, and what leaves stays where it was.
+        if (shell.IsKeyboardOpen && this.FindControl<ScrollViewer>("WelcomeScroll") is { } page)
+        {
+            page.Height = page.Bounds.Height;
+            page.VerticalAlignment = VerticalAlignment.Top;
+        }
+        SlideFadeEntrance.LeaveComposited(launch, NewChatMotion.GreetingOffset, NewChatMotion.Slide, fades: false);
+        SlideFadeEntrance.LeaveComposited(dock, dock.Bounds.Height, NewChatMotion.Slide, fades: false);
+        SlideFadeEntrance.LeaveComposited(welcome, 0, NewChatMotion.Slide, HideWelcome);
+    }
+
+    private void HideWelcome()
+    {
+        _isWelcomeLeaving = false;
+        if (this.FindControl<Border>("WelcomeSideInset") is not { } welcome)
+            return;
+        SlideFadeEntrance.StopComposited(welcome);
+        foreach (var part in new[] { "WelcomeLaunch", "WelcomeDock" })
+            if (this.FindControl<StackPanel>(part) is { } leaving)
+                SlideFadeEntrance.StopComposited(leaving);
+        welcome.IsVisible = false;
+        welcome.IsHitTestVisible = true;
+        if (this.FindControl<ScrollViewer>("WelcomeScroll") is { } page)
+        {
+            page.ClearValue(HeightProperty);
+            page.ClearValue(VerticalAlignmentProperty);
+        }
+    }
+
+    /// <summary>
     /// The welcome composes in as the desktop's launchpad does: the greeting rises first, the starters
     /// follow, and the setups settle onto the composer last.
     /// </summary>
@@ -2183,12 +2245,14 @@ public partial class ChatDetailView : UserControl
             return;
 
         if (this.FindControl<Border>("ChatTranscriptSideInset") is { } transcript)
-        {
-            _transcriptEntrance ??= new MobileEntrance(transcript);
-            _transcriptEntrance.Play();
-        }
+            TranscriptEntrance(transcript).Play();
         PlayWelcomeEntrance();
     }
+
+    /// <summary>A phone's conversation rises into place. In a desktop window it fades in where it stands, as the window's own do.</summary>
+    private MobileEntrance TranscriptEntrance(Border transcript) => _transcriptEntrance ??= _shell?.IsDesktopHub == true
+        ? new MobileEntrance(transcript, offsetY: 0, duration: TimeSpan.FromMilliseconds(130))
+        : new MobileEntrance(transcript);
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {

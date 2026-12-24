@@ -3327,6 +3327,21 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     }
 
     [Fact]
+    public void ThereAreNoChatsOnlyOnceThePcHasSaidSo()
+    {
+        using var list = new ChatListViewModel(new PageSink());
+        Assert.False(list.ShowEmptyState);
+        list.Apply(new RemoteChatPage());
+        Assert.True(list.ShowEmptyState);
+
+        // Another PC's chats aren't known until it answers either.
+        list.Clear();
+        Assert.False(list.ShowEmptyState);
+        list.Apply(new RemoteChatPage());
+        Assert.True(list.ShowEmptyState);
+    }
+
+    [Fact]
     public async Task SearchAcknowledgesTypingBeforeDebounceAndSeparatesNoResultsFromAnEmptyLibrary()
     {
         var sink = new PageSink

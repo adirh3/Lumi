@@ -52,9 +52,10 @@
       <x:Double x:Key="Chat.ReadingColumnWidth">900</x:Double>
       <!-- The desktop's column has its gutters outside it, so lines break where the desktop's do. -->
       <x:Double x:Key="Mobile.Chat.TranscriptMaxWidth">932</x:Double>
-      <Thickness x:Key="Mobile.Chat.ComposerHostPadding">16,8,16,16</Thickness>
+      <!-- The composer keeps the distance the window's own does: 12 beside it and 10 below, inside a 1 px rim. -->
+      <Thickness x:Key="Mobile.Chat.ComposerHostPadding">13,8,13,11</Thickness>
       <Thickness x:Key="Mobile.Chat.TranscriptPadding">16,10,16,16</Thickness>
-      <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-16,0,-16,-16</Thickness>
+      <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-13,0,-13,-11</Thickness>
       <x:Double x:Key="Mobile.Sheet.MaxWidth">460</x:Double>
       <CornerRadius x:Key="Mobile.Sheet.CornerRadius">16</CornerRadius>
       <x:Double x:Key="Mobile.Sheet.TitleSize">16</x:Double>

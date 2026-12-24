@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Lumi.UI;
 using Lumi.Mobile.Appearance;
 using Lumi.Mobile.Layout;
@@ -55,10 +56,14 @@ public partial class App : Application
             {
                 _shell = next!;
                 ApplyShellSettings(_shell);
-                if (ApplicationLifetime is ISingleViewApplicationLifetime { MainView: { } view })
-                    view.DataContext = next;
-                else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } window })
-                    window.DataContext = next;
+                // The screen takes a moment to turn to the other computer, so the picker starts to close first.
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (ApplicationLifetime is ISingleViewApplicationLifetime { MainView: { } view })
+                        view.DataContext = _shell;
+                    else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime { MainWindow: { } window })
+                        window.DataContext = _shell;
+                }, DispatcherPriority.Background);
             };
         }
         // A returning phone already knows its PC and the screen to subscribe to.

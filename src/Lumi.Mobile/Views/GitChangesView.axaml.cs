@@ -16,12 +16,8 @@ public partial class GitChangesView : UserControl
     private MobileChatViewModel? _chat;
     private bool _initialized;
 
-    public GitChangesView() : this(deferContent: OperatingSystem.IsBrowser()) { }
-
-    internal GitChangesView(bool deferContent)
+    public GitChangesView()
     {
-        if (!deferContent)
-            InitializeContent();
         SizeChanged += (_, _) => UpdatePaneLayout();
         DataContextChanged += (_, _) => AttachChat();
     }

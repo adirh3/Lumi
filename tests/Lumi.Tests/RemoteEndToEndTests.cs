@@ -454,7 +454,7 @@ public sealed class RemoteEndToEndTests
             viewer.Main.SettingsVM.Devices!.OpenCommand.Execute(null);
             Assert.True(hub.IsOpen);
             await OpenComputerAsync(hub, host);
-            await WaitAsync(() => hub.Session is { IsConnected: true, HasLaunchpadTabs: true },
+            await WaitAsync(() => hub.Session is { IsConnected: true, HasLaunchpadTabs: true } && !local.IsEffectivelyVisible,
                 "the remote launchpad to arrive");
             window.UpdateLayout();
             var remote = Assert.Single(window.GetVisualDescendants().OfType<RemoteChatHost>());
@@ -525,7 +525,7 @@ public sealed class RemoteEndToEndTests
             var localChat = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ChatIsland");
             await OpenComputerAsync(viewer.Main.Hub, host);
             var shell = viewer.Main.Hub.Session!;
-            await WaitAsync(() => shell.IsConnected, "the other computer's chats");
+            await WaitAsync(() => shell.IsConnected && !localChat.IsEffectivelyVisible, "the other computer's chats");
             window.UpdateLayout();
             var remote = Assert.Single(window.GetVisualDescendants().OfType<RemoteChatHost>());
 
@@ -599,6 +599,75 @@ public sealed class RemoteEndToEndTests
         data.Settings.IsOnboarded = true;
         data.Settings.HubEnabled = true;
         data.Settings.ShowAnimations = false;
+    });
+
+    /// <summary>
+    /// The window keeps what it shows until the other computer's chats are there, so nobody sees an empty list or a
+    /// chat still taking shape, and then the two cross-fade.
+    /// </summary>
+    [Fact]
+    public Task AnotherComputerShowsOnceItsChatsAreThereAndTheTwoCrossFade() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(data => data.Chats.Add(new Chat { Title = "Over there" }), null);
+        var hub = viewer.Main.Hub;
+        var window = new MainWindow { Width = 1100, Height = 720, DataContext = viewer.Main };
+        window.Show();
+        try
+        {
+            window.UpdateLayout();
+            var local = window.FindControl<Panel>("LocalExperience")!;
+            var remote = window.FindControl<Panel>("RemoteExperience")!;
+            var localPane = PlaceOf(ChatPaneIn(local));
+            var localComposer = PlaceOf(ComposerIn(local));
+
+            await OpenComputerAsync(hub, host);
+            Assert.False(hub.IsOpen);
+            Assert.True(local.IsVisible && local.IsHitTestVisible);
+            await WaitAsync(() => remote.Children is [{ IsHitTestVisible: true }], "the other computer to show");
+            var view = Assert.Single(remote.Children);
+            Assert.NotNull(hub.Session!.ChatList.Groups.SelectMany(group => group.Chats).SingleOrDefault(c => c.Title == "Over there"));
+            // What leaves is still drawn, and takes no click meant for what arrives.
+            Assert.True(local.IsVisible);
+            Assert.False(local.IsHitTestVisible);
+            await WaitAsync(() => !local.IsVisible, "this PC's chats to be gone");
+
+            // The chat and a new chat's composer rest where this PC's do, so nothing jumps between the two.
+            Assert.Equal(localPane, PlaceOf(ChatPaneIn(remote)));
+            var remoteComposer = PlaceOf(ComposerIn(remote));
+            Assert.Equal((localComposer.X, localComposer.Width, localComposer.Bottom),
+                (remoteComposer.X, remoteComposer.Width, remoteComposer.Bottom));
+
+            await hub.LocalCommand.ExecuteAsync(null);
+            Assert.True(local.IsVisible && local.IsHitTestVisible);
+            Assert.False(view.IsHitTestVisible);
+            await WaitAsync(() => remote.Children.Count == 0, "the other computer to be gone");
+
+            // Back before the other computer has shown: this PC never left, and nothing stays behind it.
+            hub.Open();
+            await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows, row => row.IsSaved));
+            await WaitAsync(() => remote.Children.Count == 1, "the other computer's view");
+            await hub.LocalCommand.ExecuteAsync(null);
+            await WaitAsync(() => remote.Children.Count == 0, "the unseen view to be gone");
+            Assert.True(local.IsVisible && local.IsHitTestVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static Control ComposerIn(Panel experience) =>
+            experience.GetVisualDescendants().OfType<StrataChatComposer>().Single(c => c.IsEffectivelyVisible);
+        static Control ChatPaneIn(Panel experience) =>
+            experience.GetVisualDescendants().OfType<Control>().Single(c => c is { Name: "ChatIsland", IsEffectivelyVisible: true });
+        Rect PlaceOf(Control control)
+        {
+            window.UpdateLayout();
+            return new Rect(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
+        }
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.HubEnabled = true;
     });
 
     [Fact]

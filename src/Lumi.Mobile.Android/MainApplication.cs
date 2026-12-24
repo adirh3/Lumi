@@ -1,3 +1,4 @@
+using Android.Animation;
 using Android.App;
 using Android.OS;
 using Android.Runtime;
@@ -48,6 +49,7 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         MobilePlatformServices.PhotoCapture = new AndroidPhotoCapture(this);
         MobilePlatformServices.VoiceRecorder = new AndroidVoiceRecorder(this);
         MobilePlatformServices.Notifications = new Notifications.AndroidPhoneNotificationPlatform(this);
+        MobilePlatformServices.IsMotionReduced = static () => !ValueAnimator.AreAnimatorsEnabled();
         // Strata/theme defaults read the culture when their types and XAML are first loaded.
 #if LUMI_MOBILE_SMOOTHNESS
         Strings.Load("en");

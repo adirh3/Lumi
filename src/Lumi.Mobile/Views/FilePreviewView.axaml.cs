@@ -50,14 +50,6 @@ public partial class FilePreviewView : UserControl
     private IDisposable? _messageTimer;
     private bool _initialized;
 
-    public FilePreviewView() : this(deferContent: OperatingSystem.IsBrowser()) { }
-
-    internal FilePreviewView(bool deferContent)
-    {
-        if (!deferContent)
-            InitializeContent();
-    }
-
     internal void EnsureInitialized()
     {
         if (!_initialized)

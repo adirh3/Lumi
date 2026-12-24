@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Services;
@@ -86,6 +87,28 @@ public sealed partial class MobileShellViewModel
         // The list the computer was chosen from must not cover a new chat's draft: New chat there starts an empty one.
         if (previous.Drafts.Restore(Chat) && Chat.ChatId == Guid.Empty)
             IsDrawerOpen = false;
+    }
+
+    /// <summary>
+    /// Completes once the computer's chats are listed, or its connection needs the user, and after
+    /// <paramref name="limit"/> at the latest.
+    /// </summary>
+    internal async Task WaitForChatsAsync(TimeSpan limit)
+    {
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ChatList.Rebuilt += Check;
+        PropertyChanged += OnChanged;
+        Check();
+        await Task.WhenAny(settled.Task, Task.Delay(limit));
+        ChatList.Rebuilt -= Check;
+        PropertyChanged -= OnChanged;
+
+        void OnChanged(object? sender, PropertyChangedEventArgs e) => Check();
+        void Check()
+        {
+            if (ChatList.HasFirstPage || IsConnectionOffline || IsGatewaySignInRequired || !IsPaired)
+                settled.TrySetResult();
+        }
     }
 
     // ── Leaving this page for another computer's web app ────────────────────────────────────

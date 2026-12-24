@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Transformation;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using StrataTheme.Animation;
 
 namespace Lumi.Mobile.Behaviors;
@@ -55,6 +56,12 @@ public sealed class MobileEntrance : IDisposable
     {
         if (_disposed)
             return;
+
+        if (UIMotion.GetIsOff(_target))
+        {
+            Stop();
+            return;
+        }
 
         _revealPending = true;
         var version = _version;

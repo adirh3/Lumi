@@ -16,14 +16,7 @@ public partial class ConnectView : UserControl
     private MobileEntrance? _stepEntrance;
     private bool _initialized;
 
-    public ConnectView() : this(deferContent: OperatingSystem.IsBrowser()) { }
-
-    internal ConnectView(bool deferContent)
-    {
-        if (!deferContent)
-            InitializeContent();
-        DataContextChanged += OnDataContextChanged;
-    }
+    public ConnectView() => DataContextChanged += OnDataContextChanged;
 
     internal void EnsureInitialized()
     {

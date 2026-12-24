@@ -23,6 +23,7 @@ using Lumi.Mobile.Layout;
 using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.Views;
+using Lumi.UI;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
@@ -868,12 +869,12 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task BrowserSettingsContentIsBuiltOnTheFirstVisitNotDuringChatStartup()
+    public async Task SettingsContentIsBuiltOnTheFirstVisitNotDuringChatStartup()
     {
         await Run((shell, window) =>
         {
             Pair(shell);
-            var settings = new MobileSettingsView(deferContent: true) { DataContext = shell, IsVisible = false };
+            var settings = new MobileSettingsView { DataContext = shell, IsVisible = false };
             window.Content = settings;
             Pump(window);
             Assert.Null(settings.Content);
@@ -894,13 +895,13 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task BrowserHiddenPagesBuildContentLazilyOnFirstUse()
+    public async Task HiddenPagesBuildContentLazilyOnFirstUse()
     {
         await Run((shell, window) =>
         {
             Pair(shell);
 
-            var search = new MobileSearchView(deferContent: true) { DataContext = shell, IsVisible = false };
+            var search = new MobileSearchView { DataContext = shell, IsVisible = false };
             window.Content = search;
             Pump(window);
             Assert.Null(search.Content);
@@ -908,7 +909,7 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(search.FindControl<TextBox>("SearchField"));
 
-            var library = new LibraryView(deferContent: true) { DataContext = shell.Library, IsVisible = false };
+            var library = new LibraryView { DataContext = shell.Library, IsVisible = false };
             window.Content = library;
             Pump(window);
             Assert.Null(library.Content);
@@ -916,7 +917,7 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(library.FindControl<StackPanel>("LibraryListContent"));
 
-            var preview = new FilePreviewView(deferContent: true) { DataContext = null };
+            var preview = new FilePreviewView { DataContext = null };
             window.Content = preview;
             Pump(window);
             Assert.Null(preview.Content);
@@ -927,7 +928,7 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(preview.FindControl<Button>("PreviewBackButton"));
 
-            var git = new GitChangesView(deferContent: true) { DataContext = shell.Chat };
+            var git = new GitChangesView { DataContext = shell.Chat };
             window.Content = git;
             Pump(window);
             Assert.Null(git.Content);
@@ -935,7 +936,7 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(git.FindControl<Grid>("GitPanes"));
 
-            var connect = new ConnectView(deferContent: true) { DataContext = shell.Connect, IsVisible = false };
+            var connect = new ConnectView { DataContext = shell.Connect, IsVisible = false };
             window.Content = connect;
             Pump(window);
             Assert.Null(connect.Content);
@@ -2185,7 +2186,7 @@ public sealed class MobileShellViewTests
     [Fact]
     public async Task NewChat_OffersStartersUntilTheConversationHasSomethingInIt()
     {
-        await Run((shell, window) =>
+        await RunAsync(async (shell, window) =>
         {
             Pair(shell);
             Layout(window, shell, 412, 892);
@@ -2221,11 +2222,134 @@ public sealed class MobileShellViewTests
                 ]
             });
             Pump(window);
-            Assert.DoesNotContain(
-                window.GetVisualDescendants().OfType<Control>(),
-                c => c.Name == "NoChatPlaceholder" && c.IsVisible);
+            // On its way out it no longer takes a tap meant for the conversation.
+            Assert.False(Named(window, "WelcomeSideInset").IsHitTestVisible);
+            await WaitUntilAsync(() => !Named(window, "NoChatPlaceholder").IsEffectivelyVisible);
         });
     }
+
+    [Theory]
+    [InlineData("the chat list covers it")]
+    [InlineData("another page covers it")]
+    [InlineData("motion is off")]
+    public async Task NewChatIsSimplyGoneWhereNobodySeesItLeave(string reason)
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+            Layout(window, shell, 412, 892);
+            OpenChat(shell);
+            switch (reason)
+            {
+                case "the chat list covers it": shell.IsDrawerOpen = true; break;
+                case "another page covers it": shell.SelectPlace(MobilePlace.Settings); break;
+                default: UIMotion.SetIsOff(window, true); break;
+            }
+            Pump(window);
+            Assert.True(Named(window, "WelcomeSideInset").IsVisible);
+
+            shell.Chat.ApplyTranscript(OneMessage(shell.Chat.ChatId));
+            Assert.False(Named(window, "WelcomeSideInset").IsVisible);
+        });
+    }
+
+    private static RemoteTranscript OneMessage(Guid chatId) => new()
+    {
+        ChatId = chatId, Revision = 1,
+        Turns = [new() { Id = "t1", Items = [new() { Id = "i1", Kind = RemoteProtocol.ItemKinds.User, Text = "hi" }] }]
+    };
+
+    /// <summary>
+    /// Every change of layout announces the new chat again. Its entrance used to replay each time, so it flickered
+    /// all the way through resizing a window.
+    /// </summary>
+    [Fact]
+    public Task ResizingTheWindowDoesNotReplayTheNewChatsEntrance() => RunAsync(async (shell, window) =>
+    {
+        Pair(shell);
+        Layout(window, shell, 412, 892);
+        var hero = Named(window, "WelcomeHero");
+        await WaitUntilAsync(() => hero.Opacity == 1);
+
+        for (var width = 420; width <= 460; width += 10)
+        {
+            Layout(window, shell, width, 892);
+            Assert.Equal(1, hero.Opacity);
+        }
+    });
+
+    /// <summary>A phone given another computer: its chats rise in when they come, and only then.</summary>
+    [Fact]
+    public Task AnotherComputersChatsRiseInOnceTheyAreThere() => RunAsync(async (shell, window) =>
+    {
+        Pair(shell);
+        shell.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats = [new() { Id = Guid.NewGuid(), Title = "On this one" }] }]);
+        Layout(window, shell, 412, 892);
+        shell.IsDrawerOpen = true;
+        var history = Named(window, "DrawerHistory");
+        await WaitUntilAsync(() => history.Opacity == 1);
+
+        await using var other = new MobileShellViewModel(
+            store: new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N"))), post: action => action());
+        Pair(other);
+        other.IsDrawerOpen = true;
+        ((MobileShellView)window.Content!).DataContext = other;
+        Pump(window);
+        Assert.Equal(1, history.Opacity);
+
+        RemoteChatGroup[] chats = [new() { Label = "Today", Chats = [new() { Id = Guid.NewGuid(), Title = "On the other" }] }];
+        other.ChatList.Apply(chats);
+        Assert.Equal(0, history.Opacity);
+        await WaitUntilAsync(() => history.Opacity == 1);
+        other.ChatList.Apply(chats);
+        Assert.Equal(1, history.Opacity);
+    });
+
+    /// <summary>What a desktop window waits for before it shows another computer.</summary>
+    [Theory]
+    [InlineData("its chats came")]
+    [InlineData("it can't be reached")]
+    [InlineData("it takes too long")]
+    public Task ComputerIsReadyToShowWhen(string reason) => RunAsync(async (shell, window) =>
+    {
+        Pair(shell);
+        var view = (MobileShellView)window.Content!;
+        var ready = view.WaitForChatsAsync(reason == "it takes too long" ? TimeSpan.FromMilliseconds(80) : TimeSpan.FromMinutes(1));
+        await Task.Delay(20);
+        Assert.False(ready.IsCompleted);
+        if (reason == "its chats came")
+            shell.ChatList.Apply(new RemoteChatPage());
+        else if (reason == "it can't be reached")
+            shell.IsConnectionOffline = true;
+        await ready.WaitAsync(TimeSpan.FromSeconds(10));
+    });
+
+    [Fact]
+    public Task ThePhonesOwnSettingTurnsMotionOffAndBackOn() => Run((_, window) =>
+    {
+        var view = (MobileShellView)window.Content!;
+        var reduced = MobilePlatformServices.IsMotionReduced;
+        try
+        {
+            MobilePlatformServices.IsMotionReduced = () => true;
+            Assert.True(UIMotion.GetIsOff(new MobileShellView()));
+            // It can change while the app is in the background.
+            Assert.False(UIMotion.GetIsOff(view));
+            view.NotifyApplicationActivated();
+            Assert.True(UIMotion.GetIsOff(view));
+
+            // Without it, a desktop window's own setting still reaches the view.
+            MobilePlatformServices.IsMotionReduced = () => false;
+            view.NotifyApplicationActivated();
+            Assert.False(UIMotion.GetIsOff(view));
+            UIMotion.SetIsOff(window, true);
+            Assert.True(UIMotion.GetIsOff(view));
+        }
+        finally
+        {
+            MobilePlatformServices.IsMotionReduced = reduced;
+        }
+    });
 
     /// <summary>
     /// Live progress belongs at the end of the transcript. A status strip docked to the composer
@@ -4274,7 +4398,7 @@ public sealed class MobileShellViewTests
     [Fact]
     public async Task WelcomePanel_GetsOutOfTheWayWhenTheKeyboardOpens()
     {
-        await Run((shell, window) =>
+        await RunAsync(async (shell, window) =>
         {
             Pair(shell);
             Layout(window, shell, 412, 892);
@@ -4289,8 +4413,21 @@ public sealed class MobileShellViewTests
             Pump(window);
 
             Assert.True(shell.IsKeyboardOpen);
-            Assert.False(starters.IsEffectivelyVisible);
-            Assert.False(greeting.IsEffectivelyVisible, "the greeting must not sit above the lifted composer");
+            // The greeting must not sit above the lifted composer: it leaves from where it was, out of a tap's way.
+            var welcome = Named(window, "WelcomeSideInset");
+            Assert.False(welcome.IsHitTestVisible);
+
+            // A keyboard that closes again before it is gone calls it back.
+            shellView.ApplyPlatformInsets(new Thickness(0, 48, 0, 24));
+            Pump(window);
+            Assert.True(welcome.IsHitTestVisible);
+            Assert.True(double.IsNaN(Named(window, "WelcomeScroll").Height));
+            await Task.Delay(NewChatMotion.Slide * 2);
+            Assert.True(starters.IsEffectivelyVisible);
+
+            shellView.ApplyPlatformInsets(new Thickness(0, 48, 0, 24), keyboardInset: 320);
+            Pump(window);
+            await WaitUntilAsync(() => !starters.IsEffectivelyVisible && !greeting.IsEffectivelyVisible);
 
             shellView.ApplyPlatformInsets(new Thickness(0, 48, 0, 24));
             Pump(window);

@@ -380,6 +380,8 @@ public partial class MainWindow : DpiAwareWindow
         InitializeProjectShelf();
         UnreadInboxToggle = this.GetControl<Button>(nameof(UnreadInboxToggle));
         UnreadRevealHost = this.GetControl<Border>(nameof(UnreadRevealHost));
+        LocalExperience = this.GetControl<Panel>(nameof(LocalExperience));
+        RemoteExperience = this.GetControl<Panel>(nameof(RemoteExperience));
         NotificationScroller = this.GetControl<ScrollViewer>(nameof(NotificationScroller));
         NotificationList = this.GetControl<ItemsControl>(nameof(NotificationList));
         NotificationChatActions = this.GetControl<UniformGrid>(nameof(NotificationChatActions));

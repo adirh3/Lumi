@@ -35,7 +35,7 @@ function eventTarget(properties = {}) {
 function host({
     hidden = false, secure = true, dark = false, registrationError,
     origin = 'https://lumi.test', storage = new Map(), storageError, registration,
-    controller = null, updateError, updateTask, notifications, displayMode = 'browser', referrer = '', runtimeStopped = false
+    controller = null, updateError, updateTask, notifications, displayMode = 'browser', referrer = '', runtimeStopped = false, reducedMotion = false
 } = {}) {
     const meta = {};
     const media = eventTarget({ matches: dark });
@@ -75,6 +75,8 @@ function host({
         matchMedia: query => {
             if (query === '(pointer: coarse)')
                 return eventTarget({ matches: notifications?.coarsePointer === true });
+            if (query === '(prefers-reduced-motion: reduce)')
+                return eventTarget({ matches: reducedMotion });
             if (!query.includes('display-mode'))
                 return media;
             if (!displayMedia.has(query)) {
@@ -2774,6 +2776,11 @@ test('an app opened from the Home Screen counts as installed; a browser tab does
     const safari = host({ notifications: {} });
     safari.context.navigator.standalone = true;
     assert.equal(safari.context.isInstalledApp(), true);
+});
+
+test('the app keeps still for a phone that asks for less motion', () => {
+    assert.equal(host({ reducedMotion: true, dark: true }).context.isMotionReduced(), true);
+    assert.equal(host({ dark: true }).context.isMotionReduced(), false);
 });
 
 test('installation help works across mobile browsers without depending on an install event', () => {

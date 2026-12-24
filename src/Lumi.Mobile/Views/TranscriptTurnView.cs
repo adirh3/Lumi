@@ -303,7 +303,9 @@ internal sealed class TranscriptTurnView : Decorator
                 ItemsSource = IsPreparing
                     ? new ObservableCollection<TranscriptItemViewModel> { _turn.DisplayItems[0] }
                     : new ObservableCollection<TranscriptItemViewModel>(_turn.DisplayItems),
-                IsVisible = false
+                IsVisible = false,
+                // A message rises in from below its place, whole. The transcript's viewport clips what leaves it.
+                ClipToBounds = false
             };
             _items.ContainerPrepared += OnContainerPrepared;
             Child = _items;

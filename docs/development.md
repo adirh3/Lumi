@@ -1039,6 +1039,11 @@ costs a check on unrelated transcript controls when declared globally. Keep
 overlapping rule order and theme resources intact, and check detached popups at
 their own root before moving their styles.
 
+For the same reason the shell builds a page (`EnsureInitialized`) and a sheet's
+template only when they first open. That is nearly half of the work at start, and of
+switching computers in a desktop window. Test a page on its own by calling
+`EnsureInitialized`, or by opening it as the shell does.
+
 Mobile connection bandwidth is a feature boundary. A foreground subscription names the surfaces
 that need live data: covered chats stop streaming, older history gets a freshness marker, and the
 unfiltered drawer gets its first page and subsequent row patches on the same connection. The
@@ -1109,6 +1114,13 @@ so a command costs about twice what it prints, however long it runs.
 `RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
 Phones from before cards get the rows they always got, and a phone with cards shows an older PC's
 rows as cards (`WorkWithoutCards`).
+
+**Motion.** `NewChatMotion` says how a new chat gives way to the conversation, and both apps follow it. The
+desktop's is style rules; the phone, busy with the message at that moment, plays it on the render thread
+(`ChatDetailView.UpdateWelcome`). A shared piece moves unless `UIMotion.IsOff`, which is inherited: a desktop
+window sets it from **Show animations**, for another computer's chats too, and the phone's shell from the
+system's own setting (`MobilePlatformServices.IsMotionReduced`: Android's animations, the browser's
+`prefers-reduced-motion`).
 
 ### The phone's copy of the PC
 
@@ -1441,6 +1453,12 @@ their tokens in the system's credential store, `PhoneHubDeviceStore` in the phon
 material, as local chats do: `Brush.Canvas` is transparent there, and the chat's island is the local one's
 glass (`Brush.ChatIsland`). In the shared views, paint the canvas only with `Brush.Canvas`, and fill what
 slides over something else with `Brush.Surface0`.
+
+Switching never shows a computer half there. The picker closes and the title names the computer at once; its
+view is built behind what the window shows, which stays until that computer's chats have come in, for 700 ms
+at most (`MainWindow.ShowComputer`, `MobileShellView.WaitForChatsAsync`), and then the two cross-fade. The chat
+and its composer rest where the window's own do, so only what they say changes
+(`AnotherComputerShowsOnceItsChatsAreThereAndTheTwoCrossFade`).
 
 **On the computer being used.** `UserSettings.DeviceNetwork` is the one network Devices uses, for
 finding computers and for incoming connections. Choosing one sets `HubEnabled`; making the computer

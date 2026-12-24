@@ -14,6 +14,7 @@ using Lumi.Mobile.Layout;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Behaviors;
+using Lumi.UI;
 using StrataTheme.Controls;
 using StrataTheme.Animation;
 
@@ -71,6 +72,7 @@ public partial class MobileShellView : UserControl
     public MobileShellView()
     {
         InitializeComponent();
+        FollowMotionPreference();
         // Every picture in a chat opens full screen with the phone's own Share and Save.
         StrataMarkdown.SetImageActionHost(this, new MobileImageActions());
         AddHandler(StrataBottomSheet.PresentationChangedEvent, OnSheetPresentationChanged);
@@ -107,6 +109,16 @@ public partial class MobileShellView : UserControl
         if (ElementComposition.GetElementVisual(this) is { } visual)
             await visual.Compositor.RequestCompositionBatchCommitAsync().Rendered;
     }
+
+    /// <summary>
+    /// For a desktop window that keeps showing one computer until another's chats are there: completes once they are,
+    /// with the chat that was open on it, or after <paramref name="limit"/>, when the app's own loading and connection
+    /// states say more than waiting would.
+    /// </summary>
+    public Task WaitForChatsAsync(TimeSpan limit) =>
+        DataContext is MobileShellViewModel shell && this.FindControl<ChatDetailView>("ChatSurface") is { } chat
+            ? Task.WhenAll(shell.WaitForChatsAsync(limit), chat.WaitForStartupChatAsync(limit))
+            : Task.CompletedTask;
 
     private void OnChatSettingsSheetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -311,9 +323,26 @@ public partial class MobileShellView : UserControl
             return;
         }
 
+        PlayPageEntrance(content);
+    }
+
+    /// <summary>What a page shows rises into place, in a desktop window as far and as fast as the window's own pages do.</summary>
+    private void PlayPageEntrance(Control content)
+    {
         if (!_pageEntrances.TryGetValue(content, out var entrance))
-            _pageEntrances[content] = entrance = new MobileEntrance(content);
+            _pageEntrances[content] = entrance = DataContext is MobileShellViewModel { IsDesktopHub: true }
+                ? new MobileEntrance(content, offsetY: 10, duration: TimeSpan.FromMilliseconds(240))
+                : new MobileEntrance(content);
         entrance.Play();
+    }
+
+    /// <summary>The phone's own setting. A desktop window's reaches another computer's chats through their host.</summary>
+    private void FollowMotionPreference()
+    {
+        if (MobilePlatformServices.IsMotionReduced?.Invoke() == true)
+            UIMotion.SetIsOff(this, true);
+        else
+            ClearValue(UIMotion.IsOffProperty);
     }
 
     private void OnRenameBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -562,6 +591,7 @@ public partial class MobileShellView : UserControl
     public void NotifyApplicationActivated()
     {
         _isApplicationActive = true;
+        FollowMotionPreference();
         LifecycleOpacityPulse.SetIsPaused(this, false);
         _keyboardMotionVersion++;
         _keyboardInset = 0;
@@ -746,10 +776,12 @@ public partial class MobileShellView : UserControl
     {
         base.OnDataContextChanged(e);
 
+        var isAnotherComputer = _placeSource is not null && DataContext is MobileShellViewModel;
         if (_placeSource is not null)
         {
             _placeSource.PropertyChanged -= OnShellPlaceChanged;
             _placeSource.ChatList.ScopeChanged -= ResetDrawerScroll;
+            _placeSource.ChatList.Rebuilt -= RevealFirstChats;
         }
         _placeSource = DataContext as MobileShellViewModel;
         if (_placeSource is not null)
@@ -757,6 +789,7 @@ public partial class MobileShellView : UserControl
             _lastPlace = _placeSource.Place;
             _placeSource.PropertyChanged += OnShellPlaceChanged;
             _placeSource.ChatList.ScopeChanged += ResetDrawerScroll;
+            _placeSource.ChatList.Rebuilt += RevealFirstChats;
         }
 
         // A fresh view model has no insets yet; re-publish whatever the OS already told us.
@@ -784,6 +817,21 @@ public partial class MobileShellView : UserControl
         UpdateNavigationLayout();
         UpdateSheetPresentation();
         PlaceModelSettings();
+        // A phone that starts on chats it has shows them at once.
+        _awaitsFirstChats = isAnotherComputer || _placeSource?.ChatList.HasFirstPage == false;
+        RevealFirstChats();
+    }
+
+    private bool _awaitsFirstChats;
+
+    /// <summary>A computer's chats rise into the list as a page does, once they come in.</summary>
+    private void RevealFirstChats()
+    {
+        if (!_awaitsFirstChats || _placeSource is not { ChatList.HasFirstPage: true })
+            return;
+        _awaitsFirstChats = false;
+        if (this.FindControl<MobileDrawerView>("DrawerContent")?.FindControl<StackPanel>("DrawerHistory") is { } chats)
+            PlayPageEntrance(chats);
     }
 
     private MobileShellViewModel? _placeSource;

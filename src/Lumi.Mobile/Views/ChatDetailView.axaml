@@ -11,6 +11,7 @@
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:st="using:StrataTheme"
+             xmlns:ui="using:Lumi.UI"
              x:Class="Lumi.Mobile.Views.ChatDetailView"
              x:DataType="vm:MobileShellViewModel"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
@@ -287,6 +288,25 @@
     </Style>
     </Styles>
     <Styles x:Key="Chat.ComposerStyles">
+    <!-- In a desktop window a new chat's composer is narrower and sits a little higher, and settles as the conversation
+         starts, as the window's own does. A phone's is in place from the start: its keyboard and its native editor
+         would have to follow. -->
+    <Style Selector="StackPanel#ComposerStack">
+      <Setter Property="MaxWidth" Value="{DynamicResource Chat.ReadingColumnWidth}" />
+    </Style>
+    <Style Selector="StackPanel#ComposerStack.desktop:not(.motion-disabled)">
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="MaxWidth" Duration="{x:Static ui:NewChatMotion.Settle}" Easing="CubicEaseOut" />
+          <ThicknessTransition Property="Margin" Duration="{x:Static ui:NewChatMotion.Settle}" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="StackPanel#ComposerStack.desktop.welcome">
+      <Setter Property="MaxWidth" Value="{x:Static ui:NewChatMotion.ComposerWidth}" />
+      <Setter Property="Margin" Value="0,0,0,10" />
+    </Style>
+
     <!-- Sending replaces the toolbar with the working line in one layout. Normal
          focus changes still glide between the expanded and compact editor. -->
     <Style Selector="sc|StrataChatComposer.submitting /template/ :is(Panel)#PART_ComposerLayout">
@@ -924,6 +944,14 @@
       <Setter Property="StrokeThickness" Value="2" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
+    <!-- The setups row is as wide as the composer it sits on, with its own 8 dp sides. -->
+    <Style Selector="StackPanel#WelcomeDock">
+      <Setter Property="MaxWidth" Value="784" />
+    </Style>
+    <Style Selector="StackPanel#WelcomeDock.desktop">
+      <Setter Property="MaxWidth" Value="696" />
     </Style>
 
     <!-- The launchpad, wider in a desktop window, with the mark in the window's accent. -->
@@ -2949,7 +2977,7 @@
                        Foreground="{DynamicResource Brush.TextTertiary}" />
           </StackPanel>
 
-          <ItemsControl x:Name="Transcript" ItemsSource="{Binding Chat.Turns}" FlowDirection="LeftToRight">
+          <ItemsControl x:Name="Transcript" ItemsSource="{Binding Chat.Turns}" FlowDirection="LeftToRight" ClipToBounds="False">
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TranscriptTurnViewModel">
                 <views:TranscriptTurnView Margin="0,0,0,10" />
@@ -3048,7 +3076,9 @@
         <!-- The island carries the bottom clearance (the gesture bar, or the keyboard while it is open). -->
         <Border x:Name="ComposerInset">
           <Border x:Name="ComposerSideInset">
-          <StackPanel x:Name="ComposerStack" MaxWidth="{DynamicResource Chat.ReadingColumnWidth}">
+          <StackPanel x:Name="ComposerStack" Classes.desktop="{Binding IsDesktopHub}"
+                      Classes.welcome="{Binding IsWelcomeVisible}"
+                      Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
           <!-- What the PC sends once this reply finishes, as the desktop lists it above its composer. -->
           <Panel x:Name="QueuedMessagesHost" IsVisible="{Binding Chat.HasQueuedMessageItems}">
             <sc:StrataBackdropBlur Classes="floating-frost"
@@ -3504,15 +3534,16 @@
     <!-- A blank chat stays local until the first send. The welcome yields to the keyboard.
          What waits on the user sits at the top; Lumi's mark, the greeting, the tabs and their starters gather in the
          presence; the setups row sits on the composer, in the thumb's reach. Its margin tracks the bars (code-behind),
-         and it scrolls as one surface when a short screen cannot hold it. -->
+         and it scrolls as one surface when a short screen cannot hold it. The view shows it and lets it leave with the
+         desktop's motion (UpdateWelcome); clipped above the composer, its setups fold into that. -->
     <Border x:Name="WelcomeSideInset"
             Margin="0,0,0,110"
             ClipToBounds="True"
-            IsVisible="{Binding IsWelcomeVisible}">
+            IsVisible="False">
       <ScrollViewer x:Name="WelcomeScroll" Classes="mobile-scroll"
                     HorizontalScrollBarVisibility="Disabled"
                     VerticalScrollBarVisibility="Hidden">
-      <Grid x:Name="NoChatPlaceholder" IsVisible="{Binding IsWelcomeVisible}"
+      <Grid x:Name="NoChatPlaceholder"
             RowDefinitions="Auto,*,Auto"
             MinHeight="{Binding #WelcomeScroll.Bounds.Height}">
         <!-- What waits on the user, as one quiet capsule; the chats themselves open in a sheet. -->
@@ -3594,7 +3625,7 @@
         <!-- On the composer, as the desktop's starters are, and never wider than its column (760 plus the composer host's
              12 dp sides): the starters that fit, centred, then the draft's dashed chip while no starter fits it, then
              the stack of those that don't fit, or, with room for all, the new starter "+". -->
-        <StackPanel x:Name="WelcomeDock" Grid.Row="2" MaxWidth="784">
+        <StackPanel x:Name="WelcomeDock" Grid.Row="2" Classes.desktop="{Binding IsDesktopHub}">
           <Panel x:Name="WelcomeSetupsHost" IsVisible="{Binding ShowsSetupRow}" Margin="8,0,8,8">
             <StackPanel x:Name="WelcomeSetupRow" Orientation="Horizontal" HorizontalAlignment="Center"
                         AutomationProperties.Name="{Binding StartSetupsTitle}">

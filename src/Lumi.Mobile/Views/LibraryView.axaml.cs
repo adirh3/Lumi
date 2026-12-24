@@ -20,14 +20,6 @@ public partial class LibraryView : UserControl
     private bool _attached;
     private bool _initialized;
 
-    public LibraryView() : this(deferContent: OperatingSystem.IsBrowser()) { }
-
-    internal LibraryView(bool deferContent)
-    {
-        if (!deferContent)
-            InitializeContent();
-    }
-
     internal void EnsureInitialized()
     {
         if (!_initialized)

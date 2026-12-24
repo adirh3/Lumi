@@ -341,6 +341,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     /// moved since, until its first page arrives.
     /// </summary>
     internal bool IsWholeList => UsesUnfilteredPage && _hasFirstPage;
+    /// <summary>What the list shows has come from the PC, or from the phone's own copy of it.</summary>
+    internal bool HasFirstPage => _hasFirstPage;
     /// <summary>No project, filter or search narrows the list down, however its rows are grouped.</summary>
     internal bool ShowsAllChats => ProjectFilterId is null && !HasChatFilters && !HasSearchQuery;
     public bool HasChatFilters => Filter.HasFilters;
@@ -401,7 +403,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
     public bool HasSearchQuery => !string.IsNullOrWhiteSpace(SearchText);
 
-    public bool ShowEmptyState => IsEmpty && !IsRefreshing && string.IsNullOrEmpty(LoadErrorText);
+    /// <summary>There are no chats. Until the list has come in, nobody knows that yet.</summary>
+    public bool ShowEmptyState => IsEmpty && _hasFirstPage && !IsRefreshing && string.IsNullOrEmpty(LoadErrorText);
 
     public string EmptyTitle => Strings.Get(HasSearchQuery || HasChatFilters ? "NoChatsFound" : "NextIdeaStartsHere");
 
@@ -494,6 +497,14 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
         foreach (var removedId in previousIds.Where(id => !currentIds.Contains(id)))
             ChatRemoved?.Invoke(removedId);
+    }
+
+    /// <summary>Another PC: what it has isn't known until its first page.</summary>
+    internal void Clear()
+    {
+        Apply([]);
+        _hasFirstPage = false;
+        OnPropertyChanged(nameof(ShowEmptyState));
     }
 
     public void Apply(RemoteChatPage page, bool reset = true) => ApplyPage(page, reset, keepOrder: false);

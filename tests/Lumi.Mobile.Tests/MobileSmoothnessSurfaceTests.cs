@@ -486,9 +486,8 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 Assert.False(view.FindControl<Control>("SettingsPage")!.IsVisible);
 
                 var lib = view.FindControl<LibraryView>("LibraryPage")!;
-                var sectionPicker = lib.FindControl<ListBox>("SectionPicker")!;
                 Button[] RealizedEntryButtons() => [.. lib.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "LibraryEntryButton")];
-                ListBoxItem[] RealizedSectionItems() => [.. sectionPicker.GetVisualDescendants().OfType<ListBoxItem>()];
+                ListBoxItem[] RealizedSectionItems() => [.. lib.FindControl<ListBox>("SectionPicker")!.GetVisualDescendants().OfType<ListBoxItem>()];
 
                 void SwitchTo(MobilePlace place)
                 {

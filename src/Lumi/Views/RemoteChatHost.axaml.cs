@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
 using Lumi.Mobile.Appearance;
 using Lumi.Mobile.ViewModels;
+using Lumi.Mobile.Views;
 using Lumi.Services.Appearance;
 using StrataTheme.Controls;
 
@@ -21,6 +22,10 @@ public partial class RemoteChatHost : UserControl
         // Another window can change it while this one shows the other computer.
         ResourcesChanged += (_, _) => ApplyAccent();
     }
+
+    /// <inheritdoc cref="MobileShellView.WaitForChatsAsync"/>
+    public Task WaitForChatsAsync(TimeSpan limit) =>
+        this.GetControl<MobileShellView>("HubShell").WaitForChatsAsync(limit);
 
     private void ApplyAccent()
     {

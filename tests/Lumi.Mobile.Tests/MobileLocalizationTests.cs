@@ -245,6 +245,7 @@ public sealed class MobileLocalizationTests
             store.Settings.Language = language;
             await using var shell = new MobileShellViewModel(store: store, post: action => action());
             var view = new MobileSettingsView { DataContext = shell };
+            view.EnsureInitialized();
             var window = new Window { Width = 412, Height = 892, Content = view };
             try
             {

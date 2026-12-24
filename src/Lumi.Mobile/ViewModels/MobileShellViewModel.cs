@@ -1895,7 +1895,7 @@ public sealed partial class MobileShellViewModel :
 
     /// <summary>Where a side panel floats: beside the chat's island, clear of the bars as the island is.</summary>
     public Thickness SidePanelSheetMargin =>
-        new(0, SafeArea.Top + IslandGap, SafeArea.Right + IslandGap, IslandFootClearance + IslandGap);
+        new(0, SafeArea.Top + IslandEdges.Top, SafeArea.Right + IslandEdges.Right, IslandFootClearance + IslandEdges.Bottom);
 
     private void OnSidePanelChanged()
     {
@@ -3080,10 +3080,10 @@ public sealed partial class MobileShellViewModel :
         IsNeedsYouSheetOpen = false;
         ApplyNewChatExperience(null);
         ChatList.SelectedChatId = Guid.Empty;
-        ChatList.Apply([]);
+        ChatList.Clear();
         ChatList.SearchText = "";
         SearchChatList.SelectedChatId = Guid.Empty;
-        SearchChatList.Apply([]);
+        SearchChatList.Clear();
         SearchChatList.SearchText = "";
         SearchChatList.ProjectFilterId = null;
         ApplyLibrary(new RemoteLibrary(), reconcileSelections: false);

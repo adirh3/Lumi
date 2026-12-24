@@ -197,6 +197,7 @@ public sealed class GlassCanvasTests
                 "search" => new MobileSearchView { DataContext = model },
                 _ => new MobileSettingsView { DataContext = model }
             };
+            (view as MobileSettingsView)?.EnsureInitialized();
             var window = new Window { Width = 412, Height = 560, Content = view };
             try
             {

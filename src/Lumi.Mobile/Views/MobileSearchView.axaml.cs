@@ -12,14 +12,6 @@ public partial class MobileSearchView : UserControl
 {
     private bool _initialized;
 
-    public MobileSearchView() : this(deferContent: OperatingSystem.IsBrowser()) { }
-
-    internal MobileSearchView(bool deferContent)
-    {
-        if (!deferContent)
-            InitializeContent();
-    }
-
     internal void EnsureInitialized()
     {
         if (!_initialized)

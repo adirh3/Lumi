@@ -2134,11 +2134,12 @@
 
     <!-- ── Panel cross-fade transitions ─────────────────── -->
 
-    <!-- Welcome panel: opacity + hit-testing controlled by .active class -->
+    <!-- Welcome panel: opacity + hit-testing controlled by .active class. How a new chat gives way to the conversation
+         is NewChatMotion's, which the phone and another computer's chats follow too. -->
     <Style Selector="Panel#WelcomePanel">
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="{x:Static ui:NewChatMotion.Fade}" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
       <Setter Property="Opacity" Value="0" />
@@ -2149,13 +2150,13 @@
       <Setter Property="IsHitTestVisible" Value="True" />
     </Style>
 
-    <!-- Welcome greeting: subtle slide-up as it fades out -->
+    <!-- Welcome greeting: subtle slide toward the composer as it fades out -->
     <Style Selector="StackPanel#WelcomeGreeting">
       <Setter Property="Margin" Value="24,28,24,16" />
-      <Setter Property="RenderTransform" Value="translateY(16px)" />
+      <Setter Property="RenderTransform" Value="{x:Static ui:NewChatMotion.GreetingAway}" />
       <Setter Property="Transitions">
         <Transitions>
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.26" Easing="CubicEaseOut" />
+          <TransformOperationsTransition Property="RenderTransform" Duration="{x:Static ui:NewChatMotion.Slide}" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
     </Style>
@@ -2204,8 +2205,8 @@
     <Style Selector="StackPanel#ComposerContainer">
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="MaxWidth" Duration="0:0:0.32" Easing="CubicEaseOut" />
-          <ThicknessTransition Property="Margin" Duration="0:0:0.32" Easing="CubicEaseOut" />
+          <DoubleTransition Property="MaxWidth" Duration="{x:Static ui:NewChatMotion.Settle}" Easing="CubicEaseOut" />
+          <ThicknessTransition Property="Margin" Duration="{x:Static ui:NewChatMotion.Settle}" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
       <!-- Default (active chat) state — capped to the reading column so the composer
@@ -2214,7 +2215,7 @@
       <Setter Property="Margin" Value="12,8,12,10" />
     </Style>
     <Style Selector="StackPanel#ComposerContainer.welcome">
-      <Setter Property="MaxWidth" Value="680" />
+      <Setter Property="MaxWidth" Value="{x:Static ui:NewChatMotion.ComposerWidth}" />
       <Setter Property="Margin" Value="24,0,24,20" />
     </Style>
 
@@ -3410,9 +3411,9 @@
       <Setter Property="ClipToBounds" Value="True" />
       <Setter Property="Transitions">
         <Transitions>
-          <DoubleTransition Property="MaxHeight" Duration="0:0:0.26" Easing="CubicEaseOut" />
-          <DoubleTransition Property="Opacity" Duration="0:0:0.18" Easing="CubicEaseOut" />
-          <ThicknessTransition Property="Margin" Duration="0:0:0.26" Easing="CubicEaseOut" />
+          <DoubleTransition Property="MaxHeight" Duration="{x:Static ui:NewChatMotion.Slide}" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="{x:Static ui:NewChatMotion.Fade}" Easing="CubicEaseOut" />
+          <ThicknessTransition Property="Margin" Duration="{x:Static ui:NewChatMotion.Slide}" Easing="CubicEaseOut" />
         </Transitions>
       </Setter>
     </Style>

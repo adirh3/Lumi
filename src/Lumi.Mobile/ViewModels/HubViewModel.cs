@@ -138,8 +138,8 @@ public sealed partial class HubViewModel : HubPickerViewModel
         if (pairedClient is not null)
             _pairing = null;
         Session = next;
-        SessionChanged?.Invoke(next);
         IsOpen = false;
+        SessionChanged?.Invoke(next);
         if (previous is not null)
             await previous.DisposeAsync();
         if (next is not null && !IsDisposed)
