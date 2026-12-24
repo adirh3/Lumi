@@ -769,20 +769,20 @@ public sealed class SettingsCustomizationTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.Same(defaultOption, picker.SelectedItem);
                 Assert.Equal(expectedDefaultOn, defaultOption.DisplayName);
-                Assert.Null(viewModel.EditingByokModel.SupportsVision);
+                Assert.Null(viewModel.EditingByokModel.SupportsVisionOverride);
 
                 // Selecting Off persists explicit false.
                 picker.SelectedItem = viewModel.ByokVisionModeOptions[2];
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal(false, viewModel.EditingByokModel.SupportsVision);
+                Assert.Equal(false, viewModel.EditingByokModel.SupportsVisionOverride);
 
                 // Selecting On persists explicit true.
                 picker.SelectedItem = viewModel.ByokVisionModeOptions[1];
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal(true, viewModel.EditingByokModel.SupportsVision);
+                Assert.Equal(true, viewModel.EditingByokModel.SupportsVisionOverride);
 
                 viewModel.SaveByokModelCommand.Execute(null);
-                Assert.True(model.SupportsVision);
+                Assert.True(model.SupportsVisionOverride);
 
                 // Re-opening and selecting Use default restores null inheritance.
                 viewModel.SelectedByokModel = model;
@@ -790,10 +790,10 @@ public sealed class SettingsCustomizationTests
                 Assert.Same(viewModel.ByokVisionModeOptions[1], picker.SelectedItem);
                 picker.SelectedItem = viewModel.ByokVisionModeOptions[0];
                 Dispatcher.UIThread.RunJobs();
-                Assert.Null(viewModel.EditingByokModel!.SupportsVision);
+                Assert.Null(viewModel.EditingByokModel!.SupportsVisionOverride);
 
                 viewModel.SaveByokModelCommand.Execute(null);
-                Assert.Null(model.SupportsVision);
+                Assert.Null(model.SupportsVisionOverride);
             }
             finally
             {

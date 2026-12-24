@@ -1687,7 +1687,11 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
                 {
                     changed |= ApplyDiscoveredReasoning(savedModel, IsFoundry
                         ? ProviderConnectionService.WithFoundryReasoning(discovered, WireApi) : discovered);
-                    changed |= ApplyDiscoveredVision(savedModel, discovered);
+                    if (discovered.SupportsVision is { } vision && savedModel.SupportsVision != vision)
+                    {
+                        savedModel.SupportsVision = vision;
+                        changed = true;
+                    }
                 }
             if (changed)
             {
@@ -1792,15 +1796,6 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         model.SupportsReasoningEffort = supported;
         model.SupportedReasoningEfforts = efforts.ToList();
         model.DefaultReasoningEffort = preferredDefault;
-        return true;
-    }
-
-    internal static bool ApplyDiscoveredVision(ByokModel model, ProviderModel discovered)
-    {
-        if (model.SupportsVision is not null || discovered.SupportsVision is not { } vision)
-            return false;
-
-        model.SupportsVision = vision;
         return true;
     }
 
@@ -1942,9 +1937,9 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
                     };
                     settings.ByokModels.Add(model);
                 }
-                else
+                else if (choice.Model.SupportsVision is not null)
                 {
-                    ApplyDiscoveredVision(model, choice.Model);
+                    model.SupportsVision = choice.Model.SupportsVision;
                 }
                 ApplyDiscoveredReasoning(model, choice.Model);
                 model.IsEnabled = true;

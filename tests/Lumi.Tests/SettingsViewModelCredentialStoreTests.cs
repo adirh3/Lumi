@@ -522,18 +522,18 @@ public sealed class SettingsViewModelCredentialStoreTests
         var onOption = vm.ByokVisionModeOptions.Single(option => option.Value == true);
         var offOption = vm.ByokVisionModeOptions.Single(option => option.Value == false);
 
-        // ChatGPT model with null SupportsVision selects Use default (On), distinct from explicit On, without mutating null.
+        // A ChatGPT model with no choice selects Use default (On), distinct from explicit On, without recording one.
         vm.SelectedByokModel = chatGptModel;
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (On)", defaultOption.DisplayName);
         Assert.Equal("On", onOption.DisplayName);
         Assert.Equal("Off", offOption.DisplayName);
-        Assert.Null(vm.EditingByokModel!.SupportsVision);
+        Assert.Null(vm.EditingByokModel!.SupportsVisionOverride);
 
         // Explicitly disabling vision on a ChatGPT model persists false and overrides the provider default.
         vm.SelectedByokVisionModeOption = offOption;
         vm.SaveByokModelCommand.Execute(null);
-        Assert.False(chatGptModel.SupportsVision);
+        Assert.False(chatGptModel.SupportsVisionOverride);
         Assert.False(ByokConfigHelper.WithProviderModelDefaults(chatGptModel, chatGpt).SupportsVision);
 
         // Re-opening preserves explicit Off; switching to explicit On persists true (distinct from Use default (On)).
@@ -541,7 +541,7 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.Same(offOption, vm.SelectedByokVisionModeOption);
         vm.SelectedByokVisionModeOption = onOption;
         vm.SaveByokModelCommand.Execute(null);
-        Assert.True(chatGptModel.SupportsVision);
+        Assert.True(chatGptModel.SupportsVisionOverride);
 
         // Re-opening explicit On shows On (not Use default), and choosing Use default restores null inheritance.
         vm.SelectedByokModel = chatGptModel;
@@ -549,37 +549,86 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.Equal("Use default (On)", defaultOption.DisplayName);
         vm.SelectedByokVisionModeOption = defaultOption;
         vm.SaveByokModelCommand.Execute(null);
-        Assert.Null(chatGptModel.SupportsVision);
+        Assert.Null(chatGptModel.SupportsVisionOverride);
         Assert.True(ByokConfigHelper.WithProviderModelDefaults(chatGptModel, chatGpt).SupportsVision);
 
-        // Custom model with null SupportsVision shows Use default (Off) and stays null if untouched.
+        // A custom model with no choice shows Use default (Off) and keeps none if untouched.
         vm.SelectedByokModel = customModel;
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (Off)", defaultOption.DisplayName);
-        Assert.Null(vm.EditingByokModel!.SupportsVision);
+        Assert.Null(vm.EditingByokModel!.SupportsVisionOverride);
         vm.EditingByokModel.DisplayName = "Qwen VL Renamed";
         vm.SaveByokModelCommand.Execute(null);
-        Assert.Null(customModel.SupportsVision);
+        Assert.Null(customModel.SupportsVisionOverride);
 
         // Enabling vision on a custom model persists true and advertises Vision in SDK capabilities.
         vm.SelectedByokModel = customModel;
         vm.SelectedByokVisionModeOption = onOption;
         vm.SaveByokModelCommand.Execute(null);
-        Assert.True(customModel.SupportsVision);
-        var capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(customModel, contextTier: null);
+        Assert.True(customModel.SupportsVisionOverride);
+        var capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(
+            ByokConfigHelper.WithProviderModelDefaults(customModel, custom), contextTier: null);
         Assert.True(capabilities?.Supports?.Vision);
 
         // Explicitly setting Off persists false (distinct from Use default), and Use default restores null.
         vm.SelectedByokModel = customModel;
         vm.SelectedByokVisionModeOption = offOption;
         vm.SaveByokModelCommand.Execute(null);
-        Assert.False(customModel.SupportsVision);
+        Assert.False(customModel.SupportsVisionOverride);
 
         vm.SelectedByokModel = customModel;
         Assert.Same(offOption, vm.SelectedByokVisionModeOption);
         vm.SelectedByokVisionModeOption = defaultOption;
         vm.SaveByokModelCommand.Execute(null);
-        Assert.Null(customModel.SupportsVision);
+        Assert.Null(customModel.SupportsVisionOverride);
+    }
+
+    [Fact]
+    public void EditingByokModel_UseDefaultReturnsToTheCatalogAnswer_ForThatModelOnly()
+    {
+        Loc.Load("en");
+        var chatGpt = ChatGptConnectionTests.ChatGptEndpoint("chatgpt-1");
+        var textOnly = new ByokModel
+        {
+            Id = "m-text-only", EndpointId = chatGpt.Id, ModelId = "text-only", DisplayName = "Text only", SupportsVision = false
+        };
+        var data = new AppData();
+        data.Settings.ByokEndpoints.Add(chatGpt);
+        data.Settings.ByokModels.Add(textOnly);
+        using var vm = CreateVm(data: data);
+        var defaultOption = vm.ByokVisionModeOptions.Single(option => option.Value is null);
+        var onOption = vm.ByokVisionModeOptions.Single(option => option.Value == true);
+
+        // What the catalog reported is the default, not a choice the person made.
+        vm.SelectedByokModel = textOnly;
+        Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
+        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        vm.SelectedByokVisionModeOption = onOption;
+        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        vm.SaveByokModelCommand.Execute(null);
+        Assert.True(ByokConfigHelper.WithProviderModelDefaults(textOnly, chatGpt).SupportsVision);
+
+        // Use default goes back to that answer instead of the connection's On.
+        vm.SelectedByokModel = textOnly;
+        Assert.Same(onOption, vm.SelectedByokVisionModeOption);
+        vm.SelectedByokVisionModeOption = defaultOption;
+        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        vm.SaveByokModelCommand.Execute(null);
+        Assert.False(ByokConfigHelper.WithProviderModelDefaults(textOnly, chatGpt).SupportsVision);
+
+        // The answer describes one model: another ID loses it, and typing the original back restores it.
+        vm.SelectedByokModel = textOnly;
+        vm.DuplicateByokModelCommand.Execute(null);
+        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        vm.EditingByokModel!.ModelId = "another-model";
+        Assert.Equal("Use default (On)", defaultOption.DisplayName);
+        vm.EditingByokModel.ModelId = "text-only";
+        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        vm.EditingByokModel.ModelId = "another-model";
+        vm.SaveByokModelCommand.Execute(null);
+        var copy = data.Settings.ByokModels.Single(model => model.ModelId == "another-model");
+        Assert.True(ByokConfigHelper.WithProviderModelDefaults(copy, chatGpt).SupportsVision);
+        Assert.False(ByokConfigHelper.WithProviderModelDefaults(textOnly, chatGpt).SupportsVision);
     }
 
     [Fact]
@@ -610,44 +659,44 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.Equal(custom.Id, vm.EditingByokModel!.EndpointId);
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (Off)", defaultOption.DisplayName);
-        Assert.Null(vm.EditingByokModel.SupportsVision);
+        Assert.Null(vm.EditingByokModel.SupportsVisionOverride);
 
         // Switching to ChatGPT updates the Use default label while remaining unset (null).
         vm.EditingByokModel.EndpointId = chatGpt.Id;
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (On)", defaultOption.DisplayName);
-        Assert.Null(vm.EditingByokModel.SupportsVision);
+        Assert.Null(vm.EditingByokModel.SupportsVisionOverride);
 
         // Switching back to custom reverts the Use default label to Off.
         vm.EditingByokModel.EndpointId = custom.Id;
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (Off)", defaultOption.DisplayName);
-        Assert.Null(vm.EditingByokModel.SupportsVision);
+        Assert.Null(vm.EditingByokModel.SupportsVisionOverride);
 
         // Explicit On carries across endpoint changes and duplication while the default label still tracks the endpoint.
         vm.SelectedByokVisionModeOption = onOption;
-        Assert.True(vm.EditingByokModel.SupportsVision);
+        Assert.True(vm.EditingByokModel.SupportsVisionOverride);
         vm.EditingByokModel.EndpointId = chatGpt.Id;
         Assert.Same(onOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (On)", defaultOption.DisplayName);
-        Assert.True(vm.EditingByokModel.SupportsVision);
+        Assert.True(vm.EditingByokModel.SupportsVisionOverride);
         vm.EditingByokModel.EndpointId = custom.Id;
         Assert.Same(onOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (Off)", defaultOption.DisplayName);
-        Assert.True(vm.EditingByokModel.SupportsVision);
+        Assert.True(vm.EditingByokModel.SupportsVisionOverride);
         vm.DuplicateByokModelCommand.Execute(null);
         Assert.Same(onOption, vm.SelectedByokVisionModeOption);
-        Assert.True(vm.EditingByokModel!.SupportsVision);
+        Assert.True(vm.EditingByokModel!.SupportsVisionOverride);
 
         // Explicit Off carries across endpoint changes too, and selecting Use default restores inheritance.
         vm.SelectedByokVisionModeOption = offOption;
         vm.EditingByokModel.EndpointId = chatGpt.Id;
         Assert.Same(offOption, vm.SelectedByokVisionModeOption);
-        Assert.False(vm.EditingByokModel.SupportsVision);
+        Assert.False(vm.EditingByokModel.SupportsVisionOverride);
         vm.SelectedByokVisionModeOption = defaultOption;
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (On)", defaultOption.DisplayName);
-        Assert.Null(vm.EditingByokModel.SupportsVision);
+        Assert.Null(vm.EditingByokModel.SupportsVisionOverride);
 
         // Starting AddByokModel when ChatGPT is the default endpoint starts at Use default (On) and tracks endpoint switches.
         vm.CloseByokModelCommand.Execute(null);
@@ -660,11 +709,11 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.Equal(chatGpt.Id, chatGptFirstVm.EditingByokModel!.EndpointId);
         Assert.Same(chatGptDefaultOption, chatGptFirstVm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (On)", chatGptDefaultOption.DisplayName);
-        Assert.Null(chatGptFirstVm.EditingByokModel.SupportsVision);
+        Assert.Null(chatGptFirstVm.EditingByokModel.SupportsVisionOverride);
 
         chatGptFirstVm.EditingByokModel.EndpointId = custom.Id;
         Assert.Same(chatGptDefaultOption, chatGptFirstVm.SelectedByokVisionModeOption);
         Assert.Equal("Use default (Off)", chatGptDefaultOption.DisplayName);
-        Assert.Null(chatGptFirstVm.EditingByokModel.SupportsVision);
+        Assert.Null(chatGptFirstVm.EditingByokModel.SupportsVisionOverride);
     }
 }

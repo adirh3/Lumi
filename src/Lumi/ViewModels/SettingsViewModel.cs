@@ -301,6 +301,8 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string[] _editingByokReasoningEffortOptions = [];
     private bool _suppressByokModelEditorOpen;
     private bool _suppressByokVisionSync;
+    // The catalog answer for the model the editor opened with; it says nothing about any other model.
+    private (string EndpointId, string ModelId, bool? SupportsVision) _editingByokCatalogVision;
 
     public string ByokModelTokenLimitWarning => string.Join(
         Environment.NewLine,
@@ -1924,7 +1926,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnSelectedByokVisionModeOptionChanged(ByokVisionModeOption? value)
     {
         if (!_suppressByokVisionSync && EditingByokModel is not null && value is not null)
-            EditingByokModel.SupportsVision = value.Value;
+            EditingByokModel.SupportsVisionOverride = value.Value;
     }
 
     partial void OnEditingByokSupportedReasoningEffortsTextChanged(string value)
@@ -1934,6 +1936,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var endpoint = ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, model.EndpointId);
         EditingByokModel = CloneByokModel(ByokConfigHelper.WithFoundryModelDefaults(model, endpoint));
+        _editingByokCatalogVision = (model.EndpointId, model.ModelId.Trim(), model.SupportsVision);
         IsEditingExistingByokModel = !isNew;
         SyncEditingByokVisionState(EditingByokModel);
         EditingByokSupportedReasoningEffortsText = string.Join(", ", EditingByokModel.SupportedReasoningEfforts);
@@ -1962,7 +1965,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
               ?? ByokConfigHelper.FindEndpoint(_dataStore.Data.Settings, model.EndpointId);
         var defaultProbe = model is null
             ? new ByokModel()
-            : new ByokModel { EndpointId = model.EndpointId, ModelId = model.ModelId, SupportsVision = null };
+            : new ByokModel { EndpointId = model.EndpointId, ModelId = model.ModelId, SupportsVision = model.SupportsVision };
         var defaultSupportsVision = ByokConfigHelper.WithProviderModelDefaults(defaultProbe, endpoint).SupportsVision == true;
 
         _byokVisionDefaultOption.DisplayName = FormatByokVisionDefaultLabel(defaultSupportsVision);
@@ -1972,7 +1975,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _suppressByokVisionSync = true;
         try
         {
-            SelectedByokVisionModeOption = ResolveByokVisionOption(model?.SupportsVision);
+            SelectedByokVisionModeOption = ResolveByokVisionOption(model?.SupportsVisionOverride);
         }
         finally
         {
@@ -2000,9 +2003,14 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         {
             OnPropertyChanged(nameof(ByokModelTokenLimitWarning));
         }
-        else if (e.PropertyName is nameof(ByokModel.SupportsVision) or nameof(ByokModel.EndpointId)
+        else if (e.PropertyName is nameof(ByokModel.SupportsVisionOverride) or nameof(ByokModel.EndpointId)
+                     or nameof(ByokModel.ModelId)
                  && EditingByokModel is { } visionModel)
         {
+            var (endpointId, modelId, catalogVision) = _editingByokCatalogVision;
+            visionModel.SupportsVision = visionModel.EndpointId == endpointId && visionModel.ModelId.Trim() == modelId
+                ? catalogVision
+                : null;
             SyncEditingByokVisionState(visionModel);
         }
     }
@@ -2039,6 +2047,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             IsEnabled = model.IsEnabled,
             SupportsReasoningEffort = model.SupportsReasoningEffort,
             SupportsVision = model.SupportsVision,
+            SupportsVisionOverride = model.SupportsVisionOverride,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,
@@ -2057,6 +2066,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         target.IsEnabled = source.IsEnabled;
         target.SupportsReasoningEffort = source.SupportsReasoningEffort;
         target.SupportsVision = source.SupportsVision;
+        target.SupportsVisionOverride = source.SupportsVisionOverride;
         target.ReasoningEffortDisabled = source.ReasoningEffortDisabled;
         target.SupportedReasoningEfforts = source.SupportedReasoningEfforts.ToList();
         target.DefaultReasoningEffort = source.DefaultReasoningEffort;
