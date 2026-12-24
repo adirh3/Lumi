@@ -710,12 +710,12 @@ public sealed class SettingsCustomizationTests
     }
 
     [Theory]
-    [InlineData("en", "Supports vision (images)", "Use default (Off)", "Use default (On)", "On", "Off")]
-    [InlineData("he", "תומך בראייה (תמונות)", "השתמש בברירת מחדל (כבוי)", "השתמש בברירת מחדל (פועל)", "פועל", "כבוי")]
+    [InlineData("en", "Supports vision (images)", "Use default", "Use default (On)", "On", "Off")]
+    [InlineData("he", "תומך בראייה (תמונות)", "השתמש בברירת מחדל", "השתמש בברירת מחדל (פועל)", "פועל", "כבוי")]
     public async Task ByokModelEditorDialog_RendersAndBindsThreeStateSupportsVisionPicker(
         string language,
         string expectedLabel,
-        string expectedDefaultOff,
+        string expectedDefault,
         string expectedDefaultOn,
         string expectedOn,
         string expectedOff)
@@ -760,7 +760,7 @@ public sealed class SettingsCustomizationTests
 
                 var defaultOption = Assert.IsType<ByokVisionModeOption>(picker.SelectedItem);
                 Assert.Null(defaultOption.Value);
-                Assert.Equal(expectedDefaultOff, defaultOption.DisplayName);
+                Assert.Equal(expectedDefault, defaultOption.DisplayName);
                 Assert.Equal(expectedOn, viewModel.ByokVisionModeOptions[1].DisplayName);
                 Assert.Equal(expectedOff, viewModel.ByokVisionModeOptions[2].DisplayName);
 

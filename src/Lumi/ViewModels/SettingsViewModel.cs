@@ -755,7 +755,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
                 ? [new ByokApiKeyModeOption(ByokApiKeyMode.CredentialStore, Loc.Settings_Byok_ApiKeyMode_CredentialStore)]
                 : Array.Empty<ByokApiKeyModeOption>(),
         ];
-        _byokVisionDefaultOption = new ByokVisionModeOption(null, FormatByokVisionDefaultLabel(defaultSupportsVision: false));
+        _byokVisionDefaultOption = new ByokVisionModeOption(null, FormatByokVisionDefaultLabel(defaultSupportsVision: null));
         _byokVisionOnOption = new ByokVisionModeOption(true, Loc.Settings_Byok_SupportsVision_On);
         _byokVisionOffOption = new ByokVisionModeOption(false, Loc.Settings_Byok_SupportsVision_Off);
         ByokVisionModeOptions = [_byokVisionDefaultOption, _byokVisionOnOption, _byokVisionOffOption];
@@ -1944,10 +1944,13 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         IsByokModelEditorOpen = true;
     }
 
-    private static string FormatByokVisionDefaultLabel(bool defaultSupportsVision)
-        => Loc.Get(
-            nameof(Loc.Settings_Byok_SupportsVision_Default),
-            defaultSupportsVision ? Loc.Settings_Byok_SupportsVision_On : Loc.Settings_Byok_SupportsVision_Off);
+    /// <summary>Names the answer behind Use default only when it is known; otherwise the runtime decides.</summary>
+    private static string FormatByokVisionDefaultLabel(bool? defaultSupportsVision)
+        => defaultSupportsVision is { } supportsVision
+            ? Loc.Get(
+                nameof(Loc.Settings_Byok_SupportsVision_Default),
+                supportsVision ? Loc.Settings_Byok_SupportsVision_On : Loc.Settings_Byok_SupportsVision_Off)
+            : Loc.Settings_Byok_SupportsVision_DefaultUnknown;
 
     private ByokVisionModeOption ResolveByokVisionOption(bool? value)
         => value switch
@@ -1966,7 +1969,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         var defaultProbe = model is null
             ? new ByokModel()
             : new ByokModel { EndpointId = model.EndpointId, ModelId = model.ModelId, SupportsVision = model.SupportsVision };
-        var defaultSupportsVision = ByokConfigHelper.WithProviderModelDefaults(defaultProbe, endpoint).SupportsVision == true;
+        var defaultSupportsVision = ByokConfigHelper.WithProviderModelDefaults(defaultProbe, endpoint).SupportsVision;
 
         _byokVisionDefaultOption.DisplayName = FormatByokVisionDefaultLabel(defaultSupportsVision);
         _byokVisionOnOption.DisplayName = Loc.Settings_Byok_SupportsVision_On;

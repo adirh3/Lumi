@@ -916,11 +916,12 @@ public static class ByokConfigHelper
                 StringComparison.OrdinalIgnoreCase)
             ? normalized.LongContextWindowTokens
             : normalized.DefaultContextWindowTokens;
-        var supports = normalized.SupportsReasoningEffort || normalized.SupportsVision == true
+        // Vision's false is sent too: when it is left out, the runtime decides from its own list of models.
+        var supports = normalized.SupportsReasoningEffort || normalized.SupportsVision is not null
             ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideSupports
             {
                 ReasoningEffort = normalized.SupportsReasoningEffort ? true : null,
-                Vision = normalized.SupportsVision == true ? true : null
+                Vision = normalized.SupportsVision
             }
             : null;
         var limits = maxContextWindowTokens is > 0
@@ -1021,7 +1022,7 @@ public static class ByokConfigHelper
             $"context={model?.MaxContextWindowTokens?.ToString() ?? ""}",
             $"cap-context={model?.Capabilities?.Limits?.MaxContextWindowTokens?.ToString() ?? ""}",
             $"cap-output={model?.Capabilities?.Limits?.MaxOutputTokens?.ToString() ?? ""}",
-            $"vision={model?.Capabilities?.Supports?.Vision == true}",
+            $"vision={model?.Capabilities?.Supports?.Vision}",
             $"reasoning={model?.Capabilities?.Supports?.ReasoningEffort == true}");
         return signature;
     }

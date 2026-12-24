@@ -552,10 +552,10 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.Null(chatGptModel.SupportsVisionOverride);
         Assert.True(ByokConfigHelper.WithProviderModelDefaults(chatGptModel, chatGpt).SupportsVision);
 
-        // A custom model with no choice shows Use default (Off) and keeps none if untouched.
+        // A custom model with no choice shows Use default without an answer nobody gave, and keeps none if untouched.
         vm.SelectedByokModel = customModel;
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
-        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        Assert.Equal("Use default", defaultOption.DisplayName);
         Assert.Null(vm.EditingByokModel!.SupportsVisionOverride);
         vm.EditingByokModel.DisplayName = "Qwen VL Renamed";
         vm.SaveByokModelCommand.Execute(null);
@@ -658,7 +658,7 @@ public sealed class SettingsViewModelCredentialStoreTests
         vm.AddByokModelCommand.Execute(null);
         Assert.Equal(custom.Id, vm.EditingByokModel!.EndpointId);
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
-        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        Assert.Equal("Use default", defaultOption.DisplayName);
         Assert.Null(vm.EditingByokModel.SupportsVisionOverride);
 
         // Switching to ChatGPT updates the Use default label while remaining unset (null).
@@ -667,10 +667,10 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.Equal("Use default (On)", defaultOption.DisplayName);
         Assert.Null(vm.EditingByokModel.SupportsVisionOverride);
 
-        // Switching back to custom reverts the Use default label to Off.
+        // Switching back to custom takes that answer out of the Use default label.
         vm.EditingByokModel.EndpointId = custom.Id;
         Assert.Same(defaultOption, vm.SelectedByokVisionModeOption);
-        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        Assert.Equal("Use default", defaultOption.DisplayName);
         Assert.Null(vm.EditingByokModel.SupportsVisionOverride);
 
         // Explicit On carries across endpoint changes and duplication while the default label still tracks the endpoint.
@@ -682,7 +682,7 @@ public sealed class SettingsViewModelCredentialStoreTests
         Assert.True(vm.EditingByokModel.SupportsVisionOverride);
         vm.EditingByokModel.EndpointId = custom.Id;
         Assert.Same(onOption, vm.SelectedByokVisionModeOption);
-        Assert.Equal("Use default (Off)", defaultOption.DisplayName);
+        Assert.Equal("Use default", defaultOption.DisplayName);
         Assert.True(vm.EditingByokModel.SupportsVisionOverride);
         vm.DuplicateByokModelCommand.Execute(null);
         Assert.Same(onOption, vm.SelectedByokVisionModeOption);
@@ -713,7 +713,7 @@ public sealed class SettingsViewModelCredentialStoreTests
 
         chatGptFirstVm.EditingByokModel.EndpointId = custom.Id;
         Assert.Same(chatGptDefaultOption, chatGptFirstVm.SelectedByokVisionModeOption);
-        Assert.Equal("Use default (Off)", chatGptDefaultOption.DisplayName);
+        Assert.Equal("Use default", chatGptDefaultOption.DisplayName);
         Assert.Null(chatGptFirstVm.EditingByokModel.SupportsVisionOverride);
     }
 }

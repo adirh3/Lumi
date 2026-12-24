@@ -142,7 +142,7 @@ public sealed class ChatGptConnectionTests
         var sibling = Assert.Single(config.Inference.Models!, m => m.Id == textOnly.Id);
         Assert.Equal(128_000, sibling.MaxContextWindowTokens);
         Assert.Equal(128_000, sibling.MaxPromptTokens);
-        Assert.Null(sibling.Capabilities?.Supports?.Vision);
+        Assert.False(sibling.Capabilities?.Supports?.Vision);
 
         var snapshot = AppDataSnapshotFactory.CreateIndexSnapshot(new AppData { Settings = settings });
         Assert.Equal(false, snapshot.Settings.ByokModels.Single(m => m.Id == textOnly.Id).SupportsVision);
