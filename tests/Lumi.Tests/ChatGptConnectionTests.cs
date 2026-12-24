@@ -173,7 +173,8 @@ public sealed class ChatGptConnectionTests
         Assert.Equal(272_000, defaultOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
         Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxPromptTokens);
         Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
-        Assert.True(longOpts.ModelCapabilities?.Supports?.Vision);
+        // The runtime would apply this model's answers to the session's sub-agents, whatever their own model.
+        Assert.Null(longOpts.ModelCapabilities?.Supports);
 
         // Explicit MaxPromptTokens still wins over the derived context window.
         model.MaxPromptTokens = 100_000;

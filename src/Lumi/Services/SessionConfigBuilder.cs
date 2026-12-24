@@ -323,30 +323,34 @@ public sealed class LightweightSessionOptions
             ReasoningEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort,
             ReasoningSummary = DefaultReasoningSummary,
             ContextTier = CreateContextTier(contextTier),
-            ModelCapabilities = WithEffectivePromptTokens(capabilities, byokModel),
+            ModelCapabilities = CreateSessionLimits(capabilities, byokModel),
             AutoTier = CopilotModelCatalog.GetAutoTier(selection),
             ResetAutoTier = CopilotAccountSelection.ModelOf(selection) == "auto"
         };
 #pragma warning restore GHCP001
     }
 
-    private static ModelCapabilitiesOverride? WithEffectivePromptTokens(
+    /// <summary>
+    /// The token limits of the model a session switches to, which follow the chosen context size. What the model
+    /// supports is left out: the runtime applies this to the session's sub-agents too, and the session's catalog
+    /// already has each model's own answer.
+    /// </summary>
+    private static ModelCapabilitiesOverride? CreateSessionLimits(
         ModelCapabilitiesOverride? capabilities,
         ByokModel? byokModel)
     {
         if (capabilities is null || byokModel is null)
-            return capabilities;
+            return null;
 
         var maxPrompt = ResolveEffectiveMaxPromptTokens(
             byokModel.MaxPromptTokens,
             ResolveMaxContextWindowTokens(capabilities),
             byokModel.MaxOutputTokens);
         if (maxPrompt is null)
-            return capabilities;
+            return null;
 
         return new ModelCapabilitiesOverride
         {
-            Supports = capabilities.Supports,
             Limits = new ModelCapabilitiesOverrideLimits
             {
                 MaxContextWindowTokens = capabilities.Limits?.MaxContextWindowTokens,
