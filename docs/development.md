@@ -797,8 +797,13 @@ Editor clipboard metadata or a standalone `white-space:pre` editor block preserv
 plain-text source, including indentation, line endings and Markdown punctuation. Rich-document
 conversion respects normal-weight wrappers from Google Docs without removing authored emphasis.
 Ctrl+Shift+V (Cmd+Shift+V on macOS) and the input menu's Paste as plain text bypass conversion
-and host context/attachment imports. The composer remains a Markdown source editor, not a
-WYSIWYG editor; fonts and colours without a Markdown equivalent are intentionally omitted.
+and host context/attachment imports. Desktop enables `StrataChatComposer.HighlightsMarkdown`:
+links, emphasis, strikethrough, headings and code are styled in the editable text itself. A click
+places the caret; Ctrl+click (Cmd+click on macOS) opens a web link. The context menu can open
+or copy the link under the pointer (at the caret for keyboard requests), without its optional
+title. Drafts never fetch previews.
+Punctuation and destinations stay in the source for selection, copying and sending. Fonts and
+colours without a Markdown equivalent are intentionally omitted.
 
 The automatic capability notice has a **Windows-only workaround for clipboard
 retrieval that blocks the UI thread, reproduced with Avalonia 12.1.4**.

@@ -461,6 +461,11 @@ public sealed class ChatViewClipboardTests
                     Assert.True(string.IsNullOrEmpty(vm.PromptText));
                 Assert.Empty(vm.PendingAttachments);
                 Assert.Equal(7 + markdown.Length, input.CaretIndex);
+                window.UpdateLayout();
+                var presenter = input.FindDescendantOfType<ComposerTextPresenter>()!;
+                var label = input.Text!.IndexOf("Lumi docs", StringComparison.Ordinal);
+                var link = Assert.Single(presenter.TextLayout.HitTestTextRange(label, "Lumi docs".Length));
+                Assert.Equal("https://example.com/docs", presenter.LinkAt(link.Center)?.OriginalString);
             }
             finally { window.Close(); }
         }, CancellationToken.None);
