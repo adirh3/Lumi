@@ -1147,8 +1147,12 @@ profile when none is given. `LUMI_DEBUG_DEVICE_NAME` (such as `Studio`) names th
 
 Set `LUMI_DEBUG_DEVICE_PORTS` to the ports of all the previews (such as `54751,54752`), and they and
 the phones paired with them find each other over Tailscale, on this machine and on others running a
-preview on those ports. The normal Lumi port is not accepted, and Release builds ignore both
-variables. Without it an isolated profile never searches the network; enter the other preview's
+preview on those ports. The normal Lumi port is not accepted. For a private Dev Tunnel test instead,
+set `LUMI_DEBUG_DEVICE_TUNNELS` to a comma-separated list of the test profiles' `remoteDevTunnelId`
+values without the cluster suffix (`lumi-` and 32 hex digits). Only these profiles are probed.
+Use throwaway profiles with distinct ports and their own tunnel IDs, never a working profile's route.
+Release builds ignore these variables. Without an explicit list an isolated profile never searches
+the network; enter the other preview's
 loopback address and port under **Can’t find a computer?** instead.
 
 On both, choose **Tailscale** and turn on **Make this computer available**. Choose the other computer in
@@ -1389,7 +1393,10 @@ material, as local chats do: `Brush.Canvas` is transparent there, and the chat's
 glass (`Brush.ChatIsland`). In the shared views, paint the canvas only with `Brush.Canvas`, and fill what
 slides over something else with `Brush.Surface0`.
 
-**On the computer being used.** `UserSettings.DeviceNetwork` is the one network Devices uses, for
+**On the computer being used.** `UserSettings.DeviceDisplayName` uses the name set in Devices or
+the system's host name. It travels as `HostName` in discovery, pairing and snapshots, not as an
+address or identifier. An open session receives a rename with the settings frame.
+`UserSettings.DeviceNetwork` is the one network Devices uses, for
 finding computers and for incoming connections. Choosing one sets `HubEnabled`; making the computer
 available sets `HubDiscoverable` and `RemoteAccessEnabled`. Only an available computer answers
 discovery (`HubDiscovery`, which phones reach through `/lumi/computers`) and requests to connect, and being
@@ -1405,8 +1412,12 @@ only a phone uses: its notifications, the live browser and tunnel access. Its co
 chat this computer's owner has open. Phones paired before Devices keep working, unlisted, until the
 owner shares the computer (`HasLegacyPhoneAccess`).
 
-**Dev Tunnel.** `HubDevTunnel` lists only the user's online tunnels that carry Lumi's ID and description, and
-opens them with the official CLI's Microsoft sign-in, which is separate from the device token. The
+**Dev Tunnel.** `HubDevTunnel` checks the user's Lumi tunnels in bounded parallel batches, online ones
+first. Microsoft's host count can lag behind a working relay, so a single published port is also a
+candidate. Only a compatible, discoverable Lumi answering on the chosen network is listed. The CLI's
+Microsoft sign-in and owner-only access checks are separate from the pairing token. Each refresh reads
+the current list. A phone has its own shorter scan deadline so a slow desktop scan can't block it, and
+uses the advertised `WebAppOrigin` from the QR rather than the desktop's management-ID alias. The
 desktop needs no web assets for this; only phones do.
 
 On Android, `PhoneDevTunnel` adds the connect grant to `LumiRemoteClient` requests

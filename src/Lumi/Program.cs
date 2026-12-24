@@ -44,10 +44,24 @@ class Program
 
     internal static CrashReportData? PendingCrashReport { get; private set; }
     internal static SingleInstanceCoordinator? SingleInstance { get; private set; }
-    /// <summary>What other devices call this computer. A Devices preview can go by a name of its own.</summary>
-    internal static string RemoteDeviceName { get; private set; } = Environment.MachineName;
+    /// <summary>The default name in Devices. A preview can stand in for another computer.</summary>
+    internal static string RemoteDeviceName { get; private set; } = SystemDeviceName();
+
+    private static string SystemDeviceName()
+    {
+        // On Windows MachineName is the upper-case, potentially truncated NetBIOS name.
+        try { return System.Net.Dns.GetHostName(); }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            Trace.TraceWarning("[Devices] Could not read the device name: {0}", ex.Message);
+            return Environment.MachineName;
+        }
+    }
+
     /// <summary>Where a Devices preview looks for the others; empty in every normal run.</summary>
     internal static int[] DevicePreviewPorts { get; private set; } = [];
+    /// <summary>Only these test profiles may be contacted by a Dev Tunnel preview.</summary>
+    internal static string[] DevicePreviewTunnels { get; private set; } = [];
     internal static bool IsMemoryCheck
     {
         get
@@ -190,6 +204,8 @@ class Program
             DevicePreviewPorts = (Environment.GetEnvironmentVariable("LUMI_DEBUG_DEVICE_PORTS") ?? "")
                 .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(int.Parse).Where(port => port != RemoteProtocol.DefaultPort).ToArray();
+            DevicePreviewTunnels = (Environment.GetEnvironmentVariable("LUMI_DEBUG_DEVICE_TUNNELS") ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         }
         OpenAgentDebugHarness = OpenAttentionFixture || OpenInteractiveControlsFixture || args.Any(DebugAgentHarness.IsUiHarnessFlag);
         SkipOnboarding = QaSmokeOptions.Enabled || OpenDevicesPreview || args.Contains("--skip-onboarding", StringComparer.OrdinalIgnoreCase)

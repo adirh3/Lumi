@@ -1955,6 +1955,8 @@
   "Settings_Memories": "Recuerdos",
   "Settings_General": "General",
   "Settings_GeneralDesc": "Cómo se inicia Lumi, te avisa y se integra en tu equipo.",
+  "Devices_Name": "Nombre del dispositivo",
+  "Devices_NameDesc": "Cómo aparece este equipo en Lumi en tus otros dispositivos.",
   "Devices_Off": "Desactivado",
   "Devices_ExistingTitle": "¿Mantener la conexión actual del teléfono?",
   "Devices_ExistingDesc": "Los dispositivos vinculados aún pueden conectarse en privado. Permite conexiones para mostrar este equipo en la red elegida o pausa el acceso sin perder las vinculaciones.",

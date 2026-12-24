@@ -1435,12 +1435,18 @@ Open **Settings → Devices** on each computer and choose the same network.
 This choice applies both to finding computers and to incoming access,
 including from phones. Looking for other computers doesn't turn on incoming access.
 
+**Device name** is how this computer appears in Lumi on your other devices.
+Give it a name like “Office PC”, or clear the field to follow the system name.
+Renaming it in Lumi doesn't rename the computer itself or require pairing again.
+
 - **Tailscale:** connect both computers to the same tailnet. Lumi checks online
   computers on its default port, 47653.
 - **Dev Tunnel:** use the same Microsoft account on both computers and keep the
   tunnel private. On a computer you only use to connect, select **Dev Tunnel:
   install if needed and sign in** below the connection choice or in the
-  switcher. This doesn't start a second tunnel.
+  switcher if prompted. This doesn't start a second tunnel. If you start several
+  computers together, leave Devices open while they come online. The list checks
+  again after setup. You can also use **Refresh** in the switcher.
 - **Local Wi-Fi:** use only a trusted private network. Traffic is unencrypted.
 
 Turn on **Make this computer available** on the computer you want to reach.
@@ -1482,10 +1488,12 @@ computer; from here the chat only shows that it waits for you.
 
 On Android, keep your existing pairing or use the Android setup below. Tap the
 computer name above your chats to switch. Choose **Tailscale**, **Dev Tunnel** or **Local Wi-Fi**
-in the picker. A connected Tailscale PC with Devices enabled can suggest other
-available Lumi computers. Select another computer and approve there once, or
-scan its own phone invitation. Each connection works directly afterwards.
-For each new Dev Tunnel computer, scan its own **Android app** QR and sign in.
+in the picker. A connected Tailscale or Dev Tunnel PC with Devices enabled can
+suggest other available Lumi computers on the same network. On Tailscale,
+select a computer and approve there once, or scan its own phone invitation.
+For a new Dev Tunnel computer, choose **Android setup** for instructions,
+then scan that computer's **Android app** QR and sign in. Once paired, tap
+its name to switch directly.
 Notifications follow the selected PC.
 Removing a saved connection from the switcher only forgets it on this device.
 To revoke access, expand **Access this computer** on the computer you connected

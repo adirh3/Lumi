@@ -40,6 +40,24 @@ public partial class SettingsViewModel
     /// <summary>This window's switcher, which also lists the computers on this page.</summary>
     public HubViewModel? Devices { get; internal set; }
     internal string? RemoteInstanceId => _remoteServer?.InstanceId;
+    internal bool HasDevTunnelAddress => _remoteServer?.DevTunnelOrigin is not null;
+
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsDeviceNameModified))]
+    private string _deviceName = "";
+    public string DefaultDeviceName => Program.RemoteDeviceName;
+    public bool IsDeviceNameModified => !string.IsNullOrWhiteSpace(DeviceName);
+
+    partial void OnDeviceNameChanged(string value)
+    {
+        if (_attachingRemoteServer)
+            return;
+        _dataStore.Data.Settings.DeviceName = value?.Trim() ?? "";
+        Save();
+        _remoteServer?.NotifyDeviceNameChanged();
+    }
+
+    [RelayCommand]
+    private void RevertDeviceName() => DeviceName = "";
 
     /// <summary>The one network Devices uses, for finding computers and for incoming connections.</summary>
     [ObservableProperty]
@@ -286,6 +304,8 @@ public partial class SettingsViewModel
         _attachingRemoteServer = true;
         try
         {
+            if (DeviceName?.Trim() != _dataStore.Data.Settings.DeviceName)
+                DeviceName = _dataStore.Data.Settings.DeviceName;
             HubEnabled = _dataStore.Data.Settings.HubEnabled;
             HubDiscoverable = _dataStore.Data.Settings.IsDiscoverable;
             RemoteAccessEnabled = _dataStore.Data.Settings.RemoteAccessEnabled;

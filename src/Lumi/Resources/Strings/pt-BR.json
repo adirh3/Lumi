@@ -1955,6 +1955,8 @@
   "Settings_Memories": "Memórias",
   "Settings_General": "Geral",
   "Settings_GeneralDesc": "Como o Lumi inicia, notifica e se integra ao seu computador.",
+  "Devices_Name": "Nome do dispositivo",
+  "Devices_NameDesc": "Como este computador aparece no Lumi nos seus outros dispositivos.",
   "Devices_Off": "Desligado",
   "Devices_ExistingTitle": "Manter a conexão atual do celular?",
   "Devices_ExistingDesc": "Os dispositivos pareados ainda podem se conectar em particular. Permita conexões para exibir este computador na rede escolhida ou pause o acesso sem perder os pareamentos.",

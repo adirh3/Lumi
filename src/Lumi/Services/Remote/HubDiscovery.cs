@@ -14,17 +14,23 @@ namespace Lumi.Services.Remote;
 internal static class HubDiscovery
 {
     /// <param name="ownInstance">The server running here, which is never one of the others.</param>
-    public static async Task<List<RemoteComputer>> FindAsync(UserSettings settings, string? ownInstance, CancellationToken ct)
+    public static async Task<List<RemoteComputer>> FindAsync(UserSettings settings, string? ownInstance, CancellationToken ct,
+        bool forPhone = false)
     {
         // An isolated profile (a test, a harness) stays off the user's network, unless it is a Devices preview
         // that was told where the other previews listen.
-        if (!settings.HubEnabled || DataStore.UsesIsolatedProfile
-            && (settings.DeviceNetwork != RemoteNetwork.Tailscale || Program.DevicePreviewPorts.Length == 0))
+        var network = settings.DeviceNetwork;
+        if (!settings.HubEnabled || DataStore.UsesIsolatedProfile && network switch
+            {
+                RemoteNetwork.Tailscale => Program.DevicePreviewPorts.Length == 0,
+                RemoteNetwork.DevTunnel => Program.DevicePreviewTunnels.Length == 0,
+                _ => true
+            })
             return [];
 
-        return settings.DeviceNetwork switch
+        return network switch
         {
-            RemoteNetwork.DevTunnel => await HubDevTunnel.DiscoverAsync(settings.RemoteDevTunnelId, ct).ConfigureAwait(false),
+            RemoteNetwork.DevTunnel => await HubDevTunnel.DiscoverAsync(settings.RemoteDevTunnelId, forPhone, ct).ConfigureAwait(false),
             RemoteNetwork.LocalNetwork => await LumiDiscoveryClient.FindComputersAsync(ownInstance, ct).ConfigureAwait(false),
             _ => await FindTailscaleComputersAsync(ownInstance, ct).ConfigureAwait(false)
         };
@@ -95,7 +101,7 @@ internal static class HubDiscovery
         CancellationToken ct, RemoteNetwork network = RemoteNetwork.Tailscale, string? ownInstance = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(transport is null ? 2 : 20));
+        timeout.CancelAfter(TimeSpan.FromSeconds(transport is null ? 2 : 4));
         await using var client = new LumiRemoteClient("hub-discovery", "Lumi", transport);
         try
         {

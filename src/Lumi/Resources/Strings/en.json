@@ -1989,6 +1989,8 @@
   "Settings_Memories": "Memories",
   "Settings_General": "General",
   "Settings_GeneralDesc": "How Lumi starts, notifies you and fits into your computer.",
+  "Devices_Name": "Device name",
+  "Devices_NameDesc": "How this computer appears in Lumi on your other devices.",
   "Devices_Off": "Off",
   "Devices_ExistingTitle": "Keep your existing phone connection?",
   "Devices_ExistingDesc": "Your paired devices can still connect privately. Make this computer available to list it on the selected network, or pause access without losing your pairings.",

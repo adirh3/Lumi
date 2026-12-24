@@ -1955,6 +1955,8 @@
   "Settings_Memories": "Souvenirs",
   "Settings_General": "Général",
   "Settings_GeneralDesc": "Comment Lumi démarre, vous avertit et s’intègre à votre ordinateur.",
+  "Devices_Name": "Nom de l’appareil",
+  "Devices_NameDesc": "Nom de cet ordinateur dans Lumi sur vos autres appareils.",
   "Devices_Off": "Désactivé",
   "Devices_ExistingTitle": "Conserver la connexion de votre téléphone ?",
   "Devices_ExistingDesc": "Les appareils associés peuvent encore se connecter en privé. Autorisez les connexions pour afficher cet ordinateur sur le réseau choisi, ou suspendez l’accès sans perdre les associations.",

@@ -70,7 +70,7 @@ internal static class RemoteProjector
         {
             Capabilities = ServerCapabilities(dataStore),
             IsPartial = isPartial,
-            HostName = Program.RemoteDeviceName,
+            HostName = dataStore.Data.Settings.DeviceDisplayName,
             IsConnected = main.IsConnected,
             ConnectionStatus = main.ConnectionStatus,
             ActiveChatId = activeChat?.Id,

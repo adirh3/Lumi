@@ -324,6 +324,12 @@
       </Grid>
 
       <sc:StrataSettingGroup Classes="plain" IsEnabled="{Binding CanManageRemoteSecurity}">
+        <sc:StrataSetting x:Name="DeviceNameSetting" Header="{loc:Str Devices_Name}"
+                          Description="{loc:Str Devices_NameDesc}" IsModified="{Binding IsDeviceNameModified}">
+          <TextBox x:Name="DeviceNameBox" Classes="mg-field" Width="220" MaxLength="64"
+                   Text="{Binding DeviceName, Mode=TwoWay, Delay=350}"
+                   PlaceholderText="{Binding DefaultDeviceName}" AutomationProperties.Name="{loc:Str Devices_Name}" />
+        </sc:StrataSetting>
         <sc:StrataSetting Classes="stacked-content"
                           Header="{loc:Str Setting_MobileConnection}"
                           st:SettingsChrome.SearchText="{loc:Str Settings_MobileDesc}">

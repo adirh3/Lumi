@@ -2645,7 +2645,14 @@ public sealed partial class MobileShellViewModel :
     public Task HandleConnectionLaunchAsync(MobileConnectionLaunchRequest request)
     {
         if (!IsPaired)
-            return Connect.ApplyLaunchRequestAsync(request);
+        {
+            // Forgetting the active PC can leave other pairings. Their QR codes still need Hub's confirmation.
+            var replacesSavedTunnel = Hub is { IsDesktop: false } && request.Invitation is not null
+                && RemoteTunnelSignIn.IsOrigin(request.BaseUrl)
+                && _settings.OtherComputers?.Exists(pc => pc.BaseUrl == request.BaseUrl) == true;
+            if (!replacesSavedTunnel)
+                return Connect.ApplyLaunchRequestAsync(request);
+        }
 
         var current = Client.BaseUrl is { Length: > 0 } baseUrl
             ? LumiRemoteClient.NormalizeBaseUrl(baseUrl)
@@ -3298,7 +3305,14 @@ public sealed partial class MobileShellViewModel :
 
         // A snapshot that omits the host name must not erase the name we paired with.
         if (!string.IsNullOrWhiteSpace(snapshot.HostName))
+        {
             HostName = snapshot.HostName;
+            if (IsPaired && _settings.HostName != HostName)
+            {
+                _settings.HostName = HostName;
+                _store.Save(_settings);
+            }
+        }
 
         // The desktop's own Copilot state is NOT the phone's link state. Assigning it to
         // IsConnected here clobbered the link the instant the first snapshot landed, which left the

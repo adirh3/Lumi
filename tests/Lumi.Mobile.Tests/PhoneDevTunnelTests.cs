@@ -137,6 +137,26 @@ public sealed class PhoneDevTunnelTests
     }
 
     [Fact]
+    public async Task AnAuthorizedPhoneStillRetriesASilentTunnelQuickly()
+    {
+        var time = new ManualTimeProvider();
+        var platform = new Platform();
+        var store = new PhoneTunnelStore(platform, time);
+        var headers = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gateway = new Gateway { Hello = headers.Task };
+        await using var client = new LumiRemoteClient("d", "phone", store.CreateHandler(gateway),
+            TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(20), time: time);
+        client.Configure(Pc, Pairing);
+        await client.PhoneTunnel!.SignInAsync(Pc, null, default);
+        var first = client.HelloAsync(Pc, default, firstAttempt: true);
+        Assert.Equal(["tunnel first"], gateway.Grants);
+        time.Advance(TimeSpan.FromSeconds(2));
+        Assert.Null(await first.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.Equal(Pairing, client.Token);
+        Assert.NotNull(platform.Saved);
+    }
+
+    [Fact]
     public async Task APrivatePhoneListsSavedOriginsNotManagementAliases()
     {
         var settings = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
@@ -148,15 +168,27 @@ public sealed class PhoneDevTunnelTests
         settings.Save(phone);
         var devices = new PhoneHubDeviceStore(settings);
         var gateway = new Gateway();
+        const string third = "https://workdesk-55001.uks1.devtunnels.ms";
+        const string alias = "https://lumi-11111111111111111111111111111111-47653.euw.devtunnels.ms";
+        gateway.Computers.AddRange([
+            new("Saved PC", alias) { WebAppOrigin = Other },
+            new("New PC", "https://lumi-22222222222222222222222222222222-55001.uks1.devtunnels.ms") { WebAppOrigin = third },
+            new("No published address", alias),
+            new("Not an origin", alias) { WebAppOrigin = Other + "/app/" },
+            new("Different network", alias) { WebAppOrigin = "https://pc.example.ts.net" }
+        ]);
         var store = new PhoneTunnelStore(new Platform(), new ManualTimeProvider());
         await using var client = new LumiRemoteClient("d", "phone", store.CreateHandler(gateway));
         client.Configure(Pc, Pairing);
         await client.PhoneTunnel!.SignInAsync(Pc, null, default);
         Assert.NotNull(await client.GetSnapshotAsync(default));
         Assert.True(client.SupportsDevices);
-        Assert.Empty(await devices.DiscoverAsync(client, default));
+        var found = await devices.DiscoverAsync(client, default);
+        Assert.Equal([Other, third], found.Select(pc => pc.BaseUrl));
+        Assert.Equal(Ticket, (await devices.LoadAsync(found[0])).Token);
+        Assert.Empty((await devices.LoadAsync(found[1])).Token);
         Assert.Equal([Pc, Other], devices.Computers.Select(pc => pc.BaseUrl));
-        Assert.DoesNotContain(RemoteProtocol.Routes.Computers, gateway.Paths);
+        Assert.Equal([RemoteProtocol.Routes.Snapshot, RemoteProtocol.Routes.Computers], gateway.Paths);
     }
 
     [Theory]
@@ -217,10 +249,12 @@ public sealed class PhoneDevTunnelTests
 
     private sealed class Gateway : HttpMessageHandler
     {
+        public List<RemoteComputer> Computers { get; } = [];
         public List<string> Paths { get; } = [];
         public List<string> Grants { get; } = [];
         public bool Unreachable { get; set; }
         public bool BrowserChallenge { get; init; }
+        public Task<HttpResponseMessage>? Hello { get; init; }
         public Task<HttpResponseMessage>? Renewal { get; init; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -240,6 +274,9 @@ public sealed class PhoneDevTunnelTests
             }
             return request.RequestUri.AbsolutePath switch
             {
+                RemoteProtocol.Routes.Hello when Hello is not null => Hello.WaitAsync(ct),
+                RemoteProtocol.Routes.Computers => Task.FromResult(Reply(
+                    JsonSerializer.Serialize(Computers, RemoteJsonContext.Default.ListRemoteComputer))),
                 RemoteProtocol.Routes.Snapshot => Task.FromResult(Reply(JsonSerializer.Serialize(new RemoteSnapshot
                 {
                     Capabilities = [RemoteProtocol.Capabilities.ScopedEventsV1, RemoteProtocol.Capabilities.DevicesV1,

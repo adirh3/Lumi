@@ -657,6 +657,37 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public Task DevicesAdvertiseTheChosenNameAndRenameAPairedComputerWithoutReconnecting() => RunAsync(async rig =>
+    {
+        var settings = rig.Main.SettingsVM;
+        var host = rig.DataStore.Data.Settings;
+        settings.DeviceName = "  Studio  ";
+        var id = host.RemoteHostId;
+        Assert.Equal("Studio", AppDataSnapshotFactory.CreateIndexSnapshot(rig.DataStore.Data).Settings.DeviceName);
+        Assert.Equal("Studio", (await rig.Client.HelloAsync(rig.BaseUrl, default))!.HostName);
+        var outgoing = new DesktopHubDeviceStore(rig.DataStore, new FakeSecureKeyStore(), () => null);
+        Assert.Equal("Studio", (await outgoing.LoadAsync(new("Laptop", "http://100.90.1.2:47653"))).DeviceName);
+
+        await PairAsync(rig);
+        await WaitAsync(() => rig.Shell.IsConnected && rig.Shell.HostName == "Studio", "the name sent at pairing");
+        var epoch = rig.Server.InstanceId;
+        using var secondary = new MainViewModel(rig.DataStore, TestCopilot.Shared, new UpdateService(),
+            initializeCopilotOnStartup: false, startBackgroundJobs: false);
+        secondary.SettingsVM.AttachRemoteServer(rig.Server);
+        secondary.SettingsVM.DeviceName = "Office laptop";
+        Assert.Equal("Office laptop", settings.DeviceName);
+        Assert.Equal("Office laptop", rig.Main.Hub.LocalDeviceName);
+        await WaitAsync(() => rig.Shell.HostName == "Office laptop", "a live device rename");
+        Assert.Equal("Office laptop", rig.PhoneStore.Load().HostName);
+        settings.RevertDeviceNameCommand.Execute(null);
+        Assert.Equal(Program.RemoteDeviceName, secondary.Hub.LocalDeviceName);
+        await WaitAsync(() => rig.Shell.HostName == Program.RemoteDeviceName, "the system device name");
+        Assert.Equal(epoch, rig.Server.InstanceId);
+        Assert.Equal(id, host.RemoteHostId);
+        Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+    });
+
+    [Fact]
     public Task HubRemembersOutgoingComputersSeparatelyFromTheirCredentialsAndIncomingGrants() => RunAsync(async viewer =>
     {
         var keys = new FakeSecureKeyStore();
@@ -714,6 +745,9 @@ public sealed class RemoteEndToEndTests
         await WaitAsync(() => hub.Session?.IsConnected == true, "the paired computer");
         var device = Assert.Single(host.DataStore.SnapshotRemotePairedDevices());
         Assert.True(device.IsComputer);
+        host.Main.SettingsVM.DeviceName = "Renamed host";
+        await WaitAsync(() => hub.SelectedName == "Renamed host"
+            && viewer.DataStore.Data.Settings.HubComputers.Single().HostName == "Renamed host", "the saved computer's new name");
         hub.Session!.Chat.PromptText = "Never for this PC";
         host.Main.SettingsVM.HubDiscoverable = false;
         Assert.False(host.Server.IsRunning);
@@ -723,6 +757,7 @@ public sealed class RemoteEndToEndTests
         await hub.LocalCommand.ExecuteAsync(null);
 
         hub.Open();
+        Assert.Equal("Renamed host", Assert.Single(hub.Rows).Name);
         await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows));
         await WaitAsync(() => hub.Session?.Client.State is RemoteLinkState.Error or RemoteLinkState.Offline,
             "the saved destination to be unreachable");
@@ -3233,7 +3268,7 @@ public sealed class RemoteEndToEndTests
 
         Assert.NotNull(hello);
         Assert.Equal(RemoteProtocol.Version, hello!.ProtocolVersion);
-        Assert.Equal(Environment.MachineName, hello.HostName);
+        Assert.Equal(Program.RemoteDeviceName, hello.HostName);
         Assert.False(hello.IsPaired);
 
         // No token yet: the data routes must not answer.
@@ -4182,7 +4217,7 @@ public sealed class RemoteEndToEndTests
         Assert.Equal("Lumi", chat.ProjectName);
         Assert.Equal("Let's go hiking this weekend.", chat.Preview);
         Assert.Equal("Adir", rig.Shell.UserName);
-        Assert.Equal(Environment.MachineName, rig.Shell.HostName);
+        Assert.Equal(Program.RemoteDeviceName, rig.Shell.HostName);
 
         rig.Shell.Library.Section = LibrarySection.Memories;
         Assert.DoesNotContain(rig.Shell.Library.Entries, e => e.Name == "Likes");
@@ -5376,7 +5411,7 @@ public sealed class RemoteEndToEndTests
             Assert.Equal(NotifiedChatId.ToString("D"), payload.GetProperty("chatId").GetString());
             Assert.Equal("Trip plan", payload.GetProperty("title").GetString());
             Assert.Equal("Which city first?", payload.GetProperty("text").GetString());
-            Assert.Equal(Environment.MachineName, payload.GetProperty("host").GetString());
+            Assert.Equal(Program.RemoteDeviceName, payload.GetProperty("host").GetString());
 
             // A finished reply is awaited too: it reaches a sleeping phone at once, as in the app.
             rig.Main.ChatEvents.PublishAttention(new ChatAttention(

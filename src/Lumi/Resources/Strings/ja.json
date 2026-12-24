@@ -1955,6 +1955,8 @@
   "Settings_Memories": "メモリー",
   "Settings_General": "一般",
   "Settings_GeneralDesc": "起動、通知、端末への組み込み方。",
+  "Devices_Name": "デバイス名",
+  "Devices_NameDesc": "他のデバイスの Lumi に表示されるこのコンピューターの名前です。",
   "Devices_Off": "オフ",
   "Devices_ExistingTitle": "現在のスマートフォン接続を維持しますか？",
   "Devices_ExistingDesc": "ペアリング済みのデバイスは引き続き非公開で接続できます。選択したネットワークにこのコンピューターを表示するか、ペアリングを残して接続を一時停止してください。",

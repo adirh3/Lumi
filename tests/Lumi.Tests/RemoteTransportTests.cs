@@ -78,6 +78,7 @@ public sealed class RemoteTransportTests
             "selected-interface",
             IPAddress.Loopback,
             () => 47653,
+            () => "Studio",
             () => "Adir",
             discoveryPort) { HasWebApp = true };
         responder.Start();
@@ -107,6 +108,7 @@ public sealed class RemoteTransportTests
         Assert.NotNull(beacon);
         Assert.True(beacon.Discoverable);
         Assert.True(beacon.HasWebApp);
+        Assert.Equal("Studio", beacon.HostName);
         Assert.Equal(IPAddress.Loopback.ToString(), beacon.Address);
         Assert.Equal(47653, beacon.Port);
     }

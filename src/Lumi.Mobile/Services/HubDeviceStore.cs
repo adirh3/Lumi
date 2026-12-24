@@ -20,8 +20,8 @@ public abstract class HubDeviceStore
     /// <param name="connected">The computer in use, when it is on this network: it may know the others.</param>
     public abstract Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken);
     public virtual Task SignInAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
-    /// <summary>Keeps what the session in use changed in its own settings. A desktop has none: they are This PC's.</summary>
-    internal virtual void SavePreferences(MobileConnectionSettings settings) { }
+    /// <summary>Keeps changes from the session in use. A desktop remembers only the paired computer's name.</summary>
+    protected internal virtual void SavePreferences(MobileConnectionSettings settings) { }
     /// <summary>Where a phone keeps each computer's chats, last screen and drafts. A desktop stores none of them.</summary>
     internal virtual MobileSettingsStore? PhoneStorage => null;
 }
@@ -91,19 +91,28 @@ internal sealed class PhoneHubDeviceStore(MobileSettingsStore store) : HubDevice
         await new PhoneCopy(store.PhoneCopyStore).ForgetAsync(kept: PhoneCopy.ScopesOf(settings));
     }
 
-    internal override void SavePreferences(MobileConnectionSettings settings) => store.Save(settings);
+    protected internal override void SavePreferences(MobileConnectionSettings settings) => store.Save(settings);
 
     public override LumiRemoteClient CreateClient(MobileConnectionSettings settings) =>
         new(settings.DeviceId, settings.DeviceName);
 
-    // Only the QR gives a phone the tunnel's actual web origin and an invitation. The
-    // management addresses the PC discovers can be different aliases for those same PCs.
-    public override Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken) =>
-        Network switch
-        {
-            RemoteNetwork.LocalNetwork => LumiDiscoveryClient.FindComputersAsync(null, cancellationToken),
-            RemoteNetwork.Tailscale when connected is { State: RemoteLinkState.Connected } =>
-                connected.GetComputersAsync(cancellationToken),
-            _ => Task.FromResult<List<RemoteComputer>>([])
-        };
+    // Only a computer can list the user's tailnet or private tunnels.
+    public override async Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken)
+    {
+        var network = Network;
+        if (network == RemoteNetwork.LocalNetwork)
+            return await LumiDiscoveryClient.FindComputersAsync(null, cancellationToken);
+        if (connected is not { State: RemoteLinkState.Connected })
+            return [];
+
+        if (network == RemoteNetwork.Tailscale)
+            return await connected.GetComputersAsync(cancellationToken);
+        if (network != RemoteNetwork.DevTunnel || connected.BaseUrl is not { } address || !RemoteTunnelSignIn.IsOrigin(address))
+            return [];
+
+        // The phone pairs with the exact HTTPS origin in the QR, not the desktop's management-ID alias.
+        var computers = await connected.GetComputersAsync(cancellationToken);
+        return [.. computers.Where(c => c.WebAppOrigin is { } origin && RemoteTunnelSignIn.IsOrigin(origin))
+            .Select(c => new RemoteComputer(c.HostName, c.WebAppOrigin!))];
+    }
 }

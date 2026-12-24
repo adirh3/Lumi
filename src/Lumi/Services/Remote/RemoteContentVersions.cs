@@ -22,8 +22,11 @@ internal static class RemoteContentVersions
         RemoteSnapshot snapshot,
         IReadOnlyDictionary<string, string>? known = null)
     {
-        snapshot.SettingsVersion = Version(
-            JsonSerializer.SerializeToUtf8Bytes(snapshot.Settings, RemoteJsonContext.Default.RemoteSettings));
+        // The live settings frame carries the device name outside Settings. A rename must reach an open phone too.
+        var settings = new RemoteContentHash();
+        settings.Add(snapshot.HostName);
+        settings.Add(JsonSerializer.SerializeToUtf8Bytes(snapshot.Settings, RemoteJsonContext.Default.RemoteSettings));
+        snapshot.SettingsVersion = RemoteContentHash.Format(settings.Value);
         if (!snapshot.IsPartial)
         {
             if (!snapshot.ChatsOmitted)

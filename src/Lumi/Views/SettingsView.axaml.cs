@@ -481,6 +481,7 @@ public partial class SettingsView : UserControl, IDisposable
         [Loc.Setting_McpToolTimeout] = vm => vm.RevertMcpToolTimeoutCommand.Execute(null),
         [Loc.Setting_AutoMaintainMemories] = vm => vm.RevertEnableMemoryAutoMaintenanceCommand.Execute(null),
         [Loc.Setting_AutoSaveChats] = vm => vm.RevertAutoSaveChatsCommand.Execute(null),
+        ["DeviceNameSetting"] = vm => vm.RevertDeviceNameCommand.Execute(null),
         ["PhoneNotificationsSetting"] = vm => vm.RevertPhoneNotificationsEnabledCommand.Execute(null),
         ["PhoneNotificationAwaySetting"] = vm => vm.RevertPhoneNotificationAwayCommand.Execute(null),
         ["MyLumiModelSetting"] = vm => vm.RevertMyLumiModelCommand.Execute(null),
@@ -603,7 +604,7 @@ public partial class SettingsView : UserControl, IDisposable
         {
             if (!_isDisposed && IsEffectivelyVisible && _viewModel is
                 { IsSearching: false, SelectedPageIndex: SettingsViewModel.MobilePageIndex, HubEnabled: true,
-                    Devices: { IsOpen: false } devices })
+                    Devices: { IsOpen: false } devices } vm && (!devices.IsSearching || devices.Network != vm.DeviceNetwork))
                 devices.RefreshCommand.Execute(null);
         }, DispatcherPriority.Loaded);
     }

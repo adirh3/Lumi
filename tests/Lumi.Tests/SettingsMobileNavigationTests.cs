@@ -53,6 +53,13 @@ public sealed class SettingsMobileNavigationTests
                 await PumpAsync();
                 window.UpdateLayout();
                 var view = window.GetVisualDescendants().OfType<SettingsView>().Single();
+                var name = view.FindSettingsControl<TextBox>("DeviceNameBox")!;
+                Assert.True(name.IsEffectivelyVisible);
+                Assert.Equal(Program.RemoteDeviceName, name.PlaceholderText);
+                settings.DeviceName = "Office laptop";
+                Assert.Equal("Office laptop", main.Hub.LocalDeviceName);
+                Assert.Equal("Office laptop", name.Text);
+                Assert.False(settings.HubEnabled);
                 var choices = view.FindSettingsControl<UniformGrid>("MobileTransportChoices")!;
                 Assert.True(choices.IsEffectivelyVisible);
                 Assert.Contains("selected", view.FindSettingsControl<Button>("DevicesOffButton")!.Classes);
@@ -110,6 +117,16 @@ public sealed class SettingsMobileNavigationTests
                 Assert.True(settings.HubEnabled);
                 Assert.True(settings.ShowViewerTunnelSignIn);
                 Assert.False(server.IsRunning);
+
+                // Restoring sharing doesn't give the local tunnel an address until hosting finishes.
+                data.Settings.RemoteAccessEnabled = data.Settings.HubDiscoverable = true;
+                settings.RefreshRemoteState(DateTimeOffset.UtcNow);
+                await PumpAsync();
+                Assert.Equal("Dev box", ListedName());
+                settings.HubDiscoverable = false;
+                await PumpAsync();
+                Assert.True(settings.ShowViewerTunnelSignIn);
+                Assert.Equal("Dev box", ListedName());
             }
             finally
             {

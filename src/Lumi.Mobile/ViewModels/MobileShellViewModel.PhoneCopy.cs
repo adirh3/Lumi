@@ -50,7 +50,8 @@ public sealed partial class MobileShellViewModel
         Chat.RefreshInteractiveCapabilities();
         Chat.RefreshReplyCapabilities();
         RestoreFilterPreference();
-        if (snapshot.HostName.Length > 0)
+        // The pairing may have received a rename after the last full snapshot was cached.
+        if (HostName.Length == 0 && snapshot.HostName.Length > 0)
             HostName = snapshot.HostName;
         Chat.ApplyRemoteProtocolVersion(snapshot.ProtocolVersion);
         ShowSnapshot(snapshot, new SnapshotParts(snapshot.Chats, true, snapshot.Library, true, snapshot.Settings, true));

@@ -33,14 +33,24 @@ internal sealed class DesktopHubDeviceStore(DataStore store, ISecureKeyStore key
         return new()
         {
             DeviceId = saved?.DeviceId ?? Guid.NewGuid().ToString("N"),
-            DeviceName = Program.RemoteDeviceName,
+            DeviceName = store.Data.Settings.DeviceDisplayName,
             HostId = saved?.HostId,
-            HostName = computer.HostName,
+            HostName = saved?.HostName ?? computer.HostName,
             BaseUrl = computer.BaseUrl,
             Token = token ?? "",
             SendWithEnter = store.Data.Settings.SendWithEnter,
             Language = store.Data.Settings.Language
         };
+    }
+
+    protected override void SavePreferences(MobileConnectionSettings settings)
+    {
+        var index = Saved.FindIndex(c => c.HostId == settings.HostId && c.BaseUrl == settings.BaseUrl && c.DeviceId == settings.DeviceId);
+        if (index < 0 || string.IsNullOrWhiteSpace(settings.HostName) || Saved[index].HostName == settings.HostName)
+            return;
+
+        Saved[index] = Saved[index] with { HostName = settings.HostName };
+        _ = store.SaveAsync();
     }
 
     public override async Task RememberAsync(MobileConnectionSettings settings)

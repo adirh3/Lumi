@@ -41,12 +41,13 @@ public sealed partial class HubViewModel : HubPickerViewModel
     }
 
     public bool IsDesktop => _store.IsDesktop;
+    [ObservableProperty] private string _localDeviceName = "";
     /// <summary>The desktop chooses its network in Settings, where it also applies to incoming connections.</summary>
     public bool CanChooseNetwork => !IsDesktop;
     public string TunnelAction => _store.TunnelAction;
     public PairingApprovalViewModel Approval { get; } = new();
     public string PairInstructions => Strings.Get(IsDesktop ? "HubPair" : "PairCodeInstructions");
-    public override string OpenLabel => Strings.Get("HubConnect");
+    public override string OpenLabel => Strings.Get(!IsDesktop && IsDevTunnel ? "AndroidSetup" : "HubConnect");
     public override string? AddressHint => IsDesktop ? null : Strings.Get("HubScan");
     // Desktop discovers tunnels through the CLI. A phone can also open a computer's Android QR.
     public override bool ShowAddressEntry => !IsDevTunnel || !IsDesktop && _invitation?.Invitation is not null;
@@ -79,7 +80,10 @@ public sealed partial class HubViewModel : HubPickerViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsChoosing), nameof(TargetName))]
     private RemoteComputer? _replaceTarget;
-    public bool IsChoosing => PairTarget is null && ForgetTarget is null && ReplaceTarget is null;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsChoosing), nameof(CancelLabel))]
+    private string? _qrTarget;
+    public bool IsChoosing => PairTarget is null && ForgetTarget is null && ReplaceTarget is null && QrTarget is null;
+    public string CancelLabel => Strings.Get(QrTarget is null ? "Cancel" : "Back");
     public string? TargetName => (PairTarget ?? ForgetTarget ?? ReplaceTarget)?.HostName;
     public string? PairAddress => PairTarget?.BaseUrl;
 
@@ -108,6 +112,9 @@ public sealed partial class HubViewModel : HubPickerViewModel
     {
         oldValue?.PropertyChanged -= OnSessionPropertyChanged;
         newValue?.PropertyChanged += OnSessionPropertyChanged;
+        // A phone asks the selected PC. A desktop always discovers from This PC, even while viewing another.
+        if (!IsDesktop)
+            ResetDiscovery();
         ShowRows();
     }
 
@@ -171,6 +178,12 @@ public sealed partial class HubViewModel : HubPickerViewModel
         if (settings.Token.Length > 0 && !replacing)
         {
             await ActivateAsync(settings, cancellationToken);
+            return;
+        }
+        if (!IsDesktop && IsDevTunnel && invitation?.Invitation is null)
+        {
+            // Discovery can tell us where a PC is, but only that PC can invite this phone.
+            QrTarget = computer.HostName;
             return;
         }
 
@@ -272,6 +285,7 @@ public sealed partial class HubViewModel : HubPickerViewModel
         PairTarget = null;
         ForgetTarget = null;
         ReplaceTarget = null;
+        QrTarget = null;
     }
 
     protected override void Reset()

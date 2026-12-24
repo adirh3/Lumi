@@ -600,6 +600,7 @@ internal sealed class RemoteEventHub : IDisposable
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(SettingsViewModel.PreferredModel)
+            or nameof(SettingsViewModel.DeviceName)
             or nameof(SettingsViewModel.ReasoningEffort)
             or nameof(SettingsViewModel.ResponseDetail)
             or nameof(SettingsViewModel.SuggestFollowUps)

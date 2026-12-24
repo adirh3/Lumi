@@ -1955,6 +1955,8 @@
   "Settings_Memories": "记忆",
   "Settings_General": "常规",
   "Settings_GeneralDesc": "Lumi 如何启动、通知你，以及融入你的计算机。",
+  "Devices_Name": "设备名称",
+  "Devices_NameDesc": "这台电脑在其他设备的 Lumi 中显示的名称。",
   "Devices_Off": "关闭",
   "Devices_ExistingTitle": "保留现有的手机连接？",
   "Devices_ExistingDesc": "已配对的设备仍可私下连接。允许连接可在所选网络上显示此电脑，也可以暂停访问并保留配对。",

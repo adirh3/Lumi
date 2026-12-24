@@ -347,17 +347,16 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         Func<string, CancellationToken, Task> persistTunnelId,
         CancellationToken cancellationToken)
     {
-        var tunnelId = FindExistingProfileTunnelId(
-            await runCli(["list", "--json"], cancellationToken).ConfigureAwait(false), requestedTunnelId);
+        var tunnelId = await FindProfileAsync(requestedTunnelId, runCli, cancellationToken).ConfigureAwait(false);
         if (tunnelId is null)
             tunnelId = await CreateProfileTunnelAsync(requestedTunnelId, runCli, cancellationToken)
                 .ConfigureAwait(false);
         await persistTunnelId(tunnelId, cancellationToken).ConfigureAwait(false);
-        RequireOwnerOnlyAccess(
-            await runCli(["access", "list", tunnelId, "--json"], cancellationToken).ConfigureAwait(false));
-        var hasPort = HasExpectedPort(
-            await runCli(["port", "list", tunnelId, "--json"], cancellationToken).ConfigureAwait(false),
-            port, tunnelId);
+        var checks = await Task.WhenAll(
+            runCli(["access", "list", tunnelId, "--json"], cancellationToken),
+            runCli(["port", "list", tunnelId, "--json"], cancellationToken)).ConfigureAwait(false);
+        RequireOwnerOnlyAccess(checks[0]);
+        var hasPort = HasExpectedPort(checks[1], port, tunnelId);
         if (hasPort)
         {
             RequireOwnerOnlyAccess(
@@ -380,7 +379,43 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         return tunnelId;
     }
 
+    private static async Task<string?> FindProfileAsync(string requested,
+        Func<string[], CancellationToken, Task<string>> runCli, CancellationToken ct)
+    {
+        // A saved route already knows its cluster. Looking it up directly avoids a global list on every start.
+        if (!IsValidProfileTunnelId(requested))
+            throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
+        if (requested.Contains('.'))
+        {
+            try
+            {
+                using var result = JsonDocument.Parse(await runCli(["show", requested, "--json"], ct).ConfigureAwait(false));
+                if (result.RootElement.TryGetProperty("tunnel", out var tunnel)
+                    && tunnel.TryGetProperty("tunnelId", out var id) && id.GetString() == requested
+                    && tunnel.TryGetProperty("description", out var description) && description.GetString() == TunnelDescription)
+                    return requested;
+                throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
+            }
+            catch (RemoteDevTunnelCliException ex) when (!ex.CanRetry && !ex.RequiresSignIn && !ex.RequiresSignInReset)
+            {
+                // The CLI reports an expired route as a command failure. Confirm absence before recreating it.
+                Trace.TraceInformation("[Remote] Checking the account's tunnel list after a failed lookup: {0}", ex.Message);
+            }
+        }
+        return FindExistingProfileTunnelId(await runCli(["list", "--json"], ct).ConfigureAwait(false), requested);
+    }
+
     internal static bool HasExpectedPort(string json, int port, string? tunnelId = null)
+    {
+        var actual = SingleHttpPort(json, tunnelId);
+        if (actual is null)
+            return false;
+        if (actual != port)
+            throw new InvalidOperationException(Loc.Get("Remote_DevTunnelUnexpectedPorts"));
+        return true;
+    }
+
+    private static int? SingleHttpPort(string json, string? tunnelId)
     {
         using var document = JsonDocument.Parse(json);
         if (!document.RootElement.TryGetProperty("ports", out var ports) || ports.ValueKind != JsonValueKind.Array)
@@ -390,19 +425,19 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
                 var separator = tunnelId.IndexOf('.');
                 var baseId = separator < 0 ? tunnelId : tunnelId[..separator];
                 if (IsOnlyWarning(document.RootElement, $"No ports found for tunnel {baseId}."))
-                    return false;
+                    return null;
             }
             throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
         }
         if (ports.GetArrayLength() == 0)
-            return false;
+            return null;
         if (ports.GetArrayLength() != 1
-            || !ports[0].TryGetProperty("portNumber", out var number) || !number.TryGetInt32(out var value) || value != port
+            || !ports[0].TryGetProperty("portNumber", out var number) || !number.TryGetInt32(out var value) || value is < 1 or > 65535
             || !ports[0].TryGetProperty("protocol", out var protocol) || protocol.GetString() != "http")
         {
             throw new InvalidOperationException(Loc.Get("Remote_DevTunnelUnexpectedPorts"));
         }
-        return true;
+        return value;
     }
 
     private static async Task VerifyAccessAsync(
@@ -410,27 +445,34 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         Func<string[], CancellationToken, Task<string>> runCli,
         CancellationToken cancellationToken)
     {
-        RequireOwnerOnlyAccess(
-            await runCli(["access", "list", tunnelId, "--json"], cancellationToken).ConfigureAwait(false));
-        RequireOwnerOnlyAccess(
-            await runCli(
-                ["access", "list", tunnelId, "-p", port.ToString(CultureInfo.InvariantCulture), "--json"],
-                cancellationToken).ConfigureAwait(false));
+        var policies = await Task.WhenAll(
+            runCli(["access", "list", tunnelId, "--json"], cancellationToken),
+            runCli(["access", "list", tunnelId, "-p", port.ToString(CultureInfo.InvariantCulture), "--json"],
+                cancellationToken)).ConfigureAwait(false);
+        foreach (var policy in policies)
+            RequireOwnerOnlyAccess(policy);
     }
 
     internal static async Task<RemoteTunnelAccess> IssueConnectAccessAsync(
         string tunnelId, int port, (string Username, string ObjectId, string TenantId) owner,
+        Func<string[], CancellationToken, Task<string>> runCli, CancellationToken cancellationToken) =>
+        (await GetConnectAccessAsync(tunnelId, port, owner, runCli, cancellationToken).ConfigureAwait(false)).Access;
+
+    /// <summary>Discovery learns the port from the same check that authorizes the connection.</summary>
+    internal static async Task<(int Port, RemoteTunnelAccess Access)> GetConnectAccessAsync(
+        string tunnelId, int? expectedPort, (string Username, string ObjectId, string TenantId) owner,
         Func<string[], CancellationToken, Task<string>> runCli, CancellationToken cancellationToken)
     {
         // A connect grant covers the tunnel's ports. Recheck the owner and scope at issuance,
         // not just when the host started: the CLI and its account also exist outside Lumi.
         if (!IsValidProfileTunnelId(tunnelId))
             throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
-        await RequireSameIdentityAsync(runCli, owner, cancellationToken).ConfigureAwait(false);
         var ports = await runCli(["port", "list", tunnelId, "--json"], cancellationToken).ConfigureAwait(false);
-        if (!HasExpectedPort(ports, port, tunnelId))
+        if (SingleHttpPort(ports, tunnelId) is not { } port || expectedPort is not null && port != expectedPort)
             throw new InvalidOperationException(Loc.Get("Remote_DevTunnelUnexpectedPorts"));
-        await VerifyAccessAsync(tunnelId, port, runCli, cancellationToken).ConfigureAwait(false);
+        await Task.WhenAll(
+            RequireSameIdentityAsync(runCli, owner, cancellationToken),
+            VerifyAccessAsync(tunnelId, port, runCli, cancellationToken)).ConfigureAwait(false);
 
         var json = await runCli(["token", tunnelId, "--scope", "connect", "--json"], cancellationToken)
             .ConfigureAwait(false);
@@ -448,7 +490,7 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var expiresAt)
             || expiresAt <= DateTimeOffset.UtcNow)
             throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
-        return new RemoteTunnelAccess { Token = token, ExpiresAt = expiresAt };
+        return (port, new RemoteTunnelAccess { Token = token, ExpiresAt = expiresAt });
     }
 
     internal static Task RunWithRecoveryAsync(

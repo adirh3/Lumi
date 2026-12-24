@@ -298,7 +298,7 @@ public sealed partial class LumiRemoteServer
         var response = new RemotePairResponse
         {
             HostId = _dataStore.Data.Settings.RemoteHostId,
-            HostName = Program.RemoteDeviceName,
+            HostName = _dataStore.Data.Settings.DeviceDisplayName,
             UserName = _dataStore.Data.Settings.UserName ?? ""
         };
         var status = 401;

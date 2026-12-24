@@ -149,6 +149,7 @@ internal static class AppDataSnapshotFactory
                 RemoteUseDevTunnel = settings.RemoteUseDevTunnel,
                 RemoteTailscaleHttpsEnabled = settings.RemoteTailscaleHttpsEnabled,
                 RemoteDevTunnelId = settings.RemoteDevTunnelId,
+                DeviceName = settings.DeviceName,
                 HubEnabled = settings.HubEnabled,
                 HubDiscoverable = settings.HubDiscoverable,
                 RemoteHostId = settings.RemoteHostId,

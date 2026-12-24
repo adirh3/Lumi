@@ -1955,6 +1955,8 @@
   "Settings_Memories": "기억",
   "Settings_General": "일반",
   "Settings_GeneralDesc": "Lumi의 시작 방식, 알림, 컴퓨터와의 연동을 설정해요.",
+  "Devices_Name": "기기 이름",
+  "Devices_NameDesc": "다른 기기의 Lumi에 이 컴퓨터가 표시되는 이름입니다.",
   "Devices_Off": "끔",
   "Devices_ExistingTitle": "현재 휴대폰 연결을 유지할까요?",
   "Devices_ExistingDesc": "페어링된 기기는 계속 비공개로 연결할 수 있어요. 선택한 네트워크에 이 컴퓨터를 표시하거나 페어링을 유지한 채 연결을 일시 중지하세요.",

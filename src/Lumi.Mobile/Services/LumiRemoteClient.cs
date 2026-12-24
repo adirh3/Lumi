@@ -2375,7 +2375,9 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     private async Task<HttpResponseMessage> SendForHeadersAsync(
         HttpRequestMessage request, CancellationToken cancellationToken, bool firstAttempt)
     {
-        if (!firstAttempt || OperatingSystem.IsBrowser() || _requestDeadline <= OpeningResponseDeadline)
+        // Only the desktop runs the tunnel CLI here. A paired phone already has its grant.
+        if (!firstAttempt || OperatingSystem.IsBrowser() || _requestDeadline <= OpeningResponseDeadline
+            || IsDesktop && request.RequestUri is { } uri && RemoteTunnelSignIn.IsOrigin(uri.GetLeftPart(UriPartial.Authority)))
             return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
                 .ConfigureAwait(false);
 

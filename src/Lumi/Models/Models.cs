@@ -2708,6 +2708,12 @@ public class UserSettings
     public bool RemoteAccessEnabled { get; set; }
 
     // Devices ("Hub" in code): Lumi on the user's other computers.
+    /// <summary>Empty follows the system device name. This is a label, never an address or pairing identity.</summary>
+    public string DeviceName { get; set; } = "";
+
+    [JsonIgnore]
+    public string DeviceDisplayName => string.IsNullOrWhiteSpace(DeviceName) ? Program.RemoteDeviceName : DeviceName;
+
     /// <summary>The user chose a network for Devices, so the title bar offers their other computers.</summary>
     public bool HubEnabled { get; set; }
 

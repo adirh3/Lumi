@@ -650,7 +650,7 @@ internal sealed class PhoneNotificationCenter : IDisposable
         if (targets.Count == 0 || string.IsNullOrEmpty(signingKey))
             return [];
 
-        var payload = WebPush.Payload(notification, Environment.MachineName);
+        var payload = WebPush.Payload(notification, _dataStore.Data.Settings.DeviceDisplayName);
         var timeToLive = notification.Kind == RemoteProtocol.NotificationKinds.Test ? TestTimeToLive : Lifetime;
         var results = await Task.WhenAll(targets.Select(target => SendPushAsync(target, signingKey, payload, timeToLive)))
             .ConfigureAwait(false);

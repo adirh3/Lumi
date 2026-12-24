@@ -1955,6 +1955,8 @@
   "Settings_Memories": "Erinnerungen",
   "Settings_General": "Allgemein",
   "Settings_GeneralDesc": "Wie Lumi startet, dich benachrichtigt und sich in deinen Computer einfügt.",
+  "Devices_Name": "Gerätename",
+  "Devices_NameDesc": "Unter diesem Namen erscheint dieser Computer in Lumi auf deinen anderen Geräten.",
   "Devices_Off": "Aus",
   "Devices_ExistingTitle": "Bestehende Smartphone-Verbindung behalten?",
   "Devices_ExistingDesc": "Gekoppelte Geräte können sich weiterhin privat verbinden. Gib diesen Computer im ausgewählten Netzwerk frei oder pausiere den Zugriff, ohne Kopplungen zu verlieren.",

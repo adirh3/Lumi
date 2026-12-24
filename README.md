@@ -124,8 +124,8 @@ for the current source branch's browser dependencies and differences.
 
 ### Devices
 
-In **Settings > Devices**, choose Tailscale, Dev Tunnel or
-local Wi-Fi. Turn on **Make this computer available** only on computers you
+In **Settings > Devices**, you can give each computer a name such as “Home studio”.
+Choose Tailscale, Dev Tunnel or local Wi-Fi. Turn on **Make this computer available** only on computers you
 want to reach. On first use, compare the numbers and approve on the destination
 computer. Then use the title bar to switch between computers. Choose **Off**
 to stop sharing and hide the switcher without forgetting pairings.

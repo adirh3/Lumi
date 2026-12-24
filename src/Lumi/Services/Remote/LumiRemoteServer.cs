@@ -530,6 +530,9 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         StateChanged?.Invoke();
     }
 
+    // The beacon reads the current name on each request. Only the windows need notifying.
+    internal void NotifyDeviceNameChanged() => StateChanged?.Invoke();
+
     private async Task InitializeRuntimeStateAsync(string epoch)
     {
         try
@@ -719,6 +722,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             _instanceId,
             localAddress,
             () => Port,
+            () => _dataStore.Data.Settings.DeviceDisplayName,
             () => _dataStore.Data.Settings.UserName ?? "") { HasWebApp = IsWebAppAvailable };
         _discovery.Start();
     }
@@ -931,7 +935,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 case RemoteProtocol.Routes.Computers:
                     // The phone's list of computers comes from the network its connected computer is on.
                     var computers = _dataStore.Data.Settings.IsDiscoverable
-                        ? await HubDiscovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken).ConfigureAwait(false)
+                        ? await HubDiscovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken, forPhone: true).ConfigureAwait(false)
                         : [];
                     await context.WriteJsonAsync(
                         JsonSerializer.Serialize(computers, RemoteJsonContext.Default.ListRemoteComputer),
@@ -1116,7 +1120,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             Capabilities = RemoteProjector.ServerCapabilities(_dataStore),
             InstanceId = _instanceId,
             HostId = settings.RemoteHostId,
-            HostName = Program.RemoteDeviceName,
+            HostName = settings.DeviceDisplayName,
             UserName = settings.UserName ?? "",
             AppVersion = typeof(LumiRemoteServer).Assembly.GetName().Version?.ToString() ?? "",
             IsPaired = TryAuthorize(context.Request, out _),
