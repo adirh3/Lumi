@@ -1,0 +1,251 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sa="using:StrataTheme.Animation"
+                    xmlns:sc="using:StrataTheme.Controls"
+                    xmlns:ui="using:Lumi.UI">
+  <!-- What a new chat offers, in every app: the capsules, tabs and faces of the launchpad. Both apps merge these. -->
+
+  <!-- Launchpad glass: a lift of the island's own surface, translucent so Lumi's presence glows through -->
+  <SolidColorBrush x:Key="Launchpad.CardFill" Color="{DynamicResource Color.Surface2}" Opacity="0.46" />
+  <SolidColorBrush x:Key="Launchpad.CardFillHover" Color="{DynamicResource Color.Surface2}" Opacity="0.86" />
+  <!-- The setup a new chat starts with: an accent wash under the capsule's accent rim -->
+  <SolidColorBrush x:Key="Launchpad.ActiveFill" Color="{DynamicResource Color.AccentSubtle}" Opacity="0.72" />
+
+  <!-- ── Launchpad buttons: a quiet surface of their own, free of Strata's control chrome ── -->
+  <ControlTheme x:Key="LaunchpadRowButton" TargetType="Button">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="10,8" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Root"
+                Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                Padding="{TemplateBinding Padding}"
+                RenderTransformOrigin="0.5,0.5"
+                RenderTransform="scale(1)">
+          <Border.Transitions>
+            <Transitions>
+              <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+              <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+              <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" Easing="CubicEaseOut" />
+            </Transitions>
+          </Border.Transitions>
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+
+    <Style Selector="^:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    </Style>
+    <Style Selector="^:pressed /template/ Border#PART_Root">
+      <Setter Property="RenderTransform" Value="scale(0.985)" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#PART_Root">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+  </ControlTheme>
+
+  <ControlTheme x:Key="LaunchpadTileButton" TargetType="Button" BasedOn="{StaticResource LaunchpadRowButton}">
+    <Setter Property="Background" Value="{DynamicResource Launchpad.CardFill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.SubtleHover}" />
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Padding" Value="10,8" />
+
+    <Style Selector="^:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Launchpad.CardFillHover}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    </Style>
+    <Style Selector="^:pressed /template/ Border#PART_Root">
+      <Setter Property="RenderTransform" Value="scale(0.975)" />
+    </Style>
+    <Style Selector="^.active /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="^.active:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+    </Style>
+  </ControlTheme>
+
+  <!-- A launchpad capsule: the glass of the header pills and follow-up chips, which every starter and setup wears.
+       Hovered, its rim takes the accent; the setup a new chat starts with sits on an accent wash. -->
+  <ControlTheme x:Key="LaunchpadCapsuleButton" TargetType="Button" BasedOn="{StaticResource LaunchpadRowButton}">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+
+    <Style Selector="^ /template/ Border#PART_Root">
+      <Setter Property="BoxShadow" Value="0 4 14 -6 #29000000" />
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillHover}" />
+      <Setter Property="BorderBrush" Value="{StaticResource FollowUp.RimHover}" />
+      <Setter Property="BoxShadow" Value="0 6 18 -6 #3D000000" />
+    </Style>
+    <Style Selector="^:pressed /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillPressed}" />
+      <Setter Property="RenderTransform" Value="scale(0.97)" />
+    </Style>
+    <Style Selector="^.active /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Launchpad.ActiveFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="^.active:pointerover /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+    </Style>
+  </ControlTheme>
+
+  <!-- The launchpad's tabs: quiet words that brighten on hover. The open one rides a soft glass pill, which slides over
+       from the tab it leaves, reshaping from that tab's size to its own (Strata's SelectionIndicatorAnimationHelper
+       moves PART_SelectedPipe), beneath the words it passes. The hover wash is a layer of its own, so a tab that opens
+       under the pointer drops it at once and the pill is the only shape that moves. -->
+  <ControlTheme x:Key="LaunchpadTabItem" TargetType="ListBoxItem">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Padding" Value="13,5" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Cursor" Value="Hand" />
+    <!-- The pill slides in from the tab it leaves, outside this tab's own bounds: nothing on its way may clip it -->
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel ClipToBounds="False">
+          <Border Name="PART_SelectedPipe"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Background="{StaticResource ChatHeader.MenuChipFill}"
+                  BorderBrush="{DynamicResource Brush.GlassRim}"
+                  BorderThickness="1"
+                  IsHitTestVisible="False"
+                  ClipToBounds="False"
+                  Opacity="0" />
+          <Border Name="PART_Hover"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Background="{DynamicResource Brush.SubtleHover}"
+                  IsHitTestVisible="False"
+                  Opacity="0">
+            <Border.Transitions>
+              <Transitions>
+                <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
+              </Transitions>
+            </Border.Transitions>
+          </Border>
+          <Border Name="PART_Root"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              Foreground="{TemplateBinding Foreground}" />
+          </Border>
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+
+    <Style Selector="^:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="^:pointerover /template/ Border#PART_Hover">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <!-- The open tab draws first, so the pill sliding into it passes beneath the other tabs' words -->
+    <Style Selector="^:selected">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="ZIndex" Value="-1" />
+    </Style>
+    <Style Selector="^:selected /template/ Border#PART_SelectedPipe">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="^:selected /template/ Border#PART_Hover">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="^:focus-visible /template/ Border#PART_Root">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+  </ControlTheme>
+
+  <!-- A starter's badge, drawn on a 28px face that scales to wherever it sits: its project's initial on the project's
+       hue, its agent's emoji, or a line icon (the user's choice, an agent's, or Just chat's sparkle). -->
+  <DataTemplate x:Key="LaunchpadBadgeFace" x:DataType="ui:LaunchpadBadge">
+    <Viewbox Stretch="Uniform">
+      <Panel Width="28" Height="28" TextElement.Foreground="{DynamicResource Brush.TextSecondary}">
+        <Border CornerRadius="14" Background="{StaticResource ChatHeader.MenuChipFill}" />
+        <Border CornerRadius="14" Background="{Binding InitialBackground}" IsVisible="{Binding HasInitial}" />
+        <TextBlock Text="{Binding Initial}" Foreground="{Binding InitialForeground}" IsVisible="{Binding HasInitial}"
+                   FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding GlyphText}" IsVisible="{Binding HasGlyphText}" FontSize="14"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <PathIcon Classes="launchpad-badge-icon" Data="{Binding Icon}" IsVisible="{Binding HasIcon}"
+                  Width="14" Height="14" />
+        <sc:StrataLineIcon Classes="launchpad-badge-line" Data="{Binding LineIcon}" IsVisible="{Binding HasLineIcon}"
+                           Width="15" Height="15" StrokeThickness="1.8" />
+      </Panel>
+    </Viewbox>
+  </DataTemplate>
+
+  <!-- A starter's face: its badge (a branch on its corner when it starts in a worktree), its name and, when another
+       starter shares the name, what tells them apart: ⑂, then its agent, model or effort. -->
+  <DataTemplate x:Key="LaunchpadStarterFace" x:DataType="ui:ILaunchpadSetup">
+    <StackPanel Orientation="Horizontal">
+      <Panel Classes="launchpad-setup-badge">
+        <ContentControl Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+        <Border Classes="launchpad-setup-branch" IsVisible="{Binding IsWorktree}">
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Branch}" />
+        </Border>
+      </Panel>
+      <TextBlock Classes="launchpad-setup-title" Text="{Binding Title}" />
+      <sc:StrataLineIcon Classes="launchpad-setup-tell-branch" Data="{x:Static sc:StrataIcons.Branch}"
+                         IsVisible="{Binding TellsWorktree}" />
+      <TextBlock Classes="launchpad-setup-tell" Text="{Binding TellText}" IsVisible="{Binding HasTellText}" />
+    </StackPanel>
+  </DataTemplate>
+
+  <!-- A place in the new starter's list: its badge, its name and when the user last worked there; a check marks where
+       the starter starts. The list refilters as the user types, so a row carries no tooltip. -->
+  <DataTemplate x:Key="LaunchpadPlaceRow" x:DataType="ui:ILaunchpadPlace">
+    <Button Classes="subtle header-card-row launchpad-place-row"
+            Classes.current="{Binding IsCurrent}"
+            Command="{Binding SelectCommand}"
+            AutomationProperties.Name="{Binding Title}">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="0,5">
+        <ContentControl Width="26" Height="26" VerticalAlignment="Center"
+                          Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+        <TextBlock Grid.Column="1" Classes="header-card-row-title launchpad-place-title" Text="{Binding Title}" />
+        <TextBlock Grid.Column="2" Classes="header-card-shortcut" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
+        <sc:StrataLineIcon Grid.Column="3" Classes="launchpad-place-check" Data="{x:Static sc:StrataIcons.Check}"
+                           IsVisible="{Binding IsCurrent}" />
+      </Grid>
+    </Button>
+  </DataTemplate>
+</ResourceDictionary>

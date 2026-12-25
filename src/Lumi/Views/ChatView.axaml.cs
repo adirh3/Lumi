@@ -233,7 +233,6 @@ public partial class ChatView : UserControl
         if (searchNextBtn is not null) searchNextBtn.Click += (_, _) => NavigateSearchMatch(1);
         if (searchCloseBtn is not null) searchCloseBtn.Click += (_, _) => CloseSearch();
 
-        InitializeLaunchpad();
     }
 
     private void ApplyShellChrome()

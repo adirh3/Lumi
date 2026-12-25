@@ -1,0 +1,158 @@
+<Panel xmlns="https://github.com/avaloniaui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+       xmlns:lc="using:Lumi.Views.Controls"
+       xmlns:sc="using:StrataTheme.Controls"
+       xmlns:st="using:StrataTheme"
+       xmlns:ui="using:Lumi.UI"
+       xmlns:vm="using:Lumi.ViewModels"
+       x:Class="Lumi.Views.Controls.LaunchpadWelcome">
+  <Panel.Styles>
+    <StyleInclude Source="avares://Lumi.UI/Styles/LaunchpadWelcome.axaml" />
+  </Panel.Styles>
+  <!-- Its bottom margin follows the composer's height (code-behind), so it centers in the space above the composer and
+       scrolls rather than slides under it in a short window. -->
+  <ScrollViewer x:Name="WelcomeScroller"
+                DataContext="{Binding $parent[lc:LaunchpadWelcome].Launchpad}"
+                Margin="0,0,0,140"
+                HorizontalScrollBarVisibility="Disabled"
+                VerticalScrollBarVisibility="Auto">
+    <StackPanel x:Name="WelcomeGreeting"
+                VerticalAlignment="Center"
+                HorizontalAlignment="Stretch"
+                MaxWidth="680">
+
+      <StackPanel x:Name="LaunchpadHero" HorizontalAlignment="Center" Spacing="8">
+        <Border x:Name="WelcomeOrb" Width="56" Height="56" CornerRadius="14"
+                HorizontalAlignment="Center" Opacity="0.95" ClipToBounds="True"
+                Margin="0,0,0,8">
+          <Image Source="{DynamicResource Image.LumiMark}"
+                 Width="56" Height="56"
+                 RenderOptions.BitmapInterpolationMode="HighQuality" />
+        </Border>
+        <TextBlock x:Name="LaunchpadGreeting" Classes="launchpad-greeting">
+          <Run Text="{Binding GreetingLead}" /><Run Text="{Binding GreetingName}"
+               Foreground="{DynamicResource Brush.AccentDefault}" /><Run Text="{Binding GreetingTrail}" />
+        </TextBlock>
+        <TextBlock x:Name="LaunchpadBrief" Classes="launchpad-brief"
+                   Text="{Binding Subtitle}" />
+      </StackPanel>
+
+      <!-- What to start: For you, then a tab per kind of task, the open tab riding a pill that slides between them.
+           Starters are glass capsules, centred line by line; one goes into the composer, its first blank selected,
+           and nothing is sent on a click. Capsules carry no tooltips (they change with the tab under the pointer):
+           why a For you starter is offered shows under them while the pointer rests on it. -->
+      <StackPanel x:Name="LaunchpadIdeas" TextOptions.TextRenderingMode="Antialias">
+        <ListBox x:Name="LaunchpadCategories"
+                 Classes="launchpad-tabs"
+                 ItemsSource="{Binding Categories}"
+                 SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                 ItemContainerTheme="{StaticResource LaunchpadTabItem}"
+                 st:SelectionIndicatorAnimationHelper.Enable="True"
+                 st:SelectionIndicatorAnimationHelper.MatchSize="True"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                 AutomationProperties.Name="{ui:Str Launchpad_IdeasName}">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel ItemsAlignment="Center" />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="ui:ILaunchpadCategory">
+              <!-- The tab's own colour (quiet, brighter on hover, primary when open), which Strata's TextBlock
+                   style would otherwise replace -->
+              <TextBlock Text="{Binding Title}" Foreground="{Binding $parent[ListBoxItem].Foreground}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <!-- Room for three lines of starters and the line under them whichever tab is open, so switching tabs moves
+             nothing: a tab with fewer lines leaves the room below them. -->
+        <StackPanel x:Name="LaunchpadIdeasBody">
+          <ItemsControl x:Name="WelcomeSuggestions" ItemsSource="{Binding Suggestions}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <WrapPanel ItemsAlignment="Center" ItemSpacing="8" LineSpacing="8" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="ui:ILaunchpadStarter">
+                <Button Theme="{StaticResource LaunchpadCapsuleButton}"
+                        Classes="launchpad-idea"
+                        Classes.brief="{Binding IsFromBrief}"
+                        Command="{Binding UseCommand}"
+                        PointerEntered="OnIdeaPointerEntered"
+                        PointerExited="OnIdeaPointerExited"
+                        AutomationProperties.Name="{Binding AccessibleName}"
+                        AutomationProperties.HelpText="{Binding Reason}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <sc:StrataLineIcon Classes="launchpad-idea-icon" Data="{Binding Icon}" />
+                    <lc:LaunchpadStarterLabel Classes="launchpad-idea-text"
+                                              Parts="{Binding Parts}"
+                                              BlankForeground="{DynamicResource Brush.AccentDefault}" />
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <!-- Why the starter under the pointer is offered ("From Lumi's brief", "This afternoon") -->
+          <TextBlock x:Name="LaunchpadIdeaReason" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- Something the app adds of its own, with the app's data. -->
+      <ContentControl Content="{Binding $parent[lc:LaunchpadWelcome].Extra}"
+                      DataContext="{Binding $parent[lc:LaunchpadWelcome].DataContext}" />
+    </StackPanel>
+  </ScrollViewer>
+
+  <!-- What waits on the user, as one quiet capsule: the chats themselves open in a card under it. -->
+  <Button x:Name="LaunchpadNeedsYouButton"
+          DataContext="{Binding $parent[lc:LaunchpadWelcome].Launchpad}"
+          Theme="{StaticResource LaunchpadTileButton}"
+          Classes="launchpad-needs-you"
+          IsVisible="{Binding HasNeedsYou}"
+          AutomationProperties.Name="{Binding NeedsYouLabel}">
+    <Button.Flyout>
+      <Flyout Placement="BottomEdgeAlignedRight"
+              HorizontalOffset="16"
+              VerticalOffset="-10"
+              FlyoutPresenterTheme="{DynamicResource ChatHeaderCardPresenter}">
+        <StackPanel x:Name="LaunchpadNeedsYouCard" Width="360" Button.Click="OnNeedsYouChatClick">
+          <ItemsControl x:Name="LaunchpadNeedsYouList" ItemsSource="{Binding NeedsYouItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="ui:ILaunchpadChat">
+                <Button Classes="subtle header-card-row launchpad-needs-you-row"
+                        Classes.waiting="{Binding IsWaiting}"
+                        Command="{Binding OpenCommand}"
+                        AutomationProperties.Name="{Binding Title}">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" Margin="0,7">
+                    <Border Classes="header-card-tile launchpad-needs-you-tile" VerticalAlignment="Top">
+                      <Panel>
+                        <PathIcon Classes="launchpad-needs-you-icon"
+                                  Data="{x:Static vm:WorkspaceIcons.Question}"
+                                  IsVisible="{Binding IsWaiting}" />
+                        <Border Classes="launchpad-needs-you-reply" IsVisible="{Binding IsReply}" />
+                      </Panel>
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center" MinWidth="0">
+                      <TextBlock Classes="header-card-row-title launchpad-needs-you-title" Text="{Binding Title}" />
+                      <TextBlock Classes="launchpad-needs-you-state" Text="{Binding StateLabel}" />
+                      <TextBlock Classes="launchpad-needs-you-meta" Text="{Binding Meta}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Classes="header-card-shortcut" VerticalAlignment="Top"
+                               Text="{Binding TimeLabel}" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Flyout>
+    </Button.Flyout>
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <Border Classes="launchpad-needs-you-dot" />
+      <TextBlock Classes="launchpad-needs-you-label" Text="{Binding NeedsYouLabel}" />
+      <PathIcon Classes="launchpad-needs-you-chevron" Data="{x:Static vm:WorkspaceIcons.ChevronDown}" />
+    </StackPanel>
+  </Button>
+</Panel>

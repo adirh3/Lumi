@@ -1,0 +1,238 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI">
+  <!-- The setups on a new chat's composer (LaunchpadSetups), and the shelf its stack opens. -->
+
+  <!-- The starters row rides on the composer and folds into it once the chat starts; the fade does most of the fold.
+       It is never wider than the composer: what doesn't fit gathers into the stack. Inside the clip it keeps room for
+       a starter's ⋯ above the capsules and for their shadow below. -->
+  <Style Selector="StackPanel#LaunchpadSetups">
+    <Setter Property="MaxHeight" Value="0" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="MaxHeight" Duration="{x:Static ui:NewChatMotion.Slide}" Easing="CubicEaseOut" />
+        <DoubleTransition Property="Opacity" Duration="{x:Static ui:NewChatMotion.Fade}" Easing="CubicEaseOut" />
+        <ThicknessTransition Property="Margin" Duration="{x:Static ui:NewChatMotion.Slide}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups.active">
+    <Setter Property="MaxHeight" Value="72" />
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="IsHitTestVisible" Value="True" />
+    <Setter Property="Margin" Value="0,0,0,8" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetupRow">
+    <Setter Property="Margin" Value="0,8,0,6" />
+  </Style>
+
+  <!-- A starter capsule, on the row and on the stack's shelf: its badge, its name and, beside a namesake, what tells
+       the two apart. The capsules space themselves with their own margins, so the row stays centred. -->
+  <Style Selector="StackPanel#LaunchpadSetups Panel.launchpad-setup-host,
+                   StackPanel#LaunchpadSetups Button.launchpad-stack,
+                   StackPanel#LaunchpadSetups Button.launchpad-new-starter">
+    <Setter Property="Margin" Value="4,0" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-setup,
+                   Border#LaunchpadShelfRoot Button.launchpad-setup">
+    <Setter Property="Height" Value="38" />
+    <Setter Property="Padding" Value="5,0,15,0" />
+    <Setter Property="CornerRadius" Value="19" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Panel.launchpad-setup-badge,
+                   Border#LaunchpadShelfRoot Panel.launchpad-setup-badge">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups TextBlock.launchpad-setup-title,
+                   Border#LaunchpadShelfRoot TextBlock.launchpad-setup-title">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="9,0,0,0" />
+    <Setter Property="MaxWidth" Value="150" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <!-- What tells namesakes apart, quiet beside the name: ⑂ for a worktree, then an agent, model or effort -->
+  <Style Selector="StackPanel#LaunchpadSetups sc|StrataLineIcon.launchpad-setup-tell-branch,
+                   Border#LaunchpadShelfRoot sc|StrataLineIcon.launchpad-setup-tell-branch">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="Margin" Value="5,0,0,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups TextBlock.launchpad-setup-tell,
+                   Border#LaunchpadShelfRoot TextBlock.launchpad-setup-tell">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Margin" Value="6,0,0,0" />
+    <Setter Property="MaxWidth" Value="140" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <!-- The draft's starter wears the accent: its tell, its badge's line icon and its branch -->
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-setup.active TextBlock.launchpad-setup-tell">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-setup.active sc|StrataLineIcon.launchpad-setup-tell-branch,
+                   StackPanel#LaunchpadSetups Button.launchpad-setup.active Border.launchpad-setup-branch sc|StrataLineIcon,
+                   StackPanel#LaunchpadSetups Button.launchpad-setup.active sc|StrataLineIcon.launchpad-badge-line,
+                   Border#LaunchpadShelfRoot Button.launchpad-setup.active sc|StrataLineIcon.launchpad-badge-line">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-setup.active PathIcon.launchpad-badge-icon,
+                   Border#LaunchpadShelfRoot Button.launchpad-setup.active PathIcon.launchpad-badge-icon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <!-- A starter that starts in a worktree: a small branch on its badge's lower corner -->
+  <Style Selector="StackPanel#LaunchpadSetups Border.launchpad-setup-branch,
+                   Border#LaunchpadShelfRoot Border.launchpad-setup-branch">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Margin" Value="0,0,-5,-5" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceOverlay}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Border.launchpad-setup-branch sc|StrataLineIcon,
+                   Border#LaunchpadShelfRoot Border.launchpad-setup-branch sc|StrataLineIcon">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="9" />
+    <Setter Property="StrokeThickness" Value="2.2" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <!-- Kept starters come first; a hairline sets them apart from the places Lumi learned -->
+  <Style Selector="StackPanel#LaunchpadSetups Border.launchpad-setup-divider">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="Margin" Value="4,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BorderDefault}" />
+  </Style>
+  <!-- A starter's ⋯ appears on hover as a small badge on its corner, clear of its name: the card a right-click opens -->
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-setup-more">
+    <Setter Property="Theme" Value="{StaticResource LaunchpadRowButton}" />
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="20" />
+    <Setter Property="Margin" Value="0,-7,-4,0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.SurfaceOverlay}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-setup-more:pointerover">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Panel.launchpad-setup-host:pointerover Button.launchpad-setup-more">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-setup-more PathIcon">
+    <Setter Property="Width" Value="11" />
+    <Setter Property="Height" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+
+  <!-- The draft's own setup when no starter fits it: a dashed capsule on the accent wash, and a pin that keeps it -->
+  <Style Selector="StackPanel#LaunchpadSetups Panel.launchpad-draft">
+    <Setter Property="Height" Value="38" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Rectangle.launchpad-draft-rim">
+    <Setter Property="RadiusX" Value="19" />
+    <Setter Property="RadiusY" Value="19" />
+    <Setter Property="StrokeThickness" Value="1" />
+    <Setter Property="StrokeDashArray" Value="3,2.5" />
+    <Setter Property="Stroke" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="Fill" Value="{DynamicResource Launchpad.ActiveFill}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups StackPanel.launchpad-draft-body">
+    <Setter Property="Margin" Value="6,0,6,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-draft-pin">
+    <Setter Property="Theme" Value="{StaticResource LaunchpadRowButton}" />
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Margin" Value="8,0,0,0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-draft-pin sc|StrataLineIcon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+
+  <!-- The stack: the badges of the starters the row has no room for, overlapping, and how many -->
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-stack">
+    <Setter Property="Padding" Value="5,0,13,0" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Border.launchpad-stack-badge">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="Margin" Value="0,0,-8,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillFill}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups TextBlock.launchpad-stack-count">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="14,0,0,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-stack.open /template/ Border#PART_Root">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+
+  <!-- New starter: a round + at the row's end while everything fits; the stack's shelf ends with it otherwise -->
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-new-starter">
+    <Setter Property="Width" Value="38" />
+    <Setter Property="Height" Value="38" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadSetups Button.launchpad-new-starter PathIcon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Border#LaunchpadShelfRoot Border.launchpad-shelf-new-badge">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
+  </Style>
+  <Style Selector="Border#LaunchpadShelfRoot Border.launchpad-shelf-new-badge PathIcon">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Border#LaunchpadShelfRoot Button.launchpad-shelf-new TextBlock.launchpad-setup-title">
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+</Styles>

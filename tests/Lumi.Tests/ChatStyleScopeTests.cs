@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views;
 using Lumi.Views.Controls;
@@ -281,8 +282,8 @@ public sealed class ChatStyleScopeTests
         var model = Assert.IsType<ChatViewModel>(chat.DataContext);
         var launchpad = model.Launchpad;
         var setups = chat.FindControl<StackPanel>("LaunchpadSetups")!;
-        var row = chat.FindControl<StackPanel>("LaunchpadSetupRow")!;
-        var tiles = chat.FindControl<ItemsControl>("LaunchpadSetupTiles")!;
+        var row = chat.Named<StackPanel>("LaunchpadSetupRow");
+        var tiles = chat.Named<ItemsControl>("LaunchpadSetupTiles");
         // Kept starters first, in the user's order, then the places Lumi learned, Just chat among them.
         Assert.Equal(["UI dev", "Lumi"], launchpad.Setups.Where(setup => setup.IsKept).Select(setup => setup.Title));
         Assert.Contains(launchpad.Setups, setup => setup.IsJustChat);
@@ -334,15 +335,15 @@ public sealed class ChatStyleScopeTests
         var overflowed = launchpad.Setups.Where(setup => !setup.IsInRow).ToList();
         Assert.Equal(launchpad.OverflowCount, overflowed.Count);
         Assert.Equal("+" + overflowed.Count, launchpad.OverflowLabel);
-        var stack = chat.FindControl<Button>("LaunchpadStackButton")!;
+        var stack = chat.Named<Button>("LaunchpadStackButton");
         Assert.True(stack.IsEffectivelyVisible);
-        Assert.False(chat.FindControl<Button>("LaunchpadNewStarterButton")!.IsVisible);
+        Assert.False(chat.Named<Button>("LaunchpadNewStarterButton").IsVisible);
         // Its badges overlap, the last one past the end of their panel, and show whole.
         var lastBadge = stack.GetVisualDescendants().OfType<Border>().Last(badge => badge.Classes.Contains("launchpad-stack-badge"));
         Assert.Empty(ClippingBetween(lastBadge, stack));
 
         // The stack's shelf unfolds them in order, then +, no wider than the row.
-        var shelf = chat.FindControl<Popup>("LaunchpadShelf")!;
+        var shelf = chat.Named<Popup>("LaunchpadShelf");
         var shelfClosed = 0;
         shelf.Closed += (_, _) => shelfClosed++;
         stack.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -352,8 +353,8 @@ public sealed class ChatStyleScopeTests
             Assert.True(shelf.IsOpen);
             Assert.Contains("open", stack.Classes);
             Assert.Equal(overflowed.Cast<object>().Append(LaunchpadNewStarterTile.Instance), launchpad.ShelfItems);
-            Assert.Equal(setups.Bounds.Width, chat.FindControl<Border>("LaunchpadShelfRoot")!.MaxWidth);
-            Assert.Equal(overflowed.Count + 1, chat.FindControl<ItemsControl>("LaunchpadShelfTiles")!
+            Assert.Equal(setups.Bounds.Width, setups.FindControl<Border>("LaunchpadShelfRoot")!.MaxWidth);
+            Assert.Equal(overflowed.Count + 1, setups.FindControl<ItemsControl>("LaunchpadShelfTiles")!
                 .GetVisualDescendants().OfType<Button>().Count(button => button.Classes.Contains("launchpad-setup")));
         }
         finally
@@ -381,8 +382,8 @@ public sealed class ChatStyleScopeTests
     {
         var model = Assert.IsType<ChatViewModel>(chat.DataContext);
         var launchpad = model.Launchpad;
-        var tiles = chat.FindControl<ItemsControl>("LaunchpadSetupTiles")!;
-        var card = Assert.IsAssignableFrom<PopupFlyoutBase>(FlyoutBase.GetAttachedFlyout(chat.FindControl<Control>("LaunchpadSetupRow")!));
+        var tiles = chat.Named<ItemsControl>("LaunchpadSetupTiles");
+        var card = Assert.IsAssignableFrom<PopupFlyoutBase>(FlyoutBase.GetAttachedFlyout(chat.Named<Control>("LaunchpadSetupRow")));
         try
         {
             // A learned starter's card offers to keep, rename or stop suggesting it. (Lumi, the first place learned, is on the row.)
@@ -396,11 +397,11 @@ public sealed class ChatStyleScopeTests
             Pump(window);
             Assert.True(card.IsOpen);
             Assert.Same(learned, launchpad.Editor.Target);
-            Assert.True(chat.FindControl<Button>("LaunchpadStarterKeepButton")!.IsEffectivelyVisible);
-            Assert.True(chat.FindControl<Button>("LaunchpadStarterRenameButton")!.IsEffectivelyVisible);
-            Assert.True(chat.FindControl<Button>("LaunchpadStarterHideButton")!.IsEffectivelyVisible);
-            Assert.False(chat.FindControl<TextBox>("LaunchpadStarterName")!.IsEffectivelyVisible);
-            var cardContent = chat.FindControl<Control>("LaunchpadStarterCard")!;
+            Assert.True(CardOf(chat).FindControl<Button>("LaunchpadStarterKeepButton")!.IsEffectivelyVisible);
+            Assert.True(CardOf(chat).FindControl<Button>("LaunchpadStarterRenameButton")!.IsEffectivelyVisible);
+            Assert.True(CardOf(chat).FindControl<Button>("LaunchpadStarterHideButton")!.IsEffectivelyVisible);
+            Assert.False(CardOf(chat).FindControl<TextBox>("LaunchpadStarterName")!.IsEffectivelyVisible);
+            var cardContent = CardOf(chat);
             card.Hide();
             await RenderUntilAsync(window, () => !cardContent.IsAttachedToVisualTree());
             Assert.False(cardContent.IsAttachedToVisualTree());
@@ -418,11 +419,11 @@ public sealed class ChatStyleScopeTests
             Assert.True(card.IsOpen, $"⋯ visible: {moreButton.IsEffectivelyVisible}, at {more}, bounds {moreButton.Bounds}; "
                 + $"card target: {launchpad.Editor.Target?.Title ?? "none"}; old card attached: {TopLevel.GetTopLevel(cardContent) is not null}");
             Assert.Same(launchpad.Setups[0], launchpad.Editor.Target);
-            var name = chat.FindControl<TextBox>("LaunchpadStarterName")!;
+            var name = CardOf(chat).FindControl<TextBox>("LaunchpadStarterName")!;
             Assert.True(name.IsEffectivelyVisible);
             Assert.Equal("UI dev", name.Text);
-            Assert.False(chat.FindControl<Button>("LaunchpadStarterKeepButton")!.IsEffectivelyVisible);
-            var models = chat.FindControl<ItemsControl>("LaunchpadStarterModels")!;
+            Assert.False(CardOf(chat).FindControl<Button>("LaunchpadStarterKeepButton")!.IsEffectivelyVisible);
+            var models = CardOf(chat).FindControl<ItemsControl>("LaunchpadStarterModels")!;
             var defaultModel = Assert.IsType<LaunchpadModelChoice>(models.Items[0]);
             Assert.Null(defaultModel.ModelId);
             Assert.Equal(Loc.Launchpad_StarterDefaultModel, defaultModel.Title);
@@ -440,9 +441,9 @@ public sealed class ChatStyleScopeTests
     public Task TheNewStarterCard_IsTheStartersCard_OpenedFromThePlusAboveTheRowsEnd() => WithWindowAsync(async (window, chat) =>
     {
         var launchpad = Assert.IsType<ChatViewModel>(chat.DataContext).Launchpad;
-        var row = chat.FindControl<StackPanel>("LaunchpadSetupRow")!;
+        var row = chat.Named<StackPanel>("LaunchpadSetupRow");
         var card = Assert.IsAssignableFrom<PopupFlyoutBase>(FlyoutBase.GetAttachedFlyout(row));
-        var plus = chat.FindControl<Button>("LaunchpadNewStarterButton")!;
+        var plus = chat.Named<Button>("LaunchpadNewStarterButton");
         Assert.True(plus.IsEffectivelyVisible);
         // The window focuses the composer a moment after it opens; that settles before the + is used, as it would for a user.
         var input = chat.GetVisualDescendants().OfType<TextBox>().First(static box => box.Name == "PART_Input");
@@ -457,21 +458,21 @@ public sealed class ChatStyleScopeTests
             Assert.True(launchpad.Editor.IsNew);
 
             // A kept starter's form, its name first, with its place to choose and Add where Remove would be.
-            var name = chat.FindControl<TextBox>("LaunchpadStarterName")!;
+            var name = CardOf(chat).FindControl<TextBox>("LaunchpadStarterName")!;
             Assert.True(name.IsEffectivelyVisible);
             await RenderUntilAsync(window, () => name.IsFocused);
             Assert.True(name.IsFocused);
             Assert.Equal("", name.Text);
             Assert.Equal("Just chat", name.PlaceholderText);
-            var place = chat.FindControl<Button>("LaunchpadStarterPlaceButton")!;
+            var place = CardOf(chat).FindControl<Button>("LaunchpadStarterPlaceButton")!;
             Assert.True(place.IsEffectivelyVisible);
-            Assert.True(chat.FindControl<Button>("LaunchpadAddStarterButton")!.IsEffectivelyVisible);
-            Assert.True(chat.FindControl<ItemsControl>("LaunchpadStarterModels")!.IsEffectivelyVisible);
-            Assert.False(chat.FindControl<Button>("LaunchpadStarterRemoveButton")!.IsEffectivelyVisible);
-            Assert.False(chat.FindControl<Button>("LaunchpadStarterKeepButton")!.IsEffectivelyVisible);
+            Assert.True(CardOf(chat).FindControl<Button>("LaunchpadAddStarterButton")!.IsEffectivelyVisible);
+            Assert.True(CardOf(chat).FindControl<ItemsControl>("LaunchpadStarterModels")!.IsEffectivelyVisible);
+            Assert.False(CardOf(chat).FindControl<Button>("LaunchpadStarterRemoveButton")!.IsEffectivelyVisible);
+            Assert.False(CardOf(chat).FindControl<Button>("LaunchpadStarterKeepButton")!.IsEffectivelyVisible);
 
             // It hangs above the row's end, its rim in line with the +.
-            var content = chat.FindControl<Control>("LaunchpadStarterCard")!;
+            var content = CardOf(chat);
             var cardRight = content.PointToScreen(new Point(content.Bounds.Width, 0)).X;
             var plusRight = plus.PointToScreen(new Point(plus.Bounds.Width, 0)).X;
             Assert.InRange(cardRight - plusRight, -8, 8);
@@ -479,7 +480,7 @@ public sealed class ChatStyleScopeTests
             // Starts in opens its places in place of the form, the search first; Escape there goes back to the form.
             place.Command!.Execute(null);
             Pump(window);
-            var search = chat.FindControl<TextBox>("LaunchpadPlaceSearch")!;
+            var search = CardOf(chat).FindControl<TextBox>("LaunchpadPlaceSearch")!;
             Assert.True(search.IsEffectivelyVisible);
             await RenderUntilAsync(window, () => search.IsFocused);
             Assert.True(search.IsFocused);
@@ -543,6 +544,9 @@ public sealed class ChatStyleScopeTests
         data.PinnedSetups.Add(new LaunchpadSetupPin { ProjectId = projects[0].Id, UseWorktree = true });
     }
 
+    private static LaunchpadStarterCard CardOf(ChatView chat) => chat.FindControl<LaunchpadSetups>("LaunchpadSetups")!
+        .FindControl<LaunchpadStarterCard>("LaunchpadStarterCard")!;
+
     private static Button Capsule(ItemsControl tiles, LaunchpadSetupItem setup) => tiles.GetVisualDescendants().OfType<Button>()
         .Single(button => button.Classes.Contains("launchpad-setup") && ReferenceEquals(button.DataContext, setup));
 
@@ -563,7 +567,7 @@ public sealed class ChatStyleScopeTests
     public Task TheOpenTabsPillPassesBeneathTheOtherTabs_AndSwitchingTabsMovesNothing() => WithWindow((window, chat) =>
     {
         var model = Assert.IsType<ChatViewModel>(chat.DataContext);
-        var tabs = chat.FindControl<ListBox>("LaunchpadCategories")!;
+        var tabs = chat.Named<ListBox>("LaunchpadCategories");
         Assert.True(StrataTheme.SelectionIndicatorAnimationHelper.GetMatchSize(tabs));
         var launchpad = model.Launchpad;
         launchpad.SelectedCategory = launchpad.Categories[1];
@@ -583,7 +587,7 @@ public sealed class ChatStyleScopeTests
         suggestions.Clear();
         suggestions.Add(new LaunchpadStarterItem(LaunchpadStarterCatalog.Find("plan.trip")!, _ => { }));
         Pump(window);
-        var body = chat.FindControl<StackPanel>("LaunchpadIdeasBody")!;
+        var body = chat.Named<StackPanel>("LaunchpadIdeasBody");
         var tabsAt = tabs.TranslatePoint(default, window)!.Value;
         Assert.Equal(144, body.Bounds.Height, 0.5);
         foreach (var id in (string[])["plan.week", "plan.event"])
@@ -610,14 +614,14 @@ public sealed class ChatStyleScopeTests
             suggestions.Add(new LaunchpadStarterItem(LaunchpadStarterCatalog.Find(id)!, _ => { }));
         Pump(window);
 
-        var capsules = chat.FindControl<ItemsControl>("WelcomeSuggestions")!.GetVisualDescendants().OfType<Button>()
+        var capsules = chat.Named<ItemsControl>("WelcomeSuggestions").GetVisualDescendants().OfType<Button>()
             .Where(button => button.Classes.Contains("launchpad-idea")).ToList();
         Assert.Equal(6, capsules.Count);
         Assert.All(capsules, capsule => Assert.Equal(new CornerRadius(17), capsule.CornerRadius));
 
         // The ideas sit with the greeting, where Lumi's presence pools, not on the composer.
-        Assert.Contains(chat.FindControl<StackPanel>("WelcomeGreeting")!,
-            chat.FindControl<ItemsControl>("WelcomeSuggestions")!.GetVisualAncestors());
+        Assert.Contains(chat.Named<StackPanel>("WelcomeGreeting"),
+            chat.Named<ItemsControl>("WelcomeSuggestions").GetVisualAncestors());
 
         // A plan from the brief wears the accent; any other starter's icon stays quiet until hovered.
         Assert.DoesNotContain("brief", capsules[0].Classes);
@@ -633,14 +637,14 @@ public sealed class ChatStyleScopeTests
         Assert.Equal(TextWrapping.NoWrap, trip.TextWrapping);
 
         // A short window keeps four starters.
-        chat.FindControl<Control>("LaunchpadIdeas")!.Classes.Add("compact");
+        chat.Named<Control>("LaunchpadIdeas").Classes.Add("compact");
         Pump(window);
         Assert.Equal(4, capsules.Count(capsule => capsule.IsEffectivelyVisible));
-        chat.FindControl<Control>("LaunchpadIdeas")!.Classes.Remove("compact");
+        chat.Named<Control>("LaunchpadIdeas").Classes.Remove("compact");
         Pump(window);
 
         // Resting on a starter says why For you offers it, on one quiet line under the starters; leaving clears it.
-        var reason = chat.FindControl<TextBlock>("LaunchpadIdeaReason")!;
+        var reason = chat.Named<TextBlock>("LaunchpadIdeaReason");
         window.MouseMove(Center(capsules[1]));
         Pump(window);
         Assert.Equal("From Lumi's brief", reason.Text);

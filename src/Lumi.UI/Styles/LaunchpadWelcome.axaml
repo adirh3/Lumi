@@ -1,0 +1,202 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI">
+  <!-- What a new chat offers over its composer (LaunchpadWelcome). -->
+
+  <!-- It fades with the new chat, and its greeting slides toward the composer (NewChatMotion). -->
+  <Style Selector="Panel#WelcomePanel">
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="{x:Static ui:NewChatMotion.Fade}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <Style Selector="Panel#WelcomePanel.active">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="IsHitTestVisible" Value="True" />
+  </Style>
+
+  <Style Selector="StackPanel#WelcomeGreeting">
+    <Setter Property="Margin" Value="24,28,24,16" />
+    <Setter Property="RenderTransform" Value="{x:Static ui:NewChatMotion.GreetingAway}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="{x:Static ui:NewChatMotion.Slide}" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Panel#WelcomePanel.active StackPanel#WelcomeGreeting">
+    <Setter Property="RenderTransform" Value="translateY(0)" />
+  </Style>
+  <!-- Short windows: it drops the mark and tightens, so what needs the user stays in view -->
+  <Style Selector="StackPanel#WelcomeGreeting.compact">
+    <Setter Property="Margin" Value="24,12,24,12" />
+  </Style>
+  <Style Selector="StackPanel#WelcomeGreeting.compact Border#WelcomeOrb">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="StackPanel#WelcomeGreeting.compact TextBlock.launchpad-greeting">
+    <Setter Property="FontSize" Value="26" />
+  </Style>
+  <!-- Short windows: four starters, so the greeting, the ideas and the setups stay in view -->
+  <Style Selector="StackPanel#LaunchpadIdeas.compact ItemsControl#WelcomeSuggestions > ContentPresenter:nth-child(n+5)">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <!-- The starters keep room for three lines (two when compact) and the reason under them: 34px capsules, 8px apart,
+       and the reason's 26px. -->
+  <Style Selector="StackPanel#LaunchpadIdeas StackPanel#LaunchpadIdeasBody">
+    <Setter Property="MinHeight" Value="144" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadIdeas.compact StackPanel#LaunchpadIdeasBody">
+    <Setter Property="MinHeight" Value="102" />
+  </Style>
+
+  <Style Selector="TextBlock#LaunchpadGreeting.launchpad-greeting">
+    <Setter Property="FontSize" Value="30" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="LetterSpacing" Value="-0.4" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="TextBlock#LaunchpadBrief.launchpad-brief">
+    <Setter Property="FontSize" Value="13.5" />
+    <Setter Property="MaxWidth" Value="560" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+
+  <!-- The ideas sit under the greeting: the tabs, quiet words whose open one rides a pill (LaunchpadTabItem), then the
+       starters -->
+  <Style Selector="StackPanel#LaunchpadIdeas">
+    <Setter Property="Margin" Value="0,26,0,0" />
+  </Style>
+  <Style Selector="ListBox#LaunchpadCategories.launchpad-tabs">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0,0,0,14" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+  </Style>
+
+  <!-- The starters: glass capsules centred line by line, each led by its line icon. A plan from the project's brief
+       wears the accent; every other starter takes it only under the pointer. -->
+  <Style Selector="StackPanel#LaunchpadIdeas Button.launchpad-idea">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MaxWidth" Value="460" />
+    <Setter Property="Padding" Value="12,0,15,0" />
+    <Setter Property="CornerRadius" Value="17" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadIdeas sc|StrataLineIcon.launchpad-idea-icon">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="StrokeThickness" Value="1.8" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadIdeas Button.launchpad-idea.brief sc|StrataLineIcon.launchpad-idea-icon,
+                   StackPanel#LaunchpadIdeas Button.launchpad-idea:pointerover sc|StrataLineIcon.launchpad-idea-icon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadIdeas TextBlock.launchpad-idea-text">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="NoWrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadIdeas Button.launchpad-idea:pointerover TextBlock.launchpad-idea-text">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <!-- Why the starter under the pointer is offered: one quiet line whose room is kept, so nothing moves -->
+  <Style Selector="StackPanel#LaunchpadIdeas TextBlock#LaunchpadIdeaReason">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Margin" Value="0,10,0,0" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="StackPanel#LaunchpadIdeas TextBlock#LaunchpadIdeaReason.shown">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- Chats that wait on the user: one quiet capsule in the corner, amber like every "waiting on you" -->
+  <Style Selector="Button#LaunchpadNeedsYouButton.launchpad-needs-you">
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Margin" Value="0,14,16,0" />
+    <Setter Property="Padding" Value="12,6,10,6" />
+    <Setter Property="CornerRadius" Value="16" />
+  </Style>
+  <Style Selector="Button#LaunchpadNeedsYouButton Border.launchpad-needs-you-dot">
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
+  <Style Selector="Button#LaunchpadNeedsYouButton TextBlock.launchpad-needs-you-label">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Button#LaunchpadNeedsYouButton:pointerover TextBlock.launchpad-needs-you-label">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button#LaunchpadNeedsYouButton PathIcon.launchpad-needs-you-chevron">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <!-- The card under it lives in a popup, so its rules start from the card itself. -->
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard Border.launchpad-needs-you-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard Button.waiting Border.launchpad-needs-you-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.NeedsYouSubtle}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard PathIcon.launchpad-needs-you-icon">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard Border.launchpad-needs-you-reply">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="9" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard TextBlock.launchpad-needs-you-title">
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard TextBlock.launchpad-needs-you-state">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard Button.waiting TextBlock.launchpad-needs-you-state">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.NeedsYou}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadNeedsYouCard TextBlock.launchpad-needs-you-meta">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="MaxLines" Value="2" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+</Styles>

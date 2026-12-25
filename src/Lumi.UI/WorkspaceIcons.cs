@@ -156,49 +156,6 @@ public static class WorkspaceIcons
     public static Geometry Clock => Glyph(
         "M10 2C14.4183 2 18 5.58172 18 10C18 14.4183 14.4183 18 10 18C5.58172 18 2 14.4183 2 10C2 5.58172 5.58172 2 10 2ZM10 3C6.13401 3 3 6.13401 3 10C3 13.866 6.13401 17 10 17C13.866 17 17 13.866 17 10C17 6.13401 13.866 3 10 3ZM9.5 5C9.74546 5 9.94961 5.17688 9.99194 5.41012L10 5.5V10H12.5C12.7761 10 13 10.2239 13 10.5C13 10.7455 12.8231 10.9496 12.5899 10.9919L12.5 11H9.5C9.25454 11 9.05039 10.8231 9.00806 10.5899L9 10.5V5.5C9 5.22386 9.22386 5 9.5 5Z");
 
-    public static Geometry For(WorkspacePage page) => page switch
-    {
-        WorkspacePage.Plan => Plan,
-        WorkspacePage.Agents => Agents,
-        WorkspacePage.GitChanges => Changes,
-        WorkspacePage.Diff => Edits,
-        WorkspacePage.Skill => Skills,
-        WorkspacePage.FilePreview => File,
-        WorkspacePage.Browser => Browser,
-        WorkspacePage.Desktop => Desktop,
-        WorkspacePage.App => Apps,
-        _ => Workspace,
-    };
-
-    public static Geometry For(WorkspaceCategory category) => category switch
-    {
-        WorkspaceCategory.Plan => Plan,
-        WorkspaceCategory.Agents => Agents,
-        WorkspaceCategory.Jobs => Clock,
-        WorkspaceCategory.Changes => Changes,
-        WorkspaceCategory.Files => Files,
-        WorkspaceCategory.Edits => Edits,
-        WorkspaceCategory.Skills => Skills,
-        WorkspaceCategory.Links => Links,
-        WorkspaceCategory.Sources => Sources,
-        WorkspaceCategory.Messages => Messages,
-        WorkspaceCategory.Activity => Activity,
-        WorkspaceCategory.Browser => Browser,
-        WorkspaceCategory.Desktop => Desktop,
-        WorkspaceCategory.Apps => Apps,
-        _ => Workspace,
-    };
-
-    public static Geometry For(WorkspaceActivityKind kind) => kind switch
-    {
-        WorkspaceActivityKind.Intent => Intent,
-        WorkspaceActivityKind.Search => Search,
-        WorkspaceActivityKind.Subagent => Agents,
-        WorkspaceActivityKind.Question => Question,
-        WorkspaceActivityKind.Error => Error,
-        _ => Activity,
-    };
-
     // Two zero-length strokes pin the bounds to the grid corners; they draw nothing.
     private static Geometry Glyph(string pathData) => Geometry.Parse("F1 M0 0h0M20 20h0" + pathData);
 }

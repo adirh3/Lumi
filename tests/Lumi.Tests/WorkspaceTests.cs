@@ -178,9 +178,9 @@ public sealed class WorkspaceTests
             Assert.NotEmpty(glyphs);
             Assert.All(glyphs, static glyph => Assert.Equal(new Rect(0, 0, 20, 20), glyph.Value.Bounds));
 
-            Assert.All(Enum.GetValues<WorkspacePage>(), static page => Assert.NotNull(WorkspaceIcons.For(page)));
-            Assert.All(Enum.GetValues<WorkspaceCategory>(), static category => Assert.NotNull(WorkspaceIcons.For(category)));
-            Assert.All(Enum.GetValues<WorkspaceActivityKind>(), static kind => Assert.NotNull(WorkspaceIcons.For(kind)));
+            Assert.All(Enum.GetValues<WorkspacePage>(), static page => Assert.NotNull(WorkspaceIconMap.For(page)));
+            Assert.All(Enum.GetValues<WorkspaceCategory>(), static category => Assert.NotNull(WorkspaceIconMap.For(category)));
+            Assert.All(Enum.GetValues<WorkspaceActivityKind>(), static kind => Assert.NotNull(WorkspaceIconMap.For(kind)));
         }, CancellationToken.None);
     }
 

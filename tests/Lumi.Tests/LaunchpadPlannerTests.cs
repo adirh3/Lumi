@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Xunit;
 
@@ -373,15 +374,15 @@ public sealed class LaunchpadPlannerTests
         bool[] kept = [true, true, false, false];
 
         // Everything fits beside the + button: all of it shows.
-        Assert.All(LaunchpadPlanner.FitRow(widths, kept, 455, 0, 46, 80, 9, -1), Assert.True);
+        Assert.All(LaunchpadRow.Fit(widths, kept, 455, 0, 46, 80, 9, -1), Assert.True);
 
         // Otherwise what fits beside the stack, in order; the divider counts once a learned starter follows a kept one.
-        Assert.Equal([true, true, false, false], LaunchpadPlanner.FitRow(widths, kept, 380, 0, 46, 80, 9, -1));
-        Assert.Equal([true, true, true, false], LaunchpadPlanner.FitRow(widths, kept, 389, 0, 46, 80, 9, -1));
-        Assert.Equal([true, true, false, false], LaunchpadPlanner.FitRow(widths, kept, 380, 0, 46, 80, 9, 1));
+        Assert.Equal([true, true, false, false], LaunchpadRow.Fit(widths, kept, 380, 0, 46, 80, 9, -1));
+        Assert.Equal([true, true, true, false], LaunchpadRow.Fit(widths, kept, 389, 0, 46, 80, 9, -1));
+        Assert.Equal([true, true, false, false], LaunchpadRow.Fit(widths, kept, 380, 0, 46, 80, 9, 1));
 
         // The draft's own chip, when no starter fits it, takes its room first.
-        Assert.Equal([true, false, false, false], LaunchpadPlanner.FitRow(widths, kept, 380, 120, 46, 80, 9, -1));
+        Assert.Equal([true, false, false, false], LaunchpadRow.Fit(widths, kept, 380, 120, 46, 80, 9, -1));
     }
 
     [Fact]
@@ -391,15 +392,15 @@ public sealed class LaunchpadPlannerTests
         bool[] oneKept = [true, false, false, false, false];
 
         // A learned starter the draft started from comes in from the stack in the place of the last learned one shown.
-        Assert.Equal([true, true, true, false, false], LaunchpadPlanner.FitRow(widths, oneKept, 400, 0, 46, 80, 9, -1));
-        Assert.Equal([true, true, false, false, true], LaunchpadPlanner.FitRow(widths, oneKept, 400, 0, 46, 80, 9, 4));
+        Assert.Equal([true, true, true, false, false], LaunchpadRow.Fit(widths, oneKept, 400, 0, 46, 80, 9, -1));
+        Assert.Equal([true, true, false, false, true], LaunchpadRow.Fit(widths, oneKept, 400, 0, 46, 80, 9, 4));
 
         // With the row's room all taken by kept starters it stays in the stack (which wears its light): no kept starter
         // ever leaves the row for it, whether it was learned or kept further on.
         bool[] twoKept = [true, true, false, false];
-        Assert.Equal([true, true, false, false], LaunchpadPlanner.FitRow([100, 100, 100, 100], twoKept, 380, 0, 46, 80, 9, 3));
+        Assert.Equal([true, true, false, false], LaunchpadRow.Fit([100, 100, 100, 100], twoKept, 380, 0, 46, 80, 9, 3));
         bool[] threeKept = [true, true, true, false];
-        Assert.Equal([true, true, false, false], LaunchpadPlanner.FitRow([100, 100, 100, 100], threeKept, 300, 0, 46, 80, 9, 2));
+        Assert.Equal([true, true, false, false], LaunchpadRow.Fit([100, 100, 100, 100], threeKept, 300, 0, 46, 80, 9, 2));
     }
 
     [Fact]

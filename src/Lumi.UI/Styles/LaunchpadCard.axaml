@@ -1,0 +1,236 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI">
+  <!-- A setup's card (LaunchpadStarterCard). -->
+
+  <!-- A starter's card: a learned one's place and what to do with it; a kept or new one's icon, name, place, checkout
+       and model, and a new one's places -->
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBox.launchpad-card-name">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-card-meta">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <!-- A new starter's place: the read-only row's words on a row that opens its places -->
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-place">
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="Padding" Value="4,0,2,0" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard sc|StrataLineIcon.launchpad-card-chevron">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-add">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Margin" Value="0,0,0,6" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-back">
+    <Setter Property="Theme" Value="{StaticResource LaunchpadRowButton}" />
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-back sc|StrataLineIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBox.launchpad-place-search">
+    <Setter Property="Margin" Value="0,8,0,2" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard PathIcon.launchpad-place-search-icon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="Margin" Value="10,0,0,0" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-place-section">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Margin" Value="10,10,10,4" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-place-empty">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Margin" Value="10,14" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-place-title">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard sc|StrataLineIcon.launchpad-place-check">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="Margin" Value="0,0,4,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-place-row.current TextBlock.launchpad-place-title">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-card-heading">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard PathIcon.launchpad-card-note-icon">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+    <Setter Property="Margin" Value="0,2,0,0" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-card-note">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-action">
+    <Setter Property="Theme" Value="{StaticResource LaunchpadRowButton}" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-action:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-action.keep">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-action.keep:pointerover /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentHover}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-icon">
+    <Setter Property="Theme" Value="{StaticResource LaunchpadRowButton}" />
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="3" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-icon:pointerover /template/ Border#PART_Root,
+                   StackPanel#LaunchpadStarterCard Button.launchpad-card-icon.open /template/ Border#PART_Root">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-icon-choice">
+    <Setter Property="Theme" Value="{StaticResource LaunchpadRowButton}" />
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="Padding" Value="2" />
+    <Setter Property="Margin" Value="0,0,4,4" />
+    <Setter Property="CornerRadius" Value="15" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-icon-choice.current /template/ Border#PART_Root">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-card-label">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard TextBlock.launchpad-card-value">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="MaxWidth" Value="170" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard ToggleSwitch.launchpad-card-switch">
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Border.launchpad-card-models">
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="3" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-model">
+    <Setter Property="MinHeight" Value="32" />
+  </Style>
+  <!-- The card's rows reach its edge, so what trails them (a hint, a check, a chevron) lines up on the right -->
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.header-card-row">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Border.launchpad-card-radio">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Border.launchpad-card-radio-dot">
+    <Setter Property="Width" Value="6" />
+    <Setter Property="Height" Value="6" />
+    <Setter Property="CornerRadius" Value="3" />
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-model.current Border.launchpad-card-radio">
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-model.current Border.launchpad-card-radio-dot">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <!-- Its own model's efforts, as the composer's picker offers them: segments on the model list's track -->
+  <Style Selector="StackPanel#LaunchpadStarterCard Border.launchpad-card-qualities">
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="Padding" Value="3" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-quality">
+    <Setter Property="Theme" Value="{StaticResource LaunchpadRowButton}" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="1,0" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-quality.current">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-quality.current /template/ Border#PART_Root">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="StackPanel#LaunchpadStarterCard Button.launchpad-card-remove TextBlock">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+  </Style>
+</Styles>

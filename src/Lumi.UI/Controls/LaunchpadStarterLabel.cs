@@ -1,11 +1,9 @@
-using System;
-using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
-using Lumi.ViewModels;
+using Lumi.UI;
 
 namespace Lumi.Views.Controls;
 

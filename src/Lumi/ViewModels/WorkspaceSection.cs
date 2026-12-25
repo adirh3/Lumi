@@ -186,7 +186,7 @@ public sealed partial class WorkspaceCategoryChip : ObservableObject
 
     public string Title { get; }
 
-    public Geometry Icon => _icon ??= WorkspaceIcons.For(Category);
+    public Geometry Icon => _icon ??= WorkspaceIconMap.For(Category);
 
     private Geometry? _icon;
 

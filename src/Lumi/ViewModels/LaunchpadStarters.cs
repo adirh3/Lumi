@@ -1,54 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Avalonia.Media;
 using Lumi.Localization;
 using Lumi.Models;
-using StrataTheme.Controls;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
-
-/// <summary>One run of a starter's label: plain words, or a blank the user fills in before sending.</summary>
-/// <param name="SpaceBefore">The template has a space before this part; parts are laid out side by side.</param>
-public sealed record LaunchpadTemplatePart(string Text, bool IsBlank, bool SpaceBefore);
-
-/// <summary>
-/// Starter templates: a blank is a short bracketed label ("Plan a trip to [where?]"). The pill shows it as a dotted
-/// blank, and the composer receives the template as it is and selects each blank in turn for the user to type over.
-/// </summary>
-internal static partial class LaunchpadTemplate
-{
-    [GeneratedRegex(@"\[[^\[\]\r\n]{1,40}\]")]
-    private static partial Regex Blank();
-
-    /// <summary>The template's blanks as they appear in it, brackets included, in order and without repeats.</summary>
-    internal static IReadOnlyList<string> Blanks(string template)
-        => Blank().Matches(template).Select(static match => match.Value).Distinct(StringComparer.Ordinal).ToList();
-
-    internal static IReadOnlyList<LaunchpadTemplatePart> Parse(string template)
-    {
-        var parts = new List<LaunchpadTemplatePart>();
-        var position = 0;
-        foreach (Match match in Blank().Matches(template))
-        {
-            AddText(template[position..match.Index]);
-            var spaceBefore = parts.Count > 0 && match.Index > 0 && char.IsWhiteSpace(template[match.Index - 1]);
-            parts.Add(new LaunchpadTemplatePart(match.Value[1..^1].Trim(), IsBlank: true, spaceBefore));
-            position = match.Index + match.Length;
-        }
-
-        AddText(template[position..]);
-        return parts;
-
-        void AddText(string text)
-        {
-            var trimmed = text.Trim();
-            if (trimmed.Length > 0)
-                parts.Add(new LaunchpadTemplatePart(trimmed, IsBlank: false, parts.Count > 0 && char.IsWhiteSpace(text[0])));
-        }
-    }
-}
 
 /// <summary>
 /// What the launchpad offers to start, by kind: the tabs under the greeting, and the starters each one holds. Every
@@ -219,55 +177,7 @@ internal static class LaunchpadStarterCatalog
     };
 
     /// <summary>A starter's line icon (<see cref="IconKeyOf"/>).</summary>
-    internal static Geometry IconOf(string? id) => IconOfKey(IconKeyOf(id));
-
-    /// <summary>The line icon an icon key names (<see cref="Lumi.Remote.Protocol.RemoteProtocol.LaunchpadIcons"/>).</summary>
-    internal static Geometry IconOfKey(string? key) => key switch
-    {
-        "bookmark" => StrataIcons.Bookmark,
-        "globe" => StrataIcons.Globe,
-        "calendar" => StrataIcons.Calendar,
-        "people" => StrataIcons.People,
-        "checklist" => StrataIcons.Checklist,
-        "target" => StrataIcons.Target,
-        "person" => StrataIcons.Person,
-        "tag" => StrataIcons.Tag,
-        "overlap" => StrataIcons.Overlap,
-        "search" => StrataIcons.Search,
-        "question" => StrataIcons.Question,
-        "gift" => StrataIcons.Gift,
-        "chat" => StrataIcons.Chat,
-        "check-circle" => StrataIcons.CheckCircle,
-        "shield-check" => StrataIcons.ShieldCheck,
-        "book" => StrataIcons.Book,
-        "mail" => StrataIcons.Mail,
-        "reply" => StrataIcons.Reply,
-        "wand" => StrataIcons.Wand,
-        "share" => StrataIcons.Share,
-        "pencil" => StrataIcons.Pencil,
-        "document" => StrataIcons.Document,
-        "document-plus" => StrataIcons.DocumentPlus,
-        "layers" => StrataIcons.Layers,
-        "database" => StrataIcons.Database,
-        "folder" => StrataIcons.Folder,
-        "files" => StrataIcons.Files,
-        "wallet" => StrataIcons.Wallet,
-        "retry" => StrataIcons.Retry,
-        "bolt" => StrataIcons.Bolt,
-        "sliders" => StrataIcons.Sliders,
-        "plug" => StrataIcons.Plug,
-        "shield" => StrataIcons.Shield,
-        "copy" => StrataIcons.Copy,
-        "bug" => StrataIcons.Bug,
-        "beaker" => StrataIcons.Beaker,
-        "diff" => StrataIcons.Diff,
-        "branch" => StrataIcons.Branch,
-        "cube" => StrataIcons.Cube,
-        "chats" => StrataIcons.Chats,
-        "clock" => StrataIcons.Clock,
-        _ => StrataIcons.Lightbulb,
-    };
-
+    internal static Geometry IconOf(string? id) => LaunchpadIcons.Of(IconKeyOf(id));
     /// <summary>A catalog or time-of-day starter by id, in the current language; null for an id no longer offered.</summary>
     internal static LaunchpadStarterSpec? Find(string id)
     {
