@@ -106,6 +106,36 @@ public sealed class GlassCanvasTests
         }
     }
 
+    /// <summary>With Reply they are three full targets, whose glyphs still stand a short and even step apart.</summary>
+    [Fact]
+    public async Task CopyReplyAndShareStandEvenly()
+    {
+        MobilePlatformServices.TextShare = new RecordingShareService();
+        try
+        {
+            await RunChatAsync(Turn(finalAnswerId: "answer"), async (_, view, window) =>
+            {
+                Assert.Single(Named<Button>(view, "PART_ShareButton"), item => item.IsEffectivelyVisible)
+                    .FindAncestorOfType<StrataChatMessage>()!.CanReply = true;
+                await SettleAsync(window);
+                var actions = new[] { "PART_CopyButton", "PART_ReplyButton", "PART_ShareButton" }
+                    .Select(name => Assert.Single(Named<Button>(view, name), item => item.IsEffectivelyVisible)).ToArray();
+                Assert.All(actions, action => Assert.True(action.Bounds.Width >= 48 && action.Bounds.Height >= 48));
+                var glyphs = actions.Select(action => Glyph(action, view)).ToArray();
+                var step = glyphs[1].Center.X - glyphs[0].Center.X;
+                Assert.InRange(step, 29, 35);
+                Assert.Equal(step, glyphs[2].Center.X - glyphs[1].Center.X, 0.5);
+                var text = view.GetVisualDescendants().OfType<StrataMarkdown>().First(markdown => markdown.DataContext == actions[0].DataContext);
+                Assert.InRange(glyphs[0].Left - text.TranslatePoint(default, view)!.Value.X, -1.5, 1.5);
+                Assert.InRange(FooterLeft(view) - glyphs[2].Right, 10, 14);
+            });
+        }
+        finally
+        {
+            MobilePlatformServices.TextShare = new DefaultTextShareService();
+        }
+    }
+
     [Fact]
     public Task ConversationRunsUnderFloatingChromeAndFrostsOnlyWhenContentPassesBeneath() =>
         RunChatAsync(LongTranscript(), async (_, view, window) =>

@@ -1524,6 +1524,19 @@
     <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button#PART_CopyButton">
       <Setter Property="Padding" Value="18,0,0,0" />
     </Style>
+    <!-- Share makes them three: Reply takes the middle and the others lean toward it, so the steps stay even. -->
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant:can-reply:can-share /template/ Border#PART_ActionLayer">
+      <Setter Property="Margin" Value="-29.5,0,-17.5,0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant:can-reply:can-share /template/ Button#PART_CopyButton">
+      <Setter Property="Padding" Value="30,0,0,0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant:can-reply:can-share /template/ Button#PART_ReplyButton">
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant:can-reply:can-share /template/ Button#PART_ShareButton">
+      <Setter Property="Padding" Value="0,0,30,0" />
+    </Style>
     <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button.strata-message-action:pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      #Transcript:not(.desktop) sc|StrataChatMessage:assistant /template/ Button.strata-message-action:pressed /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
