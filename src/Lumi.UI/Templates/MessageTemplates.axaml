@@ -90,89 +90,92 @@
           </sc:StrataChatMessage.Transitions>
           <sc:StrataChatMessage.Content>
             <StackPanel Spacing="6">
-              <ContentControl Content="{Binding DisplayReply}"
-                              IsVisible="{Binding HasReply}"
-                              HorizontalContentAlignment="Stretch" />
-              <ItemsControl ItemsSource="{Binding DisplayComments}" IsVisible="{Binding HasComments}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-              </ItemsControl>
+              <lc:OptionalPart IsWanted="{Binding HasReply}">
+                <ContentControl Content="{Binding DisplayReply}" HorizontalContentAlignment="Stretch" />
+              </lc:OptionalPart>
+              <lc:OptionalPart IsWanted="{Binding HasComments}">
+                <ItemsControl ItemsSource="{Binding DisplayComments}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </lc:OptionalPart>
               <lc:TranscriptTextContent Text="{Binding Content}" IsVisible="{Binding HasContent}"
                                         PlainTextSize="{DynamicResource Font.SizeMessage}" />
-              <ItemsControl ItemsSource="{Binding DisplayAttachments}" IsVisible="{Binding HasAttachments}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-              </ItemsControl>
+              <lc:OptionalPart IsWanted="{Binding HasAttachments}">
+                <ItemsControl ItemsSource="{Binding DisplayAttachments}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </lc:OptionalPart>
               <!-- Other chats this message brought in; each opens its chat. -->
-              <ItemsControl ItemsSource="{Binding DisplayReferencedChats}" IsVisible="{Binding HasReferencedChats}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-              </ItemsControl>
-              <ItemsControl ItemsSource="{Binding DisplaySkills}" IsVisible="{Binding HasSkills}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-              </ItemsControl>
-              <ItemsControl ItemsSource="{Binding DisplayRunOptions}" IsVisible="{Binding HasRunOptions}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-              </ItemsControl>
+              <lc:OptionalPart IsWanted="{Binding HasReferencedChats}">
+                <ItemsControl ItemsSource="{Binding DisplayReferencedChats}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </lc:OptionalPart>
+              <lc:OptionalPart IsWanted="{Binding HasSkills}">
+                <ItemsControl ItemsSource="{Binding DisplaySkills}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </lc:OptionalPart>
+              <lc:OptionalPart IsWanted="{Binding HasRunOptions}">
+                <ItemsControl ItemsSource="{Binding DisplayRunOptions}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                </ItemsControl>
+              </lc:OptionalPart>
             </StackPanel>
           </sc:StrataChatMessage.Content>
         </sc:StrataChatMessage>
 
-        <ContentControl Content="{Binding}" IsVisible="{Binding IsBeingEdited}" HorizontalAlignment="Right">
-          <ContentControl.ContentTemplate>
-            <DataTemplate DataType="ui:IUserMessage">
-              <Border Name="EditSourceMarker" Padding="8,3" CornerRadius="999"
-                      Background="{DynamicResource Brush.AccentSubtle}">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                  <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2"
-                                     VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentDefault}"
-                                     Data="{x:Static sc:StrataIcons.Pencil}" />
-                  <TextBlock Text="{ui:Str Chat_EditSourceMarker}" FontWeight="SemiBold"
-                             FontSize="{DynamicResource Font.SizeMessageMeta}"
-                             Foreground="{DynamicResource Brush.AccentDefault}" />
-                </StackPanel>
-              </Border>
-            </DataTemplate>
-          </ContentControl.ContentTemplate>
-        </ContentControl>
+        <lc:OptionalPart IsWanted="{Binding IsBeingEdited}" HorizontalAlignment="Right">
+          <Border Name="EditSourceMarker" Padding="8,3" CornerRadius="999"
+                  Background="{DynamicResource Brush.AccentSubtle}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2"
+                                 VerticalAlignment="Center" Foreground="{DynamicResource Brush.AccentDefault}"
+                                 Data="{x:Static sc:StrataIcons.Pencil}" />
+              <TextBlock Text="{ui:Str Chat_EditSourceMarker}" FontWeight="SemiBold"
+                         FontSize="{DynamicResource Font.SizeMessageMeta}"
+                         Foreground="{DynamicResource Brush.AccentDefault}" />
+            </StackPanel>
+          </Border>
+        </lc:OptionalPart>
 
         <!-- Steering delivery status pill + inline "Send now" action. The pill stays crisp while the
              bubble ghosts, so it's clear when a steered message reaches (and is applied by) the session;
              "Send now" appears only while still steering, to force delivery without waiting for the tool. -->
-        <ContentControl Content="{Binding}" IsVisible="{Binding Source.HasSteerBadge}" HorizontalAlignment="Right">
-          <ContentControl.ContentTemplate>
-            <DataTemplate DataType="ui:IUserMessage">
-              <StackPanel Orientation="Horizontal" Spacing="6">
-                <Border x:Name="SteerBadge" Classes="steer-pill" VerticalAlignment="Center"
-                        Classes.steering="{Binding Source.IsSteerInProgress}"
-                        Classes.delivered="{Binding Source.IsSteerDelivered}"
-                        Classes.failed="{Binding Source.IsSteerFailed}">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Ellipse Classes="steer-dot" Width="6" Height="6" VerticalAlignment="Center"
-                             IsVisible="{Binding Source.ShowSteerDot}" />
-                    <Path Classes="steer-check" Width="10" Height="8" Stretch="None" VerticalAlignment="Center"
-                          IsVisible="{Binding Source.IsSteerDelivered}" Data="M1,4.4 L3.6,7 L8.5,1.4" />
-                    <TextBlock Text="{Binding Source.SteerBadgeText}" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Border>
-                <Button x:Name="SteerSendNow" Classes="steer-send-now" VerticalAlignment="Center"
-                        Command="{Binding SendNowCommand}" IsVisible="{Binding Source.CanSendNow}"
-                        Content="{ui:Str Steer_SendNow}" ToolTip.Tip="{ui:Str Steer_SendNowTooltip}" />
+        <lc:OptionalPart IsWanted="{Binding Source.HasSteerBadge}" HorizontalAlignment="Right">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Border x:Name="SteerBadge" Classes="steer-pill" VerticalAlignment="Center"
+                    Classes.steering="{Binding Source.IsSteerInProgress}"
+                    Classes.delivered="{Binding Source.IsSteerDelivered}"
+                    Classes.failed="{Binding Source.IsSteerFailed}">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Ellipse Classes="steer-dot" Width="6" Height="6" VerticalAlignment="Center"
+                         IsVisible="{Binding Source.ShowSteerDot}" />
+                <Path Classes="steer-check" Width="10" Height="8" Stretch="None" VerticalAlignment="Center"
+                      IsVisible="{Binding Source.IsSteerDelivered}" Data="M1,4.4 L3.6,7 L8.5,1.4" />
+                <TextBlock Text="{Binding Source.SteerBadgeText}" VerticalAlignment="Center" />
               </StackPanel>
-            </DataTemplate>
-          </ContentControl.ContentTemplate>
-        </ContentControl>
+            </Border>
+            <Button x:Name="SteerSendNow" Classes="steer-send-now" VerticalAlignment="Center"
+                    Command="{Binding SendNowCommand}" IsVisible="{Binding Source.CanSendNow}"
+                    Content="{ui:Str Steer_SendNow}" ToolTip.Tip="{ui:Str Steer_SendNowTooltip}" />
+          </StackPanel>
+        </lc:OptionalPart>
 
         <!-- What going back did to the files Lumi had changed, under the message sent in place of the edited one. -->
-        <ContentControl Content="{Binding Source.FileRewind}" IsVisible="{Binding Source.HasFileRewind}"
-                        HorizontalAlignment="Right" />
+        <lc:OptionalPart IsWanted="{Binding Source.HasFileRewind}" HorizontalAlignment="Right">
+          <ContentControl Content="{Binding Source.FileRewind}" />
+        </lc:OptionalPart>
       </StackPanel>
     </DataTemplate>
 
@@ -262,16 +265,17 @@
                      FontSize="{DynamicResource Font.SizeWorkLabel}"
                      Foreground="{DynamicResource Brush.TextSecondary}" />
           <!-- A quiet accent action, like "Show diff": the card stays a single line. -->
-          <Button x:Name="TranscriptAction" Grid.Column="2" Classes="transcript-diff error-action"
-                  VerticalAlignment="Center"
-                  Command="{Binding RetryCommand}"
-                  IsVisible="{Binding ShowRetryButton}">
-            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-              <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
-                                 Data="{x:Static sc:StrataIcons.Retry}" />
-              <TextBlock Text="{ui:Str Common_TryAgain}" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
+          <lc:OptionalPart Grid.Column="2" IsWanted="{Binding ShowRetryButton}">
+            <Button x:Name="TranscriptAction" Classes="transcript-diff error-action"
+                    VerticalAlignment="Center"
+                    Command="{Binding RetryCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <sc:StrataLineIcon Width="12" Height="12" VerticalAlignment="Center"
+                                   Data="{x:Static sc:StrataIcons.Retry}" />
+                <TextBlock Text="{ui:Str Common_TryAgain}" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </lc:OptionalPart>
         </Grid>
       </Border>
     </DataTemplate>

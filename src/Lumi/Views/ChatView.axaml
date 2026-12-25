@@ -668,19 +668,25 @@
                                       PreferPlainText="{Binding IsStreaming}"
                                       RenderMarkdownWhileStreaming="True" />
 
-            <ItemsControl ItemsSource="{Binding DisplaySkills}" IsVisible="{Binding HasSkills}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-            </ItemsControl>
+            <lc:OptionalPart IsWanted="{Binding HasSkills}">
+              <ItemsControl ItemsSource="{Binding DisplaySkills}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel Classes="transcript-chips" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </lc:OptionalPart>
 
-            <ItemsControl ItemsSource="{Binding DisplayFileAttachments}" IsVisible="{Binding HasFileAttachments}">
-              <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
-              </ItemsControl.ItemsPanel>
-            </ItemsControl>
+            <lc:OptionalPart IsWanted="{Binding HasFileAttachments}">
+              <ItemsControl ItemsSource="{Binding DisplayFileAttachments}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel Classes="transcript-files" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+              </ItemsControl>
+            </lc:OptionalPart>
 
-            <ContentControl Content="{Binding DisplaySourcesSection}" IsVisible="{Binding HasSources}" />
+            <lc:OptionalPart IsWanted="{Binding HasSources}">
+              <ContentControl Content="{Binding DisplaySourcesSection}" />
+            </lc:OptionalPart>
 
           </StackPanel>
         </sc:StrataChatMessage.Content>

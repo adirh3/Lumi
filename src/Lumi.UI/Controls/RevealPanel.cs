@@ -3,6 +3,8 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Markup.Xaml.Templates;
+using Avalonia.Metadata;
 using Avalonia.VisualTree;
 using StrataTheme.Controls;
 
@@ -52,6 +54,10 @@ public sealed class RevealPanel : Decorator
         set => SetValue(IsOpenProperty, value);
     }
 
+    /// <summary>What it opens onto. Most panels stay folded, so it is built when one first opens.</summary>
+    [Content, TemplateContent]
+    public object? Part { get; set; }
+
     /// <summary>How much of the content shows, from 0 (folded) to 1 (open).</summary>
     public double Reveal => _reveal;
 
@@ -70,7 +76,11 @@ public sealed class RevealPanel : Decorator
         _isMoving = false;
         var target = IsOpen ? 1d : 0d;
         if (IsOpen)
+        {
+            if (Part is not null)
+                Child ??= TemplateContent.Load(Part)?.Result;
             IsVisible = true;
+        }
 
         if (Math.Abs(_reveal - target) < 0.001
             || Classes.Contains("motion-disabled")

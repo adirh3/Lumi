@@ -1,7 +1,9 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Lumi.Views.Controls;
@@ -33,6 +35,55 @@ public sealed class RevealPanelTests
             panel.IsOpen = false;
             Assert.False(panel.IsVisible);
             Assert.Equal(0, panel.Reveal);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WhatItOpensOntoIsBuiltAtTheFirstOpening()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var built = 0;
+            var panel = new RevealPanel
+            {
+                Part = new Func<IServiceProvider?, object?>(_ => new TemplateResult<Control>(new Border { Tag = ++built }, new NameScope()))
+            };
+            Assert.Null(panel.Child);
+
+            panel.IsOpen = true;
+            var content = panel.Child;
+            Assert.NotNull(content);
+            panel.IsOpen = false;
+            panel.IsOpen = true;
+            Assert.Same(content, panel.Child);
+            Assert.Equal(1, built);
+        }, CancellationToken.None);
+    }
+
+    /// <summary>Such as a message's files, whether it has them from the start or not.</summary>
+    [Fact]
+    public async Task APartFewRowsHaveIsBuiltOnceARowHasIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            object? Files() => new Func<IServiceProvider?, object?>(_ => new TemplateResult<Control>(new Border(), new NameScope()));
+            var part = new OptionalPart { Part = Files() };
+            Assert.Null(part.Child);
+            Assert.False(part.IsVisible);
+
+            part.IsWanted = true;
+            var files = part.Child;
+            Assert.NotNull(files);
+            Assert.True(part.IsVisible);
+
+            part.IsWanted = false;
+            Assert.False(part.IsVisible);
+            part.IsWanted = true;
+            Assert.Same(files, part.Child);
+
+            Assert.NotNull(new OptionalPart { IsWanted = true, Part = Files() }.Child);
         }, CancellationToken.None);
     }
 
