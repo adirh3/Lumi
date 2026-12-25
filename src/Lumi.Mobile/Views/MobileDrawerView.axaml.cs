@@ -98,7 +98,7 @@ public partial class MobileDrawerView : UserControl
         }
 
         if (!chat.IsSubChat)
-            Add(chat.IsPinned ? "Menu_Unpin" : "Menu_Pin", "Icon.Pin", shell.TogglePinCommand);
+            Add(chat.IsPinned ? "Menu_Unpin" : "Menu_Pin", chat.IsPinned ? "Icon.PinOff" : "Icon.Pin", shell.TogglePinCommand);
         if (shell.SupportsChatReadState)
         {
             if (chat.HasUnreadMessages)

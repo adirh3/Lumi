@@ -85,6 +85,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(CanSubmitInteractions))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
+    [NotifyPropertyChangedFor(nameof(QueuedSendActionLabel), nameof(QueuedSendActionHelp))]
     private bool _isBusy;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
@@ -504,6 +505,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _sink = sink;
         _now = now;
         _post = post ?? (static action => action());
+        Header = new ChatHeaderViewModel(this, sink as IRemoteChatDetailsSink);
+        Header.RunningListClosing += () => IsRunningSheetOpen = false;
 
         // The composer adds a picked skill / MCP straight into these collections, so watching them
         // is the only way to learn about a "+" menu selection. Adds made by ApplyStatus are ignored
@@ -814,7 +817,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public bool HasChat => ChatId != Guid.Empty;
 
-    public bool HasBackgroundActivity => IsSessionActive && !IsBusy && !IsStreaming;
+    public bool HasBackgroundActivity => IsSessionActive && !IsBusy && !IsStreaming && !IsPaused;
 
     // Comments say something without words, as on the desktop.
     private bool HasSendDraft => !string.IsNullOrWhiteSpace(PromptText) || HasAttachments || HasPendingComments;
@@ -1374,6 +1377,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     internal static string ContextDisplay(string tier) => tier switch
     {
         "Default" => Strings.Get("ContextDefault"),
+        "Long" => Strings.Get("ContextWindow_Long"),
         "Long context" => Strings.Get("ContextLong"),
         _ => tier
     };
@@ -1443,6 +1447,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsCompanionCardOpen ||
         IsModelSheetOpen ||
         IsContextSheetOpen ||
+        IsRunningSheetOpen ||
         IsEffortSheetOpen ||
         IsAddSheetOpen ||
         IsContextPickerOpen ||
@@ -1514,6 +1519,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
+        if (IsRunningSheetOpen)
+        {
+            IsRunningSheetOpen = false;
+            return true;
+        }
+
         if (IsModelSheetOpen)
         {
             IsModelSheetOpen = false;
@@ -1557,30 +1568,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     // ── Context window ───────────────────────────────────────────────────────────────────────
 
-    /// <summary>Fraction of the context window in use, 0-1. Zero when the limit is unknown.</summary>
-    public double ContextFraction => ContextTokenLimit > 0
-        ? Math.Clamp((double)ContextCurrentTokens / ContextTokenLimit, 0, 1)
-        : 0;
-
-    public int ContextPercent => (int)Math.Round(ContextFraction * 100);
-
-    public bool HasContextUsage => ContextTokenLimit > 0;
-
-    /// <summary>
-    /// The meter earns its slot in a phone header only once the window is worth watching. Showing
-    /// "3%" on a fresh chat is noise; the number becomes actionable as the conversation fills up.
-    /// </summary>
-    public bool ShowContextMeter => HasContextUsage && ContextFraction >= 0.35;
-
-    public string ContextUsageText => HasContextUsage ? $"{ContextPercent}%" : "";
-
-    /// <summary>"18.2K / 128K tokens" — the detail behind the meter.</summary>
-    public string ContextDetailText => HasContextUsage
-        ? Strings.Get("ContextTokens", FormatTokens(ContextCurrentTokens), FormatTokens(ContextTokenLimit))
-        : "";
+    public bool HasContextUsage => ContextCurrentTokens > 0 && ContextTokenLimit > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsCopilotUsage), nameof(CopilotCreditsDisplay), nameof(CopilotUsageDetail))]
+    [NotifyPropertyChangedFor(nameof(ShowsCopilotUsage), nameof(CopilotCreditsDisplay), nameof(CopilotUsageDetail), nameof(CanOpenContext))]
     private RemoteCopilotUsage? _copilotUsage;
 
     public bool ShowsCopilotUsage => CopilotUsage is not null;
@@ -1594,21 +1585,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         { ReportedCredits: not null, IsPartial: true } => Strings.Get("CopilotUsagePartial"),
         { ReportedCredits: not null } => Strings.Get("CopilotUsageCaption"),
         _ => Strings.Get("CopilotUsageUnavailable"),
-    };
-
-    /// <summary>
-    /// Pressure buckets driving the meter colour: normal below 60%, warn to 85%, critical above.
-    /// Exposed as booleans so the view can toggle a style class directly, with no converter.
-    /// </summary>
-    public bool IsContextWarn => ContextFraction is >= 0.60 and < 0.85;
-
-    public bool IsContextCritical => ContextFraction >= 0.85;
-
-    private static string FormatTokens(long tokens) => tokens switch
-    {
-        >= 1_000_000 => $"{tokens / 1_000_000d:0.#}M",
-        >= 1_000 => $"{tokens / 1_000d:0.#}K",
-        _ => tokens.ToString()
     };
 
     partial void OnChatIdChanged(Guid value)
@@ -1692,14 +1668,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void RaiseContextChanged()
     {
-        OnPropertyChanged(nameof(ContextFraction));
-        OnPropertyChanged(nameof(ContextPercent));
+        OnPropertyChanged(nameof(HasContextWindowTiers));
         OnPropertyChanged(nameof(HasContextUsage));
-        OnPropertyChanged(nameof(ShowContextMeter));
-        OnPropertyChanged(nameof(ContextUsageText));
-        OnPropertyChanged(nameof(ContextDetailText));
-        OnPropertyChanged(nameof(IsContextWarn));
-        OnPropertyChanged(nameof(IsContextCritical));
+        OnPropertyChanged(nameof(ContextRowText));
+        OnPropertyChanged(nameof(CanOpenContext));
     }
 
     // ── Selection setters: each pushes exactly the one field the user changed ──
@@ -1749,6 +1721,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         PushConfiguration("contextWindowTier", value);
         OnPropertyChanged(nameof(ContextWindowLabel));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(RunSettingsSummary));
     }
 
@@ -2432,14 +2405,17 @@ public sealed partial class MobileChatViewModel : ObservableObject
             CopilotUsage = null;
             StatusText = null;
             ModelSwitch = RemoteModelSwitchState.None;
-            ModelSwitchText = null;
+            ModelSwitchNoticeText = null;
             ModelSwitchError = null;
             HasUnreadMessages = null;
             PlanContent = null;
             IsPlanOpen = false;
+            IsPaused = false;
+            (Continuation, ContinuationDetail) = (RemoteContinuation.None, null);
             IsRunSettingsSheetOpen = false;
             IsModelSheetOpen = false;
             IsContextSheetOpen = false;
+            IsRunningSheetOpen = false;
             IsEffortSheetOpen = false;
             IsAddSheetOpen = false;
             IsContextPickerOpen = false;
@@ -2461,6 +2437,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             SupportsQueuedSends = false;
             QueuedMessages.Clear();
             SyncQueuedMessages(null);
+            Header.Reset();
             IsUploading = HasAttachmentUpload;
             _revision = -1;
             _transcriptVersion = null;
@@ -2491,7 +2468,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(CanChooseWorktree));
         OnPropertyChanged(nameof(ShowThinking));
         OnPropertyChanged(nameof(HasQualityLevels));
-        OnPropertyChanged(nameof(HasContextWindowTiers));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(HasModelSettings));
         OnPropertyChanged(nameof(SupportsRunOptions));
         OnPropertyChanged(nameof(CanUseResearch));
@@ -2762,6 +2739,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _hasAuthoritativeTranscript = !preview;
         RefreshOpenWork();
         FollowOpenAgent();
+        Header.NotifyLiveActivity();
         RefreshMessageActions();
         RefreshCompanionBubbles();
         // A local projection supplies rows and their conditional version only. Never
@@ -2988,9 +2966,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
         // before the transcript carrying the first reasoning/tool/assistant row reaches the phone.
         // Preserve the working state across that gap; a visible response row, Stop, or an explicit
         // send failure is what ends the optimistic progress state.
-        // The desktop briefly pauses the underlying turn to continue it on the new model.
-        var isBusy = status.IsBusy || status.ModelSwitch == RemoteModelSwitchState.Switching;
-        var reportsWorking = isBusy || status.IsStreaming;
+        // The desktop briefly pauses the underlying turn to continue it on the new model. Any other pause holds the
+        // work: nothing is on its way until the chat is resumed.
+        var isSwitchingModel = status.ModelSwitch == RemoteModelSwitchState.Switching;
+        var isHeld = !isSwitchingModel && (status.IsPaused || status.Continuation != RemoteContinuation.None);
+        var isBusy = isSwitchingModel || status.IsBusy && !isHeld;
+        var isStreaming = status.IsStreaming && !isHeld;
+        var reportsWorking = isBusy || isStreaming;
         var reportsSessionActive = status.IsSessionActive || reportsWorking;
         var wasWorking = IsBusy || IsStreaming;
         if (reportsWorking && !wasWorking && !_hasVisibleResponseActivity)
@@ -3002,6 +2984,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                                    statusChatId != Guid.Empty &&
                                    _pendingStopRequestIds.Remove(statusChatId);
         var holdingProgress = !pendingStopCompleted &&
+                              !isHeld &&
                               !_nextIdleEndsProgress &&
                               _awaitingVisibleActivity &&
                               ModelSwitch != RemoteModelSwitchState.Switching &&
@@ -3022,7 +3005,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         else if (!holdingProgress)
         {
-            ApplyWorkingState(isBusy, status.IsStreaming);
+            ApplyWorkingState(isBusy, isStreaming);
             if (!reportsWorking)
                 ResetVisibleActivityProgress();
         }
@@ -3038,6 +3021,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
         HasBrowser = status.HasBrowser && ChatId != Guid.Empty && _sink is ILiveBrowserSink { SupportsLiveBrowser: true };
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
+        IsPaused = status.IsPaused;
+        (Continuation, ContinuationDetail) = (status.Continuation, status.ContinuationDetail);
+        Header.ApplyRunning(status.Running);
         ContextCurrentTokens = status.ContextCurrentTokens;
         ContextTokenLimit = status.ContextTokenLimit;
         if (applyCopilotUsage)
@@ -3051,6 +3037,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         ApplyChatConfiguration(status);
         ApplyModelSwitchStatus(status);
+        Header.FollowCheckout();
 
         Sync(Suggestions, status.Suggestions
             .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion))
@@ -3120,7 +3107,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(HasQualityLevels));
-        OnPropertyChanged(nameof(HasContextWindowTiers));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(HasModelSettings));
         RefreshEffortLevels();
         RefreshContextWindowTiers();
@@ -3413,6 +3400,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         RefreshWorktreeChoice();
         RefreshPickerOptions();
+        Header.FollowCheckout();
     }
 
     /// <summary>Which efforts each model supports, so a chat that does not exist yet can still offer them.</summary>
@@ -3551,7 +3539,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             Sync(ContextWindowTiers, tiers);
         }
 
-        OnPropertyChanged(nameof(HasContextWindowTiers));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(HasModelSettings));
         OnPropertyChanged(nameof(ContextWindowLabel));
         OnPropertyChanged(nameof(RunSettingsSummary));

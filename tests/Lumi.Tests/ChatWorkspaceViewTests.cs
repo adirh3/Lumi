@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.LogicalTree;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -120,7 +121,7 @@ public sealed class ChatWorkspaceViewTests
                 Assert.True(header.IsVisible);
                 Assert.True(title.IsVisible);
                 Assert.True(header.Bounds.Height > 0);
-                Assert.Equal(chat.Title, view.FindControl<TextBlock>("ChatTitleText")!.Text);
+                Assert.Equal(chat.Title, view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText").Text);
 
                 var menu = Assert.IsType<MenuFlyout>(title.Flyout);
                 menu.ShowAt(title);
@@ -147,7 +148,7 @@ public sealed class ChatWorkspaceViewTests
                 await PumpAsync();
                 Assert.False(windowVm.IsRenaming);
                 Assert.Equal("Renamed in this window", window.Title);
-                Assert.Equal(window.Title, view.FindControl<TextBlock>("ChatTitleText")!.Text);
+                Assert.Equal(window.Title, view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText").Text);
 
                 windowVm.StartRenameChatCommand.Execute(chat);
                 windowVm.RenamingTitle = "Discard this";

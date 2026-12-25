@@ -1,0 +1,16 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Floating header glass. Pills lift the overlay surface over their own frost; the edge veil
+       takes the island's colour so scrolled history fades out beneath the header. -->
+  <SolidColorBrush x:Key="ChatHeader.PillFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.66" />
+  <SolidColorBrush x:Key="ChatHeader.PillFillHover" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.88" />
+  <SolidColorBrush x:Key="ChatHeader.PillFillPressed" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.96" />
+  <SolidColorBrush x:Key="ChatHeader.PillBorder" Color="{DynamicResource Color.TextPrimary}" Opacity="0.10" />
+  <SolidColorBrush x:Key="ChatHeader.EdgeVeil" Color="{DynamicResource Color.Surface1}" Opacity="0.9" />
+  <SolidColorBrush x:Key="ChatHeader.MenuFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.8" />
+  <SolidColorBrush x:Key="ChatHeader.MenuDivider" Color="{DynamicResource Color.TextPrimary}" Opacity="0.08" />
+  <SolidColorBrush x:Key="ChatHeader.MenuChipFill" Color="{DynamicResource Color.TextPrimary}" Opacity="0.07" />
+  <SolidColorBrush x:Key="ChatHeader.MenuItemHover" Color="{DynamicResource Color.TextPrimary}" Opacity="0.07" />
+  <SolidColorBrush x:Key="ChatHeader.MenuItemPressed" Color="{DynamicResource Color.TextPrimary}" Opacity="0.11" />
+  <SolidColorBrush x:Key="ChatHeader.MenuDangerHover" Color="{DynamicResource Color.DangerDefault}" Opacity="0.12" />
+</ResourceDictionary>

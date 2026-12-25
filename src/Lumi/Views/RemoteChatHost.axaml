@@ -57,7 +57,8 @@
       <SolidColorBrush x:Key="Brush.PlacesGlass" Color="{DynamicResource Color.Surface1}" Opacity="0.4" />
       <SolidColorBrush x:Key="Brush.PlacesRim" Color="{DynamicResource Color.TextPrimary}" Opacity="0.06" />
       <BoxShadows x:Key="Shadow.Places">0 1 6 0 #16000000</BoxShadows>
-      <Thickness x:Key="Mobile.Navigation.HeaderMargin">12,8,12,6</Thickness>
+      <!-- A message lands clear of the header's fade, as in the window's own chats. -->
+      <x:Double x:Key="Mobile.Chat.EdgeFadeLength">40</x:Double>
       <Thickness x:Key="Mobile.Page.HeaderMargin">14,10,14,8</Thickness>
       <Thickness x:Key="Mobile.Page.ContentMargin">14,0,14,14</Thickness>
       <Thickness x:Key="Mobile.Page.FormContentMargin">14,0,14,18</Thickness>

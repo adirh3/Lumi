@@ -57,23 +57,24 @@ public sealed class ChatPauseControlsTests
 
         Assert.Same(composer.Parent, notice.Parent);
         Assert.Contains(composer.ElementsBeforeSelf(), element => ReferenceEquals(element, notice));
-        Assert.Equal("{Binding ShowContinuationStatus}", Attribute(notice, "IsVisible"));
-        Assert.Equal("{Binding PauseStatusTitle}", Attribute(Named(view, "ChatPauseStatusTitle"), "Text"));
-        Assert.Equal("{Binding PauseStatusDescription}", Attribute(Named(view, "ChatPauseStatusDescription"), "Text"));
+        var bar = LoadView("../../Lumi.UI/Controls/PauseBar.axaml");
+        Assert.Equal("{Binding ShowContinuationStatus}", Attribute(bar.Root!, "IsVisible"));
+        Assert.Equal("{Binding PauseStatusTitle}", Attribute(Named(bar, "ChatPauseStatusTitle"), "Text"));
+        Assert.Equal("{Binding PauseStatusDescription}", Attribute(Named(bar, "ChatPauseStatusDescription"), "Text"));
 
-        var resume = Named(view, "ResumeChatButton");
+        var resume = Named(bar, "ResumeChatButton");
         Assert.Equal("{Binding ResumeChatCommand}", Attribute(resume, "Command"));
         Assert.Equal("{Binding !IsResumePending}", Attribute(resume, "IsVisible"));
-        AssertAccessibleButton(resume, "{loc:Str Chat_Resume}");
+        AssertAccessibleButton(resume, "{ui:Str Chat_Resume}");
 
-        var resuming = Named(view, "ResumeChatProgressIndicator");
+        var resuming = Named(bar, "ResumeChatProgressIndicator");
         Assert.Equal("{Binding IsResumePending}", Attribute(resuming, "IsVisible"));
-        Assert.Equal("{loc:Str Chat_Resuming}", Attribute(resuming, "AutomationProperties.Name"));
+        Assert.Equal("{ui:Str Chat_Resuming}", Attribute(resuming, "AutomationProperties.Name"));
 
-        var stop = Named(view, "StopPausedChatButton");
+        var stop = Named(bar, "StopPausedChatButton");
         Assert.Equal("{Binding IsPaused}", Attribute(stop, "IsVisible"));
         Assert.Equal("{Binding StopGenerationCommand}", Attribute(stop, "Command"));
-        Assert.Equal("{loc:Str Chat_CancelPausedRun}", Attribute(stop, "Content"));
+        Assert.Equal("{ui:Str Chat_CancelPausedRun}", Attribute(stop, "Content"));
 
         Assert.Equal("{Binding IsComposerBusy}", Attribute(composer, "IsBusy"));
         Assert.Equal("{Binding PromptText, Mode=TwoWay}", Attribute(composer, "PromptText"));
@@ -84,10 +85,11 @@ public sealed class ChatPauseControlsTests
         var editBar = Named(view, "ComposerEditBar");
         Assert.Same(composer.Parent, editBar.Parent);
         Assert.Contains(composer.ElementsBeforeSelf(), element => ReferenceEquals(element, editBar));
-        Assert.Equal("{Binding IsEditingMessage}", Attribute(editBar, "IsVisible"));
-        var cancelEdit = Named(view, "CancelEditButton");
+        var edit = LoadView("../../Lumi.UI/Controls/MessageEditBar.axaml");
+        Assert.Equal("{Binding IsEditingMessage}", Attribute(edit.Root!, "IsVisible"));
+        var cancelEdit = Named(edit, "CancelEditButton");
         Assert.Equal("{Binding CancelComposerEditCommand}", Attribute(cancelEdit, "Command"));
-        Assert.Equal("{loc:Str Chat_EditCancel}", Attribute(cancelEdit, "AutomationProperties.Name"));
+        Assert.Equal("{ui:Str Chat_EditCancel}", Attribute(cancelEdit, "AutomationProperties.Name"));
         // The composer edits as one for an earlier message and for My Lumi's edit of a sent bubble.
         Assert.Equal("{Binding IsComposerEditing}", Attribute(composer, "IsEditing"));
         Assert.Equal("{Binding CancelComposerEditCommand}", Attribute(composer, "CancelEditCommand"));

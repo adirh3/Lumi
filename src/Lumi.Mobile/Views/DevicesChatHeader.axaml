@@ -1,0 +1,309 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:loc="using:Lumi.Mobile.Localization"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:ui="using:Lumi.UI"
+             x:Class="Lumi.Mobile.Views.DevicesChatHeader"
+             x:DataType="vm:MobileShellViewModel">
+  <!-- Another computer's chat in a desktop window: the header the window's own chats have, without what only works on
+       the computer itself (its folders, desktop and Workspace). The pills keep the names the shared styles know them by. -->
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Lumi.UI/Styles/HeaderPopups.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Lumi.UI/Styles/ChatHeader.axaml" />
+    <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
+  </UserControl.Styles>
+
+  <Panel x:Name="ChatHeaderLayer" Classes.busy="{Binding Chat.IsWorking}" TextOptions.TextRenderingMode="Antialias">
+    <lc:HeaderEdge />
+    <DockPanel Margin="12,10,12,10" HorizontalSpacing="8">
+      <!-- The list is beside the chat until it is hidden, or the window has no room for it. -->
+      <Button x:Name="HeaderListButton" DockPanel.Dock="Left" VerticalAlignment="Top"
+              Theme="{StaticResource StrataGlassButton}"
+              Classes="header-pill"
+              Width="36" Padding="0" HorizontalContentAlignment="Center"
+              IsVisible="{Binding ShowMenuButton}"
+              Command="{Binding ToggleDrawerCommand}"
+              ToolTip.Tip="{Binding NavigationToggleLabel}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+              AutomationProperties.Name="{Binding NavigationToggleLabel}">
+        <Panel>
+          <PathIcon Width="16" Height="16" IsVisible="{Binding ShowBackToChats}" Data="{DynamicResource Mobile.Icon.Back}" />
+          <Panel Width="18" Height="15" IsVisible="{Binding !ShowBackToChats}">
+            <Border BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="1.4" CornerRadius="4" />
+            <Border Width="4.4" HorizontalAlignment="Left" Margin="0,1.4"
+                    BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="0,0,1.4,0" />
+          </Panel>
+        </Panel>
+      </Button>
+      <Button x:Name="HeaderNewChatButton" DockPanel.Dock="Right" VerticalAlignment="Top"
+              Theme="{StaticResource StrataGlassButton}"
+              Classes="header-pill"
+              Width="36" Padding="0" HorizontalContentAlignment="Center"
+              IsVisible="{Binding ShowHeaderNewChat}"
+              Command="{Binding ChatList.NewChatCommand}"
+              ToolTip.Tip="{loc:Str StartNewChat}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+              AutomationProperties.Name="{loc:Str StartNewChat}">
+        <sc:StrataLineIcon Width="17" Height="17" Data="{StaticResource Icon.NewChatLine}"
+                           Foreground="{DynamicResource Brush.TextSecondary}" />
+      </Button>
+
+      <Panel>
+        <!-- My Lumi's header is a person's: their face, their name, and what they are doing now. -->
+        <DockPanel x:Name="CompanionHeaderBar" Height="36" LastChildFill="False" IsVisible="{Binding Chat.IsCompanion}">
+          <Panel DockPanel.Dock="Right">
+            <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
+            <Button x:Name="CompanionMenuButton"
+                    Theme="{StaticResource StrataGlassButton}"
+                    Classes="header-pill"
+                    Width="36" Height="36" Padding="0" HorizontalContentAlignment="Center"
+                    ToolTip.Tip="{loc:Str MyLumi_MenuTooltip}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                    AutomationProperties.Name="{loc:Str MyLumi_MenuTooltip}">
+              <PathIcon Width="14" Height="14" Data="M6 12a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Zm7.6 0a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Zm7.6 0a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 0 1 3.2 0Z" />
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight" VerticalOffset="-4"
+                            ItemContainerTheme="{StaticResource ChatTitleMenuItem}">
+                  <MenuItem x:Name="CompanionEditProfileItem" Header="{loc:Str MyLumi_MenuEditProfile}"
+                            Command="{Binding OpenHeaderDetailsCommand}">
+                    <MenuItem.Icon>
+                      <PathIcon Data="{DynamicResource Icon.Rename}" Width="15" Height="15" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                  <Separator Margin="6" Background="{StaticResource ChatHeader.MenuDivider}" IsVisible="{Binding Chat.IsWorking}" />
+                  <MenuItem x:Name="CompanionStopItem" Header="{loc:Str MyLumi_MenuStop}"
+                            Command="{Binding Chat.StopCommand}" IsVisible="{Binding Chat.IsWorking}">
+                    <MenuItem.Icon>
+                      <PathIcon Data="M7 7h10v10H7z" Width="12" Height="12" />
+                    </MenuItem.Icon>
+                  </MenuItem>
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </Panel>
+
+          <Panel DockPanel.Dock="Left">
+            <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
+            <Button x:Name="CompanionIdentityButton"
+                    Theme="{StaticResource StrataGlassButton}"
+                    Classes="header-pill companion-identity"
+                    Command="{Binding OpenHeaderDetailsCommand}"
+                    ToolTip.Tip="{loc:Str MyLumi_MenuEditProfile}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                    AutomationProperties.Name="{Binding Chat.Title}"
+                    AutomationProperties.HelpText="{Binding Chat.CompanionStatusText}">
+              <StackPanel Orientation="Horizontal" Spacing="9">
+                <ContentControl Width="26" Height="26" VerticalAlignment="Center" Content="{Binding Chat.CompanionFace}">
+                  <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:CompanionFace">
+                      <Panel>
+                        <sc:StrataAvatar Width="26" Height="26"
+                                         Background="{Binding Background}" Glyph="{Binding Glyph}"
+                                         Presence="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
+                                         IsVisible="{Binding UsesGlyph}" />
+                        <sc:StrataAvatar Width="26" Height="26"
+                                         Source="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).MyLumiMarkOrPhoto}"
+                                         Presence="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.CompanionPresence}"
+                                         IsVisible="{Binding UsesMark}" />
+                      </Panel>
+                    </DataTemplate>
+                  </ContentControl.ContentTemplate>
+                </ContentControl>
+                <TextBlock Text="{Binding Chat.CompanionFace.Name}" FontSize="13.5" FontWeight="SemiBold"
+                           VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource Brush.TextPrimary}" />
+                <TextBlock Classes="companion-status" Classes.active="{Binding Chat.IsWorking}"
+                           Text="{Binding Chat.CompanionStatusText}" VerticalAlignment="Center" FontSize="12" />
+              </StackPanel>
+            </Button>
+          </Panel>
+        </DockPanel>
+
+        <DockPanel x:Name="ChatHeaderBar" x:DataType="vm:ChatHeaderViewModel" DataContext="{Binding Chat.Header}"
+                   HorizontalSpacing="12" VerticalSpacing="6"
+                   IsVisible="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.IsCompanion, Converter={x:Static BoolConverters.Not}}">
+          <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6">
+            <Button x:Name="HeaderRunningButton"
+                    Theme="{StaticResource StrataGlassButton}"
+                    Classes="header-pill"
+                    IsVisible="{Binding ShowHeaderRunning}"
+                    Click="OnRunningClick"
+                    ToolTip.Tip="{Binding HeaderRunningToolTip}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                    AutomationProperties.Name="{Binding HeaderRunningText}"
+                    AutomationProperties.HelpText="{Binding HeaderRunningToolTip}">
+              <FlyoutBase.AttachedFlyout>
+                <Flyout Placement="BottomEdgeAlignedRight" HorizontalOffset="16" VerticalOffset="-8"
+                        FlyoutPresenterTheme="{StaticResource ChatHeaderCardPresenter}"
+                        Opened="OnRunningOpened" Closed="OnRunningClosed">
+                  <lc:RunningWorkCard Width="372" />
+                </Flyout>
+              </FlyoutBase.AttachedFlyout>
+              <lc:RunningWorkLabel />
+            </Button>
+
+            <Panel x:Name="HeaderGitPill" IsVisible="{Binding ShowHeaderCheckout}">
+              <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
+              <Border Classes="header-tools">
+                <lc:FitRowPanel Spacing="0">
+                  <Button x:Name="HeaderGitButton"
+                          Classes="subtle header-seg"
+                          Classes.refreshing="{Binding IsRefreshingGitStatus}"
+                          ToolTip.Tip="{loc:Str Git_HeaderTooltip}"
+                          AutomationProperties.Name="{Binding GitBranchLabel}"
+                          AutomationProperties.HelpText="{loc:Str Git_HeaderTooltip}">
+                    <Button.Flyout>
+                      <MenuFlyout Placement="BottomEdgeAlignedRight" HorizontalOffset="16" VerticalOffset="-8"
+                                  FlyoutPresenterTheme="{StaticResource ChatGitCardPresenter}"
+                                  ItemContainerTheme="{StaticResource ChatTitleMenuItem}">
+                        <MenuItem x:Name="GitCopyBranchItem" Header="{loc:Str Git_CopyBranch}" Click="OnCopyBranchClick">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9" Data="{x:Static sc:StrataIcons.Branch}" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem x:Name="GitCopyPathItem" Header="{loc:Str Git_CopyPath}" Click="OnCopyPathClick">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9" Data="{x:Static sc:StrataIcons.Files}" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <Separator Margin="6" Background="{StaticResource ChatHeader.MenuDivider}" />
+                        <MenuItem Header="{loc:Str Git_RefreshTooltip}"
+                                  Command="{Binding RefreshGitStatusCommand}"
+                                  IsEnabled="{Binding !IsRefreshingGitStatus}">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9" Data="{x:Static sc:StrataIcons.Retry}" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                      </MenuFlyout>
+                    </Button.Flyout>
+                    <lc:CheckoutLabel />
+                  </Button>
+                  <Border Classes="header-seg-divider" IsVisible="{Binding ShowCheckoutChanges}" />
+                  <Button x:Name="HeaderGitChangesButton"
+                          Classes="subtle header-seg"
+                          IsVisible="{Binding ShowCheckoutChanges}"
+                          Command="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.OpenGitChangesCommand}"
+                          ToolTip.Tip="{loc:Str Git_ShowChanges}"
+                          AutomationProperties.Name="{Binding GitChangesLabel}"
+                          AutomationProperties.HelpText="{loc:Str Git_ShowChanges}">
+                    <lc:ChangesLabel DataContext="{Binding WorkspaceGit}" />
+                  </Button>
+                </lc:FitRowPanel>
+              </Border>
+            </Panel>
+
+            <Panel x:Name="HeaderToolsPill"
+                   IsVisible="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.HasBrowser}">
+              <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
+              <Border Classes="header-tools" Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
+                <Button x:Name="BrowserToggleButton"
+                        Classes="subtle header-tool"
+                        Command="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.OpenLiveBrowserCommand}"
+                        ToolTip.Tip="{loc:Str Browser_ShowBrowser}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="8"
+                        AutomationProperties.Name="{loc:Str Browser_ShowBrowser}">
+                  <PathIcon x:Name="BrowserToggleIcon" Classes="tool-globe" Width="15" Height="15"
+                            Data="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z" />
+                </Button>
+              </Border>
+            </Panel>
+          </WrapPanel>
+
+          <lc:FitRowPanel>
+            <Panel x:Name="ChatTitlePill"
+                   IsVisible="{Binding $parent[views:DevicesChatHeader].((vm:MobileShellViewModel)DataContext).Chat.HasChat}">
+              <sc:StrataBackdropBlur Classes="header-pill-frost" CornerRadius="18" />
+              <Border Classes="header-tools">
+                <DockPanel>
+                  <Button x:Name="ContextWindowButton" DockPanel.Dock="Right"
+                          Classes="subtle header-seg"
+                          Classes.high="{Binding IsContextUsageHigh}"
+                          IsVisible="{Binding HasTokenUsage}"
+                          ToolTip.Tip="{Binding ContextRingToolTip}"
+                          AutomationProperties.Name="{loc:Str Chat_ContextWindow_Title}"
+                          AutomationProperties.HelpText="{Binding ContextRingToolTip}">
+                    <Button.Flyout>
+                      <Flyout Placement="BottomEdgeAlignedLeft" HorizontalOffset="-16" VerticalOffset="-8"
+                              FlyoutPresenterTheme="{StaticResource ChatHeaderCardPresenter}"
+                              Opened="OnContextOpened" Closed="OnContextClosed">
+                        <lc:ContextWindowCard Width="340" />
+                      </Flyout>
+                    </Button.Flyout>
+                    <lc:ContextRing />
+                  </Button>
+                  <Border DockPanel.Dock="Right" Classes="header-seg-divider" IsVisible="{Binding HasTokenUsage}" />
+                  <Button x:Name="ChatTitleButton"
+                          Classes="subtle header-seg"
+                          Classes.no-mark="{Binding HeaderMark, Converter={x:Static ObjectConverters.IsNull}}"
+                          ToolTip.Tip="{loc:Str ChatHeader_TitleMenu}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="8"
+                          AutomationProperties.Name="{Binding CurrentChatTitle}"
+                          AutomationProperties.HelpText="{loc:Str ChatHeader_TitleMenu}">
+                    <lc:ChatTitleLabel />
+                    <Button.Flyout>
+                      <MenuFlyout Placement="BottomEdgeAlignedLeft" HorizontalOffset="-19" VerticalOffset="-8"
+                                  FlyoutPresenterTheme="{StaticResource ChatTitleMenuPresenter}"
+                                  ItemContainerTheme="{StaticResource ChatTitleMenuItem}"
+                                  Opening="OnTitleMenuOpening">
+                        <MenuItem x:Name="ChatTitleRenameItem" Header="{loc:Str Menu_Rename}">
+                          <MenuItem.Icon>
+                            <PathIcon Data="{DynamicResource Icon.Rename}" Width="15" Height="15" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem x:Name="ChatTitlePinItem" Header="{loc:Str Menu_Pin}">
+                          <MenuItem.Icon>
+                            <!-- Pin or unpin: the menu picks the glyph each time it opens. -->
+                            <PathIcon Width="15" Height="15" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem x:Name="ChatTitleNewSubChatItem" Header="{loc:Str Menu_NewSubChat}">
+                          <MenuItem.Icon>
+                            <PathIcon Data="{DynamicResource Icon.SubChat}" Width="15" Height="15" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem x:Name="ChatTitlePromoteSubChatItem" Header="{loc:Str Menu_MoveToTopLevel}">
+                          <MenuItem.Icon>
+                            <PathIcon Data="{DynamicResource Icon.MoveUpLeft}" Width="15" Height="15" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem x:Name="ChatTitlePlanItem" Header="{loc:Str Plan}">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Checklist}" Width="15" Height="15" StrokeThickness="1.9" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <Separator Margin="6" Background="{StaticResource ChatHeader.MenuDivider}" />
+                        <MenuItem x:Name="ChatTitleDeleteItem" Classes="danger" Header="{loc:Str Menu_Delete}">
+                          <MenuItem.Icon>
+                            <PathIcon Data="{DynamicResource Icon.Trash}" Width="15" Height="15" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                      </MenuFlyout>
+                    </Button.Flyout>
+                  </Button>
+                </DockPanel>
+              </Border>
+            </Panel>
+
+            <Button x:Name="HeaderLiveStatusButton"
+                    Theme="{StaticResource StrataGlassButton}"
+                    Classes="header-pill"
+                    Classes.busy="{Binding IsBusy}"
+                    Click="OnLiveStatusClick"
+                    ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+                    AutomationProperties.Name="{Binding HeaderActivityText}"
+                    AutomationProperties.HelpText="{loc:Str ChatHeader_JumpToLive}">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <lc:LiveDot />
+                <TextBlock Grid.Column="1" Classes="header-pill-text" Margin="9,0" Text="{Binding HeaderActivityText}" />
+                <PathIcon Grid.Column="2" Classes="header-live-arrow"
+                          Data="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z" />
+              </Grid>
+            </Button>
+          </lc:FitRowPanel>
+        </DockPanel>
+      </Panel>
+    </DockPanel>
+  </Panel>
+</UserControl>

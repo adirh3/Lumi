@@ -18,6 +18,7 @@
         <ResourceInclude Source="avares://Lumi.UI/Styles/Sizes.axaml" />
         <ResourceInclude Source="avares://Lumi.Mobile/Styles/Density.Touch.axaml" />
         <ResourceInclude Source="avares://Lumi.UI/Styles/Icons.axaml" />
+        <ResourceInclude Source="avares://Lumi.UI/Styles/Glass.axaml" />
         <ResourceInclude Source="avares://Lumi.Mobile/Styles/Icons.Mobile.axaml" />
 
         <!--

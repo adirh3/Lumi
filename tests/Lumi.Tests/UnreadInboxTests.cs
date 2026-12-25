@@ -14,6 +14,7 @@ using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views;
 using Xunit;
@@ -454,8 +455,8 @@ public sealed class UnreadInboxTests
                 Assert.Same(vm.MarkChatReadCommand, markRead.Command);
                 Assert.Same(chat, markUnread.CommandParameter);
                 Assert.Same(chat, markRead.CommandParameter);
-                Assert.Same(window.Resources["Icon.MailClosed"], Assert.IsType<PathIcon>(markUnread.Icon).Data);
-                Assert.Same(window.Resources["Icon.MailOpen"], Assert.IsType<PathIcon>(markRead.Icon).Data);
+                Assert.Same(window.FindResource("Icon.MailClosed"), Assert.IsType<PathIcon>(markUnread.Icon).Data);
+                Assert.Same(window.FindResource("Icon.MailOpen"), Assert.IsType<PathIcon>(markRead.Icon).Data);
                 Assert.True(markUnread.IsVisible);
                 Assert.False(markRead.IsVisible);
 
@@ -503,7 +504,7 @@ public sealed class UnreadInboxTests
             var hidden = vm.UnreadChats.Single(entry => entry.Chat.Id == inHome.Id);
             Assert.True(hidden.IsOutsideActiveFilter);
             Assert.Equal("Home", hidden.ProjectName);
-            Assert.Equal(LaunchpadProjectBadge.HueFor(home.Id).ToString(), hidden.ProjectColor);
+            Assert.Equal(ChatMark.HueFor(home.Id).ToString(), hidden.ProjectColor);
 
             var visible = vm.UnreadChats.Single(entry => entry.Chat.Id == inWork.Id);
             Assert.False(visible.IsOutsideActiveFilter);

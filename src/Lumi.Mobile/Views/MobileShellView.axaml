@@ -15,7 +15,7 @@
       <Border Classes="sheet-card">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
           <StackPanel Spacing="3">
-            <TextBlock Text="{loc:Str CopilotUsageTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{loc:Str Chat_CopilotUsageTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding CopilotUsageDetail}" Classes="muted" TextWrapping="Wrap" />
           </StackPanel>
           <TextBlock Grid.Column="1" Text="{Binding CopilotCreditsDisplay}" VerticalAlignment="Center"
@@ -184,40 +184,6 @@
                             Title="{Binding ChatDetailsTitle}"
                             Description="{Binding Chat.ProjectName}">
         <sc:StrataBottomSheet.Styles>
-          <!--
-            ══ Context window meter ══
-            A capsule holding a slim bar and the percentage. The bar recolours as the window fills so the
-            user notices pressure before a compaction surprises them mid-conversation.
-          -->
-          <Style Selector="Border#ContextMeter.context-meter">
-            <Setter Property="Background" Value="{DynamicResource Brush.SheetControl}" />
-            <Setter Property="CornerRadius" Value="20" />
-            <Setter Property="Padding" Value="10,6" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter ProgressBar">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-            <Setter Property="CornerRadius" Value="2" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.warn ProgressBar">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.warn TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.critical ProgressBar">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.critical TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.critical">
-            <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
-          </Style>
-
           <!-- Workspace checkout choices inside the glass sheet share the popup's translucent selection tint. -->
           <Style Selector="#RunSettingsWorkspace Button.theme-option">
             <Setter Property="Background" Value="Transparent" />
@@ -289,35 +255,15 @@
 
             <Button x:Name="RunSettingsContextButton" Classes="sheet-item"
                     Command="{Binding Chat.OpenContextFromRunSettingsCommand}"
-                    IsEnabled="{Binding Chat.HasContextWindowTiers}">
+                    IsEnabled="{Binding Chat.CanOpenContext}">
               <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
                 <PathIcon Classes="sheet-leading"
                           Data="M4 4h16v16H4V4zm2 2v12h12V6H6zm2 2h8v2H8V8zm0 4h8v2H8v-2z" />
                 <TextBlock Grid.Column="1" Text="{loc:Str ContextWindow}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ContextWindowLabel}" />
+                <TextBlock x:Name="ContextText" Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ContextRowText}" />
                 <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="M9 5 7.6 6.4 13.2 12 7.6 17.6 9 19l7-7-7-7z" />
               </Grid>
             </Button>
-
-            <Border x:Name="ContextMeter" Classes="context-meter"
-                    Classes.warn="{Binding Chat.IsContextWarn}"
-                    Classes.critical="{Binding Chat.IsContextCritical}"
-                    IsVisible="{Binding Chat.HasContextUsage}" Margin="16,12,16,0"
-                    Padding="16,14" CornerRadius="18" HorizontalAlignment="Stretch">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                  <TextBlock Text="{loc:Str ContextUsed}" FontWeight="Medium" />
-                  <TextBlock x:Name="ContextText" Grid.Column="1" Text="{Binding Chat.ContextUsageText}"
-                             FontWeight="SemiBold" />
-                </Grid>
-                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Chat.ContextPercent}" Height="4" />
-                <TextBlock Text="{Binding Chat.ContextDetailText}" Classes="muted" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-
-            <ContentControl x:Name="RunSettingsCopilotUsage" Margin="16,12,16,0"
-                            IsVisible="{Binding Chat.ShowsCopilotUsage}" Content="{Binding Chat}"
-                            ContentTemplate="{StaticResource CopilotUsageTemplate}" />
 
             <Border x:Name="RunSettingsWorkspace"
                     Classes="sheet-card"

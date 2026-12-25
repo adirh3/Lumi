@@ -412,7 +412,7 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
     public bool CanComment => !IsStreaming && !string.IsNullOrWhiteSpace(Text);
 
     /// <summary>Which model answered, beside the answer's actions.</summary>
-    public string HeaderLabel => string.IsNullOrWhiteSpace(Model) ? "" : _source.DisplayModel?.Invoke(Model) ?? Model;
+    public string HeaderLabel => _source.DisplayModel?.Invoke(Model) ?? Model ?? "";
     public string TimestampText => TranscriptTime.Format(Timestamp);
     public string? TimestampToolTip => TranscriptTime.Describe(Timestamp);
 

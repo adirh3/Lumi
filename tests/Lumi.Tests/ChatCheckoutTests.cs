@@ -1,8 +1,10 @@
+using System.Linq;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.LogicalTree;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -79,7 +81,7 @@ public sealed class ChatHeaderLayoutTests
                     Content = "{\"description\":\"Review login\",\"agent_type\":\"code-review\"}"
                 }));
                 CheckLayout(title, live, running, git, tools);
-                var titleText = view.FindControl<TextBlock>("ChatTitleText")!;
+                var titleText = view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText");
                 var titleWidth = titleText.Bounds.Width;
 
                 view.Width = 218;

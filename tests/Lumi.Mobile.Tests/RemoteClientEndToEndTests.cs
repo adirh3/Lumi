@@ -689,7 +689,6 @@ public class RemoteClientEndToEndTests
                 Assert.False(second.EditCommand.CanExecute(null));
                 Assert.False(second.SteerNowCommand.CanExecute(null));
             });
-        Assert.Equal("2", chat.QueuedMessagesCountText);
         Assert.Empty(chat.Turns);
 
         await chat.QueuedMessages[1].RemoveCommand.ExecuteAsync(null);

@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -29,7 +30,7 @@ public sealed class UnreadChatEntry
 
     /// <summary>The project's identity hue (#AARRGGBB) for the notification's folder.</summary>
     public string? ProjectColor => HasProject && Chat.ProjectId is { } projectId
-        ? LaunchpadProjectBadge.HueFor(projectId).ToString()
+        ? ChatMark.HueFor(projectId).ToString()
         : null;
 
     /// <summary>True when this chat is hidden by the sidebar's active project filter.</summary>

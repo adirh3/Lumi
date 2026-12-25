@@ -12,6 +12,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services.Sources;
+using Lumi.UI;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
 
@@ -107,7 +108,7 @@ internal static class RemoteProjector
                 continue;
             if (chat.ProjectId is { } id && recent.GetValueOrDefault(id) < chat.UpdatedAt)
                 recent[id] = chat.UpdatedAt;
-            if (projectId.HasValue && chat.ProjectId != projectId)
+            if (chat.IsArchived || projectId.HasValue && chat.ProjectId != projectId)
                 continue;
 
             var status = ChatListFilter.StatusOf(chat);
@@ -142,7 +143,8 @@ internal static class RemoteProjector
         var listed = dataStore.Data.Chats
             .Where(chat => !chat.IsCompanion || companionShown && projectId is null)
             .Where(chat => projectId is null || chat.ProjectId == projectId)
-            .Where(chat => query is null || filter.Matches(chat) && MatchesQuery(chat, query, context))
+            // The PC keeps archived chats in a section of their own. Here, searching finds them.
+            .Where(chat => query is null ? !chat.IsArchived : filter.Matches(chat) && MatchesQuery(chat, query, context))
             .ToList();
         // The list nests sub-chats under their parents as the PC's sidebar does; search results stand alone, as the
         // PC's search lists them. Each entry carries the chat heading its family, which decides its group.
@@ -410,6 +412,7 @@ internal static class RemoteProjector
                 version.Add(chat.ProjectId);
                 version.Add(chat.ParentChatId);
                 version.Add(chat.IsPinned);
+                version.Add(chat.IsArchived);
                 version.Add((int)ChatListFilter.StatusOf(chat));
             }
 
@@ -550,6 +553,7 @@ internal static class RemoteProjector
 
         var isBusy = isActive ? chatVm.IsBusy : chat.IsRunning || chatVm.IsAssistantBusy(chatId);
         var isStreaming = isActive && chatVm.IsStreaming;
+        var (continuation, continuationDetail) = chatVm.DescribeContinuation(chat);
         return BoundStatus(new RemoteChatStatus
         {
             ChatId = chatId,
@@ -571,8 +575,11 @@ internal static class RemoteProjector
             MobileUnreadMark = chat.MobileUnreadMark,
             Model = model,
             ModelSwitch = chatVm.GetModelSwitchState(chat),
-            ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : 0,
-            ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : 0,
+            Continuation = continuation,
+            ContinuationDetail = continuationDetail,
+            Running = isActive ? RemoteHeaderProjector.Summarize(chatVm) : null,
+            ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : RemoteHeaderProjector.StoredTokens(chat),
+            ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : chat.ContextTokenLimit,
             CopilotUsage = BuildCopilotUsage(dataStore, chat, model),
             PlanContent = RemoteProtocol.TruncateForMobile(
                 isActive ? chatVm.PlanContent : chat.PlanContent,
@@ -954,7 +961,7 @@ internal static class RemoteProjector
             Id = choice.Pin is { } pin ? pin.Id.ToString("N") : $"{spec.ProjectId:N}:{spec.AgentId:N}:{spec.UseWorktree}:{spec.ModelId}:{spec.Effort}",
             Title = BoundRequired(choice.Title, RemoteProtocol.MobileMetadataTextLimit),
             Description = BoundRequired(choice.Meta, RemoteProtocol.MobileMetadataTextLimit),
-            Glyph = project is not null ? LaunchpadProjectBadge.InitialOf(project.Name) : agent?.IconGlyph ?? "✦",
+            Glyph = project is not null ? ChatMark.InitialOf(project.Name) : agent?.IconGlyph ?? "✦",
             ProjectId = spec.ProjectId,
             ProjectName = project?.Name,
             AgentId = spec.AgentId,
@@ -3140,6 +3147,8 @@ internal static class RemoteProjector
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
             ReplyAwaitsInput = transcript.Status.ReplyAwaitsInput,
             IsSessionActive = transcript.Status.IsSessionActive,
+            Continuation = transcript.Status.Continuation,
+            Running = transcript.Status.Running,
             SupportsQueuedSends = transcript.Status.SupportsQueuedSends,
             QueuedMessages = transcript.Status.QueuedMessages,
             HasUnreadMessages = transcript.Status.HasUnreadMessages,
@@ -3484,6 +3493,9 @@ internal static class RemoteProjector
             IsAwaitingInput = status.IsAwaitingInput,
             ReplyAwaitsInput = status.ReplyAwaitsInput,
             IsSessionActive = status.IsSessionActive,
+            Continuation = status.Continuation,
+            ContinuationDetail = BoundOptional(status.ContinuationDetail, RemoteProtocol.MobileStatusTextLimit),
+            Running = status.Running,
             SupportsQueuedSends = status.SupportsQueuedSends,
             QueuedMessages = BoundQueuedMessages(status.QueuedMessages),
             HasUnreadMessages = status.HasUnreadMessages,

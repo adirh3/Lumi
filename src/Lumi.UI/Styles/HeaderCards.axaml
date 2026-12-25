@@ -1,0 +1,182 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:sa="using:StrataTheme.Animation"
+        xmlns:lc="using:Lumi.Views.Controls">
+  <!-- Where a chat works, on its pill, its card and a new chat's composer. -->
+  <Style Selector="#HeaderGitPill Border.git-tile, #ComposerGitChip Border.git-tile, #ChatGitCardFacts Border.git-tile">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerProjectTile}" />
+  </Style>
+  <Style Selector="#ChatGitCardFacts Border.git-tile.card">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="CornerRadius" Value="9" />
+  </Style>
+  <Style Selector="#HeaderGitPill sc|StrataLineIcon.git-icon, #ComposerGitChip sc|StrataLineIcon.git-icon, #ChatGitCardFacts sc|StrataLineIcon.git-icon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="StrokeThickness" Value="2.1" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerProjectHue}" />
+  </Style>
+  <Style Selector="#HeaderGitPill Button.refreshing sc|StrataLineIcon.git-icon, #ComposerGitChip Button.refreshing sc|StrataLineIcon.git-icon">
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.25" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.9" />
+    <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="#HeaderGitPill TextBlock.git-branch, #ComposerGitChip TextBlock.git-branch, #ChatGitCardFacts TextBlock.git-branch">
+    <Setter Property="FontFamily" Value="Cascadia Code, Cascadia Mono, Consolas, Menlo, monospace" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="MaxWidth" Value="220" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="#ChatGitCardFacts TextBlock.git-branch.card">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="MaxWidth" Value="Infinity" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="MaxLines" Value="2" />
+  </Style>
+  <Style Selector="#HeaderGitPill TextBlock.git-mode, #ComposerGitChip TextBlock.git-mode, #ChatGitCardFacts TextBlock.git-mode">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="#ChatGitCardFacts TextBlock.git-card-line">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="#ChatGitCardFacts TextBlock.git-card-stat">
+    <Setter Property="FontSize" Value="11.5" />
+  </Style>
+  <Style Selector="#HeaderGitPill sc|StrataLineIcon.git-chevron, #ComposerGitChip sc|StrataLineIcon.git-chevron, #ChatGitCardFacts sc|StrataLineIcon.git-chevron">
+    <Setter Property="Width" Value="11" />
+    <Setter Property="Height" Value="11" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="#HeaderGitPill Button:pointerover sc|StrataLineIcon.git-chevron, #ComposerGitChip Button:pointerover sc|StrataLineIcon.git-chevron">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <!-- A narrow island keeps the title readable: the git pill keeps its branch and counts, shorter. Child
+       selectors keep these to the pill itself: its card is a logical descendant of the button too. -->
+  <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > lc|CheckoutLabel > TextBlock.git-mode,
+                   Panel#ChatHeaderLayer.compact Button#HeaderGitButton > lc|CheckoutLabel > PathIcon.header-chevron">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > lc|CheckoutLabel > TextBlock.git-branch">
+    <Setter Property="MaxWidth" Value="96" />
+  </Style>
+
+  <!-- The context and running cards: chips like the title card's, a quiet icon button, and full-width rows
+       that light like the title menu's. -->
+  <Style Selector="lc|ContextWindowCard, lc|RunningWorkCard, #LaunchpadNeedsYouCard, #LaunchpadStarterCard,
+                   #ComposerGitChip, #FileRewindCard, #EditRewindFlyout">
+    <Style Selector="^ Border.header-card-chip">
+      <Setter Property="Height" Value="{DynamicResource Size.CardChip}" />
+      <Setter Property="Padding" Value="7,0,9,0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.CardChip}" />
+      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
+    </Style>
+    <Style Selector="^ Border.header-card-chip TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCardChip}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="MaxWidth" Value="200" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="^ Border.header-card-chip.health">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <Style Selector="^ Border.header-card-chip.health TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="^ TextBlock.header-card-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCardTitle}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="^ Border.header-card-tile">
+      <Setter Property="Width" Value="28" />
+      <Setter Property="Height" Value="28" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
+    </Style>
+    <Style Selector="^ Border.header-card-well">
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
+    </Style>
+    <Style Selector="^ Border.header-card-divider">
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Margin" Value="0,2,0,6" />
+      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuDivider}" />
+    </Style>
+    <Style Selector="^ Button#ContextRefreshButton.header-card-icon">
+      <Setter Property="Width" Value="{DynamicResource Size.CardButton}" />
+      <Setter Property="Height" Value="{DynamicResource Size.CardButton}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="^ Button.header-card-row">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.CardRow}" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="^ Button.header-card-row /template/ Border#PART_Surface, ^ Button#ContextRefreshButton.header-card-icon /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    </Style>
+    <Style Selector="^ Button.header-card-row:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
+    </Style>
+    <Style Selector="^ Button.header-card-row:pressed /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemPressed}" />
+    </Style>
+    <Style Selector="^ Button.header-card-row:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="^ Button.header-card-row.danger:pointerover /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuDangerHover}" />
+    </Style>
+    <Style Selector="^ TextBlock.header-card-row-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCardRow}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="^ Button#StopBackgroundSession.danger TextBlock.header-card-row-title">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <Style Selector="^ TextBlock.header-card-row-detail">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCardDetail}" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="^ TextBlock.header-card-shortcut">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCardDetail}" />
+      <Setter Property="Margin" Value="16,0,0,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+
+  </Style>
+</Styles>

@@ -37,4 +37,44 @@
   <x:Double x:Key="Size.SubChatPill">20</x:Double>
   <x:Double x:Key="Size.SubChatPillGlyph">10</x:Double>
   <x:Double x:Key="Size.SubChatPillChevron">8</x:Double>
+
+  <!-- ── A chat's header ──
+       The words on its pills, and an agent's face there. -->
+  <x:Double x:Key="Font.SizeHeaderPill">12.5</x:Double>
+  <x:Double x:Key="Size.HeaderFace">22</x:Double>
+  <x:Double x:Key="Font.SizeHeaderFace">9.5</x:Double>
+
+  <!-- ── What a chat's header opens ──
+       The cards of its context window and of what runs: a heading with its tile, chips, a figure, and rows. -->
+  <x:Double x:Key="Font.SizeCardTitle">14.5</x:Double>
+  <x:Double x:Key="Font.SizeCardRow">13</x:Double>
+  <x:Double x:Key="Font.SizeCardDetail">11.5</x:Double>
+  <x:Double x:Key="Font.SizeCardChip">12</x:Double>
+  <x:Double x:Key="Font.SizeCardFigure">26</x:Double>
+  <x:Double x:Key="Font.SizeCardShare">15</x:Double>
+  <x:Double x:Key="Font.SizeCardLabel">11</x:Double>
+  <x:Double x:Key="Font.SizeCardSmall">10</x:Double>
+  <x:Double x:Key="Font.SizeCardOutput">10.5</x:Double>
+  <x:Double x:Key="Font.LineHeightCardOutput">15</x:Double>
+  <x:Double x:Key="Size.CardChip">24</x:Double>
+  <CornerRadius x:Key="Radius.CardChip">12</CornerRadius>
+  <x:Double x:Key="Size.CardButton">28</x:Double>
+  <x:Double x:Key="Size.CardRow">34</x:Double>
+
+  <!-- ── The bars on a composer ──
+       What waits to be sent, a chat that is held, and a model on its way in: their words, glyphs and buttons. -->
+  <x:Double x:Key="Font.SizeBarTitle">13</x:Double>
+  <x:Double x:Key="Font.SizeBarNotice">12.5</x:Double>
+  <x:Double x:Key="Font.SizeBarLabel">12</x:Double>
+  <x:Double x:Key="Font.SizeBarDetail">11.5</x:Double>
+  <x:Double x:Key="Font.LineHeightBarDetail">16</x:Double>
+  <x:Double x:Key="Font.SizeBarSmall">11</x:Double>
+  <x:Double x:Key="Font.SizeBarCount">10.5</x:Double>
+  <x:Double x:Key="Size.BarGlyph">13</x:Double>
+  <x:Double x:Key="Size.BarCount">17</x:Double>
+  <x:Double x:Key="Size.BarPosition">20</x:Double>
+  <x:Double x:Key="Size.BarAction">30</x:Double>
+  <x:Double x:Key="Size.BarIconAction">26</x:Double>
+  <x:Double x:Key="Size.BarActionGlyph">15</x:Double>
+  <x:Double x:Key="Size.BarQueueHeight">176</x:Double>
 </ResourceDictionary>

@@ -102,7 +102,7 @@
       <StackPanel IsVisible="{Binding ForgetTarget, Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="10">
         <TextBlock Text="{Binding TargetName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         <TextBlock Text="{loc:Str HubForget}" TextWrapping="Wrap" />
-        <Button Content="{loc:Str QueuedRemove}" Command="{Binding ForgetCommand}" HorizontalAlignment="Stretch"
+        <Button Content="{loc:Str Chat_QueuedRemove}" Command="{Binding ForgetCommand}" HorizontalAlignment="Stretch"
                 MinHeight="{DynamicResource Size.ControlHeightS}" />
       </StackPanel>
       <StackPanel IsVisible="{Binding ReplaceTarget, Converter={x:Static ObjectConverters.IsNotNull}}" Spacing="10">

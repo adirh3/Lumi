@@ -724,6 +724,10 @@ internal sealed class RemoteEventHub : IDisposable
             case nameof(ChatViewModel.IsStreaming):
             case nameof(ChatViewModel.HasUsedBrowser):
             case nameof(ChatViewModel.HasQueuedSends):
+            case nameof(ChatViewModel.PauseStatusTitle):
+            case nameof(ChatViewModel.PauseStatusDescription):
+            case nameof(ChatViewModel.HeaderRunningText):
+            case nameof(ChatViewModel.HeaderRunningAgents):
             case nameof(ChatViewModel.StatusText):
             case nameof(ChatViewModel.SelectedModel):
             case nameof(ChatViewModel.ContextCurrentTokens):

@@ -395,9 +395,7 @@ public sealed class GlassCanvasTests
                 var shell = Single<StrataChatShell>(chat, "ChatShell");
                 AssertFloatingGlass(chat, Single<Border>(shell, "PART_ScrollToBottomChrome"),
                     Single<StrataBackdropBlur>(shell, "PART_ScrollToBottomBackdrop"));
-                Assert.True(Single<Border>(chat, "BackgroundSessionStatus").IsEffectivelyVisible);
-                AssertFloatingGlass(chat, Single<Border>(chat, "BackgroundSessionStatus"),
-                    FrostOf(Single<Panel>(chat, "BackgroundSessionStatusHost")));
+                AssertGlassButton(chat, Single<Button>(chat, "HeaderRunningButton"));
 
                 // While Lumi works, what it is doing floats above the composer in the same glass.
                 model.Chat.IsBusy = true;

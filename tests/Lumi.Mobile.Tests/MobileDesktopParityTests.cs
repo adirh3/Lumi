@@ -3,6 +3,7 @@ using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Xunit;
 
 namespace Lumi.Mobile.Tests;
@@ -468,7 +469,7 @@ public sealed class MobileDesktopParityTests
         });
         Assert.True(project.Badge.HasProjectMark);
         Assert.Equal("L", project.Badge.Glyph);
-        Assert.Equal(ChatIdentityMark.HueFor(projectId),
+        Assert.Equal(ChatMark.HueFor(projectId),
             Assert.IsAssignableFrom<ISolidColorBrush>(project.Badge.MarkForeground).Color);
         Assert.True(project.HasDescription);
 

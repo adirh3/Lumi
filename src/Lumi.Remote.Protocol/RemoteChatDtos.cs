@@ -209,6 +209,15 @@ public sealed class RemoteChatStatus
     public bool ReplyAwaitsInput { get; set; }
     /// <summary>Remains true after the main assistant is ready until all session work finishes.</summary>
     public bool IsSessionActive { get; set; }
+    /// <summary>Its work is held, or its reply broke off and can go on.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemoteContinuation Continuation { get; set; }
+    /// <summary>The step a resume is at, or why the last pause or resume failed, as the PC says it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContinuationDetail { get; set; }
+    /// <summary>What still runs in the chat. Null when nothing does.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteRunningSummary? Running { get; set; }
     /// <summary>Whether this host accepts the mobile queue action.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SupportsQueuedSends { get; set; }

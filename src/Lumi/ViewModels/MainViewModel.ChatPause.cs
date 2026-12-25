@@ -138,8 +138,10 @@ public partial class MainViewModel
     private async Task ToggleChatPause(Chat? chat)
     {
         if ((chat ?? ChatVM.CurrentChat) is { } target)
-            await _chatSessionStore.SetChatPausedAsync(target, !target.IsPaused);
+            await SetChatPausedAsync(target, !target.IsPaused);
     }
+
+    internal Task<string?> SetChatPausedAsync(Chat chat, bool paused) => _chatSessionStore.SetChatPausedAsync(chat, paused);
 
     [RelayCommand(CanExecute = nameof(CanPauseAllChats))]
     private async Task PauseAllChats() => BulkChatPauseError = await SetAllChatsPausedAsync(paused: true);

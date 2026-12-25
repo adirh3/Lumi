@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 using Xunit.Abstractions;
@@ -148,7 +149,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         {
             ChatId = id, IsBusy = true, Model = "claude-sonnet-5", ModelSwitch = RemoteModelSwitchState.AfterReply
         });
-        Assert.Equal("Claude Sonnet 5 takes over after this reply", chat.ModelSwitchText);
+        Assert.Equal("Claude Sonnet 5 takes over after this reply", chat.ModelSwitchNoticeText);
 
         var response = new TaskCompletionSource<RemoteCommandResult>();
         sink.Respond = _ => response.Task;
@@ -162,7 +163,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         response.SetResult(new RemoteCommandResult { Error = "The original reply ended." });
         await switching;
 
-        Assert.False(chat.ShowModelSwitch);
+        Assert.False(chat.HasModelSwitchNotice);
         Assert.False(chat.SwitchModelNowCommand.CanExecute(null));
         Assert.Null(chat.ModelSwitchError);
     }
@@ -185,7 +186,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         chat.PickModelCommand.Execute("gpt-6.1-sol");
         chat.ApplyStatus(older);
 
-        Assert.False(chat.ShowModelSwitch);
+        Assert.False(chat.HasModelSwitchNotice);
         Assert.False(chat.SwitchModelNowCommand.CanExecute(null));
         response.SetResult(new RemoteCommandResult { Ok = true });
         await chat.FlushPendingConfigurationAsync();
@@ -194,7 +195,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
             ChatId = id, IsBusy = true, Model = "gpt-6.1-sol", ModelSwitch = RemoteModelSwitchState.AfterReply
         });
         Assert.True(chat.SwitchModelNowCommand.CanExecute(null));
-        Assert.Contains("GPT-6.1 Sol", chat.ModelSwitchText);
+        Assert.Contains("GPT-6.1 Sol", chat.ModelSwitchNoticeText);
     }
 
     [Fact]
@@ -214,7 +215,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
 
         Assert.False(chat.IsModelSheetOpen);
         Assert.Equal("The PC rejected the effort.", chat.ModelSwitchError);
-        Assert.False(chat.ShowModelSwitch);
+        Assert.False(chat.HasModelSwitchNotice);
     }
 
     [Fact]
@@ -255,7 +256,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
 
         SetState(RemoteModelSwitchState.AfterReply, true);
         await SettleAsync(window);
-        var bar = Named<Panel>(window, "ModelSwitchBar");
+        var bar = Named<ModelSwitchBar>(window, "ModelSwitchBar");
         var action = Named<Button>(window, "SwitchModelNowButton");
         var label = Named<TextBlock>(window, "ModelSwitchText");
         Assert.True(bar.IsEffectivelyVisible);

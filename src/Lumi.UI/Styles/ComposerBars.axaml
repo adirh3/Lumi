@@ -1,0 +1,504 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:sa="using:StrataTheme.Animation">
+  <!-- The bars that rest on a composer: what waits to be sent, a chat that is held, a model on its way in, and a
+       message being edited. Every label sets its own size and colour: Strata's base TextBlock style would otherwise
+       give it body text. -->
+  <!-- ── Queued messages: the glass of the pause bar, one row per message ── -->
+  <Style Selector="Border#QueuedSendsPanel">
+    <Setter Property="Margin" Value="0,0,0,8" />
+    <Setter Property="Padding" Value="8,8,8,6" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="0 10 26 -12 #4D000000, 0 2 6 -2 #1A000000" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel sc|StrataLineIcon.queue-glyph">
+    <Setter Property="Width" Value="{DynamicResource Size.BarGlyph}" />
+    <Setter Property="Height" Value="{DynamicResource Size.BarGlyph}" />
+    <Setter Property="StrokeThickness" Value="1.9" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel TextBlock.queue-title">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarLabel}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Border.queue-count">
+    <Setter Property="MinWidth" Value="{DynamicResource Size.BarCount}" />
+    <Setter Property="Height" Value="{DynamicResource Size.BarCount}" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Border.queue-count > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarCount}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel TextBlock.queue-subtitle">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarDetail}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+
+  <!-- Key hints: how to reach the rows, then, while a row has the keyboard, what each key does. -->
+  <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarSmall}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint-keys">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel:focus-within StackPanel.queue-hint-keys">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel:focus-within StackPanel.queue-hint-select">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Border.queue-key">
+    <Setter Property="MinWidth" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Border.queue-key > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarCount}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+
+  <!-- Rows: the place in line, the message on one line, its files, and what can be done with it. -->
+  <Style Selector="Border#QueuedSendsPanel ListBox#QueuedSendsList">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MaxHeight" Value="{DynamicResource Size.BarQueueHeight}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Grid.queue-row.pending">
+    <Setter Property="Opacity" Value="0.55" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Border.queue-position">
+    <Setter Property="Width" Value="{DynamicResource Size.BarPosition}" />
+    <Setter Property="Height" Value="{DynamicResource Size.BarPosition}" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Border.queue-position > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarCount}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel ListBoxItem:selected:focus-within Border.queue-position">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel ListBoxItem:selected:focus-within Border.queue-position > TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel TextBlock.queue-text">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarTitle}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel StackPanel.queue-attachments">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel StackPanel.queue-attachments sc|StrataLineIcon">
+    <Setter Property="Width" Value="{DynamicResource Size.BarGlyph}" />
+    <Setter Property="Height" Value="{DynamicResource Size.BarGlyph}" />
+    <Setter Property="StrokeThickness" Value="1.8" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel StackPanel.queue-attachments > TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarSmall}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+
+  <!-- Actions rest quietly and come forward with the row under the pointer or the keyboard. -->
+  <Style Selector="Border#QueuedSendsPanel StackPanel.queue-actions">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Opacity" Value="0.7" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel ListBoxItem:pointerover StackPanel.queue-actions,
+                   Border#QueuedSendsPanel ListBoxItem:focus-within StackPanel.queue-actions">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-steer,
+                   Border#QueuedSendsPanel Button.queue-icon">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Height" Value="{DynamicResource Size.BarIconAction}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-steer">
+    <Setter Property="Padding" Value="9,0,10,0" />
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarLabel}" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-icon">
+    <Setter Property="Width" Value="{DynamicResource Size.BarIconAction}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-steer sc|StrataLineIcon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="StrokeThickness" Value="1.9" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-icon sc|StrataLineIcon">
+    <Setter Property="Width" Value="{DynamicResource Size.BarActionGlyph}" />
+    <Setter Property="Height" Value="{DynamicResource Size.BarActionGlyph}" />
+    <Setter Property="StrokeThickness" Value="1.8" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-steer TextBlock">
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-steer /template/ Border#PART_Surface,
+                   Border#QueuedSendsPanel Button.queue-icon /template/ Border#PART_Surface">
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-steer:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+  </Style>
+  <Style Selector="Border#QueuedSendsPanel Button.queue-icon:pointerover">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <!-- ── The paused bar ── -->
+  <Style Selector="Border#ChatPauseStatusPanel.pause-bar">
+    <Setter Property="Margin" Value="0,0,0,8" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="0 10 26 -12 #4D000000, 0 2 6 -2 #1A000000" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel Border.pause-badge-disc">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel Border.pause-badge-rim">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Opacity" Value="0.4" />
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.12" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.7" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:3.2" />
+    <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel.pause-bar.motion-disabled Border.pause-badge-rim">
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel.pause-bar.pending Border.pause-badge-rim">
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel PathIcon.pause-badge-glyph">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel sc|StrataLineIcon.resume-badge-glyph">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="StrokeThickness" Value="1.9" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="TextBlock#ChatPauseStatusTitle.pause-bar-title">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarTitle}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="TextBlock#ChatPauseStatusDescription.pause-bar-description">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarDetail}" />
+    <Setter Property="LineHeight" Value="{DynamicResource Font.LineHeightBarDetail}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel StackPanel.pause-bar-actions">
+    <Setter Property="Grid.Column" Value="2" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel Button.pause-bar-action">
+    <Setter Property="Height" Value="{DynamicResource Size.BarAction}" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="13,0" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel Button.pause-bar-action TextBlock">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarLabel}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button#StopPausedChatButton.pause-bar-cancel TextBlock">
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Button#StopPausedChatButton.pause-bar-cancel:pointerover TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button#ResumeChatButton.pause-bar-resume">
+    <Setter Property="Padding" Value="12,0,15,0" />
+  </Style>
+  <Style Selector="Button#ResumeChatButton.pause-bar-resume TextBlock">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <!-- The play mark leans forward on hover, the way Resume moves the chat on. -->
+  <Style Selector="#ChatPauseStatusPanel PathIcon.resume-glyph">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="RenderTransform" Value="translateX(0px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel.pause-bar:not(.motion-disabled) Button.pause-bar-resume:pointerover PathIcon.resume-glyph">
+    <Setter Property="RenderTransform" Value="translateX(2px)" />
+  </Style>
+  <!-- Replaces Resume in place with the same pill height while reconnecting the session. -->
+  <Style Selector="Border#ChatPauseStatusPanel sc|StrataTypingIndicator#ResumeChatProgressIndicator">
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Name="PART_Surface"
+                Height="30"
+                CornerRadius="15"
+                Padding="14,0"
+                Background="{DynamicResource Brush.AccentSubtle}"
+                VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="4"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+            <Border Name="PART_Dot1" Width="5" Height="5" CornerRadius="2.5"
+                    Background="{DynamicResource Brush.AccentDefault}" />
+            <Border Name="PART_Dot2" Width="5" Height="5" CornerRadius="2.5"
+                    Background="{DynamicResource Brush.AccentDefault}" />
+            <Border Name="PART_Dot3" Width="5" Height="5" CornerRadius="2.5"
+                    Background="{DynamicResource Brush.AccentDefault}" />
+          </StackPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Border#ChatPauseProgressLine.pause-bar-line">
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="Height" Value="1.5" />
+    <Setter Property="Margin" Value="22,0" />
+    <Setter Property="CornerRadius" Value="1" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Background" Value="{DynamicResource Brush.StratumLine}" />
+    <Setter Property="OpacityMask">
+      <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+        <GradientStop Offset="0" Color="#00000000" />
+        <GradientStop Offset="0.15" Color="#FF000000" />
+        <GradientStop Offset="0.85" Color="#FF000000" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </LinearGradientBrush>
+    </Setter>
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
+    <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel.pause-bar.pending Border.pause-bar-line">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Border#ChatPauseStatusPanel.pause-bar.motion-disabled Border.pause-bar-line">
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
+  </Style>
+
+  <!-- ── A model picked while Lumi works ── -->
+  <Style Selector="Border#ModelSwitchBar">
+    <Setter Property="Margin" Value="4,0,4,8" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+  </Style>
+  <Style Selector="Border#ModelSwitchBar sc|StrataLineIcon.model-switch-glyph">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="StrokeThickness" Value="1.8" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="Border#ModelSwitchBar sc|StrataLineIcon.model-switch-glyph.accent">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="Border#ModelSwitchBar TextBlock#ModelSwitchText">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarNotice}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Border#ModelSwitchBar Button#SwitchModelNowButton">
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarLabel}" />
+  </Style>
+  <Style Selector="Border#ModelSwitchProgressLine">
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="Height" Value="1.5" />
+    <Setter Property="Margin" Value="18,0" />
+    <Setter Property="CornerRadius" Value="1" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+    <Setter Property="Background" Value="{DynamicResource Brush.StratumLine}" />
+    <Setter Property="OpacityMask">
+      <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+        <GradientStop Offset="0" Color="#00000000" />
+        <GradientStop Offset="0.15" Color="#FF000000" />
+        <GradientStop Offset="0.85" Color="#FF000000" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </LinearGradientBrush>
+    </Setter>
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
+    <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="Border#ModelSwitchBar.switching Border#ModelSwitchProgressLine">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Border#ModelSwitchBar.motion-disabled Border#ModelSwitchProgressLine">
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
+  </Style>
+
+  <!-- ── The edit bar ── -->
+  <Style Selector="Border#ComposerEditBar.edit-bar">
+    <Setter Property="Margin" Value="0,0,0,8" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="0 10 26 -12 #4D000000, 0 2 6 -2 #1A000000" />
+  </Style>
+  <Style Selector="Border#ComposerEditBar Border.edit-badge">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
+  <Style Selector="Border#ComposerEditBar sc|StrataLineIcon.edit-badge-glyph">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="StrokeThickness" Value="1.9" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="TextBlock#ComposerEditTitle">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="TextBlock#ComposerEditDescription">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="LineHeight" Value="16" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="Border#ComposerEditBar TextBlock.edit-bar-note">
+    <Setter Property="Margin" Value="0,8,0,0" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="LineHeight" Value="16" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="Button#CancelEditButton">
+    <Setter Property="Height" Value="30" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="12,0,7,0" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button#CancelEditButton TextBlock.edit-cancel-label">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Button#CancelEditButton:pointerover TextBlock.edit-cancel-label">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button#CancelEditButton Border.edit-key">
+    <Setter Property="MinWidth" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Padding" Value="5,0" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style Selector="Button#CancelEditButton TextBlock.edit-key-label">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+</Styles>

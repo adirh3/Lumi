@@ -1,5 +1,7 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Copilot;
@@ -7,26 +9,11 @@ using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
-public sealed record ContextTokenBreakdownItem(
-    string Key,
-    string Label,
-    long Tokens,
-    string TokensDisplay,
-    int SharePercent,
-    string ShareDisplay);
-
-internal readonly record struct ContextWindowMetrics(
-    int UsagePercent,
-    int ProgressPercent,
-    long RemainingTokens,
-    bool HasCompactionThreshold,
-    bool CompactionThresholdReached,
-    long TokensUntilCompaction);
-
-public partial class ChatViewModel
+public partial class ChatViewModel : IContextWindow
 {
     private static readonly TimeSpan ContextDetailsFreshness = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ContextDetailsTimeout = TimeSpan.FromSeconds(45);
@@ -71,6 +58,7 @@ public partial class ChatViewModel
     private string? _contextActionStatus;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ContextModelDisplay))]
     private string? _contextDetailsModelId;
 
     [ObservableProperty]
@@ -78,7 +66,6 @@ public partial class ChatViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasContextCompactionThreshold))]
-    [NotifyPropertyChangedFor(nameof(ContextCompactionThresholdDisplay))]
     [NotifyPropertyChangedFor(nameof(ContextCompactionHeadroomDisplay))]
     [NotifyPropertyChangedFor(nameof(ContextHealthDisplay))]
     private long _contextCompactionThreshold;
@@ -91,7 +78,10 @@ public partial class ChatViewModel
     [NotifyPropertyChangedFor(nameof(HasContextLastCompactionDisplay))]
     private string? _contextLastCompactionDisplay;
 
-    public ObservableCollection<ContextTokenBreakdownItem> ContextBreakdownItems { get; } = [];
+    public ObservableCollection<ContextShare> ContextBreakdownItems { get; } = [];
+    IEnumerable IContextWindow.ContextBreakdownItems => ContextBreakdownItems;
+    ICommand IContextWindow.RefreshContextDetailsCommand => RefreshContextDetailsCommand;
+    ICommand IContextWindow.CompactContextCommand => CompactContextCommand;
 
     public bool HasContextDetailsError => !string.IsNullOrWhiteSpace(ContextDetailsError);
     public bool HasContextActionStatus => !string.IsNullOrWhiteSpace(ContextActionStatus);
@@ -101,77 +91,16 @@ public partial class ChatViewModel
     public bool IsContextPanelBusy => IsContextDetailsLoading || IsContextOperationRunning || IsContextCompactingForCurrentChat;
     public bool IsContextCompactingForCurrentChat => IsContextCompacting && _contextCompactionChatId == CurrentChat?.Id;
 
-    public long ContextRemainingTokens
-        => CalculateContextWindowMetrics(ContextCurrentTokens, ContextTokenLimit, ContextCompactionThreshold).RemainingTokens;
+    public string? ContextModelDisplay => FormatModelDisplay(ContextDetailsModelId);
 
-    public string ContextRemainingDisplay => HasContextUsage
-        ? string.Format(Loc.Get("Chat_ContextWindow_RemainingFormat"), FormatTokenCount(ContextRemainingTokens))
-        : "";
-
-    public string ContextUsageDetailDisplay => HasContextUsage
-        ? string.Format(
-            Loc.Get("Chat_ContextWindow_UsedFormat"),
-            FormatTokenCount(ContextCurrentTokens),
-            FormatTokenCount(ContextTokenLimit))
-        : "";
-
-    public int ContextUsageProgress
-        => CalculateContextWindowMetrics(ContextCurrentTokens, ContextTokenLimit, ContextCompactionThreshold).ProgressPercent;
-
+    public string ContextRemainingDisplay => ContextWindowWords.Remaining(ContextCurrentTokens, ContextTokenLimit);
+    public string ContextUsageDetailDisplay => ContextWindowWords.Used(ContextCurrentTokens, ContextTokenLimit);
     public string ContextHealthDisplay
-    {
-        get
-        {
-            if (!HasContextUsage)
-                return "";
-
-            var metrics = CalculateContextWindowMetrics(
-                ContextCurrentTokens,
-                ContextTokenLimit,
-                ContextCompactionThreshold);
-
-            if (metrics.CompactionThresholdReached)
-                return Loc.Get("Chat_ContextWindow_HealthThreshold");
-
-            if (metrics.HasCompactionThreshold
-                && metrics.TokensUntilCompaction <= Math.Max(ContextCompactionThreshold / 10, 1))
-            {
-                return Loc.Get("Chat_ContextWindow_HealthCompactionSoon");
-            }
-
-            return metrics.UsagePercent switch
-            {
-                < 60 => Loc.Get("Chat_ContextWindow_HealthPlenty"),
-                < 80 => Loc.Get("Chat_ContextWindow_HealthHealthy"),
-                _ => Loc.Get("Chat_ContextWindow_HealthFilling")
-            };
-        }
-    }
+        => ContextWindowWords.Health(ContextCurrentTokens, ContextTokenLimit, ContextCompactionThreshold);
 
     public bool HasContextCompactionThreshold => ContextCompactionThreshold > 0;
-    public string ContextCompactionThresholdDisplay => HasContextCompactionThreshold
-        ? FormatTokenCount(ContextCompactionThreshold)
-        : "";
-
     public string ContextCompactionHeadroomDisplay
-    {
-        get
-        {
-            var metrics = CalculateContextWindowMetrics(
-                ContextCurrentTokens,
-                ContextTokenLimit,
-                ContextCompactionThreshold);
-
-            if (!metrics.HasCompactionThreshold)
-                return "";
-
-            return metrics.CompactionThresholdReached
-                ? Loc.Get("Chat_ContextWindow_AutoCompactionReached")
-                : string.Format(
-                    Loc.Get("Chat_ContextWindow_UntilAutoCompaction"),
-                    FormatTokenCount(metrics.TokensUntilCompaction));
-        }
-    }
+        => ContextWindowWords.Headroom(ContextCurrentTokens, ContextCompactionThreshold);
 
     public bool CanRefreshContextDetails
         => CurrentChat is { } chat
@@ -670,7 +599,7 @@ public partial class ChatViewModel
 
         ReplaceItems(
             ContextBreakdownItems,
-            CreateContextBreakdownItems(
+            ContextWindowWords.Breakdown(
                 systemTokens,
                 conversationTokens,
                 info.ToolDefinitionsTokens > 0 ? info.ToolDefinitionsTokens : info.McpToolsTokens));
@@ -708,7 +637,7 @@ public partial class ChatViewModel
 
             ReplaceItems(
                 ContextBreakdownItems,
-                CreateContextBreakdownItems(
+                ContextWindowWords.Breakdown(
                     contextWindow.SystemTokens ?? 0,
                     contextWindow.ConversationTokens ?? 0,
                     contextWindow.ToolDefinitionsTokens ?? 0));
@@ -762,7 +691,7 @@ public partial class ChatViewModel
 
         ReplaceItems(
             ContextBreakdownItems,
-            CreateContextBreakdownItems(
+            ContextWindowWords.Breakdown(
                 (long)(data.SystemTokens ?? 0),
                 (long)(data.ConversationTokens ?? 0),
                 (long)(data.ToolDefinitionsTokens ?? 0)));
@@ -822,36 +751,11 @@ public partial class ChatViewModel
 
         ReplaceItems(
             ContextBreakdownItems,
-            CreateContextBreakdownItems(
+            ContextWindowWords.Breakdown(
                 (long)(data.SystemTokens ?? 0),
                 (long)(data.ConversationTokens ?? 0),
                 (long)(data.ToolDefinitionsTokens ?? 0)));
         OnPropertyChanged(nameof(HasContextBreakdown));
-    }
-
-    internal static ContextWindowMetrics CalculateContextWindowMetrics(
-        long currentTokens,
-        long tokenLimit,
-        long compactionThreshold)
-    {
-        var usagePercent = CalculateBoundedContextUsagePercent(currentTokens, tokenLimit);
-        var progressPercent = usagePercent;
-        var remainingTokens = tokenLimit > 0
-            ? Math.Max(tokenLimit - Math.Max(currentTokens, 0), 0)
-            : 0;
-        var hasCompactionThreshold = compactionThreshold > 0;
-        var compactionThresholdReached = hasCompactionThreshold && currentTokens >= compactionThreshold;
-        var tokensUntilCompaction = hasCompactionThreshold
-            ? Math.Max(compactionThreshold - Math.Max(currentTokens, 0), 0)
-            : 0;
-
-        return new ContextWindowMetrics(
-            usagePercent,
-            progressPercent,
-            remainingTokens,
-            hasCompactionThreshold,
-            compactionThresholdReached,
-            tokensUntilCompaction);
     }
 
     internal static long NormalizeRemovedContextTokens(long? tokensRemoved)
@@ -896,82 +800,6 @@ public partial class ChatViewModel
             tokenLimitTier: contextTier);
     }
 
-    internal static int[] CalculateContextSharePercents(params long[] tokenCounts)
-    {
-        var normalized = tokenCounts.Select(tokens => Math.Max(tokens, 0)).ToArray();
-        var total = normalized.Sum();
-        if (total <= 0)
-            return new int[normalized.Length];
-
-        var exactShares = normalized.Select(tokens => 100.0 * tokens / total).ToArray();
-        var shares = exactShares.Select(share => (int)Math.Floor(share)).ToArray();
-        var remaining = 100 - shares.Sum();
-
-        foreach (var index in exactShares
-                     .Select((share, index) => new { index, remainder = share - Math.Floor(share), tokens = normalized[index] })
-                     .OrderByDescending(item => item.remainder)
-                     .ThenByDescending(item => item.tokens)
-                     .ThenBy(item => item.index)
-                     .Take(remaining)
-                     .Select(item => item.index))
-        {
-            shares[index]++;
-        }
-
-        return shares;
-    }
-
-    private static IReadOnlyList<ContextTokenBreakdownItem> CreateContextBreakdownItems(
-        long systemTokens,
-        long conversationTokens,
-        long toolDefinitionTokens)
-    {
-        var items = new List<ContextTokenBreakdownItem>();
-        var shares = CalculateContextSharePercents(
-            conversationTokens,
-            systemTokens,
-            toolDefinitionTokens);
-
-        AddContextBreakdownItem(
-            items,
-            "conversation",
-            Loc.Get("Chat_ContextWindow_Conversation"),
-            conversationTokens,
-            shares[0]);
-        AddContextBreakdownItem(
-            items,
-            "instructions",
-            Loc.Get("Chat_ContextWindow_System"),
-            systemTokens,
-            shares[1]);
-        AddContextBreakdownItem(
-            items,
-            "tools",
-            Loc.Get("Chat_ContextWindow_Tools"),
-            toolDefinitionTokens,
-            shares[2]);
-
-        return items;
-    }
-
-    private static void AddContextBreakdownItem(
-        ICollection<ContextTokenBreakdownItem> items,
-        string key,
-        string label,
-        long tokens,
-        int sharePercent)
-    {
-        var normalizedTokens = Math.Max(tokens, 0);
-
-        items.Add(new ContextTokenBreakdownItem(
-            key,
-            label,
-            normalizedTokens,
-            FormatTokenCount(normalizedTokens),
-            sharePercent,
-            $"{sharePercent}%"));
-    }
-
     private static void ReplaceItems<T>(ObservableCollection<T> target, IEnumerable<T> source)
     {
         target.Clear();
@@ -980,12 +808,7 @@ public partial class ChatViewModel
     }
 
     private static string FormatContextTier(string? tier)
-    {
-        if (string.Equals(tier, ModelContextWindowTiers.LongContext, StringComparison.OrdinalIgnoreCase))
-            return Loc.Get("ContextWindow_Long");
-
-        return Loc.Get("ContextWindow_Default");
-    }
+        => ContextWindowWords.Tier(string.Equals(tier, ModelContextWindowTiers.LongContext, StringComparison.OrdinalIgnoreCase));
 
     internal static string FormatCompactionOutcome(
         bool success,
@@ -1010,7 +833,7 @@ public partial class ChatViewModel
         {
             return string.Format(
                 Loc.Get("Chat_ContextWindow_CompactionCompleteDetailed"),
-                FormatTokenCount(normalizedTokensRemoved),
+                ContextWindowWords.Tokens(normalizedTokensRemoved),
                 normalizedMessagesRemoved.ToString("N0"));
         }
 
@@ -1018,7 +841,7 @@ public partial class ChatViewModel
         {
             return string.Format(
                 Loc.Get("Chat_ContextWindow_CompactionCompleteTokens"),
-                FormatTokenCount(normalizedTokensRemoved));
+                ContextWindowWords.Tokens(normalizedTokensRemoved));
         }
 
         return Loc.Get("Chat_ContextWindow_CompactionComplete");
@@ -1164,10 +987,8 @@ public partial class ChatViewModel
 
     private void NotifyContextUsageDerivedPropertiesChanged()
     {
-        OnPropertyChanged(nameof(ContextRemainingTokens));
         OnPropertyChanged(nameof(ContextRemainingDisplay));
         OnPropertyChanged(nameof(ContextUsageDetailDisplay));
-        OnPropertyChanged(nameof(ContextUsageProgress));
         OnPropertyChanged(nameof(ContextCompactionHeadroomDisplay));
         OnPropertyChanged(nameof(ContextHealthDisplay));
         OnPropertyChanged(nameof(CanCompactContext));
@@ -1207,7 +1028,7 @@ public partial class ChatViewModel
 
         ReplaceItems(
             ContextBreakdownItems,
-            CreateContextBreakdownItems(
+            ContextWindowWords.Breakdown(
                 systemTokens: 3_200,
                 conversationTokens: 10_500,
                 toolDefinitionTokens: 5_434));

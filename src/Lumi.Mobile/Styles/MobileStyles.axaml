@@ -556,6 +556,11 @@
                    sc|StrataBottomSheet.touch-picker /template/ Grid#PART_HeaderContent">
     <Setter Property="Margin" Value="{DynamicResource Mobile.Sheet.HeaderMargin}" />
   </Style>
+  <!-- A card of the desktop's shown in a sheet: the sheet has its heading. -->
+  <Style Selector="sc|StrataBottomSheet :is(Panel).header-card-heading">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+
   <!-- A panel beside the chat has no grip; its header keeps the room the grip gives a sheet, clear of
        the panel's curve. -->
   <Style Selector="sc|StrataBottomSheet.safe-area.side-panel /template/ Grid#PART_HeaderContent">

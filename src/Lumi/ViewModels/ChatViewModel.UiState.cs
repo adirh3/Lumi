@@ -16,6 +16,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -131,13 +132,7 @@ public partial class ChatViewModel
         : IsRefreshingGitStatus
             ? Loc.Git_Refreshing
             : "Git";
-    public string GitChangesLabel => GitChangedFileCount switch
-    {
-        _ when IsRefreshingGitStatus => Loc.Git_Refreshing,
-        0 => Loc.Git_NoChanges,
-        1 => Loc.Git_OneChange,
-        _ => string.Format(Loc.Git_NChanges, GitChangedFileCount)
-    };
+    public string GitChangesLabel => IsRefreshingGitStatus ? Loc.Git_Refreshing : HeaderWords.Changes(GitChangedFileCount);
 
     /// <summary>
     /// Where the checkout shows. Before the first message it is a choice for that message, on the composer;
@@ -158,7 +153,7 @@ public partial class ChatViewModel
     public bool ShowCheckoutChanges => HasWorkspaceGit && !IsWorktreePending;
 
     /// <summary>"Local" or "Worktree": where the chat's files are.</summary>
-    public string GitCheckoutModeLabel => IsWorktreeMode ? Loc.Git_Worktree : Loc.Git_Local;
+    public string GitCheckoutModeLabel => HeaderWords.Checkout(IsWorktreeMode);
 
     /// <summary>The folder the chat works in, as the git card names it.</summary>
     public string? GitFolderName

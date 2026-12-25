@@ -53,7 +53,7 @@ public sealed class ChatActivityControlsTests
                     var header = view.FindControl<Panel>("ChatHeaderLayer")!;
                     var composer = view.FindControl<StrataChatComposer>("Composer")!;
                     var card = Assert.IsType<Flyout>(FlyoutBase.GetAttachedFlyout(running));
-                    var details = Assert.IsType<StackPanel>(card.Content);
+                    var details = Assert.IsAssignableFrom<StackPanel>(card.Content);
                     var label = running.GetVisualDescendants().OfType<TextBlock>()
                         .Single(text => text.Classes.Contains("header-pill-text"));
 
@@ -190,7 +190,7 @@ public sealed class ChatActivityControlsTests
 
                     var activity = view.FindControl<Button>("HeaderRunningButton")!;
                     var flyout = Assert.IsType<Flyout>(FlyoutBase.GetAttachedFlyout(activity));
-                    var details = Assert.IsType<StackPanel>(flyout.Content);
+                    var details = Assert.IsAssignableFrom<StackPanel>(flyout.Content);
                     flyout.ShowAt(activity);
                     Dispatcher.UIThread.RunJobs();
 
@@ -368,7 +368,7 @@ public sealed class ChatActivityControlsTests
 
                     // Its card holds the window's details and the one thing to do about it.
                     var card = Assert.IsType<Flyout>(ring.Flyout);
-                    var details = Assert.IsType<StackPanel>(card.Content);
+                    var details = Assert.IsAssignableFrom<StackPanel>(card.Content);
                     card.ShowAt(ring);
                     Dispatcher.UIThread.RunJobs();
                     var compact = details.GetLogicalDescendants().OfType<Button>()

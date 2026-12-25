@@ -121,6 +121,8 @@
   <!-- An agent's line, and the card of what woke a chat. -->
   <x:Double x:Key="Font.SizeWorkAgent">13</x:Double>
   <x:Double x:Key="Font.SizeWorkAgentMark">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentMeta">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentTime">13</x:Double>
   <Thickness x:Key="Padding.WorkAgent">9,9,13,9</Thickness>
   <x:Double x:Key="Size.WorkAgentMark">20</x:Double>
   <x:Double x:Key="Font.SizeWorkJob">15</x:Double>
@@ -184,6 +186,41 @@
   <x:Double x:Key="Size.SubChatPill">24</x:Double>
   <x:Double x:Key="Size.SubChatPillGlyph">12</x:Double>
   <x:Double x:Key="Size.SubChatPillChevron">10</x:Double>
+
+  <!-- What runs, on its pill, and what a chat's header opens, in a sheet. -->
+  <x:Double x:Key="Font.SizeHeaderPill">14.5</x:Double>
+  <x:Double x:Key="Size.HeaderFace">26</x:Double>
+  <x:Double x:Key="Font.SizeHeaderFace">13</x:Double>
+  <x:Double x:Key="Font.SizeCardTitle">18.5</x:Double>
+  <x:Double x:Key="Font.SizeCardRow">16</x:Double>
+  <x:Double x:Key="Font.SizeCardDetail">14.5</x:Double>
+  <x:Double x:Key="Font.SizeCardChip">13</x:Double>
+  <x:Double x:Key="Font.SizeCardFigure">33</x:Double>
+  <x:Double x:Key="Font.SizeCardShare">18.5</x:Double>
+  <x:Double x:Key="Font.SizeCardLabel">13</x:Double>
+  <x:Double x:Key="Font.SizeCardSmall">13</x:Double>
+  <x:Double x:Key="Font.SizeCardOutput">13</x:Double>
+  <x:Double x:Key="Font.LineHeightCardOutput">18.5</x:Double>
+  <x:Double x:Key="Size.CardChip">28</x:Double>
+  <CornerRadius x:Key="Radius.CardChip">14</CornerRadius>
+  <x:Double x:Key="Size.CardButton">48</x:Double>
+  <x:Double x:Key="Size.CardRow">56</x:Double>
+
+  <!-- The bars on the composer: buttons a finger finds, drawn smaller than that. -->
+  <x:Double x:Key="Font.SizeBarTitle">14.5</x:Double>
+  <x:Double x:Key="Font.SizeBarNotice">14.5</x:Double>
+  <x:Double x:Key="Font.SizeBarLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeBarDetail">13</x:Double>
+  <x:Double x:Key="Font.LineHeightBarDetail">18</x:Double>
+  <x:Double x:Key="Font.SizeBarSmall">13</x:Double>
+  <x:Double x:Key="Font.SizeBarCount">13</x:Double>
+  <x:Double x:Key="Size.BarGlyph">15</x:Double>
+  <x:Double x:Key="Size.BarCount">20</x:Double>
+  <x:Double x:Key="Size.BarPosition">22</x:Double>
+  <x:Double x:Key="Size.BarAction">48</x:Double>
+  <x:Double x:Key="Size.BarIconAction">48</x:Double>
+  <x:Double x:Key="Size.BarActionGlyph">18</x:Double>
+  <x:Double x:Key="Size.BarQueueHeight">196</x:Double>
 
   <!-- The composer chips' remove affordances are 16dp on desktop, which is under half a fingertip. -->
   <x:Double x:Key="Size.IconButtonXS">28</x:Double>

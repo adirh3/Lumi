@@ -1,15 +1,18 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.UI;
 using Microsoft.Copilot;
 
 namespace Lumi.ViewModels;
 
-public partial class ChatViewModel
+public partial class ChatViewModel : IContinuation
 {
     internal static IReadOnlySet<string> CollectCopilotSubagentModelNames(IEnumerable<ModelInfo> copilotModels)
         => copilotModels
@@ -108,22 +111,33 @@ public partial class ChatViewModel
     public bool IsComposerBusy => !IsCompanionChat && ((IsBusy && !IsPaused) || IsCurrentChatSwitchingModel);
     /// <summary>The pause bar, except while "Switch now" passes through a pause on its way to the new model.</summary>
     public bool ShowPauseStatus => IsPaused && !IsCurrentChatSwitchingModel;
-    public bool ShowContinuationStatus => !IsCurrentChatSwitchingModel
-        && (IsPaused || IsResumePending || (CurrentChat is { } chat && CanResumeInterruptedTurn(chat)));
+    public bool ShowContinuationStatus =>
+        CurrentChat is { } chat && DescribeContinuation(chat).State != RemoteContinuation.None;
     public bool IsTranscriptStreaming => IsStreaming && !IsPaused;
-    public string PauseStatusTitle => Loc.Get(
-        IsResumePending ? "Chat_Resuming"
-        : !IsPaused ? "Chat_Interrupted"
-        : IsPausePending ? "Chat_Pausing"
-        : "Chat_Paused");
-    public string PauseStatusDescription => IsResumePending
-        ? (CurrentChat is { } chat
-           && _runtimeStates.TryGetValue(chat.Id, out var runtime)
-           && !string.IsNullOrWhiteSpace(runtime.StatusText)
-            ? runtime.StatusText
-            : Loc.Get("Chat_ResumingDescription"))
-        : PauseError ?? Loc.Get(!IsPaused
-            ? "Chat_InterruptedDescription" : IsPausePending ? "Chat_PausingDescription" : "Chat_PauseDescription");
+    public string PauseStatusTitle => ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
+    public string PauseStatusDescription => PauseStatusDetail
+        ?? ComposerWords.PauseDescription(IsPaused, IsPausePending, IsResumePending);
+
+    /// <summary>What is particular about this pause: the step a resume is at, or why the last change failed.</summary>
+    private string? PauseStatusDetail => CurrentChat is { } chat ? DescribeContinuation(chat).Detail : null;
+
+    /// <summary>How a chat whose work is held or broke off stands, for its bar here and on another device.</summary>
+    internal (RemoteContinuation State, string? Detail) DescribeContinuation(Chat chat)
+    {
+        _runtimeStates.TryGetValue(chat.Id, out var runtime);
+        if (runtime?.IsSwitchingModel == true)
+            return default;
+        if (runtime?.IsResuming == true)
+            return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
+        var state = chat.IsPausePending ? RemoteContinuation.Pausing
+            : chat.IsPaused ? RemoteContinuation.Paused
+            : CanResumeInterruptedTurn(chat) ? RemoteContinuation.Interrupted
+            : RemoteContinuation.None;
+        return (state, state != RemoteContinuation.None && ReferenceEquals(CurrentChat, chat) ? PauseError : null);
+    }
+    ICommand IContinuation.StopGenerationCommand => StopGenerationCommand;
+    ICommand IContinuation.ResumeChatCommand => ResumeChatCommand;
+    ICommand? IContinuation.SkipConnectorStartupCommand => SkipConnectorStartupCommand;
 
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(PauseStatusDescription))]

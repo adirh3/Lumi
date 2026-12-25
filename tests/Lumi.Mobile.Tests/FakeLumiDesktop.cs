@@ -68,6 +68,7 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
     public List<RemoteComputer> Computers { get; } = [];
     public Func<Guid, RemoteGitChanges>? GitChangesFactory { get; set; }
     public Func<Guid, string, string, RemoteGitDiff>? GitDiffFactory { get; set; }
+    public Func<HttpListenerRequest, RemoteChatDetails>? ChatDetailsFactory { get; set; }
 
     public List<RemoteCommand> ReceivedCommands { get; } = [];
     public Func<RemoteCommand?, RemoteCommandResult>? CommandResultFactory { get; set; }
@@ -365,6 +366,11 @@ public sealed class FakeLumiDesktop : IAsyncDisposable
                     gitDiff(Guid.Parse(context.Request.QueryString["chatId"]!),
                         context.Request.QueryString["scopeId"]!, context.Request.QueryString["path"]!),
                     RemoteJsonContext.Default.RemoteGitDiff));
+                return;
+
+            case RemoteProtocol.Routes.ChatDetails when ChatDetailsFactory is { } details:
+                await WriteJsonAsync(context, JsonSerializer.Serialize(
+                    details(context.Request), RemoteJsonContext.Default.RemoteChatDetails));
                 return;
 
             case RemoteProtocol.Routes.File or RemoteProtocol.Routes.BrowserDownload when ProducedFileBytes is { Length: > 0 } fileBytes:

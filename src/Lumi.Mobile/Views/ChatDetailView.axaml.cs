@@ -25,6 +25,7 @@ using Lumi.Mobile.ViewModels;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using Lumi.Mobile.Behaviors;
 using Lumi.UI;
+using Lumi.Views.Controls;
 using Lumi.Remote.Protocol;
 using Lumi.Views;
 using StrataTheme.Animation;
@@ -109,6 +110,7 @@ public partial class ChatDetailView : UserControl
         DataTemplates.AddRange(new CompanionTemplates());
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
         _transcript = this.FindControl<ItemsControl>("Transcript")!;
+        this.FindControl<QueuedSendsPanel>("QueuedSendsPanel")!.Serve(this.FindControl<StrataChatComposer>("Composer")!);
         // A swipe can start on the floating button. Only the transcript should own a fling.
         _backToMessage.GestureRecognizers.Add(new ScrollGestureRecognizer
         {

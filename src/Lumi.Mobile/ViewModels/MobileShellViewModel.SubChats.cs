@@ -54,11 +54,13 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOpenChatSubChat))]
     [NotifyPropertyChangedFor(nameof(CanPromoteOpenChat))]
+    [NotifyPropertyChangedFor(nameof(SubChatOrigin))]
     private Guid? _openChatParentId;
 
     /// <summary>The open chat's parent when it is a sub-chat: the header names it, and the chat's details open it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OpenChatParentLabel))]
+    [NotifyPropertyChangedFor(nameof(SubChatOrigin))]
     private string? _openChatParentTitle;
 
     public bool IsOpenChatSubChat => OpenChatParentId is not null;

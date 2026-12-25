@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -17,10 +19,12 @@ namespace Lumi.ViewModels;
 /// The edit bar offers them, with the list of files, before anything changes; the message sent in
 /// place of the edited one then says what happened to them.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : IMessageEdit
 {
     /// <summary>The files the edit can put back, or null when it can't put back any.</summary>
     [ObservableProperty] private FileRewindOffer? _editFileRewind;
+    object? IMessageEdit.EditFileRewind => EditFileRewind;
+    ICommand IMessageEdit.CancelComposerEditCommand => CancelComposerEditCommand;
 
     /// <summary>Why the edit can't offer to put files back right now, when that is worth saying.</summary>
     [ObservableProperty]

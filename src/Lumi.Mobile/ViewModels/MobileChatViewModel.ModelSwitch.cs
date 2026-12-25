@@ -1,24 +1,31 @@
 using System.Diagnostics;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
-public partial class MobileChatViewModel
+public partial class MobileChatViewModel : IModelSwitchNotice
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowModelSwitch), nameof(IsModelSwitchApplied), nameof(CanSwitchModelNow))]
+    [NotifyPropertyChangedFor(nameof(HasModelSwitchNotice), nameof(IsModelSwitchPending), nameof(IsModelSwitchInProgress),
+        nameof(IsModelSwitchApplied), nameof(CanSwitchModelNow))]
     [NotifyCanExecuteChangedFor(nameof(SwitchModelNowCommand))]
     private RemoteModelSwitchState _modelSwitch;
 
-    [ObservableProperty] private string? _modelSwitchText;
+    [ObservableProperty] private string? _modelSwitchNoticeText;
+    [ObservableProperty] private string? _switchModelNowToolTip;
     [ObservableProperty] private string? _modelSwitchError;
 
-    public bool ShowModelSwitch => ModelSwitch != RemoteModelSwitchState.None;
+    public bool HasModelSwitchNotice => ModelSwitch != RemoteModelSwitchState.None;
+    public bool IsModelSwitchPending => ModelSwitch is RemoteModelSwitchState.AfterReply or RemoteModelSwitchState.NextMessage;
+    public bool IsModelSwitchInProgress => ModelSwitch == RemoteModelSwitchState.Switching;
     public bool IsModelSwitchApplied => ModelSwitch == RemoteModelSwitchState.Applied;
     public bool CanSwitchModelNow => ModelSwitch == RemoteModelSwitchState.AfterReply;
+    ICommand IModelSwitchNotice.SwitchModelNowCommand => SwitchModelNowCommand;
 
     private bool IsSupersededModelSwitch(RemoteChatStatus status) =>
         (_pendingConfiguration.TryGetScalar("model", out var model)
@@ -30,23 +37,25 @@ public partial class MobileChatViewModel
     {
         var key = status.ModelSwitch switch
         {
-            RemoteModelSwitchState.AfterReply => "ModelSwitchAfterReply",
-            RemoteModelSwitchState.NextMessage => "ModelSwitchNextMessage",
-            RemoteModelSwitchState.Switching => "ModelSwitchSwitching",
-            RemoteModelSwitchState.Applied => "ModelSwitchApplied",
+            RemoteModelSwitchState.AfterReply => "ModelSwitch_Pending",
+            RemoteModelSwitchState.NextMessage => "ModelSwitch_NextMessage",
+            RemoteModelSwitchState.Switching => "ModelSwitch_Switching",
+            RemoteModelSwitchState.Applied => "ModelSwitch_Applied",
             _ => null
         };
         if (key is null || string.IsNullOrWhiteSpace(status.Model) || ChatId == Guid.Empty
             || (status.ModelSwitch != RemoteModelSwitchState.Switching && IsSupersededModelSwitch(status)))
         {
             ModelSwitch = RemoteModelSwitchState.None;
-            ModelSwitchText = null;
+            ModelSwitchNoticeText = null;
+            SwitchModelNowToolTip = null;
             return;
         }
 
         var name = DisplayModel(status.Model) ?? status.Model;
         var selection = status.Quality is { Length: > 0 } quality ? $"{name} · {EffortDisplay(quality)}" : name;
-        ModelSwitchText = Strings.Get(key, selection);
+        ModelSwitchNoticeText = Strings.Get(key, selection);
+        SwitchModelNowToolTip = Strings.Get("ModelSwitch_SwitchNowToolTip", selection);
         ModelSwitch = status.ModelSwitch;
     }
 

@@ -1,0 +1,29 @@
+using Lumi.Remote.Protocol;
+
+namespace Lumi.Mobile.ViewModels;
+
+public sealed partial class MobileShellViewModel : IRemoteChatDetailsSink
+{
+    public bool SupportsChatHeader => Client.SupportsChatHeader;
+
+    /// <summary>This session in a desktop window, whose chats have a header of their own. Null elsewhere.</summary>
+    public MobileShellViewModel? DesktopHeader => IsDesktopHub ? this : null;
+
+    /// <summary>On a phone what still runs has a pill under the bar; a desktop's header has it among its own.</summary>
+    public bool ShowRunningPill => Chat.HasBackgroundActivity && !IsDesktopHub;
+
+    /// <summary>The chat a sub-chat belongs to, at the top of its transcript in a desktop window. A phone's header names it.</summary>
+    public ChatChipViewModel? SubChatOrigin => IsDesktopHub && !Chat.HasEarlierMessages && OpenChatParentId is { } parentId
+        ? new ChatChipViewModel(parentId, OpenChatParentLabel, (_, _) => OpenParentChat())
+        : null;
+
+    public async Task<RemoteChatDetails?> GetChatDetailsAsync(
+        Guid chatId, string part, bool refresh, IReadOnlyCollection<string> openTasks, CancellationToken cancellationToken)
+    {
+        if (!IsConnected)
+            return null;
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        return await Client.GetChatDetailsAsync(chatId, part, refresh, openTasks, linked.Token);
+    }
+}

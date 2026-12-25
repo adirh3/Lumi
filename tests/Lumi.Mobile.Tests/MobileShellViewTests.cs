@@ -1189,7 +1189,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task ReadyBackgroundSessionHasAQuietIndicatorAndAnExplicitStopAction()
+    public async Task WorkLeftRunningHasAPillThatOpensItAndCanStopIt()
     {
         await Run((shell, window) =>
         {
@@ -1212,12 +1212,17 @@ public sealed class MobileShellViewTests
             });
             Layout(window, shell, 1200, 900);
 
-            var indicator = Named(window, "BackgroundSessionStatus");
+            var indicator = Named(window, "HeaderRunningButton");
             Assert.True(indicator.IsEffectivelyVisible);
-            var stop = Assert.IsType<Button>(Named(window, "StopSessionButton"));
-            Assert.Equal(ChatSessionStrings.StopSession, stop.Content);
+            Tap(window, indicator);
+            Pump(window);
+            Assert.True(shell.Chat.IsRunningSheetOpen);
+            var stop = Assert.IsType<Button>(Named(window, "StopBackgroundSession"));
+            Assert.True(stop.IsEffectivelyVisible && stop.IsEnabled);
+            Assert.True(stop.Bounds.Height >= 48, "a finger has to find it");
             Assert.Same(shell.Chat.StopCommand, stop.Command);
-            Assert.True(stop.IsEnabled);
+            shell.Chat.IsRunningSheetOpen = false;
+            Pump(window);
             Assert.False(Assert.IsType<StrataChatComposer>(Named(window, "Composer")).IsBusy);
             Assert.False(Assert.IsType<StrataTypingIndicator>(Named(window, "ChatTyping")).IsActive);
             Assert.Contains(window.GetVisualDescendants().OfType<Control>(), control =>
@@ -4227,7 +4232,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task CopilotCreditsRenderInChatDetailsAndOnTheCompanionCard()
+    public async Task CopilotCreditsRenderOnTheContextCardAndOnTheCompanionCard()
     {
         await Run((shell, window) =>
         {
@@ -4237,11 +4242,15 @@ public sealed class MobileShellViewTests
             Tap(window, Named(window, "HeaderDetailsButton"));
             Pump(window);
             Assert.True(shell.Chat.IsRunSettingsSheetOpen);
-            var details = Named(window, "RunSettingsCopilotUsage");
-            Assert.False(details.IsVisible);
+            var row = Named(window, "RunSettingsContextButton");
+            Assert.False(row.IsEnabled);
 
             // Even without a context limit, the chat may have reportable Copilot usage.
             ApplyUsage(new());
+            Assert.True(row.IsEnabled);
+            shell.Chat.OpenContextFromRunSettingsCommand.Execute(null);
+            Pump(window);
+            var details = Named(window, "ChatCopilotUsageCard");
             Assert.True(details.IsEffectivelyVisible);
             Assert.Contains(Strings("CopilotUsageUnavailable"), Texts(details));
 

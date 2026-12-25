@@ -227,7 +227,7 @@ public partial class ChatView : UserControl
         AddHandler(LostFocusEvent, OnCommentEditorLostFocus);
         AddHandler(KeyDownEvent, OnTranscriptScrollKeyDown, RoutingStrategies.Bubble);
         AddHandler(KeyDownEvent, OnComposerReplyKeyDown, RoutingStrategies.Bubble);
-        InitializeQueuedSends();
+        this.FindControl<QueuedSendsPanel>("QueuedSendsPanel")!.Serve(this.FindControl<StrataChatComposer>("Composer")!);
 
         // The pending-reply card rises into the composer like the other composer chrome, and so do comments.
         foreach (var name in new[] { "ComposerReplyCard", "ComposerCommentsCard" })

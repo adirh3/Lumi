@@ -16,8 +16,8 @@ public sealed record MessageSource
 {
     public static MessageSource None { get; } = new();
 
-    /// <summary>A model's name as the user knows it.</summary>
-    public Func<string, string?>? DisplayModel { get; init; }
+    /// <summary>A model's name as the user knows it, and what stands for one nobody noted.</summary>
+    public Func<string?, string?>? DisplayModel { get; init; }
     public Action<TranscriptItemViewModel>? OpenActions { get; init; }
     /// <summary>A message can be changed now, by those that offer it on the message itself.</summary>
     public Func<UserTurnItemViewModel, bool>? CanEdit { get; init; }

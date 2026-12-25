@@ -578,7 +578,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         return steps.Count > 0 ? steps : null;
     }
 
-    private static RemoteAgentRun ToRun(SubagentToolCallItem agent) => new()
+    internal static RemoteAgentRun ToRun(SubagentToolCallItem agent) => new()
     {
         Id = agent.StableId,
         Name = Clip(agent.DisplayName) ?? "",

@@ -6,6 +6,7 @@ using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -16,13 +17,13 @@ namespace Lumi.Mobile.ViewModels;
 /// </summary>
 public sealed class LaunchpadBadge
 {
-    private readonly ChatIdentityMark? _projectMark;
+    private readonly ChatMark? _projectMark;
 
     private LaunchpadBadge(string? glyph, Guid? projectId, string? iconKey)
     {
         IconKey = string.IsNullOrWhiteSpace(iconKey) ? null : iconKey;
         Glyph = string.IsNullOrWhiteSpace(glyph) ? "✦" : glyph;
-        _projectMark = IconKey is null && projectId is { } id ? new ChatIdentityMark(Glyph, ChatIdentityMark.HueFor(id)) : null;
+        _projectMark = IconKey is null && projectId is { } id ? new ChatMark(Glyph, ChatMark.HueFor(id)) : null;
     }
 
     /// <summary>The icon's key (<see cref="RemoteNewChatExperience.StarterIcons"/>), drawn instead of the place's badge.</summary>
@@ -946,7 +947,7 @@ public sealed partial class MobileShellViewModel
             Id = id,
             Title = title ?? "",
             PlaceTitle = title,
-            Glyph = projectId is not null ? ChatIdentityMark.InitialOf(projectName ?? "")
+            Glyph = projectId is not null ? ChatMark.InitialOf(projectName ?? "")
                 : agentGlyph is { Length: > 0 } && agentGlyph != "◉" ? agentGlyph
                 : "✦",
             ProjectId = projectId,

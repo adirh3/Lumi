@@ -7,11 +7,6 @@
   <data name="SharedFileName" xml:space="preserve"><value>ملف تمت مشاركته</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>تعذر فتح المحتوى المشترك. حاول مشاركته مرة أخرى من التطبيق الآخر.</value></data>
   <data name="SendNow" xml:space="preserve"><value>إرسال الآن</value></data>
-  <data name="QueuedTitle" xml:space="preserve"><value>في قائمة الانتظار</value></data>
-  <data name="QueuedSubtitle" xml:space="preserve"><value>تُرسل عند انتهاء هذا الرد</value></data>
-  <data name="QueuedSteerNow" xml:space="preserve"><value>توجيه الآن</value></data>
-  <data name="QueuedSteerNowHelp" xml:space="preserve"><value>إيصال هذه الرسالة إلى الرد الجاري الآن</value></data>
-  <data name="QueuedRemove" xml:space="preserve"><value>إزالة</value></data>
   <data name="QueuedRemoveFailed" xml:space="preserve"><value>تعذّرت إزالة الرسالة من قائمة الانتظار.</value></data>
   <data name="HoldForSendOptions" xml:space="preserve"><value>أثناء عمل Lumi، اضغط مطولًا لخيارات الإرسال</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>الإرسال باستخدام Enter</value></data>
@@ -34,9 +29,6 @@
   <data name="CopyMessageFailed" xml:space="preserve"><value>تعذّر نسخ الرسالة.</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>جاهز · نشاط في الخلفية</value>
-  </data>
-  <data name="StopSession" xml:space="preserve">
-    <value>إيقاف الجلسة</value>
   </data>
   <data name="Retry" xml:space="preserve">
     <value>إعادة المحاولة</value>
@@ -286,11 +278,6 @@
   <data name="ModelNamed" xml:space="preserve">
     <value>النموذج: {0}</value>
   </data>
-  <data name="ModelSwitchAfterReply" xml:space="preserve"><value>سيتولى {0} العمل بعد هذا الرد</value></data>
-  <data name="ModelSwitchNextMessage" xml:space="preserve"><value>سيتولى {0} العمل مع رسالتك التالية</value></data>
-  <data name="ModelSwitchSwitching" xml:space="preserve"><value>جارٍ التبديل إلى {0}…</value></data>
-  <data name="ModelSwitchApplied" xml:space="preserve"><value>يُستخدم الآن {0}</value></data>
-  <data name="ModelSwitchNow" xml:space="preserve"><value>التبديل الآن</value></data>
   <data name="ModelSwitchFailed" xml:space="preserve"><value>تعذّر تبديل النموذج.</value></data>
   <data name="ProjectNamed" xml:space="preserve">
     <value>المشروع: {0}</value>
@@ -337,9 +324,6 @@
   <data name="ChatDetailsHelp" xml:space="preserve">
     <value>النموذج وجهد الاستدلال والسياق والخطة ومساحة العمل وإجراءات المحادثة</value>
   </data>
-  <data name="BackToYourMessage" xml:space="preserve">
-    <value>العودة إلى رسالتك</value>
-  </data>
   <data name="EarlierActivity" xml:space="preserve">
     <value>نشاط سابق</value>
   </data>
@@ -365,13 +349,9 @@
   <data name="SetupsRequireUpdate" xml:space="preserve">
     <value>حدّث Lumi على حاسوبك لرؤية إعداداتك المعتادة هنا.</value>
   </data>
-  <data name="CopilotUsageTitle" xml:space="preserve"><value>أرصدة Copilot للذكاء الاصطناعي</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>استخدام نماذج GitHub Copilot المُبلّغ عنه في هذه المحادثة</value></data>
   <data name="CopilotUsagePartial" xml:space="preserve"><value>لم يُبلّغ إلا عن جزء من استخدام Copilot في هذه المحادثة.</value></data>
   <data name="CopilotUsageUnavailable" xml:space="preserve"><value>لم يُبلّغ عن الاستخدام في هذه المحادثة.</value></data>
-  <data name="ContextUsed" xml:space="preserve">
-    <value>السياق المستخدم</value>
-  </data>
   <data name="ChooseFirstWorkspace" xml:space="preserve">
     <value>اختر مكان تنفيذ الجولة البرمجية الأولى.</value>
   </data>
@@ -1053,9 +1033,6 @@
   </data>
   <data name="ContextLong" xml:space="preserve">
     <value>سياق طويل</value>
-  </data>
-  <data name="ContextTokens" xml:space="preserve">
-    <value>{0} / {1} من الرموز</value>
   </data>
   <data name="SendRestarted" xml:space="preserve">
     <value>أُعيد تشغيل Lumi قبل تأكيد هذا الإرسال. حدّث نص المحادثة قبل إعادة المحاولة، أو حرّر الرسالة لإرسالها كطلب جديد.</value>
@@ -2352,4 +2329,99 @@
   <data name="MyLumi_InviteTitle" xml:space="preserve"><value>تعرّف على Lumi الخاص بك</value></data>
   <data name="MyLumi_InviteBody" xml:space="preserve"><value>Lumi خاص بك يمكنك مراسلته ببساطة</value></data>
   <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>ليس الآن</value></data>
+  <data name="Chat_ContextWindow_Title" xml:space="preserve"><value>نافذة السياق</value></data>
+  <data name="Chat_ContextWindow_Refresh" xml:space="preserve"><value>تحديث</value></data>
+  <data name="Chat_ContextWindow_CompactNow" xml:space="preserve"><value>ضغط الآن</value></data>
+  <data name="Chat_ContextWindow_CompactDescription" xml:space="preserve"><value>يلخّص سجل الجلسة الأقدم فورًا. يبقى نص المحادثة الظاهر دون تغيير.</value></data>
+  <data name="Chat_ContextWindow_UsedFormat" xml:space="preserve"><value>{0} من {1} مستخدم</value></data>
+  <data name="Chat_ContextWindow_RemainingFormat" xml:space="preserve"><value>{0} متاح</value></data>
+  <data name="Chat_ContextWindow_RingToolTip" xml:space="preserve"><value>نافذة السياق ممتلئة بنسبة {0}% · {1}</value></data>
+  <data name="Chat_ContextWindow_HealthPlenty" xml:space="preserve"><value>مساحة وفيرة</value></data>
+  <data name="Chat_ContextWindow_HealthHealthy" xml:space="preserve"><value>جيد</value></data>
+  <data name="Chat_ContextWindow_HealthFilling" xml:space="preserve"><value>يقترب من الامتلاء</value></data>
+  <data name="Chat_ContextWindow_HealthCompactionSoon" xml:space="preserve"><value>الضغط قريبًا</value></data>
+  <data name="Chat_ContextWindow_HealthThreshold" xml:space="preserve"><value>عند حد الضغط</value></data>
+  <data name="Chat_ContextWindow_AutoCompactionReached" xml:space="preserve"><value>بُلغ حد الضغط التلقائي</value></data>
+  <data name="Chat_ContextWindow_UntilAutoCompaction" xml:space="preserve"><value>{0} قبل الضغط التلقائي</value></data>
+  <data name="Chat_ContextWindow_Conversation" xml:space="preserve"><value>المحادثة</value></data>
+  <data name="Chat_ContextWindow_System" xml:space="preserve"><value>التعليمات</value></data>
+  <data name="Chat_ContextWindow_Tools" xml:space="preserve"><value>الأدوات</value></data>
+  <data name="ContextWindow_Long" xml:space="preserve"><value>طويل</value></data>
+  <data name="ContextWindow_Default" xml:space="preserve"><value>افتراضي</value></data>
+  <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
+  <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>أرصدة Copilot للذكاء الاصطناعي</value></data>
+  <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>خيارات المحادثة</value></data>
+  <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>الانتقال إلى ما يفعله Lumi الآن</value></data>
+  <data name="ChatHeader_AgentWorking" xml:space="preserve"><value>وكيل 1 يعمل</value></data>
+  <data name="ChatHeader_AgentsWorking" xml:space="preserve"><value>{0} من الوكلاء يعملون</value></data>
+  <data name="ChatHeader_StartedToday" xml:space="preserve"><value>بدأت اليوم {0}</value></data>
+  <data name="ChatHeader_StartedYesterday" xml:space="preserve"><value>بدأت أمس {0}</value></data>
+  <data name="ChatHeader_StartedOn" xml:space="preserve"><value>بدأت {0}</value></data>
+  <data name="ChatHeader_OneMessage" xml:space="preserve"><value>رسالة 1</value></data>
+  <data name="ChatHeader_Messages" xml:space="preserve"><value>{0} من الرسائل</value></data>
+  <data name="ChatHeader_OneFile" xml:space="preserve"><value>ملف 1</value></data>
+  <data name="ChatHeader_Files" xml:space="preserve"><value>{0} من الملفات</value></data>
+  <data name="ChatHeader_Running" xml:space="preserve"><value>{0} قيد التشغيل</value></data>
+  <data name="Status_BackgroundRunning" xml:space="preserve"><value>يعمل في الخلفية · {0}</value></data>
+  <data name="Chat_AssistantReady" xml:space="preserve"><value>المساعد جاهز</value></data>
+  <data name="Chat_BackgroundActivity" xml:space="preserve"><value>يتواصل العمل في الخلفية</value></data>
+  <data name="Chat_BackgroundActivityLabel" xml:space="preserve"><value>الخلفية</value></data>
+  <data name="Chat_BackgroundActivityLoading" xml:space="preserve"><value>جارٍ فحص النشاط الجاري…</value></data>
+  <data name="Chat_BackgroundActivityTooltip" xml:space="preserve"><value>أنهى المساعد رده. ما زالت عمليات أو وكلاء في الخلفية نشطة في هذه الجلسة.</value></data>
+  <data name="Chat_StopSession" xml:space="preserve"><value>إيقاف الجلسة</value></data>
+  <data name="Chat_ElapsedMinutesSeconds" xml:space="preserve"><value>{0} د {1:D2} ث</value></data>
+  <data name="Chat_ElapsedHoursMinutes" xml:space="preserve"><value>{0} س {1:D2} د</value></data>
+  <data name="Subagent_StatusRunning" xml:space="preserve"><value>يعمل</value></data>
+  <data name="Git_NoChanges" xml:space="preserve"><value>لا تغييرات</value></data>
+  <data name="Git_OneChange" xml:space="preserve"><value>تغيير 1</value></data>
+  <data name="Git_NChanges" xml:space="preserve"><value>{0} من التغييرات</value></data>
+  <data name="Git_Local" xml:space="preserve"><value>محلي</value></data>
+  <data name="Git_Worktree" xml:space="preserve"><value>شجرة عمل</value></data>
+  <data name="Git_ShowChanges" xml:space="preserve"><value>إظهار التغييرات</value></data>
+  <data name="Git_RefreshTooltip" xml:space="preserve"><value>تحديث حالة git</value></data>
+  <data name="Git_CopyBranch" xml:space="preserve"><value>نسخ اسم الفرع</value></data>
+  <data name="Git_CopyPath" xml:space="preserve"><value>نسخ مسار المجلد</value></data>
+  <data name="Git_HeaderTooltip" xml:space="preserve"><value>مكان عمل هذه المحادثة</value></data>
+  <data name="Git_OneFileChanged" xml:space="preserve"><value>تغير ملف 1</value></data>
+  <data name="Git_NFilesChanged" xml:space="preserve"><value>تغير {0} من الملفات</value></data>
+  <data name="Git_Refreshing" xml:space="preserve"><value>جارٍ تحديث git…</value></data>
+  <data name="Browser_ShowBrowser" xml:space="preserve"><value>إظهار المتصفح</value></data>
+  <data name="MyLumi_MenuTooltip" xml:space="preserve"><value>المزيد</value></data>
+  <data name="MyLumi_MenuEditProfile" xml:space="preserve"><value>تعديل الاسم والوجه</value></data>
+  <data name="MyLumi_MenuStop" xml:space="preserve"><value>إيقاف ما يفعله</value></data>
+  <data name="Git_NewWorktree" xml:space="preserve"><value>شجرة عمل جديدة</value></data>
+  <data name="Git_WorktreeChoice" xml:space="preserve"><value>يبدأ نظيفًا من آخر إيداع</value></data>
+  <data name="Git_DraftTooltip" xml:space="preserve"><value>اختر مكان عمل هذه المحادثة</value></data>
+  <data name="Git_LocalChoice" xml:space="preserve"><value>مجلدك كما هو</value></data>
+  <data name="Chat_BackToYourMessage" xml:space="preserve"><value>العودة إلى رسالتك</value></data>
+  <data name="Chat_QueuedTitle" xml:space="preserve"><value>في قائمة الانتظار</value></data>
+  <data name="Chat_QueuedSubtitle" xml:space="preserve"><value>تُرسل عند انتهاء هذا الرد</value></data>
+  <data name="Chat_QueuedSelectKey" xml:space="preserve"><value>Alt+↑</value></data>
+  <data name="Chat_QueuedSelectHint" xml:space="preserve"><value>للتحديد</value></data>
+  <data name="Chat_QueuedEdit" xml:space="preserve"><value>تعديل</value></data>
+  <data name="Chat_QueuedRemove" xml:space="preserve"><value>إزالة</value></data>
+  <data name="Chat_QueuedSteerNow" xml:space="preserve"><value>توجيه الآن</value></data>
+  <data name="Chat_QueuedSteerNowHelp" xml:space="preserve"><value>إيصال هذه الرسالة إلى الرد الجاري الآن</value></data>
+  <data name="Chat_Pausing" xml:space="preserve"><value>جارٍ الإيقاف المؤقت...</value></data>
+  <data name="Chat_Interrupted" xml:space="preserve"><value>انقطع الرد</value></data>
+  <data name="Chat_Resuming" xml:space="preserve"><value>جارٍ الاستئناف...</value></data>
+  <data name="Chat_PauseDescription" xml:space="preserve"><value>حُفظ تقدمك. استأنف عندما تكون جاهزًا.</value></data>
+  <data name="Chat_PausingDescription" xml:space="preserve"><value>جارٍ مقاطعة التشغيل الحالي وإيقاف العمل المرتبط به.</value></data>
+  <data name="Chat_InterruptedDescription" xml:space="preserve"><value>استأنف من حيث توقفت Lumi، أو أرسل رسالة جديدة.</value></data>
+  <data name="Chat_ResumingDescription" xml:space="preserve"><value>جارٍ إعادة الاتصال بالجلسة للمتابعة من حيث توقفت Lumi.</value></data>
+  <data name="Chat_CancelPausedRun" xml:space="preserve"><value>إلغاء المهمة</value></data>
+  <data name="Chat_Resume" xml:space="preserve"><value>استئناف</value></data>
+  <data name="Chat_ResumeTooltip" xml:space="preserve"><value>المتابعة من حالة المحادثة المحفوظة دون إضافة رسالة.</value></data>
+  <data name="Chat_Pause" xml:space="preserve"><value>إيقاف مؤقت</value></data>
+  <data name="Chat_PauseTooltip" xml:space="preserve"><value>قاطع هذا التشغيل واحتفظ بحالة محادثته. يتابع الاستئناف من تلك الحالة؛ وقد تُعاد محاولة الأوامر المقاطعة.</value></data>
+  <data name="Chat_SkipRemainingConnectors" xml:space="preserve"><value>تخطّي الباقي</value></data>
+  <data name="ModelSwitch_Pending" xml:space="preserve"><value>سيتولى {0} العمل بعد هذا الرد</value></data>
+  <data name="ModelSwitch_NextMessage" xml:space="preserve"><value>سيتولى {0} العمل مع رسالتك التالية</value></data>
+  <data name="ModelSwitch_Switching" xml:space="preserve"><value>جارٍ التبديل إلى {0}…</value></data>
+  <data name="ModelSwitch_Applied" xml:space="preserve"><value>يعمل الآن باستخدام {0}</value></data>
+  <data name="ModelSwitch_SwitchNow" xml:space="preserve"><value>التبديل الآن</value></data>
+  <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>يوقف الخطوة الحالية ويواصل هذا العمل باستخدام {0}</value></data>
+  <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>المحادثة متوقفة مؤقتًا — تبقى مسودتك هنا</value></data>
+  <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>النموذج غير مسجّل</value></data>
 </root>

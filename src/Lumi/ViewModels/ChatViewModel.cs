@@ -1125,18 +1125,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     public string ContextTokenLimitSourceDisplay => CurrentChat is not null && _runtimeStates.TryGetValue(CurrentChat.Id, out var runtime)
         ? runtime.ContextTokenLimitSource.ToString()
         : ContextTokenLimitSource.Unknown.ToString();
-    public int ContextUsagePercent
-        => CalculateBoundedContextUsagePercent(ContextCurrentTokens, ContextTokenLimit);
-    /// <summary>The context ring's arc: how much of the model's window the chat fills, in degrees.</summary>
-    public double ContextUsageSweep => HasContextUsage ? Math.Min(ContextUsagePercent, 99.9) * 3.6 : 0;
-    /// <summary>The window is filling up: the ring warms and says how full it is.</summary>
-    public bool IsContextUsageHigh => HasContextUsage && ContextUsagePercent >= 75;
-    public string ContextRingToolTip => HasContextUsage
-        ? string.Format(Loc.Culture, Loc.Chat_ContextWindow_RingToolTip, ContextUsagePercent, ContextUsageDisplay)
-        : Loc.Chat_ContextWindow_Title;
-    public string ContextUsageDisplay => HasContextUsage
-        ? $"{FormatTokenCount(ContextCurrentTokens)} / {FormatTokenCount(ContextTokenLimit)}"
-        : "";
+    public int ContextUsagePercent => ContextWindowWords.Percent(ContextCurrentTokens, ContextTokenLimit);
+    public double ContextUsageSweep => ContextWindowWords.Sweep(ContextCurrentTokens, ContextTokenLimit);
+    public bool IsContextUsageHigh => ContextWindowWords.IsHigh(ContextCurrentTokens, ContextTokenLimit);
+    public string ContextRingToolTip => ContextWindowWords.RingTip(ContextCurrentTokens, ContextTokenLimit);
+    public string ContextUsageDisplay => ContextWindowWords.OfLimit(ContextCurrentTokens, ContextTokenLimit);
 
     partial void OnTotalInputTokensChanged(long value) { NotifyTokenPropertiesChanged(); }
     partial void OnTotalOutputTokensChanged(long value) { NotifyTokenPropertiesChanged(); }
@@ -1154,19 +1147,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasContextUsage));
         OnPropertyChanged(nameof(ContextTokenLimitSourceDisplay));
         OnPropertyChanged(nameof(ContextUsagePercent));
-        OnPropertyChanged(nameof(ContextUsageDisplay));
         OnPropertyChanged(nameof(ContextUsageSweep));
         OnPropertyChanged(nameof(IsContextUsageHigh));
         OnPropertyChanged(nameof(ContextRingToolTip));
+        OnPropertyChanged(nameof(ContextUsageDisplay));
         NotifyContextUsageDerivedPropertiesChanged();
     }
-
-    private static string FormatTokenCount(long tokens) => tokens switch
-    {
-        < 1_000 => $"{tokens}",
-        < 1_000_000 => Loc.Get(nameof(Loc.ModelPicker_CompactThousands), (tokens / 1_000.0).ToString("0.#", Loc.Culture)),
-        _ => Loc.Get(nameof(Loc.ModelPicker_CompactMillions), (tokens / 1_000_000.0).ToString("0.##", Loc.Culture))
-    };
 
     private static long NormalizeTokenCount(double tokens)
     {
@@ -1456,15 +1442,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         var normalized = Math.Max(currentTokens, 0);
         return tokenLimit > 0 ? Math.Min(normalized, tokenLimit) : normalized;
-    }
-
-    internal static int CalculateBoundedContextUsagePercent(long currentTokens, long tokenLimit)
-    {
-        if (tokenLimit <= 0)
-            return 0;
-
-        var percent = Math.Round(100.0 * Math.Max(currentTokens, 0) / tokenLimit);
-        return (int)Math.Clamp(percent, 0, 100);
     }
 
     public ObservableCollection<ChatMessageViewModel> Messages { get; } = [];

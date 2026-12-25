@@ -12,50 +12,19 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
 /// <summary>A project's identity on the launchpad: its initial on a tint of its own hue.</summary>
 public sealed record LaunchpadProjectBadge(Guid ProjectId, string Initial, IBrush Foreground, IBrush Background)
 {
-    // Mid-tone hues read on both the dark and the light island, like chat tag colors do. Amber is
-    // left out: on the launchpad it means "waiting on you".
-    private static readonly Color[] Hues =
-    [
-        Color.Parse("#818CF8"),
-        Color.Parse("#34D399"),
-        Color.Parse("#F472B6"),
-        Color.Parse("#38BDF8"),
-        Color.Parse("#A78BFA"),
-        Color.Parse("#2DD4BF"),
-    ];
-
-    private static int HueIndex(Guid projectId) => (int)((uint)projectId.GetHashCode() % (uint)Hues.Length);
-
-    /// <summary>The project's own hue, shared by every surface that shows its identity.</summary>
-    internal static Color HueFor(Guid projectId) => Hues[HueIndex(projectId)];
-
     internal static LaunchpadProjectBadge For(Project project)
     {
-        var hue = HueFor(project.Id);
-        return new LaunchpadProjectBadge(
-            project.Id,
-            InitialOf(project.Name),
-            new SolidColorBrush(hue).ToImmutable(),
-            new SolidColorBrush(Color.FromArgb(0x2E, hue.R, hue.G, hue.B)).ToImmutable());
-    }
-
-    internal static string InitialOf(string name)
-    {
-        var trimmed = name.Trim();
-        if (trimmed.Length == 0)
-            return "•";
-
-        var first = System.Globalization.StringInfo.GetNextTextElement(trimmed);
-        return first.ToUpper(Loc.Culture);
+        var mark = new ChatMark(ChatMark.InitialOf(project.Name), ChatMark.HueFor(project.Id));
+        return new LaunchpadProjectBadge(project.Id, mark.Glyph, mark.Foreground, mark.Background);
     }
 }
-
 /// <summary>A chat waiting on the user, in the launchpad's "needs you" list; updated in place while shown.</summary>
 public sealed partial class LaunchpadChatItem : ObservableObject
 {

@@ -7,11 +7,6 @@
   <data name="SharedFileName" xml:space="preserve"><value>共享的文件</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>无法打开共享内容。请尝试从其他应用重新共享。</value></data>
   <data name="SendNow" xml:space="preserve"><value>立即发送</value></data>
-  <data name="QueuedTitle" xml:space="preserve"><value>已排队</value></data>
-  <data name="QueuedSubtitle" xml:space="preserve"><value>此回复结束后发送</value></data>
-  <data name="QueuedSteerNow" xml:space="preserve"><value>立即引导</value></data>
-  <data name="QueuedSteerNowHelp" xml:space="preserve"><value>立即将此消息用于引导正在进行的回复</value></data>
-  <data name="QueuedRemove" xml:space="preserve"><value>移除</value></data>
   <data name="QueuedRemoveFailed" xml:space="preserve"><value>无法移除已排队的消息。</value></data>
   <data name="HoldForSendOptions" xml:space="preserve"><value>Lumi 工作时，长按打开发送选项</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>按 Enter 发送</value></data>
@@ -30,9 +25,6 @@
   <data name="CopyMessageFailed" xml:space="preserve"><value>无法复制消息。</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>已就绪 · 有后台活动</value>
-  </data>
-  <data name="StopSession" xml:space="preserve">
-    <value>停止会话</value>
   </data>
   <data name="Retry" xml:space="preserve"><value>重试</value></data>
   <data name="TryAgain" xml:space="preserve"><value>重试</value></data>
@@ -118,11 +110,6 @@
   <data name="RemoveNamed" xml:space="preserve"><value>移除 {0}</value></data>
   <data name="ChatDetailsNamed" xml:space="preserve"><value>聊天详情：{0}</value></data>
   <data name="ModelNamed" xml:space="preserve"><value>模型：{0}</value></data>
-  <data name="ModelSwitchAfterReply" xml:space="preserve"><value>此回复结束后将使用 {0}</value></data>
-  <data name="ModelSwitchNextMessage" xml:space="preserve"><value>发送下一条消息时将使用 {0}</value></data>
-  <data name="ModelSwitchSwitching" xml:space="preserve"><value>正在切换到 {0}…</value></data>
-  <data name="ModelSwitchApplied" xml:space="preserve"><value>当前使用 {0}</value></data>
-  <data name="ModelSwitchNow" xml:space="preserve"><value>立即切换</value></data>
   <data name="ModelSwitchFailed" xml:space="preserve"><value>无法切换模型。</value></data>
   <data name="ProjectNamed" xml:space="preserve"><value>项目：{0}</value></data>
   <data name="AgentNamed" xml:space="preserve"><value>智能体：{0}</value></data>
@@ -139,7 +126,6 @@
   <data name="ConnectionNamed" xml:space="preserve"><value>连接：{0}</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>分享回答</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>模型、推理强度、上下文、计划、工作区和聊天操作</value></data>
-  <data name="BackToYourMessage" xml:space="preserve"><value>返回你的消息</value></data>
   <data name="EarlierActivity" xml:space="preserve"><value>更早的活动</value></data>
   <data name="ReturnToLatest" xml:space="preserve"><value>返回最新位置</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>正在加载对话</value></data>
@@ -149,8 +135,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>将此内容添加到消息中</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>插入</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>更新计算机上的 Lumi，即可在此查看常用配置。</value></data>
-  <data name="ContextUsed" xml:space="preserve"><value>上下文用量</value></data>
-  <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 点数</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>此聊天中报告的 GitHub Copilot 模型用量</value></data>
   <data name="CopilotUsagePartial" xml:space="preserve"><value>此聊天仅报告了部分 Copilot 用量。</value></data>
   <data name="CopilotUsageUnavailable" xml:space="preserve"><value>此聊天未报告用量。</value></data>
@@ -382,7 +366,6 @@
   <data name="EffortMax" xml:space="preserve"><value>最高</value></data>
   <data name="ContextDefault" xml:space="preserve"><value>默认</value></data>
   <data name="ContextLong" xml:space="preserve"><value>长上下文</value></data>
-  <data name="ContextTokens" xml:space="preserve"><value>{0} / {1} 个令牌</value></data>
   <data name="SendRestarted" xml:space="preserve"><value>Lumi 在确认此次发送前已重启。请刷新记录后再重试，或编辑消息，将其作为新请求发送。</value></data>
   <data name="SendReplayUnavailable" xml:space="preserve"><value>Lumi 已无法安全重试此次发送。请刷新聊天以确认结果，或在再次发送前编辑消息。</value></data>
   <data name="SendMessageFailed" xml:space="preserve"><value>Lumi 无法发送该消息。</value></data>
@@ -1076,4 +1059,99 @@
   <data name="MyLumi_InviteTitle" xml:space="preserve"><value>认识我的 Lumi</value></data>
   <data name="MyLumi_InviteBody" xml:space="preserve"><value>一个专属于你、随时可以发消息的 Lumi</value></data>
   <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>以后再说</value></data>
+  <data name="Chat_ContextWindow_Title" xml:space="preserve"><value>上下文窗口</value></data>
+  <data name="Chat_ContextWindow_Refresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="Chat_ContextWindow_CompactNow" xml:space="preserve"><value>立即压缩</value></data>
+  <data name="Chat_ContextWindow_CompactDescription" xml:space="preserve"><value>立即总结较早的会话记录。可见的聊天记录保持不变。</value></data>
+  <data name="Chat_ContextWindow_UsedFormat" xml:space="preserve"><value>已用 {0}/{1}</value></data>
+  <data name="Chat_ContextWindow_RemainingFormat" xml:space="preserve"><value>可用 {0}</value></data>
+  <data name="Chat_ContextWindow_RingToolTip" xml:space="preserve"><value>上下文窗口已满 {0}% · {1}</value></data>
+  <data name="Chat_ContextWindow_HealthPlenty" xml:space="preserve"><value>空间充足</value></data>
+  <data name="Chat_ContextWindow_HealthHealthy" xml:space="preserve"><value>良好</value></data>
+  <data name="Chat_ContextWindow_HealthFilling" xml:space="preserve"><value>逐渐填满</value></data>
+  <data name="Chat_ContextWindow_HealthCompactionSoon" xml:space="preserve"><value>即将压缩</value></data>
+  <data name="Chat_ContextWindow_HealthThreshold" xml:space="preserve"><value>已达压缩阈值</value></data>
+  <data name="Chat_ContextWindow_AutoCompactionReached" xml:space="preserve"><value>已达到自动压缩阈值</value></data>
+  <data name="Chat_ContextWindow_UntilAutoCompaction" xml:space="preserve"><value>距离自动压缩还剩 {0}</value></data>
+  <data name="Chat_ContextWindow_Conversation" xml:space="preserve"><value>对话</value></data>
+  <data name="Chat_ContextWindow_System" xml:space="preserve"><value>指令</value></data>
+  <data name="Chat_ContextWindow_Tools" xml:space="preserve"><value>工具</value></data>
+  <data name="ContextWindow_Long" xml:space="preserve"><value>长</value></data>
+  <data name="ContextWindow_Default" xml:space="preserve"><value>默认</value></data>
+  <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
+  <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 点数</value></data>
+  <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>聊天选项</value></data>
+  <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>跳转到 Lumi 当前正在做的事</value></data>
+  <data name="ChatHeader_AgentWorking" xml:space="preserve"><value>1 个智能体正在工作</value></data>
+  <data name="ChatHeader_AgentsWorking" xml:space="preserve"><value>{0} 个智能体正在工作</value></data>
+  <data name="ChatHeader_StartedToday" xml:space="preserve"><value>今天 {0} 开始</value></data>
+  <data name="ChatHeader_StartedYesterday" xml:space="preserve"><value>昨天 {0} 开始</value></data>
+  <data name="ChatHeader_StartedOn" xml:space="preserve"><value>开始于 {0}</value></data>
+  <data name="ChatHeader_OneMessage" xml:space="preserve"><value>1 条消息</value></data>
+  <data name="ChatHeader_Messages" xml:space="preserve"><value>{0} 条消息</value></data>
+  <data name="ChatHeader_OneFile" xml:space="preserve"><value>1 个文件</value></data>
+  <data name="ChatHeader_Files" xml:space="preserve"><value>{0} 个文件</value></data>
+  <data name="ChatHeader_Running" xml:space="preserve"><value>{0} 个运行中</value></data>
+  <data name="Status_BackgroundRunning" xml:space="preserve"><value>正在后台运行 · {0}</value></data>
+  <data name="Chat_AssistantReady" xml:space="preserve"><value>助手已就绪</value></data>
+  <data name="Chat_BackgroundActivity" xml:space="preserve"><value>后台工作仍在继续</value></data>
+  <data name="Chat_BackgroundActivityLabel" xml:space="preserve"><value>后台</value></data>
+  <data name="Chat_BackgroundActivityLoading" xml:space="preserve"><value>正在检查运行中的活动…</value></data>
+  <data name="Chat_BackgroundActivityTooltip" xml:space="preserve"><value>助手已完成回复。此会话中的后台进程或智能体仍在活动。</value></data>
+  <data name="Chat_StopSession" xml:space="preserve"><value>停止会话</value></data>
+  <data name="Chat_ElapsedMinutesSeconds" xml:space="preserve"><value>{0}分 {1:D2}秒</value></data>
+  <data name="Chat_ElapsedHoursMinutes" xml:space="preserve"><value>{0}小时 {1:D2}分</value></data>
+  <data name="Subagent_StatusRunning" xml:space="preserve"><value>工作中</value></data>
+  <data name="Git_NoChanges" xml:space="preserve"><value>无更改</value></data>
+  <data name="Git_OneChange" xml:space="preserve"><value>1 项更改</value></data>
+  <data name="Git_NChanges" xml:space="preserve"><value>{0} 项更改</value></data>
+  <data name="Git_Local" xml:space="preserve"><value>本地</value></data>
+  <data name="Git_Worktree" xml:space="preserve"><value>工作树</value></data>
+  <data name="Git_ShowChanges" xml:space="preserve"><value>显示更改</value></data>
+  <data name="Git_RefreshTooltip" xml:space="preserve"><value>刷新 Git 状态</value></data>
+  <data name="Git_CopyBranch" xml:space="preserve"><value>复制分支名称</value></data>
+  <data name="Git_CopyPath" xml:space="preserve"><value>复制目录路径</value></data>
+  <data name="Git_HeaderTooltip" xml:space="preserve"><value>此聊天的工作位置</value></data>
+  <data name="Git_OneFileChanged" xml:space="preserve"><value>1 个文件已更改</value></data>
+  <data name="Git_NFilesChanged" xml:space="preserve"><value>{0} 个文件已更改</value></data>
+  <data name="Git_Refreshing" xml:space="preserve"><value>正在刷新 Git…</value></data>
+  <data name="Browser_ShowBrowser" xml:space="preserve"><value>显示浏览器</value></data>
+  <data name="MyLumi_MenuTooltip" xml:space="preserve"><value>更多</value></data>
+  <data name="MyLumi_MenuEditProfile" xml:space="preserve"><value>编辑名字和头像</value></data>
+  <data name="MyLumi_MenuStop" xml:space="preserve"><value>停止当前操作</value></data>
+  <data name="Git_NewWorktree" xml:space="preserve"><value>新工作树</value></data>
+  <data name="Git_WorktreeChoice" xml:space="preserve"><value>从上次提交的干净状态开始</value></data>
+  <data name="Git_DraftTooltip" xml:space="preserve"><value>选择此聊天的工作位置</value></data>
+  <data name="Git_LocalChoice" xml:space="preserve"><value>使用你的文件夹，保持原样</value></data>
+  <data name="Chat_BackToYourMessage" xml:space="preserve"><value>返回你的消息</value></data>
+  <data name="Chat_QueuedTitle" xml:space="preserve"><value>已排队</value></data>
+  <data name="Chat_QueuedSubtitle" xml:space="preserve"><value>此回复结束后发送</value></data>
+  <data name="Chat_QueuedSelectKey" xml:space="preserve"><value>Alt+↑</value></data>
+  <data name="Chat_QueuedSelectHint" xml:space="preserve"><value>选择</value></data>
+  <data name="Chat_QueuedEdit" xml:space="preserve"><value>编辑</value></data>
+  <data name="Chat_QueuedRemove" xml:space="preserve"><value>移除</value></data>
+  <data name="Chat_QueuedSteerNow" xml:space="preserve"><value>立即引导</value></data>
+  <data name="Chat_QueuedSteerNowHelp" xml:space="preserve"><value>立即将此消息用于引导正在进行的回复</value></data>
+  <data name="Chat_Pausing" xml:space="preserve"><value>正在暂停...</value></data>
+  <data name="Chat_Interrupted" xml:space="preserve"><value>回复已中断</value></data>
+  <data name="Chat_Resuming" xml:space="preserve"><value>正在继续...</value></data>
+  <data name="Chat_PauseDescription" xml:space="preserve"><value>进度已保留。准备好后即可继续。</value></data>
+  <data name="Chat_PausingDescription" xml:space="preserve"><value>正在中断当前运行并停止其附属工作。</value></data>
+  <data name="Chat_InterruptedDescription" xml:space="preserve"><value>继续 Lumi 尚未完成的回复，或发送新消息。</value></data>
+  <data name="Chat_ResumingDescription" xml:space="preserve"><value>正在重新连接会话，以继续 Lumi 尚未完成的回复。</value></data>
+  <data name="Chat_CancelPausedRun" xml:space="preserve"><value>取消任务</value></data>
+  <data name="Chat_Resume" xml:space="preserve"><value>继续</value></data>
+  <data name="Chat_ResumeTooltip" xml:space="preserve"><value>从保存的对话状态继续，不添加消息。</value></data>
+  <data name="Chat_Pause" xml:space="preserve"><value>暂停</value></data>
+  <data name="Chat_PauseTooltip" xml:space="preserve"><value>中断本次运行并保留对话状态。继续时会从该状态恢复；中断的命令可能会重试。</value></data>
+  <data name="Chat_SkipRemainingConnectors" xml:space="preserve"><value>跳过剩余项</value></data>
+  <data name="ModelSwitch_Pending" xml:space="preserve"><value>{0} 将在此回复后接手</value></data>
+  <data name="ModelSwitch_NextMessage" xml:space="preserve"><value>{0} 将从你的下一条消息开始接手</value></data>
+  <data name="ModelSwitch_Switching" xml:space="preserve"><value>正在切换到 {0}…</value></data>
+  <data name="ModelSwitch_Applied" xml:space="preserve"><value>现在使用 {0}</value></data>
+  <data name="ModelSwitch_SwitchNow" xml:space="preserve"><value>立即切换</value></data>
+  <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>停止当前步骤，并使用 {0} 继续这项工作</value></data>
+  <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>聊天已暂停 — 草稿会保留在这里</value></data>
+  <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>未记录模型</value></data>
 </root>

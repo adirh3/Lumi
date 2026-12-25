@@ -1,0 +1,326 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:sa="using:StrataTheme.Animation"
+        xmlns:lc="using:Lumi.Views.Controls"
+        xmlns:ui="using:Lumi.UI">
+  <!-- The floating header over a chat, on this PC and from another one: glass pills on a layer named ChatHeaderLayer. -->
+  <Style Selector="lc|HeaderEdge">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="sc|StrataChatShell:content-under-header lc|HeaderEdge">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- Glass pills: StrataGlassButton frosts what passes beneath each pill's tint. -->
+  <Style Selector="#ChatHeaderLayer Button.header-pill">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="36" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer Button.header-pill /template/ Border#PART_Surface">
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="BoxShadow" Value="0 6 18 -6 #33000000" />
+  </Style>
+  <!-- A pill only frosts while history passes beneath it; at rest there is nothing to blur. -->
+  <Style Selector="#ChatHeaderLayer Button.header-pill /template/ sc|StrataBackdropBlur#PART_Backdrop">
+    <Setter Property="BlurRadius" Value="0" />
+    <Setter Property="Saturation" Value="1.3" />
+  </Style>
+  <Style Selector="sc|StrataChatShell:content-under-header Button.header-pill /template/ sc|StrataBackdropBlur#PART_Backdrop">
+    <Setter Property="BlurRadius" Value="14" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer sc|StrataBackdropBlur.header-pill-frost">
+    <Setter Property="BlurRadius" Value="0" />
+    <Setter Property="Saturation" Value="1.3" />
+  </Style>
+  <Style Selector="sc|StrataChatShell:content-under-header sc|StrataBackdropBlur.header-pill-frost">
+    <Setter Property="BlurRadius" Value="14" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer Button.header-pill:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillHover}" />
+    <Setter Property="BoxShadow" Value="0 8 22 -6 #40000000" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer Button.header-pill:pressed /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillPressed}" />
+    <Setter Property="BoxShadow" Value="0 3 10 -4 #2A000000" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer Button.header-pill:pointerover /template/ Border#PART_Aurora">
+    <Setter Property="Opacity" Value="0" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer TextBlock.header-pill-text">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- My Lumi's identity pill: a face, a name and what it is doing now, like the chat's title pill. -->
+  <Style Selector="#ChatHeaderLayer Button.header-pill.companion-identity">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Padding" Value="5,0,14,0" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer TextBlock.companion-status">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer TextBlock.companion-status.active">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+
+  <!-- Split pills: one piece of glass holding two buttons, lit one at a time like the tools. The title
+       pill holds the chat and how full its context window is; the git pill holds the checkout and what
+       changed. Each half opens its own card. -->
+  <Style Selector="#ChatHeaderLayer Button.header-seg">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="11,0" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="ToolTip.Placement" Value="Bottom" />
+    <Setter Property="ToolTip.VerticalOffset" Value="8" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer Button.header-seg /template/ Border#PART_Surface">
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer Border.header-seg-divider">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Margin" Value="2,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillBorder}" />
+  </Style>
+
+  <!-- Title pill: the chat's mark, title and project. It opens the chat's menu. -->
+  <Style Selector="Button.header-seg#ChatTitleButton">
+    <Setter Property="Padding" Value="3,0,10,0" />
+    <Setter Property="MaxWidth" Value="600" />
+  </Style>
+  <Style Selector="Button.header-seg#ChatTitleButton.no-mark,
+                   Panel#ChatHeaderLayer.plain-title Button#ChatTitleButton">
+    <Setter Property="Padding" Value="12,0,10,0" />
+  </Style>
+  <Style Selector="Button#ChatTitleButton.no-mark Panel#ChatTitleMark,
+                   Panel#ChatHeaderLayer.plain-title Panel#ChatTitleMark,
+                   Panel#ChatHeaderLayer.plain-title Button#ChatTitleButton PathIcon.header-chevron">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <!-- The title takes the free row, and gives way only while the live pill needs room beside it. -->
+  <Style Selector="sc|StrataChatShell:scrolled-away Panel#ChatHeaderLayer.busy Button#ChatTitleButton">
+    <Setter Property="MaxWidth" Value="340" />
+  </Style>
+  <Style Selector="sc|StrataChatShell:scrolled-away Panel#ChatHeaderLayer.busy.compact Button#ChatTitleButton">
+    <Setter Property="MaxWidth" Value="170" />
+  </Style>
+
+  <!-- The title pill's second half: how full the context window is. A fill level, not a spinner: a filled
+       wedge inside a hairline ring (the arc's stroke is as wide as its radius, so it paints a pie). It is
+       quiet until the window fills up; then it warms and gives its percentage. -->
+  <Style Selector="Button.header-seg#ContextWindowButton">
+    <Setter Property="Padding" Value="8,0,9,0" />
+  </Style>
+  <Style Selector="Button#ContextWindowButton:pointerover lc|ContextGauge:not(.high) Arc">
+    <Setter Property="Stroke" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="#ContextWindowButton TextBlock.context-ring-text">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="#ChatTitleButton Border.chat-mark">
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="CornerRadius" Value="13" />
+  </Style>
+  <Style Selector="#ChatTitleButton TextBlock.chat-mark-glyph">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="#ChatTitleButton Border.chat-mark-status">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="HorizontalAlignment" Value="Right" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Margin" Value="0,0,-2,-2" />
+    <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.SurfaceOverlay}" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.55" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
+    <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="TextBlock#ChatTitleText.header-title-text">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <!-- Plain text beside the title rather than inline runs: runs create glyph runs even in the drawing-free
+       headless tests, and Avalonia's GlyphRun keeps the first renderer it sees for the whole test process. -->
+  <Style Selector="#ChatTitleButton TextBlock.header-project-text">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="8,1,0,0" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer PathIcon.header-chevron">
+    <Setter Property="Width" Value="10" />
+    <Setter Property="Height" Value="10" />
+    <Setter Property="Margin" Value="9,1,0,0" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+
+  <!-- Live pill: only while Lumi works and the live step is scrolled out of view. A click jumps back. -->
+  <Style Selector="Button.header-pill#HeaderLiveStatusButton">
+    <Setter Property="IsVisible" Value="False" />
+    <Setter Property="Padding" Value="13,0,12,0" />
+    <Setter Property="ToolTip.Tip" Value="{ui:Str ChatHeader_JumpToLive}" />
+  </Style>
+  <Style Selector="sc|StrataChatShell:scrolled-away Button#HeaderLiveStatusButton.busy">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="Button#HeaderLiveStatusButton TextBlock.header-pill-text">
+    <Setter Property="MaxWidth" Value="360" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderLiveStatusButton TextBlock.header-pill-text">
+    <Setter Property="MaxWidth" Value="250" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton">
+    <Setter Property="Width" Value="36" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton TextBlock.header-pill-text,
+                   Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton lc|LiveDot">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton PathIcon.header-live-arrow">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="#ChatHeaderLayer PathIcon.header-live-arrow">
+    <Setter Property="Width" Value="11" />
+    <Setter Property="Height" Value="11" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+
+  <!-- Running pill: what still runs in this chat. While Lumi replies it shows the agents at work and opens
+       their page in the Workspace; once Lumi is ready it shows everything still running (a command wears a
+       terminal) and opens a card that lists it, with Stop session. -->
+  <Style Selector="Button.header-pill#HeaderRunningButton">
+    <Setter Property="Padding" Value="6,0,13,0" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderRunningButton">
+    <Setter Property="Padding" Value="6,0" />
+  </Style>
+  <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderRunningButton > lc|RunningWorkLabel > TextBlock.header-pill-text">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <!-- The checkout: a tile in the project's hue with a branch, the branch in monospace, then where the
+       chat runs. In the header it is the git pill's first half; on a new chat's composer, a chip. The
+       branch breathes while git refreshes. What changed reads in diff colours. -->
+  <Style Selector="Button.header-seg#HeaderGitButton">
+    <Setter Property="Padding" Value="4,0,10,0" />
+  </Style>
+  <Style Selector="Button.header-seg#HeaderGitChangesButton">
+    <Setter Property="Padding" Value="10,0,11,0" />
+  </Style>
+
+  <!-- Tools pill: the chat's browser, desktop and Workspace toggles on one piece of glass. -->
+  <Style Selector="#ChatHeaderLayer Border.header-tools">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="Padding" Value="2,0" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="0 6 18 -6 #33000000" />
+  </Style>
+  <Style Selector="#HeaderToolsPill Button.header-tool">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="#HeaderToolsPill Button.header-tool PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <!-- One tool lights at a time: the one whose page the Workspace shows. -->
+  <Style Selector="#HeaderToolsPill Button.header-tool.open">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
+  <Style Selector="#HeaderToolsPill Button.header-tool.open PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+
+  <!-- Signs of life, as in the bar: hovering a tool moves its icon the way the thing moves. The globe
+       tips onto its axis and the screen rises on its stand, both overshooting slightly; the
+       Workspace's panels trade places, ending where they began. Off when animations are off. -->
+  <Style Selector="PathIcon#BrowserToggleIcon.tool-globe">
+    <Setter Property="RenderTransform" Value="rotate(0deg) scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="#HeaderToolsPill PathIcon.tool-screen">
+    <Setter Property="RenderTransformOrigin" Value="50%,94%" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="PathIcon#WorkspaceToggleIcon.tool-panels">
+    <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.5" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="#HeaderToolsPill Border.header-tools:not(.motion-disabled) Button.header-tool:pointerover PathIcon.tool-globe">
+    <Setter Property="RenderTransform" Value="rotate(-23.5deg) scale(1.1)" />
+  </Style>
+  <Style Selector="#HeaderToolsPill Border.header-tools:not(.motion-disabled) Button.header-tool:pointerover PathIcon.tool-screen">
+    <Setter Property="RenderTransform" Value="scale(1.14)" />
+  </Style>
+  <Style Selector="#HeaderToolsPill Border.header-tools:not(.motion-disabled) Button.header-tool:pointerover PathIcon.tool-panels">
+    <Setter Property="RenderTransform" Value="rotate(180deg)" />
+  </Style>
+</Styles>

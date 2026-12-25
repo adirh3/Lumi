@@ -9,7 +9,7 @@ using StrataTheme.Diff;
 namespace Lumi.Services.Remote;
 
 internal sealed record RemoteGitScope(
-    Guid ChatId, Guid? ProjectId, string Label, string ScopeId, bool UsesWorktree, string? Repository);
+    Guid ChatId, Guid? ProjectId, string Label, string ScopeId, bool UsesWorktree, string? Repository, string? Directory = null);
 
 internal static class RemoteGitChangesService
 {
@@ -34,7 +34,28 @@ internal static class RemoteGitChangesService
         var scopeId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{chat.Id}\n{chat.ProjectId}\n{chat.WorktreePath}\n{directory}\n{root}")));
         return new(chat.Id, chat.ProjectId,
-            RemoteProtocol.TruncateForMobile(label, 1024)!, scopeId, usesWorktree, root);
+            RemoteProtocol.TruncateForMobile(label, 1024)!, scopeId, usesWorktree, root, directory);
+    }
+
+    /// <summary>Where the chat works, as its header's pill shows it. Null when that is no repository.</summary>
+    internal static async Task<RemoteCheckout?> GetCheckoutAsync(RemoteGitScope scope, CancellationToken cancellationToken)
+    {
+        if (scope is not { Repository: { } repository, Directory: { } directory })
+            return null;
+
+        var branch = GitService.GetCurrentBranchAsync(repository, cancellationToken);
+        var changes = await GitService.GetReadOnlyChangesAsync(
+            repository, RemoteProtocol.GitFileLimit, cancellationToken, includeLineStatistics: true).ConfigureAwait(false);
+        return new RemoteCheckout
+        {
+            Branch = await branch.ConfigureAwait(false),
+            Folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)) is { Length: > 0 } name ? name : directory,
+            Path = directory,
+            IsWorktree = scope.UsesWorktree,
+            ChangedFiles = changes.Files.Count,
+            LinesAdded = changes.Files.Sum(static file => file.HasLineStatistics ? file.LinesAdded : 0),
+            LinesRemoved = changes.Files.Sum(static file => file.HasLineStatistics ? file.LinesRemoved : 0)
+        };
     }
 
     internal static async Task<RemoteGitChanges> GetChangesAsync(

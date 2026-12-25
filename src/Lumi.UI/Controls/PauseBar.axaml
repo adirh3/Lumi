@@ -1,0 +1,77 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.PauseBar"
+        x:DataType="ui:IContinuation"
+        TextOptions.TextRenderingMode="Antialias"
+        Classes="pause-bar"
+        Classes.pending="{Binding IsContinuationPending}"
+        Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}"
+        IsVisible="{Binding ShowContinuationStatus}"
+        AutomationProperties.Name="{Binding PauseStatusTitle}"
+        AutomationProperties.HelpText="{Binding PauseStatusDescription}">
+  <!-- Resume is offered for a pause or an unfinished reply. Only a pause holds new sends. A disc whose rim breathes
+       slowly, like a standby light, while the chat holds; what happened; and the way on, with Resume the one accent.
+       While the chat is still pausing, the Strata line runs along its foot instead, as under any work in progress. -->
+  <Panel>
+    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="11" Margin="10,9,9,9">
+      <Panel VerticalAlignment="Center">
+        <Border Classes="pause-badge-disc">
+          <Panel>
+            <PathIcon Classes="pause-badge-glyph"
+                      IsVisible="{Binding !IsResumePending}"
+                      Data="{StaticResource Icon.Pause}" />
+            <sc:StrataLineIcon Classes="resume-badge-glyph"
+                               IsVisible="{Binding IsResumePending}"
+                               Data="{x:Static sc:StrataIcons.Retry}" />
+          </Panel>
+        </Border>
+        <Border Classes="pause-badge-rim" />
+      </Panel>
+      <StackPanel Grid.Column="1" Spacing="2" MinWidth="0" VerticalAlignment="Center">
+        <TextBlock x:Name="ChatPauseStatusTitle"
+                   Classes="pause-bar-title"
+                   Text="{Binding PauseStatusTitle}" />
+        <TextBlock x:Name="ChatPauseStatusDescription"
+                   Classes="pause-bar-description"
+                   Text="{Binding PauseStatusDescription}" />
+      </StackPanel>
+      <StackPanel Classes="pause-bar-actions" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+        <Button x:Name="StopPausedChatButton"
+                Classes="subtle pause-bar-action pause-bar-cancel"
+                IsVisible="{Binding IsPaused}"
+                Command="{Binding StopGenerationCommand}"
+                Content="{ui:Str Chat_CancelPausedRun}"
+                AutomationProperties.Name="{ui:Str Chat_CancelPausedRun}"
+                Focusable="True" />
+        <Button x:Name="ResumeChatButton"
+                Classes="accent pause-bar-action pause-bar-resume"
+                IsVisible="{Binding !IsResumePending}"
+                Command="{Binding ResumeChatCommand}"
+                ToolTip.Tip="{ui:Str Chat_ResumeTooltip}"
+                ToolTip.Placement="Top"
+                ToolTip.VerticalOffset="-6"
+                AutomationProperties.Name="{ui:Str Chat_Resume}"
+                AutomationProperties.HelpText="{ui:Str Chat_ResumeTooltip}"
+                Focusable="True">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <PathIcon Classes="resume-glyph" Data="{StaticResource Icon.Play}" />
+            <TextBlock Text="{ui:Str Chat_Resume}" />
+          </StackPanel>
+        </Button>
+        <Button x:Name="SkipResumingConnectors"
+                Classes="subtle"
+                Content="{ui:Str Chat_SkipRemainingConnectors}"
+                Command="{Binding SkipConnectorStartupCommand}"
+                IsVisible="{Binding SkipConnectorStartupCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <sc:StrataTypingIndicator x:Name="ResumeChatProgressIndicator"
+                                  IsVisible="{Binding IsResumePending}"
+                                  IsActive="{Binding !$self.(ui:UIMotion.IsOff)}"
+                                  Label=""
+                                  AutomationProperties.Name="{ui:Str Chat_Resuming}" />
+      </StackPanel>
+    </Grid>
+    <Border x:Name="ChatPauseProgressLine" Classes="pause-bar-line" />
+  </Panel>
+</Border>

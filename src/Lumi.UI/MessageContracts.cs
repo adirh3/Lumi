@@ -154,15 +154,20 @@ public interface IPlanCard : INotifyPropertyChanged
     ICommand? OpenCommand { get; }
 }
 
+/// <summary>What stands for a kind of agent: a letter and a colour.</summary>
+public interface IAgentFace
+{
+    string Initial { get; }
+
+    /// <summary>One of the theme's chart colours, from 1.</summary>
+    int AccentIndex { get; }
+}
+
 /// <summary>An agent Lumi gave part of the work: one line, with how it stands.</summary>
-public interface IAgentRun : INotifyPropertyChanged
+public interface IAgentRun : IAgentFace, INotifyPropertyChanged
 {
     string DisplayName { get; }
     string Title { get; }
-    string Initial { get; }
-
-    /// <summary>Which of the theme's chart colours stands for this kind of agent, from 1.</summary>
-    int AccentIndex { get; }
     StrataAiToolCallStatus Status { get; }
     string StatusText { get; }
     double DurationMs { get; }

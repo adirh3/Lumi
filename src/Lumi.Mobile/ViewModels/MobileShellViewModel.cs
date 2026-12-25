@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -72,7 +73,7 @@ public sealed partial class ProjectPickViewModel : ObservableObject
     public required Guid Id { get; init; }
 
     public required string Name { get; init; }
-    public IBrush FolderBrush => new SolidColorBrush(ChatIdentityMark.HueFor(Id));
+    public IBrush FolderBrush => new SolidColorBrush(ChatMark.HueFor(Id));
 }
 
 /// <summary>
@@ -439,6 +440,10 @@ public sealed partial class MobileShellViewModel :
                 OnPropertyChanged(nameof(ShowsSetupsUpdateNote));
                 RefreshOpenChatFamily();
             }
+            if (e.PropertyName is nameof(MobileChatViewModel.HasBackgroundActivity))
+                OnPropertyChanged(nameof(ShowRunningPill));
+            if (e.PropertyName is nameof(MobileChatViewModel.HasEarlierMessages))
+                OnPropertyChanged(nameof(SubChatOrigin));
             if (e.PropertyName is nameof(MobileChatViewModel.ChatId) or nameof(MobileChatViewModel.HasUnreadMessages))
                 OnPropertyChanged(nameof(ShowOpenChatReadStateAction));
             if (e.PropertyName is nameof(MobileChatViewModel.ProjectName)
@@ -978,16 +983,14 @@ public sealed partial class MobileShellViewModel :
     };
 
     /// <summary>The open project's initial on its hue; empty while every chat is in view.</summary>
-    public ChatIdentityMark ProjectSwitcherMark => ActiveProjectId is { } id && ActiveProject is { } name
-        ? ChatIdentityMark.Create(id, name, null, null) ?? ChatIdentityMark.Empty
-        : ChatIdentityMark.Empty;
+    public ChatMark ProjectSwitcherMark => ActiveProjectId is { } id && ActiveProject is { } name
+        ? ChatMark.Create(id, name, null, null) ?? ChatMark.Empty
+        : ChatMark.Empty;
 
     /// <summary>The open chat's identity in its title pill: agent glyph or project initial on its hue.</summary>
-    public ChatIdentityMark ChatHeaderMark => ChatIdentityMark.Create(
-        Guid.TryParse(Chat.ProjectValue, out var projectId) ? projectId : null,
-        Chat.ProjectName, Chat.AgentName, Chat.AgentGlyph) ?? ChatIdentityMark.Empty;
+    public ChatMark ChatHeaderMark => Chat.Header.HeaderMark ?? ChatMark.Empty;
 
-    public bool HasChatHeaderMark => !ReferenceEquals(ChatHeaderMark, ChatIdentityMark.Empty);
+    public bool HasChatHeaderMark => !ReferenceEquals(ChatHeaderMark, ChatMark.Empty);
 
     /// <summary>
     /// New chat is the top right of the chat's title bar in every layout, balancing the back or sidebar
@@ -1378,10 +1381,9 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Pinning is offered when the phone knows whether the open chat is pinned. A sub-chat stays under its parent.</summary>
     public bool CanPinOpenChat => CanManageOpenChat && OpenChatSummary is { ParentChatId: null };
 
-    public string OpenChatPinLabel =>
-        CanManageOpenChat && OpenChatSummary is { IsPinned: true }
-            ? Strings.Get("UnpinChat")
-            : Strings.Get("PinChat");
+    public bool IsOpenChatPinned => CanManageOpenChat && OpenChatSummary is { IsPinned: true };
+
+    public string OpenChatPinLabel => Strings.Get(IsOpenChatPinned ? "UnpinChat" : "PinChat");
 
     /// <summary>The open chat as its list row when shown, else as its loaded summary.</summary>
     private ChatListItemViewModel? OpenChatRow()

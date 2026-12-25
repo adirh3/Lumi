@@ -465,11 +465,11 @@ public sealed class RemoteEndToEndTests
             Assert.All(categories.GetRealizedContainers(), tab =>
                 Assert.InRange(tab.TranslatePoint(new Point(tab.Bounds.Width, 0), categories)!.Value.X, 0, categories.Bounds.Width + 1));
             var actions = remote.GetVisualDescendants().OfType<Button>().Where(b => b.Name is
-                "DrawerCollapseButton" or "DrawerNewChatButton" or "MenuButton" or "NewChatButton").ToArray();
+                "DrawerCollapseButton" or "DrawerNewChatButton" or "HeaderListButton" or "HeaderNewChatButton").ToArray();
             Assert.Equal(["DrawerCollapseButton", "DrawerNewChatButton"],
                 actions.Where(b => b.IsEffectivelyVisible).Select(b => b.Name).Order());
             hub.Session!.ToggleDrawerCommand.Execute(null);
-            Assert.Equal(["MenuButton", "NewChatButton"],
+            Assert.Equal(["HeaderListButton", "HeaderNewChatButton"],
                 actions.Where(b => b.IsEffectivelyVisible).Select(b => b.Name).Order());
             var composer = remote.GetVisualDescendants().OfType<StrataChatComposer>().Single(c => c.IsEffectivelyVisible);
             var remoteInput = composer.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_Input");
@@ -2331,6 +2331,66 @@ public sealed class RemoteEndToEndTests
         }
     }, seed: data => data.Chats.Add(new Chat { Title = "Read later" }));
 
+    /// <summary>What a chat's header opens is asked of its PC, and what its bar does happens there, whatever the PC shows.</summary>
+    [Fact]
+    public async Task AChatsHeaderIsAnsweredByItsPc()
+    {
+        using var repository = new RemoteGitChangesTests.Repository();
+        await repository.Git("init");
+        await repository.Git("checkout", "-b", "trunk");
+        File.WriteAllText(repository.File("notes.md"), "one\n");
+        await repository.Git("add", ".");
+        await repository.Git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "fixture");
+        File.WriteAllText(repository.File("notes.md"), "one\ntwo\n");
+        var project = new Project { Name = "Work", WorkingDirectory = repository.Path };
+        var chat = new Chat
+        {
+            Title = "Watched", ProjectId = project.Id, UpdatedAt = DateTimeOffset.Now, HasExactContextUsage = true,
+            ContextCurrentTokens = 60_000, ContextTokenLimit = 200_000,
+            Messages = [new ChatMessage { Role = "user", Content = "Go on" }, new ChatMessage { Role = "assistant", Content = "Done." }]
+        };
+        var other = new Chat { Title = "On the PC", UpdatedAt = DateTimeOffset.Now };
+        await RunAsync(async rig =>
+        {
+            await PairAsync(rig);
+            Assert.True(await rig.Main.OpenChatByIdAsync(other.Id));
+            await WaitAsync(() => rig.Shell.ChatList.FindChat(chat.Id) is not null, "the chat list to arrive");
+            rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+            var phone = rig.Shell.Chat;
+            await WaitAsync(() => rig.Shell.IsConnected && phone.ChatId == chat.Id && phone.Turns.Count > 0 && phone.AvailableProjects.Count > 0,
+                "the chat to open on the phone");
+
+            await phone.Header.RefreshGitStatusCommand.ExecuteAsync(null);
+            Assert.Equal("trunk", phone.Header.GitBranchLabel);
+            Assert.False(phone.Header.IsWorktreeMode);
+            Assert.Equal("+1", Assert.IsAssignableFrom<Lumi.UI.IChangeTotals>(phone.Header.WorkspaceGit).TotalAddedLabel);
+
+            phone.IsContextSheetOpen = true;
+            await WaitAsync(() => !phone.Header.IsContextPanelBusy, "the PC to tell about the context window");
+            Assert.Null(phone.Header.ContextDetailsError);
+            Assert.Equal(30, phone.Header.ContextUsagePercent);
+            phone.IsContextSheetOpen = false;
+
+            var facts = await rig.Client.GetChatDetailsAsync(chat.Id, RemoteChatDetails.FactsPart, false, [], CancellationToken.None);
+            Assert.Equal(new RemoteChatFacts(chat.CreatedAt, 2, 0), facts?.Facts);
+            Assert.Null(await rig.Client.GetChatDetailsAsync(Guid.NewGuid(), RemoteChatDetails.FactsPart, false, [], CancellationToken.None));
+
+            await phone.PauseChatCommand.ExecuteAsync(null);
+            Assert.True(chat.IsPaused);
+            await WaitAsync(() => phone.Continuation == RemoteContinuation.Paused, "the pause to show on the phone");
+            await phone.ResumeChatCommand.ExecuteAsync(null);
+            Assert.False(chat.IsPaused);
+            await WaitAsync(() => !phone.ShowContinuationStatus, "the pause to end on the phone");
+            Assert.Null(phone.ErrorText);
+            // None of it changes what the PC shows.
+            Assert.Equal(other.Id, rig.Main.ActiveChatId);
+        }, seed: data =>
+        {
+            data.Projects.Add(project);
+            data.Chats.AddRange([chat, other]);
+        });
+    }
+
     /// <summary>
     /// The reverse direction: configuration changed on the PC must show up on the phone. Without the
     /// hub subscriptions added for this, the phone's pickers kept whatever they were showing when the
@@ -3555,35 +3615,6 @@ public sealed class RemoteEndToEndTests
 
         chat.ApplyStatus(new RemoteChatStatus { IsBusy = false, IsStreaming = false });
         Assert.False(chat.ShowThinking);
-    }
-
-    /// <summary>
-    /// The context meter's inputs. A percentage alone is not enough: the phone renders a token
-    /// count and grades the meter's colour, so both the fraction and the bucket must be right.
-    /// </summary>
-    [Fact]
-    public void ContextMeterReportsUsagePressureAndTokenCounts()
-    {
-        var chat = new MobileChatViewModel(new NullSink());
-
-        chat.ApplyStatus(new RemoteChatStatus { ContextCurrentTokens = 46_812, ContextTokenLimit = 200_000 });
-        Assert.Equal(23, chat.ContextPercent);
-        Assert.Equal("46.8K / 200K tokens", chat.ContextDetailText);
-        Assert.False(chat.IsContextWarn);
-        Assert.False(chat.IsContextCritical);
-
-        chat.ApplyStatus(new RemoteChatStatus { ContextCurrentTokens = 140_000, ContextTokenLimit = 200_000 });
-        Assert.True(chat.IsContextWarn);
-        Assert.False(chat.IsContextCritical);
-
-        chat.ApplyStatus(new RemoteChatStatus { ContextCurrentTokens = 190_000, ContextTokenLimit = 200_000 });
-        Assert.False(chat.IsContextWarn);
-        Assert.True(chat.IsContextCritical);
-
-        // An unknown limit must render nothing rather than a misleading 0%.
-        chat.ApplyStatus(new RemoteChatStatus { ContextCurrentTokens = 500, ContextTokenLimit = 0 });
-        Assert.False(chat.HasContextUsage);
-        Assert.Equal("", chat.ContextUsageText);
     }
 
     private sealed class NullSink : IRemoteCommandSink

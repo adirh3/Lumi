@@ -18,6 +18,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -878,16 +879,7 @@ public sealed class MobilePlacesNavigationTests
 
         Assert.True(shell.HasChatHeaderMark);
         Assert.Equal("L", shell.ChatHeaderMark.Glyph);
-        Assert.Equal(ChatIdentityMark.HueFor(project), shell.ChatHeaderMark.Hue);
-    }
-
-    [Fact]
-    public void ProjectHuesMatchTheDesktopsPalette()
-    {
-        var palette = new[] { "#818CF8", "#34D399", "#F472B6", "#38BDF8", "#A78BFA", "#2DD4BF" }
-            .Select(Avalonia.Media.Color.Parse).ToArray();
-        foreach (var id in Enumerable.Range(0, 24).Select(_ => Guid.NewGuid()))
-            Assert.Equal(palette[(int)((uint)id.GetHashCode() % (uint)palette.Length)], ChatIdentityMark.HueFor(id));
+        Assert.Equal(ChatMark.HueFor(project), shell.ChatHeaderMark.Hue);
     }
 
     /// <summary>A tablet with a keyboard answers the desktop's shortcuts, and a secondary click asks for row actions.</summary>

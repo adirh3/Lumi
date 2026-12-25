@@ -99,6 +99,7 @@
         <!-- What the shared pieces draw (Lumi.UI); menus here use these icons too. -->
         <ResourceInclude Source="avares://Lumi.UI/Styles/Sizes.axaml" />
         <ResourceInclude Source="avares://Lumi.UI/Styles/Icons.axaml" />
+        <ResourceInclude Source="avares://Lumi.UI/Styles/Glass.axaml" />
       </ResourceDictionary.MergedDictionaries>
       <x:Double x:Key="Lumi.UiScale">1</x:Double>
       <!-- Chat menus are shared by the main window and separate chat windows. -->

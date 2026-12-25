@@ -1136,7 +1136,7 @@ public abstract partial class ToolCallItemBase : ObservableObject
 
 // ── Subagent card (standalone turn-level item) ─────────
 
-public partial class SubagentToolCallItem : TranscriptItem, IAgentRun
+public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent
 {
     /// <summary>A task longer than this folds to its opening lines on the run page.</summary>
     private const int PromptFoldLength = 320;

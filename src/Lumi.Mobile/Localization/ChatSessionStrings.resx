@@ -7,11 +7,6 @@
   <data name="SharedFileName" xml:space="preserve"><value>Shared file</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>The shared content couldn't be opened. Try sharing it again from the other app.</value></data>
   <data name="SendNow" xml:space="preserve"><value>Send now</value></data>
-  <data name="QueuedTitle" xml:space="preserve"><value>Queued</value></data>
-  <data name="QueuedSubtitle" xml:space="preserve"><value>Sends when this reply finishes</value></data>
-  <data name="QueuedSteerNow" xml:space="preserve"><value>Steer now</value></data>
-  <data name="QueuedSteerNowHelp" xml:space="preserve"><value>Send this message into the running reply now</value></data>
-  <data name="QueuedRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="QueuedRemoveFailed" xml:space="preserve"><value>The queued message couldn't be removed.</value></data>
   <data name="HoldForSendOptions" xml:space="preserve"><value>While Lumi is working, long press for send options</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Send with Enter</value></data>
@@ -22,9 +17,6 @@
   <resheader name="version"><value>2.0</value></resheader>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>Ready · Background activity</value>
-  </data>
-  <data name="StopSession" xml:space="preserve">
-    <value>Stop session</value>
   </data>
   <data name="Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="TryAgain" xml:space="preserve"><value>Try again</value></data>
@@ -118,11 +110,6 @@
   <data name="RemoveNamed" xml:space="preserve"><value>Remove {0}</value></data>
   <data name="ChatDetailsNamed" xml:space="preserve"><value>Chat details: {0}</value></data>
   <data name="ModelNamed" xml:space="preserve"><value>Model: {0}</value></data>
-  <data name="ModelSwitchAfterReply" xml:space="preserve"><value>{0} takes over after this reply</value></data>
-  <data name="ModelSwitchNextMessage" xml:space="preserve"><value>{0} takes over with your next message</value></data>
-  <data name="ModelSwitchSwitching" xml:space="preserve"><value>Switching to {0}…</value></data>
-  <data name="ModelSwitchApplied" xml:space="preserve"><value>Now using {0}</value></data>
-  <data name="ModelSwitchNow" xml:space="preserve"><value>Switch now</value></data>
   <data name="ModelSwitchFailed" xml:space="preserve"><value>Couldn't switch models.</value></data>
   <data name="ProjectNamed" xml:space="preserve"><value>Project: {0}</value></data>
   <data name="AgentNamed" xml:space="preserve"><value>Agent: {0}</value></data>
@@ -139,7 +126,6 @@
   <data name="ConnectionNamed" xml:space="preserve"><value>Connection: {0}</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>Share answer</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>Model, reasoning effort, context, plan, workspace and chat actions</value></data>
-  <data name="BackToYourMessage" xml:space="preserve"><value>Back to your message</value></data>
   <data name="EarlierActivity" xml:space="preserve"><value>Earlier activity</value></data>
   <data name="ReturnToLatest" xml:space="preserve"><value>Return to latest</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>Loading conversation</value></data>
@@ -149,8 +135,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>Adds this to your message</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>Use</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Update Lumi on your computer to see your usual setups here.</value></data>
-  <data name="ContextUsed" xml:space="preserve"><value>Context used</value></data>
-  <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI credits</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>Reported GitHub Copilot model usage in this chat</value></data>
   <data name="CopilotUsagePartial" xml:space="preserve"><value>Only part of this chat’s Copilot usage was reported.</value></data>
   <data name="CopilotUsageUnavailable" xml:space="preserve"><value>Usage wasn’t reported for this chat.</value></data>
@@ -382,7 +366,6 @@
   <data name="EffortMax" xml:space="preserve"><value>Max</value></data>
   <data name="ContextDefault" xml:space="preserve"><value>Default</value></data>
   <data name="ContextLong" xml:space="preserve"><value>Long context</value></data>
-  <data name="ContextTokens" xml:space="preserve"><value>{0} / {1} tokens</value></data>
   <data name="SendRestarted" xml:space="preserve"><value>Lumi restarted before confirming this send. Refresh the transcript before retrying, or edit the message to send it as a new request.</value></data>
   <data name="SendReplayUnavailable" xml:space="preserve"><value>Lumi can no longer safely replay that send. Refresh the chat to confirm its outcome, or edit the message before sending again.</value></data>
   <data name="SendMessageFailed" xml:space="preserve"><value>Lumi could not send that message.</value></data>
@@ -1076,4 +1059,99 @@
   <data name="MyLumi_InviteTitle" xml:space="preserve"><value>Meet My Lumi</value></data>
   <data name="MyLumi_InviteBody" xml:space="preserve"><value>A Lumi of your own you can just text</value></data>
   <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>Not now</value></data>
+  <data name="Chat_ContextWindow_Title" xml:space="preserve"><value>Context window</value></data>
+  <data name="Chat_ContextWindow_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Chat_ContextWindow_CompactNow" xml:space="preserve"><value>Compact now</value></data>
+  <data name="Chat_ContextWindow_CompactDescription" xml:space="preserve"><value>Summarizes older session history immediately. The visible chat transcript stays unchanged.</value></data>
+  <data name="Chat_ContextWindow_UsedFormat" xml:space="preserve"><value>{0} of {1} used</value></data>
+  <data name="Chat_ContextWindow_RemainingFormat" xml:space="preserve"><value>{0} available</value></data>
+  <data name="Chat_ContextWindow_RingToolTip" xml:space="preserve"><value>Context window {0}% full · {1}</value></data>
+  <data name="Chat_ContextWindow_HealthPlenty" xml:space="preserve"><value>Plenty of room</value></data>
+  <data name="Chat_ContextWindow_HealthHealthy" xml:space="preserve"><value>Healthy</value></data>
+  <data name="Chat_ContextWindow_HealthFilling" xml:space="preserve"><value>Filling up</value></data>
+  <data name="Chat_ContextWindow_HealthCompactionSoon" xml:space="preserve"><value>Compaction soon</value></data>
+  <data name="Chat_ContextWindow_HealthThreshold" xml:space="preserve"><value>At compaction threshold</value></data>
+  <data name="Chat_ContextWindow_AutoCompactionReached" xml:space="preserve"><value>Automatic compaction threshold reached</value></data>
+  <data name="Chat_ContextWindow_UntilAutoCompaction" xml:space="preserve"><value>{0} before automatic compaction</value></data>
+  <data name="Chat_ContextWindow_Conversation" xml:space="preserve"><value>Conversation</value></data>
+  <data name="Chat_ContextWindow_System" xml:space="preserve"><value>Instructions</value></data>
+  <data name="Chat_ContextWindow_Tools" xml:space="preserve"><value>Tools</value></data>
+  <data name="ContextWindow_Long" xml:space="preserve"><value>Long</value></data>
+  <data name="ContextWindow_Default" xml:space="preserve"><value>Default</value></data>
+  <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
+  <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>Copilot AI credits</value></data>
+  <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>Chat options</value></data>
+  <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>Jump to what Lumi is doing now</value></data>
+  <data name="ChatHeader_AgentWorking" xml:space="preserve"><value>1 agent working</value></data>
+  <data name="ChatHeader_AgentsWorking" xml:space="preserve"><value>{0} agents working</value></data>
+  <data name="ChatHeader_StartedToday" xml:space="preserve"><value>Started today {0}</value></data>
+  <data name="ChatHeader_StartedYesterday" xml:space="preserve"><value>Started yesterday {0}</value></data>
+  <data name="ChatHeader_StartedOn" xml:space="preserve"><value>Started {0}</value></data>
+  <data name="ChatHeader_OneMessage" xml:space="preserve"><value>1 message</value></data>
+  <data name="ChatHeader_Messages" xml:space="preserve"><value>{0} messages</value></data>
+  <data name="ChatHeader_OneFile" xml:space="preserve"><value>1 file</value></data>
+  <data name="ChatHeader_Files" xml:space="preserve"><value>{0} files</value></data>
+  <data name="ChatHeader_Running" xml:space="preserve"><value>{0} running</value></data>
+  <data name="Status_BackgroundRunning" xml:space="preserve"><value>Running in background · {0}</value></data>
+  <data name="Chat_AssistantReady" xml:space="preserve"><value>Assistant ready</value></data>
+  <data name="Chat_BackgroundActivity" xml:space="preserve"><value>Background work continues</value></data>
+  <data name="Chat_BackgroundActivityLabel" xml:space="preserve"><value>Background</value></data>
+  <data name="Chat_BackgroundActivityLoading" xml:space="preserve"><value>Checking running activity…</value></data>
+  <data name="Chat_BackgroundActivityTooltip" xml:space="preserve"><value>The assistant has finished its response. Background processes or agents are still active in this session.</value></data>
+  <data name="Chat_StopSession" xml:space="preserve"><value>Stop session</value></data>
+  <data name="Chat_ElapsedMinutesSeconds" xml:space="preserve"><value>{0}m {1:D2}s</value></data>
+  <data name="Chat_ElapsedHoursMinutes" xml:space="preserve"><value>{0}h {1:D2}m</value></data>
+  <data name="Subagent_StatusRunning" xml:space="preserve"><value>Working</value></data>
+  <data name="Git_NoChanges" xml:space="preserve"><value>No changes</value></data>
+  <data name="Git_OneChange" xml:space="preserve"><value>1 change</value></data>
+  <data name="Git_NChanges" xml:space="preserve"><value>{0} changes</value></data>
+  <data name="Git_Local" xml:space="preserve"><value>Local</value></data>
+  <data name="Git_Worktree" xml:space="preserve"><value>Worktree</value></data>
+  <data name="Git_ShowChanges" xml:space="preserve"><value>Show changes</value></data>
+  <data name="Git_RefreshTooltip" xml:space="preserve"><value>Refresh git status</value></data>
+  <data name="Git_CopyBranch" xml:space="preserve"><value>Copy branch name</value></data>
+  <data name="Git_CopyPath" xml:space="preserve"><value>Copy directory path</value></data>
+  <data name="Git_HeaderTooltip" xml:space="preserve"><value>Where this chat works</value></data>
+  <data name="Git_OneFileChanged" xml:space="preserve"><value>1 file changed</value></data>
+  <data name="Git_NFilesChanged" xml:space="preserve"><value>{0} files changed</value></data>
+  <data name="Git_Refreshing" xml:space="preserve"><value>Refreshing git…</value></data>
+  <data name="Browser_ShowBrowser" xml:space="preserve"><value>Show browser</value></data>
+  <data name="MyLumi_MenuTooltip" xml:space="preserve"><value>More</value></data>
+  <data name="MyLumi_MenuEditProfile" xml:space="preserve"><value>Edit name and face</value></data>
+  <data name="MyLumi_MenuStop" xml:space="preserve"><value>Stop what it's doing</value></data>
+  <data name="Git_NewWorktree" xml:space="preserve"><value>New worktree</value></data>
+  <data name="Git_WorktreeChoice" xml:space="preserve"><value>Starts clean from your last commit</value></data>
+  <data name="Git_DraftTooltip" xml:space="preserve"><value>Choose where this chat works</value></data>
+  <data name="Git_LocalChoice" xml:space="preserve"><value>Your folder, as it is</value></data>
+  <data name="Chat_BackToYourMessage" xml:space="preserve"><value>Back to your message</value></data>
+  <data name="Chat_QueuedTitle" xml:space="preserve"><value>Queued</value></data>
+  <data name="Chat_QueuedSubtitle" xml:space="preserve"><value>Sends when this reply finishes</value></data>
+  <data name="Chat_QueuedSelectKey" xml:space="preserve"><value>Alt+↑</value></data>
+  <data name="Chat_QueuedSelectHint" xml:space="preserve"><value>to select</value></data>
+  <data name="Chat_QueuedEdit" xml:space="preserve"><value>Edit</value></data>
+  <data name="Chat_QueuedRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Chat_QueuedSteerNow" xml:space="preserve"><value>Steer now</value></data>
+  <data name="Chat_QueuedSteerNowHelp" xml:space="preserve"><value>Send this message into the running reply now</value></data>
+  <data name="Chat_Pausing" xml:space="preserve"><value>Pausing...</value></data>
+  <data name="Chat_Interrupted" xml:space="preserve"><value>Reply interrupted</value></data>
+  <data name="Chat_Resuming" xml:space="preserve"><value>Resuming...</value></data>
+  <data name="Chat_PauseDescription" xml:space="preserve"><value>Your progress is kept. Resume when you're ready.</value></data>
+  <data name="Chat_PausingDescription" xml:space="preserve"><value>Interrupting the current run and stopping its attached work.</value></data>
+  <data name="Chat_InterruptedDescription" xml:space="preserve"><value>Resume to pick up where Lumi left off, or send a new message.</value></data>
+  <data name="Chat_ResumingDescription" xml:space="preserve"><value>Reconnecting the session to pick up where Lumi left off.</value></data>
+  <data name="Chat_CancelPausedRun" xml:space="preserve"><value>Cancel task</value></data>
+  <data name="Chat_Resume" xml:space="preserve"><value>Resume</value></data>
+  <data name="Chat_ResumeTooltip" xml:space="preserve"><value>Continue from the saved conversation state without adding a message.</value></data>
+  <data name="Chat_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="Chat_PauseTooltip" xml:space="preserve"><value>Interrupt this run and keep its conversation state. Resume continues from that state; interrupted commands may be retried.</value></data>
+  <data name="Chat_SkipRemainingConnectors" xml:space="preserve"><value>Skip remaining</value></data>
+  <data name="ModelSwitch_Pending" xml:space="preserve"><value>{0} takes over after this reply</value></data>
+  <data name="ModelSwitch_NextMessage" xml:space="preserve"><value>{0} takes over with your next message</value></data>
+  <data name="ModelSwitch_Switching" xml:space="preserve"><value>Switching to {0}…</value></data>
+  <data name="ModelSwitch_Applied" xml:space="preserve"><value>Now using {0}</value></data>
+  <data name="ModelSwitch_SwitchNow" xml:space="preserve"><value>Switch now</value></data>
+  <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>Stops the current step and continues this work with {0}</value></data>
+  <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>Chat paused — your draft stays here</value></data>
+  <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>Model not recorded</value></data>
 </root>

@@ -9,6 +9,7 @@
              xmlns:input="using:Avalonia.Input"
              xmlns:textInput="using:Avalonia.Input.TextInput"
              xmlns:sc="using:StrataTheme.Controls"
+             xmlns:lc="using:Lumi.Views.Controls"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:st="using:StrataTheme"
              xmlns:ui="using:Lumi.UI"
@@ -49,8 +50,29 @@
     <Style Selector="Panel#TopEdgeMaterial.message-jump">
       <Setter Property="Margin" Value="0,0,0,-68" />
     </Style>
-    <Style Selector="Button#BackToMessageButton.floating-action /template/ Border#PART_Surface">
+    <Style Selector="Button#BackToMessageButton">
+      <Setter Property="Margin" Value="16,0,16,-44" />
+      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Padding" Value="11,0,16,0" />
+    </Style>
+    <Style Selector="Button#BackToMessageButton:not(.desktop) /template/ Border#PART_Surface">
       <Setter Property="Margin" Value="2,5" />
+    </Style>
+    <Style Selector="Button#BackToMessageButton sc|StrataLineIcon">
+      <Setter Property="Width" Value="21" />
+      <Setter Property="Height" Value="21" />
+    </Style>
+    <!-- Beside the window's own chats it is their pill. -->
+    <Style Selector="Button#BackToMessageButton.desktop">
+      <Setter Property="Margin" Value="24,0,24,-36" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="16" />
+      <Setter Property="Padding" Value="9,0,14,0" />
+    </Style>
+    <Style Selector="Button#BackToMessageButton.desktop sc|StrataLineIcon">
+      <Setter Property="Width" Value="18" />
+      <Setter Property="Height" Value="18" />
     </Style>
     <!--
       Comfortable reading column. On an unfolded fold or a tablet the conversation would otherwise
@@ -83,15 +105,6 @@
 
     </Styles>
     <Styles x:Key="Chat.HeaderStyles">
-    <Style Selector="Border#BackgroundSessionStatus.floating-status">
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="24" />
-      <Setter Property="Padding" Value="16,0,4,0" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlass}" />
-    </Style>
-
     <!-- The desktop's sidebar toggle at touch size: a rounded frame holding the list's column, which
          empties out while the chats are hidden. -->
     <Style Selector="Panel#MenuSidebarIcon.sidebar-glyph">
@@ -124,8 +137,7 @@
     </Style>
 
     <!-- The title pill fills the bar between its buttons, so the bar is symmetrical; on a wide screen it
-         stops at a comfortable width, centred between them. The chevron sits at its far end. In a desktop
-         window it starts the bar, as beside local chats. -->
+         stops at a comfortable width, centred between them. The chevron sits at its far end. -->
     <Style Selector="Button#HeaderDetailsButton.chat-controls">
       <Setter Property="Padding" Value="8,0,15,0" />
       <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
@@ -137,9 +149,7 @@
     <Style Selector="Button#HeaderDetailsButton.chat-controls.no-mark">
       <Setter Property="Padding" Value="16,0,14,0" />
     </Style>
-    <Style Selector="Button#HeaderDetailsButton.desktop">
-      <Setter Property="HorizontalAlignment" Value="Left" />
-    </Style>
+
     <Style Selector="TextBlock#HeaderTitleText.chat-header-title">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -1021,177 +1031,66 @@
 
     </Styles>
     <Styles x:Key="Chat.QueueAndSuggestionsStyles">
+    <StyleInclude Source="avares://Lumi.UI/Styles/ComposerBars.axaml" />
     <!--
-      ══ Queued messages ══
-      The desktop's queue at thumb size, on the composer's glass: what the PC sends once this reply
-      finishes, in its order. A row is its place in line, its words on up to two lines and its files,
-      then Steer now, Edit and Remove, each drawn inside a 48 dp target. The PC owns the queue; a row
-      only asks it to act on that message.
+      ══ The bars on the composer, under a thumb ══
+      The desktop's queued messages, paused chat and model on its way in, at touch sizes. What a pointer or a
+      keyboard shows there (the key hints, actions that come forward with their row) is left out or always on, and
+      a button is drawn smaller than the 48 dp it answers to. The PC owns the queue: a row only asks it to act.
     -->
-    <Style Selector="Panel#QueuedMessagesHost">
-      <Setter Property="Margin" Value="0,0,0,8" />
+    <Style Selector="StackPanel#ComposerStack:not(.desktop)">
+      <Style Selector="^ Border#QueuedSendsPanel, ^ Border#ChatPauseStatusPanel, ^ Border#ModelSwitchBar">
+        <Setter Property="CornerRadius" Value="22" />
+        <Setter Property="Margin" Value="0,0,0,8" />
+        <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
+        <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlass}" />
+      </Style>
+      <Style Selector="^ Border#QueuedSendsPanel StackPanel.queue-hint, ^ Border#QueuedSendsPanel:focus-within StackPanel.queue-hint-keys,
+                       ^ Border#QueuedSendsPanel Button.queue-steer TextBlock">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^ Border#QueuedSendsPanel StackPanel.queue-actions">
+        <Setter Property="Opacity" Value="1" />
+      </Style>
+      <Style Selector="^ Border#QueuedSendsPanel TextBlock.queue-text">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="MaxLines" Value="2" />
+      </Style>
+      <Style Selector="^ Border#QueuedSendsPanel Button.queue-steer">
+        <Setter Property="Width" Value="{DynamicResource Size.BarIconAction}" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+      </Style>
+      <Style Selector="^ Border#QueuedSendsPanel Button.queue-steer /template/ Border#PART_Surface,
+                       ^ Border#QueuedSendsPanel Button.queue-icon /template/ Border#PART_Surface">
+        <Setter Property="Margin" Value="6" />
+        <Setter Property="CornerRadius" Value="18" />
+      </Style>
+      <Style Selector="^ Border#QueuedSendsPanel Button.queue-steer sc|StrataLineIcon">
+        <Setter Property="Width" Value="{DynamicResource Size.BarActionGlyph}" />
+        <Setter Property="Height" Value="{DynamicResource Size.BarActionGlyph}" />
+      </Style>
+      <!-- Two buttons beside the words would leave them a column of a few letters. -->
+      <Style Selector="^ Border#ChatPauseStatusPanel StackPanel.pause-bar-actions">
+        <Setter Property="Grid.Row" Value="1" />
+        <Setter Property="Grid.Column" Value="1" />
+        <Setter Property="Grid.ColumnSpan" Value="2" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+      </Style>
+      <Style Selector="^ Border#ModelSwitchBar Button#SwitchModelNowButton">
+        <Setter Property="MinHeight" Value="{DynamicResource Size.BarAction}" />
+      </Style>
+      <Style Selector="^ Border#ChatPauseStatusPanel Button.pause-bar-action /template/ Border#PART_Surface,
+                       ^ Border#ModelSwitchBar Button#SwitchModelNowButton /template/ Border#PART_Surface">
+        <Setter Property="Margin" Value="0,6" />
+        <Setter Property="CornerRadius" Value="18" />
+      </Style>
+      <Style Selector="^ Border#ModelSwitchBar TextBlock#ModelSwitchText">
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="MaxLines" Value="3" />
+      </Style>
     </Style>
-    <Style Selector="Border#QueuedMessagesPanel">
-      <Setter Property="Padding" Value="12,8,4,2" />
-      <Setter Property="CornerRadius" Value="22" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlass}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel sc|StrataLineIcon.queue-glyph">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
-      <Setter Property="StrokeThickness" Value="1.9" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel TextBlock.queue-title">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Border.queue-count">
-      <Setter Property="MinWidth" Value="20" />
-      <Setter Property="MinHeight" Value="20" />
-      <Setter Property="Padding" Value="6,0" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Border.queue-count > TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel TextBlock.queue-subtitle">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <!-- Three rows and a half show at once, so a longer queue says it scrolls. -->
-    <Style Selector="Border#QueuedMessagesPanel ScrollViewer#QueuedMessagesScroller">
-      <Setter Property="MaxHeight" Value="172" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Grid.queue-row">
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <!-- The PC is still answering a tap on this row. -->
-    <Style Selector="Border#QueuedMessagesPanel Grid.queue-row.pending">
-      <Setter Property="Opacity" Value="0.55" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Border.queue-position">
-      <Setter Property="MinWidth" Value="22" />
-      <Setter Property="MinHeight" Value="22" />
-      <Setter Property="Padding" Value="4,0" />
-      <Setter Property="CornerRadius" Value="11" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="BorderThickness" Value="1.2" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Border.queue-position > TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel TextBlock.queue-text">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="MaxLines" Value="2" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel StackPanel.queue-attachments">
-      <Setter Property="Margin" Value="0,0,6,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel StackPanel.queue-attachments sc|StrataLineIcon">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
-      <Setter Property="StrokeThickness" Value="1.8" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel StackPanel.queue-attachments > TextBlock">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <!-- Each action is a 36 dp disc inside its 48 dp target: Steer now in the accent, Edit and Remove
-         quiet until the finger darkens them. Edit stays in its place, dimmed, for a message the phone
-         can't hold (files, a reply or chats picked on the PC), so the actions line up from row to row. -->
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-action">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-action /template/ Border#PART_Surface,
-                     Border#QueuedMessagesPanel Button.queue-action:pointerover /template/ Border#PART_Surface,
-                     Border#QueuedMessagesPanel Button.queue-action:pressed /template/ Border#PART_Surface,
-                     Border#QueuedMessagesPanel Button.queue-action:disabled /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BoxShadow" Value="none" />
-      <Setter Property="RenderTransform" Value="none" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-action /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Border.queue-action-disc">
-      <Setter Property="Width" Value="36" />
-      <Setter Property="Height" Value="36" />
-      <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Background" Duration="0:0:0.12" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-action:pressed Border.queue-action-disc">
-      <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-steer Border.queue-action-disc">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-steer:pressed Border.queue-action-disc">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-action sc|StrataLineIcon">
-      <Setter Property="Width" Value="18" />
-      <Setter Property="Height" Value="18" />
-      <Setter Property="StrokeThickness" Value="1.8" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Border#QueuedMessagesPanel Button.queue-steer sc|StrataLineIcon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
-    </Style>
-    <!-- A pending row is dimmed as a whole; its buttons, disabled meanwhile, don't dim again. -->
-    <Style Selector="Border#QueuedMessagesPanel Grid.queue-row.pending Button.queue-action:disabled">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-
     <!--
       ══ Follow-up suggestions ══
       The desktop's chips at thumb size: one row of glass pills resting on the composer, each the reply
@@ -2119,6 +2018,7 @@
              that covers the bar and fades out just below it, as on the desktop and the other pages.
              The bar's controls are glass of their own. -->
         <Panel x:Name="TopEdgeMaterial" Classes="chrome-edge"
+               IsVisible="{Binding !IsDesktopHub}"
                Classes.message-jump="{Binding #BackToMessageButton.IsVisible}">
           <sc:StrataBackdropBlur x:Name="TopEdgeFrost" Classes="chrome-frost" Fade="Bottom"
                                  FadeLength="{DynamicResource Mobile.Chat.EdgeFadeLength}" />
@@ -2126,7 +2026,15 @@
         </Panel>
         <Border x:Name="ChatHeaderSideInset">
           <StackPanel>
-          <Border x:Name="TopBarInset" BorderThickness="0">
+          <!-- A desktop window's own header. A phone never builds it. -->
+          <ContentControl x:Name="DevicesHeader" Content="{Binding DesktopHeader}">
+            <ContentControl.ContentTemplate>
+              <DataTemplate x:DataType="vm:MobileShellViewModel">
+                <views:DevicesChatHeader />
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
+          <Border x:Name="TopBarInset" BorderThickness="0" IsVisible="{Binding !IsDesktopHub}">
             <Grid x:Name="TopBar" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6"
                   MinHeight="{DynamicResource Touch.MinTarget}"
                   Margin="{DynamicResource Mobile.Navigation.HeaderMargin}"
@@ -2153,7 +2061,6 @@
           <!-- The chat itself, as the desktop's title pill: its mark, its title, and its project in the
                room the title leaves. It opens the chat's details. -->
           <Button x:Name="HeaderDetailsButton" Grid.Column="1" Classes="chat-controls floating-action"
-                  Classes.desktop="{Binding IsDesktopHub}"
                   Classes.no-mark="{Binding !HasChatHeaderMark}"
                   AutomationProperties.Name="{Binding ChatDetailsTitle, StringFormat={loc:Str ChatDetailsNamed}}"
                   AutomationProperties.HelpText="{loc:Str ChatDetailsHelp}"
@@ -2286,39 +2193,31 @@
           </Grid>
         </Border>
         </Panel>
-        <!-- A ready assistant is not a busy session. Keep attached work visible and explicitly
-             stoppable without driving the composer or the assistant's typing indicator. -->
-        <Panel x:Name="BackgroundSessionStatusHost"
-               IsVisible="{Binding Chat.HasBackgroundActivity}"
-               MaxWidth="{DynamicResource Chat.ReadingColumnWidth}"
+        <!-- Lumi is ready, but something it started still runs: what, and a tap opens what each does and stops it. -->
+        <Panel x:Name="HeaderRunningPill"
+               IsVisible="{Binding ShowRunningPill}"
+               HorizontalAlignment="Center"
                Margin="12,0,12,6">
-        <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #BackgroundSessionStatus.CornerRadius}" />
-        <Border x:Name="BackgroundSessionStatus" Classes="floating-status">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <TextBlock Text="{x:Static loc:ChatSessionStrings.ReadyWithBackgroundActivity}"
-                     FontSize="{DynamicResource Font.SizeCaption}"
-                     Foreground="{DynamicResource Brush.TextSecondary}"
-                     TextWrapping="Wrap" VerticalAlignment="Center" />
-          <Button x:Name="StopSessionButton" Grid.Column="1"
-                  Classes="subtle touch"
-                  Content="{x:Static loc:ChatSessionStrings.StopSession}"
-                  Command="{Binding Chat.StopCommand}"
-                  IsEnabled="{Binding IsLive}" />
-        </Grid>
-        </Border>
+          <Button x:Name="HeaderRunningButton" Classes="floating-action"
+                  Height="{DynamicResource Touch.MinTarget}" Padding="10,0,18,0"
+                  Command="{Binding Chat.OpenRunningCommand}"
+                  AutomationProperties.Name="{Binding Chat.Header.HeaderRunningText}"
+                  AutomationProperties.HelpText="{loc:Str Chat_BackgroundActivityTooltip}">
+            <lc:RunningWorkLabel DataContext="{Binding Chat.Header}" />
+          </Button>
         </Panel>
         </StackPanel>
         </Border>
         <Button x:Name="BackToMessageButton" Classes="floating-action" IsVisible="False"
-                HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="16,0,16,-44"
-                Height="{DynamicResource Touch.MinTarget}" Padding="11,0,16,0"
+                Classes.desktop="{Binding IsDesktopHub}"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom"
                 behaviors:TouchScrollClickGuard.IsEnabled="True"
-                AutomationProperties.Name="{loc:Str BackToYourMessage}"
+                AutomationProperties.Name="{loc:Str Chat_BackToYourMessage}"
                 Click="OnBackToMessageClick" PointerWheelChanged="OnBackToMessageWheel">
           <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
-            <sc:StrataLineIcon Width="21" Height="21" Data="{x:Static sc:StrataIcons.ArrowUp}"
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ArrowUp}"
                                Foreground="{DynamicResource Brush.AccentDefault}" />
-            <TextBlock Grid.Column="1" Text="{loc:Str BackToYourMessage}" FontWeight="Medium"
+            <TextBlock Grid.Column="1" Text="{loc:Str Chat_BackToYourMessage}" FontWeight="Medium"
                        FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.TextPrimary}"
                        VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           </Grid>
@@ -2352,12 +2251,39 @@
 
           <ItemsControl x:Name="Transcript" Classes.desktop="{Binding IsDesktopHub}" ItemsSource="{Binding Chat.Turns}"
                         FlowDirection="LeftToRight" ClipToBounds="False">
+            <ItemsControl.Template>
+              <ControlTemplate TargetType="ItemsControl">
+                <StackPanel>
+                  <!-- Beside the window's own chats a sub-chat's transcript starts with the chat it belongs to. -->
+                  <ContentControl Name="SubChatOrigin" x:DataType="vm:MobileShellViewModel"
+                                  Content="{Binding SubChatOrigin}"
+                                  IsVisible="{Binding SubChatOrigin, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                  HorizontalAlignment="Left" Margin="0,2,0,10" />
+                  <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                </StackPanel>
+              </ControlTemplate>
+            </ItemsControl.Template>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TranscriptTurnViewModel">
                 <views:TranscriptTurnView Margin="0,0,0,8" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+
+          <!-- Beside the window's own chats what Lumi is doing is the transcript's last line. On a phone it
+               floats over the composer. -->
+          <sc:StrataTypingIndicator x:Name="TranscriptTyping" HorizontalAlignment="Left"
+                                    Classes.bubble="{Binding Chat.IsCompanion}"
+                                    Label="{Binding Chat.WorkingStatusText}"
+                                    IsActive="{Binding $self.IsVisible}"
+                                    AutomationProperties.Name="{Binding Chat.WorkingStatusText}">
+            <sc:StrataTypingIndicator.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="IsDesktopHub" />
+                <Binding Path="Chat.ShowsWorkingIndicator" />
+              </MultiBinding>
+            </sc:StrataTypingIndicator.IsVisible>
+          </sc:StrataTypingIndicator>
 
           <StackPanel x:Name="NewerActivityControls"
                       Margin="0,10,0,4"
@@ -2453,102 +2379,31 @@
           <StackPanel x:Name="ComposerStack" Classes.desktop="{Binding IsDesktopHub}"
                       Classes.welcome="{Binding IsWelcomeVisible}"
                       Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
-          <!-- What the PC sends once this reply finishes, as the desktop lists it above its composer. -->
-          <Panel x:Name="QueuedMessagesHost" IsVisible="{Binding Chat.HasQueuedMessageItems}">
-            <sc:StrataBackdropBlur Classes="floating-frost"
-                                   CornerRadius="{Binding #QueuedMessagesPanel.CornerRadius}" />
-            <Border x:Name="QueuedMessagesPanel">
-              <StackPanel Spacing="2">
-                <Grid ColumnDefinitions="Auto,Auto,Auto,*" ColumnSpacing="8" Margin="2,2,10,2" MinHeight="24">
-                  <sc:StrataLineIcon Classes="queue-glyph" Data="{x:Static sc:StrataIcons.Clock}" />
-                  <TextBlock Grid.Column="1" Classes="queue-title" Text="{loc:Str QueuedTitle}" />
-                  <Border Grid.Column="2" Classes="queue-count">
-                    <TextBlock Text="{Binding Chat.QueuedMessagesCountText}" />
-                  </Border>
-                  <TextBlock Grid.Column="3" Classes="queue-subtitle" Text="{loc:Str QueuedSubtitle}" />
-                </Grid>
-                <ScrollViewer x:Name="QueuedMessagesScroller"
-                              HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                  <ItemsControl x:Name="QueuedMessageItems" ItemsSource="{Binding Chat.QueuedMessages}"
-                                AutomationProperties.Name="{loc:Str QueuedTitle}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="vm:QueuedMessageItemViewModel">
-                        <Grid Classes="queue-row" Classes.pending="{Binding IsPending}"
-                              ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
-                          <Border Classes="queue-position" Margin="0,0,10,0">
-                            <TextBlock Text="{Binding Position}" />
-                          </Border>
-                          <TextBlock Grid.Column="1" Classes="queue-text" Text="{Binding Text}" Margin="0,0,6,0" />
-                          <StackPanel Grid.Column="2" Classes="queue-attachments" Orientation="Horizontal" Spacing="3"
-                                      IsVisible="{Binding HasAttachments}">
-                            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Paperclip}" />
-                            <TextBlock Text="{Binding AttachmentCount}" />
-                          </StackPanel>
-                          <Button x:Name="QueuedSteerNowButton" Grid.Column="3" Classes="queue-action queue-steer"
-                                  behaviors:TouchScrollClickGuard.IsEnabled="True"
-                                  IsVisible="{Binding CanSteerNow}"
-                                  Command="{Binding SteerNowCommand}"
-                                  AutomationProperties.Name="{loc:Str QueuedSteerNow}"
-                                  AutomationProperties.HelpText="{loc:Str QueuedSteerNowHelp}">
-                            <Border Classes="queue-action-disc">
-                              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bolt}" />
-                            </Border>
-                          </Button>
-                          <Button x:Name="QueuedEditButton" Grid.Column="4" Classes="queue-action"
-                                  behaviors:TouchScrollClickGuard.IsEnabled="True"
-                                  Command="{Binding EditCommand}"
-                                  AutomationProperties.Name="{loc:Str Edit}">
-                            <Border Classes="queue-action-disc">
-                              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
-                            </Border>
-                          </Button>
-                          <Button x:Name="QueuedRemoveButton" Grid.Column="5" Classes="queue-action"
-                                  behaviors:TouchScrollClickGuard.IsEnabled="True"
-                                  Command="{Binding RemoveCommand}"
-                                  AutomationProperties.Name="{loc:Str QueuedRemove}">
-                            <Border Classes="queue-action-disc">
-                              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
-                            </Border>
-                          </Button>
-                        </Grid>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                </ScrollViewer>
-              </StackPanel>
-            </Border>
+          <!-- What the PC sends once this reply finishes, then a chat that is held, as over the desktop's composer. Here
+               they float over the conversation, so each has frost of its own. -->
+          <Panel IsVisible="{Binding Chat.HasQueuedSends}">
+            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #QueuedSendsPanel.CornerRadius}" Margin="{Binding #QueuedSendsPanel.Margin}" />
+            <lc:QueuedSendsPanel x:Name="QueuedSendsPanel" DataContext="{Binding Chat}" />
+          </Panel>
+          <Panel IsVisible="{Binding Chat.ShowContinuationStatus}">
+            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #ChatPauseStatusPanel.CornerRadius}" Margin="{Binding #ChatPauseStatusPanel.Margin}" />
+            <lc:PauseBar x:Name="ChatPauseStatusPanel" DataContext="{Binding Chat}" />
           </Panel>
           <sc:StrataTypingIndicator x:Name="ChatTyping" Classes="mobile-working" Margin="8,0,8,8"
                                     Classes.bubble="{Binding Chat.IsCompanion}"
                                     Label="{Binding Chat.WorkingStatusText}"
-                                    IsActive="{Binding Chat.ShowsWorkingIndicator}"
-                                    IsVisible="{Binding Chat.ShowsWorkingIndicator}"
-                                    AutomationProperties.Name="{Binding Chat.WorkingStatusText}" />
-          <Panel x:Name="ModelSwitchBar" Margin="0,0,0,6" IsVisible="{Binding Chat.ShowModelSwitch}">
-            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="18" />
-            <Border CornerRadius="18" BorderThickness="1" Padding="12,0,3,0"
-                    Background="{DynamicResource Brush.FloatingGlass}"
-                    BorderBrush="{DynamicResource Brush.FloatingGlassRim}">
-              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" MinHeight="44">
-                <sc:StrataLineIcon Width="16" Height="16" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource Brush.AccentDefault}"
-                                   IsVisible="{Binding !Chat.IsModelSwitchApplied}"
-                                   Data="{x:Static sc:StrataIcons.Clock}" />
-                <sc:StrataLineIcon Width="16" Height="16" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource Brush.AccentDefault}"
-                                   IsVisible="{Binding Chat.IsModelSwitchApplied}"
-                                   Data="{x:Static sc:StrataIcons.Check}" />
-                <TextBlock x:Name="ModelSwitchText" Grid.Column="1" Margin="0,6"
-                           Text="{Binding Chat.ModelSwitchText}" TextWrapping="Wrap" VerticalAlignment="Center"
-                           MaxLines="3" TextTrimming="CharacterEllipsis"
-                           AutomationProperties.LiveSetting="Polite"
-                           FontSize="{DynamicResource Font.SizeMeta}" />
-                <Button x:Name="SwitchModelNowButton" Grid.Column="2" Classes="quiet"
-                        MinHeight="{DynamicResource Touch.MinTarget}" MinWidth="{DynamicResource Touch.MinTarget}"
-                        IsVisible="{Binding Chat.CanSwitchModelNow}" Command="{Binding Chat.SwitchModelNowCommand}"
-                        Content="{loc:Str ModelSwitchNow}" />
-              </Grid>
-            </Border>
+                                    IsActive="{Binding $self.IsVisible}"
+                                    AutomationProperties.Name="{Binding Chat.WorkingStatusText}">
+            <sc:StrataTypingIndicator.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="!IsDesktopHub" />
+                <Binding Path="Chat.ShowsWorkingIndicator" />
+              </MultiBinding>
+            </sc:StrataTypingIndicator.IsVisible>
+          </sc:StrataTypingIndicator>
+          <Panel IsVisible="{Binding Chat.HasModelSwitchNotice}">
+            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #ModelSwitchBar.CornerRadius}" Margin="{Binding #ModelSwitchBar.Margin}" />
+            <lc:ModelSwitchBar x:Name="ModelSwitchBar" DataContext="{Binding Chat}" />
           </Panel>
           <TextBlock x:Name="ModelSwitchError" Margin="12,0,12,6"
                      Text="{Binding Chat.ModelSwitchError}" TextWrapping="Wrap"
@@ -3413,13 +3268,34 @@
 
 
 
+    <!-- Everything still running once Lumi is ready, live, as the desktop's card lists it. -->
+    <sc:StrataBottomSheet x:Name="RunningSheet"
+                          Classes="safe-area"
+                          IsOpen="{Binding Chat.IsRunningSheetOpen, Mode=TwoWay}"
+                          Title="{loc:Str Chat_AssistantReady}"
+                          Description="{Binding Chat.Header.BackgroundActivityText}">
+      <sc:StrataBottomSheet.Styles>
+        <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
+      </sc:StrataBottomSheet.Styles>
+      <Border x:Name="RunningSheetSideInset">
+        <lc:RunningWorkCard x:Name="RunningWorkCard" DataContext="{Binding Chat.Header}" Margin="8,0" />
+      </Border>
+    </sc:StrataBottomSheet>
+
+    <!-- How full the context window is, as the desktop's card tells it, then how large it is, where the model has a choice. -->
     <sc:StrataBottomSheet x:Name="ContextSheet"
                           Classes="safe-area"
                           IsOpen="{Binding Chat.IsContextSheetOpen, Mode=TwoWay}"
-                          Title="{loc:Str ContextWindow}"
-                          Description="{loc:Str ContextDescription}">
+                          Title="{loc:Str Chat_ContextWindow_Title}">
+      <sc:StrataBottomSheet.Styles>
+        <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
+      </sc:StrataBottomSheet.Styles>
       <Border x:Name="ContextSheetSideInset">
-        <ScrollViewer Classes="mobile-scroll" MaxHeight="440" HorizontalScrollBarVisibility="Disabled">
+        <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+        <lc:ContextWindowCard x:Name="ContextWindowCard" DataContext="{Binding Chat.Header}" Margin="8,0" />
+        <StackPanel x:Name="ContextSizes" IsVisible="{Binding Chat.HasContextWindowTiers}">
+        <TextBlock Classes="sheet-label" Text="{loc:Str ContextDescription}" TextWrapping="Wrap" />
         <ItemsControl ItemsSource="{Binding Chat.ContextTierOptions}" Margin="0,0,0,4">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:PickerOption">
@@ -3436,6 +3312,8 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
+        </StackPanel>
+        </StackPanel>
         </ScrollViewer>
       </Border>
     </sc:StrataBottomSheet>

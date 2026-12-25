@@ -551,6 +551,26 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 RemoteJsonContext.Default.RemoteGitDiff, cancellationToken)
             : Task.FromResult<RemoteGitDiff?>(null);
 
+    public bool SupportsChatHeader => _capabilities.Contains(RemoteProtocol.Capabilities.ChatHeaderV1);
+
+    /// <summary>One part of what a chat's header opens. A card that can't be read says nothing about the connection.</summary>
+    public async Task<RemoteChatDetails?> GetChatDetailsAsync(
+        Guid chatId, string part, bool refresh, IReadOnlyCollection<string> openTasks, CancellationToken cancellationToken)
+    {
+        if (!SupportsChatHeader || BaseUrl is not { Length: > 0 })
+            return null;
+
+        var route = $"{RemoteProtocol.Routes.ChatDetails}?chatId={chatId}&part={part}";
+        if (refresh)
+            route += "&refresh=true";
+        if (openTasks.Count > 0)
+            route += $"&open={Uri.EscapeDataString(string.Join(',', openTasks))}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + route);
+        ApplyAuth(request);
+        return await SendJsonAsync(request, RemoteJsonContext.Default.RemoteChatDetails, cancellationToken, isSideRequest: true)
+            .ConfigureAwait(false);
+    }
+
     public async Task<string?> FindPromptCompletionAsync(string prefix, Guid? projectId, CancellationToken cancellationToken)
     {
         if (!_capabilities.Contains(RemoteProtocol.Capabilities.PromptCompletionV1) || BaseUrl is not { Length: > 0 })

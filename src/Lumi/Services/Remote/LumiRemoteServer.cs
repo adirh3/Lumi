@@ -973,6 +973,9 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 case RemoteProtocol.Routes.Activity:
                     await HandleActivityAsync(context, cancellationToken).ConfigureAwait(false);
                     break;
+                case RemoteProtocol.Routes.ChatDetails:
+                    await HandleChatDetailsAsync(context, cancellationToken).ConfigureAwait(false);
+                    return;
                 case RemoteProtocol.Routes.Sources:
                     await HandleSourcesAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
@@ -1027,6 +1030,51 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         }
     }
 
+    private async Task<RemoteGitScope?> CaptureGitScopeAsync(Guid chatId) => await Dispatcher.UIThread.InvokeAsync(() =>
+    {
+        var chat = _dataStore.Data.Chats.FirstOrDefault(item => item.Id == chatId);
+        var owner = RemoteProjector.ResolveChatOwner(_main, chatId);
+        if (owner?.CurrentChat?.Id == chatId)
+            chat = owner.CurrentChat;
+        return chat is null ? null : RemoteGitChangesService.CaptureScope(_dataStore, chat);
+    });
+
+    private async Task HandleChatDetailsAsync(RemoteHttpContext context, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId))
+        {
+            await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentRequired", "chatId"), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        RemoteChatDetails? details = null;
+        var part = context.Request.QueryValue("part");
+        if (part != RemoteChatDetails.CheckoutPart)
+        {
+            var refresh = context.Request.QueryValue("refresh") == "true";
+            var open = context.Request.QueryValue("open")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
+            details = await Dispatcher.UIThread.InvokeAsync(
+                () => _router.ReadChatDetailsAsync(chatId, part, refresh, open, cancellationToken)).ConfigureAwait(false);
+        }
+        else if (await CaptureGitScopeAsync(chatId).ConfigureAwait(false) is { } scope)
+        {
+            details = new RemoteChatDetails
+            {
+                ChatId = chatId,
+                Checkout = await RemoteGitChangesService.GetCheckoutAsync(scope, cancellationToken).ConfigureAwait(false)
+            };
+        }
+
+        if (details is null)
+        {
+            await WriteErrorAsync(context, 404, Loc.Remote_ChatNotFound, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await context.WriteJsonAsync(
+            JsonSerializer.Serialize(details, RemoteJsonContext.Default.RemoteChatDetails), cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task HandleGitReadAsync(
         RemoteHttpContext context, bool isDiff, CancellationToken cancellationToken)
     {
@@ -1040,14 +1088,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             await WriteErrorAsync(context, 400, Loc.Remote_ExplicitChatRequired, cancellationToken);
             return;
         }
-        var scope = await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            var chat = _dataStore.Data.Chats.FirstOrDefault(item => item.Id == chatId);
-            var owner = RemoteProjector.ResolveChatOwner(_main, chatId);
-            if (owner?.CurrentChat?.Id == chatId)
-                chat = owner.CurrentChat;
-            return chat is null ? null : RemoteGitChangesService.CaptureScope(_dataStore, chat);
-        });
+        var scope = await CaptureGitScopeAsync(chatId);
         if (scope is null)
         {
             await WriteErrorAsync(context, 404, Loc.Remote_ChatNotFound, cancellationToken);
@@ -1075,16 +1116,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 : JsonSerializer.Serialize(
                     await RemoteGitChangesService.GetChangesAsync(scope, request.Token).ConfigureAwait(false),
                     RemoteJsonContext.Default.RemoteGitChanges);
-            var stillCurrent = await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                var chat = _dataStore.Data.Chats.FirstOrDefault(item => item.Id == chatId);
-                var owner = RemoteProjector.ResolveChatOwner(_main, chatId);
-                if (owner?.CurrentChat?.Id == chatId)
-                    chat = owner.CurrentChat;
-                return chat is not null
-                    && RemoteGitChangesService.CaptureScope(_dataStore, chat).ScopeId == scope.ScopeId;
-            });
-            if (!stillCurrent)
+            if ((await CaptureGitScopeAsync(chatId))?.ScopeId != scope.ScopeId)
             {
                 await WriteErrorAsync(context, 409, Loc.Remote_GitWorkspaceChanged, cancellationToken);
                 return;

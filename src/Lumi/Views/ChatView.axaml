@@ -17,16 +17,16 @@
              ui:UIMotion.IsOff="{Binding !AreAnimationsEnabled}">
 
   <UserControl.Resources>
-    <conv:ModelDisplayConverter x:Key="ModelDisplayConverter" />
-    <conv:ChartBrushConverter x:Key="ChartBrush" />
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ResourceInclude Source="avares://Lumi.UI/Styles/HeaderPopups.axaml" />
+    </ResourceDictionary.MergedDictionaries>
     <!-- Shared reading-column width: the transcript and composer both cap at this
          and center, so on large/maximized windows content stays a balanced column
          instead of clinging to the edges. On narrow windows it grows to full width. -->
     <x:Double x:Key="Chat.ReadingColumnWidth">900</x:Double>
     <x:Double x:Key="Chat.ToolGroupContentMaxHeight">420</x:Double>
     <!-- Pause and play, filled and rounded like the composer's stop mark: two capsules, a soft triangle. -->
-    <StreamGeometry x:Key="Chat.Icon.Pause">M6.75 7.25a1.75 1.75 0 0 1 3.5 0v9.5a1.75 1.75 0 0 1-3.5 0zM13.75 7.25a1.75 1.75 0 0 1 3.5 0v9.5a1.75 1.75 0 0 1-3.5 0z</StreamGeometry>
-    <StreamGeometry x:Key="Chat.Icon.Play">M8 6.6v10.8a1.2 1.2 0 0 0 1.82 1.03l8.9-5.4a1.2 1.2 0 0 0 0-2.06l-8.9-5.4A1.2 1.2 0 0 0 8 6.6z</StreamGeometry>
     <!-- Code: angle brackets around a slash, in the line icons' family. -->
     <StreamGeometry x:Key="Chat.Icon.Code">M8.5 7.5 4 12l4.5 4.5 M15.5 7.5 20 12l-4.5 4.5 M13.5 5.5l-3 13</StreamGeometry>
 
@@ -36,19 +36,6 @@
     <!-- The setup a new chat starts with: an accent wash under the capsule's accent rim -->
     <SolidColorBrush x:Key="Launchpad.ActiveFill" Color="{DynamicResource Color.AccentSubtle}" Opacity="0.72" />
 
-    <!-- Floating header glass. Pills lift the overlay surface over their own frost; the edge veil
-         takes the island's colour so scrolled history fades out beneath the header. -->
-    <SolidColorBrush x:Key="ChatHeader.PillFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.66" />
-    <SolidColorBrush x:Key="ChatHeader.PillFillHover" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.88" />
-    <SolidColorBrush x:Key="ChatHeader.PillFillPressed" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.96" />
-    <SolidColorBrush x:Key="ChatHeader.PillBorder" Color="{DynamicResource Color.TextPrimary}" Opacity="0.10" />
-    <SolidColorBrush x:Key="ChatHeader.EdgeVeil" Color="{DynamicResource Color.Surface1}" Opacity="0.9" />
-    <SolidColorBrush x:Key="ChatHeader.MenuFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.8" />
-    <SolidColorBrush x:Key="ChatHeader.MenuDivider" Color="{DynamicResource Color.TextPrimary}" Opacity="0.08" />
-    <SolidColorBrush x:Key="ChatHeader.MenuChipFill" Color="{DynamicResource Color.TextPrimary}" Opacity="0.07" />
-    <SolidColorBrush x:Key="ChatHeader.MenuItemHover" Color="{DynamicResource Color.TextPrimary}" Opacity="0.07" />
-    <SolidColorBrush x:Key="ChatHeader.MenuItemPressed" Color="{DynamicResource Color.TextPrimary}" Opacity="0.11" />
-    <SolidColorBrush x:Key="ChatHeader.MenuDangerHover" Color="{DynamicResource Color.DangerDefault}" Opacity="0.12" />
     <!-- Voice typing cards sit a shade off the composer's glass. -->
     <SolidColorBrush x:Key="Voice.CardFill" Color="{DynamicResource Color.TextPrimary}" Opacity="0.04" />
 
@@ -56,358 +43,6 @@
          is a turn-down-right arrow on a 14px grid, stroked rather than filled. -->
     <SolidColorBrush x:Key="FollowUp.RimHover" Color="{DynamicResource Color.AccentDefault}" Opacity="0.5" />
     <StreamGeometry x:Key="FollowUp.Glyph">M3 1.5V5.5A3.5 3.5 0 0 0 6.5 9H12M9 6L12 9L9 12</StreamGeometry>
-
-    <!-- The title menu: who the chat is and what it holds, above its actions, on the header's glass. -->
-    <ControlTheme x:Key="ChatTitleMenuPresenter" TargetType="MenuFlyoutPresenter"
-                  BasedOn="{StaticResource {x:Type MenuFlyoutPresenter}}">
-      <!-- Widths include the 16px shadow margin on each side: the card itself is 332–360 wide. -->
-      <Setter Property="MinWidth" Value="364" />
-      <Setter Property="MaxWidth" Value="392" />
-      <Setter Property="Padding" Value="6" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Panel Margin="16" TextOptions.TextRenderingMode="Antialias">
-            <sc:StrataBackdropBlur CornerRadius="{TemplateBinding CornerRadius}" BlurRadius="28" Saturation="1.5" />
-            <Border Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Padding="{TemplateBinding Padding}"
-                    BoxShadow="0 18 44 -10 #59000000, 0 6 16 0 #24000000, inset 0 1 0 0 #0FFFFFFF">
-              <DockPanel>
-                <StackPanel x:Name="ChatTitleMenuFacts" DockPanel.Dock="Top" x:DataType="vm:ChatViewModel"
-                            Margin="10,10,10,12">
-                  <StackPanel.Styles>
-                    <Style Selector="Border.title-menu-chip">
-                      <Setter Property="Height" Value="24" />
-                      <Setter Property="Padding" Value="7,0,9,0" />
-                      <Setter Property="CornerRadius" Value="12" />
-                      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
-                    </Style>
-                    <Style Selector="Border.title-menu-chip TextBlock">
-                      <Setter Property="FontSize" Value="12" />
-                      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-                      <Setter Property="VerticalAlignment" Value="Center" />
-                      <Setter Property="MaxWidth" Value="220" />
-                      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                    </Style>
-                    <Style Selector="Border.title-menu-chip PathIcon">
-                      <Setter Property="Width" Value="12" />
-                      <Setter Property="Height" Value="12" />
-                      <Setter Property="VerticalAlignment" Value="Center" />
-                    </Style>
-                  </StackPanel.Styles>
-                  <TextBlock Text="{Binding CurrentChatTitle}" FontSize="14.5" FontWeight="SemiBold"
-                             Foreground="{DynamicResource Brush.TextPrimary}"
-                             TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,10,0,0">
-                    <Border Classes="title-menu-chip"
-                            IsVisible="{Binding ProjectBadgeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <!-- A chat with a project takes its mark's hue from the project. -->
-                        <PathIcon x:DataType="vm:ChatHeaderMark" DataContext="{Binding HeaderMark}"
-                                  Foreground="{Binding Foreground}" Data="{DynamicResource Icon.Folder}" />
-                        <TextBlock Text="{Binding ProjectBadgeText}" />
-                      </StackPanel>
-                    </Border>
-                    <Border Classes="title-menu-chip"
-                            IsVisible="{Binding AgentBadgeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Text="{Binding SelectedAgentGlyph}" FontSize="11" />
-                        <TextBlock Text="{Binding AgentBadgeText}" />
-                      </StackPanel>
-                    </Border>
-                    <Border Classes="title-menu-chip"
-                            IsVisible="{Binding HeaderModelText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <PathIcon Width="10" Height="10" Foreground="{DynamicResource Brush.AccentDefault}"
-                                  Data="M8,1 L10,6 L15,8 L10,10 L8,15 L6,10 L1,8 L6,6 Z" />
-                        <TextBlock Text="{Binding HeaderModelText}" />
-                      </StackPanel>
-                    </Border>
-                  </WrapPanel>
-                  <TextBlock Text="{Binding HeaderDetailsText}" Margin="0,9,0,0" FontSize="11.5"
-                             Foreground="{DynamicResource Brush.TextTertiary}" TextTrimming="CharacterEllipsis"
-                             IsVisible="{Binding HeaderDetailsText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                </StackPanel>
-                <Border DockPanel.Dock="Top" Height="1" Margin="0,0,0,6"
-                        Background="{StaticResource ChatHeader.MenuDivider}" />
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
-                              MaxHeight="420">
-                  <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
-                </ScrollViewer>
-              </DockPanel>
-            </Border>
-          </Panel>
-        </ControlTemplate>
-      </Setter>
-    </ControlTheme>
-
-    <!-- A message queued above the composer: a plain row whose look comes from Border#QueuedSendsPanel's
-         styles, so the list's own selection chrome never shows. -->
-    <ControlTheme x:Key="QueuedSendRow" TargetType="ListBoxItem">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="6,4,4,4" />
-      <Setter Property="CornerRadius" Value="11" />
-      <Setter Property="FocusAdorner" Value="{x:Null}" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Border Background="{TemplateBinding Background}"
-                  CornerRadius="{TemplateBinding CornerRadius}"
-                  Padding="{TemplateBinding Padding}">
-            <Border.Transitions>
-              <Transitions>
-                <BrushTransition Property="Background" Duration="0:0:0.12" />
-              </Transitions>
-            </Border.Transitions>
-            <ContentPresenter Content="{TemplateBinding Content}"
-                              ContentTemplate="{TemplateBinding ContentTemplate}" />
-          </Border>
-        </ControlTemplate>
-      </Setter>
-      <Style Selector="^:pointerover">
-        <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
-      </Style>
-      <Style Selector="^:selected:focus-within">
-        <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
-      </Style>
-    </ControlTheme>
-
-    <!-- Title menu rows: airy, with quiet icons, a check for the current choice and glass submenus. -->
-    <ControlTheme x:Key="ChatTitleMenuItem" TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-      <Setter Property="Padding" Value="10,0" />
-      <Setter Property="MinHeight" Value="34" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Panel>
-            <Border Name="PART_LayoutRoot"
-                    Background="{TemplateBinding Background}"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Padding="{TemplateBinding Padding}"
-                    MinHeight="{TemplateBinding MinHeight}">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <ContentPresenter Name="PART_IconPresenter"
-                                  Content="{TemplateBinding Icon}"
-                                  Width="16"
-                                  Margin="0,0,12,0"
-                                  Foreground="{DynamicResource Brush.TextSecondary}"
-                                  HorizontalContentAlignment="Center"
-                                  VerticalContentAlignment="Center"
-                                  IsVisible="{TemplateBinding Icon, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                <ContentPresenter Name="PART_HeaderPresenter"
-                                  Grid.Column="1"
-                                  Content="{TemplateBinding Header}"
-                                  ContentTemplate="{TemplateBinding HeaderTemplate}"
-                                  VerticalAlignment="Center"
-                                  RecognizesAccessKey="True" />
-                <TextBlock Grid.Column="2"
-                           Text="{TemplateBinding InputGesture, Converter={x:Static sc:StrataKeyGestureConverter.Instance}}"
-                           IsVisible="{TemplateBinding InputGesture, Converter={x:Static ObjectConverters.IsNotNull}}"
-                           Margin="14,0,0,0" VerticalAlignment="Center" FlowDirection="LeftToRight"
-                           FontSize="11" Foreground="{DynamicResource Brush.TextSecondary}" />
-                <PathIcon Name="PART_Chevron"
-                          Grid.Column="2"
-                          Width="10"
-                          Height="10"
-                          Margin="12,0,0,0"
-                          IsVisible="False"
-                          Foreground="{DynamicResource Brush.TextTertiary}"
-                          Data="M8.59 16.59 13.17 12 8.59 7.41 10 6l6 6-6 6z" />
-                <PathIcon Name="PART_Check"
-                          Grid.Column="2"
-                          Width="12"
-                          Height="12"
-                          Margin="12,0,0,0"
-                          IsVisible="False"
-                          Foreground="{DynamicResource Brush.AccentDefault}"
-                          Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-              </Grid>
-            </Border>
-
-            <!-- The popup already places its child's card, margin aside, at these offsets: just past
-                 the menu's edge, with the first row level with this one. -->
-            <Popup Name="PART_Popup"
-                   WindowManagerAddShadowHint="False"
-                   Placement="RightEdgeAlignedTop"
-                   HorizontalOffset="10"
-                   VerticalOffset="-7"
-                   IsLightDismissEnabled="False"
-                   IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
-                   st:PopupAnimationHelper.EnableOverlayAnimation="True">
-              <Panel Margin="16" MinWidth="200" MaxWidth="300" TextOptions.TextRenderingMode="Antialias">
-                <sc:StrataBackdropBlur CornerRadius="14" BlurRadius="28" Saturation="1.5" />
-                <Border Background="{StaticResource ChatHeader.MenuFill}"
-                        BorderBrush="{StaticResource ChatHeader.PillBorder}"
-                        BorderThickness="1"
-                        CornerRadius="14"
-                        Padding="6"
-                        BoxShadow="0 18 44 -10 #59000000, 0 6 16 0 #24000000, inset 0 1 0 0 #0FFFFFFF">
-                  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
-                                MaxHeight="420">
-                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
-                  </ScrollViewer>
-                </Border>
-              </Panel>
-            </Popup>
-          </Panel>
-        </ControlTemplate>
-      </Setter>
-
-      <Style Selector="^:not(:empty) /template/ PathIcon#PART_Chevron">
-        <Setter Property="IsVisible" Value="True" />
-      </Style>
-      <Style Selector="^:checked /template/ PathIcon#PART_Check">
-        <Setter Property="IsVisible" Value="True" />
-      </Style>
-      <Style Selector="^:pointerover /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
-      </Style>
-      <Style Selector="^:selected /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
-      </Style>
-      <Style Selector="^:focus-visible /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
-      </Style>
-      <Style Selector="^:pressed /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemPressed}" />
-      </Style>
-      <Style Selector="^:disabled">
-        <Setter Property="Opacity" Value="0.5" />
-      </Style>
-      <Style Selector="^.danger">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-      </Style>
-      <Style Selector="^.danger /template/ ContentPresenter#PART_IconPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-      </Style>
-      <Style Selector="^.danger:pointerover /template/ Border#PART_LayoutRoot">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuDangerHover}" />
-      </Style>
-    </ControlTheme>
-
-    <!-- The header's other cards (the context window, what still runs) on the title menu's glass. -->
-    <ControlTheme x:Key="ChatHeaderCardPresenter" TargetType="FlyoutPresenter"
-                  BasedOn="{StaticResource {x:Type FlyoutPresenter}}">
-      <Setter Property="Padding" Value="6" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MaxWidth" Value="440" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Panel Margin="16" TextOptions.TextRenderingMode="Antialias">
-            <sc:StrataBackdropBlur CornerRadius="{TemplateBinding CornerRadius}" BlurRadius="28" Saturation="1.5" />
-            <Border Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Padding="{TemplateBinding Padding}"
-                    BoxShadow="0 18 44 -10 #59000000, 0 6 16 0 #24000000, inset 0 1 0 0 #0FFFFFFF">
-              <ContentPresenter Name="PART_ContentPresenter"
-                                Content="{TemplateBinding Content}"
-                                ContentTemplate="{TemplateBinding ContentTemplate}" />
-            </Border>
-          </Panel>
-        </ControlTemplate>
-      </Setter>
-    </ControlTheme>
-
-    <!-- The git card: where the chat works and what changed, above the ways to open its folder. A new
-         chat's card leads with the choice of checkout instead of what changed. -->
-    <ControlTheme x:Key="ChatGitCardPresenter" TargetType="MenuFlyoutPresenter"
-                  BasedOn="{StaticResource ChatTitleMenuPresenter}">
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Panel Margin="16" TextOptions.TextRenderingMode="Antialias">
-            <sc:StrataBackdropBlur CornerRadius="{TemplateBinding CornerRadius}" BlurRadius="28" Saturation="1.5" />
-            <Border Background="{TemplateBinding Background}"
-                    BorderBrush="{TemplateBinding BorderBrush}"
-                    BorderThickness="{TemplateBinding BorderThickness}"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Padding="{TemplateBinding Padding}"
-                    BoxShadow="0 18 44 -10 #59000000, 0 6 16 0 #24000000, inset 0 1 0 0 #0FFFFFFF">
-              <DockPanel>
-                <StackPanel x:Name="ChatGitCardFacts" DockPanel.Dock="Top" x:DataType="vm:ChatViewModel"
-                            Margin="10,10,10,12">
-                  <StackPanel.Styles>
-                    <Style Selector="Border.title-menu-chip">
-                      <Setter Property="Height" Value="24" />
-                      <Setter Property="Padding" Value="7,0,9,0" />
-                      <Setter Property="CornerRadius" Value="12" />
-                      <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
-                    </Style>
-                    <Style Selector="Border.title-menu-chip TextBlock">
-                      <Setter Property="FontSize" Value="12" />
-                      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-                      <Setter Property="VerticalAlignment" Value="Center" />
-                      <Setter Property="MaxWidth" Value="220" />
-                      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-                    </Style>
-                    <Style Selector="Border.title-menu-chip sc|StrataLineIcon">
-                      <Setter Property="Width" Value="12" />
-                      <Setter Property="Height" Value="12" />
-                      <Setter Property="StrokeThickness" Value="2" />
-                      <Setter Property="VerticalAlignment" Value="Center" />
-                      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-                    </Style>
-                  </StackPanel.Styles>
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <Border Classes="git-tile card">
-                      <sc:StrataLineIcon Classes="git-icon" Data="{x:Static sc:StrataIcons.Branch}" />
-                    </Border>
-                    <TextBlock Grid.Column="1" Classes="git-branch card" Text="{Binding GitBranchLabel}" />
-                  </Grid>
-                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="0,11,0,0">
-                    <Border Classes="title-menu-chip"
-                            IsVisible="{Binding GitFolderName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Folder}"
-                                           Foreground="{DynamicResource Brush.ComposerProjectHue}" />
-                        <TextBlock Text="{Binding GitFolderName}" />
-                      </StackPanel>
-                    </Border>
-                    <Border Classes="title-menu-chip">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Panel>
-                          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" IsVisible="{Binding !IsWorktreeMode}" />
-                          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Layers}" IsVisible="{Binding IsWorktreeMode}" />
-                        </Panel>
-                        <TextBlock Text="{Binding GitCheckoutModeLabel}" />
-                      </StackPanel>
-                    </Border>
-                  </WrapPanel>
-                  <!-- What changed, once the chat has started: a new chat's checkout choices say it. -->
-                  <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,9,0,0"
-                              IsVisible="{Binding IsChatVisible}">
-                    <TextBlock Classes="git-card-line" Text="{Binding GitChangesLabel}" />
-                    <StackPanel x:DataType="vm:GitChangesViewModel" DataContext="{Binding WorkspaceGit}"
-                                Orientation="Horizontal" Spacing="6"
-                                IsVisible="{Binding HasTotalStats, FallbackValue=False}">
-                      <TextBlock Classes="git-card-line" Text="·" />
-                      <TextBlock Classes="diff-added git-card-stat" Text="{Binding TotalAddedLabel}" />
-                      <TextBlock Classes="diff-removed git-card-stat" Text="{Binding TotalRemovedLabel}" />
-                    </StackPanel>
-                  </StackPanel>
-                </StackPanel>
-                <Border DockPanel.Dock="Top" Height="1" Margin="0,0,0,6"
-                        Background="{StaticResource ChatHeader.MenuDivider}" />
-                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
-                              MaxHeight="420">
-                  <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
-                </ScrollViewer>
-              </DockPanel>
-            </Border>
-          </Panel>
-        </ControlTemplate>
-      </Setter>
-    </ControlTheme>
 
     <!-- A file going back puts back (the edit bar's card) or put back (a receipt's card): what the agent
          did to it as its icon, where it is, and what going back does to it. -->
@@ -915,390 +550,14 @@
     </Styles>
 
     <Styles x:Key="Chat.HeaderStyles">
-    <Style Selector="Panel#HeaderEdgeMaterial">
-      <Setter Property="Opacity" Value="0" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="sc|StrataChatShell:content-under-header Panel#HeaderEdgeMaterial">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-
-    <!-- Glass pills: StrataGlassButton frosts what passes beneath each pill's tint. -->
-    <Style Selector="#ChatHeaderLayer Button.header-pill">
-      <Setter Property="Height" Value="36" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="36" />
-      <Setter Property="Padding" Value="12,0" />
-      <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="FontWeight" Value="Normal" />
-      <Setter Property="ClipToBounds" Value="False" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer Button.header-pill /template/ Border#PART_Surface">
-      <Setter Property="ClipToBounds" Value="False" />
-      <Setter Property="BoxShadow" Value="0 6 18 -6 #33000000" />
-    </Style>
-    <!-- A pill only frosts while history passes beneath it; at rest there is nothing to blur. -->
-    <Style Selector="#ChatHeaderLayer Button.header-pill /template/ sc|StrataBackdropBlur#PART_Backdrop">
-      <Setter Property="BlurRadius" Value="0" />
-      <Setter Property="Saturation" Value="1.3" />
-    </Style>
-    <Style Selector="sc|StrataChatShell:content-under-header Button.header-pill /template/ sc|StrataBackdropBlur#PART_Backdrop">
-      <Setter Property="BlurRadius" Value="14" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer sc|StrataBackdropBlur.header-pill-frost">
-      <Setter Property="BlurRadius" Value="0" />
-      <Setter Property="Saturation" Value="1.3" />
-    </Style>
-    <Style Selector="sc|StrataChatShell:content-under-header sc|StrataBackdropBlur.header-pill-frost">
-      <Setter Property="BlurRadius" Value="14" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer Button.header-pill:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillHover}" />
-      <Setter Property="BoxShadow" Value="0 8 22 -6 #40000000" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer Button.header-pill:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillPressed}" />
-      <Setter Property="BoxShadow" Value="0 3 10 -4 #2A000000" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer Button.header-pill:pointerover /template/ Border#PART_Aurora">
-      <Setter Property="Opacity" Value="0" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer TextBlock.header-pill-text">
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-
-    <!-- My Lumi's identity pill: a face, a name and what it is doing now, like the chat's title pill. -->
-    <Style Selector="#ChatHeaderLayer Button.header-pill.companion-identity">
-      <Setter Property="Height" Value="36" />
-      <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Padding" Value="5,0,14,0" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer TextBlock.companion-status">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer TextBlock.companion-status.active">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-
-    <!-- Split pills: one piece of glass holding two buttons, lit one at a time like the tools. The title
-         pill holds the chat and how full its context window is; the git pill holds the checkout and what
-         changed. Each half opens its own card. -->
-    <Style Selector="#ChatHeaderLayer Button.header-seg">
-      <Setter Property="Height" Value="32" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Padding" Value="11,0" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="FontWeight" Value="Normal" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="ToolTip.Placement" Value="Bottom" />
-      <Setter Property="ToolTip.VerticalOffset" Value="8" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer Button.header-seg /template/ Border#PART_Surface">
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer Border.header-seg-divider">
-      <Setter Property="Width" Value="1" />
-      <Setter Property="Height" Value="18" />
-      <Setter Property="Margin" Value="2,0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillBorder}" />
-    </Style>
-
-    <!-- Title pill: the chat's mark, title and project. It opens the chat's menu. -->
-    <Style Selector="Button.header-seg#ChatTitleButton">
-      <Setter Property="Padding" Value="3,0,10,0" />
-      <Setter Property="MaxWidth" Value="600" />
-    </Style>
-    <Style Selector="Button.header-seg#ChatTitleButton.no-mark,
-                     Panel#ChatHeaderLayer.plain-title Button#ChatTitleButton">
-      <Setter Property="Padding" Value="12,0,10,0" />
-    </Style>
-    <Style Selector="Button#ChatTitleButton.no-mark Panel#ChatTitleMark,
-                     Panel#ChatHeaderLayer.plain-title Panel#ChatTitleMark,
-                     Panel#ChatHeaderLayer.plain-title Button#ChatTitleButton PathIcon.header-chevron">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <!-- The title takes the free row, and gives way only while the live pill needs room beside it. -->
-    <Style Selector="sc|StrataChatShell:scrolled-away Panel#ChatHeaderLayer.busy Button#ChatTitleButton">
-      <Setter Property="MaxWidth" Value="340" />
-    </Style>
-    <Style Selector="sc|StrataChatShell:scrolled-away Panel#ChatHeaderLayer.busy.compact Button#ChatTitleButton">
-      <Setter Property="MaxWidth" Value="170" />
-    </Style>
-
-    <!-- The title pill's second half: how full the context window is. A fill level, not a spinner: a filled
-         wedge inside a hairline ring (the arc's stroke is as wide as its radius, so it paints a pie). It is
-         quiet until the window fills up; then it warms and gives its percentage. -->
-    <Style Selector="Button.header-seg#ContextWindowButton">
-      <Setter Property="Padding" Value="8,0,9,0" />
-    </Style>
-    <Style Selector="#ContextWindowButton Panel.context-ring-gauge">
-      <Setter Property="Width" Value="16" />
-      <Setter Property="Height" Value="16" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="#ContextWindowButton Ellipse.context-ring-track">
-      <Setter Property="Stroke" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="StrokeThickness" Value="1.5" />
-    </Style>
-    <Style Selector="#ContextWindowButton Arc.context-ring-arc">
-      <Setter Property="Width" Value="9" />
-      <Setter Property="Height" Value="9" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="StartAngle" Value="-90" />
-      <Setter Property="Stroke" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="StrokeThickness" Value="4.5" />
-      <Setter Property="StrokeLineCap" Value="Flat" />
-    </Style>
-    <Style Selector="Button#ContextWindowButton:pointerover Arc.context-ring-arc">
-      <Setter Property="Stroke" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Button#ContextWindowButton.high Arc.context-ring-arc">
-      <Setter Property="Stroke" Value="{DynamicResource Brush.WarningDefault}" />
-    </Style>
-    <Style Selector="#ContextWindowButton TextBlock.context-ring-text">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="#ChatTitleButton Border.chat-mark">
-      <Setter Property="Width" Value="26" />
-      <Setter Property="Height" Value="26" />
-      <Setter Property="CornerRadius" Value="13" />
-    </Style>
-    <Style Selector="#ChatTitleButton TextBlock.chat-mark-glyph">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="#ChatTitleButton Border.chat-mark-status">
-      <Setter Property="Width" Value="10" />
-      <Setter Property="Height" Value="10" />
-      <Setter Property="CornerRadius" Value="5" />
-      <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="VerticalAlignment" Value="Bottom" />
-      <Setter Property="Margin" Value="0,0,-2,-2" />
-      <Setter Property="BorderThickness" Value="2" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.SurfaceOverlay}" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.55" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
-      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-    <Style Selector="TextBlock#ChatTitleText.header-title-text">
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <!-- Plain text beside the title rather than inline runs: runs create glyph runs even in the drawing-free
-         headless tests, and Avalonia's GlyphRun keeps the first renderer it sees for the whole test process. -->
-    <Style Selector="#ChatTitleButton TextBlock.header-project-text">
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Margin" Value="8,1,0,0" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer PathIcon.header-chevron">
-      <Setter Property="Width" Value="10" />
-      <Setter Property="Height" Value="10" />
-      <Setter Property="Margin" Value="9,1,0,0" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-
-    <!-- Live pill: only while Lumi works and the live step is scrolled out of view. A click jumps back. -->
-    <Style Selector="Button.header-pill#HeaderLiveStatusButton">
-      <Setter Property="IsVisible" Value="False" />
-      <Setter Property="Padding" Value="13,0,12,0" />
-      <Setter Property="ToolTip.Tip" Value="{loc:Str ChatHeader_JumpToLive}" />
-    </Style>
-    <Style Selector="sc|StrataChatShell:scrolled-away Button#HeaderLiveStatusButton.busy">
-      <Setter Property="IsVisible" Value="True" />
-    </Style>
-    <Style Selector="Button#HeaderLiveStatusButton TextBlock.header-pill-text">
-      <Setter Property="MaxWidth" Value="360" />
-    </Style>
-    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderLiveStatusButton TextBlock.header-pill-text">
-      <Setter Property="MaxWidth" Value="250" />
-    </Style>
+    <StyleInclude Source="avares://Lumi.UI/Styles/ChatHeader.axaml" />
     <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton">
-      <Setter Property="Width" Value="36" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="ToolTip.Tip" Value="{Binding HeaderActivityText}" />
-    </Style>
-    <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton TextBlock.header-pill-text,
-                     Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton Border.header-live-dot">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton PathIcon.header-live-arrow">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer Border.header-live-dot">
-      <Setter Property="Width" Value="7" />
-      <Setter Property="Height" Value="7" />
-      <Setter Property="CornerRadius" Value="3.5" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
-      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-    <Style Selector="#ChatHeaderLayer PathIcon.header-live-arrow">
-      <Setter Property="Width" Value="11" />
-      <Setter Property="Height" Value="11" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-
-    <!-- Running pill: what still runs in this chat. While Lumi replies it shows the agents at work and opens
-         their page in the Workspace; once Lumi is ready it shows everything still running (a command wears a
-         terminal) and opens a card that lists it, with Stop session. -->
-    <Style Selector="Button.header-pill#HeaderRunningButton">
-      <Setter Property="Padding" Value="6,0,13,0" />
-    </Style>
-    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderRunningButton">
-      <Setter Property="Padding" Value="6,0" />
-    </Style>
-    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderRunningButton > StackPanel > TextBlock.header-pill-text">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="#HeaderRunningButton Border.header-agent-avatar">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="BorderThickness" Value="2" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.SurfaceOverlay}" />
-    </Style>
-    <Style Selector="#HeaderRunningButton Border.header-agent-avatar > TextBlock">
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="FontSize" Value="9.5" />
-      <Setter Property="FontWeight" Value="Bold" />
-      <Setter Property="Foreground" Value="#FFFFFFFF" />
-    </Style>
-    <Style Selector="#HeaderRunningButton Border.header-agent-avatar.command">
-      <Setter Property="Background" Value="#FF475569" />
-    </Style>
-    <Style Selector="#HeaderRunningButton Border.header-agent-avatar.command > sc|StrataLineIcon">
-      <Setter Property="Width" Value="11" />
-      <Setter Property="Height" Value="11" />
-      <Setter Property="StrokeThickness" Value="2.2" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="#FFFFFFFF" />
-    </Style>
-
-    <!-- The checkout: a tile in the project's hue with a branch, the branch in monospace, then where the
-         chat runs. In the header it is the git pill's first half; on a new chat's composer, a chip. The
-         branch breathes while git refreshes. What changed reads in diff colours. -->
-    <Style Selector="Button.header-seg#HeaderGitButton">
-      <Setter Property="Padding" Value="4,0,10,0" />
-    </Style>
-    <Style Selector="Button.header-seg#HeaderGitChangesButton">
-      <Setter Property="Padding" Value="10,0,11,0" />
     </Style>
     </Styles>
 
     <Styles x:Key="Chat.SharedStyles">
-    <Style Selector="#HeaderGitPill Border.git-tile, #ComposerGitChip Border.git-tile, #ChatGitCardFacts Border.git-tile">
-      <Setter Property="Width" Value="24" />
-      <Setter Property="Height" Value="24" />
-      <Setter Property="CornerRadius" Value="12" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.ComposerProjectTile}" />
-    </Style>
-    <Style Selector="#ChatGitCardFacts Border.git-tile.card">
-      <Setter Property="Width" Value="28" />
-      <Setter Property="Height" Value="28" />
-      <Setter Property="CornerRadius" Value="9" />
-    </Style>
-    <Style Selector="#HeaderGitPill sc|StrataLineIcon.git-icon, #ComposerGitChip sc|StrataLineIcon.git-icon, #ChatGitCardFacts sc|StrataLineIcon.git-icon">
-      <Setter Property="Width" Value="13" />
-      <Setter Property="Height" Value="13" />
-      <Setter Property="StrokeThickness" Value="2.1" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerProjectHue}" />
-    </Style>
-    <Style Selector="#HeaderGitPill Button.refreshing sc|StrataLineIcon.git-icon, #ComposerGitChip Button.refreshing sc|StrataLineIcon.git-icon">
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.25" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.9" />
-      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-    <Style Selector="#HeaderGitPill TextBlock.git-branch, #ComposerGitChip TextBlock.git-branch, #ChatGitCardFacts TextBlock.git-branch">
-      <Setter Property="FontFamily" Value="Cascadia Code, Cascadia Mono, Consolas, Menlo, monospace" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="MaxWidth" Value="220" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style Selector="#ChatGitCardFacts TextBlock.git-branch.card">
-      <Setter Property="FontSize" Value="14" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="MaxWidth" Value="Infinity" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="MaxLines" Value="2" />
-    </Style>
-    <Style Selector="#HeaderGitPill TextBlock.git-mode, #ComposerGitChip TextBlock.git-mode, #ChatGitCardFacts TextBlock.git-mode">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="#ChatGitCardFacts TextBlock.git-card-line">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="#ChatGitCardFacts TextBlock.git-card-stat">
-      <Setter Property="FontSize" Value="11.5" />
-    </Style>
-    <Style Selector="#HeaderGitPill sc|StrataLineIcon.git-chevron, #ComposerGitChip sc|StrataLineIcon.git-chevron, #ChatGitCardFacts sc|StrataLineIcon.git-chevron">
-      <Setter Property="Width" Value="11" />
-      <Setter Property="Height" Value="11" />
-      <Setter Property="StrokeThickness" Value="2" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="#HeaderGitPill Button:pointerover sc|StrataLineIcon.git-chevron, #ComposerGitChip Button:pointerover sc|StrataLineIcon.git-chevron">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <!-- A narrow island keeps the title readable: the git pill keeps its branch and counts, shorter. Child
-         selectors keep these to the pill itself: its card is a logical descendant of the button too. -->
-    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > Grid > TextBlock.git-mode,
-                     Panel#ChatHeaderLayer.compact Button#HeaderGitButton > Grid > PathIcon.header-chevron">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Panel#ChatHeaderLayer.compact Button#HeaderGitButton > Grid > TextBlock.git-branch">
-      <Setter Property="MaxWidth" Value="96" />
-    </Style>
-
+    <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
     <!-- On a new chat's composer the checkout is a split chip in the composer's chip language: 28px, the
          project's tile, then what changed. Each half lights on hover, as in the header's pills. -->
     <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip">
@@ -1335,181 +594,6 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Background" Value="{DynamicResource Brush.ComposerChipBorder}" />
     </Style>
-
-    <!-- The context and running cards: chips like the title card's, a quiet icon button, and full-width rows
-         that light like the title menu's. -->
-    <Style Selector="#ContextWindowFlyout, #BackgroundSessionStatus, #LaunchpadNeedsYouCard, #LaunchpadStarterCard,
-                     #ComposerGitChip, #FileRewindCard, #EditRewindFlyout">
-      <Style Selector="^ Border.header-card-chip">
-        <Setter Property="Height" Value="24" />
-        <Setter Property="Padding" Value="7,0,9,0" />
-        <Setter Property="CornerRadius" Value="12" />
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
-      </Style>
-      <Style Selector="^ Border.header-card-chip TextBlock">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="MaxWidth" Value="200" />
-        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      </Style>
-      <Style Selector="^ Border.header-card-chip.health">
-        <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-      </Style>
-      <Style Selector="^ Border.header-card-chip.health TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-      </Style>
-      <Style Selector="^ TextBlock.header-card-title">
-        <Setter Property="FontSize" Value="14.5" />
-        <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-      </Style>
-      <Style Selector="^ Border.header-card-tile">
-        <Setter Property="Width" Value="28" />
-        <Setter Property="Height" Value="28" />
-        <Setter Property="CornerRadius" Value="9" />
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
-      </Style>
-      <Style Selector="^ Border.header-card-well">
-        <Setter Property="CornerRadius" Value="11" />
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
-      </Style>
-      <Style Selector="^ Border.header-card-divider">
-        <Setter Property="Height" Value="1" />
-        <Setter Property="Margin" Value="0,2,0,6" />
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuDivider}" />
-      </Style>
-      <Style Selector="^ Button#ContextRefreshButton.header-card-icon">
-        <Setter Property="Width" Value="28" />
-        <Setter Property="Height" Value="28" />
-        <Setter Property="MinWidth" Value="0" />
-        <Setter Property="MinHeight" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
-      </Style>
-      <Style Selector="^ Button.header-card-row">
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
-        <Setter Property="MinHeight" Value="34" />
-        <Setter Property="Padding" Value="10,0" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="FontWeight" Value="Normal" />
-      </Style>
-      <Style Selector="^ Button.header-card-row /template/ Border#PART_Surface, ^ Button#ContextRefreshButton.header-card-icon /template/ Border#PART_Surface">
-        <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-      </Style>
-      <Style Selector="^ Button.header-card-row:pointerover /template/ Border#PART_Surface">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
-      </Style>
-      <Style Selector="^ Button.header-card-row:pressed /template/ Border#PART_Surface">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemPressed}" />
-      </Style>
-      <Style Selector="^ Button.header-card-row:disabled">
-        <Setter Property="Opacity" Value="0.5" />
-      </Style>
-      <Style Selector="^ Button.header-card-row.danger:pointerover /template/ Border#PART_Surface">
-        <Setter Property="Background" Value="{StaticResource ChatHeader.MenuDangerHover}" />
-      </Style>
-      <Style Selector="^ TextBlock.header-card-row-title">
-        <Setter Property="FontSize" Value="13" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      </Style>
-      <Style Selector="^ Button#StopBackgroundSession.danger TextBlock.header-card-row-title">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-      </Style>
-      <Style Selector="^ TextBlock.header-card-row-detail">
-        <Setter Property="FontSize" Value="11.5" />
-        <Setter Property="TextWrapping" Value="Wrap" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      </Style>
-      <Style Selector="^ TextBlock.header-card-shortcut">
-        <Setter Property="FontSize" Value="11.5" />
-        <Setter Property="Margin" Value="16,0,0,0" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      </Style>
-
-    </Style>
-
-    <!-- Tools pill: the chat's browser, desktop and Workspace toggles on one piece of glass. -->
-    <Style Selector="#ChatHeaderLayer Border.header-tools">
-      <Setter Property="Height" Value="36" />
-      <Setter Property="Padding" Value="2,0" />
-      <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="0 6 18 -6 #33000000" />
-    </Style>
-    <Style Selector="#HeaderToolsPill Button.header-tool">
-      <Setter Property="Width" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="#HeaderToolsPill Button.header-tool PathIcon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <!-- One tool lights at a time: the one whose page the Workspace shows. -->
-    <Style Selector="#HeaderToolsPill Button.header-tool.open">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    </Style>
-    <Style Selector="#HeaderToolsPill Button.header-tool.open PathIcon">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-
-    <!-- Signs of life, as in the bar: hovering a tool moves its icon the way the thing moves. The globe
-         tips onto its axis and the screen rises on its stand, both overshooting slightly; the
-         Workspace's panels trade places, ending where they began. Off when animations are off. -->
-    <Style Selector="PathIcon#BrowserToggleIcon.tool-globe">
-      <Setter Property="RenderTransform" Value="rotate(0deg) scale(1)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="#HeaderToolsPill PathIcon.tool-screen">
-      <Setter Property="RenderTransformOrigin" Value="50%,94%" />
-      <Setter Property="RenderTransform" Value="scale(1)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.34" Easing="BackEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="PathIcon#WorkspaceToggleIcon.tool-panels">
-      <Setter Property="RenderTransform" Value="rotate(0deg)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.15" />
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.5" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="#HeaderToolsPill Border.header-tools:not(.motion-disabled) Button.header-tool:pointerover PathIcon.tool-globe">
-      <Setter Property="RenderTransform" Value="rotate(-23.5deg) scale(1.1)" />
-    </Style>
-    <Style Selector="#HeaderToolsPill Border.header-tools:not(.motion-disabled) Button.header-tool:pointerover PathIcon.tool-screen">
-      <Setter Property="RenderTransform" Value="scale(1.14)" />
-    </Style>
-    <Style Selector="#HeaderToolsPill Border.header-tools:not(.motion-disabled) Button.header-tool:pointerover PathIcon.tool-panels">
-      <Setter Property="RenderTransform" Value="rotate(180deg)" />
-    </Style>
-
 
     <Style Selector="sc|StrataChatShell.flat-window /template/ Border#PART_Root">
       <Setter Property="CornerRadius" Value="0" />
@@ -1752,6 +836,7 @@
     </Styles>
 
     <Styles x:Key="Chat.ComposerStyles">
+    <StyleInclude Source="avares://Lumi.UI/Styles/ComposerBars.axaml" />
     <!-- ── Follow-up placeholders: the chips' glass and height, pulsing while the suggestions are written ── -->
     <Style Selector="#SuggestionLoadingRow Border.suggestion-pill">
       <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
@@ -1787,12 +872,7 @@
     <!-- ── Pause ──
          Pause holds a run where it stands and keeps everything it has done. While Lumi works it sits on the
          composer beside Stop, a quiet tool like the microphone (Strata's composer-tool: no fill at rest, a
-         catch of light under the pointer), so Stop stays the one disc there.
-         The paused bar is a piece of the composer's glass: a disc whose rim breathes slowly, like a standby
-         light, while the chat holds; what happened; and the way on, with Resume the one accent. While the
-         chat is still pausing, the Strata line runs along its foot instead, as under any work in progress.
-         Every label sets its own size and colour: Strata's base TextBlock style would otherwise give it
-         body text. -->
+         catch of light under the pointer), so Stop stays the one disc there. -->
     <Style Selector="Button#PauseChatButton.composer-pause">
       <Setter Property="Width" Value="34" />
       <Setter Property="Height" Value="34" />
@@ -1806,412 +886,6 @@
       <Setter Property="ToolTip.VerticalOffset" Value="-6" />
     </Style>
 
-    <!-- ── Queued messages: the glass of the pause bar, one row per message ── -->
-    <Style Selector="Border#QueuedSendsPanel">
-      <Setter Property="Margin" Value="0,0,0,8" />
-      <Setter Property="Padding" Value="8,8,8,6" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="0 10 26 -12 #4D000000, 0 2 6 -2 #1A000000" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel sc|StrataLineIcon.queue-glyph">
-      <Setter Property="Width" Value="13" />
-      <Setter Property="Height" Value="13" />
-      <Setter Property="StrokeThickness" Value="1.9" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel TextBlock.queue-title">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Border.queue-count">
-      <Setter Property="MinWidth" Value="17" />
-      <Setter Property="Height" Value="17" />
-      <Setter Property="Padding" Value="5,0" />
-      <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Border.queue-count > TextBlock">
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel TextBlock.queue-subtitle">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-
-    <!-- Key hints: how to reach the rows, then, while a row has the keyboard, what each key does. -->
-    <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint">
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint > TextBlock">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel StackPanel.queue-hint-keys">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel:focus-within StackPanel.queue-hint-keys">
-      <Setter Property="IsVisible" Value="True" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel:focus-within StackPanel.queue-hint-select">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Border.queue-key">
-      <Setter Property="MinWidth" Value="18" />
-      <Setter Property="Height" Value="18" />
-      <Setter Property="Padding" Value="5,0" />
-      <Setter Property="CornerRadius" Value="5" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Border.queue-key > TextBlock">
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-
-    <!-- Rows: the place in line, the message on one line, its files, and what can be done with it. -->
-    <Style Selector="Border#QueuedSendsPanel ListBox#QueuedSendsList">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="MaxHeight" Value="176" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Border.queue-position">
-      <Setter Property="Width" Value="20" />
-      <Setter Property="Height" Value="20" />
-      <Setter Property="CornerRadius" Value="10" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Border.queue-position > TextBlock">
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel ListBoxItem:selected:focus-within Border.queue-position">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel ListBoxItem:selected:focus-within Border.queue-position > TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel TextBlock.queue-text">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel StackPanel.queue-attachments">
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel StackPanel.queue-attachments sc|StrataLineIcon">
-      <Setter Property="Width" Value="13" />
-      <Setter Property="Height" Value="13" />
-      <Setter Property="StrokeThickness" Value="1.8" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel StackPanel.queue-attachments > TextBlock">
-      <Setter Property="FontSize" Value="11" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-
-    <!-- Actions rest quietly and come forward with the row under the pointer or the keyboard. -->
-    <Style Selector="Border#QueuedSendsPanel StackPanel.queue-actions">
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Opacity" Value="0.7" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel ListBoxItem:pointerover StackPanel.queue-actions,
-                     Border#QueuedSendsPanel ListBoxItem:focus-within StackPanel.queue-actions">
-      <Setter Property="Opacity" Value="1" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-steer,
-                     Border#QueuedSendsPanel Button.queue-icon">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Height" Value="26" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-steer">
-      <Setter Property="Padding" Value="9,0,10,0" />
-      <Setter Property="CornerRadius" Value="13" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-icon">
-      <Setter Property="Width" Value="26" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="13" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-steer sc|StrataLineIcon">
-      <Setter Property="Width" Value="13" />
-      <Setter Property="Height" Value="13" />
-      <Setter Property="StrokeThickness" Value="1.9" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-icon sc|StrataLineIcon">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
-      <Setter Property="StrokeThickness" Value="1.8" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-steer TextBlock">
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-steer /template/ Border#PART_Surface,
-                     Border#QueuedSendsPanel Button.queue-icon /template/ Border#PART_Surface">
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-steer:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
-    </Style>
-    <Style Selector="Border#QueuedSendsPanel Button.queue-icon:pointerover">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-
-    <Style Selector="Border#ChatPauseStatusPanel.pause-bar">
-      <Setter Property="Margin" Value="0,0,0,8" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="0 10 26 -12 #4D000000, 0 2 6 -2 #1A000000" />
-    </Style>
-    <Style Selector="#ComposerContainer Border.pause-badge-disc">
-      <Setter Property="Width" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    </Style>
-    <Style Selector="#ComposerContainer Border.pause-badge-rim">
-      <Setter Property="Width" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="BorderThickness" Value="1.5" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="Opacity" Value="0.4" />
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.12" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.7" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:3.2" />
-      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-    <Style Selector="Border#ChatPauseStatusPanel.pause-bar.motion-disabled Border.pause-badge-rim">
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
-    </Style>
-    <Style Selector="Border#ChatPauseStatusPanel.pause-bar.pending Border.pause-badge-rim">
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
-      <Setter Property="Opacity" Value="0" />
-    </Style>
-    <Style Selector="#ComposerContainer PathIcon.pause-badge-glyph">
-      <Setter Property="Width" Value="12" />
-      <Setter Property="Height" Value="13" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#ChatPauseStatusPanel sc|StrataLineIcon.resume-badge-glyph">
-      <Setter Property="Width" Value="14" />
-      <Setter Property="Height" Value="14" />
-      <Setter Property="StrokeThickness" Value="1.9" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="TextBlock#ChatPauseStatusTitle.pause-bar-title">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style Selector="TextBlock#ChatPauseStatusDescription.pause-bar-description">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="LineHeight" Value="16" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-    <Style Selector="#ComposerContainer Button.pause-bar-action">
-      <Setter Property="Height" Value="30" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Padding" Value="13,0" />
-      <Setter Property="CornerRadius" Value="15" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="#ComposerContainer Button.pause-bar-action TextBlock">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button#StopPausedChatButton.pause-bar-cancel TextBlock">
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Button#StopPausedChatButton.pause-bar-cancel:pointerover TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Button#ResumeChatButton.pause-bar-resume">
-      <Setter Property="Padding" Value="12,0,15,0" />
-    </Style>
-    <Style Selector="Button#ResumeChatButton.pause-bar-resume TextBlock">
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <!-- The play mark leans forward on hover, the way Resume moves the chat on. -->
-    <Style Selector="#ChatPauseStatusPanel PathIcon.resume-glyph">
-      <Setter Property="Width" Value="9" />
-      <Setter Property="Height" Value="10" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="RenderTransform" Value="translateX(0px)" />
-      <Setter Property="Transitions">
-        <Transitions>
-          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
-        </Transitions>
-      </Setter>
-    </Style>
-    <Style Selector="Border#ChatPauseStatusPanel.pause-bar:not(.motion-disabled) Button.pause-bar-resume:pointerover PathIcon.resume-glyph">
-      <Setter Property="RenderTransform" Value="translateX(2px)" />
-    </Style>
-    <!-- Replaces Resume in place with the same pill height while reconnecting the session. -->
-    <Style Selector="Border#ChatPauseStatusPanel sc|StrataTypingIndicator#ResumeChatProgressIndicator">
-      <Setter Property="Margin" Value="0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Border Name="PART_Surface"
-                  Height="30"
-                  CornerRadius="15"
-                  Padding="14,0"
-                  Background="{DynamicResource Brush.AccentSubtle}"
-                  VerticalAlignment="Center">
-            <StackPanel Orientation="Horizontal" Spacing="4"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
-              <Border Name="PART_Dot1" Width="5" Height="5" CornerRadius="2.5"
-                      Background="{DynamicResource Brush.AccentDefault}" />
-              <Border Name="PART_Dot2" Width="5" Height="5" CornerRadius="2.5"
-                      Background="{DynamicResource Brush.AccentDefault}" />
-              <Border Name="PART_Dot3" Width="5" Height="5" CornerRadius="2.5"
-                      Background="{DynamicResource Brush.AccentDefault}" />
-            </StackPanel>
-          </Border>
-        </ControlTemplate>
-      </Setter>
-    </Style>
-    <Style Selector="Border#ChatPauseProgressLine.pause-bar-line">
-      <Setter Property="IsVisible" Value="False" />
-      <Setter Property="Height" Value="1.5" />
-      <Setter Property="Margin" Value="22,0" />
-      <Setter Property="CornerRadius" Value="1" />
-      <Setter Property="VerticalAlignment" Value="Bottom" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="Background" Value="{DynamicResource Brush.StratumLine}" />
-      <Setter Property="OpacityMask">
-        <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-          <GradientStop Offset="0" Color="#00000000" />
-          <GradientStop Offset="0.15" Color="#FF000000" />
-          <GradientStop Offset="0.85" Color="#FF000000" />
-          <GradientStop Offset="1" Color="#00000000" />
-        </LinearGradientBrush>
-      </Setter>
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
-      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-    <Style Selector="Border#ChatPauseStatusPanel.pause-bar.pending Border.pause-bar-line">
-      <Setter Property="IsVisible" Value="True" />
-    </Style>
-    <Style Selector="Border#ChatPauseStatusPanel.pause-bar.motion-disabled Border.pause-bar-line">
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
-    </Style>
-
-    <!-- ── A model picked while Lumi works ── -->
-    <Style Selector="Border#ModelSwitchBar">
-      <Setter Property="Margin" Value="4,0,4,8" />
-      <Setter Property="CornerRadius" Value="14" />
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
-    </Style>
-    <Style Selector="Border#ModelSwitchBar sc|StrataLineIcon.model-switch-glyph">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
-      <Setter Property="StrokeThickness" Value="1.8" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
-    <Style Selector="Border#ModelSwitchBar sc|StrataLineIcon.model-switch-glyph.accent">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Border#ModelSwitchBar TextBlock#ModelSwitchText">
-      <Setter Property="FontSize" Value="12.5" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Border#ModelSwitchProgressLine">
-      <Setter Property="IsVisible" Value="False" />
-      <Setter Property="Height" Value="1.5" />
-      <Setter Property="Margin" Value="18,0" />
-      <Setter Property="CornerRadius" Value="1" />
-      <Setter Property="VerticalAlignment" Value="Bottom" />
-      <Setter Property="IsHitTestVisible" Value="False" />
-      <Setter Property="Background" Value="{DynamicResource Brush.StratumLine}" />
-      <Setter Property="OpacityMask">
-        <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-          <GradientStop Offset="0" Color="#00000000" />
-          <GradientStop Offset="0.15" Color="#FF000000" />
-          <GradientStop Offset="0.85" Color="#FF000000" />
-          <GradientStop Offset="1" Color="#00000000" />
-        </LinearGradientBrush>
-      </Setter>
-      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
-      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.35" />
-      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.6" />
-      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-    </Style>
-    <Style Selector="Border#ModelSwitchBar.switching Border#ModelSwitchProgressLine">
-      <Setter Property="IsVisible" Value="True" />
-    </Style>
-    <Style Selector="Border#ModelSwitchBar.motion-disabled Border#ModelSwitchProgressLine">
-      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
-    </Style>
-
     <!-- ── Editing an earlier message ──
          The edit bar rests on the composer like the paused bar: what sending the edit does, the files it can
          put back, and how to leave it. The composer below is the editor (its send button becomes Update), and
@@ -2221,82 +895,6 @@
       <Setter Property="IsEnabled" Value="False" />
     </Style>
 
-    <Style Selector="Border#ComposerEditBar.edit-bar">
-      <Setter Property="Margin" Value="0,0,0,8" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
-      <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="0 10 26 -12 #4D000000, 0 2 6 -2 #1A000000" />
-    </Style>
-    <Style Selector="Border#ComposerEditBar Border.edit-badge">
-      <Setter Property="Width" Value="32" />
-      <Setter Property="Height" Value="32" />
-      <Setter Property="CornerRadius" Value="16" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
-    </Style>
-    <Style Selector="Border#ComposerEditBar sc|StrataLineIcon.edit-badge-glyph">
-      <Setter Property="Width" Value="15" />
-      <Setter Property="Height" Value="15" />
-      <Setter Property="StrokeThickness" Value="1.9" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="TextBlock#ComposerEditTitle">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style Selector="TextBlock#ComposerEditDescription">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="LineHeight" Value="16" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-    <Style Selector="Border#ComposerEditBar TextBlock.edit-bar-note">
-      <Setter Property="Margin" Value="0,8,0,0" />
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="LineHeight" Value="16" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-    </Style>
-    <Style Selector="Button#CancelEditButton">
-      <Setter Property="Height" Value="30" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Padding" Value="12,0,7,0" />
-      <Setter Property="CornerRadius" Value="15" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button#CancelEditButton TextBlock.edit-cancel-label">
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="Button#CancelEditButton:pointerover TextBlock.edit-cancel-label">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-    </Style>
-    <Style Selector="Button#CancelEditButton Border.edit-key">
-      <Setter Property="MinWidth" Value="18" />
-      <Setter Property="Height" Value="18" />
-      <Setter Property="Padding" Value="5,0" />
-      <Setter Property="CornerRadius" Value="5" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-    </Style>
-    <Style Selector="Button#CancelEditButton TextBlock.edit-key-label">
-      <Setter Property="FontSize" Value="10.5" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-    </Style>
     <!-- The files the edit can put back: a pill, chosen by default, beside Review, which opens their list. -->
     <Style Selector="Border#ComposerEditBar Border.edit-files">
       <Setter Property="Margin" Value="0,8,0,0" />
@@ -3026,6 +1624,7 @@
     </Style>
 
     </Styles>
+    </ResourceDictionary>
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -3853,23 +2452,7 @@
             <Panel.Styles>
               <StaticResource ResourceKey="Chat.HeaderStyles" />
             </Panel.Styles>
-            <!-- Full frost behind the pills, then a fade, so history never reads crisply beneath them. -->
-            <Panel x:Name="HeaderEdgeMaterial"
-                   MinHeight="96"
-                   Margin="0,0,0,-40"
-                   IsHitTestVisible="False">
-              <sc:StrataBackdropBlur BlurRadius="12" Saturation="1.15" Fade="Bottom" FadeLength="40" />
-              <Border Background="{StaticResource ChatHeader.EdgeVeil}">
-                <Border.OpacityMask>
-                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                    <GradientStop Offset="0" Color="#FF000000" />
-                    <GradientStop Offset="0.5" Color="#E6000000" />
-                    <GradientStop Offset="0.62" Color="#B3000000" />
-                    <GradientStop Offset="1" Color="#00000000" />
-                  </LinearGradientBrush>
-                </Border.OpacityMask>
-              </Border>
-            </Panel>
+            <lc:HeaderEdge x:Name="HeaderEdgeMaterial" />
 
             <!-- Inside the header's existing 40px fade, without changing the reading line. -->
             <Button x:Name="BackToMessageButton" Theme="{StaticResource StrataGlassButton}"
@@ -3911,12 +2494,12 @@
                                 Opening="OnCompanionMenuOpening">
                       <MenuItem x:Name="CompanionPauseJobsItem" Header="{loc:Str Menu_PauseJobs}" IsVisible="False">
                         <MenuItem.Icon>
-                          <PathIcon Data="{StaticResource Chat.Icon.Pause}" Width="15" Height="15" />
+                          <PathIcon Data="{StaticResource Icon.Pause}" Width="15" Height="15" />
                         </MenuItem.Icon>
                       </MenuItem>
                       <MenuItem x:Name="CompanionResumeJobsItem" Header="{loc:Str Menu_ResumeJobs}" IsVisible="False">
                         <MenuItem.Icon>
-                          <PathIcon Data="{StaticResource Chat.Icon.Play}" Width="15" Height="15" FlowDirection="LeftToRight" />
+                          <PathIcon Data="{StaticResource Icon.Play}" Width="15" Height="15" FlowDirection="LeftToRight" />
                         </MenuItem.Icon>
                       </MenuItem>
                       <Separator x:Name="CompanionJobsSeparator" Margin="6" Background="{StaticResource ChatHeader.MenuDivider}"
@@ -3999,236 +2582,10 @@
                             HorizontalOffset="16"
                             VerticalOffset="-8"
                             FlyoutPresenterTheme="{StaticResource ChatHeaderCardPresenter}">
-                      <StackPanel Name="BackgroundSessionStatus" Width="372">
-                        <StackPanel.Styles>
-                          <!-- One task per row, in the Workspace agents index's row language: flat, hover-lit,
-                               and the whole row is the hit area. It opens an agent's run on the Agents page,
-                               or shows the newest output of a command or task. -->
-                          <Style Selector="Button.session-task">
-                            <Setter Property="Background" Value="Transparent" />
-                            <Setter Property="Padding" Value="8,8" />
-                            <Setter Property="MinHeight" Value="0" />
-                            <Setter Property="CornerRadius" Value="8" />
-                            <Setter Property="Cursor" Value="Hand" />
-                            <Setter Property="HorizontalAlignment" Value="Stretch" />
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Setter Property="Template">
-                              <ControlTemplate>
-                                <ContentPresenter Name="PART_ContentPresenter"
-                                                  Background="{TemplateBinding Background}"
-                                                  CornerRadius="{TemplateBinding CornerRadius}"
-                                                  Padding="{TemplateBinding Padding}"
-                                                  Content="{TemplateBinding Content}"
-                                                  HorizontalContentAlignment="Stretch"
-                                                  VerticalContentAlignment="Center">
-                                  <ContentPresenter.Transitions>
-                                    <Transitions>
-                                      <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.15" />
-                                    </Transitions>
-                                  </ContentPresenter.Transitions>
-                                </ContentPresenter>
-                              </ControlTemplate>
-                            </Setter>
-                          </Style>
-                          <Style Selector="Button.session-task:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-                            <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
-                          </Style>
-                          <Style Selector="Button.session-task:pressed /template/ ContentPresenter#PART_ContentPresenter">
-                            <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemPressed}" />
-                          </Style>
-                          <Style Selector="Button.session-task:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
-                            <Setter Property="Background" Value="{StaticResource ChatHeader.MenuItemHover}" />
-                          </Style>
-                          <!-- A task with nothing to open or show yet is just a readout, never greyed out:
-                               it is still running. -->
-                          <Style Selector="Button.session-task:disabled">
-                            <Setter Property="Cursor" Value="Arrow" />
-                            <Setter Property="Opacity" Value="1" />
-                          </Style>
-                          <Style Selector="Button.session-task:disabled /template/ ContentPresenter#PART_ContentPresenter">
-                            <Setter Property="Background" Value="Transparent" />
-                          </Style>
-
-                          <!-- Every listed task is running, so the pulsing dot and the clock say it all. -->
-                          <Style Selector="sc|StrataAgentRun.session-task:inprogress /template/ TextBlock#PART_StatusText">
-                            <Setter Property="IsVisible" Value="False" />
-                          </Style>
-                          <!-- A task wears its kind's colour; commands wear a terminal tile instead. -->
-                          <Style Selector="sc|StrataAgentRun.task" x:DataType="vm:SessionActivityItem">
-                            <Setter Property="AccentBrush" Value="{Binding AccentIndex, Converter={StaticResource ChartBrush}}" />
-                          </Style>
-                          <Style Selector="sc|StrataAgentRun.task.command">
-                            <Setter Property="AccentBrush" Value="#FF475569" />
-                          </Style>
-                          <!-- A command has no measurable progress, so it skips the agents' working rail. -->
-                          <Style Selector="sc|StrataAgentRun.task.command /template/ ProgressBar#PART_Progress">
-                            <Setter Property="IsVisible" Value="False" />
-                          </Style>
-
-                          <!-- The row's affordance stays quiet until hovered: › opens a run, ⌄ shows output. -->
-                          <Style Selector="PathIcon.session-task-affordance">
-                            <Setter Property="Width" Value="11" />
-                            <Setter Property="Height" Value="11" />
-                            <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-                            <Setter Property="Opacity" Value="0.55" />
-                            <Setter Property="RenderTransform" Value="rotate(0deg)" />
-                            <Setter Property="Transitions">
-                              <Transitions>
-                                <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-                                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
-                              </Transitions>
-                            </Setter>
-                          </Style>
-                          <Style Selector="Button.session-task:pointerover PathIcon.session-task-affordance">
-                            <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-                            <Setter Property="Opacity" Value="1" />
-                          </Style>
-                          <Style Selector="PathIcon.session-task-affordance.expanded">
-                            <Setter Property="RenderTransform" Value="rotate(180deg)" />
-                          </Style>
-
-                          <!-- The newest output, terminal-style, under the row that owns it. -->
-                          <Style Selector="Border.session-task-output">
-                            <Setter Property="Margin" Value="46,0,8,6" />
-                            <Setter Property="Padding" Value="9,7" />
-                            <Setter Property="CornerRadius" Value="6" />
-                            <Setter Property="Background" Value="{StaticResource ChatHeader.MenuChipFill}" />
-                          </Style>
-                        </StackPanel.Styles>
-
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="10,10,10,12">
-                          <Border Classes="header-card-tile">
-                            <Border Classes="header-live-dot" HorizontalAlignment="Center" />
-                          </Border>
-                          <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                            <TextBlock Classes="header-card-title" Text="{loc:Str Chat_AssistantReady}" />
-                            <TextBlock Classes="header-card-row-detail" Text="{Binding BackgroundActivityText}" />
-                          </StackPanel>
-                        </Grid>
-                        <Border Classes="header-card-divider" Margin="0,0,0,4" />
-                        <ScrollViewer MaxHeight="380"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      IsVisible="{Binding HasRunningSessionActivities}">
-                          <ItemsControl Name="RunningSessionActivities"
-                                        ItemsSource="{Binding RunningSessionActivities}">
-                            <ItemsControl.ItemTemplate>
-                              <DataTemplate x:DataType="vm:SessionActivityItem">
-                                <StackPanel>
-                                  <Button Classes="session-task"
-                                          Command="{Binding ActivateCommand}"
-                                          Content="{Binding Presented}"
-                                          AutomationProperties.Name="{Binding Title}">
-                                    <Button.DataTemplates>
-                                      <!-- An agent this chat launched is its live run, exactly as the
-                                           Workspace lists it; the row opens that run. -->
-                                      <DataTemplate DataType="vm:SubagentToolCallItem">
-                                        <sc:StrataAgentRun Classes="list session-task"
-                                                           AgentName="{Binding DisplayName}"
-                                                           Title="{Binding Title}"
-                                                           Initial="{Binding Initial}"
-                                                           AccentBrush="{Binding AccentIndex, Converter={StaticResource ChartBrush}}"
-                                                           ModelName="{Binding ModelDisplayName}"
-                                                           Activity="{Binding LatestActivityText}"
-                                                           Status="{Binding Status}"
-                                                           StatusLabel="{Binding StatusText}"
-                                                           DurationMs="{Binding DurationMs}"
-                                                           RunningSince="{Binding StartedAt}"
-                                                           ProgressValue="{Binding ProgressValue}">
-                                          <sc:StrataAgentRun.HeaderAction>
-                                            <PathIcon Classes="session-task-affordance"
-                                                      Data="M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z" />
-                                          </sc:StrataAgentRun.HeaderAction>
-                                        </sc:StrataAgentRun>
-                                      </DataTemplate>
-
-                                      <!-- Commands, client tasks and agents without a run in this chat. -->
-                                      <DataTemplate DataType="vm:SessionActivityItem">
-                                        <sc:StrataAgentRun Classes="list session-task task"
-                                                           Classes.command="{Binding IsCommand}"
-                                                           StatusLabel="{loc:Str Subagent_StatusRunning}"
-                                                           AgentName="{Binding Owner}"
-                                                           Title="{Binding Title}"
-                                                           Initial="{Binding Initial}"
-                                                           ModelName="{Binding Detail}"
-                                                           Activity="{Binding Activity}"
-                                                           RunningSince="{Binding StartedAt}"
-                                                           ProgressValue="{Binding ProgressValue}">
-                                          <sc:StrataAgentRun.HeaderAction>
-                                            <PathIcon Classes="session-task-affordance"
-                                                      Classes.expanded="{Binding IsExpanded}"
-                                                      IsVisible="{Binding CanExpand}"
-                                                      Data="M7 10l5 5 5-5z" />
-                                          </sc:StrataAgentRun.HeaderAction>
-                                        </sc:StrataAgentRun>
-                                      </DataTemplate>
-                                    </Button.DataTemplates>
-                                  </Button>
-                                  <Border Classes="session-task-output" IsVisible="{Binding IsExpanded}">
-                                    <TextBlock Text="{Binding Output}"
-                                               FontFamily="Cascadia Code, Consolas, Menlo, monospace"
-                                               FontSize="10.5" LineHeight="15"
-                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource Brush.TextSecondary}" />
-                                  </Border>
-                                </StackPanel>
-                              </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                          </ItemsControl>
-                        </ScrollViewer>
-                        <TextBlock Classes="header-card-row-detail"
-                                   Margin="10,4,10,8"
-                                   Text="{Binding BackgroundActivityNotice}"
-                                   IsVisible="{Binding HasBackgroundActivityNotice}" />
-                        <Border Classes="header-card-divider" />
-                        <Button Name="StopBackgroundSession"
-                                Classes="header-card-row danger"
-                                Command="{Binding StopGenerationCommand}"
-                                AutomationProperties.Name="{loc:Str Chat_StopSession}">
-                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9"
-                                               VerticalAlignment="Center"
-                                               Data="{x:Static sc:StrataIcons.StopCircle}"
-                                               Foreground="{DynamicResource Brush.DangerDefault}" />
-                            <TextBlock Grid.Column="1" Classes="header-card-row-title" VerticalAlignment="Center"
-                                       Text="{loc:Str Chat_StopSession}" />
-                          </Grid>
-                        </Button>
-                      </StackPanel>
+                      <lc:RunningWorkCard x:Name="BackgroundSessionStatus" Width="372" />
                     </Flyout>
                   </FlyoutBase.AttachedFlyout>
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <!-- Who is running: the agents' faces and a terminal for commands, or a live dot until
-                         the session says what runs. -->
-                    <Border Classes="header-live-dot" Margin="6,0,0,0">
-                      <Border.IsVisible>
-                        <MultiBinding Converter="{x:Static BoolConverters.And}">
-                          <Binding Path="!HasRunningSubagents" />
-                          <Binding Path="!HasRunningCommands" />
-                        </MultiBinding>
-                      </Border.IsVisible>
-                    </Border>
-                    <StackPanel Orientation="Horizontal" Spacing="-7" VerticalAlignment="Center">
-                      <ItemsControl ItemsSource="{Binding HeaderRunningAgents}"
-                                    IsVisible="{Binding HasRunningSubagents}"
-                                    VerticalAlignment="Center">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="-7" /></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate DataType="vm:SubagentToolCallItem">
-                            <Border Classes="header-agent-avatar"
-                                    Background="{Binding AccentIndex, Converter={StaticResource ChartBrush}}">
-                              <TextBlock Text="{Binding Initial}" />
-                            </Border>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                      <Border Classes="header-agent-avatar command" IsVisible="{Binding HasRunningCommands}">
-                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Terminal}" />
-                      </Border>
-                    </StackPanel>
-                    <TextBlock Classes="header-pill-text" Text="{Binding HeaderRunningText}" />
-                  </StackPanel>
+                  <lc:RunningWorkLabel />
                 </Button>
 
                 <!-- Where the chat works, once it has started (a new chat chooses on its composer): the
@@ -4291,16 +2648,7 @@
                             </MenuItem>
                           </MenuFlyout>
                         </Button.Flyout>
-                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                          <Border Classes="git-tile">
-                            <sc:StrataLineIcon Classes="git-icon" Data="{x:Static sc:StrataIcons.Branch}" />
-                          </Border>
-                          <TextBlock Grid.Column="1" Classes="git-branch" Margin="8,0,0,0" Text="{Binding GitBranchLabel}" />
-                          <TextBlock Grid.Column="2" Classes="git-mode" Margin="5,0,0,0"
-                                     Text="{Binding GitCheckoutModeLabel, StringFormat='· {0}'}" />
-                          <PathIcon Grid.Column="3" Classes="header-chevron"
-                                    Data="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z" />
-                        </Grid>
+                        <lc:CheckoutLabel />
                       </Button>
                       <Border Classes="header-seg-divider" IsVisible="{Binding ShowCheckoutChanges}" />
                       <Button x:Name="HeaderGitChangesButton"
@@ -4310,16 +2658,7 @@
                               ToolTip.Tip="{loc:Str Git_ShowChanges}"
                               AutomationProperties.Name="{Binding GitChangesLabel}"
                               AutomationProperties.HelpText="{loc:Str Git_ShowChanges}">
-                        <Panel x:DataType="vm:GitChangesViewModel" DataContext="{Binding WorkspaceGit}">
-                          <Viewbox StretchDirection="DownOnly" IsVisible="{Binding HasTotalStats}">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                              <TextBlock Classes="diff-added" Text="{Binding TotalAddedLabel}" />
-                              <TextBlock Classes="diff-removed" Text="{Binding TotalRemovedLabel}" />
-                            </StackPanel>
-                          </Viewbox>
-                          <TextBlock Classes="header-pill-text" Text="{Binding TotalFilesLabel}"
-                                     IsVisible="{Binding !HasTotalStats}" />
-                        </Panel>
+                        <lc:ChangesLabel DataContext="{Binding WorkspaceGit}" />
                       </Button>
                     </lc:FitRowPanel>
                   </Border>
@@ -4407,141 +2746,10 @@
                                 HorizontalOffset="-16"
                                 VerticalOffset="-8"
                                 FlyoutPresenterTheme="{StaticResource ChatHeaderCardPresenter}">
-                          <StackPanel x:Name="ContextWindowFlyout" Width="340">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="10,10,6,0">
-                              <Border Classes="header-card-tile">
-                                <Panel Classes="context-ring-gauge" HorizontalAlignment="Center">
-                                  <Ellipse Classes="context-ring-track" />
-                                  <Arc Classes="context-ring-arc" SweepAngle="{Binding ContextUsageSweep}" />
-                                </Panel>
-                              </Border>
-                              <TextBlock Grid.Column="1" Classes="header-card-title"
-                                         Text="{loc:Str Chat_ContextWindow_Title}" />
-                              <Button x:Name="ContextRefreshButton"
-                                      Grid.Column="2"
-                                      Classes="subtle header-card-icon"
-                                      Command="{Binding RefreshContextDetailsCommand}"
-                                      IsEnabled="{Binding CanRefreshContextDetails}"
-                                      ToolTip.Tip="{loc:Str Chat_ContextWindow_Refresh}"
-                                      AutomationProperties.Name="{loc:Str Chat_ContextWindow_Refresh}">
-                                <sc:StrataLineIcon Width="14" Height="14" StrokeThickness="2"
-                                                   Data="{x:Static sc:StrataIcons.Retry}"
-                                                   Foreground="{DynamicResource Brush.TextSecondary}" />
-                              </Button>
-                            </Grid>
-                            <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" Margin="10,11,10,12">
-                              <Border Classes="header-card-chip"
-                                      IsVisible="{Binding ContextDetailsModelId, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                  <PathIcon Width="10" Height="10" VerticalAlignment="Center"
-                                            Foreground="{DynamicResource Brush.AccentDefault}"
-                                            Data="M8,1 L10,6 L15,8 L10,10 L8,15 L6,10 L1,8 L6,6 Z" />
-                                  <TextBlock Text="{Binding ContextDetailsModelId, Converter={StaticResource ModelDisplayConverter}}" />
-                                </StackPanel>
-                              </Border>
-                              <Border Classes="header-card-chip"
-                                      IsVisible="{Binding ContextDetailsTierDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                <TextBlock Text="{Binding ContextDetailsTierDisplay}" />
-                              </Border>
-                              <Border Classes="header-card-chip health"
-                                      IsVisible="{Binding ContextHealthDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                <TextBlock Text="{Binding ContextHealthDisplay}" />
-                              </Border>
-                            </WrapPanel>
-                            <ProgressBar Height="2" MinHeight="2" Margin="10,0,10,8"
-                                         IsIndeterminate="True"
-                                         IsVisible="{Binding IsContextPanelBusy}" />
-                            <Border Classes="header-card-well" Margin="4,0,4,6" Padding="12,10,12,12">
-                              <StackPanel Spacing="8">
-                                <Grid ColumnDefinitions="Auto,*">
-                                  <TextBlock Text="{Binding TokenUsageSummary}" FontSize="26" FontWeight="SemiBold"
-                                             Foreground="{DynamicResource Brush.TextPrimary}" />
-                                  <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="1">
-                                    <TextBlock Text="{Binding ContextUsageDetailDisplay}" FontSize="11.5"
-                                               HorizontalAlignment="Right" Foreground="{DynamicResource Brush.TextTertiary}" />
-                                    <TextBlock Text="{Binding ContextRemainingDisplay}" FontSize="11.5" FontWeight="SemiBold"
-                                               HorizontalAlignment="Right" Foreground="{DynamicResource Brush.TextSecondary}" />
-                                  </StackPanel>
-                                </Grid>
-                                <ProgressBar Minimum="0" Maximum="100" Value="{Binding ContextUsageProgress}"
-                                             Height="6" MinHeight="6" CornerRadius="3" />
-                                <TextBlock Text="{Binding ContextCompactionHeadroomDisplay}"
-                                           IsVisible="{Binding HasContextCompactionThreshold}"
-                                           FontSize="11" Foreground="{DynamicResource Brush.TextTertiary}" />
-                              </StackPanel>
-                            </Border>
-                            <ItemsControl ItemsSource="{Binding ContextBreakdownItems}"
-                                          IsVisible="{Binding HasContextBreakdown}" Margin="1,0,1,6">
-                              <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                  <UniformGrid Columns="3" Rows="1" />
-                                </ItemsPanelTemplate>
-                              </ItemsControl.ItemsPanel>
-                              <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ContextTokenBreakdownItem">
-                                  <Border Classes="header-card-well" Margin="3,0" Padding="9,8" CornerRadius="9">
-                                    <StackPanel Spacing="2">
-                                      <TextBlock Text="{Binding ShareDisplay}" FontSize="15" FontWeight="SemiBold"
-                                                 Foreground="{DynamicResource Brush.TextPrimary}" />
-                                      <TextBlock Text="{Binding Label}" FontSize="11" TextTrimming="CharacterEllipsis"
-                                                 Foreground="{DynamicResource Brush.TextSecondary}" />
-                                      <TextBlock Text="{Binding TokensDisplay}" FontSize="10"
-                                                 Foreground="{DynamicResource Brush.TextTertiary}" />
-                                    </StackPanel>
-                                  </Border>
-                                </DataTemplate>
-                              </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Border Margin="4,0,4,6" Padding="9,7" CornerRadius="9"
-                                    Background="{DynamicResource Brush.DangerSubtle}"
-                                    IsVisible="{Binding HasContextDetailsError}">
-                              <TextBlock Text="{Binding ContextDetailsError}" FontSize="11" TextWrapping="Wrap"
-                                         Foreground="{DynamicResource Brush.DangerDefault}" />
-                            </Border>
-                            <TextBlock Text="{Binding ContextLastCompactionDisplay}"
-                                       IsVisible="{Binding HasContextLastCompactionDisplay}"
-                                       Margin="10,0,10,8" FontSize="11" TextAlignment="Center" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource Brush.TextSecondary}" />
-                            <Border x:Name="ChatCopilotUsageCard" Classes="header-card-well" Margin="4,0,4,6"
-                                    Padding="12,9" IsVisible="{Binding ShowsCopilotCreditUsage}">
-                              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                                <StackPanel Spacing="2">
-                                  <TextBlock Classes="header-card-row-title" Text="{loc:Str Chat_CopilotUsageTitle}" />
-                                  <TextBlock Classes="header-card-row-detail" Text="{Binding CopilotCreditUsageDetail}"
-                                             TextWrapping="Wrap" />
-                                </StackPanel>
-                                <TextBlock x:Name="ChatCopilotCreditsValue" Grid.Column="1" Text="{Binding CopilotCreditsDisplay}"
-                                           VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" FlowDirection="LeftToRight"
-                                           Foreground="{DynamicResource Brush.AccentDefault}" />
-                              </Grid>
-                            </Border>
-                            <Border Classes="header-card-divider" />
-                            <Button x:Name="ContextCompactButton"
-                                    Classes="header-card-row"
-                                    Command="{Binding CompactContextCommand}"
-                                    IsEnabled="{Binding CanCompactContext}">
-                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                                <PathIcon Width="15" Height="15" VerticalAlignment="Center"
-                                          Foreground="{DynamicResource Brush.TextSecondary}"
-                                          Data="M4 5h16v2H4V5zm3 6h10v2H7v-2zm-3 6h16v2H4v-2z" />
-                                <StackPanel Grid.Column="1" Spacing="1" Margin="0,7">
-                                  <TextBlock Classes="header-card-row-title" Text="{loc:Str Chat_ContextWindow_CompactNow}" />
-                                  <TextBlock Classes="header-card-row-detail" Text="{loc:Str Chat_ContextWindow_CompactDescription}" />
-                                </StackPanel>
-                              </Grid>
-                            </Button>
-                          </StackPanel>
+                          <lc:ContextWindowCard x:Name="ContextWindowFlyout" Width="340" />
                         </Flyout>
                       </Button.Flyout>
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Panel Classes="context-ring-gauge">
-                          <Ellipse Classes="context-ring-track" />
-                          <Arc Classes="context-ring-arc" SweepAngle="{Binding ContextUsageSweep}" />
-                        </Panel>
-                        <TextBlock Classes="context-ring-text"
-                                   Text="{Binding ContextUsagePercent, StringFormat='{}{0}%'}"
-                                   IsVisible="{Binding IsContextUsageHigh}" />
-                      </StackPanel>
+                      <lc:ContextRing />
                     </Button>
                     <Border DockPanel.Dock="Right" Classes="header-seg-divider">
                       <Border.IsVisible>
@@ -4560,31 +2768,7 @@
                             ToolTip.VerticalOffset="8"
                             AutomationProperties.Name="{Binding CurrentChatTitle}"
                             AutomationProperties.HelpText="{loc:Str ChatHeader_TitleMenu}">
-                      <Grid ColumnDefinitions="Auto,*,Auto">
-                        <Panel x:Name="ChatTitleMark" Grid.Column="0"
-                               Width="26"
-                               Height="26"
-                               Margin="0,0,9,0">
-                          <Panel x:DataType="vm:ChatHeaderMark" DataContext="{Binding HeaderMark}">
-                            <Border Classes="chat-mark" Background="{Binding Background}" />
-                            <TextBlock Classes="chat-mark-glyph" Text="{Binding Glyph}" Foreground="{Binding Foreground}" />
-                          </Panel>
-                          <Border Classes="chat-mark-status" IsVisible="{Binding IsBusy}" />
-                        </Panel>
-                        <!-- The project takes only the room the title leaves, so it trims away first. -->
-                        <DockPanel Grid.Column="1" VerticalAlignment="Center">
-                          <TextBlock x:Name="ChatTitleText"
-                                     DockPanel.Dock="Left"
-                                     Classes="header-title-text"
-                                     Text="{Binding CurrentChatTitle}" />
-                          <TextBlock Classes="header-project-text"
-                                     Text="{Binding ProjectBadgeText}"
-                                     IsVisible="{Binding ProjectBadgeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                        </DockPanel>
-                        <PathIcon Grid.Column="2"
-                                  Classes="header-chevron"
-                                  Data="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z" />
-                      </Grid>
+                      <lc:ChatTitleLabel />
                       <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft"
                                     HorizontalOffset="-19"
@@ -4594,12 +2778,12 @@
                                     Opening="OnChatTitleMenuOpening">
                           <MenuItem x:Name="ChatTitlePauseJobsItem" Header="{loc:Str Menu_PauseJobs}" IsVisible="False">
                             <MenuItem.Icon>
-                              <PathIcon Data="{StaticResource Chat.Icon.Pause}" Width="15" Height="15" />
+                              <PathIcon Data="{StaticResource Icon.Pause}" Width="15" Height="15" />
                             </MenuItem.Icon>
                           </MenuItem>
                           <MenuItem x:Name="ChatTitleResumeJobsItem" Header="{loc:Str Menu_ResumeJobs}" IsVisible="False">
                             <MenuItem.Icon>
-                              <PathIcon Data="{StaticResource Chat.Icon.Play}" Width="15" Height="15" FlowDirection="LeftToRight" />
+                              <PathIcon Data="{StaticResource Icon.Play}" Width="15" Height="15" FlowDirection="LeftToRight" />
                             </MenuItem.Icon>
                           </MenuItem>
                           <MenuItem x:Name="ChatTitleRenameItem" Header="{loc:Str Menu_Rename}">
@@ -4681,7 +2865,7 @@
                       AutomationProperties.Name="{Binding HeaderActivityText}"
                       AutomationProperties.HelpText="{loc:Str ChatHeader_JumpToLive}">
                 <Grid ColumnDefinitions="Auto,*,Auto">
-                  <Border Classes="header-live-dot" />
+                  <lc:LiveDot />
                   <TextBlock Grid.Column="1" Classes="header-pill-text" Margin="9,0" Text="{Binding HeaderActivityText}" />
                   <PathIcon Grid.Column="2" Classes="header-live-arrow"
                             Data="M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z" />
@@ -5393,291 +3577,57 @@
         </Button>
       </lc:FitRowPanel>
 
-      <!-- Messages queued to follow the reply (Ctrl+Enter, or right-click send): they wait here rather than
-           in the transcript, so the reply still streaming never shows beneath them, and each one enters
-           the transcript as the next turn once the reply finishes. Alt+↑ from the composer selects them
-           (ChatView.QueuedSends.cs). Rows carry no tooltips: they leave the list under the pointer. -->
-      <Border x:Name="QueuedSendsPanel"
-              TextOptions.TextRenderingMode="Antialias"
-              IsVisible="{Binding HasQueuedSends}">
-        <StackPanel Spacing="2">
-          <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7" Margin="6,0,4,2">
-            <sc:StrataLineIcon Classes="queue-glyph" Data="{x:Static sc:StrataIcons.Clock}" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <TextBlock Classes="queue-title" Text="{loc:Str Chat_QueuedTitle}" />
-              <Border Classes="queue-count">
-                <TextBlock Text="{Binding QueuedSends.Count}" />
-              </Border>
-              <TextBlock Classes="queue-subtitle" Text="{loc:Str Chat_QueuedSubtitle}" IsVisible="{Binding IsBusy}" />
-            </StackPanel>
-            <!-- How to reach the rows from the composer; once there, what each key does. -->
-            <StackPanel Grid.Column="3" Classes="queue-hint queue-hint-select" Orientation="Horizontal" Spacing="5">
-              <Border Classes="queue-key"><TextBlock Text="{loc:Str Chat_QueuedSelectKey}" /></Border>
-              <TextBlock Text="{loc:Str Chat_QueuedSelectHint}" />
-            </StackPanel>
-            <StackPanel Grid.Column="3" Classes="queue-hint queue-hint-keys" Orientation="Horizontal" Spacing="5">
-              <Border Classes="queue-key"><TextBlock Text="↵" /></Border>
-              <TextBlock Text="{Binding QueuedSendActionLabel}" />
-              <Border Classes="queue-key" Margin="5,0,0,0"><TextBlock Text="E" /></Border>
-              <TextBlock Text="{loc:Str Chat_QueuedEdit}" />
-              <Border Classes="queue-key" Margin="5,0,0,0"><TextBlock Text="Del" /></Border>
-              <TextBlock Text="{loc:Str Chat_QueuedRemove}" />
-            </StackPanel>
-          </Grid>
-          <ListBox x:Name="QueuedSendsList"
-                   ItemsSource="{Binding QueuedSends}"
-                   ItemContainerTheme="{StaticResource QueuedSendRow}"
-                   AutomationProperties.Name="{loc:Str Chat_QueuedTitle}">
-            <ListBox.ItemsPanel>
-              <ItemsPanelTemplate>
-                <StackPanel Spacing="2" />
-              </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:QueuedSendItem">
-                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="9">
-                  <Border Classes="queue-position">
-                    <TextBlock Text="{Binding Position}" />
-                  </Border>
-                  <TextBlock Grid.Column="1" Classes="queue-text" Text="{Binding Text}" />
-                  <StackPanel Grid.Column="2" Classes="queue-attachments" Orientation="Horizontal" Spacing="3"
-                              IsVisible="{Binding HasAttachments}">
-                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Paperclip}" />
-                    <TextBlock Text="{Binding AttachmentCount}" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="3" Classes="queue-actions" Orientation="Horizontal" Spacing="2">
-                    <Button Classes="subtle queue-steer"
-                            IsVisible="{Binding CanSteerNow}"
-                            Command="{Binding SteerNowCommand}"
-                            AutomationProperties.Name="{Binding $parent[views:ChatView].((vm:ChatViewModel)DataContext).QueuedSendActionLabel}"
-                            AutomationProperties.HelpText="{Binding $parent[views:ChatView].((vm:ChatViewModel)DataContext).QueuedSendActionHelp}"
-                            AutomationProperties.AcceleratorKey="Enter">
-                      <StackPanel Orientation="Horizontal" Spacing="5">
-                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bolt}" />
-                        <TextBlock Text="{Binding $parent[views:ChatView].((vm:ChatViewModel)DataContext).QueuedSendActionLabel}" />
+      <!-- Alt+↑ from the composer selects the queued messages (ChatView.QueuedSends.cs). -->
+      <lc:QueuedSendsPanel x:Name="QueuedSendsPanel" />
+
+      <lc:PauseBar x:Name="ChatPauseStatusPanel" />
+      <lc:ModelSwitchBar x:Name="ModelSwitchBar" />
+      <lc:MessageEditBar x:Name="ComposerEditBar">
+        <lc:MessageEditBar.DataTemplates>
+          <!-- The files an edit can put back, chosen by default, with their list. -->
+          <DataTemplate DataType="vm:FileRewindOffer">
+            <Border Classes="edit-files" Classes.chosen="{Binding IsChosen}">
+              <StackPanel Orientation="Horizontal">
+                <CheckBox x:Name="EditRewindFilesToggle"
+                          Classes="edit-files-toggle"
+                          IsChecked="{Binding IsChosen}"
+                          AutomationProperties.Name="{Binding Label}">
+                  <TextBlock Classes="edit-files-label" Text="{Binding Label}" />
+                </CheckBox>
+                <Border Classes="edit-files-divider" />
+                <Button x:Name="EditRewindReviewButton"
+                        Classes="subtle edit-files-review"
+                        AutomationProperties.Name="{loc:Str Rewind_PreviewTitle}">
+                  <TextBlock Classes="edit-files-review-label" Text="{loc:Str Rewind_Review}" />
+                  <Button.Flyout>
+                    <!-- Lifted clear of the bar, so the list floats above it rather than across it. -->
+                    <Flyout Placement="TopEdgeAlignedLeft"
+                            VerticalOffset="-47"
+                            FlyoutPresenterTheme="{StaticResource ChatHeaderCardPresenter}">
+                      <StackPanel x:Name="EditRewindFlyout" Classes="rewind-card" Width="380">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="10,10,10,0">
+                          <Border Classes="header-card-tile">
+                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource Brush.TextSecondary}"
+                                               Data="{x:Static conv:TranscriptIconConverter.Rewind}" />
+                          </Border>
+                          <TextBlock Grid.Column="1" Classes="header-card-title" Text="{loc:Str Rewind_PreviewTitle}" />
+                        </Grid>
+                        <TextBlock Classes="rewind-note" Margin="10,8,10,8" Text="{loc:Str Rewind_PreviewNote}" />
+                        <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
+                          <ItemsControl ItemsSource="{Binding Rows}"
+                                        ItemTemplate="{StaticResource RewindFileRowTemplate}" />
+                        </ScrollViewer>
                       </StackPanel>
-                    </Button>
-                    <Button Classes="subtle queue-icon"
-                            Command="{Binding EditCommand}"
-                            AutomationProperties.Name="{loc:Str Chat_QueuedEdit}"
-                            AutomationProperties.AcceleratorKey="E">
-                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
-                    </Button>
-                    <Button Classes="subtle queue-icon"
-                            Command="{Binding RemoveCommand}"
-                            AutomationProperties.Name="{loc:Str Chat_QueuedRemove}"
-                            AutomationProperties.AcceleratorKey="Delete">
-                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
-                    </Button>
-                  </StackPanel>
-                </Grid>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-        </StackPanel>
-      </Border>
-
-      <!-- Resume is offered for a pause or an unfinished reply. Only a pause holds new sends. -->
-      <Border x:Name="ChatPauseStatusPanel"
-              TextOptions.TextRenderingMode="Antialias"
-              Classes="pause-bar"
-              Classes.pending="{Binding IsContinuationPending}"
-              Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
-              IsVisible="{Binding ShowContinuationStatus}"
-              AutomationProperties.Name="{Binding PauseStatusTitle}"
-              AutomationProperties.HelpText="{Binding PauseStatusDescription}">
-        <Panel>
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="11" Margin="10,9,9,9">
-            <Panel VerticalAlignment="Center">
-              <Border Classes="pause-badge-disc">
-                <Panel>
-                  <PathIcon Classes="pause-badge-glyph"
-                            IsVisible="{Binding !IsResumePending}"
-                            Data="{StaticResource Chat.Icon.Pause}" />
-                  <sc:StrataLineIcon Classes="resume-badge-glyph"
-                                     IsVisible="{Binding IsResumePending}"
-                                     Data="{x:Static sc:StrataIcons.Retry}" />
-                </Panel>
-              </Border>
-              <Border Classes="pause-badge-rim" />
-            </Panel>
-            <StackPanel Grid.Column="1" Spacing="2" MinWidth="0" VerticalAlignment="Center">
-              <TextBlock x:Name="ChatPauseStatusTitle"
-                         Classes="pause-bar-title"
-                         Text="{Binding PauseStatusTitle}" />
-              <TextBlock x:Name="ChatPauseStatusDescription"
-                         Classes="pause-bar-description"
-                         Text="{Binding PauseStatusDescription}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-              <Button x:Name="StopPausedChatButton"
-                      Classes="subtle pause-bar-action pause-bar-cancel"
-                      IsVisible="{Binding IsPaused}"
-                      Command="{Binding StopGenerationCommand}"
-                      Content="{loc:Str Chat_CancelPausedRun}"
-                      AutomationProperties.Name="{loc:Str Chat_CancelPausedRun}"
-                      Focusable="True" />
-              <Button x:Name="ResumeChatButton"
-                      Classes="accent pause-bar-action pause-bar-resume"
-                      IsVisible="{Binding !IsResumePending}"
-                      Command="{Binding ResumeChatCommand}"
-                      ToolTip.Tip="{loc:Str Chat_ResumeTooltip}"
-                      ToolTip.Placement="Top"
-                      ToolTip.VerticalOffset="-6"
-                      AutomationProperties.Name="{loc:Str Chat_Resume}"
-                      AutomationProperties.HelpText="{loc:Str Chat_ResumeTooltip}"
-                      Focusable="True">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                  <PathIcon Classes="resume-glyph" Data="{StaticResource Chat.Icon.Play}" />
-                  <TextBlock Text="{loc:Str Chat_Resume}" />
-                </StackPanel>
-              </Button>
-              <Button x:Name="SkipResumingConnectors"
-                      Classes="subtle"
-                      Content="{loc:Str Chat_SkipRemainingConnectors}"
-                      Command="{Binding SkipConnectorStartupCommand}"
-                      IsVisible="{Binding SkipConnectorStartupCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
-              <sc:StrataTypingIndicator x:Name="ResumeChatProgressIndicator"
-                                        IsVisible="{Binding IsResumePending}"
-                                        IsActive="{Binding AreAnimationsEnabled}"
-                                        Label=""
-                                        AutomationProperties.Name="{loc:Str Chat_Resuming}" />
-            </StackPanel>
-          </Grid>
-          <Border x:Name="ChatPauseProgressLine" Classes="pause-bar-line" />
-        </Panel>
-      </Border>
-
-      <!-- A model picked while Lumi works waits for the reply to end, since the runtime switches models
-           between turns: say when it takes over, and offer to move the running work over now. -->
-      <Border x:Name="ModelSwitchBar"
-              TextOptions.TextRenderingMode="Antialias"
-              Classes.switching="{Binding IsModelSwitchInProgress}"
-              Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
-              IsVisible="{Binding HasModelSwitchNotice}"
-              AutomationProperties.Name="{Binding ModelSwitchNoticeText}">
-        <Panel>
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="12,6,6,6" MinHeight="26">
-            <Panel VerticalAlignment="Center">
-              <sc:StrataLineIcon Classes="model-switch-glyph" Data="{x:Static sc:StrataIcons.Clock}"
-                                 IsVisible="{Binding IsModelSwitchPending}" />
-              <sc:StrataLineIcon Classes="model-switch-glyph accent" Data="{x:Static sc:StrataIcons.Retry}"
-                                 IsVisible="{Binding IsModelSwitchInProgress}" />
-              <sc:StrataLineIcon Classes="model-switch-glyph accent" Data="{x:Static sc:StrataIcons.Check}"
-                                 IsVisible="{Binding IsModelSwitchApplied}" />
-            </Panel>
-            <TextBlock x:Name="ModelSwitchText" Grid.Column="1" Text="{Binding ModelSwitchNoticeText}" />
-            <Button x:Name="SwitchModelNowButton" Grid.Column="2" Classes="accent"
-                    Content="{loc:Str ModelSwitch_SwitchNow}"
-                    Command="{Binding SwitchModelNowCommand}"
-                    IsVisible="{Binding CanSwitchModelNow}"
-                    ToolTip.Tip="{Binding SwitchModelNowToolTip}"
-                    ToolTip.Placement="Top"
-                    ToolTip.VerticalOffset="-6"
-                    AutomationProperties.HelpText="{Binding SwitchModelNowToolTip}"
-                    Padding="10,4" MinHeight="0" CornerRadius="9" FontSize="12" />
-          </Grid>
-          <Border x:Name="ModelSwitchProgressLine" />
-        </Panel>
-      </Border>
-
-      <!-- Editing an earlier message: what sending the edit does, and the files it can put back. The composer
-           below is the editor, and its send button (✓) updates and resends; Cancel or Esc leaves the message
-           as it was. -->
-      <Border x:Name="ComposerEditBar"
-              TextOptions.TextRenderingMode="Antialias"
-              Classes="edit-bar"
-              IsVisible="{Binding IsEditingMessage}"
-              AutomationProperties.Name="{loc:Str Chat_EditTitle}"
-              AutomationProperties.HelpText="{Binding EditingMessageStatusText}">
-        <!-- Esc cancels from the bar's own controls too, as its Cancel keycap says; the composer handles its own. -->
-        <Border.KeyBindings>
-          <KeyBinding Gesture="Escape" Command="{Binding CancelComposerEditCommand}" />
-        </Border.KeyBindings>
-        <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="11" Margin="10,9,9,9">
-          <Border Classes="edit-badge">
-            <sc:StrataLineIcon Classes="edit-badge-glyph" Data="{x:Static sc:StrataIcons.Pencil}" />
-          </Border>
-          <StackPanel Grid.Column="1" Spacing="2" MinWidth="0" VerticalAlignment="Center">
-            <TextBlock x:Name="ComposerEditTitle" Text="{loc:Str Chat_EditTitle}" />
-            <TextBlock x:Name="ComposerEditDescription" Text="{Binding EditingMessageStatusText}" />
-          </StackPanel>
-          <Button x:Name="CancelEditButton"
-                  Grid.Column="2"
-                  Classes="subtle"
-                  Command="{Binding CancelComposerEditCommand}"
-                  AutomationProperties.Name="{loc:Str Chat_EditCancel}"
-                  AutomationProperties.AcceleratorKey="Escape">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <TextBlock Classes="edit-cancel-label" Text="{loc:Str Common_Cancel}" />
-              <Border Classes="edit-key">
-                <TextBlock Classes="edit-key-label" Text="Esc" />
-              </Border>
-            </StackPanel>
-          </Button>
-
-          <!-- The edit can also put back the files Lumi changed since this message: offered with their list,
-               chosen by default, before anything changes. -->
-          <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" MinWidth="0">
-            <ContentControl x:Name="EditRewindFiles"
-                            Content="{Binding EditFileRewind}"
-                            IsVisible="{Binding EditFileRewind, Converter={x:Static ObjectConverters.IsNotNull}}"
-                            HorizontalAlignment="Left">
-              <ContentControl.DataTemplates>
-                <DataTemplate DataType="vm:FileRewindOffer">
-                  <Border Classes="edit-files" Classes.chosen="{Binding IsChosen}">
-                    <StackPanel Orientation="Horizontal">
-                      <CheckBox x:Name="EditRewindFilesToggle"
-                                Classes="edit-files-toggle"
-                                IsChecked="{Binding IsChosen}"
-                                AutomationProperties.Name="{Binding Label}">
-                        <TextBlock Classes="edit-files-label" Text="{Binding Label}" />
-                      </CheckBox>
-                      <Border Classes="edit-files-divider" />
-                      <Button x:Name="EditRewindReviewButton"
-                              Classes="subtle edit-files-review"
-                              AutomationProperties.Name="{loc:Str Rewind_PreviewTitle}">
-                        <TextBlock Classes="edit-files-review-label" Text="{loc:Str Rewind_Review}" />
-                        <Button.Flyout>
-                          <!-- Lifted clear of the bar, so the list floats above it rather than across it. -->
-                          <Flyout Placement="TopEdgeAlignedLeft"
-                                  VerticalOffset="-47"
-                                  FlyoutPresenterTheme="{StaticResource ChatHeaderCardPresenter}">
-                            <StackPanel x:Name="EditRewindFlyout" Classes="rewind-card" Width="380">
-                              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="10,10,10,0">
-                                <Border Classes="header-card-tile">
-                                  <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9"
-                                                     HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                     Foreground="{DynamicResource Brush.TextSecondary}"
-                                                     Data="{x:Static conv:TranscriptIconConverter.Rewind}" />
-                                </Border>
-                                <TextBlock Grid.Column="1" Classes="header-card-title" Text="{loc:Str Rewind_PreviewTitle}" />
-                              </Grid>
-                              <TextBlock Classes="rewind-note" Margin="10,8,10,8" Text="{loc:Str Rewind_PreviewNote}" />
-                              <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl ItemsSource="{Binding Rows}"
-                                              ItemTemplate="{StaticResource RewindFileRowTemplate}" />
-                              </ScrollViewer>
-                            </StackPanel>
-                          </Flyout>
-                        </Button.Flyout>
-                      </Button>
-                    </StackPanel>
-                  </Border>
-                </DataTemplate>
-              </ContentControl.DataTemplates>
-            </ContentControl>
-            <TextBlock x:Name="EditRewindChecking"
-                       Classes="edit-bar-note"
-                       Text="{loc:Str Rewind_Checking}"
-                       IsVisible="{Binding IsCheckingEditFiles}" />
-            <TextBlock x:Name="EditRewindNote"
-                       Classes="edit-bar-note"
-                       Text="{Binding EditRewindNote}"
-                       IsVisible="{Binding HasEditRewindNote}" />
-          </StackPanel>
-        </Grid>
-      </Border>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </lc:MessageEditBar.DataTemplates>
+      </lc:MessageEditBar>
 
       <sc:StrataTypingIndicator x:Name="EditedResendProgress"
                                 HorizontalAlignment="Left"

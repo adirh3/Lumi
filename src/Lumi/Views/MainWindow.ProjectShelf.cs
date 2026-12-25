@@ -14,6 +14,7 @@ using Lumi.Converters;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views.Management;
 using StrataTheme.Animation;
@@ -276,7 +277,7 @@ public partial class MainWindow
         var folder = new PathIcon
         {
             Data = GetIconGeometry("Icon.Folder"), Width = 13, Height = 13,
-            Foreground = new SolidColorBrush(LaunchpadProjectBadge.HueFor(project.Id)),
+            Foreground = new SolidColorBrush(ChatMark.HueFor(project.Id)),
             Margin = new Thickness(0, 0, 8, 0)
         };
         var indicator = new TextBlock

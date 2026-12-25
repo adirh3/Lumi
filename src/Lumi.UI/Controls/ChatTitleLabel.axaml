@@ -1,0 +1,30 @@
+<Grid xmlns="https://github.com/avaloniaui"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:ui="using:Lumi.UI"
+      x:Class="Lumi.Views.Controls.ChatTitleLabel"
+      x:DataType="ui:IChatFacts"
+      ColumnDefinitions="Auto,*,Auto">
+  <Panel x:Name="ChatTitleMark" Grid.Column="0"
+         Width="26"
+         Height="26"
+         Margin="0,0,9,0">
+    <Panel x:DataType="ui:ChatMark" DataContext="{Binding HeaderMark}">
+      <Border Classes="chat-mark" Background="{Binding Background}" />
+      <TextBlock Classes="chat-mark-glyph" Text="{Binding Glyph}" Foreground="{Binding Foreground}" />
+    </Panel>
+    <Border Classes="chat-mark-status" IsVisible="{Binding IsBusy}" />
+  </Panel>
+  <!-- The project takes only the room the title leaves, so it trims away first. -->
+  <DockPanel Grid.Column="1" VerticalAlignment="Center">
+    <TextBlock x:Name="ChatTitleText"
+               DockPanel.Dock="Left"
+               Classes="header-title-text"
+               Text="{Binding CurrentChatTitle}" />
+    <TextBlock Classes="header-project-text"
+               Text="{Binding ProjectBadgeText}"
+               IsVisible="{Binding ProjectBadgeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+  </DockPanel>
+  <PathIcon Grid.Column="2"
+            Classes="header-chevron"
+            Data="M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z" />
+</Grid>

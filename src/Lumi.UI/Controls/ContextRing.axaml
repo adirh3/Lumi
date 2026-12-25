@@ -1,0 +1,12 @@
+<StackPanel xmlns="https://github.com/avaloniaui"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:lc="using:Lumi.Views.Controls"
+            xmlns:ui="using:Lumi.UI"
+            x:Class="Lumi.Views.Controls.ContextRing"
+            x:DataType="ui:IContextWindow"
+            Orientation="Horizontal" Spacing="6">
+  <lc:ContextGauge />
+  <TextBlock Classes="context-ring-text"
+             Text="{Binding ContextUsagePercent, StringFormat='{}{0}%'}"
+             IsVisible="{Binding IsContextUsageHigh}" />
+</StackPanel>

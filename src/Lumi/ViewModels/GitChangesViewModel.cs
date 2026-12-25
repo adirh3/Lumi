@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -251,7 +252,7 @@ public sealed partial class GitChangeKindFilter : ObservableObject
 }
 
 /// <summary>Backing model for the Git changes page: totals, the folder tree, folding and filtering.</summary>
-public sealed partial class GitChangesViewModel : ObservableObject
+public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotals
 {
     /// <summary>Total pixel width of the added/removed proportion bar in the summary header.</summary>
     private const double StatBarWidth = 96;
@@ -692,8 +693,7 @@ public sealed partial class GitChangesViewModel : ObservableObject
         return filters;
     }
 
-    internal static string FormatFileCount(int count)
-        => count == 1 ? Loc.Git_OneFileChanged : string.Format(Loc.Culture, Loc.Git_NFilesChanged, count);
+    internal static string FormatFileCount(int count) => HeaderWords.FilesChanged(count);
 
     private static string ResolveRootName(string? rootPath)
     {

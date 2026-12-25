@@ -44,6 +44,8 @@ public static class MobileTypeScale
         "Font.SizeWorkSmall",
         "Font.SizeWorkThought",
         "Font.SizeWorkJob",
+        "Font.SizeWorkAgentMeta",
+        "Font.SizeWorkAgentTime",
         "Font.SizeMessage",
         "Font.SizeMessageMeta",
         "Font.SizeMessageFile",
@@ -58,6 +60,23 @@ public static class MobileTypeScale
         "Font.SizeChatRow",
         "Font.SizeChatRowSub",
         "Font.SizeSubChatPill",
+        "Font.SizeHeaderPill",
+        "Font.SizeHeaderFace",
+        "Font.SizeCardTitle",
+        "Font.SizeCardRow",
+        "Font.SizeCardDetail",
+        "Font.SizeCardChip",
+        "Font.SizeCardFigure",
+        "Font.SizeCardShare",
+        "Font.SizeCardLabel",
+        "Font.SizeCardSmall",
+        "Font.SizeCardOutput",
+        "Font.SizeBarTitle",
+        "Font.SizeBarNotice",
+        "Font.SizeBarLabel",
+        "Font.SizeBarDetail",
+        "Font.SizeBarSmall",
+        "Font.SizeBarCount",
         "Mobile.Sheet.TitleSize",
         "Mobile.Place.TitleSize",
         "Mobile.Place.NameSize"
@@ -74,7 +93,9 @@ public static class MobileTypeScale
         ("Font.LineHeightWork", "Font.SizeWorkSmall"),
         ("Font.LineHeightWorkText", "Font.SizeWorkCardLabel"),
         ("Font.LineHeightMessageNote", "Font.SizeWorkLabel"),
-        ("Font.LineHeightMessageExcerpt", "Font.SizeWorkMeta")
+        ("Font.LineHeightMessageExcerpt", "Font.SizeWorkMeta"),
+        ("Font.LineHeightCardOutput", "Font.SizeCardOutput"),
+        ("Font.LineHeightBarDetail", "Font.SizeBarDetail")
     ];
 
     /// <summary>

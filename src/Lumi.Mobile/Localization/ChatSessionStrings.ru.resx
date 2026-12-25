@@ -7,11 +7,6 @@
   <data name="SharedFileName" xml:space="preserve"><value>Файл из другого приложения</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>Не удалось открыть содержимое. Попробуйте поделиться им ещё раз из другого приложения.</value></data>
   <data name="SendNow" xml:space="preserve"><value>Отправить сейчас</value></data>
-  <data name="QueuedTitle" xml:space="preserve"><value>В очереди</value></data>
-  <data name="QueuedSubtitle" xml:space="preserve"><value>Отправится после завершения этого ответа</value></data>
-  <data name="QueuedSteerNow" xml:space="preserve"><value>Перейти сейчас</value></data>
-  <data name="QueuedSteerNowHelp" xml:space="preserve"><value>Отправить это сообщение в текущий ответ сейчас</value></data>
-  <data name="QueuedRemove" xml:space="preserve"><value>Удалить</value></data>
   <data name="QueuedRemoveFailed" xml:space="preserve"><value>Не удалось удалить сообщение из очереди.</value></data>
   <data name="HoldForSendOptions" xml:space="preserve"><value>Пока Lumi работает, долгое нажатие открывает варианты отправки</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Отправлять по Enter</value></data>
@@ -22,9 +17,6 @@
   <resheader name="version"><value>2.0</value></resheader>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>Готов · фоновая активность</value>
-  </data>
-  <data name="StopSession" xml:space="preserve">
-    <value>Закончить сессию</value>
   </data>
   <data name="Retry" xml:space="preserve"><value>Повторить</value></data>
   <data name="TryAgain" xml:space="preserve"><value>Попробовать снова</value></data>
@@ -118,11 +110,6 @@
   <data name="RemoveNamed" xml:space="preserve"><value>Удалить {0}</value></data>
   <data name="ChatDetailsNamed" xml:space="preserve"><value>Детали чата: {0}</value></data>
   <data name="ModelNamed" xml:space="preserve"><value>Модель: {0}</value></data>
-  <data name="ModelSwitchAfterReply" xml:space="preserve"><value>{0} начнёт работу после этого ответа</value></data>
-  <data name="ModelSwitchNextMessage" xml:space="preserve"><value>{0} начнёт работу со следующего сообщения</value></data>
-  <data name="ModelSwitchSwitching" xml:space="preserve"><value>Переход на {0}…</value></data>
-  <data name="ModelSwitchApplied" xml:space="preserve"><value>Теперь используется {0}</value></data>
-  <data name="ModelSwitchNow" xml:space="preserve"><value>Сменить сейчас</value></data>
   <data name="ModelSwitchFailed" xml:space="preserve"><value>Не удалось сменить модель.</value></data>
   <data name="ProjectNamed" xml:space="preserve"><value>Проект: {0}</value></data>
   <data name="AgentNamed" xml:space="preserve"><value>Агент: {0}</value></data>
@@ -139,7 +126,6 @@
   <data name="ConnectionNamed" xml:space="preserve"><value>Соединение: {0}</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>Поделиться ответом</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>Модель, усилия рассуждения, контекст, план, рабочая область и действия в чате</value></data>
-  <data name="BackToYourMessage" xml:space="preserve"><value>Вернуться к своему сообщению</value></data>
   <data name="EarlierActivity" xml:space="preserve"><value>Ранее активность</value></data>
   <data name="ReturnToLatest" xml:space="preserve"><value>Вернуться к последнему</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>Загрузка беседы</value></data>
@@ -149,8 +135,6 @@
   <data name="AddsToMessage" xml:space="preserve"><value>Добавить это к вашему сообщению</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>Вставить</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>Обновите Lumi на вашем компьютере, чтобы увидеть ваши обычные настройки здесь.</value></data>
-  <data name="ContextUsed" xml:space="preserve"><value>Используемый контекст</value></data>
-  <data name="CopilotUsageTitle" xml:space="preserve"><value>ИИ-кредиты Copilot</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>Учтённое использование моделей GitHub Copilot в этом чате</value></data>
   <data name="CopilotUsagePartial" xml:space="preserve"><value>Учтена только часть использования Copilot в этом чате.</value></data>
   <data name="CopilotUsageUnavailable" xml:space="preserve"><value>Данных об использовании в этом чате нет.</value></data>
@@ -382,7 +366,6 @@
   <data name="EffortMax" xml:space="preserve"><value>Максимальный</value></data>
   <data name="ContextDefault" xml:space="preserve"><value>Стандартное</value></data>
   <data name="ContextLong" xml:space="preserve"><value>Длинный контекст</value></data>
-  <data name="ContextTokens" xml:space="preserve"><value>{0} / {1} токенов</value></data>
   <data name="SendRestarted" xml:space="preserve"><value>Lumi перезапустилась перед подтверждением этой отправки. Обновите диалог перед повторной отправкой, или отредактируйте сообщение для отправки его как нового запроса.</value></data>
   <data name="SendReplayUnavailable" xml:space="preserve"><value>Lumi больше не может безопасно воспроизвести эту отправку. Обновите чат для подтверждения его исхода, или отредактируйте сообщение перед отправкой снова.</value></data>
   <data name="SendMessageFailed" xml:space="preserve"><value>Lumi не может отправить это сообщение.</value></data>
@@ -1076,4 +1059,99 @@
   <data name="MyLumi_InviteTitle" xml:space="preserve"><value>Знакомьтесь: мой Lumi</value></data>
   <data name="MyLumi_InviteBody" xml:space="preserve"><value>Собственный Lumi, которому можно просто написать</value></data>
   <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>Не сейчас</value></data>
+  <data name="Chat_ContextWindow_Title" xml:space="preserve"><value>Окно контекста</value></data>
+  <data name="Chat_ContextWindow_Refresh" xml:space="preserve"><value>Обновить</value></data>
+  <data name="Chat_ContextWindow_CompactNow" xml:space="preserve"><value>Сжать сейчас</value></data>
+  <data name="Chat_ContextWindow_CompactDescription" xml:space="preserve"><value>Сводит старую историю сессии в краткое содержание немедленно. Видимая транскрипция чата остается неизменной.</value></data>
+  <data name="Chat_ContextWindow_UsedFormat" xml:space="preserve"><value>{0} из {1} использовано</value></data>
+  <data name="Chat_ContextWindow_RemainingFormat" xml:space="preserve"><value>{0} доступно</value></data>
+  <data name="Chat_ContextWindow_RingToolTip" xml:space="preserve"><value>Контекстное окно {0}% заполнено · {1}</value></data>
+  <data name="Chat_ContextWindow_HealthPlenty" xml:space="preserve"><value>Достаточно места</value></data>
+  <data name="Chat_ContextWindow_HealthHealthy" xml:space="preserve"><value>Здоровый уровень</value></data>
+  <data name="Chat_ContextWindow_HealthFilling" xml:space="preserve"><value>Занимается</value></data>
+  <data name="Chat_ContextWindow_HealthCompactionSoon" xml:space="preserve"><value>Компакция скоро</value></data>
+  <data name="Chat_ContextWindow_HealthThreshold" xml:space="preserve"><value>На пороге компакции</value></data>
+  <data name="Chat_ContextWindow_AutoCompactionReached" xml:space="preserve"><value>Порог автоматической компакции достигнут</value></data>
+  <data name="Chat_ContextWindow_UntilAutoCompaction" xml:space="preserve"><value>{0} до автоматической компакции</value></data>
+  <data name="Chat_ContextWindow_Conversation" xml:space="preserve"><value>Чат</value></data>
+  <data name="Chat_ContextWindow_System" xml:space="preserve"><value>Инструкции</value></data>
+  <data name="Chat_ContextWindow_Tools" xml:space="preserve"><value>Инструменты</value></data>
+  <data name="ContextWindow_Long" xml:space="preserve"><value>Длинный</value></data>
+  <data name="ContextWindow_Default" xml:space="preserve"><value>Стандартное</value></data>
+  <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}К</value></data>
+  <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}М</value></data>
+  <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>ИИ-кредиты Copilot</value></data>
+  <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>Параметры чата</value></data>
+  <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>Перейти к текущей активности Lumi</value></data>
+  <data name="ChatHeader_AgentWorking" xml:space="preserve"><value>1 агент работает</value></data>
+  <data name="ChatHeader_AgentsWorking" xml:space="preserve"><value>{0} агентов работают</value></data>
+  <data name="ChatHeader_StartedToday" xml:space="preserve"><value>Начато сегодня {0}</value></data>
+  <data name="ChatHeader_StartedYesterday" xml:space="preserve"><value>Начато вчера {0}</value></data>
+  <data name="ChatHeader_StartedOn" xml:space="preserve"><value>Начато {0}</value></data>
+  <data name="ChatHeader_OneMessage" xml:space="preserve"><value>1 сообщение</value></data>
+  <data name="ChatHeader_Messages" xml:space="preserve"><value>{0} сообщений</value></data>
+  <data name="ChatHeader_OneFile" xml:space="preserve"><value>1 файл</value></data>
+  <data name="ChatHeader_Files" xml:space="preserve"><value>{0} файлов</value></data>
+  <data name="ChatHeader_Running" xml:space="preserve"><value>{0} выполняется</value></data>
+  <data name="Status_BackgroundRunning" xml:space="preserve"><value>Запущено в фоновом режиме · {0}</value></data>
+  <data name="Chat_AssistantReady" xml:space="preserve"><value>Ассистент готов</value></data>
+  <data name="Chat_BackgroundActivity" xml:space="preserve"><value>Фоновая работа продолжается</value></data>
+  <data name="Chat_BackgroundActivityLabel" xml:space="preserve"><value>Фон</value></data>
+  <data name="Chat_BackgroundActivityLoading" xml:space="preserve"><value>Проверка активности…</value></data>
+  <data name="Chat_BackgroundActivityTooltip" xml:space="preserve"><value>Ассистент завершил ответ. Фоновые процессы или агенты все еще активны в этой сессии.</value></data>
+  <data name="Chat_StopSession" xml:space="preserve"><value>Закончить сессию</value></data>
+  <data name="Chat_ElapsedMinutesSeconds" xml:space="preserve"><value>{0}м {1:D2}с</value></data>
+  <data name="Chat_ElapsedHoursMinutes" xml:space="preserve"><value>{0}ч {1:D2}м</value></data>
+  <data name="Subagent_StatusRunning" xml:space="preserve"><value>Работает</value></data>
+  <data name="Git_NoChanges" xml:space="preserve"><value>Нет изменений</value></data>
+  <data name="Git_OneChange" xml:space="preserve"><value>1 изменение</value></data>
+  <data name="Git_NChanges" xml:space="preserve"><value>{0} изменений</value></data>
+  <data name="Git_Local" xml:space="preserve"><value>Локальная</value></data>
+  <data name="Git_Worktree" xml:space="preserve"><value>Рабочее дерево</value></data>
+  <data name="Git_ShowChanges" xml:space="preserve"><value>Показать изменения</value></data>
+  <data name="Git_RefreshTooltip" xml:space="preserve"><value>Обновить статус git</value></data>
+  <data name="Git_CopyBranch" xml:space="preserve"><value>Скопировать имя ветки</value></data>
+  <data name="Git_CopyPath" xml:space="preserve"><value>Скопировать путь к директории</value></data>
+  <data name="Git_HeaderTooltip" xml:space="preserve"><value>Где этот чат работает</value></data>
+  <data name="Git_OneFileChanged" xml:space="preserve"><value>Изменён 1 файл</value></data>
+  <data name="Git_NFilesChanged" xml:space="preserve"><value>{0} файлов изменено</value></data>
+  <data name="Git_Refreshing" xml:space="preserve"><value>Обновление статуса git…</value></data>
+  <data name="Browser_ShowBrowser" xml:space="preserve"><value>Показать браузер</value></data>
+  <data name="MyLumi_MenuTooltip" xml:space="preserve"><value>Ещё</value></data>
+  <data name="MyLumi_MenuEditProfile" xml:space="preserve"><value>Изменить имя и облик</value></data>
+  <data name="MyLumi_MenuStop" xml:space="preserve"><value>Остановить текущую работу</value></data>
+  <data name="Git_NewWorktree" xml:space="preserve"><value>Новое рабочее дерево</value></data>
+  <data name="Git_WorktreeChoice" xml:space="preserve"><value>Начинается с чистого состояния с вашего последнего коммита</value></data>
+  <data name="Git_DraftTooltip" xml:space="preserve"><value>Выберите, где этот чат работает</value></data>
+  <data name="Git_LocalChoice" xml:space="preserve"><value>Ваша папка, как есть</value></data>
+  <data name="Chat_BackToYourMessage" xml:space="preserve"><value>Вернуться к своему сообщению</value></data>
+  <data name="Chat_QueuedTitle" xml:space="preserve"><value>В очереди</value></data>
+  <data name="Chat_QueuedSubtitle" xml:space="preserve"><value>Отправится после завершения этого ответа</value></data>
+  <data name="Chat_QueuedSelectKey" xml:space="preserve"><value>Alt+↑</value></data>
+  <data name="Chat_QueuedSelectHint" xml:space="preserve"><value>для выбора</value></data>
+  <data name="Chat_QueuedEdit" xml:space="preserve"><value>Изменить</value></data>
+  <data name="Chat_QueuedRemove" xml:space="preserve"><value>Удалить</value></data>
+  <data name="Chat_QueuedSteerNow" xml:space="preserve"><value>Перейти сейчас</value></data>
+  <data name="Chat_QueuedSteerNowHelp" xml:space="preserve"><value>Отправить это сообщение в текущий ответ сейчас</value></data>
+  <data name="Chat_Pausing" xml:space="preserve"><value>Приостановка...</value></data>
+  <data name="Chat_Interrupted" xml:space="preserve"><value>Ответ прерван</value></data>
+  <data name="Chat_Resuming" xml:space="preserve"><value>Возобновление...</value></data>
+  <data name="Chat_PauseDescription" xml:space="preserve"><value>Ваш прогресс сохранён. Возобновите работу, когда будете готовы.</value></data>
+  <data name="Chat_PausingDescription" xml:space="preserve"><value>Прерывание текущего выполнения и остановка связанной работы.</value></data>
+  <data name="Chat_InterruptedDescription" xml:space="preserve"><value>Продолжите с того места, где Lumi остановилась, или отправьте новое сообщение.</value></data>
+  <data name="Chat_ResumingDescription" xml:space="preserve"><value>Переподключение к сессии, чтобы продолжить с того места, где Lumi остановилась.</value></data>
+  <data name="Chat_CancelPausedRun" xml:space="preserve"><value>Отменить задачу</value></data>
+  <data name="Chat_Resume" xml:space="preserve"><value>Возобновить</value></data>
+  <data name="Chat_ResumeTooltip" xml:space="preserve"><value>Продолжить с сохраненного состояния диалога без добавления сообщения.</value></data>
+  <data name="Chat_Pause" xml:space="preserve"><value>Приостановить</value></data>
+  <data name="Chat_PauseTooltip" xml:space="preserve"><value>Прервать это выполнение и сохранить состояние диалога. Продолжение возобновляет выполнение с этого состояния; прерванные команды могут быть повторены.</value></data>
+  <data name="Chat_SkipRemainingConnectors" xml:space="preserve"><value>Пропустить остальные</value></data>
+  <data name="ModelSwitch_Pending" xml:space="preserve"><value>{0} будет работать после этого ответа</value></data>
+  <data name="ModelSwitch_NextMessage" xml:space="preserve"><value>{0} будет работать с вашим следующим сообщением</value></data>
+  <data name="ModelSwitch_Switching" xml:space="preserve"><value>Переключение на {0}…</value></data>
+  <data name="ModelSwitch_Applied" xml:space="preserve"><value>Теперь используем {0}</value></data>
+  <data name="ModelSwitch_SwitchNow" xml:space="preserve"><value>Переключиться сейчас</value></data>
+  <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>Остановит текущий шаг и продолжит работу с {0}</value></data>
+  <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>Чат приостановлен — ваш черновик сохранен здесь</value></data>
+  <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>Модель не записана</value></data>
 </root>

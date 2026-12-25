@@ -209,8 +209,7 @@ public sealed class ChatStyleScopeTests
         {
             Pump(window);
             var content = Assert.IsAssignableFrom<Control>(flyout.Content);
-            var gauge = content.GetVisualDescendants().OfType<Panel>()
-                .Single(control => control.Classes.Contains("context-ring-gauge"));
+            var gauge = Assert.Single(content.GetVisualDescendants().OfType<ContextGauge>());
             Assert.Equal(16, gauge.Width);
             Assert.Equal(16, gauge.Height);
             var title = content.GetVisualDescendants().OfType<TextBlock>()
@@ -696,7 +695,7 @@ public sealed class ChatStyleScopeTests
                 await RenderUntilAsync(window, () => TopLevel.GetTopLevel(button) == window);
                 Assert.Same(window, TopLevel.GetTopLevel(button));
             }
-            AssertStats(Assert.IsType<Panel>(button.Content), expectVisible: isComposer);
+            AssertStats(Assert.IsAssignableFrom<Panel>(button.Content), expectVisible: isComposer);
             return;
         }
 
@@ -704,7 +703,7 @@ public sealed class ChatStyleScopeTests
         header.IsVisible = true;
         var menu = new MenuFlyoutPresenter
         {
-            Theme = Assert.IsType<ControlTheme>(chat.Resources["ChatGitCardPresenter"]),
+            Theme = Assert.IsType<ControlTheme>(chat.FindResource("ChatGitCardPresenter")),
             DataContext = chat.DataContext,
         };
         header.Children.Add(menu);

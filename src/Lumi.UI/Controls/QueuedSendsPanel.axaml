@@ -1,0 +1,118 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:lc="using:Lumi.Views.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.QueuedSendsPanel"
+        x:DataType="ui:IQueuedSends"
+        TextOptions.TextRenderingMode="Antialias"
+        IsVisible="{Binding HasQueuedSends}">
+  <!-- Messages queued to follow the reply: they wait here rather than in the transcript, so the reply still streaming
+       never shows beneath them, and each one enters the transcript as the next turn once the reply finishes. Rows carry
+       no tooltips: they leave the list under the pointer. -->
+  <Border.Resources>
+    <!-- A plain row whose look comes from the panel's styles, so the list's own selection chrome never shows. -->
+    <ControlTheme x:Key="QueuedSendRow" TargetType="ListBoxItem">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="6,4,4,4" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <Border.Transitions>
+              <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.12" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+      </Style>
+      <Style Selector="^:selected:focus-within">
+        <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+      </Style>
+    </ControlTheme>
+  </Border.Resources>
+  <StackPanel Spacing="2">
+    <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="7" Margin="6,0,4,2">
+      <sc:StrataLineIcon Classes="queue-glyph" Data="{x:Static sc:StrataIcons.Clock}" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <TextBlock Classes="queue-title" Text="{ui:Str Chat_QueuedTitle}" />
+        <Border Classes="queue-count">
+          <TextBlock Text="{Binding QueuedSends.Count}" />
+        </Border>
+        <TextBlock Classes="queue-subtitle" Text="{ui:Str Chat_QueuedSubtitle}" IsVisible="{Binding IsBusy}" />
+      </StackPanel>
+      <!-- How to reach the rows from the composer; once there, what each key does. -->
+      <StackPanel Grid.Column="3" Classes="queue-hint queue-hint-select" Orientation="Horizontal" Spacing="5">
+        <Border Classes="queue-key"><TextBlock Text="{ui:Str Chat_QueuedSelectKey}" /></Border>
+        <TextBlock Text="{ui:Str Chat_QueuedSelectHint}" />
+      </StackPanel>
+      <StackPanel Grid.Column="3" Classes="queue-hint queue-hint-keys" Orientation="Horizontal" Spacing="5">
+        <Border Classes="queue-key"><TextBlock Text="↵" /></Border>
+        <TextBlock Text="{Binding QueuedSendActionLabel}" />
+        <Border Classes="queue-key" Margin="5,0,0,0"><TextBlock Text="E" /></Border>
+        <TextBlock Text="{ui:Str Chat_QueuedEdit}" />
+        <Border Classes="queue-key" Margin="5,0,0,0"><TextBlock Text="Del" /></Border>
+        <TextBlock Text="{ui:Str Chat_QueuedRemove}" />
+      </StackPanel>
+    </Grid>
+    <ListBox x:Name="QueuedSendsList"
+             ItemsSource="{Binding QueuedSends}"
+             ItemContainerTheme="{StaticResource QueuedSendRow}"
+             AutomationProperties.Name="{ui:Str Chat_QueuedTitle}">
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Spacing="2" />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="ui:IQueuedSend">
+          <Grid Classes="queue-row" Classes.pending="{Binding IsPending}" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="9">
+            <Border Classes="queue-position">
+              <TextBlock Text="{Binding Position}" />
+            </Border>
+            <TextBlock Grid.Column="1" Classes="queue-text" Text="{Binding Text}" />
+            <StackPanel Grid.Column="2" Classes="queue-attachments" Orientation="Horizontal" Spacing="3"
+                        IsVisible="{Binding HasAttachments}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Paperclip}" />
+              <TextBlock Text="{Binding AttachmentCount}" />
+            </StackPanel>
+            <StackPanel Grid.Column="3" Classes="queue-actions" Orientation="Horizontal" Spacing="2">
+              <Button Classes="subtle queue-steer"
+                      IsVisible="{Binding CanSteerNow}"
+                      Command="{Binding SteerNowCommand}"
+                      AutomationProperties.Name="{Binding $parent[lc:QueuedSendsPanel].((ui:IQueuedSends)DataContext).QueuedSendActionLabel}"
+                      AutomationProperties.HelpText="{Binding $parent[lc:QueuedSendsPanel].((ui:IQueuedSends)DataContext).QueuedSendActionHelp}"
+                      AutomationProperties.AcceleratorKey="Enter">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bolt}" />
+                  <TextBlock Text="{Binding $parent[lc:QueuedSendsPanel].((ui:IQueuedSends)DataContext).QueuedSendActionLabel}" />
+                </StackPanel>
+              </Button>
+              <Button Classes="subtle queue-icon"
+                      Command="{Binding EditCommand}"
+                      AutomationProperties.Name="{ui:Str Chat_QueuedEdit}"
+                      AutomationProperties.AcceleratorKey="E">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
+              </Button>
+              <Button Classes="subtle queue-icon"
+                      Command="{Binding RemoveCommand}"
+                      AutomationProperties.Name="{ui:Str Chat_QueuedRemove}"
+                      AutomationProperties.AcceleratorKey="Delete">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+              </Button>
+            </StackPanel>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </StackPanel>
+</Border>

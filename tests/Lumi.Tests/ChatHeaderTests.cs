@@ -17,6 +17,7 @@ using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views;
 using StrataTheme.Controls;
@@ -29,20 +30,20 @@ public sealed class ChatHeaderTests
 {
     [Fact]
     public void Mark_IsAbsentWithoutAProjectOrAgent()
-        => Assert.Null(ChatHeaderMark.Create(null, null, null));
+        => Assert.Null(ChatMark.Create(null, null, null, null));
 
     [Fact]
     public void Mark_ShowsTheAgentGlyphOnTheProjectHue()
     {
         var project = new Project { Name = "Home finances" };
 
-        var mark = ChatHeaderMark.Create(project, "Coding Lumi", "⚡");
+        var mark = ChatMark.Create(project.Id, project.Name, "Coding Lumi", "⚡");
 
         Assert.NotNull(mark);
         Assert.Equal("⚡", mark.Glyph);
-        Assert.Equal(LaunchpadProjectBadge.HueFor(project.Id), mark.Hue);
+        Assert.Equal(ChatMark.HueFor(project.Id), mark.Hue);
         // A refresh that changes nothing compares equal, so the header is not repainted.
-        Assert.Equal(mark, ChatHeaderMark.Create(project, "Coding Lumi", "⚡"));
+        Assert.Equal(mark, ChatMark.Create(project.Id, project.Name, "Coding Lumi", "⚡"));
     }
 
     [Fact]
@@ -51,21 +52,21 @@ public sealed class ChatHeaderTests
         Loc.Load("en");
         var project = new Project { Name = "home finances" };
 
-        var mark = ChatHeaderMark.Create(project, null, null);
+        var mark = ChatMark.Create(project.Id, project.Name, null, null);
 
         Assert.NotNull(mark);
         Assert.Equal("H", mark.Glyph);
-        Assert.Equal(LaunchpadProjectBadge.HueFor(project.Id), mark.Hue);
+        Assert.Equal(ChatMark.HueFor(project.Id), mark.Hue);
     }
 
     [Fact]
     public void Mark_GivesAnAgentWithoutAProjectANeutralHue()
     {
-        var mark = ChatHeaderMark.Create(null, "Daily Planner", "📋");
+        var mark = ChatMark.Create(null, null, "Daily Planner", "📋");
 
         Assert.NotNull(mark);
         Assert.Equal("📋", mark.Glyph);
-        Assert.Equal(mark.Hue, ChatHeaderMark.Create(null, "Creative Writer", "✍️")!.Hue);
+        Assert.Equal(mark.Hue, ChatMark.Create(null, null, "Creative Writer", "✍️")!.Hue);
     }
 
     [Fact]
@@ -219,10 +220,10 @@ public sealed class ChatHeaderTests
         Loc.Load("en");
         var now = Local(2026, 10, 14, 14, 2);
 
-        Assert.Equal("Started today 10:58", ChatViewModel.FormatHeaderStarted(Local(2026, 10, 14, 10, 58), now));
-        Assert.Equal("Started yesterday 18:20", ChatViewModel.FormatHeaderStarted(Local(2026, 10, 13, 18, 20), now));
-        Assert.Equal("Started Oct 3", ChatViewModel.FormatHeaderStarted(Local(2026, 10, 3, 9, 0), now));
-        Assert.Equal("Started Dec 30, 2025", ChatViewModel.FormatHeaderStarted(Local(2025, 12, 30, 9, 0), now));
+        Assert.Equal("Started today 10:58", HeaderWords.Started(Local(2026, 10, 14, 10, 58), now));
+        Assert.Equal("Started yesterday 18:20", HeaderWords.Started(Local(2026, 10, 13, 18, 20), now));
+        Assert.Equal("Started Oct 3", HeaderWords.Started(Local(2026, 10, 3, 9, 0), now));
+        Assert.Equal("Started Dec 30, 2025", HeaderWords.Started(Local(2025, 12, 30, 9, 0), now));
 
         static DateTimeOffset Local(int year, int month, int day, int hour, int minute)
             => new(new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Local));

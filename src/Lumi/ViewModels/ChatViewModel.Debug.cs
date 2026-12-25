@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -752,13 +753,13 @@ public partial class ChatViewModel
         _debugBgShellTick++;
         var elapsed = DateTime.UtcNow - _debugBgShellStartUtc;
 
-        StatusText = string.Format(Loc.Status_BackgroundRunning, FormatCompactElapsed(elapsed));
+        StatusText = string.Format(Loc.Status_BackgroundRunning, HeaderWords.Elapsed(elapsed));
 
         // Stream a fresh output line every couple of seconds so the card visibly "breathes".
         if (_debugBgShellTick % 2 == 0)
         {
             _debugBgShellOutput.AppendLine(
-                $"[{FormatCompactElapsed(elapsed)}] still working… heartbeat {_debugBgShellTick / 2}");
+                $"[{HeaderWords.Elapsed(elapsed)}] still working… heartbeat {_debugBgShellTick / 2}");
             _transcriptBuilder.UpdateTerminalOutput(
                 _debugBgShellToolCallId, _debugBgShellOutput.ToString().TrimEnd(), true);
         }

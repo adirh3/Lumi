@@ -12,7 +12,7 @@ public sealed partial class MobileChatViewModel
 
     private MessageSource Messages => _messages ??= new MessageSource
     {
-        DisplayModel = DisplayModel,
+        DisplayModel = model => DisplayModel(model) ?? (ShowsLikePc ? Strings.Get("Chat_ModelNotRecorded") : null),
         OpenActions = OpenMessageActions,
         CanEdit = message => ShowsLikePc && !IsBusy && CanEdit(message.Id, message.Text),
         Edit = EditMessage,
@@ -35,7 +35,7 @@ public sealed partial class MobileChatViewModel
     public event Action<Guid>? MessageRequested;
 
     /// <summary>The chat shows in a desktop's window, where its messages offer what the PC's own do.</summary>
-    private bool ShowsLikePc => (_sink as IRemoteActivityDetailSink)?.ShowsLikePc == true;
+    internal bool ShowsLikePc => (_sink as IRemoteActivityDetailSink)?.ShowsLikePc == true;
 
     private void RefreshMessageActions()
     {
@@ -137,8 +137,7 @@ public sealed partial class MobileChatViewModel
         if (!IsAgentSheetOpen || SelectedAgent is not { } open)
             return;
 
-        var line = Turns.SelectMany(static turn => turn.AllItems).OfType<WorkCardViewModel>()
-            .SelectMany(static card => card.Agents).FirstOrDefault(agent => agent.Id == open.Id);
+        var line = FindAgent(open.Id);
         if (line is null)
             open.ReadAgain();
         else if (!ReferenceEquals(line, open))

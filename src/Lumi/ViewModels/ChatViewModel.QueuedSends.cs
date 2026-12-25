@@ -1,9 +1,12 @@
+using System.Collections;
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -11,7 +14,7 @@ using ChatMessage = Lumi.Models.ChatMessage;
 namespace Lumi.ViewModels;
 
 /// <summary>A message queued to be sent once Lumi's reply finishes, shown above the composer.</summary>
-public sealed partial class QueuedSendItem : ObservableObject
+public sealed partial class QueuedSendItem : ObservableObject, IQueuedSend
 {
     internal QueuedSendItem(ChatMessage message, ChatViewModel owner)
     {
@@ -44,17 +47,23 @@ public sealed partial class QueuedSendItem : ObservableObject
     public IRelayCommand EditCommand { get; }
 
     public IRelayCommand RemoveCommand { get; }
+
+    bool IQueuedSend.IsPending => false;
+    ICommand IQueuedSend.SteerNowCommand => SteerNowCommand;
+    ICommand IQueuedSend.EditCommand => EditCommand;
+    ICommand IQueuedSend.RemoveCommand => RemoveCommand;
 }
 
-public partial class ChatViewModel
+public partial class ChatViewModel : IQueuedSends
 {
     /// <summary>The current chat's queued messages, oldest first.</summary>
     public ObservableCollection<QueuedSendItem> QueuedSends { get; } = [];
+    ICollection IQueuedSends.QueuedSends => QueuedSends;
 
     public bool HasQueuedSends => QueuedSends.Count > 0;
 
-    public string QueuedSendActionLabel => Loc.Get(IsBusy ? "Chat_QueuedSteerNow" : "Steer_SendNow");
-    public string? QueuedSendActionHelp => IsBusy ? Loc.Get("Chat_QueuedSteerNowHelp") : null;
+    public string QueuedSendActionLabel => ComposerWords.QueuedSendAction(IsBusy);
+    public string? QueuedSendActionHelp => ComposerWords.QueuedSendActionHelp(IsBusy);
 
     /// <summary>
     /// Queues the draft to be sent after the reply Lumi is writing, instead of steering it into that reply.

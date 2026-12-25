@@ -1,17 +1,19 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Diagnostics;
-using System.Globalization;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
 /// <summary>A message the PC holds to send once the reply finishes, as a row above the phone's composer.</summary>
-public sealed partial class QueuedMessageItemViewModel : ObservableObject
+public sealed partial class QueuedMessageItemViewModel : ObservableObject, IQueuedSend
 {
     private readonly MobileChatViewModel _owner;
 
@@ -49,6 +51,9 @@ public sealed partial class QueuedMessageItemViewModel : ObservableObject
     private bool _isPending;
 
     public bool HasAttachments => AttachmentCount > 0;
+    ICommand IQueuedSend.SteerNowCommand => SteerNowCommand;
+    ICommand IQueuedSend.EditCommand => EditCommand;
+    ICommand IQueuedSend.RemoveCommand => RemoveCommand;
 
     /// <summary>The PC's last status still lists this message.</summary>
     internal bool IsListed { get; set; } = true;
@@ -69,7 +74,7 @@ public sealed partial class QueuedMessageItemViewModel : ObservableObject
     private Task RemoveAsync() => _owner.RemoveQueuedMessageAsync(this);
 }
 
-public sealed partial class MobileChatViewModel
+public sealed partial class MobileChatViewModel : IQueuedSends
 {
     // A request is sent again with its id only after a failure that may have reached the PC. Edit's
     // request also holds the whole message it copied from the PC until the PC has taken it out or sent it.
@@ -83,9 +88,11 @@ public sealed partial class MobileChatViewModel
     /// <summary>The messages the PC holds for after this reply, in the order it will send them.</summary>
     public ObservableCollection<QueuedMessageItemViewModel> QueuedMessages { get; } = [];
 
-    public bool HasQueuedMessageItems => QueuedMessages.Count > 0;
+    ICollection IQueuedSends.QueuedSends => QueuedMessages;
 
-    public string QueuedMessagesCountText => QueuedMessages.Count.ToString(CultureInfo.CurrentCulture);
+    public bool HasQueuedSends => QueuedMessages.Count > 0;
+    public string QueuedSendActionLabel => ComposerWords.QueuedSendAction(IsBusy);
+    public string? QueuedSendActionHelp => ComposerWords.QueuedSendActionHelp(IsBusy);
 
     /// <summary>Edit put a queued message back in the composer, so the caret should follow it.</summary>
     public event Action? ComposerFocusRequested;
@@ -96,11 +103,8 @@ public sealed partial class MobileChatViewModel
     /// </summary>
     public event Action? ComposerCaretToEndRequested;
 
-    private void OnQueuedMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        OnPropertyChanged(nameof(HasQueuedMessageItems));
-        OnPropertyChanged(nameof(QueuedMessagesCountText));
-    }
+    private void OnQueuedMessagesChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        OnPropertyChanged(nameof(HasQueuedSends));
 
     /// <summary>
     /// Matches the rows to the PC's queue in place, so a row that stays keeps its state. A row whose

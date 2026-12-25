@@ -386,7 +386,7 @@ public sealed class MobileLocalizationTests
             {
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
-                var rows = view.FindControl<ItemsControl>("QueuedMessageItems")!;
+                var rows = view.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "QueuedSendsList");
                 Assert.True(rows.IsEffectivelyVisible);
                 Assert.Equal(direction, rows.FlowDirection);
                 Assert.Equal(title, Avalonia.Automation.AutomationProperties.GetName(rows));

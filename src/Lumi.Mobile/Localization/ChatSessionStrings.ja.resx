@@ -7,11 +7,6 @@
   <data name="SharedFileName" xml:space="preserve"><value>共有ファイル</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>共有された内容を開けませんでした。元のアプリからもう一度共有してください。</value></data>
   <data name="SendNow" xml:space="preserve"><value>今すぐ送信</value></data>
-  <data name="QueuedTitle" xml:space="preserve"><value>キュー</value></data>
-  <data name="QueuedSubtitle" xml:space="preserve"><value>この返信が終わると送信されます</value></data>
-  <data name="QueuedSteerNow" xml:space="preserve"><value>今すぐ方針を伝える</value></data>
-  <data name="QueuedSteerNowHelp" xml:space="preserve"><value>このメッセージを実行中の返信に今すぐ反映する</value></data>
-  <data name="QueuedRemove" xml:space="preserve"><value>削除</value></data>
   <data name="QueuedRemoveFailed" xml:space="preserve"><value>キューのメッセージを削除できませんでした。</value></data>
   <data name="HoldForSendOptions" xml:space="preserve"><value>Lumi の作業中は、長押しで送信オプション</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>Enter で送信</value></data>
@@ -34,9 +29,6 @@
   <data name="CopyMessageFailed" xml:space="preserve"><value>メッセージをコピーできませんでした。</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>準備完了 · バックグラウンド作業あり</value>
-  </data>
-  <data name="StopSession" xml:space="preserve">
-    <value>セッションを停止</value>
   </data>
   <data name="Retry" xml:space="preserve">
     <value>再試行</value>
@@ -286,11 +278,6 @@
   <data name="ModelNamed" xml:space="preserve">
     <value>モデル: {0}</value>
   </data>
-  <data name="ModelSwitchAfterReply" xml:space="preserve"><value>この返信の後に {0} に切り替わります</value></data>
-  <data name="ModelSwitchNextMessage" xml:space="preserve"><value>次のメッセージから {0} を使用します</value></data>
-  <data name="ModelSwitchSwitching" xml:space="preserve"><value>{0} に切り替えています…</value></data>
-  <data name="ModelSwitchApplied" xml:space="preserve"><value>現在 {0} を使用中</value></data>
-  <data name="ModelSwitchNow" xml:space="preserve"><value>今すぐ切り替え</value></data>
   <data name="ModelSwitchFailed" xml:space="preserve"><value>モデルを切り替えられませんでした。</value></data>
   <data name="ProjectNamed" xml:space="preserve">
     <value>プロジェクト: {0}</value>
@@ -337,9 +324,6 @@
   <data name="ChatDetailsHelp" xml:space="preserve">
     <value>モデル、推論の強度、コンテキスト、計画、作業場所、チャットの操作</value>
   </data>
-  <data name="BackToYourMessage" xml:space="preserve">
-    <value>自分のメッセージに戻る</value>
-  </data>
   <data name="EarlierActivity" xml:space="preserve">
     <value>以前のアクティビティ</value>
   </data>
@@ -365,13 +349,9 @@
   <data name="SetupsRequireUpdate" xml:space="preserve">
     <value>よく使う設定をここに表示するには、端末の Lumi を更新してください。</value>
   </data>
-  <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI クレジット</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>このチャットで報告された GitHub Copilot モデルの使用量</value></data>
   <data name="CopilotUsagePartial" xml:space="preserve"><value>このチャットの Copilot 使用量は一部しか報告されていません。</value></data>
   <data name="CopilotUsageUnavailable" xml:space="preserve"><value>このチャットの使用量は報告されていません。</value></data>
-  <data name="ContextUsed" xml:space="preserve">
-    <value>使用コンテキスト</value>
-  </data>
   <data name="ChooseFirstWorkspace" xml:space="preserve">
     <value>最初のコード作業の実行場所を選んでください。</value>
   </data>
@@ -1053,9 +1033,6 @@
   </data>
   <data name="ContextLong" xml:space="preserve">
     <value>長いコンテキスト</value>
-  </data>
-  <data name="ContextTokens" xml:space="preserve">
-    <value>{0} / {1} トークン</value>
   </data>
   <data name="SendRestarted" xml:space="preserve">
     <value>送信の確認前に Lumi が再起動しました。再試行前に履歴を更新するか、メッセージを編集して新しいリクエストとして送ってください。</value>
@@ -2352,4 +2329,99 @@
   <data name="MyLumi_InviteTitle" xml:space="preserve"><value>マイ Lumi に会おう</value></data>
   <data name="MyLumi_InviteBody" xml:space="preserve"><value>気軽にメッセージできる、あなただけの Lumi</value></data>
   <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>今はしない</value></data>
+  <data name="Chat_ContextWindow_Title" xml:space="preserve"><value>コンテキストウィンドウ</value></data>
+  <data name="Chat_ContextWindow_Refresh" xml:space="preserve"><value>更新</value></data>
+  <data name="Chat_ContextWindow_CompactNow" xml:space="preserve"><value>今すぐ圧縮</value></data>
+  <data name="Chat_ContextWindow_CompactDescription" xml:space="preserve"><value>古いセッション履歴をすぐに要約します。表示中の会話履歴は変わりません。</value></data>
+  <data name="Chat_ContextWindow_UsedFormat" xml:space="preserve"><value>{1} 中 {0} 使用</value></data>
+  <data name="Chat_ContextWindow_RemainingFormat" xml:space="preserve"><value>空き {0}</value></data>
+  <data name="Chat_ContextWindow_RingToolTip" xml:space="preserve"><value>コンテキスト使用率 {0}% · {1}</value></data>
+  <data name="Chat_ContextWindow_HealthPlenty" xml:space="preserve"><value>十分な空きがあります</value></data>
+  <data name="Chat_ContextWindow_HealthHealthy" xml:space="preserve"><value>良好</value></data>
+  <data name="Chat_ContextWindow_HealthFilling" xml:space="preserve"><value>使用量が増えています</value></data>
+  <data name="Chat_ContextWindow_HealthCompactionSoon" xml:space="preserve"><value>まもなく圧縮</value></data>
+  <data name="Chat_ContextWindow_HealthThreshold" xml:space="preserve"><value>圧縮のしきい値に到達</value></data>
+  <data name="Chat_ContextWindow_AutoCompactionReached" xml:space="preserve"><value>自動圧縮のしきい値に達しました</value></data>
+  <data name="Chat_ContextWindow_UntilAutoCompaction" xml:space="preserve"><value>自動圧縮まで {0}</value></data>
+  <data name="Chat_ContextWindow_Conversation" xml:space="preserve"><value>会話</value></data>
+  <data name="Chat_ContextWindow_System" xml:space="preserve"><value>指示</value></data>
+  <data name="Chat_ContextWindow_Tools" xml:space="preserve"><value>ツール</value></data>
+  <data name="ContextWindow_Long" xml:space="preserve"><value>長い</value></data>
+  <data name="ContextWindow_Default" xml:space="preserve"><value>既定</value></data>
+  <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
+  <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>Copilot AI クレジット</value></data>
+  <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>チャットのオプション</value></data>
+  <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>Lumi の現在の作業に移動</value></data>
+  <data name="ChatHeader_AgentWorking" xml:space="preserve"><value>エージェント 1 つが作業中</value></data>
+  <data name="ChatHeader_AgentsWorking" xml:space="preserve"><value>エージェント {0} が作業中</value></data>
+  <data name="ChatHeader_StartedToday" xml:space="preserve"><value>今日 {0} に開始</value></data>
+  <data name="ChatHeader_StartedYesterday" xml:space="preserve"><value>昨日 {0} に開始</value></data>
+  <data name="ChatHeader_StartedOn" xml:space="preserve"><value>{0} に開始</value></data>
+  <data name="ChatHeader_OneMessage" xml:space="preserve"><value>メッセージ 1 件</value></data>
+  <data name="ChatHeader_Messages" xml:space="preserve"><value>メッセージ {0} 件</value></data>
+  <data name="ChatHeader_OneFile" xml:space="preserve"><value>ファイル 1 件</value></data>
+  <data name="ChatHeader_Files" xml:space="preserve"><value>ファイル {0} 件</value></data>
+  <data name="ChatHeader_Running" xml:space="preserve"><value>{0} 件実行中</value></data>
+  <data name="Status_BackgroundRunning" xml:space="preserve"><value>バックグラウンドで実行中 · {0}</value></data>
+  <data name="Chat_AssistantReady" xml:space="preserve"><value>アシスタントは準備完了</value></data>
+  <data name="Chat_BackgroundActivity" xml:space="preserve"><value>バックグラウンド作業は継続中</value></data>
+  <data name="Chat_BackgroundActivityLabel" xml:space="preserve"><value>バックグラウンド</value></data>
+  <data name="Chat_BackgroundActivityLoading" xml:space="preserve"><value>実行中の作業を確認中…</value></data>
+  <data name="Chat_BackgroundActivityTooltip" xml:space="preserve"><value>アシスタントの返信は完了しました。このセッションのバックグラウンドプロセスやエージェントは引き続き動作中です。</value></data>
+  <data name="Chat_StopSession" xml:space="preserve"><value>セッションを停止</value></data>
+  <data name="Chat_ElapsedMinutesSeconds" xml:space="preserve"><value>{0} 分 {1:D2} 秒</value></data>
+  <data name="Chat_ElapsedHoursMinutes" xml:space="preserve"><value>{0} 時間 {1:D2} 分</value></data>
+  <data name="Subagent_StatusRunning" xml:space="preserve"><value>作業中</value></data>
+  <data name="Git_NoChanges" xml:space="preserve"><value>変更なし</value></data>
+  <data name="Git_OneChange" xml:space="preserve"><value>変更 1 件</value></data>
+  <data name="Git_NChanges" xml:space="preserve"><value>変更 {0} 件</value></data>
+  <data name="Git_Local" xml:space="preserve"><value>ローカル</value></data>
+  <data name="Git_Worktree" xml:space="preserve"><value>ワークツリー</value></data>
+  <data name="Git_ShowChanges" xml:space="preserve"><value>変更を表示</value></data>
+  <data name="Git_RefreshTooltip" xml:space="preserve"><value>Git の状態を更新</value></data>
+  <data name="Git_CopyBranch" xml:space="preserve"><value>ブランチ名をコピー</value></data>
+  <data name="Git_CopyPath" xml:space="preserve"><value>ディレクトリのパスをコピー</value></data>
+  <data name="Git_HeaderTooltip" xml:space="preserve"><value>このチャットの作業場所</value></data>
+  <data name="Git_OneFileChanged" xml:space="preserve"><value>ファイル 1 件を変更</value></data>
+  <data name="Git_NFilesChanged" xml:space="preserve"><value>ファイル {0} 件を変更</value></data>
+  <data name="Git_Refreshing" xml:space="preserve"><value>Git を更新中…</value></data>
+  <data name="Browser_ShowBrowser" xml:space="preserve"><value>ブラウザーを表示</value></data>
+  <data name="MyLumi_MenuTooltip" xml:space="preserve"><value>その他</value></data>
+  <data name="MyLumi_MenuEditProfile" xml:space="preserve"><value>名前と顔を編集</value></data>
+  <data name="MyLumi_MenuStop" xml:space="preserve"><value>今の作業を止める</value></data>
+  <data name="Git_NewWorktree" xml:space="preserve"><value>新しいワークツリー</value></data>
+  <data name="Git_WorktreeChoice" xml:space="preserve"><value>最新コミットのクリーンな状態から開始</value></data>
+  <data name="Git_DraftTooltip" xml:space="preserve"><value>チャットの作業場所を選択</value></data>
+  <data name="Git_LocalChoice" xml:space="preserve"><value>現在のフォルダーをそのまま使用</value></data>
+  <data name="Chat_BackToYourMessage" xml:space="preserve"><value>自分のメッセージに戻る</value></data>
+  <data name="Chat_QueuedTitle" xml:space="preserve"><value>キュー</value></data>
+  <data name="Chat_QueuedSubtitle" xml:space="preserve"><value>この返信が終わると送信されます</value></data>
+  <data name="Chat_QueuedSelectKey" xml:space="preserve"><value>Alt+↑</value></data>
+  <data name="Chat_QueuedSelectHint" xml:space="preserve"><value>で選択</value></data>
+  <data name="Chat_QueuedEdit" xml:space="preserve"><value>編集</value></data>
+  <data name="Chat_QueuedRemove" xml:space="preserve"><value>削除</value></data>
+  <data name="Chat_QueuedSteerNow" xml:space="preserve"><value>今すぐ方針を伝える</value></data>
+  <data name="Chat_QueuedSteerNowHelp" xml:space="preserve"><value>このメッセージを実行中の返信に今すぐ反映する</value></data>
+  <data name="Chat_Pausing" xml:space="preserve"><value>一時停止中...</value></data>
+  <data name="Chat_Interrupted" xml:space="preserve"><value>返信が中断されました</value></data>
+  <data name="Chat_Resuming" xml:space="preserve"><value>再開中...</value></data>
+  <data name="Chat_PauseDescription" xml:space="preserve"><value>進行状況は保存されています。準備ができたら再開できます。</value></data>
+  <data name="Chat_PausingDescription" xml:space="preserve"><value>現在の実行と、それに付随する作業を停止しています。</value></data>
+  <data name="Chat_InterruptedDescription" xml:space="preserve"><value>Lumi が中断したところから再開するか、新しいメッセージを送信できます。</value></data>
+  <data name="Chat_ResumingDescription" xml:space="preserve"><value>Lumi が中断したところから続けるため、セッションに再接続しています。</value></data>
+  <data name="Chat_CancelPausedRun" xml:space="preserve"><value>タスクをキャンセル</value></data>
+  <data name="Chat_Resume" xml:space="preserve"><value>再開</value></data>
+  <data name="Chat_ResumeTooltip" xml:space="preserve"><value>メッセージを追加せず、保存済みの会話の状態から続けます。</value></data>
+  <data name="Chat_Pause" xml:space="preserve"><value>一時停止</value></data>
+  <data name="Chat_PauseTooltip" xml:space="preserve"><value>この実行を中断し、会話の状態を保持します。再開時はその状態から続けます。中断したコマンドは再試行される場合があります。</value></data>
+  <data name="Chat_SkipRemainingConnectors" xml:space="preserve"><value>残りをスキップ</value></data>
+  <data name="ModelSwitch_Pending" xml:space="preserve"><value>この返信の後で {0} に切り替わります</value></data>
+  <data name="ModelSwitch_NextMessage" xml:space="preserve"><value>次のメッセージから {0} に切り替わります</value></data>
+  <data name="ModelSwitch_Switching" xml:space="preserve"><value>{0} に切り替えています…</value></data>
+  <data name="ModelSwitch_Applied" xml:space="preserve"><value>{0} を使用中</value></data>
+  <data name="ModelSwitch_SwitchNow" xml:space="preserve"><value>今すぐ切り替え</value></data>
+  <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>現在のステップを止めて、{0} でこの作業を続けます</value></data>
+  <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>チャットを一時停止中 — 下書きは残ります</value></data>
+  <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>モデルの記録なし</value></data>
 </root>

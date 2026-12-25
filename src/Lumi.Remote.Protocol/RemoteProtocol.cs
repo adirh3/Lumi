@@ -263,6 +263,13 @@ public static class RemoteProtocol
         /// <summary>Authenticated transcript read: <c>/lumi/transcript?chatId=...</c></summary>
         public const string Transcript = "/lumi/transcript";
 
+        /// <summary>
+        /// Authenticated read of what a chat's header opens: <c>?chatId=...&amp;part=facts|context|running|checkout</c>.
+        /// <c>refresh=true</c> asks the chat's session for the context again; <c>open=</c> names the running tasks whose
+        /// output the phone shows. An answer that is still busy is asked for again.
+        /// </summary>
+        public const string ChatDetails = "/lumi/chat-details";
+
         /// <summary>Authenticated technical details for one compact activity summary.</summary>
         public const string Activity = "/lumi/activity";
         public const string Sources = "/lumi/sources";
@@ -422,6 +429,13 @@ public static class RemoteProtocol
         /// </summary>
         public const string WorkCardsV1 = "work-cards-v1";
 
+        /// <summary>
+        /// A chat's header is the desktop's: its status sums up what runs (<see cref="RemoteChatStatus.Running"/>), what its
+        /// pills open is read at <see cref="Routes.ChatDetails"/>, and the phone can compact it
+        /// (<see cref="Actions.CompactContext"/>) and pause or resume it (<see cref="Actions.SetChatPaused"/>).
+        /// </summary>
+        public const string ChatHeaderV1 = "chat-header-v1";
+
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
         [
@@ -451,7 +465,8 @@ public static class RemoteProtocol
             ChatDefaultsV1,
             RepliesCommentsV1,
             DevicesV1,
-            WorkCardsV1
+            WorkCardsV1,
+            ChatHeaderV1
         ];
     }
 
@@ -616,6 +631,13 @@ public static class RemoteProtocol
         public const string RenameChat = "rename_chat";
         public const string PinChat = "pin_chat";
         public const string SetAllChatsPaused = "set_all_chats_paused";
+        /// <summary>Pauses the chat (<c>paused=true</c>), or resumes a paused or interrupted one.</summary>
+        public const string SetChatPaused = "set_chat_paused";
+        /// <summary>
+        /// Starts summarizing the chat's older history to make room in its context window, as Compact now does. The answer
+        /// doesn't wait for it: the context part of <see cref="Routes.ChatDetails"/> stays busy until it is done.
+        /// </summary>
+        public const string CompactContext = "compact_context";
         /// <summary>
         /// Starts a sub-chat under <c>chatId</c>'s family (a sub-chat's parent when <c>chatId</c> is one) without opening it
         /// on the PC. It takes the parent's project, agent, model and checkout; its result's <c>ChatId</c> is the sub-chat.
