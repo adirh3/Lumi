@@ -110,9 +110,13 @@
       <Setter Property="Width" Value="{DynamicResource Touch.IconSize}" />
       <Setter Property="Height" Value="{DynamicResource Touch.IconSize}" />
     </Style>
-    <!-- The bar of a list on the canvas waits for the pointer (hover-scroll in MainWindow). -->
+    <!-- The bar of a list on the canvas waits for the pointer (hover-scroll in MainWindow), and the chats' lies over
+         their rows' ends, as beside local chats. -->
     <Style Selector="ScrollViewer.mobile-scroll">
       <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+    <Style Selector="ScrollViewer#DrawerScroll /template/ ScrollContentPresenter#PART_ContentPresenter">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
     </Style>
     <Style Selector="sc|StrataChatShell.mobile">
       <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />

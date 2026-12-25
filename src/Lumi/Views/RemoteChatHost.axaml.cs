@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
+using Avalonia.VisualTree;
 using Lumi.Mobile.Appearance;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
@@ -27,6 +28,11 @@ public partial class RemoteChatHost : UserControl
     /// <inheritdoc cref="MobileShellView.WaitForChatsAsync"/>
     public Task WaitForChatsAsync(TimeSpan limit) =>
         this.GetControl<MobileShellView>("HubShell").WaitForChatsAsync(limit);
+
+    /// <summary>Has the next keys go to the chat's composer, where one shows.</summary>
+    public void FocusComposer() =>
+        this.GetVisualDescendants().OfType<StrataChatComposer>().FirstOrDefault(static composer => composer.IsEffectivelyVisible)
+            ?.FocusInput();
 
     private void ApplyAccent()
     {

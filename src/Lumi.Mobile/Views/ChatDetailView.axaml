@@ -283,7 +283,7 @@
     </Style>
     <Style Selector="StackPanel#ComposerStack.desktop.welcome">
       <Setter Property="MaxWidth" Value="{x:Static ui:NewChatMotion.ComposerWidth}" />
-      <Setter Property="Margin" Value="0,0,0,10" />
+      <Setter Property="Margin" Value="12,0,12,10" />
     </Style>
 
     <!-- Sending replaces the toolbar with the working line in one layout. Normal
@@ -802,12 +802,32 @@
     <Styles x:Key="Chat.WelcomeStyles">
     <!--
       ══ The new chat ══
-      The desktop's launchpad at phone scale. What waits on the user sits at the top as one quiet capsule; Lumi's mark
-      sits in its presence over the greeting, the user's name in the accent; For you and a tab per kind of task follow,
-      their starters as glass capsules centred line by line, as the desktop's; and the setups row sits on the composer
-      it configures, where the thumb already is. Everything that can be tapped is the composer's own glass, so it all
-      reads as one material.
+      The desktop's launchpad under a thumb, from the same capsules, tabs and faces (Lumi.UI's Launchpad), which take
+      touch sizes here. What waits on the user sits at the top as one quiet capsule; Lumi's mark sits in its presence
+      over the greeting, the user's name in the accent; For you and a tab per kind of task follow, their starters
+      centred line by line; and the setups row sits on the composer it configures, where the thumb already is.
     -->
+    <!-- What can be tapped is drawn as a 40 dp pill in its 48 dp target, in the glass of the phone's composer. -->
+    <Style Selector="Panel#ChatIslandContent Button.touch-target">
+      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="CornerRadius" Value="20" />
+    </Style>
+    <Style Selector="Panel#ChatIslandContent Button.touch-target /template/ Panel#PART_Target">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Panel#ChatIslandContent Button.touch-target /template/ Border#PART_Root">
+      <Setter Property="Margin" Value="0,4" />
+    </Style>
+    <Style Selector="Panel#ChatIslandContent Button.touch-target.glass">
+      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="Panel#ChatIslandContent Button.touch-target.glass:pressed /template/ Border#PART_Root">
+      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlassPressed}" />
+    </Style>
     <Style Selector="Grid#NoChatPlaceholder Border.welcome-mark">
       <Setter Property="Width" Value="56" />
       <Setter Property="Height" Value="56" />
@@ -843,40 +863,22 @@
       <Setter Property="IsVisible" Value="False" />
     </Style>
 
-    <!-- What waits on the user: a small glass capsule, a 34 dp pill in its 48 dp target, that lists those chats. -->
+    <!-- What waits on the user: a smaller capsule, a 34 dp pill in its 48 dp target, that lists those chats. -->
     <Style Selector="Grid#NoChatPlaceholder Button.welcome-needs-you">
       <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="Padding" Value="13,0,11,0" />
       <Setter Property="CornerRadius" Value="17" />
       <Setter Property="Margin" Value="0,4,0,0" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
     </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-needs-you /template/ Panel">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-needs-you /template/ Border#PART_Surface,
-                     Grid#NoChatPlaceholder Button.welcome-needs-you:pointerover /template/ Border#PART_Surface">
+    <Style Selector="Grid#NoChatPlaceholder Button.welcome-needs-you /template/ Border#PART_Root">
       <Setter Property="Margin" Value="0,7" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-needs-you:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlassPressed}" />
-      <Setter Property="RenderTransform" Value="scale(0.96)" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-needs-you /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Grid#NoChatPlaceholder Border.welcome-needs-you-dot">
       <Setter Property="Width" Value="7" />
       <Setter Property="Height" Value="7" />
       <Setter Property="CornerRadius" Value="3.5" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
     </Style>
     <Style Selector="Grid#NoChatPlaceholder TextBlock.welcome-needs-you-label">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
@@ -896,28 +898,12 @@
     <Style Selector="StackPanel#WelcomeDock">
       <Setter Property="MaxWidth" Value="784" />
     </Style>
-    <Style Selector="StackPanel#WelcomeDock.desktop">
-      <Setter Property="MaxWidth" Value="696" />
-    </Style>
-
-    <!-- The launchpad, wider in a desktop window, with the mark in the window's accent. -->
     <Style Selector="StackPanel#WelcomeLaunch">
       <Setter Property="MaxWidth" Value="560" />
     </Style>
-    <Style Selector="StackPanel#WelcomeLaunch.desktop">
-      <Setter Property="MaxWidth" Value="680" />
-    </Style>
-    <Style Selector="Border#WelcomeMark Image">
-      <Setter Property="Source" Value="{x:Static views:LumiAppIcon.Image}" />
-    </Style>
-    <Style Selector="StackPanel#WelcomeLaunch.desktop Border#WelcomeMark Image">
-      <Setter Property="Source" Value="{DynamicResource Image.LumiMark}" />
-    </Style>
-    <Style Selector="StackPanel#WelcomeLaunch.desktop TextBlock#GreetingText">
-      <Setter Property="FontSize" Value="30" />
-    </Style>
-    <!-- The tabs: quiet words in a strip that runs to the screen's edges and scrolls, centred when it fits.
-         In a desktop window they wrap instead, so a mouse reaches each of them. -->
+
+    <!-- The tabs: a strip that runs to the screen's edges and scrolls, centred when it fits. The open one rides its
+         pill (34 dp in the 48 dp target) as the desktop's does. -->
     <Style Selector="ListBox#WelcomeTabs">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -930,58 +916,24 @@
         </ItemsPanelTemplate>
       </Setter>
     </Style>
-    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs">
-      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-      <Setter Property="ItemsPanel">
-        <ItemsPanelTemplate>
-          <WrapPanel ItemsAlignment="Center" Margin="12,0" />
-        </ItemsPanelTemplate>
-      </Setter>
+    <Style Selector="ListBox#WelcomeTabs ListBoxItem">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Padding" Value="13,0" />
+      <Setter Property="CornerRadius" Value="17" />
     </Style>
-    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs ListBoxItem">
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Cursor" Value="Hand" />
+    <Style Selector="ListBox#WelcomeTabs ListBoxItem /template/ Border#PART_SelectedPipe,
+                     ListBox#WelcomeTabs ListBoxItem /template/ Border#PART_Hover">
+      <Setter Property="Margin" Value="0,7" />
     </Style>
-    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs ListBoxItem /template/ Border#PART_SelectedPipe">
-      <Setter Property="Margin" Value="0,1" />
-    </Style>
-    <Style Selector="StackPanel#WelcomeLaunch.desktop ListBox#WelcomeTabs ListBoxItem:pointerover">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Style Selector="ListBox#WelcomeTabs ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
 
-    <!-- A starter: a glass capsule like the setups below it, a 40 dp pill in its 48 dp target, its line icon then its
-         words on one line, the blanks in the accent over a dotted line. The capsules centre line by line, as the
-         desktop's do, sharing a line where two fit. A tap fills the composer and selects the first blank. -->
+    <!-- A starter: its line icon, then its words on one line, the blanks in the accent over a dotted line. Two share a
+         line where they fit. A tap fills the composer and selects the first blank. -->
     <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter">
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="20" />
       <Setter Property="Padding" Value="13,0,16,0" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter /template/ Panel">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter /template/ Border#PART_Surface,
-                     Grid#NoChatPlaceholder Button.welcome-starter:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Margin" Value="0,4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlassPressed}" />
-      <Setter Property="RenderTransform" Value="scale(0.97)" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter /template/ Border#PART_FocusRing">
-      <Setter Property="Margin" Value="-2,2" />
-    </Style>
-    <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter TextBlock.welcome-starter-label">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
@@ -1007,7 +959,6 @@
     <Style Selector="Grid#NoChatPlaceholder Button.welcome-starter.brief sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
     </Style>
-
     </Styles>
     <Styles x:Key="Chat.SendMenuStyles">
     <!--
@@ -1180,73 +1131,35 @@
     <!--
       ══ The starters ══
       On the composer, as on the desktop: the starters the user kept, by their names, then the places Lumi learned they
-      start in (Just chat among them), each a glass capsule (a 40 dp pill in its 48 dp target) of a badge and a name. The
-      lit one turns the accent and carries the ⋯ that opens its sheet; holding any opens it too. What the screen has no
-      room for gathers into a stack of badges, whose speed dial rises above it over a scrim; with room for all, a round +
-      opens the new starter sheet. A draft no starter fits shows where it starts, dashed, with a pin that keeps it. The
-      row lives in the welcome and the speed dial over the whole island, so their rules share the island as their owner.
+      start in (Just chat among them), each a capsule of a badge and a name. The lit one turns the accent and carries the
+      ⋯ that opens its sheet; holding any opens it too. What the screen has no room for gathers into a stack of badges,
+      whose speed dial rises above it over a scrim; with room for all, a round + opens the new starter sheet. A draft no
+      starter fits shows where it starts, dashed, with a pin that keeps it. The row lives in the welcome and the speed
+      dial over the whole island, so their rules share the island as their owner.
     -->
     <Style Selector="Panel#ChatIslandContent Panel.welcome-setup-host">
       <Setter Property="Margin" Value="4,0" />
     </Style>
     <Style Selector="Panel#ChatIslandContent Button.welcome-setup">
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="20" />
       <Setter Property="Padding" Value="7,0,15,0" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Panel#ChatIslandContent Button.welcome-setup.has-more">
       <Setter Property="Padding" Value="7,0,40,0" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup /template/ Panel,
-                     Panel#ChatIslandContent Button.welcome-setup-more /template/ Panel,
-                     Panel#ChatIslandContent Button.welcome-new-starter /template/ Panel,
-                     Panel#ChatIslandContent Button.welcome-draft-body /template/ Panel,
-                     Panel#ChatIslandContent Button.welcome-draft-pin /template/ Panel">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup /template/ Border#PART_Aurora,
-                     Panel#ChatIslandContent Button.welcome-setup-more /template/ Border#PART_Aurora,
-                     Panel#ChatIslandContent Button.welcome-new-starter /template/ Border#PART_Aurora,
-                     Panel#ChatIslandContent Button.welcome-draft-body /template/ Border#PART_Aurora,
-                     Panel#ChatIslandContent Button.welcome-draft-pin /template/ Border#PART_Aurora">
-      <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-setup:pointerover /template/ Border#PART_Surface">
-      <Setter Property="Margin" Value="0,4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlassPressed}" />
-      <Setter Property="ClipToBounds" Value="False" />
-    </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlassPressed}" />
-      <Setter Property="RenderTransform" Value="scale(0.97)" />
-    </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup.selected /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-setup.open /template/ Border#PART_Surface">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup.active /template/ Border#PART_Root,
+                     Panel#ChatIslandContent Button.welcome-setup.open /template/ Border#PART_Root">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSelection}" />
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup /template/ Border#PART_FocusRing">
-      <Setter Property="Margin" Value="-2,2" />
-    </Style>
 
-    <!-- A starter's face: its badge (a branch on its corner when it starts in a worktree), its name and, when another
-         starter shares the name, what tells them apart: a branch, then its agent, model or effort. -->
-    <Style Selector="Panel#ChatIslandContent Panel.starter-badge">
+    <!-- A starter's face (LaunchpadStarterFace) at touch size: its badge, its name and, when another starter shares the
+         name, what tells them apart. A branch on the badge's corner is cut out of the capsule by a ring of its fill. -->
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup Panel.launchpad-setup-badge">
       <Setter Property="Width" Value="26" />
       <Setter Property="Height" Value="26" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- It starts in a worktree: a branch on the badge's lower corner, cut out of the capsule by a ring of its fill. -->
-    <Style Selector="Panel#ChatIslandContent Border.starter-branch">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup Border.launchpad-setup-branch">
       <Setter Property="Width" Value="15" />
       <Setter Property="Height" Value="15" />
       <Setter Property="CornerRadius" Value="7.5" />
@@ -1257,7 +1170,7 @@
       <Setter Property="BorderBrush" Value="{DynamicResource Brush.ChatCanvas}" />
       <Setter Property="Background" Value="{DynamicResource Brush.RowTile}" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent Border.starter-branch sc|StrataLineIcon">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup Border.launchpad-setup-branch sc|StrataLineIcon">
       <Setter Property="Width" Value="9" />
       <Setter Property="Height" Value="9" />
       <Setter Property="StrokeThickness" Value="2.4" />
@@ -1265,58 +1178,55 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent TextBlock.starter-title">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup TextBlock.launchpad-setup-title,
+                     Panel#ChatIslandContent Button.welcome-draft-body TextBlock.launchpad-setup-title">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
       <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="8,0,0,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="TextWrapping" Value="NoWrap" />
       <Setter Property="MaxWidth" Value="150" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent sc|StrataLineIcon.starter-tell-branch">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup sc|StrataLineIcon.launchpad-setup-tell-branch">
       <Setter Property="Width" Value="13" />
       <Setter Property="Height" Value="13" />
       <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="Margin" Value="8,0,0,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent TextBlock.starter-tell">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup TextBlock.launchpad-setup-tell">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="Margin" Value="8,0,0,0" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="TextWrapping" Value="NoWrap" />
       <Setter Property="MaxWidth" Value="110" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup.selected sc|StrataLineIcon.starter-tell-branch">
+    <!-- The draft's starter wears the accent, as on the desktop: its tell and its badge's icon. -->
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup.active sc|StrataLineIcon.launchpad-setup-tell-branch,
+                     Panel#ChatIslandContent Button.welcome-setup.active sc|StrataLineIcon.launchpad-badge-line">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup.selected TextBlock.starter-tell">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup.active PathIcon.launchpad-badge-icon">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
+    </Style>
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup.active TextBlock.launchpad-setup-tell">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
     </Style>
 
     <!-- The lit starter's ⋯, inside the end of its capsule. -->
     <Style Selector="Panel#ChatIslandContent Button.welcome-setup-more">
       <Setter Property="Width" Value="40" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinWidth" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="HorizontalAlignment" Value="Right" />
-      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-setup-more /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-setup-more:pointerover /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-setup-more:pressed /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-draft-body /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-draft-body:pointerover /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-draft-body:pressed /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-draft-pin /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-draft-pin:pointerover /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-draft-pin:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderBrush" Value="Transparent" />
-      <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+    <Style Selector="Panel#ChatIslandContent Button.welcome-setup-more /template/ Border#PART_Root">
+      <Setter Property="Margin" Value="4,8" />
     </Style>
     <Style Selector="Panel#ChatIslandContent Button.welcome-setup-more PathIcon">
       <Setter Property="Width" Value="16" />
@@ -1351,26 +1261,12 @@
     <!-- With room for every starter: a round +, a 40 dp disc in its 48 dp target, that opens the new starter sheet. -->
     <Style Selector="Panel#ChatIslandContent Button.welcome-new-starter">
       <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Margin" Value="4,0" />
-      <Setter Property="CornerRadius" Value="20" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-new-starter /template/ Border#PART_Surface,
-                     Panel#ChatIslandContent Button.welcome-new-starter:pointerover /template/ Border#PART_Surface">
+    <Style Selector="Panel#ChatIslandContent Button.welcome-new-starter /template/ Border#PART_Root">
       <Setter Property="Margin" Value="4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlassPressed}" />
-    </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-new-starter:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlassPressed}" />
-      <Setter Property="RenderTransform" Value="scale(0.94)" />
     </Style>
     <Style Selector="Panel#ChatIslandContent Button.welcome-new-starter sc|StrataLineIcon">
       <Setter Property="Width" Value="16" />
@@ -1389,15 +1285,6 @@
       <Setter Property="Stroke" Value="{DynamicResource Brush.AccentDefault}" />
       <Setter Property="Fill" Value="{DynamicResource Brush.FloatingGlass}" />
       <Setter Property="IsHitTestVisible" Value="False" />
-    </Style>
-    <Style Selector="Panel#ChatIslandContent Button.welcome-draft-body,
-                     Panel#ChatIslandContent Button.welcome-draft-pin">
-      <Setter Property="Height" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="CornerRadius" Value="20" />
-      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Panel#ChatIslandContent Button.welcome-draft-body">
       <Setter Property="Padding" Value="7,0,2,0" />
@@ -1424,18 +1311,9 @@
     </Style>
     <!-- Over the scrim its capsules are solid cards, raised as the message menu is, so they read as lifted in either theme;
          the lit one keeps its accent rim. -->
-    <Style Selector="Panel#StarterDialLayer Button.welcome-setup /template/ Border#PART_Surface,
-                     Panel#StarterDialLayer Button.welcome-setup:pointerover /template/ Border#PART_Surface">
+    <Style Selector="Panel#StarterDialLayer Button.welcome-setup /template/ Border#PART_Root">
       <Setter Property="Background" Value="{DynamicResource Brush.SurfaceCard}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
       <Setter Property="BoxShadow" Value="{DynamicResource Shadow.MessageMenu}" />
-    </Style>
-    <Style Selector="Panel#StarterDialLayer Button.welcome-setup.selected /template/ Border#PART_Surface">
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="Panel#StarterDialLayer Button.welcome-setup:pressed /template/ Border#PART_Surface">
-      <Setter Property="Background" Value="{DynamicResource Brush.SurfaceCard}" />
-      <Setter Property="RenderTransform" Value="scale(0.97)" />
     </Style>
     <Style Selector="Panel#StarterDialLayer Rectangle.welcome-dashed-rim">
       <Setter Property="Fill" Value="{DynamicResource Brush.SurfaceCard}" />
@@ -1449,8 +1327,7 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
     </Style>
 
-    </Styles>
-    <Styles x:Key="Chat.SetupSheetStyles">
+    </Styles>    <Styles x:Key="Chat.SetupSheetStyles">
     <Style Selector="sc|StrataBottomSheet#LaunchpadSetupSheet TextBlock.launchpad-sheet-heading">
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeSubtitle}" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -1458,13 +1335,7 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="sc|StrataBottomSheet#LaunchpadSetupSheet sc|StrataLineIcon.launchpad-sheet-branch">
-      <Setter Property="Width" Value="16" />
-      <Setter Property="Height" Value="16" />
-      <Setter Property="StrokeThickness" Value="2" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
-    </Style>
+
     <Style Selector="sc|StrataBottomSheet#LaunchpadSetupSheet PathIcon.launchpad-sheet-note-icon">
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
@@ -1755,115 +1626,25 @@
         <Setter Property="Opacity" Value="0.72" />
       </Style>
     </ControlTheme>
-    <!-- A starter's badge, drawn on a 28 dp face that scales to wherever it sits: its project's initial on the project's
-         hue, its agent's emoji, a sparkle, or the line icon the user gave it. -->
-    <DataTemplate x:Key="LaunchpadBadgeFace" x:DataType="vm:LaunchpadBadge">
-      <Viewbox Stretch="Uniform">
-        <Panel Width="28" Height="28">
-          <Border CornerRadius="14" Background="{DynamicResource Brush.RowTile}" />
-          <Border CornerRadius="14" Background="{Binding MarkBackground}" IsVisible="{Binding HasProjectMark}" />
-          <TextBlock Text="{Binding Glyph}" Foreground="{Binding MarkForeground}" IsVisible="{Binding HasProjectMark}"
-                     FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-          <TextBlock Text="{Binding Glyph}" IsVisible="{Binding HasGlyph}" FontSize="13.5"
-                     Foreground="{DynamicResource Brush.TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-          <sc:StrataLineIcon Data="{Binding IconKey, Converter={x:Static views:LaunchpadIconConverter.Instance}}"
-                             IsVisible="{Binding HasIcon}" Width="15" Height="15" StrokeThickness="1.9"
-                             Foreground="{DynamicResource Brush.TextSecondary}"
-                             HorizontalAlignment="Center" VerticalAlignment="Center" />
-        </Panel>
-      </Viewbox>
-    </DataTemplate>
-
-    <!-- A starter's face on its capsule: its badge, a branch on the badge's corner when it starts in a worktree, its name
-         and, when another starter shares the name, what tells them apart. -->
-    <DataTemplate x:Key="StarterFace" x:DataType="vm:ChatStartSetup">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Panel Classes="starter-badge">
-          <ContentControl Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
-          <Border Classes="starter-branch" IsVisible="{Binding IsWorktree}">
-            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Branch}" />
-          </Border>
-        </Panel>
-        <TextBlock Classes="starter-title" Text="{Binding Title}" />
-        <sc:StrataLineIcon Classes="starter-tell-branch" Data="{x:Static sc:StrataIcons.Branch}"
-                           IsVisible="{Binding TellsWorktree}" />
-        <TextBlock Classes="starter-tell" Text="{Binding Detail}" IsVisible="{Binding HasDetail}" />
-      </StackPanel>
-    </DataTemplate>
-
-    <!-- A place in the new starter's places: its badge, its name and when the user last worked there; a check marks where
-         the starter starts. -->
-    <DataTemplate x:Key="LaunchpadPlaceRow" x:DataType="vm:LaunchpadPlace">
+    <!-- A place in the new starter's places, as a sheet's row: its badge, its name and when the user last worked there; a
+         check marks where the starter starts. -->
+    <DataTemplate x:Key="LaunchpadSheetPlace" x:DataType="vm:LaunchpadPlaceItem">
       <Button Classes="sheet-item"
               Padding="16,10"
               AutomationProperties.Name="{Binding Title}"
-              Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).PickPlaceCommand}"
-              CommandParameter="{Binding}">
+              Command="{Binding SelectCommand}">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
           <ContentControl Width="36" Height="36" VerticalAlignment="Center"
-                            Content="{Binding Setup.PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+                            Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
           <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
             <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-            <TextBlock Classes="sheet-detail" Text="{Binding Hint}" IsVisible="{Binding HasHint}" />
+            <TextBlock Classes="sheet-detail" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
           </StackPanel>
           <sc:StrataLineIcon Grid.Column="2" Classes="launchpad-place-check" Data="{x:Static sc:StrataIcons.Check}"
                              IsVisible="{Binding IsCurrent}" />
         </Grid>
       </Button>
-    </DataTemplate>
-    <!-- A launchpad tab: quiet words; the open one rides a glass pill (34 dp in the 48 dp target) that slides over from
-         the tab it leaves, reshaping from that tab's size to its own (Strata's SelectionIndicatorAnimationHelper moves
-         PART_SelectedPipe), beneath the words it passes. -->
-    <ControlTheme x:Key="WelcomeTabItem" TargetType="ListBoxItem">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
-      <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Padding" Value="14,0" />
-      <Setter Property="Margin" Value="0" />
-      <Setter Property="CornerRadius" Value="17" />
-      <Setter Property="ClipToBounds" Value="False" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <Panel ClipToBounds="False" Background="Transparent">
-            <Border Name="PART_SelectedPipe"
-                    Margin="0,7"
-                    CornerRadius="{TemplateBinding CornerRadius}"
-                    Background="{DynamicResource Brush.FloatingGlass}"
-                    BorderBrush="{DynamicResource Brush.FloatingGlassRim}"
-                    BorderThickness="1"
-                    IsHitTestVisible="False"
-                    ClipToBounds="False"
-                    Opacity="0" />
-            <Border Name="PART_Root" Padding="{TemplateBinding Padding}">
-              <ContentPresenter Name="PART_ContentPresenter"
-                                VerticalAlignment="Center"
-                                Content="{TemplateBinding Content}"
-                                ContentTemplate="{TemplateBinding ContentTemplate}"
-                                Foreground="{TemplateBinding Foreground}" />
-            </Border>
-          </Panel>
-        </ControlTemplate>
-      </Setter>
-      <Setter Property="Transitions">
-        <Transitions>
-          <BrushTransition Property="Foreground" Duration="0:0:0.16" />
-        </Transitions>
-      </Setter>
-      <!-- The open tab draws first, so the pill sliding into it passes beneath the other tabs' words. -->
-      <Style Selector="^:selected">
-        <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-        <Setter Property="ZIndex" Value="-1" />
-      </Style>
-      <Style Selector="^:selected /template/ Border#PART_SelectedPipe">
-        <Setter Property="Opacity" Value="1" />
-      </Style>
-      <Style Selector="^:focus-visible /template/ Border#PART_SelectedPipe">
-        <Setter Property="Opacity" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
-      </Style>
-    </ControlTheme>
-    </ResourceDictionary>
+    </DataTemplate>    </ResourceDictionary>
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -2036,7 +1817,7 @@
         <Border x:Name="ChatHeaderSideInset">
           <StackPanel>
           <!-- A desktop window's own header. A phone never builds it. -->
-          <ContentControl x:Name="DevicesHeader" Content="{Binding DesktopHeader}">
+          <ContentControl x:Name="DevicesHeader" Content="{Binding DesktopShell}">
             <ContentControl.ContentTemplate>
               <DataTemplate x:DataType="vm:MobileShellViewModel">
                 <views:DevicesChatHeader />
@@ -2399,6 +2180,25 @@
           <StackPanel x:Name="ComposerStack" Classes.desktop="{Binding IsDesktopHub}"
                       Classes.welcome="{Binding IsWelcomeVisible}"
                       Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
+          <!-- Where a new chat starts, in a desktop's window as the desktop's own row. A phone has it in its welcome. -->
+          <ContentControl Content="{Binding DesktopShell}">
+            <ContentControl.ContentTemplate>
+              <DataTemplate x:DataType="vm:MobileShellViewModel">
+                <lc:LaunchpadSetups x:Name="LaunchpadSetups" Launchpad="{Binding Launchpad}" IsActive="{Binding IsWelcomeVisible}">
+                  <lc:LaunchpadSetups.Resources>
+                    <ResourceDictionary>
+                      <ResourceDictionary.MergedDictionaries>
+                        <ResourceInclude Source="avares://Lumi.UI/Styles/HeaderPopups.axaml" />
+                      </ResourceDictionary.MergedDictionaries>
+                    </ResourceDictionary>
+                  </lc:LaunchpadSetups.Resources>
+                  <lc:LaunchpadSetups.Styles>
+                    <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
+                  </lc:LaunchpadSetups.Styles>
+                </lc:LaunchpadSetups>
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
           <!-- What could be said next, in a desktop's window as the desktop's own row. -->
           <ContentControl Content="{Binding DesktopChat}">
             <ContentControl.ContentTemplate>
@@ -2913,7 +2713,31 @@
         <StaticResource ResourceKey="Chat.WelcomeStyles" />
         <StaticResource ResourceKey="Chat.SetupStyles" />
       </Panel.Styles>
-    <!-- A blank chat stays local until the first send. The welcome yields to the keyboard.
+    <!-- What a new chat offers, in a desktop's window as the desktop's own: inside the island's 1 px rim, and as far over
+         the composer as there, whose host keeps 11 px below it. -->
+    <ContentControl Content="{Binding DesktopShell}"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:MobileShellViewModel">
+          <lc:LaunchpadWelcome x:Name="WelcomePanel" Margin="1,1,1,11"
+                               Launchpad="{Binding Launchpad}" IsActive="{Binding IsWelcomeVisible}"
+                               Composer="{Binding #ComposerStack}">
+            <lc:LaunchpadWelcome.Resources>
+              <ResourceDictionary>
+                <ResourceDictionary.MergedDictionaries>
+                  <ResourceInclude Source="avares://Lumi.UI/Styles/HeaderPopups.axaml" />
+                </ResourceDictionary.MergedDictionaries>
+              </ResourceDictionary>
+            </lc:LaunchpadWelcome.Resources>
+            <lc:LaunchpadWelcome.Styles>
+              <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
+            </lc:LaunchpadWelcome.Styles>
+          </lc:LaunchpadWelcome>
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+
+    <!-- On a phone a blank chat stays local until the first send. The welcome yields to the keyboard.
          What waits on the user sits at the top; Lumi's mark, the greeting, the tabs and their starters gather in the
          presence; the setups row sits on the composer, in the thumb's reach. Its margin tracks the bars (code-behind),
          and it scrolls as one surface when a short screen cannot hold it. The view shows it and lets it leave with the
@@ -2929,26 +2753,27 @@
             RowDefinitions="Auto,*,Auto"
             MinHeight="{Binding #WelcomeScroll.Bounds.Height}">
         <!-- What waits on the user, as one quiet capsule; the chats themselves open in a sheet. -->
-        <Button x:Name="WelcomeNeedsYou" Grid.Row="0" Classes="welcome-needs-you"
-                IsVisible="{Binding HasNeedsYou}"
+        <Button x:Name="WelcomeNeedsYou" Grid.Row="0"
+                Theme="{StaticResource LaunchpadCapsuleButton}" Classes="welcome-needs-you touch-target glass"
+                IsVisible="{Binding Launchpad.HasNeedsYou}"
                 Command="{Binding OpenNeedsYouCommand}"
-                AutomationProperties.Name="{Binding NeedsYouLabel}">
+                AutomationProperties.Name="{Binding Launchpad.NeedsYouLabel}">
           <StackPanel Orientation="Horizontal" Spacing="8">
             <Border Classes="welcome-needs-you-dot" />
-            <TextBlock Classes="welcome-needs-you-label" Text="{Binding NeedsYouLabel}" />
+            <TextBlock Classes="welcome-needs-you-label" Text="{Binding Launchpad.NeedsYouLabel}" />
             <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronRight}" />
           </StackPanel>
         </Button>
 
         <StackPanel x:Name="WelcomeLaunch" Grid.Row="1" Margin="12,24"
-                    VerticalAlignment="Center" Classes.desktop="{Binding IsDesktopHub}">
+                    VerticalAlignment="Center" DataContext="{Binding Launchpad}">
           <StackPanel x:Name="WelcomeHero">
             <!-- Lumi's own app icon, as the desktop's launchpad and the pairing screen show it. -->
             <Border x:Name="WelcomeMark" Classes="welcome-mark" IsHitTestVisible="False">
-              <Image Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+              <Image Source="{x:Static views:LumiAppIcon.Image}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
             </Border>
-            <TextBlock x:Name="GreetingText" Classes="welcome-greeting"><Run Text="{Binding GreetingParts.Lead}" /><Run Text="{Binding GreetingParts.Name}" Foreground="{DynamicResource Brush.AccentText}" /><Run Text="{Binding GreetingParts.Trail}" /></TextBlock>
-            <TextBlock x:Name="WelcomeBrief" Classes="welcome-brief" Text="{Binding NewChatBrief}" />
+            <TextBlock x:Name="GreetingText" Classes="welcome-greeting"><Run Text="{Binding GreetingLead}" /><Run Text="{Binding GreetingName}" Foreground="{DynamicResource Brush.AccentText}" /><Run Text="{Binding GreetingTrail}" /></TextBlock>
+            <TextBlock x:Name="WelcomeBrief" Classes="welcome-brief" Text="{Binding Subtitle}" />
           </StackPanel>
 
           <!-- For you, then a tab per kind of task. -->
@@ -2956,47 +2781,44 @@
                    Margin="-12,18,-12,0"
                    AutoScrollToSelectedItem="False"
                    SelectionChanged="OnWelcomeTabsSelectionChanged"
-                   IsVisible="{Binding HasLaunchpadTabs}"
-                   ItemsSource="{Binding LaunchpadTabs}"
-                   SelectedItem="{Binding SelectedLaunchpadTab, Mode=TwoWay}"
-                   ItemContainerTheme="{StaticResource WelcomeTabItem}"
+                   IsVisible="{Binding HasCategories}"
+                   ItemsSource="{Binding Categories}"
+                   SelectedItem="{Binding SelectedCategory, Mode=TwoWay}"
+                   ItemContainerTheme="{StaticResource LaunchpadTabItem}"
                    st:SelectionIndicatorAnimationHelper.Enable="True"
                    st:SelectionIndicatorAnimationHelper.MatchSize="True"
-                   AutomationProperties.Name="{loc:Str LaunchpadIdeas}">
+                   AutomationProperties.Name="{loc:Str Launchpad_IdeasName}">
             <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="vm:LaunchpadTab">
+              <DataTemplate x:DataType="vm:LaunchpadCategoryItem">
                 <!-- The tab's own colour (quiet, primary when open), which a TextBlock style would otherwise replace. -->
                 <TextBlock Text="{Binding Title}" Foreground="{Binding $parent[ListBoxItem].Foreground}" />
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
 
-          <!-- The open tab's starters: glass capsules centred line by line, as the desktop's are, each its line icon and
-               its words, the blanks in the accent. They keep a line's room each (code-behind), so a tab whose capsules
-               pair up leaves the room below them and switching tabs moves nothing. A tap puts the words in the composer
-               and selects the first blank. -->
-          <ItemsControl x:Name="WelcomeStarters" ItemsSource="{Binding LaunchpadStarters}" Margin="0,8,0,0">
+          <!-- The open tab's starters, each its line icon and its words, the blanks in the accent. They keep a line's room
+               each (code-behind), so a tab whose capsules pair up leaves the room below them and switching tabs moves
+               nothing. A tap puts the words in the composer and selects the first blank. -->
+          <ItemsControl x:Name="WelcomeStarters" ItemsSource="{Binding Suggestions}" Margin="0,8,0,0">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
                 <WrapPanel ItemsAlignment="Center" ItemSpacing="8" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:LaunchpadStarter">
-                <Button Classes="welcome-starter"
+              <DataTemplate x:DataType="vm:LaunchpadStarterItem">
+                <Button Theme="{StaticResource LaunchpadCapsuleButton}" Classes="welcome-starter touch-target glass"
                         Classes.brief="{Binding IsFromBrief}"
-                        Command="{Binding $parent[ItemsControl].((vm:MobileShellViewModel)DataContext).UseLaunchpadStarterCommand}"
-                        CommandParameter="{Binding}"
+                        Command="{Binding UseCommand}"
                         AutomationProperties.Name="{Binding AccessibleName}"
                         AutomationProperties.HelpText="{loc:Str AddsToMessage}">
                   <!-- A grid rather than a stack, so the words get the room the capsule has and trim when it runs out. -->
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                    <sc:StrataLineIcon IsVisible="{Binding !HasGlyph}"
-                                       Data="{Binding IconKey, Converter={x:Static views:LaunchpadIconConverter.Instance}}" />
+                    <sc:StrataLineIcon IsVisible="{Binding !HasGlyph}" Data="{Binding Icon}" />
                     <TextBlock Classes="welcome-starter-glyph" Text="{Binding Glyph}" IsVisible="{Binding HasGlyph}" />
-                    <views:LaunchpadStarterLabel Grid.Column="1" Classes="welcome-starter-label"
-                                                 Parts="{Binding Parts}"
-                                                 BlankForeground="{DynamicResource Brush.AccentText}" />
+                    <lc:LaunchpadStarterLabel Grid.Column="1" Classes="welcome-starter-label"
+                                              Parts="{Binding Parts}"
+                                              BlankForeground="{DynamicResource Brush.AccentText}" />
                   </Grid>
                 </Button>
               </DataTemplate>
@@ -3007,37 +2829,36 @@
         <!-- On the composer, as the desktop's starters are, and never wider than its column (760 plus the composer host's
              12 dp sides): the starters that fit, centred, then the draft's dashed chip while no starter fits it, then
              the stack of those that don't fit, or, with room for all, the new starter "+". -->
-        <StackPanel x:Name="WelcomeDock" Grid.Row="2" Classes.desktop="{Binding IsDesktopHub}">
-          <Panel x:Name="WelcomeSetupsHost" IsVisible="{Binding ShowsSetupRow}" Margin="8,0,8,8">
+        <StackPanel x:Name="WelcomeDock" Grid.Row="2">
+          <Panel x:Name="WelcomeSetupsHost" DataContext="{Binding Launchpad}" IsVisible="{Binding ShowsSetups}" Margin="8,0,8,8">
             <StackPanel x:Name="WelcomeSetupRow" Orientation="Horizontal" HorizontalAlignment="Center"
-                        AutomationProperties.Name="{Binding StartSetupsTitle}">
-              <ItemsControl x:Name="WelcomeSetups" ItemsSource="{Binding StartSetups}" IsVisible="{Binding HasStartSetups}">
+                        AutomationProperties.Name="{Binding SetupsTitle}">
+              <ItemsControl x:Name="WelcomeSetups" ItemsSource="{Binding Setups}" IsVisible="{Binding HasSetups}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <StackPanel Orientation="Horizontal" />
                   </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:ChatStartSetup">
+                  <DataTemplate x:DataType="vm:LaunchpadSetupItem">
                     <Panel Classes="welcome-setup-host" IsVisible="{Binding IsInRow}">
-                      <Button x:Name="StartSetupCard" Classes="welcome-setup"
-                              Classes.selected="{Binding IsSelected}"
+                      <Button x:Name="StartSetupCard"
+                              Theme="{StaticResource LaunchpadCapsuleButton}" Classes="welcome-setup touch-target glass"
+                              Classes.active="{Binding IsActive}"
                               Classes.has-more="{Binding ShowsMore}"
-                              Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).UseStartSetupCommand}"
-                              CommandParameter="{Binding}"
+                              Command="{Binding SelectCommand}"
                               input:InputElement.IsHoldingEnabled="True"
                               input:InputElement.IsHoldWithMouseEnabled="True"
                               Holding="OnSetupHolding"
                               ContextRequested="OnSetupContextRequested"
                               AutomationProperties.Name="{Binding AccessibleName, StringFormat={loc:Str StartWithNamed}}"
                               AutomationProperties.HelpText="{loc:Str LongPressSetupActions}">
-                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StarterFace}" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LaunchpadStarterFace}" />
                       </Button>
-                      <Button Classes="welcome-setup-more"
+                      <Button Theme="{StaticResource LaunchpadRowButton}" Classes="welcome-setup-more touch-target"
                               IsVisible="{Binding ShowsMore}"
-                              Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).OpenSetupSheetCommand}"
-                              CommandParameter="{Binding}"
-                              AutomationProperties.Name="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).LaunchpadLabels.Customize}">
+                              Command="{Binding EditCommand}"
+                              AutomationProperties.Name="{loc:Str Launchpad_StarterMore}">
                         <PathIcon Data="M6 10.6a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z M12 10.6a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z M18 10.6a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z" />
                       </Button>
                     </Panel>
@@ -3050,54 +2871,58 @@
               <Panel x:Name="WelcomeDraftChip" Classes="welcome-setup-host" IsVisible="{Binding HasUnsavedDraft}">
                 <Rectangle Classes="welcome-dashed-rim" />
                 <StackPanel Orientation="Horizontal">
-                  <Button x:Name="WelcomeDraftSetup" Classes="welcome-draft-body"
-                          Command="{Binding OpenNewStarterSheetCommand}"
-                          AutomationProperties.Name="{Binding DraftSetupAccessibleName}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button x:Name="WelcomeDraftSetup"
+                          Theme="{StaticResource LaunchpadRowButton}" Classes="welcome-draft-body touch-target"
+                          Command="{Binding OpenNewStarterCommand}"
+                          AutomationProperties.Name="{Binding DraftAccessibleName}">
+                    <StackPanel Orientation="Horizontal">
                       <ContentControl Width="26" Height="26" VerticalAlignment="Center"
-                                        Content="{Binding DraftSetup.Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
-                      <TextBlock Classes="starter-title" Text="{Binding DraftSetup.Title}" />
+                                        Content="{Binding DraftPlace.Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+                      <TextBlock Classes="launchpad-setup-title" Text="{Binding DraftPlace.Title}" />
                     </StackPanel>
                   </Button>
-                  <Button x:Name="WelcomeKeepDraft" Classes="welcome-draft-pin"
+                  <Button x:Name="WelcomeKeepDraft"
+                          Theme="{StaticResource LaunchpadRowButton}" Classes="welcome-draft-pin touch-target"
                           Command="{Binding KeepDraftCommand}"
-                          AutomationProperties.Name="{Binding LaunchpadLabels.Keep}">
+                          AutomationProperties.Name="{loc:Str Launchpad_KeepSetup}">
                     <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pin}" />
                   </Button>
                 </StackPanel>
               </Panel>
 
               <!-- What doesn't fit: their first badges, overlapping, and how many; a tap raises the speed dial. -->
-              <Panel Classes="welcome-setup-host" IsVisible="{Binding HasStarterStack}">
-                <Button x:Name="WelcomeStarterStack" Classes="welcome-setup stack"
-                        Classes.open="{Binding IsStarterDialOpen}"
-                        Classes.selected="{Binding IsStarterStackSelected}"
-                        Command="{Binding ToggleStarterDialCommand}"
-                        AutomationProperties.Name="{Binding StarterStackAccessibleName}">
+              <Panel Classes="welcome-setup-host" IsVisible="{Binding HasOverflow}">
+                <Button x:Name="WelcomeStarterStack"
+                        Theme="{StaticResource LaunchpadCapsuleButton}" Classes="welcome-setup stack touch-target glass"
+                        Classes.open="{Binding IsDialOpen}"
+                        Classes.active="{Binding IsOverflowActive}"
+                        Command="{Binding ToggleDialCommand}"
+                        AutomationProperties.Name="{Binding OverflowAccessibleName}">
                   <StackPanel Orientation="Horizontal">
-                    <ItemsControl ItemsSource="{Binding StarterStackPreview}">
+                    <ItemsControl ItemsSource="{Binding OverflowPreview}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                           <StackPanel Orientation="Horizontal" Spacing="-8" />
                         </ItemsPanelTemplate>
                       </ItemsControl.ItemsPanel>
                       <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:LaunchpadBadge">
+                        <DataTemplate x:DataType="ui:LaunchpadBadge">
                           <Border Classes="welcome-stack-badge">
                             <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
                           </Border>
                         </DataTemplate>
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock x:Name="WelcomeStarterStackCount" Classes="welcome-stack-count" Text="{Binding StarterStackLabel}" />
+                    <TextBlock x:Name="WelcomeStarterStackCount" Classes="welcome-stack-count" Text="{Binding OverflowLabel}" />
                   </StackPanel>
                 </Button>
               </Panel>
 
-              <Button x:Name="WelcomeNewStarter" Classes="welcome-new-starter"
+              <Button x:Name="WelcomeNewStarter"
+                      Theme="{StaticResource LaunchpadCapsuleButton}" Classes="welcome-new-starter touch-target glass"
                       IsVisible="{Binding ShowsNewStarterButton}"
-                      Command="{Binding OpenNewStarterSheetCommand}"
-                      AutomationProperties.Name="{Binding LaunchpadLabels.NewStarter}">
+                      Command="{Binding OpenNewStarterCommand}"
+                      AutomationProperties.Name="{loc:Str Launchpad_NewStarter}">
                 <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" />
               </Button>
             </StackPanel>
@@ -3108,11 +2933,12 @@
                     HorizontalAlignment="Left" VerticalAlignment="Top">
               <ContentControl x:Name="StarterMeasure" Opacity="0" Focusable="False">
                 <ContentControl.ContentTemplate>
-                  <DataTemplate x:DataType="vm:ChatStartSetup">
+                  <DataTemplate x:DataType="vm:LaunchpadSetupItem">
                     <Panel Classes="welcome-setup-host">
-                      <Button Classes="welcome-setup" Classes.has-more="{Binding ShowsMore}" Focusable="False"
+                      <Button Theme="{StaticResource LaunchpadCapsuleButton}" Classes="welcome-setup touch-target glass"
+                              Classes.has-more="{Binding ShowsMore}" Focusable="False"
                               AutomationProperties.AccessibilityView="Raw">
-                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StarterFace}" />
+                        <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LaunchpadStarterFace}" />
                       </Button>
                     </Panel>
                   </DataTemplate>
@@ -3128,7 +2954,6 @@
       </Grid>
       </ScrollViewer>
     </Border>
-
     <!-- The chat's changes take the island's place while they are open. -->
     <Border x:Name="GitChangesOverlay" IsVisible="{Binding Chat.IsGitChangesOpen}"
             Background="{DynamicResource Brush.ChatCanvas}">
@@ -3140,7 +2965,8 @@
          chat there and folds them back, as a tap anywhere else or Back does. The layer reads in the row's direction, so it
          measures the stack where the row lays it out, and ending the column there ends it at the stack either way. -->
     <Panel x:Name="StarterDialLayer"
-           IsVisible="{Binding IsStarterDialOpen}"
+           DataContext="{Binding Launchpad}"
+           IsVisible="{Binding IsDialOpen}"
            SizeChanged="OnStarterDialLayerSizeChanged">
       <Border x:Name="StarterDialDismissArea" Background="Transparent"
               PointerPressed="OnStarterDialDismissPressed" />
@@ -3150,39 +2976,38 @@
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel x:Name="StarterDial">
             <Panel x:Name="StarterDialNewStarter" Classes="welcome-setup-host starter-dial-new" HorizontalAlignment="Right"
-                   IsVisible="{Binding HasLaunchpad}">
+                   IsVisible="{Binding IsSupported}">
               <Rectangle Classes="welcome-dashed-rim" />
-              <Button Classes="welcome-draft-body" Padding="7,0,15,0"
-                      Command="{Binding OpenNewStarterSheetCommand}"
-                      AutomationProperties.Name="{Binding LaunchpadLabels.NewStarter}">
-                <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Theme="{StaticResource LaunchpadRowButton}" Classes="welcome-draft-body touch-target" Padding="7,0,15,0"
+                      Command="{Binding OpenNewStarterCommand}"
+                      AutomationProperties.Name="{loc:Str Launchpad_NewStarter}">
+                <StackPanel Orientation="Horizontal">
                   <Border Width="26" Height="26" CornerRadius="13" Background="{DynamicResource Brush.AccentSelection}">
                     <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" />
                   </Border>
-                  <TextBlock Classes="starter-title" Text="{Binding LaunchpadLabels.NewStarter}" />
+                  <TextBlock Classes="launchpad-setup-title" Text="{loc:Str Launchpad_NewStarter}" />
                 </StackPanel>
               </Button>
             </Panel>
-            <ItemsControl x:Name="StarterDialItems" ItemsSource="{Binding StarterDialItems}">
+            <ItemsControl x:Name="StarterDialItems" ItemsSource="{Binding Overflow}">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                   <DockPanel LastChildFill="False" />
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:ChatStartSetup">
+                <DataTemplate x:DataType="vm:LaunchpadSetupItem">
                   <Panel Classes="welcome-setup-host">
-                    <Button Classes="welcome-setup"
-                            Classes.selected="{Binding IsSelected}"
-                            Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).UseStartSetupCommand}"
-                            CommandParameter="{Binding}"
+                    <Button Theme="{StaticResource LaunchpadCapsuleButton}" Classes="welcome-setup touch-target glass"
+                            Classes.active="{Binding IsActive}"
+                            Command="{Binding SelectCommand}"
                             input:InputElement.IsHoldingEnabled="True"
                             input:InputElement.IsHoldWithMouseEnabled="True"
                             Holding="OnSetupHolding"
                             ContextRequested="OnSetupContextRequested"
                             AutomationProperties.Name="{Binding AccessibleName, StringFormat={loc:Str StartWithNamed}}"
                             AutomationProperties.HelpText="{loc:Str LongPressSetupActions}">
-                      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StarterFace}" />
+                      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource LaunchpadStarterFace}" />
                     </Button>
                   </Panel>
                 </DataTemplate>
@@ -3192,8 +3017,7 @@
         </ScrollViewer>
       </Canvas>
     </Panel>
-    </Panel>
-    <!-- Files dragged over the chat in a desktop's window, which takes them (RemoteChatHost). -->
+    </Panel>    <!-- Files dragged over the chat in a desktop's window, which takes them (RemoteChatHost). -->
     <ContentControl Content="{Binding DesktopChat}" IsHitTestVisible="False" ZIndex="100"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
       <ContentControl.ContentTemplate>
@@ -3603,83 +3427,78 @@
          opens its places, and nothing is kept until Add. -->
     <sc:StrataBottomSheet x:Name="LaunchpadSetupSheet" Classes="safe-area"
                           IsVisible="{Binding $self.IsPresented}"
-                          IsOpen="{Binding IsSetupSheetOpen, Mode=TwoWay}"
+                          IsOpen="{Binding Launchpad.Editor.IsSheetOpen, Mode=TwoWay}"
                           SheetMargin="{Binding SafeAreaSheetMargin}"
-                          Title="{Binding SetupSheetTitle}"
-                          AutomationProperties.Name="{Binding SetupSheetAccessibleName}">
+                          Title="{Binding Launchpad.Editor.SheetTitle}"
+                          AutomationProperties.Name="{Binding Launchpad.Editor.SheetName}">
       <sc:StrataBottomSheet.Styles>
         <StaticResource ResourceKey="Chat.SetupSheetStyles" />
       </sc:StrataBottomSheet.Styles>
       <Border Padding="{Binding SafeAreaSides}">
-        <Panel>
-          <DockPanel IsVisible="{Binding !IsChoosingStarterPlace}">
+        <Panel DataContext="{Binding Launchpad.Editor}">
+          <DockPanel IsVisible="{Binding !IsChoosingPlace}">
             <Button x:Name="LaunchpadAddStarter" DockPanel.Dock="Bottom" Classes="sheet-action primary launchpad-add-starter"
-                    IsVisible="{Binding IsSetupSheetNew}"
-                    Content="{Binding LaunchpadLabels.AddStarter}"
-                    Command="{Binding AddStarterCommand}" />
+                    IsVisible="{Binding IsNew}"
+                    Content="{loc:Str Launchpad_NewStarterAdd}"
+                    Command="{Binding AddCommand}" />
             <ScrollViewer Classes="mobile-scroll sheet-scroll" HorizontalScrollBarVisibility="Disabled">
-              <StackPanel Margin="0,0,0,8" IsEnabled="{Binding !IsSetupSheetBusy}">
-                <StackPanel x:Name="LaunchpadStarterLearned" IsVisible="{Binding ShowsSetupSheetLearned}">
+              <StackPanel Margin="0,0,0,8" IsEnabled="{Binding !IsBusy}">
+                <StackPanel x:Name="LaunchpadStarterLearned" IsVisible="{Binding IsLearned}">
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="24,0,24,8">
                     <ContentControl Width="44" Height="44" VerticalAlignment="Center"
-                                      Content="{Binding SetupSheetStarter.PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+                                      Content="{Binding PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                      <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Classes="launchpad-sheet-heading" Text="{Binding SetupSheetStarter.PlaceTitle}" />
-                        <sc:StrataLineIcon Classes="launchpad-sheet-branch" Data="{x:Static sc:StrataIcons.Branch}"
-                                           IsVisible="{Binding SetupSheetStarter.IsWorktree}" />
-                      </StackPanel>
-                      <TextBlock Classes="sheet-body" Text="{Binding SetupSheetStarter.Note}"
-                                 IsVisible="{Binding SetupSheetStarter.HasNote}" />
+                      <TextBlock Classes="launchpad-sheet-heading" Text="{Binding Heading}" />
+                      <TextBlock Classes="sheet-body" Text="{Binding UsesText}" IsVisible="{Binding HasUsesText}" />
                     </StackPanel>
                   </Grid>
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="24,4,24,10"
-                        IsVisible="{Binding SetupSheetStarter.IsDefaultModel}">
+                        IsVisible="{Binding FollowsDefaultModel}">
                     <PathIcon Classes="launchpad-sheet-note-icon" Data="{DynamicResource Mobile.Icon.Sparkle}" />
-                    <TextBlock Grid.Column="1" Classes="launchpad-sheet-note" Text="{Binding LaunchpadLabels.DefaultModelNote}" />
+                    <TextBlock Grid.Column="1" Classes="launchpad-sheet-note" Text="{loc:Str Launchpad_StarterDefaultNote}" />
                   </Grid>
-                  <Button x:Name="LaunchpadStarterKeep" Classes="sheet-item" Command="{Binding KeepStarterCommand}">
+                  <Button x:Name="LaunchpadStarterKeep" Classes="sheet-item" Command="{Binding KeepCommand}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                       <Border Classes="row-tile">
                         <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pin}" />
                       </Border>
-                      <TextBlock Grid.Column="1" Text="{Binding LaunchpadLabels.Keep}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{loc:Str Launchpad_KeepSetup}" VerticalAlignment="Center" />
                     </Grid>
                   </Button>
-                  <Button x:Name="LaunchpadStarterRename" Classes="sheet-item" Command="{Binding RenameStarterCommand}">
+                  <Button x:Name="LaunchpadStarterRename" Classes="sheet-item" Command="{Binding RenameCommand}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                       <Border Classes="row-tile">
                         <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
                       </Border>
-                      <TextBlock Grid.Column="1" Text="{Binding LaunchpadLabels.Rename}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{loc:Str Launchpad_StarterRename}" VerticalAlignment="Center" />
                     </Grid>
                   </Button>
                   <Button x:Name="LaunchpadStarterHide" Classes="sheet-item"
-                          IsVisible="{Binding SetupSheetStarter.CanHide}"
-                          Command="{Binding HideStarterCommand}">
+                          IsVisible="{Binding CanHide}"
+                          Command="{Binding HideCommand}">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                       <Border Classes="row-tile">
                         <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
                       </Border>
-                      <TextBlock Grid.Column="1" Text="{Binding LaunchpadLabels.DontSuggest}" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1" Text="{loc:Str Launchpad_SetupHide}" VerticalAlignment="Center" />
                     </Grid>
                   </Button>
                 </StackPanel>
 
-                <StackPanel x:Name="LaunchpadStarterKept" IsVisible="{Binding ShowsSetupSheetForm}">
+                <StackPanel x:Name="LaunchpadStarterKept" IsVisible="{Binding ShowsForm}">
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="20,0,16,4">
                     <ContentControl Width="44" Height="44" VerticalAlignment="Center"
-                                      Content="{Binding SetupSheetStarter.Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+                                      Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
                     <TextBox x:Name="LaunchpadStarterName" Grid.Column="1" Classes="mobile"
-                             Text="{Binding SetupSheetName, Mode=TwoWay}"
-                             PlaceholderText="{Binding SetupSheetStarter.PlaceTitle}"
+                             Text="{Binding Name, Mode=TwoWay}"
+                             PlaceholderText="{Binding NamePlaceholder}"
                              MaxLength="40"
                              textInput:TextInputOptions.ReturnKeyType="Done"
                              KeyDown="OnStarterNameKeyDown"
-                             AutomationProperties.Name="{Binding LaunchpadLabels.Name}" />
+                             AutomationProperties.Name="{loc:Str Launchpad_StarterName}" />
                   </Grid>
-                  <ItemsControl x:Name="LaunchpadStarterIcons" ItemsSource="{Binding SetupSheetIcons}" Margin="16,4,16,4"
-                                AutomationProperties.Name="{Binding LaunchpadLabels.Icon}">
+                  <ItemsControl x:Name="LaunchpadStarterIcons" ItemsSource="{Binding Icons}" Margin="16,4,16,4"
+                                AutomationProperties.Name="{loc:Str Launchpad_StarterIcon}">
                     <ItemsControl.ItemsPanel>
                       <ItemsPanelTemplate>
                         <WrapPanel />
@@ -3688,8 +3507,7 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:LaunchpadIconChoice">
                         <Button Classes="launchpad-icon-choice" Classes.current="{Binding IsCurrent}"
-                                Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).PickStarterIconCommand}"
-                                CommandParameter="{Binding}"
+                                Command="{Binding SelectCommand}"
                                 AutomationProperties.Name="{Binding AccessibleName}">
                           <ContentControl Width="30" Height="30"
                                             Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
@@ -3698,46 +3516,46 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="24,8,24,8" MinHeight="40"
-                        IsVisible="{Binding SetupSheetStarter.IsKept}">
-                    <TextBlock Classes="launchpad-sheet-row-label" Text="{Binding LaunchpadLabels.StartsIn}" />
+                        IsVisible="{Binding IsKept}">
+                    <TextBlock Classes="launchpad-sheet-row-label" Text="{loc:Str Launchpad_StarterStartsIn}" />
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                       <ContentControl Width="24" Height="24" VerticalAlignment="Center"
-                                        Content="{Binding SetupSheetStarter.PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
-                      <TextBlock Classes="sheet-value" Text="{Binding SetupSheetStarter.PlaceTitle}" />
+                                        Content="{Binding PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+                      <TextBlock Classes="sheet-value" Text="{Binding NamePlaceholder}" />
                     </StackPanel>
                   </Grid>
                   <Button x:Name="LaunchpadStarterPlace" Classes="sheet-item" Padding="24,8,16,8"
-                          IsVisible="{Binding IsSetupSheetNew}"
-                          Command="{Binding ChooseStarterPlaceCommand}"
-                          AutomationProperties.Name="{Binding LaunchpadLabels.StartsIn}">
+                          IsVisible="{Binding IsNew}"
+                          Command="{Binding ChoosePlaceCommand}"
+                          AutomationProperties.Name="{Binding PlaceAccessibleName}">
                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                      <TextBlock Classes="launchpad-sheet-row-label" Text="{Binding LaunchpadLabels.StartsIn}" />
+                      <TextBlock Classes="launchpad-sheet-row-label" Text="{loc:Str Launchpad_StarterStartsIn}" />
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                         <ContentControl Width="24" Height="24" VerticalAlignment="Center"
-                                          Content="{Binding SetupSheetStarter.PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
-                        <TextBlock Classes="sheet-value" Text="{Binding SetupSheetStarter.PlaceTitle}" />
+                                          Content="{Binding PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+                        <TextBlock Classes="sheet-value" Text="{Binding NamePlaceholder}" />
                       </StackPanel>
                       <PathIcon Grid.Column="2" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
                     </Grid>
                   </Button>
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12" Margin="24,0,16,4"
-                        IsVisible="{Binding SetupSheetStarter.CanUseWorktree}">
-                    <TextBlock Classes="launchpad-sheet-row-label" Text="{Binding LaunchpadLabels.StartInWorktree}" />
+                        IsVisible="{Binding CanUseWorktree}">
+                    <TextBlock Classes="launchpad-sheet-row-label" Text="{loc:Str Launchpad_SetupWorktree}" />
                     <ToggleSwitch x:Name="LaunchpadStarterWorktree" Grid.Column="1"
-                                  IsChecked="{Binding SetupSheetWorktree, Mode=TwoWay}"
+                                  IsChecked="{Binding IsWorktree, Mode=OneWay}"
+                                  Command="{Binding ToggleWorktreeCommand}"
                                   OnContent="" OffContent=""
-                                  AutomationProperties.Name="{Binding LaunchpadLabels.StartInWorktree}" />
+                                  AutomationProperties.Name="{loc:Str Launchpad_SetupWorktree}" />
                   </Grid>
-                  <TextBlock Classes="sheet-label" Text="{Binding LaunchpadLabels.Model}" />
-                  <TextBlock Classes="sheet-body" Margin="24,0,24,6" Text="{Binding SetupSheetStarter.Note}"
-                             IsVisible="{Binding SetupSheetStarter.HasNote}" />
-                  <ItemsControl x:Name="LaunchpadStarterModels" ItemsSource="{Binding SetupSheetModels}">
+                  <TextBlock Classes="sheet-label" Text="{loc:Str Launchpad_StarterModel}" />
+                  <TextBlock Classes="sheet-body" Margin="24,0,24,6" Text="{Binding RetiredModelNote}"
+                             IsVisible="{Binding HasRetiredModelNote}" />
+                  <ItemsControl x:Name="LaunchpadStarterModels" ItemsSource="{Binding Models}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:LaunchpadModelChoice">
                         <Button Classes="sheet-item context-option" Classes.selected="{Binding IsCurrent}"
                                 AutomationProperties.Name="{Binding Title}"
-                                Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).PickStarterModelCommand}"
-                                CommandParameter="{Binding}">
+                                Command="{Binding SelectCommand}">
                           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                             <Border Classes="launchpad-radio" Classes.checked="{Binding IsCurrent}">
                               <Border Classes="launchpad-radio-dot" />
@@ -3750,10 +3568,10 @@
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
                   <!-- Its own model's efforts, as the model sheet offers them (Copilot Fusion's tiers among them). -->
-                  <StackPanel x:Name="LaunchpadStarterQualities" IsVisible="{Binding HasSetupSheetQualities}" Margin="0,8,0,0">
-                    <TextBlock Classes="sheet-label" Text="{Binding SetupSheetQualityName}" />
+                  <StackPanel x:Name="LaunchpadStarterQualities" IsVisible="{Binding HasQualities}" Margin="0,8,0,0">
+                    <TextBlock Classes="sheet-label" Text="{Binding QualityName}" />
                     <Border Classes="segment-track">
-                      <ItemsControl ItemsSource="{Binding SetupSheetQualities}">
+                      <ItemsControl ItemsSource="{Binding Qualities}">
                         <ItemsControl.ItemsPanel>
                           <ItemsPanelTemplate>
                             <UniformGrid Rows="1" />
@@ -3763,8 +3581,7 @@
                           <DataTemplate x:DataType="vm:LaunchpadQualityChoice">
                             <Button Classes="segment" Classes.selected="{Binding IsCurrent}"
                                     AutomationProperties.Name="{Binding Title}"
-                                    Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).PickStarterQualityCommand}"
-                                    CommandParameter="{Binding}">
+                                    Command="{Binding SelectCommand}">
                               <TextBlock Text="{Binding Title}" />
                             </Button>
                           </DataTemplate>
@@ -3773,9 +3590,9 @@
                     </Border>
                   </StackPanel>
                   <Button x:Name="LaunchpadStarterRemove" Classes="sheet-item destructive" Margin="8,8,8,1"
-                          IsVisible="{Binding SetupSheetStarter.IsKept}"
-                          Command="{Binding RemoveStarterCommand}">
-                    <TextBlock Text="{Binding LaunchpadLabels.Remove}" VerticalAlignment="Center"
+                          IsVisible="{Binding IsKept}"
+                          Command="{Binding RemoveCommand}">
+                    <TextBlock Text="{loc:Str Launchpad_StarterRemove}" VerticalAlignment="Center"
                                Foreground="{DynamicResource Brush.DangerDefault}" />
                   </Button>
                 </StackPanel>
@@ -3785,35 +3602,35 @@
 
           <!-- The new starter's places, in place of its form: Just chat, the projects (most recently used first) and the
                agents, its own checked. Picking one, or Back, returns to the form. -->
-          <DockPanel x:Name="LaunchpadStarterPlaces" IsVisible="{Binding IsChoosingStarterPlace}">
+          <DockPanel x:Name="LaunchpadStarterPlaces" IsVisible="{Binding IsChoosingPlace}">
             <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="4" Margin="8,0,16,0">
               <Button x:Name="LaunchpadStarterPlacesBack" Classes="launchpad-sheet-back"
-                      Command="{Binding BackToStarterFormCommand}"
-                      AutomationProperties.Name="{loc:Str Back}">
+                      Command="{Binding BackToFormCommand}"
+                      AutomationProperties.Name="{loc:Str Launchpad_StarterBack}">
                 <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronLeft}" />
               </Button>
-              <TextBlock Grid.Column="1" Classes="launchpad-sheet-heading" Text="{Binding LaunchpadLabels.StartsIn}" />
+              <TextBlock Grid.Column="1" Classes="launchpad-sheet-heading" Text="{loc:Str Launchpad_StarterStartsIn}" />
             </Grid>
             <TextBox x:Name="LaunchpadPlaceSearch" DockPanel.Dock="Top" Classes="mobile"
                      Margin="16,8,16,8"
                      Text="{Binding PlaceQuery, Mode=TwoWay}"
-                     PlaceholderText="{Binding LaunchpadLabels.Search}"
-                     AutomationProperties.Name="{Binding LaunchpadLabels.Search}" />
+                     PlaceholderText="{loc:Str Launchpad_OtherSearch}"
+                     AutomationProperties.Name="{loc:Str Launchpad_OtherSearch}" />
             <ScrollViewer Classes="mobile-scroll sheet-scroll" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Margin="0,0,0,8">
                 <ContentControl x:Name="LaunchpadPlaceJustChat" Content="{Binding JustChatPlace}"
-                                ContentTemplate="{StaticResource LaunchpadPlaceRow}"
+                                ContentTemplate="{StaticResource LaunchpadSheetPlace}"
                                 IsVisible="{Binding HasJustChatPlace}" />
-                <TextBlock Classes="sheet-label" Text="{Binding LaunchpadLabels.Projects}"
+                <TextBlock Classes="sheet-label" Text="{loc:Str Launchpad_OtherProjects}"
                            IsVisible="{Binding HasPlaceProjects}" />
                 <ItemsControl x:Name="LaunchpadPlaceProjects" ItemsSource="{Binding PlaceProjects}"
-                              ItemTemplate="{StaticResource LaunchpadPlaceRow}" />
-                <TextBlock Classes="sheet-label" Text="{Binding LaunchpadLabels.Agents}"
+                              ItemTemplate="{StaticResource LaunchpadSheetPlace}" />
+                <TextBlock Classes="sheet-label" Text="{loc:Str Launchpad_OtherAgents}"
                            IsVisible="{Binding HasPlaceAgents}" />
                 <ItemsControl x:Name="LaunchpadPlaceAgents" ItemsSource="{Binding PlaceAgents}"
-                              ItemTemplate="{StaticResource LaunchpadPlaceRow}" />
+                              ItemTemplate="{StaticResource LaunchpadSheetPlace}" />
                 <TextBlock Classes="sheet-body" Margin="24,4,24,8"
-                           Text="{Binding LaunchpadLabels.NoMatch}"
+                           Text="{loc:Str Launchpad_OtherEmpty}"
                            IsVisible="{Binding HasNoPlaceMatch}" />
               </StackPanel>
             </ScrollViewer>
@@ -3821,7 +3638,6 @@
         </Panel>
       </Border>
     </sc:StrataBottomSheet>
-
     <!-- Editing a message the menu's Edit opened: dismissing it ends the message's actions. -->
     <sc:StrataBottomSheet x:Name="MessageEditSheet" Classes="safe-area"
                           Classes.compact="{Binding IsMessageEditCompact}"

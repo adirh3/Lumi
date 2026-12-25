@@ -11,7 +11,8 @@
   <!-- The setup a new chat starts with: an accent wash under the capsule's accent rim -->
   <SolidColorBrush x:Key="Launchpad.ActiveFill" Color="{DynamicResource Color.AccentSubtle}" Opacity="0.72" />
 
-  <!-- ── Launchpad buttons: a quiet surface of their own, free of Strata's control chrome ── -->
+  <!-- ── Launchpad buttons: a quiet surface of their own, free of Strata's control chrome. A touch target can be larger
+       than that surface: a phone paints PART_Target transparent and insets PART_Root. ── -->
   <ControlTheme x:Key="LaunchpadRowButton" TargetType="Button">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderBrush" Value="Transparent" />
@@ -25,26 +26,28 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template">
       <ControlTemplate>
-        <Border Name="PART_Root"
-                Background="{TemplateBinding Background}"
-                BorderBrush="{TemplateBinding BorderBrush}"
-                BorderThickness="{TemplateBinding BorderThickness}"
-                CornerRadius="{TemplateBinding CornerRadius}"
-                Padding="{TemplateBinding Padding}"
-                RenderTransformOrigin="0.5,0.5"
-                RenderTransform="scale(1)">
-          <Border.Transitions>
-            <Transitions>
-              <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
-              <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
-              <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" Easing="CubicEaseOut" />
-            </Transitions>
-          </Border.Transitions>
-          <ContentPresenter Content="{TemplateBinding Content}"
-                            ContentTemplate="{TemplateBinding ContentTemplate}"
-                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
-        </Border>
+        <Panel Name="PART_Target">
+          <Border Name="PART_Root"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}"
+                  RenderTransformOrigin="0.5,0.5"
+                  RenderTransform="scale(1)">
+            <Border.Transitions>
+              <Transitions>
+                <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" Easing="CubicEaseOut" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </Panel>
       </ControlTemplate>
     </Setter>
 

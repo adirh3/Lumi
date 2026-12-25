@@ -624,7 +624,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             else
                 Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
             var rows = Required<ItemsControl>(sheet, "LaunchpadNeedsYouList");
-            Assert.Equal([waiting.ChatId, reply.ChatId], rows.Items.Cast<LaunchpadChat>().Select(c => c.ChatId));
+            Assert.Equal([waiting.ChatId, reply.ChatId], rows.Items.Cast<LaunchpadChatItem>().Select(c => c.ChatId));
             shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsNeedsYouSheetOpen);
             Assert.True(shell.IsNavigationOpen);

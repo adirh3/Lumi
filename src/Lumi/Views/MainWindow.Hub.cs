@@ -80,6 +80,16 @@ public partial class MainWindow
         arriving.IsVisible = arriving.IsHitTestVisible = true;
         arriving.Opacity = 1;
         leaving.IsHitTestVisible = false;
+        // Once laid out it is ready to be typed in, as any chat that opens.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (arriving != _shownExperience)
+                return;
+            if (arriving is RemoteChatHost other)
+                other.FocusComposer();
+            else if (DataContext is MainViewModel { SelectedNavIndex: 0 })
+                _chatView?.FocusComposer();
+        }, DispatcherPriority.Input);
         if (!MovesBetweenComputers)
         {
             Left();

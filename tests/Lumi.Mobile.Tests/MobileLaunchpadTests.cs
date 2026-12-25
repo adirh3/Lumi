@@ -2,6 +2,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Xunit;
 
 namespace Lumi.Mobile.Tests;
@@ -158,45 +159,45 @@ public sealed class MobileLaunchpadTests
         await using var shell = NewShell();
         shell.ApplyNewChatExperience(Experience());
 
-        Assert.True(shell.HasLaunchpad);
-        Assert.True(shell.HasLaunchpadTabs);
-        Assert.Equal(["for-you", "plan"], shell.LaunchpadTabs.Select(tab => tab.Id));
-        Assert.Equal("For you", shell.LaunchpadTabs[0].Title);
-        Assert.Same(shell.LaunchpadTabs[0], shell.SelectedLaunchpadTab);
-        Assert.Equal("Write an email to [who] about [what]", Assert.Single(shell.LaunchpadStarters).Prompt);
-        Assert.Equal("What would you like to start?", shell.NewChatBrief);
+        Assert.True(shell.Launchpad.IsSupported);
+        Assert.True(shell.Launchpad.HasCategories);
+        Assert.Equal(["for-you", "plan"], shell.Launchpad.Categories.Select(tab => tab.Id));
+        Assert.Equal("For you", shell.Launchpad.Categories[0].Title);
+        Assert.Same(shell.Launchpad.Categories[0], shell.Launchpad.SelectedCategory);
+        Assert.Equal("Write an email to [who] about [what]", Assert.Single(shell.Launchpad.Suggestions).Prompt);
+        Assert.Equal("What would you like to start?", shell.Launchpad.Subtitle);
         // Every tab's words as their capsules show them, for the room the starters keep.
         Assert.Equal(
             new[] { new[] { "Write an email to who" }, new[] { "Plan a trip to where?", "Plan meals for the week" } },
-            shell.LaunchpadStarterTexts.Select(set => set.ToArray()));
+            shell.Launchpad.SuggestionTexts.Select(set => set.ToArray()));
 
         // In Lumi: Lumi's For you and the opening of its brief, its plans wearing the accent.
         shell.Chat.ProjectValue = LumiId.ToString();
-        var plan = Assert.Single(shell.LaunchpadStarters);
+        var plan = Assert.Single(shell.Launchpad.Suggestions);
         Assert.True(plan.IsFromBrief);
         Assert.Equal("bookmark", plan.IconKey);
-        Assert.Equal("Lumi 1.0.2 is ready to publish.", shell.NewChatBrief);
-        Assert.Equal(new[] { "Publish Lumi 1.0.2" }, shell.LaunchpadStarterTexts[0]);
+        Assert.Equal("Lumi 1.0.2 is ready to publish.", shell.Launchpad.Subtitle);
+        Assert.Equal(new[] { "Publish Lumi 1.0.2" }, shell.Launchpad.SuggestionTexts[0]);
 
         // A project the PC sent nothing for starts from no project's.
         shell.Chat.ProjectValue = Guid.NewGuid().ToString();
-        Assert.Equal("write.email", Assert.Single(shell.LaunchpadStarters).Id);
+        Assert.Equal("write.email", Assert.Single(shell.Launchpad.Suggestions).Id);
 
-        shell.SelectedLaunchpadTab = shell.LaunchpadTabs[1];
-        Assert.Equal(["plan.trip", "plan.meals"], shell.LaunchpadStarters.Select(starter => starter.Id));
-        var trip = shell.LaunchpadStarters[0];
+        shell.Launchpad.SelectedCategory = shell.Launchpad.Categories[1];
+        Assert.Equal(["plan.trip", "plan.meals"], shell.Launchpad.Suggestions.Select(starter => starter.Id));
+        var trip = shell.Launchpad.Suggestions[0];
         Assert.Equal(["[where?]", "[when?]"], trip.Blanks);
         Assert.Equal("Plan a trip to where?", trip.AccessibleName);
         Assert.Equal([("Plan a trip to", false), ("where?", true)], trip.Parts.Select(part => (part.Text, part.IsBlank)));
         Assert.False(trip.IsFromBrief);
 
         // The PC sends the new chat again whenever its chats change: the open tab, and the rows it shows, stay.
-        var starters = shell.LaunchpadStarters;
-        var setups = shell.StartSetups;
+        var starters = shell.Launchpad.Suggestions;
+        var setups = shell.Launchpad.Setups;
         shell.ApplyNewChatExperience(Experience());
-        Assert.Equal("plan", shell.SelectedLaunchpadTab!.Id);
-        Assert.Same(starters, shell.LaunchpadStarters);
-        Assert.Same(setups, shell.StartSetups);
+        Assert.Equal("plan", shell.Launchpad.SelectedCategory!.Id);
+        Assert.Same(starters, shell.Launchpad.Suggestions);
+        Assert.Same(setups, shell.Launchpad.Setups);
     }
 
     /// <summary>
@@ -207,36 +208,36 @@ public sealed class MobileLaunchpadTests
     public async Task TheLitStarterIsTheMostSpecificThatFitsTheDraft()
     {
         await using var shell = ShellWithLaunchpad();
-        var (uiDev, fixes, lumi, justChat) = (shell.StartSetups[0], shell.StartSetups[1], shell.StartSetups[2], shell.StartSetups[3]);
+        var (uiDev, fixes, lumi, justChat) = (shell.Launchpad.Setups[0], shell.Launchpad.Setups[1], shell.Launchpad.Setups[2], shell.Launchpad.Setups[3]);
 
         // A new chat outside projects is Just chat, which starts with the default model whatever the draft's is.
-        Assert.Same(justChat, shell.ActiveStartSetup);
-        Assert.True(justChat.IsSelected);
+        Assert.Same(justChat, shell.Launchpad.ActiveSetup);
+        Assert.True(justChat.IsActive);
         Assert.True(justChat.ShowsMore);
         shell.Chat.Model = "model-b";
-        Assert.Same(justChat, shell.ActiveStartSetup);
+        Assert.Same(justChat, shell.Launchpad.ActiveSetup);
 
         // UI dev chose Model B and High: applied, it beats Fixes, the same place on the default model.
-        shell.UseStartSetupCommand.Execute(uiDev);
+        uiDev.SelectCommand.Execute(null);
         Assert.Equal(LumiId.ToString(), shell.Chat.ProjectValue);
         Assert.True(shell.Chat.UseWorktree);
         Assert.Equal("model-b", shell.Chat.Model);
         Assert.Equal("High", shell.Chat.Quality);
-        Assert.Same(uiDev, shell.ActiveStartSetup);
+        Assert.Same(uiDev, shell.Launchpad.ActiveSetup);
         Assert.True(uiDev.ShowsMore);
-        Assert.False(fixes.IsSelected);
+        Assert.False(fixes.IsActive);
         Assert.False(justChat.ShowsMore);
 
         // Another effort than UI dev's: Fixes, which leaves the model and effort to the chat, fits instead.
         shell.Chat.Quality = "Low";
-        Assert.Same(fixes, shell.ActiveStartSetup);
-        Assert.False(uiDev.IsSelected);
+        Assert.Same(fixes, shell.Launchpad.ActiveSetup);
+        Assert.False(uiDev.IsActive);
 
         // In Lumi's folder rather than a worktree: Lumi, learned from where the user starts.
         shell.Chat.UseWorktree = false;
-        Assert.Same(lumi, shell.ActiveStartSetup);
-        Assert.False(shell.HasUnsavedDraft);
-        Assert.Single(shell.StartSetups, setup => setup.IsSelected);
+        Assert.Same(lumi, shell.Launchpad.ActiveSetup);
+        Assert.False(shell.Launchpad.HasUnsavedDraft);
+        Assert.Single(shell.Launchpad.Setups, setup => setup.IsActive);
     }
 
     [Theory]
@@ -248,14 +249,14 @@ public sealed class MobileLaunchpadTests
         var travel = new ProjectPickViewModel { Id = TravelId, Name = "Travel" };
         shell.Projects.Add(travel);
         shell.SelectProjectCommand.Execute(travel);
-        var starter = shell.StartSetups.Single(setup => setup.Title == (projectless ? "Just chat" : "UI dev"));
+        var starter = shell.Launchpad.Setups.Single(setup => setup.Title == (projectless ? "Just chat" : "UI dev"));
 
-        shell.UseStartSetupCommand.Execute(starter);
+        starter.SelectCommand.Execute(null);
 
         Assert.Equal(projectless ? null : LumiId.ToString(), shell.Chat.ProjectValue);
         Assert.Equal(projectless ? TravelId : LumiId, shell.ChatList.ProjectFilterId);
 
-        shell.UseStartSetupCommand.Execute(starter);
+        starter.SelectCommand.Execute(null);
 
         Assert.Equal(TravelId.ToString(), shell.Chat.ProjectValue);
         Assert.Equal(TravelId, shell.ChatList.ProjectFilterId);
@@ -270,65 +271,64 @@ public sealed class MobileLaunchpadTests
     public async Task ADraftNoStarterFitsShowsWhereItStartsDashedWithAPin()
     {
         await using var shell = ShellWithLaunchpad();
-        Assert.False(shell.HasUnsavedDraft);
+        Assert.False(shell.Launchpad.HasUnsavedDraft);
 
         // A project picked in the composer, named as soon as its name follows its id.
         shell.Chat.OpenContextPickerCommand.Execute("Project");
         shell.Chat.PickContextOptionCommand.Execute(shell.Chat.ContextOptions.Single(option => option.Name == "Travel"));
-        Assert.Null(shell.ActiveStartSetup);
-        Assert.DoesNotContain(shell.StartSetups, setup => setup.IsSelected);
-        Assert.True(shell.HasUnsavedDraft);
-        Assert.True(shell.CanKeepDraft);
-        Assert.Equal("Travel", shell.DraftSetup.Title);
-        Assert.True(shell.DraftSetup.Badge.HasProjectMark);
-        Assert.Equal("T", shell.DraftSetup.Badge.Glyph);
-        Assert.Equal("This chat's setup: Travel", shell.DraftSetupAccessibleName);
+        Assert.Null(shell.Launchpad.ActiveSetup);
+        Assert.DoesNotContain(shell.Launchpad.Setups, setup => setup.IsActive);
+        Assert.True(shell.Launchpad.HasUnsavedDraft);
+        Assert.True(shell.Launchpad.CanKeepDraft);
+        Assert.Equal("Travel", shell.Launchpad.DraftPlace.Title);
+        Assert.Equal("T", shell.Launchpad.DraftPlace.Badge.Initial);
+        Assert.Equal("This chat's setup: Travel", shell.Launchpad.DraftAccessibleName);
 
         // Filled from the draft, on the default model, with no name yet.
-        shell.OpenNewStarterSheetCommand.Execute(null);
-        Assert.True(shell.IsSetupSheetOpen);
-        Assert.True(shell.IsSetupSheetNew);
-        Assert.True(shell.ShowsSetupSheetForm);
-        Assert.False(shell.ShowsSetupSheetLearned);
-        Assert.Equal("New starter", shell.SetupSheetTitle);
-        Assert.Equal("", shell.SetupSheetName);
-        Assert.Equal("Travel", shell.SetupSheetStarter.PlaceTitle);
-        Assert.True(shell.SetupSheetStarter.IsDefaultModel);
-        Assert.True(shell.SetupSheetModels[0].IsCurrent);
+        shell.Launchpad.OpenNewStarterCommand.Execute(null);
+        Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+        Assert.True(shell.Launchpad.Editor.IsNew);
+        Assert.True(shell.Launchpad.Editor.ShowsForm);
+        Assert.False(shell.Launchpad.Editor.IsLearned);
+        Assert.Equal("New starter", shell.Launchpad.Editor.SheetTitle);
+        Assert.Equal("", shell.Launchpad.Editor.Name);
+        Assert.Equal("Travel", shell.Launchpad.Editor.Starter.PlaceTitle);
+        Assert.True(shell.Launchpad.Editor.Starter.IsDefaultModel);
+        Assert.True(shell.Launchpad.Editor.Models[0].IsCurrent);
 
         // Its places: Just chat, the projects and the agents, its own checked. Back returns to its form, then closes it.
-        shell.ChooseStarterPlaceCommand.Execute(null);
-        Assert.True(shell.IsChoosingStarterPlace);
-        Assert.False(shell.ShowsSetupSheetForm);
-        Assert.Equal("Just chat", shell.JustChatPlace?.Title);
-        Assert.False(shell.JustChatPlace!.IsCurrent);
-        Assert.Equal(["Travel"], shell.PlaceProjects.Select(place => place.Title));
-        Assert.True(shell.PlaceProjects.Single().IsCurrent);
-        Assert.Equal(["Coding Lumi"], shell.PlaceAgents.Select(place => place.Title));
-        shell.PlaceQuery = "COD";
-        Assert.Null(shell.JustChatPlace);
-        Assert.Empty(shell.PlaceProjects);
-        Assert.Single(shell.PlaceAgents);
-        shell.PlaceQuery = "nothing like it";
-        Assert.True(shell.HasNoPlaceMatch);
+        shell.Launchpad.Editor.ChoosePlaceCommand.Execute(null);
+        Assert.True(shell.Launchpad.Editor.IsChoosingPlace);
+        Assert.False(shell.Launchpad.Editor.ShowsForm);
+        Assert.Equal("Just chat", shell.Launchpad.Editor.JustChatPlace?.Title);
+        Assert.False(shell.Launchpad.Editor.JustChatPlace!.IsCurrent);
+        Assert.Equal(["Travel"], shell.Launchpad.Editor.PlaceProjects.Select(place => place.Title));
+        Assert.True(shell.Launchpad.Editor.PlaceProjects.Single().IsCurrent);
+        Assert.Equal(["Coding Lumi"], shell.Launchpad.Editor.PlaceAgents.Select(place => place.Title));
+        shell.Launchpad.Editor.PlaceQuery = "COD";
+        Assert.Null(shell.Launchpad.Editor.JustChatPlace);
+        Assert.Empty(shell.Launchpad.Editor.PlaceProjects);
+        Assert.Single(shell.Launchpad.Editor.PlaceAgents);
+        shell.Launchpad.Editor.PlaceQuery = "nothing like it";
+        Assert.True(shell.Launchpad.Editor.HasNoPlaceMatch);
         shell.GoBackCommand.Execute(null);
-        Assert.True(shell.IsSetupSheetOpen);
-        Assert.False(shell.IsChoosingStarterPlace);
+        Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+        Assert.False(shell.Launchpad.Editor.IsChoosingPlace);
         shell.GoBackCommand.Execute(null);
-        Assert.False(shell.IsSetupSheetOpen);
-        Assert.False(shell.IsSetupSheetNew);
+        Assert.False(shell.Launchpad.Editor.IsSheetOpen);
+        Assert.False(shell.Launchpad.Editor.IsNew);
 
         // A starter picked on the row takes the dashed chip's place.
-        shell.UseStartSetupCommand.Execute(shell.StartSetups[3]);
-        Assert.False(shell.HasUnsavedDraft);
-        Assert.False(shell.CanKeepDraft);
+        shell.Launchpad.Setups[3].SelectCommand.Execute(null);
+        Assert.False(shell.Launchpad.HasUnsavedDraft);
+        Assert.False(shell.Launchpad.CanKeepDraft);
 
         // A Copilot agent (one without a Lumi agent's id) lights nothing and offers nothing to keep.
         shell.Chat.AgentName = "Explore";
         Assert.Null(shell.Chat.AgentValue);
-        Assert.Null(shell.ActiveStartSetup);
-        Assert.False(shell.HasUnsavedDraft);
-        Assert.False(shell.CanKeepDraft);
+        Assert.Null(shell.Launchpad.ActiveSetup);
+        Assert.False(shell.Launchpad.HasUnsavedDraft);
+        Assert.False(shell.Launchpad.CanKeepDraft);
     }
 
     /// <summary>
@@ -339,69 +339,53 @@ public sealed class MobileLaunchpadTests
     public async Task TheRowShowsWhatFits_TheLitStarterInALearnedOnesPlace_AndTheRestInTheStack()
     {
         await using var shell = ShellWithLaunchpad();
-        var setups = shell.StartSetups;
-        Assert.Same(setups[3], shell.ActiveStartSetup);
+        var setups = shell.Launchpad.Setups;
+        Assert.Same(setups[3], shell.Launchpad.ActiveSetup);
         Assert.All(setups, setup => Assert.True(setup.IsInRow));
-        Assert.True(shell.ShowsNewStarterButton);
+        Assert.True(shell.Launchpad.ShowsNewStarterButton);
 
         // UI dev, Fixes and Lumi fill what the stack leaves. Just chat is lit, but even in Lumi's place it has no room beside
         // the kept starters, which never leave the row for it: it stays in the stack, which wears its light.
-        shell.FitStarterRow([100, 100, 100, 120, 100], available: 400, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
+        shell.Launchpad.FitRow([100, 100, 100, 120, 100], available: 400, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
         Assert.Equal([true, true, true, false, false], setups.Select(setup => setup.IsInRow));
-        Assert.True(shell.IsStarterStackSelected);
-        Assert.Equal(2, shell.StarterStackCount);
-        Assert.Equal("+2", shell.StarterStackLabel);
-        Assert.Equal("2 more starters", shell.StarterStackAccessibleName);
-        Assert.Equal([setups[3], setups[4]], shell.StarterDialItems);
-        Assert.Equal([setups[3].Badge, setups[4].Badge], shell.StarterStackPreview);
-        Assert.False(shell.ShowsNewStarterButton);
+        Assert.True(shell.Launchpad.IsOverflowActive);
+        Assert.Equal(2, shell.Launchpad.OverflowCount);
+        Assert.Equal("+2", shell.Launchpad.OverflowLabel);
+        Assert.Equal("2 more starters", shell.Launchpad.OverflowAccessibleName);
+        Assert.Equal([setups[3], setups[4]], shell.Launchpad.Overflow);
+        Assert.Equal([setups[3].Badge, setups[4].Badge], shell.Launchpad.OverflowPreview);
+        Assert.False(shell.Launchpad.ShowsNewStarterButton);
 
         // With a little more room it takes the place of Lumi, the last learned starter shown.
-        shell.FitStarterRow([100, 100, 100, 120, 100], available: 410, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
+        shell.Launchpad.FitRow([100, 100, 100, 120, 100], available: 410, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
         Assert.Equal([true, true, false, true, false], setups.Select(setup => setup.IsInRow));
-        Assert.False(shell.IsStarterStackSelected);
-        Assert.Equal([setups[2], setups[4]], shell.StarterDialItems);
+        Assert.False(shell.Launchpad.IsOverflowActive);
+        Assert.Equal([setups[2], setups[4]], shell.Launchpad.Overflow);
 
         // Room for all, the new starter + included: no stack.
-        shell.FitStarterRow([100, 100, 100, 120, 100], available: 600, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
+        shell.Launchpad.FitRow([100, 100, 100, 120, 100], available: 600, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
         Assert.All(setups, setup => Assert.True(setup.IsInRow));
-        Assert.Equal(0, shell.StarterStackCount);
-        Assert.Empty(shell.StarterDialItems);
-        Assert.False(shell.IsStarterStackSelected);
-        Assert.True(shell.ShowsNewStarterButton);
+        Assert.Equal(0, shell.Launchpad.OverflowCount);
+        Assert.Empty(shell.Launchpad.Overflow);
+        Assert.False(shell.Launchpad.IsOverflowActive);
+        Assert.True(shell.Launchpad.ShowsNewStarterButton);
 
         // The draft's dashed chip takes room of its own while no starter fits the draft: the same width no longer holds all.
         shell.Chat.ProjectValue = TravelId.ToString();
         shell.Chat.ProjectName = "Travel";
-        Assert.True(shell.HasUnsavedDraft);
-        shell.FitStarterRow([100, 100, 100, 120, 100], available: 600, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
+        Assert.True(shell.Launchpad.HasUnsavedDraft);
+        shell.Launchpad.FitRow([100, 100, 100, 120, 100], available: 600, draftWidth: 70, newStarterWidth: 56, stackWidth: 90);
         Assert.Equal([true, true, true, true, false], setups.Select(setup => setup.IsInRow));
-        Assert.Equal(1, shell.StarterStackCount);
+        Assert.Equal(1, shell.Launchpad.OverflowCount);
 
         // A refresh keeps the place each starter had until the row is fitted again.
         var refreshed = Experience();
         refreshed.Setups[0].Title = "UI work";
         shell.ApplyNewChatExperience(refreshed);
-        Assert.NotSame(setups, shell.StartSetups);
-        Assert.Equal([true, true, true, true, false], shell.StartSetups.Select(setup => setup.IsInRow));
-        Assert.Equal(1, shell.StarterStackCount);
-        Assert.Same(shell.StartSetups[4], Assert.Single(shell.StarterDialItems));
-    }
-
-    [Fact]
-    public void TheRowFitsAsTheDesktopsPlannerDoes()
-    {
-        bool[] learned = [false, false, false];
-        // Everything fits beside the new starter +.
-        Assert.Equal([true, true], LaunchpadRowFit.Fit([100, 100], [false, false], available: 260, fixedWidth: 0, endWidth: 56, stackWidth: 90, keepIndex: -1));
-        // Without room for the +, the stack takes its place and the first ones that fit beside it stay.
-        Assert.Equal([true, false, false], LaunchpadRowFit.Fit([100, 100, 100], learned, available: 250, fixedWidth: 0, endWidth: 56, stackWidth: 90, keepIndex: -1));
-        // The lit one comes in from the stack in the place of a learned one shown...
-        Assert.Equal([false, false, true], LaunchpadRowFit.Fit([100, 100, 100], learned, available: 250, fixedWidth: 0, endWidth: 56, stackWidth: 90, keepIndex: 2));
-        // ...but never of a kept one: it stays in the stack, which wears its light.
-        Assert.Equal([true, false, false], LaunchpadRowFit.Fit([100, 100, 100], [true, false, false], available: 250, fixedWidth: 0, endWidth: 56, stackWidth: 90, keepIndex: 2));
-        // What the row always shows (the dashed chip) leaves less room.
-        Assert.Equal([true, false], LaunchpadRowFit.Fit([100, 100], [false, false], available: 320, fixedWidth: 70, endWidth: 56, stackWidth: 90, keepIndex: -1));
+        Assert.NotSame(setups, shell.Launchpad.Setups);
+        Assert.Equal([true, true, true, true, false], shell.Launchpad.Setups.Select(setup => setup.IsInRow));
+        Assert.Equal(1, shell.Launchpad.OverflowCount);
+        Assert.Same(shell.Launchpad.Setups[4], Assert.Single(shell.Launchpad.Overflow));
     }
 
     /// <summary>
@@ -412,54 +396,54 @@ public sealed class MobileLaunchpadTests
     public async Task TheStacksSpeedDialRisesAndFolds()
     {
         await using var shell = ShellWithLaunchpad();
-        var setups = shell.StartSetups;
+        var setups = shell.Launchpad.Setups;
 
         // Without a stack there is nothing to rise.
-        shell.ToggleStarterDialCommand.Execute(null);
-        Assert.False(shell.IsStarterDialOpen);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
+        Assert.False(shell.Launchpad.IsDialOpen);
 
-        shell.FitStarterRow([100, 100, 100, 120, 100], available: 400, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
-        shell.ToggleStarterDialCommand.Execute(null);
-        Assert.True(shell.IsStarterDialOpen);
+        shell.Launchpad.FitRow([100, 100, 100, 120, 100], available: 400, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
+        Assert.True(shell.Launchpad.IsDialOpen);
         Assert.True(shell.CanGoBack);
         Assert.False(shell.CanDragDrawer);
         shell.GoBackCommand.Execute(null);
-        Assert.False(shell.IsStarterDialOpen);
+        Assert.False(shell.Launchpad.IsDialOpen);
 
         // The stack folds what it raised.
-        shell.ToggleStarterDialCommand.Execute(null);
-        shell.ToggleStarterDialCommand.Execute(null);
-        Assert.False(shell.IsStarterDialOpen);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
+        Assert.False(shell.Launchpad.IsDialOpen);
 
         // A starter from the dial starts the draft there and folds it; lit, it takes the place of the last learned one shown.
-        shell.ToggleStarterDialCommand.Execute(null);
-        var coding = Assert.Single(shell.StarterDialItems, setup => setup.Title == "Coding Lumi");
-        shell.UseStartSetupCommand.Execute(coding);
-        Assert.False(shell.IsStarterDialOpen);
-        Assert.Same(coding, shell.ActiveStartSetup);
-        shell.FitStarterRow([100, 100, 100, 120, 100], available: 400, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
+        var coding = Assert.Single(shell.Launchpad.Overflow, setup => setup.Title == "Coding Lumi");
+        coding.SelectCommand.Execute(null);
+        Assert.False(shell.Launchpad.IsDialOpen);
+        Assert.Same(coding, shell.Launchpad.ActiveSetup);
+        shell.Launchpad.FitRow([100, 100, 100, 120, 100], available: 400, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
         Assert.True(coding.IsInRow);
         Assert.False(setups[2].IsInRow);
-        Assert.DoesNotContain(coding, shell.StarterDialItems);
-        Assert.False(shell.IsStarterStackSelected);
+        Assert.DoesNotContain(coding, shell.Launchpad.Overflow);
+        Assert.False(shell.Launchpad.IsOverflowActive);
 
         // Opening a starter's sheet from the dial folds it.
-        shell.ToggleStarterDialCommand.Execute(null);
-        shell.OpenSetupSheetCommand.Execute(shell.StarterDialItems[0]);
-        Assert.False(shell.IsStarterDialOpen);
-        Assert.True(shell.IsSetupSheetOpen);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
+        shell.Launchpad.Overflow[0].EditCommand.Execute(null);
+        Assert.False(shell.Launchpad.IsDialOpen);
+        Assert.True(shell.Launchpad.Editor.IsSheetOpen);
         shell.GoBackCommand.Execute(null);
 
         // The welcome giving way to the keyboard folds it.
-        shell.ToggleStarterDialCommand.Execute(null);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
         shell.IsKeyboardOpen = true;
-        Assert.False(shell.IsStarterDialOpen);
+        Assert.False(shell.Launchpad.IsDialOpen);
         shell.IsKeyboardOpen = false;
 
         // So does a row with room for every starter.
-        shell.ToggleStarterDialCommand.Execute(null);
-        shell.FitStarterRow([100, 100, 100, 120, 100], available: 800, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
-        Assert.False(shell.IsStarterDialOpen);
+        shell.Launchpad.ToggleDialCommand.Execute(null);
+        shell.Launchpad.FitRow([100, 100, 100, 120, 100], available: 800, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
+        Assert.False(shell.Launchpad.IsDialOpen);
         Assert.All(setups, setup => Assert.True(setup.IsInRow));
     }
 
@@ -477,8 +461,8 @@ public sealed class MobileLaunchpadTests
 
         // A starter fills the composer, hands the view its blanks, and tells the PC which one was picked.
         IReadOnlyList<string>? blanks = null;
-        shell.StarterApplied += applied => blanks = applied;
-        shell.UseLaunchpadStarterCommand.Execute(shell.LaunchpadStarters.Single());
+        shell.Launchpad.StarterApplied += applied => blanks = applied;
+        shell.Launchpad.Suggestions.Single().UseCommand.Execute(null);
         Assert.Equal("Write an email to [who] about [what]", shell.Chat.PromptText);
         Assert.Equal(["[who]", "[what]"], blanks);
         var used = await ReceivedAsync(host, RemoteProtocol.Actions.UseStarter);
@@ -488,8 +472,8 @@ public sealed class MobileLaunchpadTests
         // The dashed chip's pin: the draft as the composer has it.
         shell.Chat.OpenContextPickerCommand.Execute("Project");
         shell.Chat.PickContextOptionCommand.Execute(shell.Chat.ContextOptions.Single(option => option.Name == "Travel"));
-        Assert.True(shell.HasUnsavedDraft);
-        await shell.KeepDraftCommand.ExecuteAsync(null);
+        Assert.True(shell.Launchpad.HasUnsavedDraft);
+        await shell.Launchpad.KeepDraftCommand.ExecuteAsync(null);
         var keep = await ReceivedAsync(host, RemoteProtocol.Actions.KeepSetup);
         Assert.Equal(TravelId, keep.GetGuid("projectId"));
         Assert.Null(keep.Get("agentId"));
@@ -502,23 +486,23 @@ public sealed class MobileLaunchpadTests
         Assert.True(keep.GetBool("kept"));
 
         // The new starter sheet: Coding Lumi as its place, Model B at High chosen for it, an icon and a name.
-        shell.OpenNewStarterSheetCommand.Execute(null);
-        shell.ChooseStarterPlaceCommand.Execute(null);
-        shell.PickPlaceCommand.Execute(shell.PlaceAgents.Single());
-        Assert.False(shell.IsChoosingStarterPlace);
-        Assert.Equal("Coding Lumi", shell.SetupSheetStarter.PlaceTitle);
-        Assert.False(shell.SetupSheetStarter.CanUseWorktree);
-        shell.PickStarterModelCommand.Execute(shell.SetupSheetModels.Single(model => model.ModelId == "model-b"));
-        Assert.Equal(["Low", "High"], shell.SetupSheetQualities.Select(quality => quality.Title));
-        shell.PickStarterQualityCommand.Execute(shell.SetupSheetQualities.Single(quality => quality.Title == "High"));
-        Assert.True(shell.SetupSheetQualities.Single(quality => quality.Title == "High").IsCurrent);
-        shell.PickStarterIconCommand.Execute(shell.SetupSheetIcons.Single(icon => icon.Key == "bug"));
-        Assert.Equal("bug", shell.SetupSheetStarter.Badge.IconKey);
-        shell.SetupSheetName = "  Agent work ";
+        shell.Launchpad.OpenNewStarterCommand.Execute(null);
+        shell.Launchpad.Editor.ChoosePlaceCommand.Execute(null);
+        shell.Launchpad.Editor.PlaceAgents.Single().SelectCommand.Execute(null);
+        Assert.False(shell.Launchpad.Editor.IsChoosingPlace);
+        Assert.Equal("Coding Lumi", shell.Launchpad.Editor.Starter.PlaceTitle);
+        Assert.False(shell.Launchpad.Editor.Starter.CanUseWorktree);
+        shell.Launchpad.Editor.Models.Single(model => model.ModelId == "model-b").SelectCommand.Execute(null);
+        Assert.Equal(["Low", "High"], shell.Launchpad.Editor.Qualities.Select(quality => quality.Title));
+        shell.Launchpad.Editor.Qualities.Single(quality => quality.Title == "High").SelectCommand.Execute(null);
+        Assert.True(shell.Launchpad.Editor.Qualities.Single(quality => quality.Title == "High").IsCurrent);
+        shell.Launchpad.Editor.Icons.Single(icon => icon.Key == "bug").SelectCommand.Execute(null);
+        Assert.Equal(LaunchpadBadge.OfIcon("bug"), shell.Launchpad.Editor.Badge);
+        shell.Launchpad.Editor.Name = "  Agent work ";
         lock (host.ReceivedCommands)
             Assert.Single(host.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.KeepSetup);
-        await shell.AddStarterCommand.ExecuteAsync(null);
-        Assert.False(shell.IsSetupSheetOpen);
+        await shell.Launchpad.Editor.AddCommand.ExecuteAsync(null);
+        Assert.False(shell.Launchpad.Editor.IsSheetOpen);
         var added = await ReceivedAsync(host, RemoteProtocol.Actions.KeepSetup, skip: 1);
         Assert.Null(added.Get("projectId"));
         Assert.Equal(AgentId, added.GetGuid("agentId"));
@@ -534,8 +518,8 @@ public sealed class MobileLaunchpadTests
         Assert.Equal("model-a", shell.Chat.Model);
 
         // On the default model, as the draft is, it names no model.
-        shell.OpenNewStarterSheetCommand.Execute(null);
-        await shell.AddStarterCommand.ExecuteAsync(null);
+        shell.Launchpad.OpenNewStarterCommand.Execute(null);
+        await shell.Launchpad.Editor.AddCommand.ExecuteAsync(null);
         var plain = await ReceivedAsync(host, RemoteProtocol.Actions.KeepSetup, skip: 2);
         Assert.Equal(TravelId, plain.GetGuid("projectId"));
         Assert.Null(plain.Get("model"));
@@ -554,19 +538,19 @@ public sealed class MobileLaunchpadTests
         await using var host = Desktop();
         await using var shell = await PairAsync(host);
         var focused = 0;
-        shell.StarterNameFocusRequested += () => focused++;
+        shell.Launchpad.Editor.NameFocusRequested += () => focused++;
 
-        var lumi = shell.StartSetups.Single(setup => setup.Title == "Lumi");
-        shell.OpenSetupSheetCommand.Execute(lumi);
-        Assert.True(shell.IsSetupSheetOpen);
-        Assert.Same(lumi, shell.SetupSheetStarter);
+        var lumi = shell.Launchpad.Setups.Single(setup => setup.Title == "Lumi");
+        lumi.EditCommand.Execute(null);
+        Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+        Assert.Same(lumi, shell.Launchpad.Editor.Starter);
         Assert.False(lumi.IsKept);
         Assert.True(lumi.CanHide);
         Assert.Equal("28 of your chats in the last 30 days.", lumi.Note);
-        Assert.Empty(shell.SetupSheetModels);
+        Assert.Empty(shell.Launchpad.Editor.Models);
 
-        shell.RenameStarterCommand.Execute(null);
-        Assert.True(shell.IsSetupSheetBusy);
+        shell.Launchpad.Editor.RenameCommand.Execute(null);
+        Assert.True(shell.Launchpad.Editor.IsBusy);
         var keep = await ReceivedAsync(host, RemoteProtocol.Actions.KeepSetup);
         Assert.Equal(LumiId, keep.GetGuid("projectId"));
         Assert.False(keep.GetBool("worktree"));
@@ -578,26 +562,26 @@ public sealed class MobileLaunchpadTests
         var kept = Experience();
         kept.Setups[2] = Starter("Lumi", LumiId, kept: true);
         PcSends(host, shell, kept);
-        Assert.False(shell.IsSetupSheetBusy);
-        Assert.True(shell.SetupSheetStarter.IsKept);
+        Assert.False(shell.Launchpad.Editor.IsBusy);
+        Assert.True(shell.Launchpad.Editor.Starter.IsKept);
         Assert.Equal(1, focused);
-        Assert.Equal("Lumi", shell.SetupSheetName);
-        Assert.Equal(["Default model", "Model A", "Model B"], shell.SetupSheetModels.Select(model => model.Title));
-        Assert.True(shell.SetupSheetModels[0].IsCurrent);
-        Assert.Equal("Model A", shell.SetupSheetModels[0].Hint);
+        Assert.Equal("Lumi", shell.Launchpad.Editor.Name);
+        Assert.Equal(["Default model", "Model A", "Model B"], shell.Launchpad.Editor.Models.Select(model => model.Title));
+        Assert.True(shell.Launchpad.Editor.Models[0].IsCurrent);
+        Assert.Equal("Model A", shell.Launchpad.Editor.Models[0].Hint);
 
         // The name typed is kept as the sheet closes.
-        shell.SetupSheetName = "Research";
-        shell.IsSetupSheetOpen = false;
+        shell.Launchpad.Editor.Name = "Research";
+        shell.Launchpad.Editor.IsSheetOpen = false;
         var renamed = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup);
         Assert.Equal("Research", renamed.Get("toName"));
         Assert.Equal(LumiId, renamed.GetGuid("projectId"));
         Assert.Null(renamed.Get("model"));
 
         // Don't suggest: a learned place goes, named without a model; the sheet closes.
-        shell.OpenSetupSheetCommand.Execute(shell.StartSetups.Single(setup => setup.Title == "Coding Lumi"));
-        await shell.HideStarterCommand.ExecuteAsync(null);
-        Assert.False(shell.IsSetupSheetOpen);
+        shell.Launchpad.Setups.Single(setup => setup.Title == "Coding Lumi").EditCommand.Execute(null);
+        await shell.Launchpad.Editor.HideCommand.ExecuteAsync(null);
+        Assert.False(shell.Launchpad.Editor.IsSheetOpen);
         var hide = await ReceivedAsync(host, RemoteProtocol.Actions.HideSetup);
         Assert.Equal(AgentId, hide.GetGuid("agentId"));
         Assert.Null(hide.GetGuid("projectId"));
@@ -606,11 +590,11 @@ public sealed class MobileLaunchpadTests
         PcSends(host, shell, kept);
 
         // Just chat is always there; Keep shows it kept, without taking the keyboard.
-        shell.OpenSetupSheetCommand.Execute(shell.StartSetups.Single(setup => setup.Title == "Just chat"));
-        Assert.False(shell.SetupSheetStarter.CanHide);
-        await shell.HideStarterCommand.ExecuteAsync(null);
-        Assert.True(shell.IsSetupSheetOpen);
-        shell.KeepStarterCommand.Execute(null);
+        shell.Launchpad.Setups.Single(setup => setup.Title == "Just chat").EditCommand.Execute(null);
+        Assert.False(shell.Launchpad.Editor.Starter.CanHide);
+        await shell.Launchpad.Editor.HideCommand.ExecuteAsync(null);
+        Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+        shell.Launchpad.Editor.KeepCommand.Execute(null);
         var keptJustChat = await ReceivedAsync(host, RemoteProtocol.Actions.KeepSetup, skip: 1);
         Assert.Null(keptJustChat.Get("projectId"));
         Assert.Null(keptJustChat.Get("agentId"));
@@ -618,7 +602,7 @@ public sealed class MobileLaunchpadTests
         Assert.True(keptJustChat.GetBool("kept"));
         kept.Setups[3] = Starter("Just chat", kept: true);
         PcSends(host, shell, kept);
-        Assert.True(shell.SetupSheetStarter.IsKept);
+        Assert.True(shell.Launchpad.Editor.Starter.IsKept);
         Assert.Equal(1, focused);
         lock (host.ReceivedCommands)
             Assert.Single(host.ReceivedCommands, command => command.Action == RemoteProtocol.Actions.HideSetup);
@@ -635,22 +619,22 @@ public sealed class MobileLaunchpadTests
         await using var host = Desktop();
         await using var shell = await PairAsync(host);
 
-        var uiDev = shell.StartSetups[0];
-        shell.OpenSetupSheetCommand.Execute(uiDev);
+        var uiDev = shell.Launchpad.Setups[0];
+        uiDev.EditCommand.Execute(null);
         Assert.True(uiDev.IsKept);
-        Assert.Equal("UI dev", shell.SetupSheetName);
-        Assert.Equal([null, "layers", "bug", "lightbulb"], shell.SetupSheetIcons.Select(icon => icon.Key));
-        Assert.True(shell.SetupSheetIcons[0].Badge.HasProjectMark);
-        Assert.Equal("Lumi", shell.SetupSheetIcons[0].AccessibleName);
-        Assert.True(shell.SetupSheetIcons[1].IsCurrent);
-        Assert.Equal(["Default model", "Model A", "Model B"], shell.SetupSheetModels.Select(model => model.Title));
-        Assert.True(shell.SetupSheetModels[2].IsCurrent);
-        Assert.True(shell.SetupSheetWorktree);
+        Assert.Equal("UI dev", shell.Launchpad.Editor.Name);
+        Assert.Equal([null, "layers", "bug", "lightbulb"], shell.Launchpad.Editor.Icons.Select(icon => icon.Key));
+        Assert.True(shell.Launchpad.Editor.Icons[0].Badge.HasInitial);
+        Assert.Equal("Lumi", shell.Launchpad.Editor.Icons[0].AccessibleName);
+        Assert.True(shell.Launchpad.Editor.Icons[1].IsCurrent);
+        Assert.Equal(["Default model", "Model A", "Model B"], shell.Launchpad.Editor.Models.Select(model => model.Title));
+        Assert.True(shell.Launchpad.Editor.Models[2].IsCurrent);
+        Assert.True(shell.Launchpad.Editor.IsWorktree);
 
         // Its name, on Done; Done again sends nothing new. A kept starter is named by its id too.
-        shell.SetupSheetName = "UI work";
-        shell.CommitStarterNameCommand.Execute(null);
-        shell.CommitStarterNameCommand.Execute(null);
+        shell.Launchpad.Editor.Name = "UI work";
+        shell.Launchpad.Editor.CommitNameCommand.Execute(null);
+        shell.Launchpad.Editor.CommitNameCommand.Execute(null);
         var name = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup);
         Assert.Equal("UI work", name.Get("toName"));
         Assert.Equal("kept:UI dev", name.Get("id"));
@@ -660,21 +644,21 @@ public sealed class MobileLaunchpadTests
         Assert.Equal("high", name.Get("effort"));
 
         // Its icon, then its place's badge back.
-        shell.PickStarterIconCommand.Execute(shell.SetupSheetIcons[2]);
-        Assert.True(shell.SetupSheetIcons[2].IsCurrent);
-        Assert.False(shell.SetupSheetIcons[1].IsCurrent);
+        shell.Launchpad.Editor.Icons[2].SelectCommand.Execute(null);
+        Assert.True(shell.Launchpad.Editor.Icons[2].IsCurrent);
+        Assert.False(shell.Launchpad.Editor.Icons[1].IsCurrent);
         var icon = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup, skip: 1);
         Assert.Equal("bug", icon.Get("toIcon"));
         Assert.Null(icon.Get("toName"));
-        shell.PickStarterIconCommand.Execute(shell.SetupSheetIcons[0]);
+        shell.Launchpad.Editor.Icons[0].SelectCommand.Execute(null);
         var badge = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup, skip: 2);
         Assert.Equal("", badge.Get("toIcon"));
 
         // The default model changes what it starts with: the sheet waits for the PC's row, taking nothing else meanwhile.
-        shell.PickStarterModelCommand.Execute(shell.SetupSheetModels[0]);
-        Assert.True(shell.IsSetupSheetBusy);
-        Assert.True(shell.SetupSheetModels[0].IsCurrent);
-        shell.PickStarterModelCommand.Execute(shell.SetupSheetModels[1]);
+        shell.Launchpad.Editor.Models[0].SelectCommand.Execute(null);
+        Assert.True(shell.Launchpad.Editor.IsBusy);
+        Assert.True(shell.Launchpad.Editor.Models[0].IsCurrent);
+        shell.Launchpad.Editor.Models[1].SelectCommand.Execute(null);
         var toDefault = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup, skip: 3);
         Assert.True(toDefault.GetBool("toDefaultModel"));
         Assert.Equal("model-b", toDefault.Get("model"));
@@ -682,14 +666,14 @@ public sealed class MobileLaunchpadTests
         var onDefault = Experience();
         onDefault.Setups[0] = Starter("UI work", LumiId, worktree: true, kept: true, id: "kept:UI dev");
         PcSends(host, shell, onDefault);
-        Assert.False(shell.IsSetupSheetBusy);
-        Assert.True(shell.SetupSheetStarter.IsDefaultModel);
-        Assert.Equal("UI work", shell.SetupSheetStarter.Title);
-        Assert.Equal("UI work", shell.SetupSheetName);
-        Assert.True(shell.SetupSheetModels[0].IsCurrent);
+        Assert.False(shell.Launchpad.Editor.IsBusy);
+        Assert.True(shell.Launchpad.Editor.Starter.IsDefaultModel);
+        Assert.Equal("UI work", shell.Launchpad.Editor.Starter.Title);
+        Assert.Equal("UI work", shell.Launchpad.Editor.Name);
+        Assert.True(shell.Launchpad.Editor.Models[0].IsCurrent);
 
         // On the default model it is named without one.
-        shell.PickStarterModelCommand.Execute(shell.SetupSheetModels[2]);
+        shell.Launchpad.Editor.Models[2].SelectCommand.Execute(null);
         var toModel = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup, skip: 4);
         Assert.Equal("model-b", toModel.Get("toModel"));
         Assert.Null(toModel.Get("model"));
@@ -697,11 +681,11 @@ public sealed class MobileLaunchpadTests
         var onModel = Experience();
         onModel.Setups[0] = Starter("UI work", LumiId, worktree: true, model: "model-b", effort: "high", kept: true, id: "kept:UI dev");
         PcSends(host, shell, onModel);
-        Assert.False(shell.SetupSheetStarter.IsDefaultModel);
-        Assert.True(shell.SetupSheetModels[2].IsCurrent);
+        Assert.False(shell.Launchpad.Editor.Starter.IsDefaultModel);
+        Assert.True(shell.Launchpad.Editor.Models[2].IsCurrent);
 
         // Its checkout.
-        shell.SetupSheetWorktree = false;
+        shell.Launchpad.Editor.ToggleWorktreeCommand.Execute(null);
         var checkout = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup, skip: 5);
         Assert.False(checkout.GetBool("toWorktree"));
         Assert.True(checkout.GetBool("worktree"));
@@ -710,21 +694,21 @@ public sealed class MobileLaunchpadTests
         var local = Experience();
         local.Setups[0] = Starter("UI work", LumiId, model: "model-b", effort: "high", kept: true, id: "kept:UI dev");
         PcSends(host, shell, local);
-        Assert.False(shell.IsSetupSheetBusy);
-        Assert.False(shell.SetupSheetStarter.IsWorktree);
-        Assert.False(shell.SetupSheetWorktree);
+        Assert.False(shell.Launchpad.Editor.IsBusy);
+        Assert.False(shell.Launchpad.Editor.Starter.IsWorktree);
+        Assert.False(shell.Launchpad.Editor.IsWorktree);
 
         // A refused change shows the starter as it still is, and says why in the chat.
         host.CommandResultFactory = _ => new RemoteCommandResult { Error = "That starter isn't on this computer." };
-        shell.SetupSheetWorktree = true;
-        await WaitUntilAsync(() => !shell.IsSetupSheetBusy && !shell.SetupSheetWorktree);
+        shell.Launchpad.Editor.ToggleWorktreeCommand.Execute(null);
+        await WaitUntilAsync(() => !shell.Launchpad.Editor.IsBusy && !shell.Launchpad.Editor.IsWorktree);
         Assert.Equal("That starter isn't on this computer.", shell.Chat.ErrorText);
         host.CommandResultFactory = null;
 
         // Remove lets it go, without keeping a name on the way out.
-        shell.SetupSheetName = "Never kept";
-        await shell.RemoveStarterCommand.ExecuteAsync(null);
-        Assert.False(shell.IsSetupSheetOpen);
+        shell.Launchpad.Editor.Name = "Never kept";
+        await shell.Launchpad.Editor.RemoveCommand.ExecuteAsync(null);
+        Assert.False(shell.Launchpad.Editor.IsSheetOpen);
         var remove = await ReceivedAsync(host, RemoteProtocol.Actions.KeepSetup);
         Assert.False(remove.GetBool("kept"));
         Assert.Equal("kept:UI dev", remove.Get("id"));
@@ -742,8 +726,8 @@ public sealed class MobileLaunchpadTests
         await using var shell = await PairAsync(host);
 
         host.CommandResultFactory = _ => new RemoteCommandResult { Error = "That setup isn't available on this computer." };
-        shell.OpenSetupSheetCommand.Execute(shell.StartSetups.Single(setup => setup.Title == "Coding Lumi"));
-        await shell.HideStarterCommand.ExecuteAsync(null);
+        shell.Launchpad.Setups.Single(setup => setup.Title == "Coding Lumi").EditCommand.Execute(null);
+        await shell.Launchpad.Editor.HideCommand.ExecuteAsync(null);
         Assert.Equal("That setup isn't available on this computer.", shell.Chat.ErrorText);
 
         // ...in that chat only: a refusal that arrives after the user opened another chat isn't said there.
@@ -757,13 +741,13 @@ public sealed class MobileLaunchpadTests
             return new RemoteCommandResult { Error = lateRefusal };
         };
         host.Transcript = new RemoteTranscript { ChatId = WaitingChatId, Title = "Crash triage" };
-        shell.OpenSetupSheetCommand.Execute(shell.StartSetups.Single(setup => setup.Title == "Coding Lumi"));
-        var refused = shell.HideStarterCommand.ExecuteAsync(null);
+        shell.Launchpad.Setups.Single(setup => setup.Title == "Coding Lumi").EditCommand.Execute(null);
+        var refused = shell.Launchpad.Editor.HideCommand.ExecuteAsync(null);
         await ReceivedAsync(host, RemoteProtocol.Actions.HideSetup, skip: 1);
 
         // What waits on the user opens.
         shell.OpenNeedsYouCommand.Execute(null);
-        shell.OpenNeedsYouChatCommand.Execute(shell.NeedsYouChats.Single());
+        shell.Launchpad.NeedsYouItems.Single().OpenCommand.Execute(null);
         Assert.False(shell.IsNeedsYouSheetOpen);
         Assert.Equal(WaitingChatId, shell.ChatList.SelectedChatId);
         await WaitUntilAsync(() => shell.Chat.ChatId == WaitingChatId && !shell.Chat.IsLoading);
@@ -805,26 +789,26 @@ public sealed class MobileLaunchpadTests
         shell.Chat.ApplyCatalogs(catalogs);
         PcSends(host, shell, experience);
 
-        shell.OpenSetupSheetCommand.Execute(shell.StartSetups[0]);
-        Assert.Equal(["Default model", "Model A", "Copilot Fusion"], shell.SetupSheetModels.Select(model => model.Title));
-        Assert.True(shell.SetupSheetModels[2].IsCurrent);
+        shell.Launchpad.Setups[0].EditCommand.Execute(null);
+        Assert.Equal(["Default model", "Model A", "Copilot Fusion"], shell.Launchpad.Editor.Models.Select(model => model.Title));
+        Assert.True(shell.Launchpad.Editor.Models[2].IsCurrent);
         Assert.Equal([("Standard", false), ("High", true), ("Max", false)],
-            shell.SetupSheetQualities.Select(quality => (quality.Title, quality.IsCurrent)));
-        Assert.True(shell.HasSetupSheetQualities);
+            shell.Launchpad.Editor.Qualities.Select(quality => (quality.Title, quality.IsCurrent)));
+        Assert.True(shell.Launchpad.Editor.HasQualities);
 
         // Max is Fusion's tier, asked of the Fusion row; the sheet waits for the PC's row to show it.
-        shell.PickStarterQualityCommand.Execute(shell.SetupSheetQualities[2]);
+        shell.Launchpad.Editor.Qualities[2].SelectCommand.Execute(null);
         var tuned = await ReceivedAsync(host, RemoteProtocol.Actions.RetuneSetup);
         Assert.Equal(("auto:balance", "Max", "kept:UI dev"), (tuned.Get("toModel"), tuned.Get("toQuality"), tuned.Get("id")));
-        Assert.True(shell.IsSetupSheetBusy);
+        Assert.True(shell.Launchpad.Editor.IsBusy);
         experience.Setups[0] = Starter("UI dev", LumiId, worktree: true, model: "auto:hydrafusion-max", kept: true);
         PcSends(host, shell, experience);
-        Assert.False(shell.IsSetupSheetBusy);
-        Assert.Equal("Max", shell.SetupSheetQualities.Single(quality => quality.IsCurrent).Title);
+        Assert.False(shell.Launchpad.Editor.IsBusy);
+        Assert.Equal("Max", shell.Launchpad.Editor.Qualities.Single(quality => quality.IsCurrent).Title);
 
         // On the default model it brings the default's effort, so there is none to pick.
-        shell.PickStarterModelCommand.Execute(shell.SetupSheetModels[0]);
-        Assert.False(shell.HasSetupSheetQualities);
+        shell.Launchpad.Editor.Models[0].SelectCommand.Execute(null);
+        Assert.False(shell.Launchpad.Editor.HasQualities);
     }
 
     [Fact]
@@ -844,33 +828,33 @@ public sealed class MobileLaunchpadTests
             ]
         });
 
-        Assert.False(shell.HasLaunchpad);
-        Assert.False(shell.HasLaunchpadTabs);
-        Assert.True(shell.ShowsSetupRow);
-        Assert.Equal(3, shell.StartSetups.Count);
-        Assert.Equal("1 new reply", shell.NewChatBrief);
-        Assert.Equal(["Recap my day.", "Help me plan tomorrow."], shell.LaunchpadStarters.Select(starter => starter.Prompt));
-        Assert.All(shell.LaunchpadStarters, starter => Assert.True(starter.HasGlyph));
+        Assert.False(shell.Launchpad.IsSupported);
+        Assert.False(shell.Launchpad.HasCategories);
+        Assert.True(shell.Launchpad.ShowsSetups);
+        Assert.Equal(3, shell.Launchpad.Setups.Count);
+        Assert.Equal("1 new reply", shell.Launchpad.Subtitle);
+        Assert.Equal(["Recap my day.", "Help me plan tomorrow."], shell.Launchpad.Suggestions.Select(starter => starter.Prompt));
+        Assert.All(shell.Launchpad.Suggestions, starter => Assert.True(starter.HasGlyph));
 
         // Nothing fits a plain draft, yet no dashed chip or + offers what the PC couldn't keep.
-        Assert.Null(shell.ActiveStartSetup);
-        Assert.False(shell.HasUnsavedDraft);
-        Assert.False(shell.CanKeepDraft);
-        Assert.False(shell.ShowsNewStarterButton);
+        Assert.Null(shell.Launchpad.ActiveSetup);
+        Assert.False(shell.Launchpad.HasUnsavedDraft);
+        Assert.False(shell.Launchpad.CanKeepDraft);
+        Assert.False(shell.Launchpad.ShowsNewStarterButton);
 
         // Its setups apply as before, without a sheet the PC couldn't answer.
-        shell.UseStartSetupCommand.Execute(shell.StartSetups[0]);
-        Assert.True(shell.StartSetups[0].IsSelected);
-        Assert.False(shell.StartSetups[0].ShowsMore);
-        shell.OpenSetupSheetCommand.Execute(shell.StartSetups[0]);
-        Assert.False(shell.IsSetupSheetOpen);
-        shell.OpenNewStarterSheetCommand.Execute(null);
-        Assert.False(shell.IsSetupSheetOpen);
+        shell.Launchpad.Setups[0].SelectCommand.Execute(null);
+        Assert.True(shell.Launchpad.Setups[0].IsActive);
+        Assert.False(shell.Launchpad.Setups[0].ShowsMore);
+        shell.Launchpad.Setups[0].EditCommand.Execute(null);
+        Assert.False(shell.Launchpad.Editor.IsSheetOpen);
+        shell.Launchpad.OpenNewStarterCommand.Execute(null);
+        Assert.False(shell.Launchpad.Editor.IsSheetOpen);
 
         // One that doesn't fit the screen still gathers into the stack.
-        shell.FitStarterRow([150, 150, 150], available: 340, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
-        Assert.Equal([true, false, false], shell.StartSetups.Select(setup => setup.IsInRow));
-        Assert.Equal(2, shell.StarterStackCount);
+        shell.Launchpad.FitRow([150, 150, 150], available: 340, draftWidth: 0, newStarterWidth: 56, stackWidth: 90);
+        Assert.Equal([true, false, false], shell.Launchpad.Setups.Select(setup => setup.IsInRow));
+        Assert.Equal(2, shell.Launchpad.OverflowCount);
     }
 
     [Fact]
@@ -882,11 +866,11 @@ public sealed class MobileLaunchpadTests
         experience.StarterIcons = [];
         shell.ApplyNewChatExperience(experience);
 
-        Assert.False(shell.HasLaunchpad);
-        Assert.False(shell.HasLaunchpadTabs);
-        Assert.Equal(3, shell.StartSetups.Count);
-        shell.OpenSetupSheetCommand.Execute(shell.StartSetups[0]);
-        Assert.False(shell.IsSetupSheetOpen);
+        Assert.False(shell.Launchpad.IsSupported);
+        Assert.False(shell.Launchpad.HasCategories);
+        Assert.Equal(3, shell.Launchpad.Setups.Count);
+        shell.Launchpad.Setups[0].EditCommand.Execute(null);
+        Assert.False(shell.Launchpad.Editor.IsSheetOpen);
     }
 
     [Fact]
@@ -902,9 +886,9 @@ public sealed class MobileLaunchpadTests
             try
             {
                 Assert.All(RemoteProtocol.LaunchpadIcons, key =>
-                    Assert.True(LaunchpadIconConverter.TryResolve(key) is not null, $"'{key}' has no icon."));
-                Assert.Null(LaunchpadIconConverter.TryResolve("not-an-icon"));
-                Assert.NotNull(LaunchpadIconConverter.Resolve("not-an-icon"));
+                    Assert.True(LaunchpadIcons.Find(key) is not null, $"'{key}' has no icon."));
+                Assert.Null(LaunchpadIcons.Find("not-an-icon"));
+                Assert.NotNull(LaunchpadIcons.Of("not-an-icon"));
             }
             catch (Exception ex)
             {
@@ -946,7 +930,7 @@ public sealed class MobileLaunchpadTests
         await shell.Connect.ConnectManuallyCommand.ExecuteAsync(null);
         shell.Connect.PairingCode = "123456";
         await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
-        await WaitUntilAsync(() => shell.BootstrapSnapshotCount > 0 && shell.HasLaunchpad);
+        await WaitUntilAsync(() => shell.BootstrapSnapshotCount > 0 && shell.Launchpad.IsSupported);
         return shell;
     }
 

@@ -385,9 +385,12 @@ internal sealed class MobilePresenceController : IDisposable
         {
             // On the welcome the field gathers behind Lumi's mark and the greeting, wherever the
             // room between the bars puts them.
-            target = (_shell?.IsWelcomeVisible == true
-                ? TryGetControlFocus("WelcomeHero", 0.5, 0.30, 0.62)
-                : null) ?? GreetingFocus;
+            target = (_shell switch
+            {
+                { IsWelcomeVisible: true, IsDesktopHub: true } => TryGetDesktopWelcomeFocus(),
+                { IsWelcomeVisible: true } => TryGetControlFocus("WelcomeHero", 0.5, 0.30, 0.62),
+                _ => null
+            }) ?? GreetingFocus;
         }
         else if (working)
         {
@@ -410,6 +413,18 @@ internal sealed class MobilePresenceController : IDisposable
             return;
 
         _presence.FocusPoint = target;
+    }
+
+    /// <summary>
+    /// In a desktop's window, where its own new chats have it: gathered toward the starters, still washing up over
+    /// Lumi's mark.
+    /// </summary>
+    private Point? TryGetDesktopWelcomeFocus()
+    {
+        var mark = TryGetControlFocus("WelcomeOrb", 0.5, 0, 1);
+        var starters = TryGetControlFocus("WelcomeSuggestions", 0.5, 0, 1);
+        var focus = mark is { } m && starters is { } s ? m * 0.4 + s * 0.6 : starters ?? mark;
+        return focus is { } at ? at.WithY(Math.Clamp(at.Y, 0.30, 0.74)) : null;
     }
 
     /// <summary>

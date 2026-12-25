@@ -89,7 +89,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>חיפוש בשיחות שלך</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>טעינת שיחות נוספות</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>לחיצה ארוכה לפעולות בשיחה</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>רעיונות</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>לחיצה ארוכה לשמירה או לשינוי של ההגדרה</value></data>
   <data name="RenameChat" xml:space="preserve"><value>שינוי שם השיחה</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>סמן כלא נקרא</value></data>
@@ -1190,4 +1189,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>לפני {0} דק׳</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>לפני {0} שע׳</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>לפני {0} ימים</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>רעיונות</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>לא להציע את זה</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>שינוי שם</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>להשאיר</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>להשאיר את {0} בצ׳אטים חדשים</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>נפתחת עם מודל ברירת המחדל שלך, כך שהיא מתעדכנת כשברירת המחדל משתנה.</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>התחלה מהירה חדשה</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>הוספת התחלה מהירה</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>שינוי סמל</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>שם ההתחלה המהירה</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>מקום ההתחלה</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>להתחיל ב־Worktree</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>מודל</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>הסרת ההתחלה המהירה</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>חזרה</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>חיפוש פרויקטים וסוכנים</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>פרויקטים</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>סוכנים</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>אין פרויקט או סוכן תואם</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>התאמת ההתחלה המהירה</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>ההגדרה של הצ׳אט הזה</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>הוחל על הצ׳אט הזה — לחץ לביטול</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>הוחל על הצ׳אט הזה</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}, ב־Worktree</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>עוד {0} התחלות מהירות</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>עוד התחלה מהירה אחת</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>מודל ברירת מחדל</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>בשבילך</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>צ׳אט רגיל</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>רמת מאמץ</value></data>
 </root>

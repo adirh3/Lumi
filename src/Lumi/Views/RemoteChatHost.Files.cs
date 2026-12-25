@@ -68,8 +68,7 @@ public partial class RemoteChatHost
     {
         try
         {
-            this.GetVisualDescendants().OfType<StrataChatComposer>().FirstOrDefault(static composer => composer.IsEffectivelyVisible)
-                ?.FocusInput();
+            FocusComposer();
             await chat.AttachFilesAsync(dropped.LocalPaths);
             await chat.AttachFilesAsync(await materialized);
             if (dropped.AsyncFallback is { } fetch)

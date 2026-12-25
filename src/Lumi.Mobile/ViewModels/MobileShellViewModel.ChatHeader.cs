@@ -6,8 +6,11 @@ public sealed partial class MobileShellViewModel : IRemoteChatDetailsSink
 {
     public bool SupportsChatHeader => Client.SupportsChatHeader;
 
-    /// <summary>This session in a desktop window, whose chats have a header of their own. Null elsewhere.</summary>
-    public MobileShellViewModel? DesktopHeader => IsDesktopHub ? this : null;
+    /// <summary>
+    /// This session in a desktop window, for what only shows there: a chat's own header, and the desktop's launchpad.
+    /// Null elsewhere.
+    /// </summary>
+    public MobileShellViewModel? DesktopShell => IsDesktopHub ? this : null;
 
     /// <summary>The open chat in a desktop window, for what only its composer there has. Null elsewhere.</summary>
     public MobileChatViewModel? DesktopChat => IsDesktopHub ? Chat : null;

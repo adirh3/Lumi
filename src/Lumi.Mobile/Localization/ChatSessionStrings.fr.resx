@@ -89,7 +89,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>Rechercher vos conversations</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>Charger plus de conversations</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>Appui long pour les actions de conversation</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>Idées</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>Appui long pour garder ou modifier cette configuration</value></data>
   <data name="RenameChat" xml:space="preserve"><value>Renommer la conversation</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>Marquer comme non lu</value></data>
@@ -1190,4 +1189,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>il y a {0} min</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>il y a {0} h</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>il y a {0} j</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>Idées</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>Ne plus suggérer</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>Renommer</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>Garder</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>Garder {0} dans les nouvelles conversations</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>Démarre avec votre modèle par défaut, et le suit quand il change.</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>Nouveau démarrage rapide</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>Ajouter le démarrage rapide</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>Changer l'icône</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>Nom du démarrage rapide</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>Démarre dans</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>Commencer dans un worktree</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>Modèle</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>Supprimer le démarrage rapide</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>Retour</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>Rechercher des projets et des agents</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>Projets</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>Agents</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>Aucun projet ni agent ne correspond</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>Personnaliser ce démarrage rapide</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>Configuration de cette conversation</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>Appliqué à cette conversation — cliquez pour annuler</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>Appliqué à cette conversation</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}, dans un worktree</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>{0} autres démarrages rapides</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>1 autre démarrage rapide</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>Modèle par défaut</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>Pour vous</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>Discuter simplement</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>Effort</value></data>
 </root>

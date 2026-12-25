@@ -219,9 +219,6 @@
   <data name="LongPressChatActions" xml:space="preserve">
     <value>اضغط مطولًا لإجراءات المحادثة</value>
   </data>
-  <data name="LaunchpadIdeas" xml:space="preserve">
-    <value>أفكار</value>
-  </data>
   <data name="LongPressSetupActions" xml:space="preserve">
     <value>اضغط مطولاً للاحتفاظ بهذا الإعداد أو تغييره</value>
   </data>
@@ -2458,4 +2455,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>منذ {0} د</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>منذ {0} س</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>منذ {0} ي</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>أفكار</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>لا تقترح هذا</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>إعادة تسمية</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>إبقاء</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>إبقاء {0} في المحادثات الجديدة</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>يبدأ بنموذجك الافتراضي، لذا يتغير عندما يتغير الافتراضي.</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>بداية سريعة جديدة</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>إضافة البداية السريعة</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>تغيير الأيقونة</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>اسم البداية السريعة</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>يبدأ في</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>البدء في شجرة عمل</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>النموذج</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>إزالة البداية السريعة</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>رجوع</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>ابحث في المشاريع والوكلاء</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>المشاريع</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>الوكلاء</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>لا يوجد مشروع أو وكيل مطابق</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>تخصيص هذه البداية السريعة</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>إعداد هذه المحادثة</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>مطبّق على هذه المحادثة — انقر للتراجع</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>مطبّق على هذه المحادثة</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}، في شجرة عمل</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>{0} بدايات سريعة أخرى</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>بداية سريعة واحدة أخرى</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>النموذج الافتراضي</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>لك</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>محادثة عادية</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>الجهد</value></data>
 </root>

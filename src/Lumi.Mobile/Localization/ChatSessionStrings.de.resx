@@ -89,7 +89,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>Deine Chats durchsuchen</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>Weitere Chats laden</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>Für Chataktionen lange drücken</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>Ideen</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>Lange drücken, um dieses Setup zu behalten oder zu ändern</value></data>
   <data name="RenameChat" xml:space="preserve"><value>Chat umbenennen</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>Als ungelesen markieren</value></data>
@@ -1190,4 +1189,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>vor {0} Min.</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>vor {0} Std.</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>vor {0} T.</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>Ideen</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>Nicht mehr vorschlagen</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>Umbenennen</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>Behalten</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>{0} bei neuen Chats behalten</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>Startet mit deinem Standardmodell und wechselt mit, wenn sich dein Standard ändert.</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>Neuer Schnellstart</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>Schnellstart hinzufügen</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>Symbol ändern</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>Name des Schnellstarts</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>Startet in</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>In einem Worktree starten</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>Modell</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>Schnellstart entfernen</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>Zurück</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>Projekte und Agenten durchsuchen</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>Projekte</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>Agenten</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>Kein Projekt oder Agent passt</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>Diesen Schnellstart anpassen</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>Setup dieses Chats</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>Auf diesen Chat angewendet — zum Rückgängigmachen klicken</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>Auf diesen Chat angewendet</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}, in einem Worktree</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>{0} weitere Schnellstarts</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>1 weiterer Schnellstart</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>Standardmodell</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>Für dich</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>Einfach chatten</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>Aufwand</value></data>
 </root>

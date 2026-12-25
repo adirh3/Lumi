@@ -205,8 +205,9 @@ public partial class LaunchpadWelcome : Panel
 
     private void OnIdeaPointerExited(object? sender, PointerEventArgs e) => _reason.Classes.Set("shown", false);
 
-    // The card goes before the chat it opens comes.
-    private void OnNeedsYouChatClick(object? sender, RoutedEventArgs e) => LaunchpadPopup.Close(_needsYou);
+    /// <summary>The card goes once its click is done: closing takes away what the click still runs.</summary>
+    private void OnNeedsYouChatClick(object? sender, RoutedEventArgs e)
+        => Dispatcher.UIThread.Post(() => LaunchpadPopup.Close(_needsYou), DispatcherPriority.Input);
 
     private void OnComposerSizeChanged(object? sender, SizeChangedEventArgs e) => KeepClearOfComposer();
 

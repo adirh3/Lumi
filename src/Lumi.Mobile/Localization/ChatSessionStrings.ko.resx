@@ -87,7 +87,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>내 채팅 검색</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>채팅 더 불러오기</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>길게 눌러 채팅 작업 열기</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>아이디어</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>길게 눌러 이 설정을 유지하거나 변경</value></data>
   <data name="RenameChat" xml:space="preserve"><value>채팅 이름 바꾸기</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>읽지 않음으로 표시</value></data>
@@ -1188,4 +1187,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>{0}분 전</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>{0}시간 전</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>{0}일 전</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>아이디어</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>더 이상 제안하지 않기</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>이름 바꾸기</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>유지</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>{0} 설정을 새 채팅에 유지</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>기본 모델로 시작하므로 기본 모델이 바뀌면 함께 바뀝니다.</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>새 빠른 시작</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>빠른 시작 추가</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>아이콘 바꾸기</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>빠른 시작 이름</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>시작 위치</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>워크트리에서 시작</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>모델</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>빠른 시작 삭제</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>뒤로</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>프로젝트와 에이전트 검색</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>프로젝트</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>에이전트</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>일치하는 프로젝트나 에이전트가 없어요</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>이 빠른 시작 사용자 지정</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>이 채팅의 설정</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>이 채팅에 적용됨 — 클릭하여 취소</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>이 채팅에 적용됨</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}, 워크트리에서</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>빠른 시작 {0}개 더</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>빠른 시작 1개 더</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>기본 모델</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>추천</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>그냥 채팅하기</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>수준</value></data>
 </root>

@@ -89,7 +89,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>Поиск в ваших чатах</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>Загрузить больше чатов</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>Долгое нажатие для действий в чате</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>Идеи</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>Долгое нажатие, чтобы сохранить или изменить эту настройку</value></data>
   <data name="RenameChat" xml:space="preserve"><value>Переименовать чат</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>Пометить как непрочитанное</value></data>
@@ -1190,4 +1189,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>{0} мин. назад</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>{0} час. назад</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>{0} дн. назад</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>Идеи</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>Не предлагать это</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>Переименовать</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>Сохранить</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>Сохранить {0} для новых чатов</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>Начинается с вашей стандартной моделью, поэтому перемещается вместе с ней</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>Новый запуск</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>Добавить запуск</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>Изменить значок</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>Название запуска</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>Запускается в</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>Начать работу в рабочем дереве</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>AI модель</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>Удалить запуск</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>Назад</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>Искать проекты и агентов</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>Проекты</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>Агенты</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>Нет совпадающих проектов или агентов</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>Настроить этот запуск</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>Настройки этого чата</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>Применено к этому чату — нажмите, чтобы отменить</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>Применено к этому чату</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}, в рабочем дереве</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>{0} дополнительных стартов</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>1 дополнительный старт</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>Стандартная модель</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>Для вас</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>Просто поговорить</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>Затраты</value></data>
 </root>

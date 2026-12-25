@@ -89,7 +89,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>搜索你的聊天</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>加载更多聊天</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>长按打开聊天操作</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>灵感</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>长按可保留或更改此设置</value></data>
   <data name="RenameChat" xml:space="preserve"><value>重命名聊天</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>标为未读</value></data>
@@ -1190,4 +1189,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>{0} 分钟前</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>{0} 小时前</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>{0} 天前</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>灵感</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>不再建议</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>重命名</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>保留</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>将 {0} 保留在新聊天中</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>使用你的默认模型开始，默认模型变化时它也会跟着变。</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>新建快速开始</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>添加快速开始</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>更换图标</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>快速开始名称</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>开始于</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>在工作树中开始</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>模型</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>删除快速开始</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>返回</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>搜索项目和智能体</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>项目</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>智能体</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>没有匹配的项目或智能体</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>自定义此快速开始</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>此聊天的设置</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>已应用于此聊天 — 点击撤销</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>已应用于此聊天</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}，在工作树中</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>另外 {0} 个快速开始</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>另外 1 个快速开始</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>默认模型</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>为你推荐</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>普通聊天</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>强度</value></data>
 </root>

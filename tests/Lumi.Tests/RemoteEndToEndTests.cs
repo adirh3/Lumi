@@ -12,6 +12,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -31,8 +33,10 @@ using Lumi.Services;
 using Lumi.Services.Appearance;
 using Lumi.Services.Remote;
 using Lumi.Services.Storage;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -454,13 +458,14 @@ public sealed class RemoteEndToEndTests
             viewer.Main.SettingsVM.Devices!.OpenCommand.Execute(null);
             Assert.True(hub.IsOpen);
             await OpenComputerAsync(hub, host);
-            await WaitAsync(() => hub.Session is { IsConnected: true, HasLaunchpadTabs: true } && !local.IsEffectivelyVisible,
+            await WaitAsync(() => hub.Session is { IsConnected: true, Launchpad.HasCategories: true } && !local.IsEffectivelyVisible,
                 "the remote launchpad to arrive");
             window.UpdateLayout();
             var remote = Assert.Single(window.GetVisualDescendants().OfType<RemoteChatHost>());
             var drawer = remote.GetVisualDescendants().OfType<StrataNavigationDrawer>().Single();
             Assert.Equal(sidebarWidth, drawer.PanelWidth, 1);
-            var categories = remote.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WelcomeTabs");
+            var categories = remote.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "LaunchpadCategories");
+            Assert.True(categories.IsEffectivelyVisible);
             Assert.NotEmpty(categories.GetRealizedContainers());
             Assert.All(categories.GetRealizedContainers(), tab =>
                 Assert.InRange(tab.TranslatePoint(new Point(tab.Bounds.Width, 0), categories)!.Value.X, 0, categories.Bounds.Width + 1));
@@ -480,6 +485,8 @@ public sealed class RemoteEndToEndTests
             var column = remote.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_ScrollContent");
             Assert.Equal(local.FindResource("Chat.ReadingColumnWidth"), column.MaxWidth - column.Padding.Left - column.Padding.Right);
             Assert.False(local.IsEffectivelyVisible);
+            // The next words go to the chat that shows, on either computer.
+            await WaitAsync(() => remoteInput.IsFocused, "the other computer's composer to take the keyboard");
             var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
             window.KeyPressQwerty(PhysicalKey.Minus, command);
             Assert.Equal(90, viewer.Main.SettingsVM.UiScalePercent);
@@ -499,6 +506,7 @@ public sealed class RemoteEndToEndTests
             Assert.Equal(0, viewer.Main.SelectedNavIndex);
             await hub.LocalCommand.ExecuteAsync(null);
             Assert.True(local.IsEffectivelyVisible);
+            await WaitAsync(() => localInput.IsFocused, "this computer's composer to take the keyboard back");
         }
         finally
         {
@@ -509,6 +517,83 @@ public sealed class RemoteEndToEndTests
         data.Settings.IsOnboarded = true;
         data.Settings.HubEnabled = true;
         data.Settings.SidebarWidth = 308;
+        data.Settings.ShowAnimations = false;
+    });
+
+    /// <summary>
+    /// Another computer's new chat is the desktop's own launchpad, not a phone's: a click on a setup starts there, its card
+    /// keeps and changes it on that computer, and a chat that waits opens there once its card has closed.
+    /// </summary>
+    [Fact]
+    public Task ANewChatOnAnotherComputerHasTheDesktopsLaunchpad() => RunAsync(async viewer =>
+    {
+        var projectId = Guid.NewGuid();
+        var waiting = new Chat { Title = "Which region?", IsAwaitingInput = true, MessageCount = 2 };
+        await using var host = CreateRig(data =>
+        {
+            data.Settings.PreferredModel = "gpt-6-luna";
+            data.Projects.Add(new Project { Id = projectId, Name = "Trips" });
+            for (var use = 0; use < 3; use++)
+                data.Chats.Add(new Chat { Title = $"Trip {use}", ProjectId = projectId, MessageCount = 2 });
+            data.Chats.Add(waiting);
+        }, null);
+        var hub = viewer.Main.Hub;
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = viewer.Main };
+        window.Show();
+        try
+        {
+            await OpenComputerAsync(hub, host);
+            await WaitAsync(() => hub.Session is { IsConnected: true, Launchpad: { HasCategories: true, HasNeedsYou: true } }
+                && window.GetVisualDescendants().OfType<RemoteChatHost>().SingleOrDefault() is { IsHitTestVisible: true },
+                "the other computer's new chat");
+            window.UpdateLayout();
+            var session = hub.Session!;
+            var remote = window.GetVisualDescendants().OfType<RemoteChatHost>().Single();
+            var welcome = Assert.Single(remote.GetVisualDescendants().OfType<LaunchpadWelcome>());
+            var setups = Assert.Single(remote.GetVisualDescendants().OfType<LaunchpadSetups>());
+            Assert.True(welcome.IsEffectivelyVisible && setups.IsEffectivelyVisible);
+            Assert.False(remote.GetVisualDescendants().OfType<Border>().Single(part => part.Name == "WelcomeSideInset").IsVisible);
+
+            // A click starts there, a second one takes it back, and a right-click opens its card, which keeps it on that PC.
+            Button Capsule() => setups.GetVisualDescendants().OfType<Button>().Single(button =>
+                button.Classes.Contains("launchpad-setup") && button.DataContext is ILaunchpadSetup { Title: "Trips" or "Journeys" });
+            Click(Capsule());
+            Assert.Equal(projectId.ToString(), session.Chat.ProjectValue);
+            Assert.True(session.Launchpad.ActiveSetup is { Title: "Trips" });
+            Click(Capsule());
+            Assert.Null(session.Chat.ProjectValue);
+            Capsule().RaiseEvent(new ContextRequestedEventArgs());
+            var card = setups.FindControl<LaunchpadStarterCard>("LaunchpadStarterCard")!;
+            await WaitAsync(() => card.IsEffectivelyVisible && TopLevel.GetTopLevel(card) is not null, "the setup's card");
+            Assert.False(session.Launchpad.Editor.IsSheetOpen);
+            Click(card.FindControl<Button>("LaunchpadStarterKeepButton")!);
+            await WaitAsync(() => host.Main.DataStore.Data.PinnedSetups is [{ ProjectId: var kept, ModelId: null }] && kept == projectId,
+                "that computer to keep it");
+            await WaitAsync(() => session.Launchpad.Editor is { IsKept: true, IsBusy: false }, "the card to show it kept");
+            card.FindControl<TextBox>("LaunchpadStarterName")!.Text = "Journeys";
+            FlyoutBase.GetAttachedFlyout(setups.GetVisualDescendants().OfType<Control>().First(part => part.Name == "LaunchpadSetupRow"))!.Hide();
+            await WaitAsync(() => host.Main.DataStore.Data.PinnedSetups is [{ Name: "Journeys" }], "its name to be kept as the card closes");
+            await WaitAsync(() => session.Launchpad.Setups.Any(setup => setup.Title == "Journeys"), "the row to show its name");
+
+            // What waits opens there, its card gone first.
+            var needsYou = welcome.FindControl<Button>("LaunchpadNeedsYouButton")!;
+            Click(needsYou);
+            var list = welcome.FindControl<ItemsControl>("LaunchpadNeedsYouList")!;
+            await WaitAsync(() => list.GetRealizedContainers().Any(), "the waiting chats");
+            Click(list.GetVisualDescendants().OfType<Button>().Single());
+            await WaitAsync(() => session.Chat.ChatId == waiting.Id && !needsYou.Flyout!.IsOpen && !welcome.IsActive, "the waiting chat to open");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        static void Click(Button button) =>
+            ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(button)).Invoke();
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.HubEnabled = true;
         data.Settings.ShowAnimations = false;
     });
 
@@ -3408,7 +3493,7 @@ public sealed class RemoteEndToEndTests
         var child = rig.DataStore.Data.Chats.Single(c => c.ParentChatId.HasValue);
         Assert.Null(shell.ChatList.FindLoadedChat(child.Id));
         shell.OpenDrawerInboxCommand.Execute(null);
-        shell.OpenNeedsYouChatCommand.Execute(shell.DisplayedNotifications.Single(c => c.ChatId == child.Id));
+        shell.DisplayedNotifications.Single(c => c.ChatId == child.Id).OpenCommand.Execute(null);
         Assert.Equal(child.Id, shell.Chat.ChatId);
         Assert.Equal(child.ParentChatId, shell.OpenChatParentId);
         Assert.Equal("Trip", shell.OpenChatParentTitle);
@@ -3417,7 +3502,7 @@ public sealed class RemoteEndToEndTests
         await WaitAsync(() => !shell.Chat.IsLoading, "the sub-chat transcript");
 
         shell.OpenDrawerInboxCommand.Execute(null);
-        shell.OpenNeedsYouChatCommand.Execute(shell.DisplayedNotifications.Single(c => c.ChatId == child.ParentChatId));
+        shell.DisplayedNotifications.Single(c => c.ChatId == child.ParentChatId).OpenCommand.Execute(null);
         Assert.True(shell.CanPinOpenChat);
         Assert.Equal("Unpin chat", shell.OpenChatPinLabel);
         Assert.Equal(project.Id, shell.ActiveProjectId);

@@ -772,6 +772,9 @@ public partial class ChatDetailView : UserControl
     /// <summary>The chat shows in a desktop's window, where it is typed in without a keyboard coming up over it.</summary>
     private bool IsInDesktopWindow => _shell?.IsDesktopHub == true;
 
+    /// <summary>A new chat's launchpad under a thumb. A desktop's window has the desktop's own (LaunchpadWelcome).</summary>
+    private bool ShowsPhoneWelcome => _shell is { IsWelcomeVisible: true, IsDesktopHub: false };
+
     /// <summary>Puts a phone's keyboard away. A desktop's composer keeps the caret, so the next message can follow at once.</summary>
     private void ReleaseComposerFocus()
     {
@@ -797,7 +800,7 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     private void UpdateWelcomeInsets()
     {
-        if (_shell?.IsWelcomeVisible == true
+        if (ShowsPhoneWelcome
             && this.FindControl<StackPanel>("ComposerStack") is { } composer
             && this.FindControl<Border>("WelcomeSideInset") is { Parent: Visual island } welcome
             && composer.TranslatePoint(default, island) is { } origin)
@@ -876,7 +879,7 @@ public partial class ChatDetailView : UserControl
         if (this.FindControl<ItemsControl>("WelcomeStarters") is not { } starters)
             return;
 
-        var texts = _shell?.LaunchpadStarterTexts ?? [];
+        var texts = _shell?.Launchpad.SuggestionTexts ?? [];
         var capsule = texts.Count > 0
             ? starters.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Classes.Contains("welcome-starter"))
             : null;
@@ -971,14 +974,14 @@ public partial class ChatDetailView : UserControl
     private void FitStarterRow()
     {
         _starterFitQueued = false;
-        if (_shell is not { ShowsSetupRow: true } shell
+        if (_shell is not { IsDesktopHub: false, Launchpad: { ShowsSetups: true } launchpad }
             || this.FindControl<Panel>("WelcomeSetupsHost") is not { Bounds.Width: > 0 } host
             || this.FindControl<ContentControl>("StarterMeasure") is not { } measure)
         {
             return;
         }
 
-        var setups = shell.StartSetups;
+        var setups = launchpad.Setups;
         var widths = new double[setups.Count];
         for (var index = 0; index < setups.Count; index++)
         {
@@ -991,7 +994,7 @@ public partial class ChatDetailView : UserControl
 
         measure.Content = null;
         var draft = 0d;
-        if (shell.HasUnsavedDraft && this.FindControl<Control>("WelcomeDraftChip") is { } chip)
+        if (launchpad.HasUnsavedDraft && this.FindControl<Control>("WelcomeDraftChip") is { } chip)
         {
             LayoutHelper.InvalidateSelfAndChildrenMeasure(chip);
             chip.Measure(Size.Infinity);
@@ -1001,7 +1004,7 @@ public partial class ChatDetailView : UserControl
         var newStarter = this.FindControl<Button>("WelcomeNewStarter") is { } plus
             ? plus.Width + plus.Margin.Left + plus.Margin.Right
             : 0;
-        shell.FitStarterRow(widths, host.Bounds.Width, draft, newStarter, StarterStackWidth(setups.Count));
+        launchpad.FitRow(widths, host.Bounds.Width, draft, newStarter, StarterStackWidth(setups.Count));
     }
 
     /// <summary>The stack's width at most: three badges and the count of every starter.</summary>
@@ -1022,7 +1025,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnStarterDialOpenChanged()
     {
-        if (_shell?.IsStarterDialOpen == true)
+        if (_shell?.Launchpad.IsDialOpen == true)
         {
             // The column waits, unseen, until it stands above the stack and its starters can rise in.
             if (this.FindControl<ScrollViewer>("StarterDialScroll") is { } column)
@@ -1055,7 +1058,7 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     private void LayoutStarterDial()
     {
-        if (_shell is not { IsStarterDialOpen: true } shell
+        if (_shell is not { Launchpad.IsDialOpen: true } shell
             || this.FindControl<Panel>("StarterDialLayer") is not { Bounds.Width: > 0 } layer
             || this.FindControl<ScrollViewer>("StarterDialScroll") is not { } column
             || this.FindControl<Avalonia.Controls.Shapes.Path>("StarterDialScrim") is not { } scrim)
@@ -1067,7 +1070,7 @@ public partial class ChatDetailView : UserControl
         if (this.FindControl<Button>("WelcomeStarterStack") is not { IsEffectivelyVisible: true } stack
             || stack.TransformToVisual(layer) is not { } stackToLayer)
         {
-            shell.CloseStarterDialCommand.Execute(null);
+            shell.Launchpad.CloseDialCommand.Execute(null);
             return;
         }
 
@@ -1126,7 +1129,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnStarterDialLayerSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_shell?.IsStarterDialOpen == true)
+        if (_shell?.Launchpad.IsDialOpen == true)
             QueueStarterDialLayout();
     }
 
@@ -1134,7 +1137,7 @@ public partial class ChatDetailView : UserControl
     private void OnStarterDialDismissPressed(object? sender, PointerPressedEventArgs e)
     {
         e.Handled = true;
-        _shell?.CloseStarterDialCommand.Execute(null);
+        _shell?.Launchpad.CloseDialCommand.Execute(null);
     }
 
     /// <summary>Rename kept the starter: its name, selected, is ready to type over.</summary>
@@ -1154,11 +1157,11 @@ public partial class ChatDetailView : UserControl
     /// <summary>Done keeps a kept starter's name; a new starter's waits for Add.</summary>
     private void OnStarterNameKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || _shell is null || _shell.IsSetupSheetNew)
+        if (e.Key != Key.Enter || _shell?.Launchpad.Editor is not { IsNew: false } editor)
             return;
 
         e.Handled = true;
-        _shell.CommitStarterNameCommand.Execute(null);
+        editor.CommitNameCommand.Execute(null);
     }
 
     /// <summary>The open tab glides to the middle of the strip, so the tabs on either side of it show.</summary>
@@ -1241,20 +1244,20 @@ public partial class ChatDetailView : UserControl
     private void OnSetupHolding(object? sender, HoldingRoutedEventArgs e)
     {
         if (e.HoldingState != HoldingState.Started
-            || sender is not Button { DataContext: ChatStartSetup setup } button
+            || sender is not Button { DataContext: LaunchpadSetupItem setup } button
             || TouchScrollClickGuard.WasDragged(button))
             return;
 
         TouchScrollClickGuard.ConsumeHold(button);
-        _shell?.OpenSetupSheetCommand.Execute(setup);
+        setup.EditCommand.Execute(null);
         e.Handled = true;
     }
 
     /// <summary>A mouse or trackpad on a tablet asks with a secondary click.</summary>
     private void OnSetupContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (sender is Button { DataContext: ChatStartSetup setup })
-            _shell?.OpenSetupSheetCommand.Execute(setup);
+        if (sender is Button { DataContext: LaunchpadSetupItem setup })
+            setup.EditCommand.Execute(null);
         e.Handled = true;
     }
 
@@ -1295,7 +1298,7 @@ public partial class ChatDetailView : UserControl
             IsModalSheetPresented: false,
             IsChatActionsOpen: false,
             // The speed dial's scrim dims the composer, which a native editor would draw over.
-            IsStarterDialOpen: false,
+            Launchpad.IsDialOpen: false,
             HasPageOverlay: false,
             // A native editor draws over everything, so it waits out a preview over the chat and the
             // pane's own movement.
@@ -1450,8 +1453,9 @@ public partial class ChatDetailView : UserControl
         shell.Chat.CopyTextRequested += OnCopyTextRequested;
         shell.Chat.PageRequested += OnPageRequested;
         shell.Chat.MessageRequested += OnMessageRequested;
-        shell.StarterApplied += OnStarterApplied;
-        shell.StarterNameFocusRequested += OnStarterNameFocusRequested;
+        shell.Launchpad.PropertyChanged += OnLaunchpadPropertyChanged;
+        shell.Launchpad.StarterApplied += OnStarterApplied;
+        shell.Launchpad.Editor.NameFocusRequested += OnStarterNameFocusRequested;
         SetTouchSelectionActions(shell.Chat);
         SynchronizeObservers();
         UpdateNativeComposerVisibility();
@@ -1481,8 +1485,9 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.CopyTextRequested -= OnCopyTextRequested;
         _shell.Chat.PageRequested -= OnPageRequested;
         _shell.Chat.MessageRequested -= OnMessageRequested;
-        _shell.StarterApplied -= OnStarterApplied;
-        _shell.StarterNameFocusRequested -= OnStarterNameFocusRequested;
+        _shell.Launchpad.PropertyChanged -= OnLaunchpadPropertyChanged;
+        _shell.Launchpad.StarterApplied -= OnStarterApplied;
+        _shell.Launchpad.Editor.NameFocusRequested -= OnStarterNameFocusRequested;
         _shell.PropertyChanged -= OnShellPropertyChanged;
         SetTouchSelectionActions(null);
         StrataTextSelection.ClearTouchSelection(this);
@@ -1543,27 +1548,6 @@ public partial class ChatDetailView : UserControl
         if (e.PropertyName == nameof(MobileShellViewModel.IsWelcomeVisible))
             UpdateWelcome();
 
-        // The row fits its starters again when they change, when another is lit (it may take a learned one's place), and
-        // while the draft's dashed chip comes or goes.
-        if (e.PropertyName is nameof(MobileShellViewModel.StartSetups)
-            or nameof(MobileShellViewModel.ActiveStartSetup)
-            or nameof(MobileShellViewModel.HasUnsavedDraft)
-            or nameof(MobileShellViewModel.DraftSetup)
-            or nameof(MobileShellViewModel.HasLaunchpad))
-            QueueStarterRowFit();
-
-        if (e.PropertyName == nameof(MobileShellViewModel.IsStarterDialOpen))
-        {
-            OnStarterDialOpenChanged();
-            UpdateNativeComposerVisibility();
-        }
-        else if (e.PropertyName == nameof(MobileShellViewModel.StarterDialItems) && _shell?.IsStarterDialOpen == true)
-        {
-            QueueStarterDialLayout();
-        }
-
-        if (e.PropertyName == nameof(MobileShellViewModel.LaunchpadStarterTexts))
-            UpdateStarterRoom();
 
         if (e.PropertyName is nameof(MobileShellViewModel.IsDrawerMoving)
             or nameof(MobileShellViewModel.CanDockDrawer)
@@ -1615,6 +1599,30 @@ public partial class ChatDetailView : UserControl
         }
     }
 
+    private void OnLaunchpadPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            // The row fits its starters again when they change, when another is lit (it may take a learned one's place),
+            // and while the draft's dashed chip comes or goes.
+            case nameof(LaunchpadViewModel.Setups) or nameof(LaunchpadViewModel.ActiveSetup)
+                or nameof(LaunchpadViewModel.HasUnsavedDraft) or nameof(LaunchpadViewModel.DraftPlace)
+                or nameof(LaunchpadViewModel.IsSupported):
+                QueueStarterRowFit();
+                break;
+            case nameof(LaunchpadViewModel.IsDialOpen):
+                OnStarterDialOpenChanged();
+                UpdateNativeComposerVisibility();
+                break;
+            case nameof(LaunchpadViewModel.Overflow) when _shell?.Launchpad.IsDialOpen == true:
+                QueueStarterDialLayout();
+                break;
+            case nameof(LaunchpadViewModel.SuggestionTexts):
+                UpdateStarterRoom();
+                break;
+        }
+    }
+
     private void SetTranscriptMotionWidth(bool hold)
     {
         if (_transcriptWidthHeld == hold
@@ -1626,8 +1634,9 @@ public partial class ChatDetailView : UserControl
             if (transcript.Bounds.Width <= 0)
                 return;
             // Only the surrounding canvas resizes during motion; long markdown reflows once at rest.
+            // It stays with the edge the list moves: the left on a phone in any language, the start in a desktop's window.
             transcript.Width = transcript.Bounds.Width;
-            transcript.HorizontalAlignment = FlowDirection == Avalonia.Media.FlowDirection.RightToLeft
+            transcript.HorizontalAlignment = FlowDirection == Avalonia.Media.FlowDirection.RightToLeft && !IsInDesktopWindow
                 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         }
         else
@@ -2103,7 +2112,7 @@ public partial class ChatDetailView : UserControl
             return;
 
         // A change of layout announces it too, which is no reason to come in or leave again.
-        var shows = _shell?.IsWelcomeVisible == true;
+        var shows = ShowsPhoneWelcome;
         if (shows == (welcome.IsVisible && !_isWelcomeLeaving))
             return;
 
@@ -2164,7 +2173,7 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     private void PlayWelcomeEntrance()
     {
-        if (_shell?.IsWelcomeVisible != true || _shell.HasPageOverlay)
+        if (!ShowsPhoneWelcome || _shell?.HasPageOverlay != false)
             return;
 
         if (_welcomeEntrances is null)

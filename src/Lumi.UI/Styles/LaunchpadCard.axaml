@@ -4,6 +4,11 @@
         xmlns:ui="using:Lumi.UI">
   <!-- A setup's card (LaunchpadStarterCard). -->
 
+  <!-- These buttons take the rim every button has on a desktop into their size, also in a shell whose own buttons have none. -->
+  <Style Selector="StackPanel#LaunchpadStarterCard Button">
+    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+  </Style>
+
   <!-- A starter's card: a learned one's place and what to do with it; a kept or new one's icon, name, place, checkout
        and model, and a new one's places -->
   <Style Selector="StackPanel#LaunchpadStarterCard TextBox.launchpad-card-name">

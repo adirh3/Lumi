@@ -89,7 +89,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>Buscar en tus chats</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>Cargar más chats</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>Mantén pulsado para ver las acciones del chat</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>Ideas</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>Mantén pulsado para conservar o cambiar esta configuración</value></data>
   <data name="RenameChat" xml:space="preserve"><value>Cambiar nombre del chat</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>Marcar como no leído</value></data>
@@ -1190,4 +1189,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>hace {0} min</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>hace {0} h</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>hace {0} d</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>Ideas</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>No sugerir esto</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>Cambiar nombre</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>Mantener</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>Mantener {0} en los chats nuevos</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>Empieza con tu modelo predeterminado, así que cambia cuando cambie tu predeterminado.</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>Nuevo inicio rápido</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>Añadir inicio rápido</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>Cambiar icono</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>Nombre del inicio rápido</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>Empieza en</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>Empezar en un worktree</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>Modelo</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>Quitar inicio rápido</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>Atrás</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>Buscar proyectos y agentes</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>Proyectos</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>Agentes</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>Ningún proyecto o agente coincide</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>Personalizar este inicio rápido</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>Configuración de este chat</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>Aplicado a este chat: haz clic para deshacer</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>Aplicado a este chat</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}, en un worktree</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>{0} inicios rápidos más</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>1 inicio rápido más</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>Modelo predeterminado</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>Para ti</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>Solo chatear</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>Esfuerzo</value></data>
 </root>

@@ -219,9 +219,6 @@
   <data name="LongPressChatActions" xml:space="preserve">
     <value>長押しでチャットの操作</value>
   </data>
-  <data name="LaunchpadIdeas" xml:space="preserve">
-    <value>アイデア</value>
-  </data>
   <data name="LongPressSetupActions" xml:space="preserve">
     <value>長押しでこの設定を残す・変更する</value>
   </data>
@@ -2458,4 +2455,34 @@
   <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>{0} 分前</value></data>
   <data name="Library_Time_HoursAgo" xml:space="preserve"><value>{0} 時間前</value></data>
   <data name="Library_Time_DaysAgo" xml:space="preserve"><value>{0} 日前</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>アイデア</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>今後は表示しない</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>名前を変更</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>残す</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>{0} を新しいチャットに残す</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>既定のモデルで始まるため、既定が変わるとこちらも変わります。</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>新しいクイックスタート</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>クイックスタートを追加</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>アイコンを変更</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>クイックスタートの名前</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>開始場所</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>ワークツリーで始める</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>モデル</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>クイックスタートを削除</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>戻る</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>プロジェクトとエージェントを検索</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>プロジェクト</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>エージェント</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>一致するプロジェクトやエージェントはありません</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>このクイックスタートをカスタマイズ</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>このチャットの設定</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>このチャットに適用済み — クリックで元に戻す</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>このチャットに適用済み</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}（ワークツリー）</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>ほかに {0} 件のクイックスタート</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>ほかに 1 件のクイックスタート</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>既定のモデル</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>おすすめ</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>ふつうのチャット</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>思考レベル</value></data>
 </root>

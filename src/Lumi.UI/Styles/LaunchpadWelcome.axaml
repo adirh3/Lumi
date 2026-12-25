@@ -4,6 +4,11 @@
         xmlns:ui="using:Lumi.UI">
   <!-- What a new chat offers over its composer (LaunchpadWelcome). -->
 
+  <!-- These buttons take the rim every button has on a desktop into their size, also in a shell whose own buttons have none. -->
+  <Style Selector="Panel#WelcomePanel Button, StackPanel#LaunchpadNeedsYouCard Button">
+    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+  </Style>
+
   <!-- It fades with the new chat, and its greeting slides toward the composer (NewChatMotion). -->
   <Style Selector="Panel#WelcomePanel">
     <Setter Property="Transitions">

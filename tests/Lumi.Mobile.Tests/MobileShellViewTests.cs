@@ -24,6 +24,7 @@ using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.Views;
 using Lumi.UI;
+using Lumi.Views.Controls;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
@@ -3882,13 +3883,13 @@ public sealed class MobileShellViewTests
             Assert.True(shell.Chat.UseWorktree);
             Assert.Equal("Keep my draft", shell.Chat.PromptText);
             Assert.Equal("notes.txt", Assert.Single(shell.Chat.Attachments).FileName);
-            Assert.True(Assert.Single(shell.StartSetups).IsSelected);
+            Assert.True(Assert.Single(shell.Launchpad.Setups).IsActive);
 
             // A second tap on the applied card puts back the draft it replaced, as on the desktop. The
             // composer now carries the setup's project and agent, so the card has risen with it.
             Pump(window);
             TapCard();
-            Assert.False(Assert.Single(shell.StartSetups).IsSelected);
+            Assert.False(Assert.Single(shell.Launchpad.Setups).IsActive);
             Assert.Null(shell.Chat.ProjectValue);
             Assert.Null(shell.Chat.AgentValue);
             Assert.False(shell.Chat.UseWorktree);
@@ -4754,9 +4755,9 @@ public sealed class MobileShellViewTests
             var shown = cards.Where(card => card.IsEffectivelyVisible).ToList();
             Assert.NotEmpty(shown);
             Assert.Equal(cards.Take(shown.Count), shown);
-            Assert.Equal(3 - shown.Count, shell.StarterStackCount);
+            Assert.Equal(3 - shown.Count, shell.Launchpad.OverflowCount);
             var stack = Named(window, "WelcomeStarterStack");
-            Assert.Equal(shell.HasStarterStack, stack.IsEffectivelyVisible);
+            Assert.Equal(shell.Launchpad.HasOverflow, stack.IsEffectivelyVisible);
 
             var pills = startersControl.GetVisualDescendants().OfType<Button>().ToList();
             Assert.Equal(3, pills.Count);
@@ -4870,7 +4871,7 @@ public sealed class MobileShellViewTests
                 Assert.True(stackBounds.Right < 412 / 2d, $"The stack {stackBounds} should end the row on the left");
 
                 Tap(window, stack);
-                Assert.True(shell.IsStarterDialOpen);
+                Assert.True(shell.Launchpad.IsDialOpen);
                 await SettleFramesAsync(window, frames: 30);
                 var raised = Named(window, "StarterDialItems").GetVisualDescendants().OfType<Button>()
                     .Where(button => button.Classes.Contains("welcome-setup"))
@@ -4916,7 +4917,7 @@ public sealed class MobileShellViewTests
             var startersControl = Named(window, "WelcomeStarters");
             var forYou = BoundsIn(startersControl, window);
             var tabsTop = BoundsIn(tabs, window).Top;
-            shell.SelectedLaunchpadTab = shell.LaunchpadTabs[1];
+            shell.Launchpad.SelectedCategory = shell.Launchpad.Categories[1];
             await SettleFramesAsync(window);
 
             // For you's one starter keeps the room Plan's need, so the tabs stay where the finger left them, and the
@@ -4954,18 +4955,24 @@ public sealed class MobileShellViewTests
             var composer = BoundsIn(Named(window, "Composer"), window);
             var setups = Named(window, "WelcomeSetups");
             var stack = Named(window, "WelcomeStarterStack");
-            Button Card(ChatStartSetup setup) => setups.GetVisualDescendants().OfType<Button>()
+            Button Card(LaunchpadSetupItem setup) => setups.GetVisualDescendants().OfType<Button>()
                 .Single(button => button.Classes.Contains("welcome-setup") && ReferenceEquals(button.DataContext, setup));
-            Assert.True(shell.HasStarterStack);
+            Assert.True(shell.Launchpad.HasOverflow);
             Assert.True(stack.IsEffectivelyVisible);
             Assert.True(stack.Bounds.Height >= 48);
             Assert.False(Named(window, "WelcomeNewStarter").IsVisible);
-            Assert.All(shell.StartSetups.Where(static setup => setup.IsKept), setup => Assert.True(Card(setup).IsEffectivelyVisible));
-            Assert.False(Card(shell.ActiveStartSetup!).IsEffectivelyVisible);
-            Assert.Contains("selected", stack.Classes);
+            Assert.All(shell.Launchpad.Setups.Where(static setup => setup.IsKept), setup => Assert.True(Card(setup).IsEffectivelyVisible));
+            Assert.False(Card(shell.Launchpad.ActiveSetup!).IsEffectivelyVisible);
+            Assert.Contains("active", stack.Classes);
+            // A capsule answers over its whole 48 dp target, drawn smaller within it.
+            Assert.All([cards[0], (Button)stack, Card(shell.Launchpad.Setups[0])], capsule =>
+            {
+                var target = BoundsIn(capsule, window);
+                Assert.Contains(capsule, Assert.IsAssignableFrom<Visual>(window.InputHitTest(new Point(target.Center.X, target.Top + 1))).GetSelfAndVisualAncestors());
+            });
             Assert.Equal(
-                shell.StartSetups.Count - shell.StarterStackCount,
-                shell.StartSetups.Count(setup => Card(setup).IsEffectivelyVisible));
+                shell.Launchpad.Setups.Count - shell.Launchpad.OverflowCount,
+                shell.Launchpad.Setups.Count(setup => Card(setup).IsEffectivelyVisible));
             var row = BoundsIn(Named(window, "WelcomeSetupRow"), window);
             Assert.True(row.Left >= composer.Left - 0.5 && row.Right <= composer.Right + 0.5, $"setups {row} overhang the composer {composer}");
             Assert.InRange(Math.Abs(row.Center.X - composer.Center.X), 0, 1);
@@ -4975,12 +4982,12 @@ public sealed class MobileShellViewTests
             List<Button> Dial() => Named(window, "StarterDialItems").GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Classes.Contains("welcome-setup")).ToList();
             Tap(window, stack);
-            Assert.True(shell.IsStarterDialOpen);
+            Assert.True(shell.Launchpad.IsDialOpen);
             await SettleFramesAsync(window, frames: 30);
             var stackBounds = BoundsIn(stack, window);
             var dial = Dial();
-            Assert.Equal<object?>(shell.StarterDialItems, dial.Select(button => button.DataContext));
-            Assert.Contains("selected", dial.Single(button => ReferenceEquals(button.DataContext, shell.ActiveStartSetup)).Classes);
+            Assert.Equal<object?>(shell.Launchpad.Overflow, dial.Select(button => button.DataContext));
+            Assert.Contains("active", dial.Single(button => ReferenceEquals(button.DataContext, shell.Launchpad.ActiveSetup)).Classes);
             var raised = dial.Select(button => BoundsIn(button, window)).ToList();
             Assert.All(raised, bounds =>
             {
@@ -5006,7 +5013,7 @@ public sealed class MobileShellViewTests
                         && Math.Abs(hole.Rect.Width - capsule.Width) < 0.5 && Math.Abs(hole.Rect.Height - capsule.Height) < 0.5,
                 $"The scrim's hole {hole.Rect} isn't the stack's capsule {capsule}");
             Assert.Equal(capsule.Height / 2, hole.RadiusX, 1);
-            Assert.All(shell.StartSetups.Where(setup => Card(setup).IsEffectivelyVisible),
+            Assert.All(shell.Launchpad.Setups.Where(setup => Card(setup).IsEffectivelyVisible),
                 setup => Assert.False(hole.Rect.Intersects(InLayer(Card(setup))), $"{setup.Title} is left lit"));
 
             // A tap beside them folds them back.
@@ -5014,39 +5021,39 @@ public sealed class MobileShellViewTests
             window.MouseDown(new Point(layer.Left + 16, layer.Center.Y), MouseButton.Left);
             window.MouseUp(new Point(layer.Left + 16, layer.Center.Y), MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
-            Assert.False(shell.IsStarterDialOpen);
+            Assert.False(shell.Launchpad.IsDialOpen);
 
             // A tap on one starts the chat there and folds them; with the row's room held by the kept starters, it waits
             // in the stack, which keeps its light.
             Tap(window, stack);
             await SettleFramesAsync(window, frames: 30);
             var nearest = Dial()[0];
-            var fromDial = Assert.IsType<ChatStartSetup>(nearest.DataContext);
+            var fromDial = Assert.IsType<LaunchpadSetupItem>(nearest.DataContext);
             Tap(window, nearest);
-            Assert.False(shell.IsStarterDialOpen);
-            Assert.Same(fromDial, shell.ActiveStartSetup);
+            Assert.False(shell.Launchpad.IsDialOpen);
+            Assert.Same(fromDial, shell.Launchpad.ActiveSetup);
             await SettleFramesAsync(window);
             Assert.False(Card(fromDial).IsEffectivelyVisible);
-            Assert.Contains("selected", stack.Classes);
+            Assert.Contains("active", stack.Classes);
 
             // A kept starter tapped on the row is lit there, and carries its ⋯, and only it.
-            var picked = shell.StartSetups[0];
+            var picked = shell.Launchpad.Setups[0];
             Tap(window, Card(picked));
             await SettleFramesAsync(window);
-            Assert.Same(picked, shell.ActiveStartSetup);
-            Assert.DoesNotContain("selected", stack.Classes);
+            Assert.Same(picked, shell.Launchpad.ActiveSetup);
+            Assert.DoesNotContain("active", stack.Classes);
             var more = setups.GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Classes.Contains("welcome-setup-more")).ToList();
             var shown = Assert.Single(more, button => button.IsEffectivelyVisible);
             Assert.Same(picked, shown.DataContext);
             Assert.True(shown.Bounds.Height >= 48);
             Tap(window, shown);
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.Same(picked, shell.SetupSheetStarter);
-            shell.IsSetupSheetOpen = false;
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.Same(picked, shell.Launchpad.Editor.Starter);
+            shell.Launchpad.Editor.IsSheetOpen = false;
 
             // Holding another opens its sheet without starting the chat there.
-            var held = Card(shell.StartSetups.First(setup => setup != picked && Card(setup).IsEffectivelyVisible));
+            var held = Card(shell.Launchpad.Setups.First(setup => setup != picked && Card(setup).IsEffectivelyVisible));
             Assert.True(InputElement.GetIsHoldingEnabled(held));
             var centre = held.TranslatePoint(new Point(held.Bounds.Width / 2, held.Bounds.Height / 2), window)!.Value;
             window.MouseDown(centre, MouseButton.Left);
@@ -5056,10 +5063,10 @@ public sealed class MobileShellViewTests
                 binder: null, [HoldingState.Started, new Point(20, 20), PointerType.Touch, null], culture: null)!);
             window.MouseUp(centre, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.Same(held.DataContext, shell.SetupSheetStarter);
-            Assert.Same(picked, shell.ActiveStartSetup);
-            shell.IsSetupSheetOpen = false;
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.Same(held.DataContext, shell.Launchpad.Editor.Starter);
+            Assert.Same(picked, shell.Launchpad.ActiveSetup);
+            shell.Launchpad.Editor.IsSheetOpen = false;
 
             // A project picked in the composer shows dashed on the row, its pin in reach; its face opens the new starter
             // sheet, the starter's sheet filled from the draft, with its place to choose and Add at its foot.
@@ -5072,8 +5079,8 @@ public sealed class MobileShellViewTests
             Assert.True(row.Left >= composer.Left - 0.5 && row.Right <= composer.Right + 0.5, $"setups {row} overhang the composer {composer}");
             Tap(window, Named(window, "WelcomeDraftSetup"));
             await SettleFramesAsync(window, frames: 30);
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.True(shell.IsSetupSheetNew);
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.True(shell.Launchpad.Editor.IsNew);
             var startsIn = Named(window, "LaunchpadStarterPlace");
             Assert.True(startsIn.IsEffectivelyVisible);
             Assert.True(startsIn.Bounds.Height >= 48);
@@ -5095,29 +5102,29 @@ public sealed class MobileShellViewTests
             Assert.True(codingLumi.Bounds.Height >= 48);
             Tap(window, codingLumi);
             await SettleFramesAsync(window);
-            Assert.False(shell.IsChoosingStarterPlace);
+            Assert.False(shell.Launchpad.Editor.IsChoosingPlace);
             Assert.True(Named(window, "LaunchpadStarterName").IsEffectivelyVisible);
-            Assert.Equal("Coding Lumi", shell.SetupSheetStarter.PlaceTitle);
+            Assert.Equal("Coding Lumi", shell.Launchpad.Editor.Starter.PlaceTitle);
             Tap(window, startsIn);
             await SettleFramesAsync(window);
             Tap(window, justChat.GetVisualDescendants().OfType<Button>().First());
             await SettleFramesAsync(window);
-            Assert.False(shell.IsChoosingStarterPlace);
-            Assert.True(shell.SetupSheetStarter.IsJustChat);
-            shell.IsSetupSheetOpen = false;
+            Assert.False(shell.Launchpad.Editor.IsChoosingPlace);
+            Assert.True(shell.Launchpad.Editor.Starter.IsJustChat);
+            shell.Launchpad.Editor.IsSheetOpen = false;
 
             // With room for every starter, a round + ends the row instead of the stack.
-            shell.UseStartSetupCommand.Execute(shell.StartSetups.Single(setup => setup.Title == "Just chat"));
+            shell.Launchpad.Setups.Single(setup => setup.Title == "Just chat").SelectCommand.Execute(null);
             Layout(window, shell, 984, 1092);
             await SettleFramesAsync(window);
-            Assert.False(shell.HasStarterStack);
-            Assert.All(shell.StartSetups, setup => Assert.True(Card(setup).IsEffectivelyVisible));
+            Assert.False(shell.Launchpad.HasOverflow);
+            Assert.All(shell.Launchpad.Setups, setup => Assert.True(Card(setup).IsEffectivelyVisible));
             var plus = Named(window, "WelcomeNewStarter");
             Assert.True(plus.IsEffectivelyVisible);
             Assert.True(plus.Bounds.Height >= 48);
             Tap(window, plus);
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.True(shell.IsSetupSheetNew);
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.True(shell.Launchpad.Editor.IsNew);
         });
     }
 
@@ -5164,18 +5171,18 @@ public sealed class MobileShellViewTests
             shell.Connect.PairingCode = "123456";
             await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (!shell.HasLaunchpad && DateTime.UtcNow < deadline)
+            while (!shell.Launchpad.IsSupported && DateTime.UtcNow < deadline)
                 await Task.Delay(20);
-            Assert.True(shell.HasLaunchpad);
+            Assert.True(shell.Launchpad.IsSupported);
             Layout(window, shell, 412, 892);
             shell.IsDrawerOpen = false;
             await SettleFramesAsync(window);
 
             Button Card(string title) => Named(window, "WelcomeSetups").GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Name == "StartSetupCard" && button.DataContext is ChatStartSetup setup && setup.Title == title);
+                .Single(button => button.Name == "StartSetupCard" && button.DataContext is LaunchpadSetupItem setup && setup.Title == title);
 
             Tap(window, Card("UI dev"));
-            Assert.Equal("UI dev", shell.ActiveStartSetup?.Title);
+            Assert.Equal("UI dev", shell.Launchpad.ActiveSetup?.Title);
             shell.Chat.PromptText = message;
             Pump(window);
             var send = Named(window, "Composer").GetVisualDescendants().OfType<Button>()
@@ -5210,7 +5217,7 @@ public sealed class MobileShellViewTests
             Assert.True(next.IsEffectivelyVisible);
             Assert.True(next.IsEffectivelyEnabled);
             Tap(window, next);
-            Assert.Equal("Fixes", shell.ActiveStartSetup?.Title);
+            Assert.Equal("Fixes", shell.Launchpad.ActiveSetup?.Title);
             Assert.True(shell.Chat.UseWorktree);
         });
     }

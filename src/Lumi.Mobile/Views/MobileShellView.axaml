@@ -739,11 +739,10 @@
                        TextAlignment="Center" TextWrapping="Wrap" />
             <ItemsControl x:Name="LaunchpadNeedsYouList" ItemsSource="{Binding DisplayedNotifications}">
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:LaunchpadChat">
+                <DataTemplate x:DataType="vm:LaunchpadChatItem">
                   <Button Classes="sheet-item" AutomationProperties.Name="{Binding Title}"
                           AutomationProperties.HelpText="{Binding StateLabel}"
-                          Command="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).OpenNeedsYouChatCommand}"
-                          CommandParameter="{Binding}">
+                          Command="{Binding OpenCommand}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                       <Border Classes="notification-dot" Classes.waiting="{Binding IsWaiting}"
                               Width="7" Height="7" CornerRadius="4" VerticalAlignment="Center" />

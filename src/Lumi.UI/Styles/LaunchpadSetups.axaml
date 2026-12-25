@@ -4,6 +4,11 @@
         xmlns:ui="using:Lumi.UI">
   <!-- The setups on a new chat's composer (LaunchpadSetups), and the shelf its stack opens. -->
 
+  <!-- These buttons take the rim every button has on a desktop into their size, also in a shell whose own buttons have none. -->
+  <Style Selector="StackPanel#LaunchpadSetups Button, Border#LaunchpadShelfRoot Button">
+    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+  </Style>
+
   <!-- The starters row rides on the composer and folds into it once the chat starts; the fade does most of the fold.
        It is never wider than the composer: what doesn't fit gathers into the stack. Inside the clip it keeps room for
        a starter's ⋯ above the capsules and for their shadow below. -->

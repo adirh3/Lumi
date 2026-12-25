@@ -396,10 +396,9 @@ public sealed partial class MobileShellViewModel :
         SearchChatList = new ChatListViewModel(this);
         Chat = new MobileChatViewModel(this, _post);
         Library = new LibraryViewModel(this);
-        NewChatBrief = Strings.Get("NewChatBrief");
-        StartSetupsTitle = Strings.Get("UsualSetups");
-        // The phone's own starters until a PC sends its new chat.
-        RefreshLaunchpadStarters();
+        Launchpad = new LaunchpadViewModel(this);
+        Launchpad.PropertyChanged += OnLaunchpadChanged;
+        Launchpad.Editor.PropertyChanged += OnLaunchpadChanged;
         Connect = new ConnectViewModel(
             Client,
             Discovery,
@@ -414,7 +413,7 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.ChatActivated += OnChatActivated;
         ChatList.ChatRemoved += OnChatRemoved;
-        ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox);
+        ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox, OpenWaitingChat);
         ChatList.Rebuilt += RefreshOpenChatFamily;
         ChatList.Rebuilt += Chat.FollowLinkedChats;
         Chat.FindChat = ChatList.FindChat;
@@ -465,7 +464,7 @@ public sealed partial class MobileShellViewModel :
                 or nameof(MobileChatViewModel.IsWorking)
                 or nameof(MobileChatViewModel.IsLoading)
                 or nameof(MobileChatViewModel.CanChangeProjectSelection))
-                UseStartSetupCommand.NotifyCanExecuteChanged();
+                Launchpad.NotifyCanSelect();
             if (e.PropertyName is nameof(MobileChatViewModel.IsLoading)
                 or nameof(MobileChatViewModel.IsConfirmingTranscript)
                 or nameof(MobileChatViewModel.ChatId)
@@ -481,11 +480,11 @@ public sealed partial class MobileShellViewModel :
                 or nameof(MobileChatViewModel.Quality)
                 or nameof(MobileChatViewModel.UseWorktree)
                 or nameof(MobileChatViewModel.ChatId))
-                RefreshSetupSelection();
+                Launchpad.RefreshActiveSetup();
             if (e.PropertyName is nameof(MobileChatViewModel.ProjectValue))
-                RefreshLaunchpadScope();
-            if (e.PropertyName is nameof(MobileChatViewModel.Starters) && !HasLaunchpad)
-                RefreshLaunchpadStarters();
+                Launchpad.RefreshScope();
+            if (e.PropertyName is nameof(MobileChatViewModel.Starters) && !Launchpad.IsSupported)
+                Launchpad.RefreshSuggestions();
 
             if (e.PropertyName is nameof(MobileChatViewModel.IsEmpty))
                 OnPropertyChanged(nameof(IsWelcomeVisible));
@@ -1319,34 +1318,6 @@ public sealed partial class MobileShellViewModel :
         : "L";
 
     /// <summary>
-    /// The empty-state line. Time-adaptive like Claude's, and personal when the desktop has told us
-    /// who the user is — a greeting that knows the hour and your name reads as alive, and it is the
-    /// only text on an otherwise blank screen so it has to earn its place.
-    /// </summary>
-    public string Greeting
-    {
-        get
-        {
-            if (HasDesktopNewChat && !string.IsNullOrWhiteSpace(_desktopGreeting))
-                return _desktopGreeting;
-            var part = DateTime.Now.Hour switch
-            {
-                < 5 => Strings.Get("GreetingLateNight"),
-                < 12 => Strings.Get("GreetingMorning"),
-                < 18 => Strings.Get("GreetingAfternoon"),
-                _ => Strings.Get("GreetingEvening")
-            };
-
-            return string.IsNullOrWhiteSpace(UserName)
-                ? Strings.Get("GreetingWithoutName", part)
-                : Strings.Get("GreetingWithName", part, UserName);
-        }
-    }
-
-    /// <summary>The greeting split around the user's name, so the welcome can accent it as the desktop does.</summary>
-    public WelcomeGreeting GreetingParts => WelcomeGreeting.Split(Greeting, UserName);
-
-    /// <summary>
     /// Chat identity above the labelled project or assistant settings affordance.
     /// </summary>
     public string HeaderTitle => Chat.HasChat && !string.IsNullOrWhiteSpace(Chat.Title)
@@ -1553,8 +1524,7 @@ public sealed partial class MobileShellViewModel :
     {
         OnPropertyChanged(nameof(AccountName));
         OnPropertyChanged(nameof(UserInitial));
-        OnPropertyChanged(nameof(Greeting));
-        OnPropertyChanged(nameof(GreetingParts));
+        Launchpad.RefreshGreeting();
     }
 
     /// <summary>
@@ -2539,8 +2509,9 @@ public sealed partial class MobileShellViewModel :
             var margin = SafeAreaSheetMargin;
             var left = HasListBeside ? NavigationLeadingWidth + HingeGapWidth + SheetGap : margin.Left;
             var bottom = margin.Bottom + (Layout.Height - UsableContentHeight);
-            // The sheet mirrors its margins in RTL, but the drawer and hinge stay on the physical left.
-            return Strings.UiFlowDirection == FlowDirection.RightToLeft
+            // The sheet mirrors its margins in RTL, but a phone's drawer and hinge stay on the physical left. A desktop's
+            // window mirrors its list too.
+            return Strings.UiFlowDirection == FlowDirection.RightToLeft && !IsDesktopHub
                 ? new Thickness(margin.Right, margin.Top, left, bottom)
                 : new Thickness(left, margin.Top, margin.Right, bottom);
         }
@@ -2566,7 +2537,7 @@ public sealed partial class MobileShellViewModel :
     /// <para>Hiding the parts individually left the orb and greeting behind, which is what the
     /// composer then collided with. This is one decision for the whole panel.</para>
     /// </summary>
-    public bool HasWelcomeSpace => Layout.Height >= 500;
+    public bool HasWelcomeSpace => IsDesktopHub || Layout.Height >= 500;
 
     public bool IsWelcomeVisible => Chat.IsEmpty && !IsKeyboardOpen && HasWelcomeSpace;
 
