@@ -1414,35 +1414,41 @@ public sealed class ChatOrchestrationServiceTests
     [Fact]
     public async Task WaitForExternalTurnCompletionAsync_CompletesAtReplyFinishedWhileBackgroundSessionWorkRemainsActive()
     {
-        var chat = new Chat { Title = "Background worker" };
-        var events = new ChatEventHub();
-        var busy = false;
-        var lifecycleEvents = new List<ChatLifecycleEvent>();
-        events.EventPublished += lifecycleEvents.Add;
+        // On the UI thread, as in the app: a chat stops running just before its reply is announced, and only the
+        // announcement tells a finished reply from one that was cut short.
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var chat = new Chat { Title = "Background worker" };
+            var events = new ChatEventHub();
+            var busy = false;
+            var lifecycleEvents = new List<ChatLifecycleEvent>();
+            events.EventPublished += lifecycleEvents.Add;
 
-        var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
-            chat,
-            events,
-            isStillBusy: () => busy,
-            dispatchAsync: markTurnStarted =>
-            {
-                chat.IsRunning = true;
-                chat.IsSessionActive = true;
-                busy = true;
-                markTurnStarted();
-                return Task.CompletedTask;
-            },
-            CancellationToken.None);
+            var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+                chat,
+                events,
+                isStillBusy: () => busy,
+                dispatchAsync: markTurnStarted =>
+                {
+                    chat.IsRunning = true;
+                    chat.IsSessionActive = true;
+                    busy = true;
+                    markTurnStarted();
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None);
 
-        // Mirrors AssistantIdleEvent finalizing the reply while a background subagent or shell keeps the session active.
-        busy = false;
-        chat.IsRunning = false;
-        events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Completed);
+            // Mirrors AssistantIdleEvent finalizing the reply while a background subagent or shell keeps the session active.
+            busy = false;
+            chat.IsRunning = false;
+            events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Completed);
 
-        var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
-        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed, outcome.Kind);
-        Assert.True(chat.IsSessionActive);
-        Assert.DoesNotContain(lifecycleEvents, e => e.EventType == ChatLifecycleEventTypes.Idle);
+            var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed, outcome.Kind);
+            Assert.True(chat.IsSessionActive);
+            Assert.DoesNotContain(lifecycleEvents, e => e.EventType == ChatLifecycleEventTypes.Idle);
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -1602,8 +1608,7 @@ public sealed class ChatOrchestrationServiceTests
             try
             {
                 var dataStore = new DataStore(data);
-                await using var copilot = new CopilotService();
-                using var chatVm = new ChatViewModel(dataStore, copilot);
+                using var chatVm = new ChatViewModel(dataStore, TestCopilot.Shared);
                 await chatVm.LoadChatAsync(chat);
 
                 // Seed live runtime state as SendExternalMessageAsync does when a turn is in flight.

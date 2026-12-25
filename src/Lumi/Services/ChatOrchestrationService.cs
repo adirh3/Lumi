@@ -709,7 +709,17 @@ public sealed partial class ChatOrchestrationService : IDisposable
 
         if (!shouldWait)
         {
-            await Task.WhenAny(accepted.Task, runTask).ConfigureAwait(false);
+            // A caller that follows the turn has to be there when it starts, so only the others can stop waiting for it.
+            var stopWaiting = onTurnStarted is null ? cancellationToken : CancellationToken.None;
+            try
+            {
+                await Task.WhenAny(accepted.Task, runTask).WaitAsync(stopWaiting).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return DescribeStoppedWaiting(chat);
+            }
+
             if (!accepted.Task.IsCompleted && (await runTask.ConfigureAwait(false)).DispatchError is { } refusal)
                 return $"Chat {Quote(chat.Title)} did not take the message: {refusal}";
 
@@ -737,7 +747,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         }
         catch (OperationCanceledException)
         {
-            return $"Stopped waiting on chat {Quote(chat.Title)}; it continues running in the background.";
+            return DescribeStoppedWaiting(chat);
         }
         catch (Exception ex)
         {
@@ -749,6 +759,9 @@ public sealed partial class ChatOrchestrationService : IDisposable
 
         return await InvokeUiAsync(() => DescribeReply(chat, result)).ConfigureAwait(false);
     }
+
+    private static string DescribeStoppedWaiting(Chat chat)
+        => $"Stopped waiting on chat {Quote(chat.Title)}; it continues running in the background.";
 
     // ── active chat controls ────────────────────────────────────────────────
 
@@ -1206,7 +1219,10 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 return new ExternalTurnOutcome(ExternalTurnOutcomeKind.Interrupted, Loc.Get("Chat_Paused"));
             if (wasStopRequested?.Invoke() ?? false)
                 return new ExternalTurnOutcome(ExternalTurnOutcomeKind.Interrupted, Loc.Status_RunStopped);
-            return new ExternalTurnOutcome(ExternalTurnOutcomeKind.Completed);
+
+            // A reply that completes says so through ReplyFinished or idle. Without either, the turn was cut
+            // short, for example by a reconnect, and what it wrote so far isn't the whole answer.
+            return new ExternalTurnOutcome(ExternalTurnOutcomeKind.Interrupted);
         }
 
         void TryCompleteIfSettled()
@@ -1312,7 +1328,10 @@ public sealed partial class ChatOrchestrationService : IDisposable
         void OnExecutorPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (string.IsNullOrEmpty(e.PropertyName)
-                || e.PropertyName is nameof(ChatViewModel.IsBusy) or nameof(ChatViewModel.IsStreaming))
+                || e.PropertyName is nameof(ChatViewModel.IsBusy)
+                    or nameof(ChatViewModel.IsStreaming)
+                    // Raised when a pause or a stop has finished, after the chat's own state last changed.
+                    or nameof(ChatViewModel.IsSessionActive))
             {
                 ScheduleSettledFallbackCheck();
             }
