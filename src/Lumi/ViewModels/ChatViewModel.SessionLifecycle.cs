@@ -2893,7 +2893,8 @@ public partial class ChatViewModel
                     });
                     break;
 
-                case SessionUsageInfoEvent sessionUsage:
+                // An agent has a context of its own, which says nothing of how full the chat's is.
+                case SessionUsageInfoEvent sessionUsage when IsRootAgentEvent(evt):
                     Dispatcher.UIThread.Post(() =>
                     {
                         var currentTokens = NormalizeTokenCount(sessionUsage.Data.CurrentTokens);
