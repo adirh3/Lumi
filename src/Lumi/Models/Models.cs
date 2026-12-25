@@ -841,6 +841,7 @@ public sealed class ByokModel : INotifyPropertyChanged
     private bool _isEnabled = true;
     private bool _supportsReasoningEffort;
     private bool? _supportsVision;
+    private bool? _supportsVisionOverride;
     private List<string> _supportedReasoningEfforts = [];
     private string? _defaultReasoningEffort;
     private int? _defaultContextWindowTokens;
@@ -893,6 +894,17 @@ public sealed class ByokModel : INotifyPropertyChanged
     {
         get => _supportsVision;
         set { if (!Nullable.Equals(_supportsVision, value)) { _supportsVision = value; OnPropertyChanged(nameof(SupportsVision)); } }
+    }
+
+    /// <summary>
+    /// The user's own On/Off choice for image inputs, or <c>null</c> to follow <see cref="SupportsVision"/>.
+    /// Kept apart from it so a catalog refresh and the user's choice never overwrite each other.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SupportsVisionOverride
+    {
+        get => _supportsVisionOverride;
+        set { if (!Nullable.Equals(_supportsVisionOverride, value)) { _supportsVisionOverride = value; OnPropertyChanged(nameof(SupportsVisionOverride)); } }
     }
 
     /// <summary>An explicit opt-out from reasoning controls on models with provider defaults.</summary>

@@ -108,6 +108,7 @@ internal static class AppDataSnapshotFactory
                         IsEnabled = m.IsEnabled,
                         SupportsReasoningEffort = m.SupportsReasoningEffort,
                         SupportsVision = m.SupportsVision,
+                        SupportsVisionOverride = m.SupportsVisionOverride,
                         ReasoningEffortDisabled = m.ReasoningEffortDisabled,
                         SupportedReasoningEfforts = m.SupportedReasoningEfforts?.ToList() ?? [],
                         DefaultReasoningEffort = m.DefaultReasoningEffort,

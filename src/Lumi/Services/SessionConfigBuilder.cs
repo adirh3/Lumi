@@ -323,36 +323,36 @@ public sealed class LightweightSessionOptions
             ReasoningEffort = string.IsNullOrWhiteSpace(reasoningEffort) ? null : reasoningEffort,
             ReasoningSummary = DefaultReasoningSummary,
             ContextTier = CreateContextTier(contextTier),
-            ModelCapabilities = WithEffectivePromptTokens(capabilities, byokModel),
+            ModelCapabilities = CreateSessionLimits(capabilities, byokModel),
             AutoTier = CopilotModelCatalog.GetAutoTier(selection),
             ResetAutoTier = CopilotAccountSelection.ModelOf(selection) == "auto"
         };
 #pragma warning restore GHCP001
     }
 
-    private static ModelCapabilitiesOverride? WithEffectivePromptTokens(
+    /// <summary>
+    /// The token limits that go with the context size chosen for a session. Everything else is left out: the
+    /// runtime applies this to the session's sub-agents too, and the session's catalog already has what each model
+    /// supports and its own prompt limit.
+    /// </summary>
+    private static ModelCapabilitiesOverride? CreateSessionLimits(
         ModelCapabilitiesOverride? capabilities,
         ByokModel? byokModel)
     {
-        if (capabilities is null || byokModel is null)
-            return capabilities;
-
-        var maxPrompt = ResolveEffectiveMaxPromptTokens(
-            byokModel.MaxPromptTokens,
-            ResolveMaxContextWindowTokens(capabilities),
-            byokModel.MaxOutputTokens);
-        if (maxPrompt is null)
-            return capabilities;
+        if (capabilities?.Limits is not { } limits || byokModel is null)
+            return null;
 
         return new ModelCapabilitiesOverride
         {
-            Supports = capabilities.Supports,
             Limits = new ModelCapabilitiesOverrideLimits
             {
-                MaxContextWindowTokens = capabilities.Limits?.MaxContextWindowTokens,
-                MaxPromptTokens = maxPrompt,
-                MaxOutputTokens = capabilities.Limits?.MaxOutputTokens,
-                Vision = capabilities.Limits?.Vision
+                MaxContextWindowTokens = limits.MaxContextWindowTokens,
+                MaxPromptTokens = ResolveEffectiveMaxPromptTokens(
+                    byokModel.MaxPromptTokens,
+                    ResolveMaxContextWindowTokens(capabilities),
+                    byokModel.MaxOutputTokens),
+                MaxOutputTokens = limits.MaxOutputTokens,
+                Vision = limits.Vision
             }
         };
     }

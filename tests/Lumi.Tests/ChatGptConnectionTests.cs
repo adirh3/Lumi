@@ -142,7 +142,7 @@ public sealed class ChatGptConnectionTests
         var sibling = Assert.Single(config.Inference.Models!, m => m.Id == textOnly.Id);
         Assert.Equal(128_000, sibling.MaxContextWindowTokens);
         Assert.Equal(128_000, sibling.MaxPromptTokens);
-        Assert.Null(sibling.Capabilities?.Supports?.Vision);
+        Assert.False(sibling.Capabilities?.Supports?.Vision);
 
         var snapshot = AppDataSnapshotFactory.CreateIndexSnapshot(new AppData { Settings = settings });
         Assert.Equal(false, snapshot.Settings.ByokModels.Single(m => m.Id == textOnly.Id).SupportsVision);
@@ -173,7 +173,8 @@ public sealed class ChatGptConnectionTests
         Assert.Equal(272_000, defaultOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
         Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxPromptTokens);
         Assert.Equal(922_000, longOpts.ModelCapabilities?.Limits?.MaxContextWindowTokens);
-        Assert.True(longOpts.ModelCapabilities?.Supports?.Vision);
+        // The runtime would apply this model's answers to the session's sub-agents, whatever their own model.
+        Assert.Null(longOpts.ModelCapabilities?.Supports);
 
         // Explicit MaxPromptTokens still wins over the derived context window.
         model.MaxPromptTokens = 100_000;
@@ -181,6 +182,13 @@ public sealed class ChatGptConnectionTests
             ByokConfigHelper.BuildModelToken(model), "high", ModelContextWindowTiers.LongContext,
             ByokConfigHelper.BuildModelCapabilitiesOverride(model, ModelContextWindowTiers.LongContext), model);
         Assert.Equal(100_000, capped.ModelCapabilities?.Limits?.MaxPromptTokens);
+
+        // Without a context size, that limit stays in the session's catalog, so sub-agents keep their own.
+        model.DefaultContextWindowTokens = model.LongContextWindowTokens = null;
+        var promptLimitOnly = SessionConfigBuilder.CreateSetModelOptions(
+            ByokConfigHelper.BuildModelToken(model), "high", null,
+            ByokConfigHelper.BuildModelCapabilitiesOverride(model, null), model);
+        Assert.Null(promptLimitOnly.ModelCapabilities);
     }
 
     internal static ByokEndpoint ChatGptEndpoint(string id) => new()
