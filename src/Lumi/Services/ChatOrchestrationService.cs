@@ -1056,6 +1056,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         // continuation resumes on the captured UI SynchronizationContext.
         await Task.Yield();
         Guid? delegatedUserMessageId = null;
+        IReadOnlyList<ChatMessage>? turnMessages = null;
         try
         {
             if (_sendOverride is { } send)
@@ -1130,11 +1131,23 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 },
                 onDispatched: () => _submitting.TryRemove(chat.Id, out _),
                 isStopping: () => executor.IsStoppingChat(chat.Id),
-                wasStopRequested: () => executor.WasStopRequested(chat.Id)).ConfigureAwait(true);
+                wasStopRequested: () => executor.WasStopRequested(chat.Id),
+                onReplyEnded: kind =>
+                {
+                    turnMessages = GetTurnMessages(chat, delegatedUserMessageId, priorMessageIds);
+                    // A pause or a stop can end the wait before the text it cut short joins the chat's messages.
+                    if (kind == ExternalTurnOutcomeKind.Interrupted
+                        && executor.GetStreamingAssistantMessage(chat.Id) is { } partial
+                        && !turnMessages.Contains(partial))
+                    {
+                        turnMessages = [.. turnMessages, partial];
+                    }
+                }).ConfigureAwait(true);
             return new OrchestratedRunResult(
                 outcome,
                 DelegatedUserMessageId: delegatedUserMessageId,
-                PriorMessageIds: priorMessageIds);
+                PriorMessageIds: priorMessageIds,
+                TurnMessages: turnMessages);
         }
         catch (OperationCanceledException)
         {
@@ -1198,13 +1211,26 @@ public sealed partial class ChatOrchestrationService : IDisposable
         Func<Action<Guid>, Action>? subscribeModelSwitchChanged = null,
         Action? onDispatched = null,
         Func<bool>? isStopping = null,
-        Func<bool>? wasStopRequested = null)
+        Func<bool>? wasStopRequested = null,
+        Action<ExternalTurnOutcomeKind>? onReplyEnded = null)
     {
         var turnStarted = false;
         var dispatchFinished = false;
         var waitEnded = false;
         var pendingFallbackCheck = 0;
         var turnCompleted = new TaskCompletionSource<ExternalTurnOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        void Complete(ExternalTurnOutcome outcome)
+        {
+            if (turnCompleted.Task.IsCompleted)
+                return;
+
+            // A message queued behind the reply starts the next turn right after this. A failed turn starts none, and
+            // its error card is still to come.
+            if (outcome.Kind != ExternalTurnOutcomeKind.Failed)
+                onReplyEnded?.Invoke(outcome.Kind);
+            turnCompleted.TrySetResult(outcome);
+        }
 
         bool IsSettledWithoutLifecycleEvent()
             => !chat.IsRunning
@@ -1233,7 +1259,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 && !turnCompleted.Task.IsCompleted
                 && IsSettledWithoutLifecycleEvent())
             {
-                turnCompleted.TrySetResult(ClassifySettledOutcome());
+                Complete(ClassifySettledOutcome());
             }
         }
 
@@ -1279,7 +1305,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 return;
             }
 
-            turnCompleted.TrySetResult(new ExternalTurnOutcome(
+            Complete(new ExternalTurnOutcome(
                 kind == ChatReplyCompletionKind.Interrupted
                     ? ExternalTurnOutcomeKind.Interrupted
                     : ExternalTurnOutcomeKind.Completed,
@@ -1296,11 +1322,11 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 if (isSwitchingModel?.Invoke() ?? false)
                     return;
 
-                turnCompleted.TrySetResult(new ExternalTurnOutcome(ExternalTurnOutcomeKind.Interrupted, evt.Detail));
+                Complete(new ExternalTurnOutcome(ExternalTurnOutcomeKind.Interrupted, evt.Detail));
             }
             else if (string.Equals(evt.EventType, ChatLifecycleEventTypes.Error, StringComparison.Ordinal))
             {
-                turnCompleted.TrySetResult(new ExternalTurnOutcome(ExternalTurnOutcomeKind.Failed, evt.Detail));
+                Complete(new ExternalTurnOutcome(ExternalTurnOutcomeKind.Failed, evt.Detail));
             }
             else if (string.Equals(evt.EventType, ChatLifecycleEventTypes.Idle, StringComparison.Ordinal))
             {
@@ -1310,7 +1336,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 var outcomeKind = chat.IsPaused || (wasStopRequested?.Invoke() ?? false)
                     ? ExternalTurnOutcomeKind.Interrupted
                     : ExternalTurnOutcomeKind.Completed;
-                turnCompleted.TrySetResult(new ExternalTurnOutcome(outcomeKind, evt.Detail));
+                Complete(new ExternalTurnOutcome(outcomeKind, evt.Detail));
             }
         }
 
@@ -1358,12 +1384,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
             if (!Volatile.Read(ref turnStarted))
                 return new ExternalTurnOutcome(ExternalTurnOutcomeKind.Queued);
 
-            if (turnCompleted.Task.IsCompleted)
-                return await turnCompleted.Task.ConfigureAwait(true);
-
-            if (IsSettledWithoutLifecycleEvent())
-                return ClassifySettledOutcome();
-
+            TryCompleteIfSettled();
             return await turnCompleted.Task.WaitAsync(token).ConfigureAwait(true);
         }
         finally
@@ -1411,9 +1432,10 @@ public sealed partial class ChatOrchestrationService : IDisposable
         return RemoteChatSender.AuthorFor(source?.Title);
     }
 
-    private static IReadOnlyList<ChatMessage> GetScopedTurnMessages(Chat chat, OrchestratedRunResult result)
+    private static IReadOnlyList<ChatMessage> GetTurnMessages(
+        Chat chat, Guid? delegatedUserMessageId, IReadOnlySet<Guid>? priorMessageIds)
     {
-        if (result.DelegatedUserMessageId is { } delegatedId)
+        if (delegatedUserMessageId is { } delegatedId)
         {
             for (var i = chat.Messages.Count - 1; i >= 0; i--)
             {
@@ -1436,7 +1458,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
             return [];
         }
 
-        if (result.PriorMessageIds is { } priorIds)
+        if (priorMessageIds is { } priorIds)
             return chat.Messages.Where(m => !priorIds.Contains(m.Id)).ToList();
 
         return [];
@@ -1451,7 +1473,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
 
     private static string DescribeReply(Chat chat, OrchestratedRunResult result)
     {
-        var scoped = GetScopedTurnMessages(chat, result);
+        var scoped = result.TurnMessages ?? GetTurnMessages(chat, result.DelegatedUserMessageId, result.PriorMessageIds);
         var replyIndex = -1;
         var errorIndex = -1;
         for (var i = scoped.Count - 1; i >= 0; i--)
@@ -1740,7 +1762,8 @@ public sealed partial class ChatOrchestrationService : IDisposable
         ExternalTurnOutcome Outcome,
         string? DispatchError = null,
         Guid? DelegatedUserMessageId = null,
-        IReadOnlySet<Guid>? PriorMessageIds = null);
+        IReadOnlySet<Guid>? PriorMessageIds = null,
+        IReadOnlyList<ChatMessage>? TurnMessages = null);
 
     private sealed record OrchestrationRun(DateTimeOffset StartedAt, ChatViewModel Executor, Task<OrchestratedRunResult> Task);
 

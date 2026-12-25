@@ -1411,6 +1411,44 @@ public sealed class ChatOrchestrationServiceTests
         Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed, outcome.Kind);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaitForExternalTurnCompletionAsync_EndsForATurnStoppedDuringDispatchOnceTheChatIsFree(bool isStopping)
+    {
+        var chat = new Chat { Title = "Stopped worker" };
+        var executorState = new FakeExecutorState();
+        var repliesRead = 0;
+
+        var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            new ChatEventHub(),
+            isStillBusy: () => false,
+            dispatchAsync: markTurnStarted =>
+            {
+                // Stopped before Copilot answers the send, so no event is left to end the wait.
+                markTurnStarted();
+                return Task.CompletedTask;
+            },
+            CancellationToken.None,
+            executorState: executorState,
+            isStopping: () => isStopping,
+            wasStopRequested: () => true,
+            onReplyEnded: _ => repliesRead++);
+
+        if (isStopping)
+        {
+            await Task.Delay(25);
+            Assert.False(waitTask.IsCompleted);
+            isStopping = false;
+            executorState.RaiseStopFinished();
+        }
+
+        var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, outcome.Kind);
+        Assert.Equal(1, repliesRead);
+    }
+
     [Fact]
     public async Task WaitForExternalTurnCompletionAsync_CompletesAtReplyFinishedWhileBackgroundSessionWorkRemainsActive()
     {
@@ -1767,6 +1805,9 @@ public sealed class ChatOrchestrationServiceTests
         private bool _isStreaming;
 
         public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void RaiseStopFinished()
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChatViewModel.IsSessionActive)));
 
         public bool IsBusy
         {
