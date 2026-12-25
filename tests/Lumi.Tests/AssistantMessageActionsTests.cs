@@ -280,8 +280,8 @@ public sealed class AssistantMessageActionsTests
                 Assert.True(actions.IsEffectivelyVisible);
                 Assert.True(actions.IsHitTestVisible);
                 Assert.Equal(initialHeight, message.Bounds.Height);
-                Assert.False(FindButton(message, "PART_EditButton").IsVisible);
-                Assert.False(FindButton(message, "PART_RegenerateButton").IsVisible);
+                Assert.DoesNotContain(message.GetVisualDescendants().OfType<Button>(),
+                    static button => button.Name is "PART_EditButton" or "PART_RegenerateButton");
                 Assert.True(FindButton(message, "PART_CopyButton").IsVisible);
                 Assert.True(FindButton(message, "PART_ReplyButton").IsVisible);
                 Assert.True(FindButton(message, "PART_MoreButton").IsVisible);

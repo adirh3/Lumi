@@ -750,6 +750,28 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    /// <summary>Agents call the model several times a minute. What each call used says nothing of the chat, which phones would read again.</summary>
+    [Fact]
+    public async Task WhatAModelCallUsedIsNoNewsOfTheChat()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(() =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            var changes = 0;
+            host.ViewModel.PropertyChanged += (_, args) => changes += args.PropertyName == nameof(ChatViewModel.CurrentChat) ? 1 : 0;
+
+            rpc.Emit(new AssistantUsageEvent { Data = new AssistantUsageData { Model = "gpt-6-luna", InputTokens = 1200, OutputTokens = 34 } });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal((1200, 34), (host.ViewModel.TotalInputTokens, host.ViewModel.TotalOutputTokens));
+            Assert.Equal((1200, 34), (host.Chat.TotalInputTokens, host.Chat.TotalOutputTokens));
+            Assert.Equal(0, changes);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task StopDuringManualCompaction_WaitsForCompactionTermination()
     {

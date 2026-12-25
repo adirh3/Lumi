@@ -2889,7 +2889,6 @@ public partial class ChatViewModel
                         {
                             TotalInputTokens = runtime.TotalInputTokens;
                             TotalOutputTokens = runtime.TotalOutputTokens;
-                            OnPropertyChanged(nameof(CurrentChat));
                         }
                     });
                     break;

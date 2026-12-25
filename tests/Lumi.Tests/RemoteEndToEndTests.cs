@@ -3172,89 +3172,107 @@ public sealed class RemoteEndToEndTests
 
     /// <summary>
     /// Agents take several steps a second and write on in between, and none of it shows on a phone. It asks for nothing until
-    /// a row it does show changes: an agent's own line, a file one announces, an agent that is done.
+    /// a row it does show changes: an agent's own line, a file one announces, a question one asks, an agent that is done.
     /// </summary>
     [Fact]
-    public Task WhatAgentsDoReachesAPhoneOnceItShows() => RunAsync(async rig =>
+    public async Task WhatAgentsDoReachesAPhoneOnceItShows()
     {
-        await PairAsync(rig);
-        await WaitAsync(() => rig.Shell.IsConnected, "the event stream to attach");
-        var chat = Assert.Single(rig.DataStore.Data.Chats);
-        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
-        GetPrivateField<Dictionary<Guid, ChatRuntimeState>>(rig.Main.ChatVM, "_runtimeStates")[chat.Id] =
-            new ChatRuntimeState { Chat = chat, IsBusy = true, TurnInProgress = true };
-        rig.Main.ChatVM.IsBusy = true;
-        var agents = Enumerable.Range(0, 2).Select(index => Add(new ChatMessage
+        using var store = new ChatStore(Path.Combine(TestProfile.Root, $"remote-agents-{Guid.NewGuid():N}.db"));
+        await RunAsync(async rig =>
         {
-            Role = "tool", ToolName = "task", ToolCallId = $"agent{index}", ToolStatus = "InProgress", Content = Run(index, "")
-        })).ToList();
-        rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
-        await WaitAsync(() => Lines().Count == 2, "the agents");
-        await WaitAsync(() => rig.Server.EventHub?.HasChatSubscriber(chat.Id) == true, "the phone's subscription");
-        // The first step leads to a look at what shows.
-        Step(0);
-        var asked = await SettleAsync(Asked);
-
-        for (var step = 1; step < 20; step++)
-        {
-            var row = Step(step);
-            agents[step % 2].Message.Content = Run(step % 2, new string('w', step * 40));
-            agents[step % 2].NotifyContentChanged();
-            await Task.Delay(20);
-            row.Message.ToolOutput = "using System;";
-            row.Message.ToolStatus = "Completed";
-            row.NotifyToolStatusChanged();
-            await Task.Delay(20);
-        }
-        await Task.Delay(400);
-        Assert.Equal(asked, Asked());
-
-        Add(new ChatMessage { Role = "tool", ToolName = "report_intent", ToolCallId = "intent", ParentToolCallId = "agent1", ToolStatus = "Completed", Content = """{"intent":"Reading the parser"}""" });
-        await WaitAsync(() => Lines()[1].Title == "Reading the parser", "what an agent is at");
-        var file = Path.Combine(TestProfile.Root, $"races-{Guid.NewGuid():N}.md");
-        await File.WriteAllTextAsync(file, "# Races");
-        try
-        {
-            Add(new ChatMessage
+            var chat = Assert.Single(rig.DataStore.Data.Chats);
+            await rig.DataStore.SaveChatAsync(chat);
+            await PairAsync(rig);
+            await WaitAsync(() => rig.Shell.IsConnected, "the event stream to attach");
+            Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+            GetPrivateField<Dictionary<Guid, ChatRuntimeState>>(rig.Main.ChatVM, "_runtimeStates")[chat.Id] =
+                new ChatRuntimeState { Chat = chat, IsBusy = true, TurnInProgress = true };
+            rig.Main.ChatVM.IsBusy = true;
+            var agents = Enumerable.Range(0, 2).Select(index => Add(new ChatMessage
             {
-                Role = "tool", ToolName = "announce_file", ToolCallId = "file", ParentToolCallId = "agent0", ToolStatus = "Completed",
-                Content = JsonSerializer.Serialize(new { filePath = file })
-            });
-            await WaitAsync(() => rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<FileItemViewModel>().Any(), "its file");
-        }
-        finally { File.Delete(file); }
-        agents[0].Message.ToolStatus = "Completed";
-        agents[0].NotifyToolStatusChanged();
-        await WaitAsync(() => Lines()[0].Status == StrataAiToolCallStatus.Completed, "the agent to be done");
-        Assert.InRange(Asked() - asked, 3, 8);
+                Role = "tool", ToolName = "task", ToolCallId = $"agent{index}", ToolStatus = "InProgress", Content = Run(index, "")
+            })).ToList();
+            rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+            await WaitAsync(() => Lines().Count == 2, "the agents");
+            await WaitAsync(() => rig.Server.EventHub?.HasChatSubscriber(chat.Id) == true, "the phone's subscription");
+            // The first step leads to a look at what shows.
+            Step(0);
+            await rig.DataStore.SaveChatAsync(chat);
+            var asked = await SettleAsync(Asked);
 
-        int Asked() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript);
-        List<AgentRunViewModel> Lines() =>
-            rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AgentGroupViewModel>().SelectMany(group => group.Subagents).ToList();
-        static string Run(int index, string words) => JsonSerializer.Serialize(new
+            for (var step = 1; step < 20; step++)
+            {
+                var row = Step(step);
+                agents[step % 2].Message.Content = Run(step % 2, new string('w', step * 40));
+                agents[step % 2].NotifyContentChanged();
+                await Task.Delay(20);
+                row.Message.ToolOutput = "using System;";
+                row.Message.ToolStatus = "Completed";
+                row.NotifyToolStatusChanged();
+                // What an agent's command printed is saved as it ends.
+                await rig.DataStore.SaveChatAsync(chat);
+                await Task.Delay(20);
+            }
+            await Task.Delay(400);
+            Assert.Equal(asked, Asked());
+
+            Add(new ChatMessage { Role = "tool", ToolName = "report_intent", ToolCallId = "intent", ParentToolCallId = "agent1", ToolStatus = "Completed", Content = """{"intent":"Reading the parser"}""" });
+            await WaitAsync(() => Lines()[1].Title == "Reading the parser", "what an agent is at");
+            var file = Path.Combine(TestProfile.Root, $"races-{Guid.NewGuid():N}.md");
+            await File.WriteAllTextAsync(file, "# Races");
+            try
+            {
+                Add(new ChatMessage
+                {
+                    Role = "tool", ToolName = "announce_file", ToolCallId = "file", ParentToolCallId = "agent0", ToolStatus = "Completed",
+                    Content = JsonSerializer.Serialize(new { filePath = file })
+                });
+                await WaitAsync(() => rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<FileItemViewModel>().Any(), "its file");
+            }
+            finally { File.Delete(file); }
+            var question = Add(new ChatMessage
+            {
+                Role = "tool", ToolName = "ask_question", ToolCallId = "question", ParentToolCallId = "agent0", ToolStatus = "InProgress",
+                QuestionId = "which", QuestionText = "Which parser?", QuestionOptions = """["Old","New"]"""
+            });
+            await WaitAsync(() => Asks() is { IsPending: true }, "what it asks");
+            // Answered on the PC.
+            question.Message.ToolOutput = "User answered: New";
+            question.Message.ToolStatus = "Completed";
+            question.NotifyToolStatusChanged();
+            await WaitAsync(() => Asks() is { IsAnswered: true }, "the answer");
+            agents[0].Message.ToolStatus = "Completed";
+            agents[0].NotifyToolStatusChanged();
+            await WaitAsync(() => Lines()[0].Status == StrataAiToolCallStatus.Completed, "the agent to be done");
+            Assert.InRange(Asked() - asked, 5, 12);
+
+            int Asked() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript);
+            QuestionItemViewModel? Asks() => rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>().SingleOrDefault();
+            List<AgentRunViewModel> Lines() =>
+                rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AgentGroupViewModel>().SelectMany(group => group.Subagents).ToList();
+            static string Run(int index, string words) => JsonSerializer.Serialize(new
+            {
+                description = $"Look for races {index}", agentName = "explore", prompt = "List them all.", transcript = words
+            });
+            ChatMessageViewModel Step(int step) => Add(new ChatMessage
+            {
+                Role = "tool", ToolName = "view", ToolCallId = $"step{step}", ParentToolCallId = $"agent{step % 2}", ToolStatus = "InProgress",
+                Content = $$"""{"path":"C:\\repo\\File{{step}}.cs"}"""
+            });
+            ChatMessageViewModel Add(ChatMessage message)
+            {
+                chat.Messages.Add(message);
+                var row = new ChatMessageViewModel(message);
+                rig.Main.ChatVM.Messages.Add(row);
+                return row;
+            }
+        },
+        seed: data => data.Chats.Add(new Chat
         {
-            description = $"Look for races {index}", agentName = "explore", prompt = "List them all.", transcript = words
-        });
-        ChatMessageViewModel Step(int step) => Add(new ChatMessage
-        {
-            Role = "tool", ToolName = "view", ToolCallId = $"step{step}", ParentToolCallId = $"agent{step % 2}", ToolStatus = "InProgress",
-            Content = $$"""{"path":"C:\\repo\\File{{step}}.cs"}"""
-        });
-        ChatMessageViewModel Add(ChatMessage message)
-        {
-            chat.Messages.Add(message);
-            var row = new ChatMessageViewModel(message);
-            rig.Main.ChatVM.Messages.Add(row);
-            return row;
-        }
-    },
-    seed: data =>
-    {
-        var chat = new Chat { Title = "At work", UpdatedAt = DateTimeOffset.Now };
-        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Look for races" });
-        chat.MessageCount = 1;
-        data.Chats.Add(chat);
-    });
+            Title = "At work", UpdatedAt = DateTimeOffset.Now, Messages = [new ChatMessage { Role = "user", Content = "Look for races" }]
+        }),
+        chatStore: store);
+    }
 
     /// <summary>An answer lists its sources as the PC does. Their excerpts are for older phones, which ask for them.</summary>
     [Fact]

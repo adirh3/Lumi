@@ -408,7 +408,7 @@ public partial class DataStore
             await DeleteChatFileAsync(chatId).ConfigureAwait(false);
     }
 
-    private void OnChatContentCommitted(Guid chatId) => ChatContentChanged?.Invoke(chatId);
+    private void OnChatContentCommitted(ChatContentChange change) => ChatContentChanged?.Invoke(change);
 
     // ── Transcript state ────────────────────────────────────────────────────
 
@@ -887,6 +887,8 @@ public partial class DataStore
                 if (!currentSeqs.Contains(seq))
                     batch.DeletedSeqs.Add(seq);
             }
+            batch.IsAgentWork = batch.DeletedSeqs.Count == 0
+                                && written.All(static message => ToolDisplayHelper.IsAgentStep(message) || ToolDisplayHelper.IsAgentAtWork(message));
 
             state.PersistedTailSeqs = currentSeqs;
             chat.MessageCount = state.HistoryCount + currentSeqs.Count;
@@ -1878,7 +1880,7 @@ public partial class DataStore
         if (_chatStore is null)
         {
             ResetSuggestionHistory();
-            ChatContentChanged?.Invoke(chatId);
+            ChatContentChanged?.Invoke(new ChatContentChange(chatId));
             return;
         }
 

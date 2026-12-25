@@ -579,19 +579,6 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     }
 
     /// <summary>
-    /// A step an agent took. It is part of the agent's run, whose steps stay on the PC. A file it edits or announces joins
-    /// the turn's own.
-    /// </summary>
-    internal static bool IsAgentStep(ChatMessage message) =>
-        message is { Role: "tool", ParentToolCallId.Length: > 0, ToolName: not "announce_file" }
-        && !ToolDisplayHelper.IsFileEditTool(message.ToolName)
-        && message.ToolName != ToolDisplayHelper.WorkspaceFileChangedToolName;
-
-    /// <summary>An agent that isn't done yet. What it writes and thinks grows in its message until then.</summary>
-    internal static bool IsAgentAtWork(ChatMessage message) =>
-        message.ToolStatus == "InProgress" && ToolDisplayHelper.IsSubagentTool(message.ToolName);
-
-    /// <summary>
     /// What agents at work can change among a phone's rows, as one number: their own lines, and what they put beside them,
     /// such as a file they announce.
     /// </summary>

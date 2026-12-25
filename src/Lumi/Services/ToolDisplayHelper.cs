@@ -43,6 +43,19 @@ public static partial class ToolDisplayHelper
         => string.Equals(toolName, "task", StringComparison.Ordinal)
            || toolName?.StartsWith("agent:", StringComparison.Ordinal) == true;
 
+    /// <summary>
+    /// A step an agent took. It is part of the agent's run. A file it edits or announces, and what it asks the user, joins
+    /// the turn's own.
+    /// </summary>
+    internal static bool IsAgentStep(ChatMessage message) =>
+        message is { Role: "tool", ParentToolCallId.Length: > 0, ToolName: not ("announce_file" or "ask_question" or "ask_input") }
+        && !IsFileEditTool(message.ToolName)
+        && message.ToolName != WorkspaceFileChangedToolName;
+
+    /// <summary>An agent that isn't done yet. What it writes and thinks grows in its message until then.</summary>
+    internal static bool IsAgentAtWork(ChatMessage message) =>
+        message.ToolStatus == "InProgress" && IsSubagentTool(message.ToolName);
+
     public static string GetToolGlyph(string toolName) => toolName switch
     {
         "powershell" or "run_in_terminal" or "bash" or "shell" => "⌨",

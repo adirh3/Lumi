@@ -789,7 +789,7 @@ internal sealed class RemoteEventHub : IDisposable
         SynchronizeObservedMessages(observer);
         var chatId = observer.Surface.CurrentChat?.Id;
         if (change is { Action: NotifyCollectionChangedAction.Add, NewItems: { } added }
-            && added.OfType<ChatMessageViewModel>().All(static message => RemoteWorkCards.IsAgentStep(message.Message)))
+            && added.OfType<ChatMessageViewModel>().All(static message => ToolDisplayHelper.IsAgentStep(message.Message)))
             MarkAgentWorkDirty(chatId);
         else
             MarkTranscriptDirty(chatId);
@@ -855,7 +855,7 @@ internal sealed class RemoteEventHub : IDisposable
             return;
         }
 
-        if (RemoteWorkCards.IsAgentStep(message.Message) || RemoteWorkCards.IsAgentAtWork(message.Message))
+        if (ToolDisplayHelper.IsAgentStep(message.Message) || ToolDisplayHelper.IsAgentAtWork(message.Message))
         {
             MarkAgentWorkDirty(chatId);
             return;
@@ -997,16 +997,19 @@ internal sealed class RemoteEventHub : IDisposable
         }
     }
 
-    private void OnChatContentChanged(Guid chatId)
+    private void OnChatContentChanged(Storage.ChatContentChange change)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => OnChatContentChanged(chatId));
+            Dispatcher.UIThread.Post(() => OnChatContentChanged(change));
             return;
         }
 
-        MarkChatListDirtyIfChanged(chatId);
-        MarkTranscriptDirty(chatId);
+        MarkChatListDirtyIfChanged(change.ChatId);
+        if (change.IsAgentWork)
+            MarkAgentWorkDirty(change.ChatId);
+        else
+            MarkTranscriptDirty(change.ChatId);
     }
 
     private void OnSuggestionsSettled(Guid chatId, IReadOnlyList<string> suggestions)

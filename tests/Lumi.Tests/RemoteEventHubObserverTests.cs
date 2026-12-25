@@ -7,6 +7,7 @@ using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Microsoft.Copilot;
 using Microsoft.Extensions.AI;
@@ -164,6 +165,8 @@ public sealed class RemoteEventHubObserverTests
                 Assert.All(Told(), static told => Assert.True(told > 0));
                 var before = Told();
                 Step("second");
+                // A notice that isn't written out yet merges with the next.
+                Told();
                 Step("third");
                 Assert.Equal([before[0] + 2, before[1]], Told());
             }
@@ -1007,7 +1010,7 @@ public sealed class RemoteEventHubObserverTests
                 detachedChat.Preview = "streamed item changed";
                 typeof(RemoteEventHub)
                     .GetMethod("OnChatContentChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(hub, [detachedChat.Id]);
+                    .Invoke(hub, [new ChatContentChange(detachedChat.Id)]);
                 Flush(hub);
                 WriteBarrierAndWait(hub, mainStream);
                 Assert.Equal(
@@ -1027,7 +1030,7 @@ public sealed class RemoteEventHubObserverTests
                 detachedChat.Preview = "another streaming preview";
                 typeof(RemoteEventHub)
                     .GetMethod("OnChatContentChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(hub, [detachedChat.Id]);
+                    .Invoke(hub, [new ChatContentChange(detachedChat.Id)]);
                 Flush(hub);
                 WriteBarrierAndWait(hub, mainStream);
                 Assert.Equal(chatFramesBeforeHiddenContent + 1,
@@ -1989,7 +1992,7 @@ public sealed class RemoteEventHubObserverTests
                     background.UpdatedAt = DateTimeOffset.Now.AddSeconds(step);
                     typeof(RemoteEventHub)
                         .GetMethod("OnChatContentChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(hub, [background.Id]);
+                        .Invoke(hub, [new ChatContentChange(background.Id)]);
                     var quiet = Since(mark);
                     Assert.Equal(0, CountEvent(quiet.Phone, RemoteProtocol.Events.Chats));
                     Assert.Equal(0, CountEvent(quiet.Phone, RemoteProtocol.Events.ChatStatus));

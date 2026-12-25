@@ -19,6 +19,7 @@ using Lumi.Services.Capabilities;
 using Lumi.Services.Context;
 using Lumi.Services.Discover;
 using Lumi.Services.Sharing;
+using Lumi.Services.Storage;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -1307,18 +1308,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await SetupsVM.RefreshAsync();
     }
 
-    private void OnDataStoreChatContentChanged(Guid chatId)
+    private void OnDataStoreChatContentChanged(ChatContentChange change)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => OnDataStoreChatContentChanged(chatId));
+            Dispatcher.UIThread.Post(() => OnDataStoreChatContentChanged(change));
             return;
         }
 
         LibraryVM.MarkDirty();
-        if (!_dataStore.Data.Chats.Any(chat => chat.Id == chatId))
+        if (!_dataStore.Data.Chats.Any(chat => chat.Id == change.ChatId))
             RefreshChatList();
-        else if (MyLumi?.Chat?.Id == chatId)
+        else if (MyLumi?.Chat?.Id == change.ChatId)
             MyLumi.Refresh();
     }
 

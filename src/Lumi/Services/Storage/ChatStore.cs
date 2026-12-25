@@ -36,7 +36,7 @@ internal sealed partial class ChatStore : IDisposable
     internal Func<Guid, Task>? EnsureImportedAsync { get; set; }
 
     /// <summary>Raised on a background thread after a chat's stored transcript changed (written, imported or deleted).</summary>
-    public event Action<Guid>? ChatContentCommitted;
+    public event Action<ChatContentChange>? ChatContentCommitted;
 
     // ── Chat rows ───────────────────────────────────────────────────────────
 
@@ -153,7 +153,7 @@ internal sealed partial class ChatStore : IDisposable
             // Counters change with the rows, in the order writes commit.
             ForgetCounters(chatId);
         }).ConfigureAwait(false);
-        ChatContentCommitted?.Invoke(chatId);
+        ChatContentCommitted?.Invoke(new ChatContentChange(chatId));
         _ = ReclaimFreeSpace();
     }
 
@@ -251,7 +251,7 @@ internal sealed partial class ChatStore : IDisposable
         }).ContinueWith(task =>
         {
             if (task.IsCompletedSuccessfully && batch.HasMessageChanges)
-                ChatContentCommitted?.Invoke(batch.ChatId);
+                ChatContentCommitted?.Invoke(new ChatContentChange(batch.ChatId, batch.IsAgentWork));
             if (task.IsCompletedSuccessfully && batch.DeleteFromSeq is not null)
                 _ = ReclaimFreeSpace();
             return task;
@@ -377,7 +377,7 @@ internal sealed partial class ChatStore : IDisposable
             ScalarLong(connection, "SELECT next_seq FROM chats WHERE chat_key = $chat;", chatKey) ?? 1), (0L, 1L));
         _contentVersions[chatId] = version;
         _nextSeqs[chatId] = next;
-        ChatContentCommitted?.Invoke(chatId);
+        ChatContentCommitted?.Invoke(new ChatContentChange(chatId));
     }
 
     internal static SqliteCommand CreateCommand(SqliteConnection connection, SqliteTransaction? transaction, string sql)

@@ -265,9 +265,9 @@ public sealed class ChatSurfaceEvictionLeakTests
                 dataStore, TestCopilot.Shared, registry, LoadTranscript,
                 maxIdleCachedSurfaces: 0);
             var saved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            dataStore.ChatContentChanged += id =>
+            dataStore.ChatContentChanged += change =>
             {
-                if (id == chat.Id)
+                if (change.ChatId == chat.Id)
                     saved.TrySetResult();
             };
 
@@ -352,9 +352,9 @@ public sealed class ChatSurfaceEvictionLeakTests
             await dataStore.SaveChatAsync(first);
             await dataStore.SaveChatAsync(second);
             var secondSaveCount = 0;
-            dataStore.ChatContentChanged += id =>
+            dataStore.ChatContentChanged += change =>
             {
-                if (id == second.Id)
+                if (change.ChatId == second.Id)
                     Interlocked.Increment(ref secondSaveCount);
             };
             using var registry = new ChatSurfaceRegistry();

@@ -128,7 +128,17 @@ internal sealed class ChatWriteBatch
     public long? DeleteFromSeq { get; init; }
 
     public bool HasMessageChanges => Upserts.Count > 0 || DeletedSeqs.Count > 0 || DeleteFromSeq is not null;
+
+    /// <summary>See <see cref="ChatContentChange.IsAgentWork"/>.</summary>
+    public bool IsAgentWork { get; set; }
 }
+
+/// <summary>A change to a chat's stored transcript.</summary>
+/// <param name="ChatId">The chat.</param>
+/// <param name="IsAgentWork">
+/// It holds nothing but steps agents took and what they wrote so far, all of which stays in their runs.
+/// </param>
+public readonly record struct ChatContentChange(Guid ChatId, bool IsAgentWork = false);
 
 /// <summary>A chat's row as stored: its metadata and transcript counters.</summary>
 internal sealed record StoredChat(
