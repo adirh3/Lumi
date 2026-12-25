@@ -438,7 +438,8 @@ public sealed class NavigationBarTests
                 Assert.True(vm.Hub.IsOpen);
                 var choice = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HubLocalButton");
                 Assert.True(choice.TranslatePoint(default, window)!.Value.Y >= bottomRight.Y);
-                Assert.InRange(choice.Bounds.Height, 24, 40);
+                // Its name takes a second line, as the other computers' do. Still no row for a finger.
+                Assert.InRange(choice.Bounds.Height, 24, 47);
                 vm.Hub.ShowAddress = true;
                 window.UpdateLayout();
                 var picker = window.GetVisualDescendants().OfType<Lumi.Mobile.Views.HubPickerView>().Single();
