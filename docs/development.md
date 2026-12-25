@@ -1086,15 +1086,32 @@ stored messages (`TurnSummaryItem.DeferInnerItems`), and the phone reads them fr
 Nor does a template ask whether it is remote: what an app can't do yet is null in its item, and the
 template leaves it out.
 
-Today that is Lumi's work in a chat. To change how it looks, edit the template or style there; to change
-what it says, groups or folds, edit `TranscriptBuilder`. Both apps follow either. A size that must differ
-under a finger is a Strata token (`*.Work*`) that `Density.Touch.axaml` restates. Moving in another piece
-takes three steps, each checked on its own:
+| Piece | Contract | Drawn by |
+|---|---|---|
+| Lumi's work: thoughts, steps, groups, plans, changed files, "Worked for" | `WorkContracts` | `WorkCardTemplates`, `WorkRowTemplates` |
+| Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes | `MessageContracts` | `MessageTemplates` |
+| My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |
+| Chat rows and their state | `IChatRow`, `ChatStates` | `ChatRowContent`, `ChatStateMark` |
+| The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
+| The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
+| A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |
+| Beside a chat: the changes, an agent's run, a page's header | `GitChangesViewModel`, `IAgentRunBrief` | `GitChangeList`, `AgentRunBrief`, `Styles/WorkspaceHeader`, `WorkspaceMotion` |
+
+To change how a piece looks, edit it there; to change what Lumi's work says, groups or folds, edit
+`TranscriptBuilder`. Every app follows either. Where a card opens is the app's: a flyout on the desktop,
+a sheet on a phone. A size a finger needs different is a token that `Density.Touch.axaml` restates:
+Strata's `*.Work*` for its cards, `Styles/Sizes.axaml` for what Lumi draws itself
+(`EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize`). Moving in another piece takes three steps, each checked on its own:
 
 1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
    they were, at 125% and 150% scale too, where a margin split in two rounds differently.
 2. Name the sizes a finger needs different, with the desktop's values as defaults.
 3. Have the phone's items implement the contract, then delete the phone's own drawing of it.
+
+What compiles can still differ after a move. A `TemplatedControl` clips to its bounds, which cuts a shadow
+or a ring that used to reach out; a style in a view reaches a shared control's template only when its
+selector says so; `StaticResource` in `Lumi.UI` finds what the app itself declares, not what a view adds;
+and markup in `src/Lumi` takes its words from `Loc`, while `Lumi.UI` takes them from `UIText`.
 
 Three rules hold for every piece:
 
@@ -1125,7 +1142,13 @@ desktop's is style rules; the phone, busy with the message at that moment, plays
 (`ChatDetailView.UpdateWelcome`). A shared piece moves unless `UIMotion.IsOff`, which is inherited: a desktop
 window sets it from **Show animations**, for another computer's chats too, and the phone's shell from the
 system's own setting (`MobilePlatformServices.IsMotionReduced`: Android's animations, the browser's
-`prefers-reduced-motion`).
+`prefers-reduced-motion`). `WorkspaceMotion` is how the panel beside a chat comes and goes in a desktop
+window, and how one page there follows another; the desktop's Workspace and another computer's pane both play it.
+
+**What a header's cards read.** The chat's status carries what the pills show (`RemoteChatStatus.Running`),
+and a card reads the rest while it is open (`/lumi/chat-details`: `facts`, `context`, `running`, `checkout`).
+An agent's run is read when it opens (`/lumi/activity`): its task, what it runs on and its answer. Its own
+steps stay on its PC, and so does the index of a chat's agents.
 
 ### The phone's copy of the PC
 
@@ -1462,6 +1485,17 @@ their tokens in the system's credential store, `PhoneHubDeviceStore` in the phon
 material, as local chats do: `Brush.Canvas` is transparent there, and the chat's island is the local one's
 glass (`Brush.ChatIsland`). In the shared views, paint the canvas only with `Brush.Canvas`, and fill what
 slides over something else with `Brush.Surface0`.
+
+There the shell has the desktop's shape, not a tablet's. `ShowsLikePc` gives a chat the desktop's header,
+composer, pickers, menus and launchpad, all from `Lumi.UI`. Beside the chat stands one pane, sized as the
+Workspace is, for a file, the changes, the browser, or a page with the plan or an agent's run
+(`MobileShellView.FilePreview.cs`, `ChatPageView`): what opens is set before what it replaces closes, so the
+pane never stands empty in between. A hidden chat list leaves the window's own slim rail
+(`MobileShellViewModel.ShowSidebarRail`), and hiding it on one computer hides it on the other. The shell
+keeps following the list while it is hidden, for the count on the rail (`FollowsChatList`); a phone doesn't.
+What has no counterpart yet: the Library, the Workspace's overview with its agents and sources, the transcript
+rail, and actions that need a new remote command, such as Fork, Share and Archive.
+`AnotherComputersChatLiesWhereTheWindowsOwnDoes` holds the two layouts to the same places.
 
 Switching never shows a computer half there. The picker closes and the title names the computer at once; its
 view is built behind what the window shows, which stays until that computer's chats have come in, for 700 ms
