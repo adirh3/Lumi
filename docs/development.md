@@ -1131,8 +1131,11 @@ Three rules hold for every piece:
 | A thought or a console open while Lumi is at it | What it says by then, then its text as it grows (`RemoteEventSubscription.OpenWork`) |
 | The same, closed | One refresh for its first line, then nothing until it ends |
 | A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |
-| An agent at work | Its line, again when that says something else. Its steps, its model calls, its saves and what it writes meanwhile cost nothing (`RemoteEventHub.TellOfAgentWork`, `ChatContentChange.IsAgentWork`) |
+| An agent at work | Its line, again when that says something else. Its steps, its model calls and what it writes meanwhile cost nothing (`RemoteEventHub.TellOfAgentWork`) |
 | My Lumi, with the card of a chat it started | How that chat stands, again when it stands differently. Nothing of the rest of the list |
+
+A phone is told of a change as it happens, so the save that follows is no news to it. Only a change it wasn't told of is
+(`ChatContentChange.Revision`), such as the output a command leaves behind.
 
 A phone reads such work once, when it opens. From then on its text comes from the stream alone until the work ends: the PC
 sends a phone what it missed whenever it opens the work or comes back to it. Of a long console only the end travels. It

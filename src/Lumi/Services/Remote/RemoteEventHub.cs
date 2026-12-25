@@ -56,6 +56,8 @@ internal sealed class RemoteEventHub : IDisposable
     private readonly HashSet<Guid> _transcriptDirtyChatIds = [];
     private readonly HashSet<Guid> _agentWorkChatIds = [];
     private readonly Dictionary<Guid, int> _agentRows = [];
+    private readonly Dictionary<Guid, long> _toldRevisions = [];
+    private readonly HashSet<Guid> _workingChatIds = [];
     private readonly HashSet<Guid> _deletedChatIds = [];
     private HashSet<Guid> _archivedChatIds = [];
     private readonly HashSet<Guid> _chatStateDirtyIds = [];
@@ -288,6 +290,9 @@ internal sealed class RemoteEventHub : IDisposable
             slim = StatusFrameBytes(status);
         }
 
+        var isWorking = status.IsBusy || status.IsStreaming;
+        if (isWorking)
+            _workingChatIds.Add(chat.Id);
         return new RemoteStatusFrames(
             chat.Id,
             full,
@@ -295,8 +300,8 @@ internal sealed class RemoteEventHub : IDisposable
             catalogs.Value,
             plan.Value,
             new ChatListActivity(
-                status.IsBusy || status.IsStreaming,
-                status.IsSessionActive || status.IsBusy || status.IsStreaming,
+                isWorking,
+                status.IsSessionActive || isWorking,
                 status.HasUnreadMessages,
                 status.IsAwaitingInput,
                 status.ReplyAwaitsInput,
@@ -931,6 +936,14 @@ internal sealed class RemoteEventHub : IDisposable
         }
     }
 
+    /// <summary>A thought whose first line is whole by now is read with its name, which is then no news.</summary>
+    private void NoteNamedThought(Guid chatId)
+    {
+        if (_surfaceObservers.Values.FirstOrDefault(observer => observer.CurrentChatId == chatId) is { Surface.Messages: [.., { Message.Role: "reasoning" } thought] } observer
+            && HasWholeFirstLine(thought.Content))
+            observer.NamedThoughtId = thought.Message.Id;
+    }
+
     private static bool HasWholeFirstLine(string thought)
     {
         var text = thought.AsSpan().TrimStart();
@@ -1006,9 +1019,8 @@ internal sealed class RemoteEventHub : IDisposable
         }
 
         MarkChatListDirtyIfChanged(change.ChatId);
-        if (change.IsAgentWork)
-            MarkAgentWorkDirty(change.ChatId);
-        else
+        // Most saves hold what phones were told as it happened, or what agents did, which doesn't show.
+        if (change.Revision > _toldRevisions.GetValueOrDefault(change.ChatId))
             MarkTranscriptDirty(change.ChatId);
     }
 
@@ -1270,6 +1282,9 @@ internal sealed class RemoteEventHub : IDisposable
                 var frames = BuildStatusFrames(
                     chat,
                     includeSlim: _clients.Values.Any(client => client.WantsCompactStatus && Wants(client)));
+                // Lumi's last words are the turn's answer once it is done, which none of its messages says.
+                if (!frames.ListActivity.IsRunning && _workingChatIds.Remove(chatId))
+                    _transcriptDirtyChatIds.Add(chatId);
                 foreach (var client in _clients.Values)
                 {
                     // A phone that shows only the list hears about this chat when its row's running
@@ -1294,6 +1309,8 @@ internal sealed class RemoteEventHub : IDisposable
                 if (!HasChatSubscriber(chatId))
                     continue;
 
+                _toldRevisions[chatId] = ChatMessage.LastRevision;
+                NoteNamedThought(chatId);
                 var frame = TranscriptChange(chatId);
                 foreach (var client in _clients.Values)
                     EnqueueTranscriptChange(client, chatId, frame);

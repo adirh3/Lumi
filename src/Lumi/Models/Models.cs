@@ -355,7 +355,15 @@ public class ChatMessage
     [JsonIgnore]
     internal long StorageSeq { get; set; }
 
-    /// <summary>Increases whenever a persisted field changes, so saves can write only changed messages.</summary>
+    private static long _lastRevision;
+
+    /// <summary>The newest <see cref="Revision"/> of any message.</summary>
+    internal static long LastRevision => Interlocked.Read(ref _lastRevision);
+
+    /// <summary>
+    /// Increases whenever a persisted field changes, so saves can write only changed messages. It counts across all messages,
+    /// so of two changes the later one has the higher number.
+    /// </summary>
     [JsonIgnore]
     internal long Revision { get; private set; }
 
@@ -371,14 +379,14 @@ public class ChatMessage
     /// Records a change made inside one of the message's collections or nested objects, which the
     /// property setters cannot see (for example adding a source to <see cref="Sources"/>).
     /// </summary>
-    public void MarkChanged() => Revision++;
+    public void MarkChanged() => Revision = Interlocked.Increment(ref _lastRevision);
 
     private void SetPersisted<T>(ref T field, T value)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
             return;
         field = value;
-        Revision++;
+        MarkChanged();
     }
 
     private MessageSteerState _steerDelivery;

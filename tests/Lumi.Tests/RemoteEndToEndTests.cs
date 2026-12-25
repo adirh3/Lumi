@@ -3274,6 +3274,64 @@ public sealed class RemoteEndToEndTests
         chatStore: store);
     }
 
+    /// <summary>Lumi's last words are the turn's answer once it is done. No message says so, only that Lumi is idle.</summary>
+    [Fact]
+    public Task TheLastWordsAreTheAnswerOnThePhoneOnceLumiIsDone() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        await WaitAsync(() => rig.Shell.IsConnected, "the event stream to attach");
+        var chat = Assert.Single(rig.DataStore.Data.Chats);
+        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+        var runtime = new ChatRuntimeState { Chat = chat, IsBusy = true, TurnInProgress = true };
+        GetPrivateField<Dictionary<Guid, ChatRuntimeState>>(rig.Main.ChatVM, "_runtimeStates")[chat.Id] = runtime;
+        rig.Main.ChatVM.IsBusy = true;
+        rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+        await WaitAsync(() => rig.Server.EventHub?.HasChatSubscriber(chat.Id) == true, "the phone's subscription");
+        var words = new ChatMessage { Role = "assistant", Content = "It holds the app." };
+        chat.Messages.Add(words);
+        rig.Main.ChatVM.Messages.Add(new ChatMessageViewModel(words));
+        await WaitAsync(() => Shown() is not null, "the words");
+        await SettleAsync(() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript));
+        Assert.False(Shown()!.IsFinalAnswer);
+
+        runtime.IsBusy = runtime.TurnInProgress = false;
+        rig.Main.ChatVM.IsBusy = false;
+        await WaitAsync(() => Shown()!.IsFinalAnswer, "them to be the answer");
+
+        AssistantItemViewModel? Shown() => rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>().SingleOrDefault();
+    },
+    seed: data => data.Chats.Add(new Chat { Title = "At work", UpdatedAt = DateTimeOffset.Now, Messages = [new ChatMessage { Role = "user", Content = "What is in App.cs?" }] }));
+
+    /// <summary>A phone hears of a change as it happens, so its save is no news. A change that made no other sound is.</summary>
+    [Fact]
+    public async Task ASaveReachesAPhoneOnlyWithWhatItWasNotTold()
+    {
+        using var store = new ChatStore(Path.Combine(TestProfile.Root, $"remote-saves-{Guid.NewGuid():N}.db"));
+        await RunAsync(async rig =>
+        {
+            var chat = await OpenChatWithStoredHistoryAsync(rig);
+            await PairAsync(rig);
+            await WaitAsync(() => rig.Shell.ChatList.FindChat(chat.Id) is not null, "the chat to arrive");
+            rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+            await WaitAsync(() => rig.Server.EventHub?.HasChatSubscriber(chat.Id) == true, "the phone's subscription");
+
+            var answer = new ChatMessage { Role = "assistant", Content = "Done." };
+            chat.Messages.Add(answer);
+            rig.Main.ChatVM.Messages.Add(new ChatMessageViewModel(answer));
+            await WaitAsync(() => Says("Done."), "the answer");
+            var asked = await SettleAsync(Asked);
+            await rig.DataStore.SaveChatAsync(chat);
+            Assert.Equal(asked, await SettleAsync(Asked));
+
+            answer.Content = "Done, and checked.";
+            await rig.DataStore.SaveChatAsync(chat);
+            await WaitAsync(() => Says("Done, and checked."), "what only the save told of");
+
+            int Asked() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript);
+            bool Says(string words) => rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>().Any(item => item.Text == words);
+        }, seed: SeedUnreadChat, chatStore: store);
+    }
+
     /// <summary>An answer lists its sources as the PC does. Their excerpts are for older phones, which ask for them.</summary>
     [Fact]
     public Task AnAnswersSourcesComeWithItAndTheirExcerptsOnlyWhenAsked() => RunAsync(async rig =>

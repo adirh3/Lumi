@@ -1214,6 +1214,52 @@ public sealed class RemoteEventHubObserverTests
         failure?.Throw();
     }
 
+    /// <summary>A phone told of a thought reads it with its name. Only a name that wasn't whole yet is worth another look.</summary>
+    [Theory]
+    [InlineData("**Looking around**\n", 1)]
+    [InlineData("**Looking", 2)]
+    public async Task AThoughtIsToldOfAgainOnlyForANameItLacked(string first, int told)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("Reasoning");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var cancellation = new CancellationTokenSource();
+            using var client = hub.AddClient(stream, "phone", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, ChatId = chat.Id, CompactTranscript = true, OpenWork = []
+            });
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                var before = Told();
+                var thought = new ChatMessageViewModel(new ChatMessage { Role = "reasoning", Content = first, IsStreaming = true });
+                main.ChatVM.Messages.Add(thought);
+                Flush(hub);
+                Assert.Equal(before + 1, Told());
+                thought.Content = "**Looking around**\nThe parser comes first.";
+                Assert.Equal(before + told, Told());
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+
+            int Told()
+            {
+                WriteBarrierAndWait(hub, stream);
+                return CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated);
+            }
+        }, CancellationToken.None);
+    }
+
     /// <summary>
     /// The first words of a command make it something to open. Whatever it prints after them refreshes only a phone
     /// without cards, which has no other way to hear of it.

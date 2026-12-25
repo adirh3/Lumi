@@ -887,8 +887,9 @@ public partial class DataStore
                 if (!currentSeqs.Contains(seq))
                     batch.DeletedSeqs.Add(seq);
             }
-            batch.IsAgentWork = batch.DeletedSeqs.Count == 0
-                                && written.All(static message => ToolDisplayHelper.IsAgentStep(message) || ToolDisplayHelper.IsAgentAtWork(message));
+            if (batch.DeletedSeqs.Count == 0)
+                batch.Revision = written.Where(static message => !ToolDisplayHelper.IsAgentStep(message) && !ToolDisplayHelper.IsAgentAtWork(message))
+                    .Select(static message => message.PersistedRevision).DefaultIfEmpty().Max();
 
             state.PersistedTailSeqs = currentSeqs;
             chat.MessageCount = state.HistoryCount + currentSeqs.Count;
