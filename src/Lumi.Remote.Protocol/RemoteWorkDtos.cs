@@ -127,6 +127,12 @@ public sealed class RemoteAgentRun
     /// <summary>When it started, while it is still at work.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? StartedAt { get; set; }
+
+    /// <summary>The model it runs on, and its size and start ("2 steps · Started 10:03"). Only with a run that is read whole.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Model { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Facts { get; set; }
 }
 
 /// <summary>What a step, or a whole turn, changed in a file.</summary>

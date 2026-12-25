@@ -665,11 +665,21 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         var launch = exchange.CallOf(agent.ToolCallId);
         step.Parameters = Take(step, agent.Prompt
             ?? ToolDisplayHelper.FormatToolArgsFriendly(launch?.ToolName ?? "task", launch?.Content, null), detail);
-        step.Result = Take(step, agent.ErrorText ?? (agent.IsActive ? null : agent.TranscriptText), detail);
+        step.Result = Take(step, agent.ErrorText ?? (agent.IsActive ? null : LastWordsOf(agent)), detail);
         if (detail == StepDetail.Whole)
+        {
             step.Agent = ToRun(agent);
+            step.Agent.Model = Clip(agent.ModelDisplayName);
+            step.Agent.Facts = agent.HasRunMeta ? agent.RunMetaText : null;
+        }
+
         return step;
     }
+
+    /// <summary>What it was still writing when it ended, or else its last finished message, which moves to its log.</summary>
+    private static string? LastWordsOf(SubagentToolCallItem agent) => !string.IsNullOrWhiteSpace(agent.TranscriptText)
+        ? agent.TranscriptText
+        : agent.RunEntries.LastOrDefault(static entry => entry.Kind == SubagentRunEntryKind.Assistant).Text;
 
     private static void SetProgress(RemoteWorkStep step, StrataAiToolCallStatus status, double durationMs, DateTimeOffset? since)
     {

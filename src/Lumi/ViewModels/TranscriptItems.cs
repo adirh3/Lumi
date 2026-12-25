@@ -19,6 +19,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using StrataTheme.Controls;
+using TaskPreview = Lumi.Remote.Protocol.TaskPreview;
 
 namespace Lumi.ViewModels;
 
@@ -1136,12 +1137,8 @@ public abstract partial class ToolCallItemBase : ObservableObject
 
 // ── Subagent card (standalone turn-level item) ─────────
 
-public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent
+public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent, IAgentRunBrief
 {
-    /// <summary>A task longer than this folds to its opening lines on the run page.</summary>
-    private const int PromptFoldLength = 320;
-    private const int PromptFoldLines = 5;
-    private const int PromptPreviewMaxLength = 1200;
 
     [ObservableProperty] private string _displayName;
     [ObservableProperty] private string? _taskDescription;
@@ -1231,12 +1228,10 @@ public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent
     /// The task with its markdown markers removed, for the run page's folded preview. Bounded, so a
     /// multi-page prompt costs a few lines of plain text until the reader asks for the rest.
     /// </summary>
-    public string PromptPreview => _promptPreview ??= BuildPromptPreview(Prompt);
+    public string PromptPreview => _promptPreview ??= TaskPreview.Of(Prompt);
 
     /// <summary>True when the task is long enough that the run page folds it.</summary>
-    public bool IsPromptLong
-        => Prompt is { } prompt
-           && (prompt.Length > PromptFoldLength || prompt.AsSpan().Count('\n') >= PromptFoldLines);
+    public bool IsPromptLong => TaskPreview.IsLong(Prompt);
 
     /// <summary>
     /// The task rendered as markdown: always for a short task, and for a long one only once it is
@@ -1372,19 +1367,6 @@ public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent
             : local.ToString("MMM d, HH:mm", Loc.Culture);
     }
 
-    private static string BuildPromptPreview(string? prompt)
-    {
-        if (string.IsNullOrWhiteSpace(prompt))
-            return "";
-
-        var source = prompt.Length > PromptPreviewMaxLength * 2 ? prompt[..(PromptPreviewMaxLength * 2)] : prompt;
-        var lines = MessageReplyFormatter.StripMarkdown(source)
-            .Split('\n')
-            .Select(static line => line.Trim())
-            .Where(static line => line.Length > 0);
-        var preview = string.Join("\n", lines);
-        return preview.Length > PromptPreviewMaxLength ? preview[..PromptPreviewMaxLength] : preview;
-    }
 
     partial void OnDisplayNameChanged(string value)
     {
@@ -1442,6 +1424,8 @@ public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent
 
     [RelayCommand]
     private void TogglePrompt() => IsPromptExpanded = !IsPromptExpanded;
+
+    ICommand IAgentRunBrief.TogglePromptCommand => TogglePromptCommand;
 
     // ── Run content ───────────────────────────────────────
 

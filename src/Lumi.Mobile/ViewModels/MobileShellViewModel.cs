@@ -1913,18 +1913,18 @@ public sealed partial class MobileShellViewModel :
 
     // ── The supporting panel ──────────────────────────────────────────────────────────────────
     //
-    // With two panes the plan and sources open beside the chat. Below three panes the
-    // chat list steps aside while one is open, as the desktop's Workspace takes the sidebar's room,
-    // and returns when it closes.
+    // With two panes the plan and an agent's work open beside the chat. Below three panes the chat
+    // list steps aside while one is open, and returns when it closes. In a desktop's window they open
+    // where a file does (MobileShellViewModel.FilePreview).
 
     public const double SidePanelWidth = 400;
 
     /// <summary>The chat keeps at least this much beside a side panel; narrower windows use sheets.</summary>
     private const double MinimumChatBesidePanel = 480;
 
-    /// <summary>The plan and sources can open beside the chat rather than over it.</summary>
+    /// <summary>The plan and an agent's work can open beside the chat rather than over it.</summary>
     public bool CanShowSidePanels =>
-        IsTwoPane && Layout.Width >= SidePanelWidth + 12 + MinimumChatBesidePanel;
+        !IsDesktopHub && IsTwoPane && Layout.Width >= SidePanelWidth + 12 + MinimumChatBesidePanel;
 
     private bool _sidebarYieldedToPanel;
     private bool _isYieldingSidebar;
@@ -1983,7 +1983,7 @@ public sealed partial class MobileShellViewModel :
     private void CloseSidePanels()
     {
         Chat.IsPlanOpen = false;
-        Chat.IsAgentSheetOpen = false;
+        Chat.IsAgentOpen = false;
     }
 
     /// <summary>Raises everything that follows from the place and the window together.</summary>

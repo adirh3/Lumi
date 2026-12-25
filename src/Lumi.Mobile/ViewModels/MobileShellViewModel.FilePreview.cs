@@ -13,7 +13,8 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     // A file Lumi made, like the chat's Git changes, opens in a pane of its own, as in the desktop's
     // Workspace. Where two panes fit, the chat moves into the chat list's place and the preview takes the
     // rest; on a physical hinge or a half-folded crease the two meet at the fold. A desktop's window keeps
-    // the list, as beside its own Workspace, and the two share the rest. Otherwise the preview covers the chat.
+    // the list, as beside its own Workspace, and the two share the rest; its pane also has the plan and an
+    // agent's work. Otherwise the preview covers the chat.
 
     /// <summary>The chat beside a preview keeps at least a phone's reading width.</summary>
     public const double MinimumChatBesidePreview = 360;

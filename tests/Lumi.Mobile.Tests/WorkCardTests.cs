@@ -648,6 +648,113 @@ public sealed class WorkCardTests
         Assert.Equal(2, pc.Requests);
     }
 
+    /// <summary>
+    /// In a desktop window the plan and an agent's work open where a file does, as on the window's own Workspace: one takes
+    /// the other's place without the pane ever being empty, and what closes keeps its words until the pane is gone.
+    /// </summary>
+    [Fact]
+    public async Task InADesktopWindowThePlanAndAnAgentOpenWhereAFileDoes()
+    {
+        var pc = new Pc { ShowsLikePc = true };
+        var chat = pc.Chat(Turn(new RemoteWorkCard
+        {
+            Id = "agents", Kind = RemoteProtocol.WorkCardKinds.Agents,
+            Agents = [new() { Id = "a", Name = "Explorer", Title = "Look for races" }, new() { Id = "b", Name = "Tester", Title = "Run the tests", Status = "Failed" }]
+        }));
+        var runs = Assert.IsType<AgentGroupViewModel>(Assert.Single(Assert.Single(chat.Turns).Items)).Subagents;
+        chat.PlanContent = "# Ship it\n\n- [x] One\n- [ ] Two";
+        var emptied = 0;
+        chat.PropertyChanged += (_, e) => emptied += e.PropertyName == nameof(chat.HasPreview) && !chat.HasPreview ? 1 : 0;
+
+        chat.OpenPlanCommand.Execute(null);
+        var plan = chat.Page!;
+        Assert.False(chat.IsPlanSheetOpen || chat.HasOpenSheet || chat.HasSidePanelOpen);
+        Assert.Equal(("Ship it", "1 of 2 done"), (plan.Title, plan.Subtitle));
+        chat.PlanContent = "# Ship it\n\n- [x] One\n- [x] Two";
+        Assert.Equal("2 of 2 done", plan.Subtitle);
+
+        runs[0].OpenRunCommand!.Execute(null);
+        await pc.AnswerAsync("agents", "a", Steps(new RemoteWorkStep
+        {
+            Id = "a", Parameters = string.Join('\n', Enumerable.Range(1, 9).Select(line => $"- Task {line}")), Result = "None found.",
+            Agent = new() { Id = "a", Name = "Explorer", Title = "Look for races", Model = "GPT 6 Luna", Facts = "2 steps" }
+        }));
+        var page = chat.Page!;
+        Assert.False(chat.IsPlanOpen || chat.IsAgentSheetOpen || chat.HasOpenSheet);
+        Assert.Contains("One", plan.Plan);
+        Assert.Equal(("Explorer", "Agents", runs[0]), (page.Title, page.Subtitle, page.Run));
+        Assert.Equal(("GPT 6 Luna", "2 steps", true, false), (runs[0].ModelName, runs[0].Facts, runs[0].ShowsAnswer, runs[0].HasError));
+        // Its long task folds to plain lines until asked for.
+        Assert.Equal((true, null), (runs[0].IsPromptLong, runs[0].ExpandedPrompt));
+        Assert.StartsWith("Task 1\nTask 2", runs[0].PromptPreview);
+        runs[0].TogglePromptCommand.Execute(null);
+        Assert.Equal(runs[0].Prompt, runs[0].ExpandedPrompt);
+
+        // The next agent takes its place on the same page, and says why it failed.
+        runs[1].OpenRunCommand!.Execute(null);
+        await pc.AnswerAsync("agents", "b", Steps(new RemoteWorkStep { Id = "b", Status = "Failed", Parameters = "All of them.", Result = "It ran out of time." }));
+        Assert.Same(page, chat.Page);
+        Assert.Equal(("Tester", runs[1]), (page.Title, page.Run));
+        Assert.Equal((true, "It ran out of time.", false), (runs[1].HasError, runs[1].ErrorText, runs[1].ShowsAnswer));
+
+        chat.OpenFilePreviewCommand.Execute(new RemoteAttachment { FileName = "notes.md", Extension = ".md", MessageId = Guid.NewGuid() });
+        Assert.True(chat is { Page: null, IsAgentOpen: false, IsFilePreviewOpen: true });
+        chat.OpenPlanCommand.Execute(null);
+        Assert.True(chat is { Page.Run: null, FilePreview: null });
+        Assert.Equal(0, emptied);
+
+        Assert.True(chat.DismissTopmostSheet());
+        Assert.True(chat is { Page: null, IsPlanOpen: false, HasPreview: false });
+        chat.OpenPlanCommand.Execute(null);
+        chat.CloseFilePreviewCommand.Execute(null);
+        Assert.True(chat is { Page: null, IsPlanOpen: false });
+        chat.OpenPlanCommand.Execute(null);
+        chat.PlanContent = null;
+        Assert.Null(chat.Page);
+    }
+
+    /// <summary>As on the desktop, a chip after the chat's last answer opens its plan, and waits there while Lumi works on the next one.</summary>
+    [Fact]
+    public void ThePlansChipFollowsTheChatsLastAnswer()
+    {
+        var pc = new Pc();
+        var id = Guid.NewGuid();
+        var chat = new MobileChatViewModel(pc);
+        chat.Reset(id, "Plan");
+        RemoteTranscriptTurn Exchange(int number, bool isAnswered) => new()
+        {
+            Id = $"turn-{number}", FinalAnswerId = isAnswered ? $"answer-{number}" : null,
+            Items =
+            [
+                new() { Id = $"user-{number}", Kind = RemoteProtocol.ItemKinds.User, Text = "Go on" },
+                new() { Id = $"answer-{number}", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Done" }
+            ]
+        };
+        void Show(long revision, string? plan, bool isLatest, params RemoteTranscriptTurn[] turns) => chat.ApplyTranscript(new()
+        {
+            ChatId = id, Revision = revision, IsLatestWindow = isLatest, TranscriptVersion = $"{revision}", Turns = [.. turns],
+            Status = new() { ChatId = id, PlanContent = plan, IsBusy = turns.Any(turn => turn.FinalAnswerId is null) }
+        });
+        string[] Places() => [.. chat.Turns.Where(turn => turn.DisplayItems.Any(item => item is PlanCardViewModel)).Select(turn => turn.Id)];
+
+        Show(1, null, isLatest: true, Exchange(1, isAnswered: true));
+        Assert.Empty(Places());
+        Show(2, "# Plan", isLatest: true, Exchange(1, isAnswered: true), Exchange(2, isAnswered: false));
+        Assert.Equal(["turn-1"], Places());
+        Show(3, "# Plan", isLatest: true, Exchange(1, isAnswered: true), Exchange(2, isAnswered: true));
+        Assert.Equal(["turn-2"], Places());
+
+        var chip = Assert.IsType<PlanCardViewModel>(chat.Turns[1].DisplayItems[^1]);
+        Assert.Equal("Plan", chip.StatusText);
+        chip.OpenCommand!.Execute(null);
+        Assert.True(chat.IsPlanSheetOpen && chat.HasOpenSheet);
+        Assert.Null(chat.Page);
+
+        // An earlier page of the conversation isn't where it ends.
+        Show(4, "# Plan", isLatest: false, Exchange(1, isAnswered: true));
+        Assert.Empty(Places());
+    }
+
     [Fact]
     public async Task AFoldThatCouldNotBeReadIsReadOnceThePcAnswersAgain()
     {

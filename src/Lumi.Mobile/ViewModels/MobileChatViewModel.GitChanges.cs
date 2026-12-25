@@ -24,15 +24,11 @@ public sealed partial class MobileChatViewModel
         if (GitReview is { } open)
             return open.RefreshAsync();
 
-        if (UseSidePanels)
-        {
-            IsPlanOpen = false;
-            IsAgentSheetOpen = false;
-        }
         var review = new GitReviewViewModel(ChatId, newChatProject, _sink as IRemoteGitChangesSink, CloseGitChanges);
         GitReview = review;
         CloseLiveBrowser();
         ReplaceFilePreview(null);
+        LeavePages();
         return review.RefreshAsync();
     }
 

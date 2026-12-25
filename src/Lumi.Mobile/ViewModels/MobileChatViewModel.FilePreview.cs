@@ -86,14 +86,10 @@ public sealed partial class MobileChatViewModel
     {
         // Beside the chat there is room for one supporting surface, as in the desktop's Workspace: the
         // preview takes the place of a panel or of the chat's changes.
-        if (UseSidePanels)
-        {
-            IsPlanOpen = false;
-            IsAgentSheetOpen = false;
-        }
-        CloseLiveBrowser();
         ReplaceFilePreview(preview);
+        CloseLiveBrowser();
         CloseGitChanges();
+        LeavePages();
         _ = preview.LoadAsync();
         if (preview.HasImageGallery)
             KeepAdjacentImagePreviews(preview);
@@ -131,9 +127,16 @@ public sealed partial class MobileChatViewModel
         }
     }
 
-    /// <summary>Closes whatever the pane shows: a file, the chat's changes or its browser.</summary>
+    /// <summary>Closes whatever the pane shows: a file, the chat's changes, its browser, or a desktop window's page.</summary>
     [RelayCommand]
     private void CloseFilePreview()
+    {
+        ClosePane();
+        if (Page is not null)
+            LeavePages();
+    }
+
+    private void ClosePane()
     {
         CloseLiveBrowser();
         CloseGitChanges();

@@ -401,12 +401,19 @@ public sealed class RemoteWorkCardsTests
         Assert.Equal(["agents"], Opened(phone.DisplayItems));
     }
 
-    /// <summary>What an agent was asked and what it answered travels when its line is opened, and not before.</summary>
-    [Fact]
-    public void AnAgentsLineOpensOntoItsTaskAndItsAnswer()
+    /// <summary>
+    /// What an agent was asked and what it answered travels when its line is opened, and not before. Its answer is its last
+    /// finished message, or what it had written when it was cut short.
+    /// </summary>
+    [Theory]
+    [InlineData("""[{"k":"a","c":"Reading the hub."},{"k":"a","c":"Two races found."},{"k":"r","c":"Done."}]""", "")]
+    [InlineData("""[{"k":"a","c":"Reading the hub."}]""", "Two races found.")]
+    public void AnAgentsLineOpensOntoItsTaskAndItsAnswer(string finished, string unfinished)
     {
-        var run = Step("agent", "task",
-            """{"description":"Look for races","prompt":"Read the hub and list races.","agent_type":"explore","transcript":"Two races found."}""");
+        var run = Step("agent", "task", $$"""
+            {"description":"Look for races","prompt":"Read the hub and list races.","agent_type":"explore","model":"gpt-6-luna",
+             "transcript":"{{unfinished}}","entries":{{finished}}}
+            """);
         var inner = Step("inner", "view", """{"path":"hub.cs"}""");
         inner.ParentToolCallId = "agent";
         List<ChatMessage> messages = [User("Review it."), run, inner, Said("There are two.")];
@@ -419,8 +426,11 @@ public sealed class RemoteWorkCardsTests
         var whole = Assert.Single(new RemoteWorkCards(_store).BuildDetails(
             Guid.Empty, messages, card.Id, Assert.Single(card.Agents!).Id, isWorking: false, null)!.Steps!);
         Assert.Equal(("Read the hub and list races.", "Two races found."), (whole.Parameters, whole.Result));
-        // It says how its line stands, which a phone may hold from before it ended.
+        // It says how its line stands, which a phone may hold from before it ended, and what only its own page shows.
         Assert.Equal((card.Agents![0].StatusText, card.Agents[0].Name), (whole.Agent!.StatusText, whole.Agent.Name));
+        Assert.Equal((null, null), (card.Agents[0].Model, card.Agents[0].Facts));
+        Assert.Equal("GPT 6 Luna", whole.Agent.Model);
+        Assert.StartsWith("1 step · Started ", whole.Agent.Facts);
     }
 
     /// <summary>

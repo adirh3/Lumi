@@ -177,6 +177,23 @@ public interface IAgentRun : IAgentFace, INotifyPropertyChanged
     ICommand? OpenRunCommand { get; }
 }
 
+/// <summary>What an agent's own page says before its work: why it failed, and the task it was given.</summary>
+public interface IAgentRunBrief : INotifyPropertyChanged
+{
+    bool HasError { get; }
+    string? ErrorText { get; }
+    bool HasPrompt { get; }
+
+    /// <summary>A long task folds to its opening lines until the reader asks for the rest.</summary>
+    bool IsPromptLong { get; }
+    string PromptPreview { get; }
+
+    /// <summary>The whole task, as markdown. Null while it is folded, so that one is never laid out.</summary>
+    string? ExpandedPrompt { get; }
+    string PromptToggleLabel { get; }
+    ICommand TogglePromptCommand { get; }
+}
+
 /// <summary>Agents working at the same time, as one card.</summary>
 public interface IAgentGroup : INotifyPropertyChanged
 {

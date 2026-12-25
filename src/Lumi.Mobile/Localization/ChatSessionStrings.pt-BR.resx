@@ -1219,4 +1219,9 @@
   <data name="Git_NextFile" xml:space="preserve"><value>Próximo arquivo (Alt+↓)</value></data>
   <data name="FileChanges_One" xml:space="preserve"><value>1 arquivo alterado</value></data>
   <data name="FileChanges_N" xml:space="preserve"><value>{0} arquivos alterados</value></data>
+  <data name="Subagent_FailureTitle" xml:space="preserve"><value>Por que falhou</value></data>
+  <data name="Subagent_ShowLessTask" xml:space="preserve"><value>Mostrar menos</value></data>
+  <data name="Subagent_ShowFullTask" xml:space="preserve"><value>Mostrar tarefa completa</value></data>
+  <data name="Workspace_PlanProgress" xml:space="preserve"><value>{0} de {1} concluídos</value></data>
+  <data name="Workspace_Agents" xml:space="preserve"><value>Agentes</value></data>
 </root>

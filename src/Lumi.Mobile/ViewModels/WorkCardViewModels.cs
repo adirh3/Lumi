@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Lumi.UI;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
@@ -781,7 +782,7 @@ public sealed partial class PlanStepsViewModel : WorkStepViewModel, IPlan
 /// An agent Lumi gave part of the work, as its line shows it. What it was asked and what it answered is read when that is
 /// opened, and again once it ended.
 /// </summary>
-public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun
+public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun, IAgentRunBrief
 {
     private readonly WorkSource? _source;
     private readonly string _cardId;
@@ -793,13 +794,28 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun
     [ObservableProperty] private string _title = "";
     [ObservableProperty] private string _initial = "";
     [ObservableProperty] private int _accentIndex = 1;
-    [ObservableProperty] private StrataAiToolCallStatus _status;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError), nameof(ShowsAnswer))]
+    private StrataAiToolCallStatus _status;
     [ObservableProperty] private string _statusText = "";
     [ObservableProperty] private double _durationMs;
     [ObservableProperty] private DateTimeOffset? _startedAt;
 
-    [ObservableProperty] private string? _prompt;
-    [ObservableProperty] private string? _answer;
+    /// <summary>The model it runs on, and "2 steps · Started 10:03". They come with what it was asked.</summary>
+    [ObservableProperty] private string? _modelName;
+    [ObservableProperty] private string? _facts;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasPrompt), nameof(IsPromptLong), nameof(PromptPreview), nameof(ExpandedPrompt))]
+    private string? _prompt;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpandedPrompt), nameof(PromptToggleLabel))]
+    private bool _isPromptExpanded;
+
+    /// <summary>Its last words, or why it failed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError), nameof(ErrorText), nameof(ShowsAnswer))]
+    private string? _answer;
     /// <summary>In place of the answer: that it is on its way, or didn't come.</summary>
     [ObservableProperty] private string? _note;
 
@@ -815,6 +831,20 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun
     public string Id { get; }
     public ICommand? OpenRunCommand { get; }
 
+    public bool HasError => Status == StrataAiToolCallStatus.Failed && !string.IsNullOrWhiteSpace(Answer);
+    public string? ErrorText => Answer;
+    public bool ShowsAnswer => !HasError && !string.IsNullOrWhiteSpace(Answer);
+    public bool HasPrompt => !string.IsNullOrWhiteSpace(Prompt);
+    public bool IsPromptLong => TaskPreview.IsLong(Prompt);
+    public string PromptPreview => TaskPreview.Of(Prompt);
+    public string? ExpandedPrompt => IsPromptLong && !IsPromptExpanded ? null : Prompt;
+    public string PromptToggleLabel => UIText.Lookup(IsPromptExpanded ? "Subagent_ShowLessTask" : "Subagent_ShowFullTask");
+
+    [RelayCommand]
+    private void TogglePrompt() => IsPromptExpanded = !IsPromptExpanded;
+
+    ICommand IAgentRunBrief.TogglePromptCommand => TogglePromptCommand;
+
     internal void Update(RemoteAgentRun run)
     {
         DisplayName = run.Name;
@@ -825,6 +855,8 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun
         StatusText = run.StatusText;
         DurationMs = run.DurationMs ?? 0;
         StartedAt = run.StartedAt;
+        ModelName = run.Model ?? ModelName;
+        Facts = run.Facts ?? Facts;
         ReadIfOpen();
     }
 
@@ -839,7 +871,8 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun
     internal void OpenInPlaceOf(AgentRunViewModel line)
     {
         line._isOpen = false;
-        Prompt = line.Prompt;
+        (ModelName, Facts) = (line.ModelName, line.Facts);
+        (Prompt, IsPromptExpanded) = (line.Prompt, line.IsPromptExpanded);
         Answer = line.Answer;
         Note = line.Note;
         _readWhile = line._readWhile;

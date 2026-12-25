@@ -3034,7 +3034,7 @@
     <sc:StrataBottomSheet x:Name="PlanSheet"
                           Classes="safe-area"
                           Classes.side-panel="{Binding Chat.UseSidePanels}"
-                          IsOpen="{Binding Chat.IsPlanOpen, Mode=TwoWay}"
+                          IsOpen="{Binding Chat.IsPlanSheetOpen, Mode=TwoWay}"
                           Title="{loc:Str Plan}">
       <ScrollViewer Classes="mobile-scroll plan-scroll"
                     Padding="24,0,24,0"

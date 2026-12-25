@@ -524,7 +524,7 @@ public sealed class RemoteEndToEndTests
     [Fact]
     public Task AnotherComputersChatLiesWhereTheWindowsOwnDoes() => RunAsync(async viewer =>
     {
-        var chat = new Chat { Title = "Shapes" };
+        var chat = new Chat { Title = "Shapes", PlanContent = "# Shapes\n\n- [x] Measure\n- [ ] Compare" };
         await using var host = CreateRig(data => data.Chats.AddRange([chat, new Chat { Title = "Unread", HasUnreadMessages = true }]), null);
         var file = Path.Combine(TestProfile.Root, $"shapes-{Guid.NewGuid():N}.txt");
         await File.WriteAllTextAsync(file, "A line");
@@ -577,7 +577,14 @@ public sealed class RemoteEndToEndTests
                 Assert.Equal(alone, await AtRestAsync(remote));
                 shell.Chat.OpenFilePreviewCommand.Execute(new RemoteAttachment { FileName = "notes.md", Extension = ".md", MessageId = Guid.NewGuid() });
                 Assert.Equal(besideFile, await AtRestAsync(remote));
-                shell.Chat.CloseFilePreviewCommand.Execute(null);
+
+                // Its plan opens there too, not in the sheet a phone has for it.
+                shell.Chat.OpenPlanCommand.Execute(null);
+                Assert.Equal(besideFile, await AtRestAsync(remote));
+                Assert.Equal(("Shapes", "1 of 2 done"),
+                    (Part<TextBlock>(remote, "ChatPageTitle").Text, Part<TextBlock>(remote, "ChatPageSubtitle").Text));
+                Assert.DoesNotContain(remote.GetVisualDescendants().OfType<StrataBottomSheet>(), sheet => sheet.IsOpen);
+                Click(Part<Button>(remote, "ChatPageCloseButton"));
                 Assert.Equal(alone, await AtRestAsync(remote));
             }
         }

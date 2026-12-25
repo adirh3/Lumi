@@ -886,6 +886,22 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
 
     public ObservableCollection<TranscriptItemViewModel> Items { get; } = [];
 
+    /// <summary>The answer that closes the turn is in.</summary>
+    internal bool HasFinalAnswer => Items.OfType<AssistantItemViewModel>().Any(static answer => answer.IsFinalAnswer);
+
+    /// <summary>The chat's plan, on the turn it follows.</summary>
+    internal PlanCardViewModel? PlanCard
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            RefreshDisplayItems();
+        }
+    }
+
     /// <summary>The turn's rows with those an opened fold shows.</summary>
     public IEnumerable<TranscriptItemViewModel> AllItems =>
         Items.Concat(Items.OfType<WorkSummaryItemViewModel>().SelectMany(static fold => fold.InnerItems));
@@ -1086,6 +1102,8 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
             desired.AddRange(files);
         if (_fileChanges is not null)
             desired.Add(_fileChanges);
+        if (PlanCard is not null)
+            desired.Add(PlanCard);
         Synchronize(DisplayItems, desired);
     }
 

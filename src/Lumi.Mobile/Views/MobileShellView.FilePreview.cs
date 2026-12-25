@@ -19,8 +19,8 @@ namespace Lumi.Mobile.Views;
 /// The pane for a file, the chat's Git changes or its browser. Over the chat it slides in from the trailing edge on the
 /// render thread, as a page does; beside it, the pane grows from the trailing edge while the chat list steps aside, so the
 /// chat glides into the list's place and the file opens where the chat was. In a desktop's window it comes and goes as the
-/// window's own Workspace does. A closing pane keeps showing what it had until it is gone, and only then lets a preview
-/// release what it holds.
+/// window's own Workspace does, and shows the plan and an agent's work too. A closing pane keeps showing what it had until
+/// it is gone, and only then lets a preview release what it holds.
 /// </summary>
 public partial class MobileShellView
 {
@@ -28,13 +28,15 @@ public partial class MobileShellView
     private static readonly TimeSpan PreviewCloseDuration = TimeSpan.FromMilliseconds(230);
 
     /// <summary>What the pane shows, which is one of these.</summary>
-    private readonly record struct PaneContent(FilePreviewViewModel? File, LiveBrowserViewModel? Browser, GitReviewViewModel? Changes)
+    private readonly record struct PaneContent(
+        FilePreviewViewModel? File = null, LiveBrowserViewModel? Browser = null, GitReviewViewModel? Changes = null, ChatPageViewModel? Page = null)
     {
         public bool IsEmpty => this == default;
 
-        public static PaneContent Of(MobileChatViewModel chat) => chat.FilePreview is { } file ? new(file, null, null)
-            : chat.LiveBrowser is { } browser ? new(null, browser, null)
-            : new(null, null, chat.GitReview);
+        public static PaneContent Of(MobileChatViewModel chat) => chat.FilePreview is { } file ? new(File: file)
+            : chat.LiveBrowser is { } browser ? new(Browser: browser)
+            : chat.GitReview is { } changes ? new(Changes: changes)
+            : new(Page: chat.Page);
 
         /// <summary>What has arrived waits to be built until the pane has landed.</summary>
         public void Settle(bool isSettling)
@@ -103,7 +105,7 @@ public partial class MobileShellView
     private void OnPreviewChatChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(MobileChatViewModel.FilePreview) or nameof(MobileChatViewModel.LiveBrowser)
-            or nameof(MobileChatViewModel.GitReview))
+            or nameof(MobileChatViewModel.GitReview) or nameof(MobileChatViewModel.Page))
             SyncFilePreview(animate: true);
     }
 
@@ -149,13 +151,9 @@ public partial class MobileShellView
 
         _shownPreview = content;
         if (!ReferenceEquals(content.Browser, previous.Browser))
-        {
-            var host = this.FindControl<Panel>("LiveBrowserHost")!;
-            host.Children.Clear();
-            host.IsVisible = content.Browser is not null;
-            if (content.Browser is { } browser)
-                host.Children.Add(new LiveBrowserView { Name = "LiveBrowserPane", DataContext = browser });
-        }
+            Build("LiveBrowserHost", content.Browser is null ? null : new LiveBrowserView { Name = "LiveBrowserPane", DataContext = content.Browser });
+        if (!ReferenceEquals(content.Page, previous.Page))
+            Build("ChatPageHost", content.Page is null ? null : new ChatPageView { DataContext = content.Page });
         // What replaces one still settling waits for the pane to land as well.
         if (!_settlingPreview.IsEmpty && !content.IsEmpty)
         {
@@ -166,11 +164,22 @@ public partial class MobileShellView
 
         content.File?.Retain();
         PreviewPane.DataContext = content.File;
-        PreviewPane.IsVisible = content.Browser is null && content.Changes is null;
+        PreviewPane.IsVisible = content.File is not null || content.IsEmpty;
         ChangesPane.DataContext = content.Changes;
         ChangesPane.IsVisible = content.Changes is not null;
         previous.File?.Release();
+
+        // Built only once there is one to show.
+        void Build(string name, Control? view)
+        {
+            var host = this.FindControl<Panel>(name)!;
+            host.Children.Clear();
+            host.IsVisible = view is not null;
+            if (view is not null)
+                host.Children.Add(view);
+        }
     }
+
     private void PlacePreview(MobileShellViewModel shell, bool beside, bool collapsed)
     {
         var host = PreviewHost;

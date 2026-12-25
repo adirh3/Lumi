@@ -121,7 +121,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [ObservableProperty] private string? _transcriptErrorText;
     [ObservableProperty] private long _contextCurrentTokens;
     [ObservableProperty] private long _contextTokenLimit;
-    [ObservableProperty] private string? _planContent;
     [ObservableProperty] private int _windowStartMessageIndex;
     [ObservableProperty] private int _windowEndMessageIndex;
     [ObservableProperty] private int _totalRawMessageCount;
@@ -132,43 +131,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     private bool _isLatestWindow = true;
     [ObservableProperty] private bool _hasNewerActivity;
-
-    /// <summary>Plan sheet visibility. Chat-level state, opened from the top bar.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
-    private bool _isPlanOpen;
-
-    /// <summary>
-    /// With room for two panes, the plan and an agent's work open as a panel beside the chat rather than a sheet
-    /// over it, so the conversation stays readable and the composer usable.
-    /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
-    private bool _useSidePanels;
-
-    /// <summary>A supporting panel is open beside the chat.</summary>
-    public bool HasSidePanelOpen => UseSidePanels && (IsPlanOpen || IsAgentSheetOpen);
-
-    // Beside the chat there is room for one supporting panel, as on the desktop: opening one
-    // replaces the other, so it never lands hidden underneath. A file preview is one of them too.
-    partial void OnIsPlanOpenChanged(bool value)
-    {
-        if (!value || !UseSidePanels)
-            return;
-        IsAgentSheetOpen = false;
-        CloseFilePreview();
-    }
-
-    public bool HasPlan => !string.IsNullOrWhiteSpace(PlanContent);
-
-    partial void OnPlanContentChanged(string? value)
-    {
-        OnPropertyChanged(nameof(HasPlan));
-
-        // A plan that disappears must not leave an empty sheet hanging over the conversation.
-        if (!HasPlan)
-            IsPlanOpen = false;
-    }
 
     // ── Composer configuration. Setting any of these configures the chat on the PC. ──
     [ObservableProperty] private string? _model;
@@ -1513,7 +1475,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsCommentEditorOpen ||
         IsCommentsSheetOpen ||
         IsInteractivePickerOpen ||
-        (!UseSidePanels && (IsAgentSheetOpen || IsPlanOpen)) ||
+        (!UseSidePanels && (IsAgentSheetOpen || IsPlanSheetOpen)) ||
         IsRunSettingsSheetOpen ||
         IsCompanionCardOpen ||
         IsModelSheetOpen ||
@@ -1605,9 +1567,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
-        if (IsAgentSheetOpen)
+        if (IsAgentOpen)
         {
-            IsAgentSheetOpen = false;
+            IsAgentOpen = false;
             return true;
         }
 
@@ -2512,7 +2474,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsAddSheetOpen = false;
             IsContextPickerOpen = false;
             ContextOptions.Clear();
-            ResetAgentSheet();
+            ResetAgent();
             ResetVisibleActivityProgress();
             Model = model ?? (chatId == Guid.Empty ? _preferredModel : null);
             Quality = null;
@@ -2840,6 +2802,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         // replay its status, reconcile a send or change the user's pending configuration.
         if (preview)
         {
+            PlacePlan();
             OnPropertyChanged(nameof(IsEmpty));
             return;
         }
@@ -2861,6 +2824,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         ApplyTranscriptStatus(transcript.Status, statusVersionAtRequest, copilotUsageVersionAtRequest);
+        PlacePlan();
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(CanChooseWorktree));
         RefreshWorktreeChoice();

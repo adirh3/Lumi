@@ -165,6 +165,8 @@
                 <views:FilePreviewView x:Name="FilePreviewPane" DataContext="{x:Null}" />
                 <views:GitChangesView x:Name="GitChangesPane" DataContext="{x:Null}" IsVisible="False" />
                 <Panel x:Name="LiveBrowserHost" IsVisible="False" />
+                <!-- A desktop window's page for the plan or an agent. A phone never builds one. -->
+                <Panel x:Name="ChatPageHost" IsVisible="False" />
               </Panel>
             </layout:Island>
           </Border>
