@@ -4363,6 +4363,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                     .Single(card => card.Classes.Contains("transcript-file"));
                 try
                 {
+                    // An update also waits for the PC to answer which chat was opened.
+                    for (var waited = 0; waited < 2000 && !shell.CanApplyWebAppUpdate; waited += 20)
+                    {
+                        await Task.Delay(20);
+                        Pump(window);
+                    }
                     Assert.True(shell.CanApplyWebAppUpdate);
                     // The chip opens the file's preview, which fetches the file at once.
                     file.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(
