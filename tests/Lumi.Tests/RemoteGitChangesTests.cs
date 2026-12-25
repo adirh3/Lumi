@@ -235,10 +235,10 @@ public sealed class RemoteGitChangesTests
         await turn.WaitAsync(limit.Token);
         try
         {
-            Assert.Equal("main", (await RemoteGitChangesService.GetChangesAsync(scope, limit.Token)).Branch);
+            Assert.Equal("main", (await RemoteGitChangesService.GetChangesAsync(scope, limit.Token).WaitAsync(limit.Token)).Branch);
             await repo.Git("checkout", "--detach");
             var commit = (await repo.Git("rev-parse", "--short", "HEAD")).Trim();
-            Assert.Contains(commit, (await RemoteGitChangesService.GetCheckoutAsync(scope, limit.Token))!.Branch);
+            Assert.Contains(commit, (await RemoteGitChangesService.GetCheckoutAsync(scope, limit.Token).WaitAsync(limit.Token))!.Branch);
         }
         finally
         {

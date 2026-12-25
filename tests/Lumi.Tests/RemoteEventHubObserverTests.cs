@@ -137,6 +137,66 @@ public sealed class RemoteEventHubObserverTests
         }
     }
 
+    /// <summary>A phone from before cards lists an agent's steps, so it hears of each. One with cards shows none of them.</summary>
+    [Fact]
+    public async Task AnAgentsStepsAreToldToThePhonesThatListThem()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("Races");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var streams = new[] { new RecordingStream(), new RecordingStream() };
+            using var cancellation = new CancellationTokenSource();
+            var clients = streams.Select((stream, index) => hub.AddClient(stream, $"phone{index}", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, ChatId = chat.Id, CompactTranscript = true, OpenWork = index == 0 ? null : []
+            })).ToArray();
+            var writers = clients.Select(client => client.RunAsync(cancellation.Token)).ToArray();
+            try
+            {
+                Add(new ChatMessage { Role = "tool", ToolName = "task", ToolCallId = "agent", ToolStatus = "InProgress", Content = """{"description":"Look for races"}""" });
+                Step("first");
+                Assert.All(Told(), static told => Assert.True(told > 0));
+                var before = Told();
+                Step("second");
+                Step("third");
+                Assert.Equal([before[0] + 2, before[1]], Told());
+            }
+            finally
+            {
+                cancellation.Cancel();
+                foreach (var writer in writers)
+                    Pump(writer);
+                foreach (var client in clients)
+                    client.Dispose();
+            }
+
+            void Step(string id)
+            {
+                Add(new ChatMessage { Role = "tool", ToolName = "view", ToolCallId = id, ParentToolCallId = "agent", ToolStatus = "InProgress", Content = """{"path":"App.cs"}""" });
+                Flush(hub);
+            }
+
+            void Add(ChatMessage message)
+            {
+                chat.Messages.Add(message);
+                main.ChatVM.Messages.Add(new ChatMessageViewModel(message));
+            }
+
+            int[] Told()
+            {
+                foreach (var stream in streams)
+                    WriteBarrierAndWait(hub, stream);
+                return [.. streams.Select(static stream => stream.Text.Split($"event: {RemoteProtocol.Events.TranscriptInvalidated}\n").Length - 1)];
+            }
+        }, CancellationToken.None);
+    }
+
     /// <summary>An archived chat leaves a list that is on screen, but isn't deleted there: its drafts and stored messages stay.</summary>
     [Fact]
     public async Task ArchivingAChatSendsTheListAnewWithoutIt()

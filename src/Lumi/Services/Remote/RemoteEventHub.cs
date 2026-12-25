@@ -1119,23 +1119,33 @@ internal sealed class RemoteEventHub : IDisposable
     {
         foreach (var chatId in _agentWorkChatIds)
         {
-            if (!HasChatSubscriber(chatId) || _transcriptDirtyChatIds.Contains(chatId))
+            if (!HasChatSubscriber(chatId))
                 continue;
 
-            var surface = _surfaceObservers.Values.FirstOrDefault(observer => observer.CurrentChatId == chatId)?.Surface;
-            var rows = surface is null ? (int?)null : RemoteWorkCards.AgentRowsOf(surface.TranscriptTurns);
-            if (rows is null || !_agentRows.TryGetValue(chatId, out var told) || told != rows)
-            {
-                if (rows is { } shown)
-                    _agentRows[chatId] = shown;
+            if (NoteAgentRows(chatId))
                 _transcriptDirtyChatIds.Add(chatId);
-                continue;
-            }
-
-            foreach (var client in _clients.Values.Where(static client => !client.HasWorkCards))
-                EnqueueTranscriptChange(client, chatId);
+            else if (!_transcriptDirtyChatIds.Contains(chatId))
+                foreach (var client in _clients.Values.Where(static client => !client.HasWorkCards))
+                    EnqueueTranscriptChange(client, chatId);
         }
         _agentWorkChatIds.Clear();
+
+        // What else changed moves the rows too, and is told now. The next step is compared with that.
+        foreach (var chatId in _transcriptDirtyChatIds.Where(_agentRows.ContainsKey))
+            NoteAgentRows(chatId);
+    }
+
+    /// <summary>Whether agents' rows are others than the phones know, which they are about to be told.</summary>
+    private bool NoteAgentRows(Guid chatId)
+    {
+        if (_surfaceObservers.Values.FirstOrDefault(observer => observer.CurrentChatId == chatId) is not { Surface: var surface })
+            return true;
+
+        var rows = RemoteWorkCards.AgentRowsOf(surface.TranscriptTurns);
+        if (_agentRows.TryGetValue(chatId, out var told) && told == rows)
+            return false;
+        _agentRows[chatId] = rows;
+        return true;
     }
 
     // ── Coalesced flush ─────────────────────────────────────────────────────────────────────

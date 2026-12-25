@@ -3081,8 +3081,7 @@ public sealed class RemoteEndToEndTests
         // Its first words make a command something to open, and a thought's first line names it. Each is worth a refresh.
         Print("line 0");
         Say("Word 0. ");
-        await Task.Delay(600);
-        var asked = Asked();
+        var asked = await SettleAsync(Asked);
         for (var line = 1; line <= 20; line++)
         {
             Print(command.Message.ToolOutput + $"\nline {line}");
