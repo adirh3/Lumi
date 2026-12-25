@@ -118,7 +118,6 @@
   <data name="ContextNamed" xml:space="preserve"><value>Context window: {0}</value></data>
   <data name="SelectProjectNamed" xml:space="preserve"><value>Select project: {0}</value></data>
   <data name="InProjectNamed" xml:space="preserve"><value>In {0}</value></data>
-  <data name="ChatNamed" xml:space="preserve"><value>Chat: {0}</value></data>
   <data name="NewInSection" xml:space="preserve"><value>New in {0}</value></data>
   <data name="ProfileNamed" xml:space="preserve"><value>{0}: profile and memories</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>Profile · {0}</value></data>
@@ -239,18 +238,13 @@
   <data name="DiscardQuestion" xml:space="preserve"><value>Discard changes?</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>Keep editing</value></data>
   <data name="Discard" xml:space="preserve"><value>Discard</value></data>
-  <data name="GitChanges" xml:space="preserve"><value>Git changes</value></data>
   <data name="PreviousFile" xml:space="preserve"><value>Previous file</value></data>
   <data name="NextFile" xml:space="preserve"><value>Next file</value></data>
   <data name="RefreshChangedFiles" xml:space="preserve"><value>Refresh changed files</value></data>
   <data name="CloseGitChanges" xml:space="preserve"><value>Close Git changes</value></data>
-  <data name="SelectFileToReview" xml:space="preserve"><value>Select a file to review its changes</value></data>
-  <data name="BinaryFile" xml:space="preserve"><value>Binary file</value></data>
-  <data name="LineCountsUnavailable" xml:space="preserve"><value>Line counts unavailable</value></data>
   <data name="NoChangedFiles" xml:space="preserve"><value>No changed files</value></data>
   <data name="NothingToReview" xml:space="preserve"><value>Nothing to review in this scope.</value></data>
   <data name="ReadingGitChanges" xml:space="preserve"><value>Reading repository changes…</value></data>
-  <data name="LoadingFileChanges" xml:space="preserve"><value>Loading file changes…</value></data>
   <data name="NoTextPreview" xml:space="preserve"><value>No text preview</value></data>
   <data name="SelectFile" xml:space="preserve"><value>Select a file</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>Review the diff here. Your repository stays unchanged.</value></data>
@@ -397,51 +391,23 @@
   <data name="Worked" xml:space="preserve"><value>Worked</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 action</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} actions</value></data>
-  <data name="FileChangedOne" xml:space="preserve"><value>1 file changed</value></data>
-  <data name="FileChangedMany" xml:space="preserve"><value>{0} files changed</value></data>
   <data name="FinishedWithIssue" xml:space="preserve"><value>Finished with an issue</value></data>
   <data name="Stopped" xml:space="preserve"><value>Stopped</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0} for {1}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>Worked for {0}</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>Pinned</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>Read-only</value></data>
-  <data name="ReadOnlyHeader" xml:space="preserve"><value>READ-ONLY</value></data>
-  <data name="ReadOnlyAfter" xml:space="preserve"><value>{0} · Read-only</value></data>
-  <data name="ReadOnlyBefore" xml:space="preserve"><value>Read-only · {0}</value></data>
-  <data name="GitKnownTextChanges" xml:space="preserve"><value>Known text changes · partial</value></data>
-  <data name="GitTotalTextChanges" xml:space="preserve"><value>Total text changes</value></data>
-  <data name="BackToChangedFiles" xml:space="preserve"><value>Back to changed files</value></data>
-  <data name="GitChangedFileOne" xml:space="preserve"><value>1 changed file</value></data>
-  <data name="GitChangedFileMany" xml:space="preserve"><value>{0} changed files</value></data>
-  <data name="LimitedSuffix" xml:space="preserve"><value> · Limited</value></data>
-  <data name="PositionOfCount" xml:space="preserve"><value>{0} of {1}</value></data>
-  <data name="GitResolvingScope" xml:space="preserve"><value>Resolving project / worktree…</value></data>
-  <data name="GitNoRepositorySelected" xml:space="preserve"><value>No repository selected</value></data>
-  <data name="GitOpenChat" xml:space="preserve"><value>Open a chat to inspect its project or worktree.</value></data>
-  <data name="GitScopeUnavailable" xml:space="preserve"><value>Project / worktree scope unavailable</value></data>
   <data name="GitUpdateRequired" xml:space="preserve"><value>Update Lumi on desktop to view Git changes from your phone.</value></data>
   <data name="GitLoadFailed" xml:space="preserve"><value>Git changes could not be loaded.</value></data>
-  <data name="GitScopeDescription" xml:space="preserve"><value>Chat: {0}
-{1} · Read-only</value></data>
   <data name="GitWorkingTreeClean" xml:space="preserve"><value>Your working tree is clean. Refresh after making changes on desktop.</value></data>
   <data name="GitNoRepository" xml:space="preserve"><value>This chat has no available Git repository.</value></data>
   <data name="GitCancelled" xml:space="preserve"><value>Git request cancelled. Refresh to try again.</value></data>
   <data name="GitWorkspaceChanged" xml:space="preserve"><value>The workspace changed. Refresh Git changes.</value></data>
   <data name="GitDiffTruncated" xml:space="preserve"><value>This diff is truncated on mobile. Open desktop for the full file.</value></data>
   <data name="GitNoTextDiff" xml:space="preserve"><value>No text diff is available for this file (binary, empty, or metadata-only change).</value></data>
-  <data name="PreviewOnlySuffix" xml:space="preserve"><value> · Preview only</value></data>
   <data name="GitDiffLoadFailed" xml:space="preserve"><value>The file diff could not be loaded.</value></data>
-  <data name="GitKindModified" xml:space="preserve"><value>Modified</value></data>
-  <data name="GitKindAdded" xml:space="preserve"><value>Added</value></data>
-  <data name="GitKindDeleted" xml:space="preserve"><value>Deleted</value></data>
-  <data name="GitKindRenamed" xml:space="preserve"><value>Renamed</value></data>
-  <data name="GitKindCopied" xml:space="preserve"><value>Copied</value></data>
-  <data name="GitKindUntracked" xml:space="preserve"><value>Untracked</value></data>
-  <data name="GitKindTypeChanged" xml:space="preserve"><value>Type changed</value></data>
   <data name="GitKindConflicted" xml:space="preserve"><value>Conflicted</value></data>
   <data name="GitKindRecreated" xml:space="preserve"><value>Recreated</value></data>
-  <data name="GitKindSubmodule" xml:space="preserve"><value>Submodule</value></data>
-  <data name="GitKindUnknown" xml:space="preserve"><value>Unknown</value></data>
   <data name="SwitchState" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="SwitchOn" xml:space="preserve"><value>on</value></data>
   <data name="SwitchOff" xml:space="preserve"><value>off</value></data>
@@ -1225,4 +1191,32 @@
   <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>Calm, precise, no emoji</value></data>
   <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>Hello, I'm {0}. I'm ready whenever you are.</value></data>
   <data name="MyLumi_RowEmpty" xml:space="preserve"><value>Say hi 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>Modified</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>Added</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>Renamed</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>Untracked</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>Submodule</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>added</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>modified</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>deleted</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>renamed</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>submodule</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>Filter changed files…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>Clear filter</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>No files match</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>Try a different part of the file or folder name.</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>Collapse all folders</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>Expand all folders</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>Submodule</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>Commit pointer updated</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>Repository</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>Git changes</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>Previous file (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>Next file (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>1 file changed</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>{0} files changed</value></data>
 </root>

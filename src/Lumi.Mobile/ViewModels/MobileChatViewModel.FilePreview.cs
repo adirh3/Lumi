@@ -91,9 +91,9 @@ public sealed partial class MobileChatViewModel
             IsPlanOpen = false;
             IsAgentSheetOpen = false;
         }
-        IsGitChangesOpen = false;
         CloseLiveBrowser();
         ReplaceFilePreview(preview);
+        CloseGitChanges();
         _ = preview.LoadAsync();
         if (preview.HasImageGallery)
             KeepAdjacentImagePreviews(preview);
@@ -131,10 +131,12 @@ public sealed partial class MobileChatViewModel
         }
     }
 
+    /// <summary>Closes whatever the pane shows: a file, the chat's changes or its browser.</summary>
     [RelayCommand]
     private void CloseFilePreview()
     {
         CloseLiveBrowser();
+        CloseGitChanges();
         ReplaceFilePreview(null);
     }
 

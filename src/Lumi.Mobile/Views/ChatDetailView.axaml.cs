@@ -2311,11 +2311,6 @@ public partial class ChatDetailView : UserControl
                 _workingEntrance?.Stop();
         }
 
-        if (e.PropertyName == nameof(MobileChatViewModel.IsGitChangesOpen))
-        {
-            if (_shell?.Chat.IsGitChangesOpen == false)
-                PlayMountedChatEntrance();
-        }
 
         if (e.PropertyName == nameof(MobileChatViewModel.HasAttachments))
             UpdateComposerFocus();

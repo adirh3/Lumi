@@ -593,11 +593,14 @@ public sealed class MobileFilePreviewTests
         Assert.False(chat.IsFilePreviewOpen);
 
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
-        chat.IsGitChangesOpen = true;
+        chat.OpenGitChangesCommand.Execute(null);
         Assert.False(chat.IsFilePreviewOpen);
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
         Assert.False(chat.IsGitChangesOpen);
         Assert.True(chat.IsFilePreviewOpen);
+        chat.OpenGitChangesCommand.Execute(null);
+        chat.IsPlanOpen = true;
+        Assert.False(chat.HasPreview);
     }
 
     // ── Where the pane goes ─────────────────────────────────────────────────────────────────────

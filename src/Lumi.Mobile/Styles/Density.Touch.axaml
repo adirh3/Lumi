@@ -206,6 +206,30 @@
   <x:Double x:Key="Size.CardButton">48</x:Double>
   <x:Double x:Key="Size.CardRow">56</x:Double>
 
+  <!-- A page beside the chat or over it, and the list of Git changes: every row a finger finds. -->
+  <x:Double x:Key="Size.WorkspaceHeader">48</x:Double>
+  <Thickness x:Key="Margin.WorkspaceHeader">12,16,12,10</Thickness>
+  <x:Double x:Key="Size.WorkspaceAction">48</x:Double>
+  <Thickness x:Key="Margin.WorkspaceBack">0,0,12,0</Thickness>
+  <x:Double x:Key="Size.WorkspaceGlyph">22</x:Double>
+  <x:Double x:Key="Size.WorkspaceTile">40</x:Double>
+  <x:Double x:Key="Size.WorkspaceFileIcon">24</x:Double>
+  <CornerRadius x:Key="Radius.WorkspaceTile">11</CornerRadius>
+  <x:Double x:Key="Font.SizeWorkspaceTitle">16</x:Double>
+  <x:Double x:Key="Font.SizeWorkspaceSubtitle">13</x:Double>
+  <x:Double x:Key="Font.SizeGitRow">14.5</x:Double>
+  <x:Double x:Key="Size.GitRow">48</x:Double>
+  <x:Double x:Key="Size.GitSource">48</x:Double>
+  <x:Double x:Key="Size.GitChevron">12</x:Double>
+  <x:Double x:Key="Size.GitFolder">17</x:Double>
+  <x:Double x:Key="Size.GitSourceGlyph">18</x:Double>
+  <x:Double x:Key="Size.GitBadge">24</x:Double>
+  <x:Double x:Key="Size.GitChip">36</x:Double>
+  <Thickness x:Key="Margin.GitChip">0,6,8,6</Thickness>
+  <x:Double x:Key="Size.GitFilter">48</x:Double>
+  <x:Double x:Key="Size.GitClear">44</x:Double>
+  <x:Double x:Key="Size.GitTool">48</x:Double>
+
   <!-- The bars on the composer: buttons a finger finds, drawn smaller than that. -->
   <x:Double x:Key="Font.SizeBarTitle">14.5</x:Double>
   <x:Double x:Key="Font.SizeBarNotice">14.5</x:Double>

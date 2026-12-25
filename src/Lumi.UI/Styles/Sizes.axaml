@@ -61,6 +61,31 @@
   <x:Double x:Key="Size.CardButton">28</x:Double>
   <x:Double x:Key="Size.CardRow">34</x:Double>
 
+  <!-- ── A page beside a chat ──
+       Its header, and the list of a checkout's Git changes: what changed where, a filter, and the tree's rows. -->
+  <x:Double x:Key="Size.WorkspaceHeader">36</x:Double>
+  <Thickness x:Key="Margin.WorkspaceHeader">10,10,8,9</Thickness>
+  <x:Double x:Key="Size.WorkspaceAction">28</x:Double>
+  <Thickness x:Key="Margin.WorkspaceBack">0,0,4,0</Thickness>
+  <x:Double x:Key="Size.WorkspaceGlyph">16</x:Double>
+  <x:Double x:Key="Size.WorkspaceTile">26</x:Double>
+  <x:Double x:Key="Size.WorkspaceFileIcon">18</x:Double>
+  <CornerRadius x:Key="Radius.WorkspaceTile">8</CornerRadius>
+  <x:Double x:Key="Font.SizeWorkspaceTitle">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkspaceSubtitle">11</x:Double>
+  <x:Double x:Key="Font.SizeGitRow">12</x:Double>
+  <x:Double x:Key="Size.GitRow">26</x:Double>
+  <x:Double x:Key="Size.GitSource">30</x:Double>
+  <x:Double x:Key="Size.GitChevron">9</x:Double>
+  <x:Double x:Key="Size.GitFolder">12</x:Double>
+  <x:Double x:Key="Size.GitSourceGlyph">13</x:Double>
+  <x:Double x:Key="Size.GitBadge">18</x:Double>
+  <x:Double x:Key="Size.GitChip">22</x:Double>
+  <Thickness x:Key="Margin.GitChip">0,0,5,5</Thickness>
+  <x:Double x:Key="Size.GitFilter">28</x:Double>
+  <x:Double x:Key="Size.GitClear">18</x:Double>
+  <x:Double x:Key="Size.GitTool">28</x:Double>
+
   <!-- ── The bars on a composer ──
        What waits to be sent, a chat that is held, and a model on its way in: their words, glyphs and buttons. -->
   <x:Double x:Key="Font.SizeBarTitle">13</x:Double>

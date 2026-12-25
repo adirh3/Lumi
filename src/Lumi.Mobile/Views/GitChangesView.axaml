@@ -3,222 +3,137 @@
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
              xmlns:views="using:Lumi.Mobile.Views"
-             xmlns:proto="using:Lumi.Remote.Protocol"
+             xmlns:lvm="using:Lumi.ViewModels"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:ui="using:Lumi.UI"
              xmlns:sc="using:StrataTheme.Controls"
              x:Class="Lumi.Mobile.Views.GitChangesView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
-             x:DataType="vm:MobileChatViewModel"
-             Background="Transparent">
+             x:DataType="vm:GitReviewViewModel">
+  <!--
+    What changed where the chat works, as the desktop's Workspace shows it: its list, then one file's diff, under one header.
+    Wide, the two sit side by side.
+  -->
   <UserControl.Styles>
-    <Style Selector="Button.git-touch">
-      <Setter Property="MinHeight" Value="48" />
-      <Setter Property="MinWidth" Value="48" />
-      <Setter Property="Padding" Value="12,8" />
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkspaceHeader.axaml" />
+    <Style Selector="StackPanel.git-state">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="MaxWidth" Value="360" />
+      <Setter Property="Margin" Value="28,24" />
+      <Setter Property="Spacing" Value="8" />
     </Style>
-    <Style Selector="ListBox#GitFileList ListBoxItem">
-      <Setter Property="MinHeight" Value="64" />
-      <Setter Property="Padding" Value="14,10" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Style Selector="StackPanel.git-state > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
-    <Style Selector="ListBox#GitFileList ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    <Style Selector="StackPanel.git-state > TextBlock.git-state-title">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeSubtitle}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </UserControl.Styles>
 
-  <Grid x:Name="GitViewport" RowDefinitions="Auto,Auto,*">
-    <Border x:Name="GitHeader" Padding="8,16,8,8">
-      <StackPanel Spacing="4">
-        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
-          <Button x:Name="GitBackButton" Classes="subtle git-touch"
-                  Command="{Binding NavigateGitBackCommand}"
-                  AutomationProperties.Name="{Binding GitBackLabel}" ToolTip.Tip="{Binding GitBackLabel}">
-            <PathIcon Width="22" Height="22" Data="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.42-1.41L7.83 13H20v-2z" />
-          </Button>
-          <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0">
-            <TextBlock Text="{Binding GitHeaderTitle}" FontSize="{DynamicResource Font.SizeSubtitle}" FontWeight="SemiBold"
-                       MaxLines="1" TextTrimming="CharacterEllipsis" />
-            <TextBlock Text="{Binding GitHeaderSubtitle}" FontSize="{DynamicResource Font.SizeCaption}"
-                       Foreground="{DynamicResource Brush.TextTertiary}" MaxLines="1" TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-          <Button x:Name="GitCompactPreviousFileButton" Grid.Column="2" Classes="subtle git-touch"
-                  IsVisible="{Binding ShowGitCompactFileNavigation}" Command="{Binding PreviousGitFileCommand}"
-                  ToolTip.Tip="{loc:Str PreviousFile}" AutomationProperties.Name="{loc:Str PreviousFile}">
-            <PathIcon Width="20" Height="20" Data="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" />
-          </Button>
-          <Button x:Name="GitCompactNextFileButton" Grid.Column="3" Classes="subtle git-touch"
-                  IsVisible="{Binding ShowGitCompactFileNavigation}" Command="{Binding NextGitFileCommand}"
-                  ToolTip.Tip="{loc:Str NextFile}" AutomationProperties.Name="{loc:Str NextFile}">
-            <PathIcon Width="20" Height="20" Data="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z" />
-          </Button>
-          <Button x:Name="GitRefreshButton" Grid.Column="4" Classes="subtle git-touch"
-                  Command="{Binding RefreshGitChangesCommand}" ToolTip.Tip="{loc:Str RefreshChangedFiles}"
-                  AutomationProperties.Name="{loc:Str RefreshChangedFiles}">
-            <PathIcon Width="22" Height="22"
-                      Data="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.93 9h-2.02A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" />
-          </Button>
-          <Button x:Name="GitCloseButton" Grid.Column="5" Classes="subtle git-touch"
-                  Command="{Binding CloseGitChangesCommand}" ToolTip.Tip="{loc:Str CloseGitChanges}"
-                  AutomationProperties.Name="{loc:Str CloseGitChanges}">
-            <PathIcon Width="22" Height="22" Data="M18.3 5.71 12 12l6.3 6.29-1.42 1.42L10.59 13.41 4.3 19.71l-1.42-1.42L9.17 12 2.88 5.71 4.3 4.29l6.29 6.3 6.29-6.3z" />
-          </Button>
-        </Grid>
-        <StackPanel Margin="12,0" Spacing="2" IsVisible="{Binding ShowGitExpandedScope}">
-          <TextBlock x:Name="GitScopeText" Text="{Binding GitRepositoryLabel}"
-                     MaxLines="1" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding GitScopeLabel}"
-                     Foreground="{DynamicResource Brush.TextSecondary}"
-                     FontSize="{DynamicResource Font.SizeCaption}" />
-          <TextBlock Text="{Binding Title, StringFormat={loc:Str ChatNamed}}" MaxLines="1"
-                     TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Brush.TextTertiary}"
-                     FontSize="{DynamicResource Font.SizeCaption}" />
+  <Grid RowDefinitions="Auto,Auto,*">
+    <StackPanel>
+      <Grid x:Name="GitHeader" Classes="ws-header" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+        <!-- Over the chat, the way back that every page of the phone has; beside it, the desktop's, from a file to the list. -->
+        <Button x:Name="GitBackButton" Classes="chat-header-action floating-action"
+                Margin="{DynamicResource Margin.WorkspaceBack}" IsVisible="{Binding !IsBeside}"
+                Command="{Binding BackCommand}" AutomationProperties.Name="{ui:Str Workspace_Back}">
+          <PathIcon Width="24" Height="24" Data="{DynamicResource Mobile.Icon.Back}" />
+        </Button>
+        <Button x:Name="GitBackToListButton" Classes="subtle ws-header-button"
+                Margin="{DynamicResource Margin.WorkspaceBack}" IsVisible="{Binding ShowsBackToList}"
+                Command="{Binding BackCommand}"
+                ToolTip.Tip="{ui:Str Workspace_Back}" AutomationProperties.Name="{ui:Str Workspace_Back}">
+          <PathIcon Data="{x:Static lvm:WorkspaceIcons.Back}" />
+        </Button>
+        <Border Grid.Column="1" Classes="ws-header-tile">
+          <PathIcon Data="{x:Static lvm:WorkspaceIcons.Changes}" />
+        </Border>
+        <StackPanel Grid.Column="2" Margin="10,0,8,0" VerticalAlignment="Center">
+          <TextBlock x:Name="GitTitle" Classes="ws-header-title" Text="{Binding Title}" />
+          <TextBlock x:Name="GitSubtitle" Classes="ws-header-subtitle" Text="{Binding Subtitle}"
+                     IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
-        <Grid x:Name="GitTotalStats" Margin="12,4,12,0" ColumnDefinitions="*,Auto,Auto"
-              ColumnSpacing="12" IsVisible="{Binding HasGitLineStatistics}">
-          <TextBlock Text="{Binding GitStatsScopeText}" FontSize="{DynamicResource Font.SizeCaption}"
-                     Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" VerticalAlignment="Center" />
-          <TextBlock x:Name="GitTotalAdditions" Grid.Column="1" Text="{Binding GitTotalAdditionsText}"
-                     FontWeight="SemiBold" Foreground="{DynamicResource Brush.SuccessDefault}" VerticalAlignment="Center" />
-          <TextBlock x:Name="GitTotalDeletions" Grid.Column="2" Text="{Binding GitTotalDeletionsText}"
-                     FontWeight="SemiBold" Foreground="{DynamicResource Brush.DangerDefault}" VerticalAlignment="Center" />
-        </Grid>
-      </StackPanel>
-    </Border>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
+          <Button x:Name="GitRefreshButton" Classes="subtle ws-header-button" IsVisible="{Binding ShowsRefresh}"
+                  Command="{Binding RefreshCommand}"
+                  ToolTip.Tip="{loc:Str RefreshChangedFiles}" AutomationProperties.Name="{loc:Str RefreshChangedFiles}">
+            <PathIcon Data="{x:Static lvm:WorkspaceIcons.Refresh}" />
+          </Button>
+          <Button x:Name="GitPreviousFileButton" Classes="subtle ws-header-button" IsVisible="{Binding ShowsSteps}"
+                  Command="{Binding PreviousFileCommand}"
+                  ToolTip.Tip="{ui:Str Git_PreviousFile}" AutomationProperties.Name="{loc:Str PreviousFile}">
+            <PathIcon Data="{x:Static lvm:WorkspaceIcons.ChevronUp}" />
+          </Button>
+          <Button x:Name="GitNextFileButton" Classes="subtle ws-header-button" IsVisible="{Binding ShowsSteps}"
+                  Command="{Binding NextFileCommand}"
+                  ToolTip.Tip="{ui:Str Git_NextFile}" AutomationProperties.Name="{loc:Str NextFile}">
+            <PathIcon Data="{x:Static lvm:WorkspaceIcons.ChevronDown}" />
+          </Button>
+        </StackPanel>
+        <Button x:Name="GitCloseButton" Grid.Column="4" Classes="subtle ws-header-button" Margin="2,0,0,0"
+                IsVisible="{Binding IsBeside}" Command="{Binding CloseCommand}"
+                ToolTip.Tip="{loc:Str CloseGitChanges}" AutomationProperties.Name="{loc:Str CloseGitChanges}">
+          <PathIcon Data="{x:Static lvm:WorkspaceIcons.Dismiss}" />
+        </Button>
+      </Grid>
+      <Border Classes="ws-header-line" />
+    </StackPanel>
 
     <StackPanel Grid.Row="1">
-      <ProgressBar x:Name="GitLoadingProgress" IsVisible="{Binding IsGitLoading}"
-                   IsIndeterminate="True" Height="3" />
-      <Border x:Name="GitErrorBanner" IsVisible="{Binding HasGitError}"
+      <ProgressBar x:Name="GitProgress" Height="2" MinHeight="0" IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+      <Border x:Name="GitErrorBanner" IsVisible="{Binding HasError}"
               Background="{DynamicResource Brush.DangerSubtle}" Padding="16,4,8,4">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="{Binding GitError}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                     ToolTip.Tip="{Binding GitError}" VerticalAlignment="Center"
+          <TextBlock Text="{Binding Error}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding Error}" VerticalAlignment="Center"
                      Foreground="{DynamicResource Brush.DangerDefault}" />
-          <Button Grid.Column="1" Classes="subtle git-touch" Content="{loc:Str Retry}" Margin="8,0,0,0"
-                  Command="{Binding RetryGitChangesCommand}" />
+          <Button x:Name="GitRetryButton" Grid.Column="1" Classes="subtle" Content="{loc:Str Retry}" Margin="8,0,0,0"
+                  MinHeight="{DynamicResource Touch.MinTarget}" Command="{Binding RetryCommand}" />
         </Grid>
       </Border>
-      <Border x:Name="GitMessageBanner" IsVisible="{Binding HasGitMessage}"
+      <Border x:Name="GitNote" IsVisible="{Binding ShowsNote}"
               Background="{DynamicResource Brush.Surface2}" Padding="16,8">
-        <TextBlock Text="{Binding GitMessage}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                   ToolTip.Tip="{Binding GitMessage}" FontSize="{DynamicResource Font.SizeCaption}"
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding Message}" FontSize="{DynamicResource Font.SizeCaption}"
                    Foreground="{DynamicResource Brush.TextSecondary}" />
       </Border>
     </StackPanel>
 
-    <Grid x:Name="GitPanes" Grid.Row="2" ColumnDefinitions="*,0">
-      <Border x:Name="GitFileListPane" IsVisible="{Binding ShowGitFileList}">
-        <Grid RowDefinitions="Auto,*">
-          <StackPanel Margin="16,12,16,10" Spacing="3">
-            <TextBlock Text="{Binding GitFileCountText}" FontWeight="SemiBold" />
-            <TextBlock Text="{loc:Str SelectFileToReview}" FontSize="{DynamicResource Font.SizeCaption}"
-                       Foreground="{DynamicResource Brush.TextTertiary}" TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-          <ListBox x:Name="GitFileList" Grid.Row="1" ItemsSource="{Binding GitFiles}"
-                   SelectedItem="{Binding SelectedGitFile, Mode=OneWay}"
-                   SelectionChanged="OnGitFileSelectionChanged"
-                   IsVisible="{Binding HasGitFiles}"
-                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                   ScrollViewer.VerticalScrollBarVisibility="Hidden"
-                   Background="Transparent" BorderThickness="0">
-            <ListBox.ItemTemplate>
-              <DataTemplate x:DataType="proto:RemoteGitFile">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Spacing="5">
-                    <TextBlock Text="{Binding Path}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
-                               ToolTip.Tip="{Binding Path}" />
-                    <TextBlock Text="{Binding Kind, Converter={x:Static views:GitChangesView.KindConverter}}" FontSize="{DynamicResource Font.SizeCaption}"
-                               Foreground="{DynamicResource Brush.TextSecondary}" />
-                    <StackPanel Orientation="Horizontal" Spacing="10"
-                                IsVisible="{Binding LinesAdded, Converter={x:Static ObjectConverters.IsNotNull}}">
-                      <TextBlock x:Name="GitRowAdditions" Text="{Binding LinesAdded, StringFormat='+{0:N0}'}"
-                                 FontWeight="SemiBold" FontSize="{DynamicResource Font.SizeCaption}"
-                                 Foreground="{DynamicResource Brush.SuccessDefault}" />
-                      <TextBlock x:Name="GitRowDeletions" Text="{Binding LinesRemoved, StringFormat='−{0:N0}'}"
-                                 FontWeight="SemiBold" FontSize="{DynamicResource Font.SizeCaption}"
-                                 Foreground="{DynamicResource Brush.DangerDefault}" />
-                    </StackPanel>
-                    <TextBlock Text="{loc:Str BinaryFile}" IsVisible="{Binding IsBinary}"
-                               FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.TextTertiary}" />
-                    <TextBlock Text="{loc:Str LineCountsUnavailable}" FontSize="{DynamicResource Font.SizeCaption}"
-                               Foreground="{DynamicResource Brush.TextTertiary}">
-                      <TextBlock.IsVisible>
-                        <MultiBinding Converter="{x:Static BoolConverters.And}">
-                          <Binding Path="LinesAdded" Converter="{x:Static ObjectConverters.IsNull}" />
-                          <Binding Path="!IsBinary" />
-                        </MultiBinding>
-                      </TextBlock.IsVisible>
-                    </TextBlock>
-                  </StackPanel>
-                  <Border Grid.Column="1" Margin="12,0,0,0" Padding="7,3" CornerRadius="5"
-                          Background="{DynamicResource Brush.Surface2}" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Status}" FontWeight="SemiBold"
-                               FontSize="{DynamicResource Font.SizeCaption}" />
-                  </Border>
-                </Grid>
-              </DataTemplate>
-            </ListBox.ItemTemplate>
-          </ListBox>
-          <StackPanel x:Name="GitEmptyState" Grid.Row="1" IsVisible="{Binding ShowGitEmptyState}"
-                      Margin="28" Spacing="8" VerticalAlignment="Center">
-            <TextBlock Text="{loc:Str NoChangedFiles}" FontWeight="SemiBold" HorizontalAlignment="Center" />
-            <TextBlock Text="{loc:Str NothingToReview}" TextWrapping="Wrap" TextAlignment="Center"
-                       Foreground="{DynamicResource Brush.TextSecondary}" />
-          </StackPanel>
-          <TextBlock Grid.Row="1" Text="{loc:Str ReadingGitChanges}" IsVisible="{Binding IsGitListLoading}"
-                     HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16"
-                     Foreground="{DynamicResource Brush.TextSecondary}" />
-        </Grid>
-      </Border>
+    <Grid x:Name="GitPanes" Grid.Row="2" ColumnDefinitions="*,0" ClipToBounds="True">
+      <ContentControl x:Name="GitListPane" IsVisible="{Binding ShowsList}" Content="{Binding ListedChanges}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="lvm:GitChangesViewModel">
+            <lc:GitChangeList SummaryScrolls="{Binding $parent[views:GitChangesView].CanSplit}" />
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
 
-      <Grid x:Name="GitDetailPane" IsVisible="{Binding ShowGitDetailPane}" RowDefinitions="Auto,*">
-        <Border x:Name="GitFileHeader" IsVisible="{Binding ShowGitFileHeader}" Padding="16,10,8,4"
-                BorderBrush="{DynamicResource Brush.BorderSubtle}" BorderThickness="0,0,0,1">
-          <StackPanel Spacing="4">
-            <TextBlock x:Name="GitSelectedFilePath" Text="{Binding SelectedGitFileName}"
-                       IsVisible="{Binding IsGitFileOpen}" FontWeight="SemiBold"
-                       MaxLines="1" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SelectedGitFilePath}" />
-            <TextBlock Text="{Binding SelectedGitFilePath}" MaxLines="1" TextTrimming="CharacterEllipsis"
-                       FontSize="{DynamicResource Font.SizeCaption}" Foreground="{DynamicResource Brush.TextTertiary}"
-                       ToolTip.Tip="{Binding SelectedGitFilePath}" />
-            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
-              <StackPanel VerticalAlignment="Center" Spacing="2" Margin="0,0,8,0">
-                <TextBlock Text="{Binding SelectedGitFileStatus}" FontSize="{DynamicResource Font.SizeCaption}"
-                           Foreground="{DynamicResource Brush.TextSecondary}" TextTrimming="CharacterEllipsis" />
-                <TextBlock x:Name="GitFileStats" Text="{Binding GitDiffStats}" FontWeight="SemiBold"
-                           FontSize="{DynamicResource Font.SizeCaption}" />
-              </StackPanel>
-              <Button x:Name="GitPreviousFileButton" Grid.Column="1" Classes="subtle git-touch"
-                      Command="{Binding PreviousGitFileCommand}" ToolTip.Tip="{loc:Str PreviousFile}"
-                      AutomationProperties.Name="{loc:Str PreviousFile}">
-                <PathIcon Width="20" Height="20" Data="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" />
-              </Button>
-              <TextBlock Grid.Column="2" Text="{Binding GitFilePositionText}" VerticalAlignment="Center"
-                         FontSize="{DynamicResource Font.SizeCaption}" Margin="4,0" />
-              <Button x:Name="GitNextFileButton" Grid.Column="3" Classes="subtle git-touch"
-                      Command="{Binding NextGitFileCommand}" ToolTip.Tip="{loc:Str NextFile}"
-                      AutomationProperties.Name="{loc:Str NextFile}">
-                <PathIcon Width="20" Height="20" Data="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z" />
-              </Button>
-            </Grid>
-          </StackPanel>
-        </Border>
-        <sc:StrataDiffView x:Name="GitSharedDiff" Grid.Row="1"
-                           FlowDirection="LeftToRight"
-                           UnifiedDiffText="{Binding GitDiffText}" FilePath="{Binding SelectedGitFilePath}"
-                           IsVisible="{Binding HasGitDiffText}" />
-        <TextBlock Grid.Row="1" Text="{loc:Str LoadingFileChanges}" IsVisible="{Binding IsGitDiffLoading}"
-                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
-                   Foreground="{DynamicResource Brush.TextSecondary}" />
-        <TextBlock Grid.Row="1" Text="{loc:Str NoTextPreview}" IsVisible="{Binding ShowGitTextPlaceholder}"
-                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
-                   Foreground="{DynamicResource Brush.TextSecondary}" />
-        <StackPanel Grid.Row="1" IsVisible="{Binding !IsGitFileOpen}"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8" Margin="24">
-          <TextBlock Text="{loc:Str SelectFile}" FontSize="{DynamicResource Font.SizeSubtitle}" FontWeight="SemiBold"
-                     HorizontalAlignment="Center" />
-          <TextBlock Text="{loc:Str GitReadOnlyHelp}"
-                     Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" TextAlignment="Center" />
+      <Panel x:Name="GitDetailPane" IsVisible="{Binding ShowsDetail}">
+        <sc:StrataDiffView x:Name="GitSharedDiff" FlowDirection="LeftToRight"
+                           UnifiedDiffText="{Binding DiffText}" FilePath="{Binding FilePath}"
+                           IsVisible="{Binding HasDiff}" />
+        <StackPanel x:Name="GitNoDiff" Classes="git-state" IsVisible="{Binding ShowsNoDiff}">
+          <TextBlock Text="{Binding NoDiffText}" />
         </StackPanel>
-      </Grid>
+        <StackPanel x:Name="GitPick" Classes="git-state" IsVisible="{Binding ShowsPick}">
+          <TextBlock Classes="git-state-title" Text="{loc:Str SelectFile}" />
+          <TextBlock Text="{loc:Str GitReadOnlyHelp}" />
+        </StackPanel>
+      </Panel>
+
+      <StackPanel x:Name="GitEmptyState" Grid.ColumnSpan="2" Classes="git-state" IsVisible="{Binding ShowsNothing}">
+        <TextBlock Classes="git-state-title" Text="{loc:Str NoChangedFiles}" />
+        <TextBlock Text="{Binding NothingText}" />
+      </StackPanel>
+      <StackPanel Grid.ColumnSpan="2" Classes="git-state" IsVisible="{Binding ShowsReading}">
+        <TextBlock Text="{loc:Str ReadingGitChanges}" />
+      </StackPanel>
     </Grid>
   </Grid>
 </UserControl>

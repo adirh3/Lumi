@@ -150,9 +150,9 @@ public sealed class TranscriptGlassTests
             own = Keys($"Lumi.Mobile/Styles/Colors.Mobile.{theme}.axaml");
         }, CancellationToken.None);
         // The canvas is the phone's: a window leaves it clear, so its own material shows. So is the darker orb a finger
-        // finds while Lumi works.
-        Assert.Equal(["Brush.Canvas", "Brush.ComposerOrbWorking", "Brush.ComposerOrbWorkingForeground", "Brush.ComposerOrbWorkingHover"],
-            restated.Except(themes).Cast<string>().Order());
+        // finds while Lumi works and, on light's white cards, the shade of a quiet tile.
+        string[] phones = ["Brush.Canvas", "Brush.ComposerOrbWorking", "Brush.ComposerOrbWorkingForeground", "Brush.ComposerOrbWorkingHover"];
+        Assert.Equal(theme == "Light" ? [.. phones, "Brush.GitTile"] : phones, restated.Except(themes).Cast<string>().Order());
         Assert.NotEmpty(own);
         Assert.Empty(own.Intersect(themes));
 

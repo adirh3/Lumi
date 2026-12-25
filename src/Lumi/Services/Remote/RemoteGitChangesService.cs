@@ -72,8 +72,11 @@ internal static class RemoteGitChangesService
             result.Message = Loc.Remote_GitRepositoryUnavailable;
             return result;
         }
+        var branch = GitService.GetCurrentBranchAsync(scope.Repository, cancellationToken);
         var state = await GitService.GetReadOnlyChangesAsync(
             scope.Repository, RemoteProtocol.GitFileLimit, cancellationToken, includeLineStatistics: true).ConfigureAwait(false);
+        result.Root = scope.Repository;
+        result.Branch = await branch.ConfigureAwait(false);
         result.Files = state.Files.Select(file => new RemoteGitFile
         {
             Path = file.RelativePath, Status = file.StatusCode,
@@ -82,7 +85,8 @@ internal static class RemoteGitChangesService
                 ? "Conflicted" : file.KindLabel,
             LinesAdded = file.HasLineStatistics ? file.LinesAdded : null,
             LinesRemoved = file.HasLineStatistics ? file.LinesRemoved : null,
-            IsBinary = file.IsBinary
+            IsBinary = file.IsBinary,
+            Submodule = file.SubmodulePath
         }).ToList();
         result.IsTruncated = state.Truncated;
         result.Message = state.Truncated

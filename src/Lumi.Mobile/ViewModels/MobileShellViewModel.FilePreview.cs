@@ -10,9 +10,10 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
 {
     // ── The file preview ──────────────────────────────────────────────────────────────────────
     //
-    // A file Lumi made opens in a pane of its own, as in the desktop's Workspace. Where two panes fit,
-    // the chat moves into the chat list's place and the preview takes the rest; on a physical hinge
-    // or a half-folded crease the two meet at the fold. Otherwise the preview covers the chat.
+    // A file Lumi made, like the chat's Git changes, opens in a pane of its own, as in the desktop's
+    // Workspace. Where two panes fit, the chat moves into the chat list's place and the preview takes the
+    // rest; on a physical hinge or a half-folded crease the two meet at the fold. A desktop's window keeps
+    // the list, as beside its own Workspace, and the two share the rest. Otherwise the preview covers the chat.
 
     /// <summary>The chat beside a preview keeps at least a phone's reading width.</summary>
     public const double MinimumChatBesidePreview = 360;
@@ -20,25 +21,42 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     /// <summary>On a wide screen the chat stops growing here and the preview takes the rest.</summary>
     public const double MaximumChatBesidePreview = 520;
 
+    /// <summary>What the desktop's Workspace leaves the chat, and what it needs itself, at least.</summary>
+    private const double MinimumChatBesideWorkspace = 220;
+    private const double MinimumWorkspace = 280;
+
     /// <summary>The preview shares the screen with the chat, in the chat list's place.</summary>
     public bool IsFilePreviewBeside => Chat.HasPreview && Layout.CanShowTwoPanes;
 
     /// <summary>One pane: the preview is the whole screen, over the chat.</summary>
     public bool IsFilePreviewCoveringChat => Chat.HasPreview && !Layout.CanShowTwoPanes;
 
-    /// <summary>The chat's column beside a preview: the fold where there is one, otherwise a reading column.</summary>
+    /// <summary>A desktop's window keeps the list while a preview is open, if all three have room.</summary>
+    private bool KeepsListBesidePreview => IsDesktopHub
+        && Layout.Width - DrawerWidth >= MinimumChatBesideWorkspace + IslandGap + MinimumWorkspace + IslandEdges.Right;
+
+    /// <summary>The list's width before the chat while a preview is beside it, also as the list slides.</summary>
+    public double ListBesidePreview => IsDesktopHub && CanDockDrawer ? DrawerWidth * ListPresence : 0;
+
+    /// <summary>
+    /// The chat's column beside a preview: the fold where there is one, otherwise a reading column. In a desktop's window
+    /// it is as wide as the preview; the column also holds the canvas on both its sides, and the preview's the window's edge.
+    /// </summary>
     public double FilePreviewChatWidth => HasHingeGap
         ? Layout.HingePosition
         : Layout.FoldPosition > 0
             ? Layout.FoldPosition
-            : Math.Clamp(Math.Round(Layout.Width * 0.42), MinimumChatBesidePreview, MaximumChatBesidePreview);
+            : IsDesktopHub
+                ? Math.Min((Layout.Width - ListBesidePreview + ChatLeadingGap + IslandGap - IslandEdges.Right) / 2,
+                    Layout.Width - ListBesidePreview - MinimumWorkspace - IslandEdges.Right)
+                : Math.Clamp(Math.Round(Layout.Width * 0.42), MinimumChatBesidePreview, MaximumChatBesidePreview);
 
     /// <summary>A physical hinge between the chat and the preview, never painted over.</summary>
     public double FilePreviewGapWidth => HasHingeGap ? Layout.HingeSize : 0;
 
     /// <summary>The preview's column when it sits beside the chat.</summary>
     public double FilePreviewPaneWidth =>
-        Math.Max(0, Layout.Width - FilePreviewChatWidth - FilePreviewGapWidth);
+        Math.Max(0, Layout.Width - ListBesidePreview - FilePreviewChatWidth - FilePreviewGapWidth);
 
     /// <summary>The navigation pane keeps the leading side of a hinge, except while a preview has the chat there.</summary>
     public bool ReservesHingeForNavigation => HasHingeGap && !IsFilePreviewBeside;

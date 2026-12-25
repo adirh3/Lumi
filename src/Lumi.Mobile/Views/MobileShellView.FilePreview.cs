@@ -10,25 +10,46 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.ViewModels;
+using Lumi.UI;
 using StrataTheme;
 
 namespace Lumi.Mobile.Views;
 
 /// <summary>
-/// The file preview pane. Over the chat it slides in from the trailing edge on the render thread, as a
-/// page does; beside it, the pane grows from the trailing edge while the chat list steps aside, so the
-/// chat glides into the list's place and the file opens where the chat was. A closing pane keeps
-/// showing its file until it is gone, and only then lets the preview release what it holds.
+/// The pane for a file, the chat's Git changes or its browser. Over the chat it slides in from the trailing edge on the
+/// render thread, as a page does; beside it, the pane grows from the trailing edge while the chat list steps aside, so the
+/// chat glides into the list's place and the file opens where the chat was. In a desktop's window it comes and goes as the
+/// window's own Workspace does. A closing pane keeps showing what it had until it is gone, and only then lets a preview
+/// release what it holds.
 /// </summary>
 public partial class MobileShellView
 {
     private static readonly TimeSpan PreviewOpenDuration = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan PreviewCloseDuration = TimeSpan.FromMilliseconds(230);
 
+    /// <summary>What the pane shows, which is one of these.</summary>
+    private readonly record struct PaneContent(FilePreviewViewModel? File, LiveBrowserViewModel? Browser, GitReviewViewModel? Changes)
+    {
+        public bool IsEmpty => this == default;
+
+        public static PaneContent Of(MobileChatViewModel chat) => chat.FilePreview is { } file ? new(file, null, null)
+            : chat.LiveBrowser is { } browser ? new(null, browser, null)
+            : new(null, null, chat.GitReview);
+
+        /// <summary>What has arrived waits to be built until the pane has landed.</summary>
+        public void Settle(bool isSettling)
+        {
+            if (File is { } file)
+                file.IsSettling = isSettling;
+            if (Changes is { } changes)
+                changes.IsSettling = isSettling;
+        }
+    }
+
     private MobileShellViewModel? _previewSource;
-    private FilePreviewViewModel? _shownPreview;
-    private LiveBrowserViewModel? _shownBrowser;
-    private FilePreviewViewModel? _settlingPreview;
+    private PaneContent _shownPreview;
+    private PaneContent _settlingPreview;
+    private CancellationTokenSource? _workspaceMotion;
     private bool _previewBeside;
     private bool _previewClosing;
     private bool _previewWidthMoving;
@@ -42,6 +63,8 @@ public partial class MobileShellView
     private Border PreviewFrame => this.FindControl<Border>("FilePreviewFrame")!;
 
     private FilePreviewView PreviewPane => this.FindControl<FilePreviewView>("FilePreviewPane")!;
+
+    private GitChangesView ChangesPane => this.FindControl<GitChangesView>("GitChangesPane")!;
 
     private void AttachFilePreview(MobileShellViewModel? shell)
     {
@@ -79,37 +102,37 @@ public partial class MobileShellView
 
     private void OnPreviewChatChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(MobileChatViewModel.FilePreview) or nameof(MobileChatViewModel.LiveBrowser))
+        if (e.PropertyName is nameof(MobileChatViewModel.FilePreview) or nameof(MobileChatViewModel.LiveBrowser)
+            or nameof(MobileChatViewModel.GitReview))
             SyncFilePreview(animate: true);
     }
 
     private void SyncFilePreview(bool animate)
     {
         var shell = _previewSource;
-        var target = shell?.Chat.FilePreview;
-        var browser = shell?.Chat.LiveBrowser;
-        if (shell is null || target is null && browser is null)
+        var target = shell is null ? default : PaneContent.Of(shell.Chat);
+        if (shell is null || target.IsEmpty)
         {
-            if ((_shownPreview is not null || _shownBrowser is not null) && !_previewClosing)
+            if (!_shownPreview.IsEmpty && !_previewClosing)
                 ClosePreviewPane(animate);
             return;
         }
 
         var beside = shell.IsFilePreviewBeside;
-        if (_shownPreview is null && _shownBrowser is null || _previewClosing)
+        if (_shownPreview.IsEmpty || _previewClosing)
         {
             // Opening, or opening again before the last pane had finished leaving.
             var reopening = _previewClosing;
             StopPreviewMotion();
             _previewClosing = false;
-            ShowPreview(target, browser);
-            PlacePreview(shell, beside, collapsed: animate && beside && !reopening);
+            ShowPreview(target);
+            PlacePreview(shell, beside, collapsed: animate && beside && !reopening && !shell.IsDesktopHub);
             if (animate && this.IsAttachedToVisualTree())
-                PlayPreviewEntrance(beside);
+                PlayPreviewEntrance();
             return;
         }
 
-        ShowPreview(target, browser);
+        ShowPreview(target);
 
         // The same pane after a fold, a rotation or new insets: it lands where the layout now puts it.
         if (beside != _previewBeside)
@@ -118,36 +141,36 @@ public partial class MobileShellView
     }
 
     /// <summary>Shows a preview in the pane, and only then lets the one it replaces release its file.</summary>
-    private void ShowPreview(FilePreviewViewModel? preview, LiveBrowserViewModel? browser = null)
+    private void ShowPreview(PaneContent content)
     {
         var previous = _shownPreview;
-        if (ReferenceEquals(previous, preview) && ReferenceEquals(browser, _shownBrowser))
+        if (previous == content)
             return;
 
-        if (!ReferenceEquals(browser, _shownBrowser))
+        _shownPreview = content;
+        if (!ReferenceEquals(content.Browser, previous.Browser))
         {
-            _shownBrowser = browser;
             var host = this.FindControl<Panel>("LiveBrowserHost")!;
             host.Children.Clear();
-            PreviewPane.IsVisible = browser is null;
-            host.IsVisible = browser is not null;
-            if (browser is not null)
+            host.IsVisible = content.Browser is not null;
+            if (content.Browser is { } browser)
                 host.Children.Add(new LiveBrowserView { Name = "LiveBrowserPane", DataContext = browser });
         }
-        _shownPreview = preview;
-        // A file that replaces one still settling waits for the pane to land as well.
-        if (_settlingPreview is not null && preview is not null)
+        // What replaces one still settling waits for the pane to land as well.
+        if (!_settlingPreview.IsEmpty && !content.IsEmpty)
         {
-            _settlingPreview.IsSettling = false;
-            _settlingPreview = preview;
-            preview.IsSettling = true;
+            _settlingPreview.Settle(false);
+            _settlingPreview = content;
+            content.Settle(true);
         }
 
-        preview?.Retain();
-        PreviewPane.DataContext = preview;
-        previous?.Release();
+        content.File?.Retain();
+        PreviewPane.DataContext = content.File;
+        PreviewPane.IsVisible = content.Browser is null && content.Changes is null;
+        ChangesPane.DataContext = content.Changes;
+        ChangesPane.IsVisible = content.Changes is not null;
+        previous.File?.Release();
     }
-
     private void PlacePreview(MobileShellViewModel shell, bool beside, bool collapsed)
     {
         var host = PreviewHost;
@@ -157,8 +180,11 @@ public partial class MobileShellView
         var surface = this.FindControl<Island>("FilePreviewSurface");
         surface?.Classes.Set("beside", beside);
         PreviewPane.IsBesideChat = beside;
-        // Either way the file keeps clear of the bars as the chat does; its content needs no insets.
-        PreviewPane.Insets = default;
+        PreviewPane.ActsInHeader = shell.IsDesktopHub;
+        ChangesPane.CanSplit = !shell.IsDesktopHub;
+        if (_shownPreview.Changes is { } changes)
+            changes.IsBeside = beside;
+        // Either way the pane keeps clear of the bars as the chat does; what it shows needs no insets.
         if (beside)
         {
             // The card keeps its final width and slides with the pane's leading edge as the pane grows.
@@ -167,7 +193,8 @@ public partial class MobileShellView
             frame.HorizontalAlignment = HorizontalAlignment.Left;
             frame.Padding = shell.FilePreviewPaneMargin;
             surface?.ClearValue(Island.FrameProperty);
-            surface?.ClearValue(PaddingProperty);
+            // A desktop's window sets its panel's content inside the rim; the island draws the rim over it.
+            surface?.SetValue(PaddingProperty, new Thickness(shell.IsDesktopHub ? 1 : 0));
             if (!_previewWidthMoving)
                 host.Width = collapsed ? 0 : _previewPaneWidth;
         }
@@ -186,30 +213,27 @@ public partial class MobileShellView
         }
 
         host.IsVisible = true;
-        // The chat's own sheets open over the chat, which beside a preview is on the leading side.
+        // The chat's own sheets open over the chat, which beside a preview is on the leading side, after a list that stayed.
         if (this.FindControl<Panel>("ChatSettingsOverlay") is { } chatSheets)
+        {
             chatSheets.HorizontalAlignment = beside ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+            chatSheets.Margin = new Thickness(beside ? shell.ListBesidePreview : 0, 0, 0, 0);
+        }
         UpdateNavigationLayout();
     }
 
-    private void PlayPreviewEntrance(bool beside)
+    private void PlayPreviewEntrance()
     {
-        // A file that arrives while the pane opens waits for it to land before it is built.
+        // What arrives while the pane opens waits for it to land before it is built.
         _settlingPreview = _shownPreview;
-        if (_settlingPreview is not null)
-            _settlingPreview.IsSettling = true;
-
-        if (beside)
-            AnimatePreviewWidth(opening: true, completed: EndSettling);
-        else
-            SlidePreview(opening: true, completed: EndSettling);
+        _settlingPreview.Settle(true);
+        MovePreview(opening: true, EndSettling);
     }
 
     private void EndSettling()
     {
-        if (_settlingPreview is { } preview)
-            preview.IsSettling = false;
-        _settlingPreview = null;
+        _settlingPreview.Settle(false);
+        _settlingPreview = default;
     }
 
     private void ClosePreviewPane(bool animate)
@@ -222,21 +246,44 @@ public partial class MobileShellView
         }
 
         StopPreviewMotion();
-        if (_previewBeside)
-            AnimatePreviewWidth(opening: false, completed: FinishPreviewClose);
-        else
-            SlidePreview(opening: false, completed: FinishPreviewClose);
+        MovePreview(opening: false, FinishPreviewClose);
     }
 
+    private void MovePreview(bool opening, Action completed)
+    {
+        if (!_previewBeside)
+            SlidePreview(opening, completed);
+        else if (_previewSource is { IsDesktopHub: true })
+            _ = MoveAsWorkspaceAsync(opening, completed);
+        else
+            AnimatePreviewWidth(opening, completed);
+    }
+
+    /// <summary>In a desktop's window: as its own Workspace, while the chat takes its new width at once.</summary>
+    private async Task MoveAsWorkspaceAsync(bool opening, Action completed)
+    {
+        var motion = _workspaceMotion = new CancellationTokenSource();
+        SetPreviewMoving(true);
+        if (!await (opening
+                ? WorkspaceMotion.EnterAsync(PreviewFrame, motion.Token)
+                : WorkspaceMotion.LeaveAsync(PreviewFrame, motion.Token)))
+            return;
+
+        SetPreviewMoving(false);
+        completed();
+    }
     private void FinishPreviewClose()
     {
         StopPreviewMotion();
         _previewClosing = false;
         PreviewHost.IsVisible = false;
         PreviewHost.Width = double.NaN;
-        ShowPreview(null);
+        ShowPreview(default);
         if (this.FindControl<Panel>("ChatSettingsOverlay") is { } chatSheets)
+        {
             chatSheets.HorizontalAlignment = HorizontalAlignment.Right;
+            chatSheets.Margin = default;
+        }
         UpdateNavigationLayout();
     }
 
@@ -355,9 +402,11 @@ public partial class MobileShellView
         _previewMotionVersion++;
         _previewMotionTimer?.Dispose();
         _previewMotionTimer = null;
+        _workspaceMotion?.Cancel();
+        _workspaceMotion = null;
         _previewWidthMoving = false;
         StopPreviewSlide();
-        PreviewFrame.Opacity = 1;
+        WorkspaceMotion.Rest(PreviewFrame);
         SetPreviewMoving(false);
         EndSettling();
     }
@@ -382,7 +431,7 @@ public partial class MobileShellView
 
     private void DetachFilePreview()
     {
-        if (_previewClosing || _shownPreview is not null && _previewSource?.Chat.FilePreview is null)
+        if (_previewClosing || !_shownPreview.IsEmpty && (_previewSource is null || PaneContent.Of(_previewSource.Chat).IsEmpty))
             FinishPreviewClose();
         else
             StopPreviewMotion();

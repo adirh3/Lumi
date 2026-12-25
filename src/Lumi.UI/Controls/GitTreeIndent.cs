@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 
-namespace Lumi.Views;
+namespace Lumi.Views.Controls;
 
 /// <summary>
 /// Leading space of a Git changes tree row: one step per level, with a hairline guide under each

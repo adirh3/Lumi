@@ -300,9 +300,6 @@
   <data name="InProjectNamed" xml:space="preserve">
     <value>في {0}</value>
   </data>
-  <data name="ChatNamed" xml:space="preserve">
-    <value>المحادثة: {0}</value>
-  </data>
   <data name="NewInSection" xml:space="preserve">
     <value>جديد في {0}</value>
   </data>
@@ -655,9 +652,6 @@
   <data name="Discard" xml:space="preserve">
     <value>تجاهل</value>
   </data>
-  <data name="GitChanges" xml:space="preserve">
-    <value>تغييرات Git</value>
-  </data>
   <data name="PreviousFile" xml:space="preserve">
     <value>الملف السابق</value>
   </data>
@@ -670,15 +664,6 @@
   <data name="CloseGitChanges" xml:space="preserve">
     <value>إغلاق تغييرات Git</value>
   </data>
-  <data name="SelectFileToReview" xml:space="preserve">
-    <value>حدد ملفًا لمراجعة تغييراته</value>
-  </data>
-  <data name="BinaryFile" xml:space="preserve">
-    <value>ملف ثنائي</value>
-  </data>
-  <data name="LineCountsUnavailable" xml:space="preserve">
-    <value>أعداد الأسطر غير متاحة</value>
-  </data>
   <data name="NoChangedFiles" xml:space="preserve">
     <value>لا ملفات متغيرة</value>
   </data>
@@ -687,9 +672,6 @@
   </data>
   <data name="ReadingGitChanges" xml:space="preserve">
     <value>جارٍ قراءة تغييرات المستودع…</value>
-  </data>
-  <data name="LoadingFileChanges" xml:space="preserve">
-    <value>جارٍ تحميل تغييرات الملف…</value>
   </data>
   <data name="NoTextPreview" xml:space="preserve">
     <value>لا معاينة نصية</value>
@@ -1127,12 +1109,6 @@
   <data name="ActionCountMany" xml:space="preserve">
     <value>{0} من الإجراءات</value>
   </data>
-  <data name="FileChangedOne" xml:space="preserve">
-    <value>تغير ملف 1</value>
-  </data>
-  <data name="FileChangedMany" xml:space="preserve">
-    <value>تغير {0} من الملفات</value>
-  </data>
   <data name="FinishedWithIssue" xml:space="preserve">
     <value>انتهى مع مشكلة</value>
   </data>
@@ -1151,57 +1127,11 @@
   <data name="ReadOnly" xml:space="preserve">
     <value>للقراءة فقط</value>
   </data>
-  <data name="ReadOnlyHeader" xml:space="preserve">
-    <value>للقراءة فقط</value>
-  </data>
-  <data name="ReadOnlyAfter" xml:space="preserve">
-    <value>{0} · للقراءة فقط</value>
-  </data>
-  <data name="ReadOnlyBefore" xml:space="preserve">
-    <value>للقراءة فقط · {0}</value>
-  </data>
-  <data name="GitKnownTextChanges" xml:space="preserve">
-    <value>التغييرات النصية المعروفة · جزئية</value>
-  </data>
-  <data name="GitTotalTextChanges" xml:space="preserve">
-    <value>إجمالي التغييرات النصية</value>
-  </data>
-  <data name="BackToChangedFiles" xml:space="preserve">
-    <value>العودة إلى الملفات المتغيرة</value>
-  </data>
-  <data name="GitChangedFileOne" xml:space="preserve">
-    <value>ملف متغير 1</value>
-  </data>
-  <data name="GitChangedFileMany" xml:space="preserve">
-    <value>{0} من الملفات المتغيرة</value>
-  </data>
-  <data name="LimitedSuffix" xml:space="preserve">
-    <value> · محدود</value>
-  </data>
-  <data name="PositionOfCount" xml:space="preserve">
-    <value>{0} من {1}</value>
-  </data>
-  <data name="GitResolvingScope" xml:space="preserve">
-    <value>جارٍ تحديد المشروع / شجرة العمل…</value>
-  </data>
-  <data name="GitNoRepositorySelected" xml:space="preserve">
-    <value>لم يُحدد مستودع</value>
-  </data>
-  <data name="GitOpenChat" xml:space="preserve">
-    <value>افتح محادثة لفحص مشروعها أو شجرة عملها.</value>
-  </data>
-  <data name="GitScopeUnavailable" xml:space="preserve">
-    <value>نطاق المشروع / شجرة العمل غير متاح</value>
-  </data>
   <data name="GitUpdateRequired" xml:space="preserve">
     <value>حدّث Lumi على سطح المكتب لعرض تغييرات Git من هاتفك.</value>
   </data>
   <data name="GitLoadFailed" xml:space="preserve">
     <value>تعذّر تحميل تغييرات Git.</value>
-  </data>
-  <data name="GitScopeDescription" xml:space="preserve">
-    <value>المحادثة: {0}
-{1} · للقراءة فقط</value>
   </data>
   <data name="GitWorkingTreeClean" xml:space="preserve">
     <value>شجرة عملك نظيفة. حدّث بعد إجراء تغييرات على سطح المكتب.</value>
@@ -1221,44 +1151,14 @@
   <data name="GitNoTextDiff" xml:space="preserve">
     <value>لا فروقات نصية متاحة لهذا الملف (ثنائي أو فارغ أو تغيير بيانات وصفية فقط).</value>
   </data>
-  <data name="PreviewOnlySuffix" xml:space="preserve">
-    <value> · معاينة فقط</value>
-  </data>
   <data name="GitDiffLoadFailed" xml:space="preserve">
     <value>تعذّر تحميل فروقات الملف.</value>
-  </data>
-  <data name="GitKindModified" xml:space="preserve">
-    <value>معدّل</value>
-  </data>
-  <data name="GitKindAdded" xml:space="preserve">
-    <value>مضاف</value>
-  </data>
-  <data name="GitKindDeleted" xml:space="preserve">
-    <value>محذوف</value>
-  </data>
-  <data name="GitKindRenamed" xml:space="preserve">
-    <value>أُعيدت تسميته</value>
-  </data>
-  <data name="GitKindCopied" xml:space="preserve">
-    <value>تم النسخ</value>
-  </data>
-  <data name="GitKindUntracked" xml:space="preserve">
-    <value>غير متتبّع</value>
-  </data>
-  <data name="GitKindTypeChanged" xml:space="preserve">
-    <value>تغير النوع</value>
   </data>
   <data name="GitKindConflicted" xml:space="preserve">
     <value>متعارض</value>
   </data>
   <data name="GitKindRecreated" xml:space="preserve">
     <value>أُعيد إنشاؤه</value>
-  </data>
-  <data name="GitKindSubmodule" xml:space="preserve">
-    <value>وحدة فرعية</value>
-  </data>
-  <data name="GitKindUnknown" xml:space="preserve">
-    <value>مجهول</value>
   </data>
   <data name="SwitchState" xml:space="preserve">
     <value>{0}: {1}</value>
@@ -2491,4 +2391,32 @@
   <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>هادئ ودقيق، بلا رموز تعبيرية</value></data>
   <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>مرحبًا، أنا {0}. أنا جاهز متى كنت جاهزًا.</value></data>
   <data name="MyLumi_RowEmpty" xml:space="preserve"><value>قل مرحبًا 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>معدّل</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>مضاف</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>محذوف</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>أُعيدت تسميته</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>غير متتبّع</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>وحدة فرعية</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>مجهول</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>مضاف</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>معدّل</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>محذوف</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>أُعيدت تسميته</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>وحدة فرعية</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>تصفية الملفات المتغيرة…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>مسح عامل التصفية</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>لا ملفات مطابقة</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>جرّب جزءًا مختلفًا من اسم الملف أو المجلد.</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>طيّ كل المجلدات</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>توسيع كل المجلدات</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>وحدة فرعية</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>حُدّث مؤشر الإيداع</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>المستودع</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>{0} من {1}</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>تغييرات Git</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>رجوع</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>الملف السابق (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>الملف التالي (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>تغير ملف 1</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>تغير {0} من الملفات</value></data>
 </root>

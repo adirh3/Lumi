@@ -17,7 +17,7 @@ namespace Lumi.Mobile.Views;
 
 /// <summary>
 /// The preview pane's content: the file and its actions. The shell decides where the pane sits —
-/// over the chat on one pane, beside it on two — and tells this view which, and what to keep clear of.
+/// over the chat on one pane, beside it on two — and tells this view which.
 /// </summary>
 public partial class FilePreviewView : UserControl
 {
@@ -25,11 +25,12 @@ public partial class FilePreviewView : UserControl
     public static readonly StyledProperty<bool> IsBesideChatProperty =
         AvaloniaProperty.Register<FilePreviewView, bool>(nameof(IsBesideChat));
 
-    /// <summary>The system bars, cutouts and gesture area this pane must keep its controls clear of.</summary>
-    public static readonly StyledProperty<Thickness> InsetsProperty =
-        AvaloniaProperty.Register<FilePreviewView, Thickness>(nameof(Insets));
+    /// <summary>The file's actions are in the header, as in a desktop's Workspace, rather than floating over it.</summary>
+    public static readonly StyledProperty<bool> ActsInHeaderProperty =
+        AvaloniaProperty.Register<FilePreviewView, bool>(nameof(ActsInHeader));
 
-    /// <summary>The floating actions' height and gap, so the end of a file scrolls clear of them.</summary>
+
+    /// <summary>The floating actions' height and gap. The end of a file scrolls clear of them (the margins in the markup).</summary>
     private const double MinimumActionsClearance = 96;
 
     /// <summary>
@@ -71,16 +72,17 @@ public partial class FilePreviewView : UserControl
         set => SetValue(IsBesideChatProperty, value);
     }
 
-    public Thickness Insets
+    public bool ActsInHeader
     {
-        get => GetValue(InsetsProperty);
-        set => SetValue(InsetsProperty, value);
+        get => GetValue(ActsInHeaderProperty);
+        set => SetValue(ActsInHeaderProperty, value);
     }
+
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (_initialized && (change.Property == IsBesideChatProperty || change.Property == InsetsProperty))
+        if (_initialized && (change.Property == IsBesideChatProperty || change.Property == ActsInHeaderProperty))
             ApplyChrome();
     }
 
@@ -187,38 +189,18 @@ public partial class FilePreviewView : UserControl
 
     private void ApplyChrome()
     {
-        var insets = Insets;
         this.FindControl<Button>("PreviewBackButton")!.IsVisible = !IsBesideChat;
         this.FindControl<Button>("PreviewCloseButton")!.IsVisible = IsBesideChat;
-        this.FindControl<Border>("PreviewHeader")!.Padding =
-            new Thickness(12 + insets.Left, 16 + insets.Top, 12 + insets.Right, 10);
-
-        var bottom = MinimumActionsClearance + insets.Bottom;
-        this.FindControl<StackPanel>("PreviewActionsHost")!.Margin =
-            new Thickness(12 + insets.Left, 0, 12 + insets.Right, 16 + insets.Bottom);
-        // Native browser content sits above the canvas, so leave the complete action chrome clear.
+        this.FindControl<Panel>("PreviewHeaderActions")!.IsVisible = ActsInHeader;
+        this.FindControl<Panel>("PreviewFloatingActions")!.IsVisible = !ActsInHeader;
         ApplyNativePreviewClearance();
-        this.FindControl<StackPanel>("PreviewMarkdownContent")!.Margin =
-            new Thickness(20 + insets.Left, 14, 20 + insets.Right, bottom);
-        this.FindControl<StackPanel>("PreviewCodeContent")!.Margin =
-            new Thickness(16 + insets.Left, 14, 24 + insets.Right, bottom);
-        this.FindControl<StackPanel>("PreviewTextContent")!.Margin =
-            new Thickness(20 + insets.Left, 16, 20 + insets.Right, bottom);
-        this.FindControl<ItemsControl>("PreviewCsvRows")!.Margin = new Thickness(0, 0, 0, bottom);
-        this.FindControl<DockPanel>("PreviewCsvTable")!.Margin = new Thickness(insets.Left, 0, insets.Right, 0);
-        this.FindControl<ItemsControl>("PreviewPdfPages")!.Margin =
-            new Thickness(16 + insets.Left, 16, 16 + insets.Right, bottom);
-        this.FindControl<ContentControl>("PreviewDiff")!.Margin =
-            new Thickness(insets.Left, 0, insets.Right, insets.Bottom);
     }
 
     private void ApplyNativePreviewClearance()
     {
         var actions = this.FindControl<StackPanel>("PreviewActionsHost")!;
-        var bottom = Math.Max(
-            MinimumActionsClearance + Insets.Bottom,
-            actions.Bounds.Height + actions.Margin.Bottom + 8);
-        var margin = new Thickness(Insets.Left, 0, Insets.Right, bottom);
+        // Native browser content sits above the canvas, so leave the complete action chrome clear.
+        var margin = new Thickness(0, 0, 0, Math.Max(MinimumActionsClearance, actions.Bounds.Height + actions.Margin.Bottom + 8));
         this.FindControl<ContentControl>("PreviewHtml")!.Margin = margin;
         this.FindControl<ContentControl>("PreviewMedia")!.Margin = margin;
     }

@@ -184,6 +184,41 @@ public sealed class RemoteGitChangesTests
         Assert.Equal(0, diff.LinesRemoved);
     }
 
+    /// <summary>A phone lists what the desktop's page does: a submodule's files, and the submodule itself once its commit moved.</summary>
+    [Fact]
+    public async Task ASubmoduleHasARowOnlyOnceItsCommitMoved_AndOpensOnItsCommits()
+    {
+        using var repo = new Repository();
+        var inside = repo.File(Path.Combine("module", "inside.txt"));
+        Directory.CreateDirectory(repo.File("module"));
+        await repo.Git("init", "-b", "main");
+        await repo.Git("-C", "module", "init");
+        File.WriteAllText(inside, "first\n");
+        await repo.Git("-C", "module", "add", ".");
+        await CommitAsync("module", "Module fixture");
+        await repo.Git("add", "module");
+        await CommitAsync(".", "Fixture");
+        var scope = new RemoteGitScope(Guid.NewGuid(), null, "Test", "scope", false, repo.Path);
+
+        File.WriteAllText(inside, "second\n");
+        var edited = await RemoteGitChangesService.GetChangesAsync(scope, CancellationToken.None);
+        Assert.Equal((repo.Path, "main"), (edited.Root, edited.Branch));
+        var file = Assert.Single(edited.Files);
+        Assert.Equal(("module/inside.txt", "module"), (file.Path, file.Submodule));
+
+        await repo.Git("-C", "module", "add", ".");
+        await CommitAsync("module", "Move the module on");
+        File.WriteAllText(inside, "third\n");
+        var moved = await RemoteGitChangesService.GetChangesAsync(scope, CancellationToken.None);
+        Assert.Equal(["module", "module/inside.txt"], moved.Files.Select(change => change.Path));
+        Assert.All(moved.Files, change => Assert.Equal("module", change.Submodule));
+        var commits = await RemoteGitChangesService.GetDiffAsync(scope, "module", CancellationToken.None);
+        Assert.Contains("Move the module on", commits.UnifiedDiff);
+
+        Task CommitAsync(string where, string message) => repo.Git("-C", where, "-c", "user.name=Test",
+            "-c", "user.email=test@example.invalid", "commit", "-m", message);
+    }
+
     [Fact]
     public async Task StagedDeletionAndRecreationAreOneEntryWithBothDiffs()
     {

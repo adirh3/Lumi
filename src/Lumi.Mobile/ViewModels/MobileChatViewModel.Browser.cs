@@ -33,7 +33,7 @@ public sealed partial class MobileChatViewModel
     [NotifyPropertyChangedFor(nameof(HasPreview))]
     private LiveBrowserViewModel? _liveBrowser;
 
-    public bool HasPreview => IsFilePreviewOpen || LiveBrowser is not null;
+    public bool HasPreview => IsFilePreviewOpen || IsGitChangesOpen || LiveBrowser is not null;
 
     [RelayCommand]
     private void OpenLiveBrowser()
@@ -45,13 +45,14 @@ public sealed partial class MobileChatViewModel
         }
         if (!HasBrowser || ChatId == Guid.Empty || _sink is not ILiveBrowserSink { SupportsLiveBrowser: true } host)
             return;
-        IsRunSettingsSheetOpen = IsPlanOpen = IsAgentSheetOpen = IsGitChangesOpen = false;
+        IsRunSettingsSheetOpen = IsPlanOpen = IsAgentSheetOpen = false;
         FinishVoiceForLeaving();
         ReplaceFilePreview(null);
         var browser = new LiveBrowserViewModel(ChatId, host, CloseLiveBrowser,
             CanReplyToAnswers && PendingComments.Count < RemoteProtocol.MobileCommentCountLimit
                 ? CommentOnPage : null);
         LiveBrowser = browser;
+        CloseGitChanges();
         browser.Start();
     }
 

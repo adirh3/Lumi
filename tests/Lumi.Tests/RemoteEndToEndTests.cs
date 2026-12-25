@@ -473,9 +473,6 @@ public sealed class RemoteEndToEndTests
                 "DrawerCollapseButton" or "DrawerNewChatButton" or "HeaderListButton" or "HeaderNewChatButton").ToArray();
             Assert.Equal(["DrawerCollapseButton", "DrawerNewChatButton"],
                 actions.Where(b => b.IsEffectivelyVisible).Select(b => b.Name).Order());
-            hub.Session!.ToggleDrawerCommand.Execute(null);
-            Assert.Equal(["HeaderListButton", "HeaderNewChatButton"],
-                actions.Where(b => b.IsEffectivelyVisible).Select(b => b.Name).Order());
             var composer = remote.GetVisualDescendants().OfType<StrataChatComposer>().Single(c => c.IsEffectivelyVisible);
             var remoteInput = composer.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_Input");
             Assert.Equal(localInput.FontSize, remoteInput.FontSize);
@@ -517,6 +514,112 @@ public sealed class RemoteEndToEndTests
         data.Settings.IsOnboarded = true;
         data.Settings.HubEnabled = true;
         data.Settings.SidebarWidth = 308;
+        data.Settings.ShowAnimations = false;
+    });
+
+    /// <summary>
+    /// Another computer's chat lies exactly where this one's does: beside the list, beside the rail that stands in for a
+    /// hidden one, and sharing the room with a file as with the Workspace. The two computers hide their list as one.
+    /// </summary>
+    [Fact]
+    public Task AnotherComputersChatLiesWhereTheWindowsOwnDoes() => RunAsync(async viewer =>
+    {
+        var chat = new Chat { Title = "Shapes" };
+        await using var host = CreateRig(data => data.Chats.AddRange([chat, new Chat { Title = "Unread", HasUnreadMessages = true }]), null);
+        var file = Path.Combine(TestProfile.Root, $"shapes-{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(file, "A line");
+        var hub = viewer.Main.Hub;
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = viewer.Main };
+        window.Show();
+        try
+        {
+            var local = window.FindControl<Panel>("LocalExperience")!;
+            var own = new List<(Rect Chat, Rect? Panel)>();
+            foreach (var hidden in new[] { false, true })
+            {
+                viewer.Main.IsSidebarCollapsed = hidden;
+                own.Add(await AtRestAsync(local));
+                viewer.Main.ChatVM.OpenFilePreview(file);
+                await WaitAsync(() => ShapeOf(local).Panel is not null, "this computer's Workspace");
+                own.Add(await AtRestAsync(local));
+                Click(Part<Button>(local, "WorkspaceCloseButton"));
+                await WaitAsync(() => ShapeOf(local).Panel is null, "the Workspace to close");
+            }
+
+            await OpenComputerAsync(hub, host);
+            var remote = window.FindControl<Panel>("RemoteExperience")!;
+            await WaitAsync(() => remote.Children is [{ IsHitTestVisible: true }] && !local.IsEffectivelyVisible, "the other computer to show");
+            var shell = hub.Session!;
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => shell.Chat.ChatId == chat.Id && !shell.Chat.IsLoading, "its chat");
+
+            // This window's list is hidden, so its own is too, and the rail has what the list and the header had.
+            await AssertShapesAsync(own[2], own[3]);
+            var rail = Part<StackPanel>(remote, "SidebarRail");
+            Assert.Empty(remote.GetVisualDescendants().OfType<Button>().Where(b =>
+                b is { Name: "HeaderListButton" or "HeaderNewChatButton", IsEffectivelyVisible: true }));
+            Assert.Equal("1", Assert.Single(rail.GetVisualDescendants().OfType<TextBlock>(), badge => badge.IsEffectivelyVisible).Text);
+            Click(rail.Children.OfType<Button>().ElementAt(1));
+            Assert.True(shell.IsJobsPlace && !rail.IsEffectivelyVisible);
+            shell.SelectPlace(MobilePlace.Chats);
+            window.UpdateLayout();
+            Assert.True(rail.IsEffectivelyVisible);
+
+            Click(Part<Button>(remote, "SidebarToggleButton"));
+            Assert.False(viewer.Main.IsSidebarCollapsed);
+            await AssertShapesAsync(own[0], own[1]);
+            Assert.False(rail.IsEffectivelyVisible);
+            Click(Part<Button>(remote, "DrawerCollapseButton"));
+            Assert.True(viewer.Main.IsSidebarCollapsed);
+
+            async Task AssertShapesAsync((Rect, Rect?) alone, (Rect, Rect?) besideFile)
+            {
+                Assert.Equal(alone, await AtRestAsync(remote));
+                shell.Chat.OpenFilePreviewCommand.Execute(new RemoteAttachment { FileName = "notes.md", Extension = ".md", MessageId = Guid.NewGuid() });
+                Assert.Equal(besideFile, await AtRestAsync(remote));
+                shell.Chat.CloseFilePreviewCommand.Execute(null);
+                Assert.Equal(alone, await AtRestAsync(remote));
+            }
+        }
+        finally
+        {
+            window.Close();
+            File.Delete(file);
+        }
+
+        // Lists and panels slide into place.
+        async Task<(Rect Chat, Rect? Panel)> AtRestAsync(Panel experience)
+        {
+            var shape = ShapeOf(experience);
+            for (int still = 0, waited = 0; still < 10 && waited < 200; waited++)
+            {
+                await Task.Delay(20);
+                var now = ShapeOf(experience);
+                still = now == shape ? still + 1 : 0;
+                shape = now;
+            }
+
+            return shape;
+        }
+
+        (Rect Chat, Rect? Panel) ShapeOf(Panel experience)
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            window.UpdateLayout();
+            Rect? PlaceOf(params string[] names) => experience.GetVisualDescendants().OfType<Control>()
+                .SingleOrDefault(c => names.Contains(c.Name) && c is { IsEffectivelyVisible: true, Bounds.Width: > 0 }) is { } part
+                    ? new Rect(part.TranslatePoint(default, window)!.Value, part.Bounds.Size) : null;
+            return (PlaceOf("ChatIsland")!.Value, PlaceOf("WorkspacePanel", "FilePreviewSurface"));
+        }
+
+        static T Part<T>(Panel experience, string name) where T : Control =>
+            experience.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
+        static void Click(Button button) =>
+            ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(button)).Invoke();
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.HubEnabled = true;
         data.Settings.ShowAnimations = false;
     });
 
@@ -736,10 +839,13 @@ public sealed class RemoteEndToEndTests
             viewer.Main.SettingsVM.AccentColor = "ocean";
             Assert.Equal("ocean", MobileAccentPalettes.AppliedId(remote.Resources));
 
-            // With room for one pane the list slides over the chat, so it hides what it covers. (A window that
-            // only gets shorter keeps its panes.)
+            // A small window keeps its list, as beside its own chats. Text large enough to leave room for one pane
+            // makes the list slide over the chat, so it hides what it covers.
             window.Height = 480;
-            window.Width = 760;
+            window.Width = 720;
+            window.UpdateLayout();
+            Assert.True(shell.IsTwoPane);
+            viewer.Main.SettingsVM.UiScalePercent = 125;
             await WaitAsync(() => !shell.IsTwoPane, "room for one pane only");
             shell.IsNavigationOpen = true;
             await WaitAsync(() => PaintedAt(remote, new Point(4, 300)).Any(brush => OpacityOf(brush) == 1),
@@ -5490,7 +5596,7 @@ public sealed class RemoteEndToEndTests
             Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
         using (var post = await http.PostAsync(rig.BaseUrl + RemoteProtocol.Routes.GitChanges + "?chatId=" + chat.Id, null))
             Assert.Equal(HttpStatusCode.MethodNotAllowed, post.StatusCode);
-        var changes = await rig.Client.GetGitChangesAsync(chat.Id, CancellationToken.None);
+        var changes = await rig.Client.GetGitChangesAsync(chat.Id, null, CancellationToken.None);
         Assert.NotNull(changes);
         Assert.Equal(chat.Id, changes.ChatId);
         Assert.False(changes.IsRepository);
@@ -5510,13 +5616,19 @@ public sealed class RemoteEndToEndTests
         rig.DataStore.Data.Projects.Add(project);
         rig.DataStore.Data.Chats.Add(chat);
         await PairAsync(rig);
-        var changes = await rig.Client.GetGitChangesAsync(chat.Id, CancellationToken.None);
+        var changes = await rig.Client.GetGitChangesAsync(chat.Id, null, CancellationToken.None);
         Assert.NotNull(changes);
         Assert.Equal("phone file.txt", Assert.Single(changes.Files).Path);
         var diff = await rig.Client.GetGitDiffAsync(
-            chat.Id, changes.ScopeId, "phone file.txt", CancellationToken.None);
+            chat.Id, null, changes.ScopeId, "phone file.txt", CancellationToken.None);
         Assert.NotNull(diff);
         Assert.Contains("+actual file contents", diff.UnifiedDiff);
+
+        // A new chat isn't there yet, so it names its project.
+        var ofProject = (await rig.Client.GetGitChangesAsync(Guid.Empty, project.Id, CancellationToken.None))!;
+        Assert.Equal("phone file.txt", Assert.Single(ofProject.Files).Path);
+        Assert.Contains("+actual file contents", (await rig.Client.GetGitDiffAsync(
+            Guid.Empty, project.Id, ofProject.ScopeId, "phone file.txt", CancellationToken.None))!.UnifiedDiff);
         using var http = new HttpClient();
         http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
         http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceIdHeader, rig.Client.DeviceId);

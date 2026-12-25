@@ -1,18 +1,13 @@
-using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
-using System.IO;
-using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Lumi.Localization;
 using Lumi.Services;
 using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
-// ── Git changes (Workspace page) ─────────────────────
+// ── Git changes ──────────────────────────────────────
 // Groups the working-tree changes by source repository (the project repo plus every submodule
 // that has changes) and then into a folder tree, so a change set reads as "where did this come from"
 // instead of a flat list of file names. The tree is shown as one flat list of rows (sources, folders
@@ -109,7 +104,7 @@ public abstract partial class GitChangeTreeNode : GitChangeTreeRow
     }
 }
 
-/// <summary>A single changed file row on the Workspace's Git changes page.</summary>
+/// <summary>A single changed file.</summary>
 public partial class GitFileChangeViewModel : GitChangeTreeRow
 {
     public GitFileChange Change { get; }
@@ -138,10 +133,10 @@ public partial class GitFileChangeViewModel : GitChangeTreeRow
     public bool IsSubmodulePointer => Kind is GitChangeKind.Submodule;
 
     /// <summary>Secondary text: the reason a submodule row exists, otherwise its status.</summary>
-    public string SubtitleLabel => IsSubmodulePointer ? Loc.Git_SubmodulePointer : KindLabel;
+    public string SubtitleLabel => IsSubmodulePointer ? UIText.Lookup("Git_SubmodulePointer") : KindLabel;
 
     /// <summary>Shown after the name on the row itself, so every row keeps one line.</summary>
-    public string InlineNote => IsSubmodulePointer ? $"  {Loc.Git_SubmodulePointer}" : "";
+    public string InlineNote => (IsSubmodulePointer ? UIText.Lookup("Git_SubmodulePointer") : Change.Note) is { Length: > 0 } note ? $"  {note}" : "";
 
     public string PathTooltip => string.IsNullOrEmpty(Change.SubmodulePath)
         ? Change.FullPath
@@ -318,7 +313,7 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
     [NotifyPropertyChangedFor(nameof(ToggleAllLabel))]
     private bool _canCollapseAll;
 
-    public string ToggleAllLabel => CanCollapseAll ? Loc.Git_CollapseAll : Loc.Git_ExpandAll;
+    public string ToggleAllLabel => CanCollapseAll ? UIText.Lookup("Git_CollapseAll") : UIText.Lookup("Git_ExpandAll");
 
     /// <summary>Invoked when a row is activated; the host opens the diff for that file.</summary>
     public Action<GitFileChangeViewModel>? FileActivated { get; set; }
@@ -450,6 +445,20 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
     public (int Position, int Count) PositionOf(GitFileChangeViewModel file)
         => (_orderedFiles.IndexOf(file) + 1, _orderedFiles.Count);
 
+    /// <summary>What a page says under its name: the branch, or over one of the files, "Git changes · Strata · 3 of 42".</summary>
+    public string? SubtitleFor(GitFileChangeViewModel? file)
+    {
+        if (file is null)
+            return BranchLabel;
+        var place = PositionOf(file);
+        return string.Join(" · ", new[]
+        {
+            UIText.Lookup("Workspace_GitChanges"),
+            file.Change.SubmoduleName,
+            place is { Position: > 0, Count: > 1 } ? UIText.Format("Git_FilePosition", place.Position, place.Count) : null,
+        }.Where(static part => !string.IsNullOrEmpty(part)));
+    }
+
     public int IndexOfRow(GitChangeTreeRow row) => Rows.IndexOf(row);
 
     private void RebuildGroups()
@@ -572,8 +581,8 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
                 ? group.Key[(group.Key.LastIndexOf('/') + 1)..]
                 : RootName;
             var badge = isSubmodule
-                ? Loc.Git_Submodule
-                : IsWorktree ? Loc.Git_Worktree : null;
+                ? UIText.Lookup("Git_Submodule")
+                : IsWorktree ? UIText.Lookup("Git_Worktree") : null;
             var sourcePath = isSubmodule
                 ? group.Key
                 : RootPath;
@@ -685,11 +694,11 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
                 filters.Add(new GitChangeKindFilter(group, count, label, toggle));
         }
 
-        Add(GitChangeKindGroup.Added, Loc.Git_KindAdded);
-        Add(GitChangeKindGroup.Modified, Loc.Git_KindModified);
-        Add(GitChangeKindGroup.Deleted, Loc.Git_KindDeleted);
-        Add(GitChangeKindGroup.Renamed, Loc.Git_KindRenamed);
-        Add(GitChangeKindGroup.Submodule, Loc.Git_KindSubmodule);
+        Add(GitChangeKindGroup.Added, UIText.Lookup("Git_KindAdded"));
+        Add(GitChangeKindGroup.Modified, UIText.Lookup("Git_KindModified"));
+        Add(GitChangeKindGroup.Deleted, UIText.Lookup("Git_KindDeleted"));
+        Add(GitChangeKindGroup.Renamed, UIText.Lookup("Git_KindRenamed"));
+        Add(GitChangeKindGroup.Submodule, UIText.Lookup("Git_KindSubmodule"));
         return filters;
     }
 
@@ -698,16 +707,10 @@ public sealed partial class GitChangesViewModel : ObservableObject, IChangeTotal
     private static string ResolveRootName(string? rootPath)
     {
         if (string.IsNullOrWhiteSpace(rootPath))
-            return Loc.Git_Repository;
+            return UIText.Lookup("Git_Repository");
 
-        try
-        {
-            var name = Path.GetFileName(rootPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            return string.IsNullOrEmpty(name) ? Loc.Git_Repository : name;
-        }
-        catch
-        {
-            return Loc.Git_Repository;
-        }
+        // The path is the PC's, whatever this runs on.
+        var path = rootPath.TrimEnd('\\', '/');
+        return path[(path.LastIndexOfAny(['\\', '/']) + 1)..] is { Length: > 0 } name ? name : UIText.Lookup("Git_Repository");
     }
 }

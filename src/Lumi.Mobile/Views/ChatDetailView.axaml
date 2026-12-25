@@ -1488,6 +1488,10 @@
     <!-- My Lumi's chat: its bubbles, the chats it started and what woke it. -->
     <StyleInclude Source="avares://Lumi.UI/Styles/Companion.axaml" />
 
+    <!-- A phone lays a conversation out one way in every language; a desktop window, the way of its own chats. -->
+    <Style Selector="ItemsControl#Transcript:not(.desktop)">
+      <Setter Property="FlowDirection" Value="LeftToRight" />
+    </Style>
     <!-- With a finger: a long press selects words of an answer in place, and opens the menu of the user's own message,
          which also says when it was sent once it is tapped. -->
     <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user" x:DataType="vm:UserTurnItemViewModel">
@@ -1795,7 +1799,6 @@
                        Classes="mobile"
                        ExtendsTranscriptBehindChrome="True"
                        ReadingLineGap="{DynamicResource Mobile.Chat.EdgeFadeLength}"
-                       IsVisible="{Binding !Chat.IsGitChangesOpen}"
                         IsOnline="{Binding IsLive}"
                         IsStreaming="{Binding Chat.IsStreaming}">
 
@@ -1816,8 +1819,8 @@
         </Panel>
         <Border x:Name="ChatHeaderSideInset">
           <StackPanel>
-          <!-- A desktop window's own header. A phone never builds it. -->
-          <ContentControl x:Name="DevicesHeader" Content="{Binding DesktopShell}">
+          <!-- A desktop window's own header, whose frost reaches past it. A phone never builds it. -->
+          <ContentControl x:Name="DevicesHeader" Content="{Binding DesktopShell}" ClipToBounds="False">
             <ContentControl.ContentTemplate>
               <DataTemplate x:DataType="vm:MobileShellViewModel">
                 <views:DevicesChatHeader />
@@ -2040,7 +2043,7 @@
           </StackPanel>
 
           <ItemsControl x:Name="Transcript" Classes.desktop="{Binding IsDesktopHub}" ItemsSource="{Binding Chat.Turns}"
-                        FlowDirection="LeftToRight" ClipToBounds="False">
+                        ClipToBounds="False">
             <ItemsControl.Template>
               <ControlTemplate TargetType="ItemsControl">
                 <StackPanel>
@@ -2954,11 +2957,6 @@
       </Grid>
       </ScrollViewer>
     </Border>
-    <!-- The chat's changes take the island's place while they are open. -->
-    <Border x:Name="GitChangesOverlay" IsVisible="{Binding Chat.IsGitChangesOpen}"
-            Background="{DynamicResource Brush.ChatCanvas}">
-      <views:GitChangesView DataContext="{Binding Chat}" />
-    </Border>
 
     <!-- The stack's speed dial: the starters the row has no room for rise in a column above it, the nearest first and
          New starter last, end-aligned with the stack, over a scrim that leaves only the stack lit. A tap on one starts the
@@ -3053,7 +3051,6 @@
             <sc:StrataMarkdown x:Name="PlanMarkdown"
                                Markdown="{Binding Chat.PlanContent, Converter={x:Static loc:ChatSessionStrings.MobileTextConverter}}"
                                InteractionLanguage="{x:Static loc:ChatSessionStrings.Language}"
-                               InteractionTouchMode="True"
                                IsInline="True" />
           </StackPanel>
         </Border>

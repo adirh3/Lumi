@@ -318,7 +318,7 @@ public sealed class MobileUnreadSyncTests
             case "drawer": shell.IsDrawerOpen = true; break;
             case "background": await shell.NotifyApplicationDeactivatedAsync(); break;
             case "history": desktop.Transcript.IsLatestWindow = false; break;
-            case "git": shell.Chat.IsGitChangesOpen = true; break;
+            case "git": shell.Chat.OpenGitChangesCommand.Execute(null); break;
         }
         release.TrySetResult();
         if (hiddenBy != "background")
@@ -330,7 +330,7 @@ public sealed class MobileUnreadSyncTests
         Assert.True(Assert.Single(Assert.Single(shell.ChatList.Groups).Chats).HasUnreadMessages);
 
         if (hiddenBy == "git")
-            shell.Chat.IsGitChangesOpen = false;
+            shell.Chat.CloseGitChangesCommand.Execute(null);
         else if (hiddenBy == "drawer")
             shell.IsDrawerOpen = false;
         if (hiddenBy is "git" or "drawer")

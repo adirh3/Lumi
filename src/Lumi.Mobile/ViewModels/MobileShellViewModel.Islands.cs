@@ -38,8 +38,8 @@ public sealed partial class MobileShellViewModel
     /// </summary>
     private Thickness IslandEdges => IsDesktopHub ? new(0, 0, 12, 12) : new(IslandGap);
 
-    /// <summary>The canvas before the chat. A desktop window needs some only while no list is there.</summary>
-    private double ChatLeadingGap => IsDesktopHub ? IslandEdges.Right * (1 - ListPresence) : IslandGap;
+    /// <summary>The canvas before the chat. A desktop window has the rail there while its list is hidden.</summary>
+    private double ChatLeadingGap => IsDesktopHub ? SidebarRailWidth * (1 - ListPresence) : IslandGap;
 
     /// <summary>
     /// The docked list's live position while it slides (0 away, 1 beside the chat), which the view
@@ -66,11 +66,12 @@ public sealed partial class MobileShellViewModel
         : IsDrawerDocked ? 1 : 0;
 
     /// <summary>
-    /// How much of an island the chat is: 1 beside the list, a hinge, a side panel or a file; 0 alone;
-    /// between while the docked list slides.
+    /// How much of an island the chat is: 1 beside the list, a hinge, a side panel or a file, and beside a
+    /// desktop window's rail; 0 alone; between while the docked list slides.
     /// </summary>
     public double ChatIslandFrame =>
-        IsFilePreviewBeside || Chat.HasSidePanelOpen || _holdChatIsland && IsDrawerDocked ? 1 : ListPresence;
+        IsFilePreviewBeside || Chat.HasSidePanelOpen || IsDesktopHub && CanDockDrawer || _holdChatIsland && IsDrawerDocked
+            ? 1 : ListPresence;
 
     /// <summary>The part of a leading cutout the list does not cover.</summary>
     private double ChatLeadingSafeArea => SafeArea.Left * (1 - ListPresence);
@@ -90,11 +91,16 @@ public sealed partial class MobileShellViewModel
         }
     }
 
-    /// <summary>What keeps the chat's content clear of the bars while it is the whole pane.</summary>
+    /// <summary>
+    /// What keeps the chat's content clear of the bars while it is the whole pane. A desktop window sets the
+    /// content of its islands inside their rim, which the island draws over it.
+    /// </summary>
     public Thickness ChatIslandPadding
     {
         get
         {
+            if (IsDesktopHub)
+                return new Thickness(ChatIslandFrame);
             var alone = 1 - ChatIslandFrame;
             return alone <= 0 ? default : new Thickness(
                 alone * ChatLeadingSafeArea,
@@ -162,8 +168,11 @@ public sealed partial class MobileShellViewModel
 
     partial void OnNavigationProgressChanged(double value)
     {
-        if (IsDrawerMoving && CanDockDrawer)
-            NotifyChatIslandChanged(force: false);
+        if (!IsDrawerMoving || !CanDockDrawer)
+            return;
+        NotifyChatIslandChanged(force: false);
+        if (IsDesktopHub && IsFilePreviewBeside)
+            OnPropertyChanged(nameof(FilePreviewPaneWidth));
     }
 
     partial void OnIsDrawerMovingChanged(bool value)
@@ -171,6 +180,7 @@ public sealed partial class MobileShellViewModel
         if (!value)
             _holdChatIsland = false;
         NotifyIslandsChanged();
+        OnPropertyChanged(nameof(FilePreviewPaneWidth));
     }
 
     partial void OnComposerSafeAreaBottomChanged(Thickness value)

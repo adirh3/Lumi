@@ -118,7 +118,6 @@
   <data name="ContextNamed" xml:space="preserve"><value>上下文窗口：{0}</value></data>
   <data name="SelectProjectNamed" xml:space="preserve"><value>选择项目：{0}</value></data>
   <data name="InProjectNamed" xml:space="preserve"><value>在 {0} 中</value></data>
-  <data name="ChatNamed" xml:space="preserve"><value>聊天：{0}</value></data>
   <data name="NewInSection" xml:space="preserve"><value>在 {0} 中新建</value></data>
   <data name="ProfileNamed" xml:space="preserve"><value>{0}：个人资料和记忆</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>个人资料 · {0}</value></data>
@@ -239,18 +238,13 @@
   <data name="DiscardQuestion" xml:space="preserve"><value>放弃更改？</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>继续编辑</value></data>
   <data name="Discard" xml:space="preserve"><value>放弃</value></data>
-  <data name="GitChanges" xml:space="preserve"><value>Git 更改</value></data>
   <data name="PreviousFile" xml:space="preserve"><value>上一个文件</value></data>
   <data name="NextFile" xml:space="preserve"><value>下一个文件</value></data>
   <data name="RefreshChangedFiles" xml:space="preserve"><value>刷新已更改的文件</value></data>
   <data name="CloseGitChanges" xml:space="preserve"><value>关闭 Git 更改</value></data>
-  <data name="SelectFileToReview" xml:space="preserve"><value>选择文件以查看其更改</value></data>
-  <data name="BinaryFile" xml:space="preserve"><value>二进制文件</value></data>
-  <data name="LineCountsUnavailable" xml:space="preserve"><value>行数不可用</value></data>
   <data name="NoChangedFiles" xml:space="preserve"><value>没有已更改的文件</value></data>
   <data name="NothingToReview" xml:space="preserve"><value>此范围内没有可查看的更改。</value></data>
   <data name="ReadingGitChanges" xml:space="preserve"><value>正在读取仓库更改…</value></data>
-  <data name="LoadingFileChanges" xml:space="preserve"><value>正在加载文件更改…</value></data>
   <data name="NoTextPreview" xml:space="preserve"><value>没有文本预览</value></data>
   <data name="SelectFile" xml:space="preserve"><value>选择文件</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>在此查看差异。仓库不会改变。</value></data>
@@ -397,51 +391,23 @@
   <data name="Worked" xml:space="preserve"><value>已工作</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 项操作</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} 项操作</value></data>
-  <data name="FileChangedOne" xml:space="preserve"><value>1 个文件已更改</value></data>
-  <data name="FileChangedMany" xml:space="preserve"><value>{0} 个文件已更改</value></data>
   <data name="FinishedWithIssue" xml:space="preserve"><value>已完成，但存在问题</value></data>
   <data name="Stopped" xml:space="preserve"><value>已停止</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0}，用时 {1}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>工作用时 {0}</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>已置顶</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>只读</value></data>
-  <data name="ReadOnlyHeader" xml:space="preserve"><value>只读</value></data>
-  <data name="ReadOnlyAfter" xml:space="preserve"><value>{0} · 只读</value></data>
-  <data name="ReadOnlyBefore" xml:space="preserve"><value>只读 · {0}</value></data>
-  <data name="GitKnownTextChanges" xml:space="preserve"><value>已知文本更改 · 部分</value></data>
-  <data name="GitTotalTextChanges" xml:space="preserve"><value>文本更改总计</value></data>
-  <data name="BackToChangedFiles" xml:space="preserve"><value>返回已更改文件</value></data>
-  <data name="GitChangedFileOne" xml:space="preserve"><value>1 个已更改文件</value></data>
-  <data name="GitChangedFileMany" xml:space="preserve"><value>{0} 个已更改文件</value></data>
-  <data name="LimitedSuffix" xml:space="preserve"><value> · 受限</value></data>
-  <data name="PositionOfCount" xml:space="preserve"><value>第 {0}/{1} 个</value></data>
-  <data name="GitResolvingScope" xml:space="preserve"><value>正在确定项目或工作树…</value></data>
-  <data name="GitNoRepositorySelected" xml:space="preserve"><value>未选择仓库</value></data>
-  <data name="GitOpenChat" xml:space="preserve"><value>打开聊天以查看其项目或工作树。</value></data>
-  <data name="GitScopeUnavailable" xml:space="preserve"><value>项目或工作树范围不可用</value></data>
   <data name="GitUpdateRequired" xml:space="preserve"><value>更新桌面端 Lumi，即可在手机上查看 Git 更改。</value></data>
   <data name="GitLoadFailed" xml:space="preserve"><value>无法加载 Git 更改。</value></data>
-  <data name="GitScopeDescription" xml:space="preserve"><value>聊天：{0}
-{1} · 只读</value></data>
   <data name="GitWorkingTreeClean" xml:space="preserve"><value>工作树是干净的。在桌面端更改后可刷新。</value></data>
   <data name="GitNoRepository" xml:space="preserve"><value>此聊天没有可用的 Git 仓库。</value></data>
   <data name="GitCancelled" xml:space="preserve"><value>Git 请求已取消。刷新可重试。</value></data>
   <data name="GitWorkspaceChanged" xml:space="preserve"><value>工作区已更改。请刷新 Git 更改。</value></data>
   <data name="GitDiffTruncated" xml:space="preserve"><value>移动端差异已截断。请打开桌面端查看完整文件。</value></data>
   <data name="GitNoTextDiff" xml:space="preserve"><value>此文件没有可用的文本差异（二进制文件、空文件或仅元数据更改）。</value></data>
-  <data name="PreviewOnlySuffix" xml:space="preserve"><value> · 仅预览</value></data>
   <data name="GitDiffLoadFailed" xml:space="preserve"><value>无法加载文件差异。</value></data>
-  <data name="GitKindModified" xml:space="preserve"><value>已修改</value></data>
-  <data name="GitKindAdded" xml:space="preserve"><value>已添加</value></data>
-  <data name="GitKindDeleted" xml:space="preserve"><value>已删除</value></data>
-  <data name="GitKindRenamed" xml:space="preserve"><value>已重命名</value></data>
-  <data name="GitKindCopied" xml:space="preserve"><value>已复制</value></data>
-  <data name="GitKindUntracked" xml:space="preserve"><value>未跟踪</value></data>
-  <data name="GitKindTypeChanged" xml:space="preserve"><value>类型已更改</value></data>
   <data name="GitKindConflicted" xml:space="preserve"><value>存在冲突</value></data>
   <data name="GitKindRecreated" xml:space="preserve"><value>已重新创建</value></data>
-  <data name="GitKindSubmodule" xml:space="preserve"><value>子模块</value></data>
-  <data name="GitKindUnknown" xml:space="preserve"><value>未知</value></data>
   <data name="SwitchState" xml:space="preserve"><value>{0}：{1}</value></data>
   <data name="SwitchOn" xml:space="preserve"><value>开启</value></data>
   <data name="SwitchOff" xml:space="preserve"><value>关闭</value></data>
@@ -1225,4 +1191,32 @@
   <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
   <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>你好，我是 {0}。随时为你效劳。</value></data>
   <data name="MyLumi_RowEmpty" xml:space="preserve"><value>打个招呼 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>已修改</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>已添加</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>已删除</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>已重命名</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>未跟踪</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>子模块</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>未知</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>已添加</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>已修改</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>已删除</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>已重命名</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>子模块</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>筛选已更改的文件…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>清除筛选</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>没有匹配的文件</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>试试文件名或文件夹名的其他部分。</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>收起所有文件夹</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>展开所有文件夹</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>子模块</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>提交指针已更新</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>仓库</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>第 {0} 个，共 {1} 个</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>Git 更改</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>返回</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>上一个文件 (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>下一个文件 (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>1 个文件已更改</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>{0} 个文件已更改</value></data>
 </root>

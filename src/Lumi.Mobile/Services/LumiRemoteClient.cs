@@ -537,19 +537,23 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
     public bool SupportsGitChanges => _capabilities.Contains(RemoteProtocol.Capabilities.GitChangesV1);
 
-    public Task<RemoteGitChanges?> GetGitChangesAsync(Guid chatId, CancellationToken cancellationToken) =>
+    /// <summary>What changed where a chat works. A new chat has only its project.</summary>
+    public Task<RemoteGitChanges?> GetGitChangesAsync(Guid chatId, Guid? newChatProject, CancellationToken cancellationToken) =>
         SupportsGitChanges
-            ? GetAsync($"{RemoteProtocol.Routes.GitChanges}?chatId={chatId}",
+            ? GetAsync($"{RemoteProtocol.Routes.GitChanges}?{GitPlace(chatId, newChatProject)}",
                 RemoteJsonContext.Default.RemoteGitChanges, cancellationToken)
             : Task.FromResult<RemoteGitChanges?>(null);
 
     public Task<RemoteGitDiff?> GetGitDiffAsync(
-        Guid chatId, string scopeId, string path, CancellationToken cancellationToken) =>
+        Guid chatId, Guid? newChatProject, string scopeId, string path, CancellationToken cancellationToken) =>
         SupportsGitChanges
-            ? GetAsync($"{RemoteProtocol.Routes.GitDiff}?chatId={chatId}" +
+            ? GetAsync($"{RemoteProtocol.Routes.GitDiff}?{GitPlace(chatId, newChatProject)}" +
                 $"&scopeId={Uri.EscapeDataString(scopeId)}&path={Uri.EscapeDataString(path)}",
                 RemoteJsonContext.Default.RemoteGitDiff, cancellationToken)
             : Task.FromResult<RemoteGitDiff?>(null);
+
+    private static string GitPlace(Guid chatId, Guid? newChatProject) =>
+        newChatProject is { } project ? $"projectId={project}" : $"chatId={chatId}";
 
     public bool SupportsChatHeader => _capabilities.Contains(RemoteProtocol.Capabilities.ChatHeaderV1);
 

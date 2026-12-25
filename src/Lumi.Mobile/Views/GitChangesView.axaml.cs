@@ -1,100 +1,129 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Data.Converters;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
-using Lumi.Remote.Protocol;
+using Lumi.UI;
+using Lumi.ViewModels;
+using Lumi.Views.Controls;
+using StrataTheme.Animation;
 
 namespace Lumi.Mobile.Views;
 
+/// <summary>The chat's Git changes in the pane a file opens in.</summary>
 public partial class GitChangesView : UserControl
 {
-    public static readonly FuncValueConverter<string?, string> KindConverter =
-        new(MobileChatViewModel.GitKindDisplay);
+    private const double SplitWidth = 720;
+    private const double SplitListWidth = 320;
 
-    private MobileChatViewModel? _chat;
+    /// <summary>
+    /// A phone or a tablet puts the list and a diff side by side where they fit, and lets the list's summary scroll away. A
+    /// desktop's window shows them as its own Workspace does: one at a time, under a summary that stays.
+    /// </summary>
+    public static readonly StyledProperty<bool> CanSplitProperty =
+        AvaloniaProperty.Register<GitChangesView, bool>(nameof(CanSplit), defaultValue: true);
+
+    private GitReviewViewModel? _review;
+    private GitFileChangeViewModel? _shownFile;
     private bool _initialized;
 
     public GitChangesView()
     {
-        SizeChanged += (_, _) => UpdatePaneLayout();
-        DataContextChanged += (_, _) => AttachChat();
+        SizeChanged += (_, _) => Arrange();
+        AddHandler(KeyDownEvent, OnPageKeyDown, RoutingStrategies.Tunnel);
     }
 
-    internal void EnsureInitialized()
+    public bool CanSplit
     {
-        if (!_initialized)
-            InitializeContent();
+        get => GetValue(CanSplitProperty);
+        set => SetValue(CanSplitProperty, value);
     }
 
-    private void InitializeContent()
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
-        _initialized = true;
-        AvaloniaXamlLoader.Load(this);
-        UpdatePaneLayout();
+        base.OnPropertyChanged(change);
+        if (change.Property == CanSplitProperty)
+            Arrange();
     }
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    protected override void OnDataContextChanged(EventArgs e)
     {
-        base.OnAttachedToVisualTree(e);
-        AttachChat();
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        if (_chat is not null)
-            _chat.PropertyChanged -= OnChatPropertyChanged;
-        _chat = null;
-        base.OnDetachedFromVisualTree(e);
-    }
-
-    private void AttachChat()
-    {
-        var next = DataContext as MobileChatViewModel;
-        if (!ReferenceEquals(next, _chat))
-        {
-            if (_chat is not null)
-                _chat.PropertyChanged -= OnChatPropertyChanged;
-            _chat = next;
-            if (_chat is not null)
-                _chat.PropertyChanged += OnChatPropertyChanged;
-        }
-        if (!_initialized && _chat?.IsGitChangesOpen == true)
-            InitializeContent();
-        else
-            UpdatePaneLayout();
-    }
-
-    private void OnChatPropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(MobileChatViewModel.IsGitChangesOpen)
-            && _chat?.IsGitChangesOpen == true)
-            EnsureInitialized();
-    }
-
-    private void UpdatePaneLayout()
-    {
-        if (!_initialized)
+        base.OnDataContextChanged(e);
+        if (_review is not null)
+            _review.PropertyChanged -= OnReviewChanged;
+        _review = DataContext as GitReviewViewModel;
+        _shownFile = _review?.File;
+        if (_review is null)
             return;
-        var wide = Bounds.Width >= 720;
-        if (DataContext is MobileChatViewModel vm)
+
+        _review.PropertyChanged += OnReviewChanged;
+        if (!_initialized)
         {
-            vm.IsGitWideLayout = wide;
-            vm.IsGitShortLayout = Bounds.Height < 480;
+            _initialized = true;
+            AvaloniaXamlLoader.Load(this);
         }
-        var panes = this.FindControl<Grid>("GitPanes")!;
-        panes.ColumnDefinitions[0].Width = wide ? new GridLength(280) : new GridLength(1, GridUnitType.Star);
-        panes.ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        Grid.SetColumn(this.FindControl<Grid>("GitDetailPane")!, wide ? 1 : 0);
+        Arrange();
     }
 
-    private void OnGitFileSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    private void OnReviewChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (DataContext is MobileChatViewModel vm && e.AddedItems.Count > 0
-            && e.AddedItems[0] is RemoteGitFile file && !ReferenceEquals(file, vm.SelectedGitFile))
+        if (e.PropertyName != nameof(GitReviewViewModel.File) || _review is not { } review)
+            return;
+
+        var (left, file) = (_shownFile, review.File);
+        _shownFile = file;
+        if (review.IsWide || left is null && file is null)
+            return;
+
+        if (file is null)
         {
-            vm.OpenGitFileCommand.Execute(file);
+            // Back where the reader was, or at the file they ended on.
+            PlayPage("GitListPane", back: true);
+            Dispatcher.UIThread.Post(() => List?.RevealSelected(), DispatcherPriority.Loaded);
         }
+        else
+            PlayPage("GitDetailPane", back: left is not null && review.Changes is { } changes
+                && changes.PositionOf(file).Position < changes.PositionOf(left).Position);
+    }
+
+    private GitChangeList? List =>
+        this.FindControl<ContentControl>("GitListPane")?.GetVisualDescendants().OfType<GitChangeList>().FirstOrDefault();
+
+    /// <summary>As the desktop's pages follow one another, on the render thread: a phone is busy with the diff meanwhile.</summary>
+    private void PlayPage(string name, bool back)
+    {
+        if (!UIMotion.GetIsOff(this) && this.FindControl<Control>(name) is { } page)
+            SlideFadeEntrance.PlayComposited(page, offsetY: 0, WorkspaceMotion.PageDuration,
+                offsetX: back ? -WorkspaceMotion.PageOffset : WorkspaceMotion.PageOffset);
+    }
+
+    private void Arrange()
+    {
+        if (!_initialized || _review is not { } review)
+            return;
+
+        var wide = CanSplit && Bounds.Width >= SplitWidth;
+        review.IsWide = wide;
+        var panes = this.FindControl<Grid>("GitPanes")!;
+        panes.ColumnDefinitions[0].Width = wide ? new GridLength(SplitListWidth) : GridLength.Star;
+        panes.ColumnDefinitions[1].Width = wide ? GridLength.Star : new GridLength(0);
+        Grid.SetColumn(this.FindControl<Panel>("GitDetailPane")!, wide ? 1 : 0);
+    }
+
+    // Alt+Up and Alt+Down step through the files, as in the desktop's Workspace, before the diff takes them as arrows.
+    private void OnPageKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.Alt || e.Key is not (Key.Up or Key.Down) || _review is not { } review)
+            return;
+
+        var step = e.Key == Key.Up ? review.PreviousFileCommand : review.NextFileCommand;
+        if (!step.CanExecute(null))
+            return;
+        step.Execute(null);
+        e.Handled = true;
     }
 }

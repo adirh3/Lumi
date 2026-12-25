@@ -1513,7 +1513,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsCommentEditorOpen ||
         IsCommentsSheetOpen ||
         IsInteractivePickerOpen ||
-        IsGitChangesOpen ||
         (!UseSidePanels && (IsAgentSheetOpen || IsPlanOpen)) ||
         IsRunSettingsSheetOpen ||
         IsCompanionCardOpen ||
@@ -1570,15 +1569,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
-        if (IsGitChangesOpen)
-        {
-            if (IsGitFileOpen)
-                BackFromGitFile();
-            else
-                CloseGitChanges();
-            return true;
-        }
-
         if (IsEffortSheetOpen)
         {
             IsEffortSheetOpen = false;
@@ -1627,6 +1617,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
+        if (GitReview is { } review)
+        {
+            review.Back();
+            return true;
+        }
         if (LiveBrowser?.DismissOverlay() == true)
             return true;
         if (HasPreview)
@@ -1663,7 +1658,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         HasBrowser = false;
         CloseLiveBrowser();
-        ResetGitChanges();
+        CloseGitChanges();
         // A preview belongs to its chat. A blank chat adopting the ID the PC gave it is the same surface.
         if (FilePreview is { } preview && preview.ChatId != value)
             ReplaceFilePreview(null);
@@ -2450,7 +2445,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         StatusDetailsVersion = null;
         ResetMessageActions();
-        ResetGitChanges();
+        CloseGitChanges();
         HasBrowser = false;
         CloseLiveBrowser();
         ReplaceFilePreview(null);

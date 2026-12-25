@@ -112,7 +112,7 @@ public sealed partial class FilePreviewViewModel : ObservableObject
     {
         null => null,
         "Created" => Strings.Get("FileChange_Created"),
-        "Deleted" => Strings.Get("GitKindDeleted"),
+        "Deleted" => Strings.Get("Git_FileKindDeleted"),
         _ => Strings.Get("FileChange_Modified")
     };
 

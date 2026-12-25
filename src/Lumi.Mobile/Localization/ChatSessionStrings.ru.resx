@@ -118,7 +118,6 @@
   <data name="ContextNamed" xml:space="preserve"><value>Окно контекста: {0}</value></data>
   <data name="SelectProjectNamed" xml:space="preserve"><value>Выберите проект: {0}</value></data>
   <data name="InProjectNamed" xml:space="preserve"><value>В {0}</value></data>
-  <data name="ChatNamed" xml:space="preserve"><value>Чат: {0}</value></data>
   <data name="NewInSection" xml:space="preserve"><value>Новое в {0}</value></data>
   <data name="ProfileNamed" xml:space="preserve"><value>{0}: профиль и воспоминания</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>Профиль · {0}</value></data>
@@ -239,18 +238,13 @@
   <data name="DiscardQuestion" xml:space="preserve"><value>Отменить изменения?</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>Продолжить редактирование</value></data>
   <data name="Discard" xml:space="preserve"><value>Отменить</value></data>
-  <data name="GitChanges" xml:space="preserve"><value>Изменения Git</value></data>
   <data name="PreviousFile" xml:space="preserve"><value>Предыдущий файл</value></data>
   <data name="NextFile" xml:space="preserve"><value>Следующий файл</value></data>
   <data name="RefreshChangedFiles" xml:space="preserve"><value>Обновить измененные файлы</value></data>
   <data name="CloseGitChanges" xml:space="preserve"><value>Закрыть изменения Git</value></data>
-  <data name="SelectFileToReview" xml:space="preserve"><value>Выберите файл для проверки изменений</value></data>
-  <data name="BinaryFile" xml:space="preserve"><value>Бинарный файл</value></data>
-  <data name="LineCountsUnavailable" xml:space="preserve"><value>Счетчики строк недоступны</value></data>
   <data name="NoChangedFiles" xml:space="preserve"><value>Нет измененных файлов</value></data>
   <data name="NothingToReview" xml:space="preserve"><value>Нечего проверять в этом диапазоне.</value></data>
   <data name="ReadingGitChanges" xml:space="preserve"><value>Чтение изменений репозитория…</value></data>
-  <data name="LoadingFileChanges" xml:space="preserve"><value>Загрузка изменений файла…</value></data>
   <data name="NoTextPreview" xml:space="preserve"><value>Нет текстового предварительного просмотра</value></data>
   <data name="SelectFile" xml:space="preserve"><value>Выберите файл</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>Просмотрите разницу здесь. Ваш репозиторий останется неизменным.</value></data>
@@ -397,51 +391,23 @@
   <data name="Worked" xml:space="preserve"><value>Работал</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 действие</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} действий</value></data>
-  <data name="FileChangedOne" xml:space="preserve"><value>Изменён 1 файл</value></data>
-  <data name="FileChangedMany" xml:space="preserve"><value>{0} файлов изменено</value></data>
   <data name="FinishedWithIssue" xml:space="preserve"><value>Завершено с проблемой</value></data>
   <data name="Stopped" xml:space="preserve"><value>Остановлено</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0} в течение {1}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>Работал {0}</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>Закреплено</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>Только для чтения</value></data>
-  <data name="ReadOnlyHeader" xml:space="preserve"><value>Только для чтения</value></data>
-  <data name="ReadOnlyAfter" xml:space="preserve"><value>{0} · Только для чтения</value></data>
-  <data name="ReadOnlyBefore" xml:space="preserve"><value>Только для чтения · {0}</value></data>
-  <data name="GitKnownTextChanges" xml:space="preserve"><value>Известные изменения текста · частичные</value></data>
-  <data name="GitTotalTextChanges" xml:space="preserve"><value>Общее количество изменений текста</value></data>
-  <data name="BackToChangedFiles" xml:space="preserve"><value>Назад к изменённым файлам</value></data>
-  <data name="GitChangedFileOne" xml:space="preserve"><value>1 изменённый файл</value></data>
-  <data name="GitChangedFileMany" xml:space="preserve"><value>{0} изменённых файлов</value></data>
-  <data name="LimitedSuffix" xml:space="preserve"><value> · Ограниченный</value></data>
-  <data name="PositionOfCount" xml:space="preserve"><value>{0} из {1}</value></data>
-  <data name="GitResolvingScope" xml:space="preserve"><value>Разрешение проекта / рабочего дерева…</value></data>
-  <data name="GitNoRepositorySelected" xml:space="preserve"><value>Не выбран репозиторий</value></data>
-  <data name="GitOpenChat" xml:space="preserve"><value>Открыть чат для проверки проекта или рабочего дерева</value></data>
-  <data name="GitScopeUnavailable" xml:space="preserve"><value>Недоступен проект / рабочее дерево</value></data>
   <data name="GitUpdateRequired" xml:space="preserve"><value>Обновите Lumi на рабочем столе для просмотра изменений Git с телефона</value></data>
   <data name="GitLoadFailed" xml:space="preserve"><value>Изменения Git не могут быть загружены</value></data>
-  <data name="GitScopeDescription" xml:space="preserve"><value>Чат: {0}
-{1} · Только для чтения</value></data>
   <data name="GitWorkingTreeClean" xml:space="preserve"><value>Ваше рабочее дерево чистое. Обновите после внесения изменений на рабочем столе</value></data>
   <data name="GitNoRepository" xml:space="preserve"><value>Этот чат не имеет доступного репозитория Git</value></data>
   <data name="GitCancelled" xml:space="preserve"><value>Запрос Git отменён. Обновите для повторной попытки</value></data>
   <data name="GitWorkspaceChanged" xml:space="preserve"><value>Изменился рабочий пространство. Обновите изменения Git</value></data>
   <data name="GitDiffTruncated" xml:space="preserve"><value>Этот diff усечен на мобильном устройстве. Откройте рабочий стол для полного файла</value></data>
   <data name="GitNoTextDiff" xml:space="preserve"><value>Дифф текста недоступен для этого файла (бинарный, пустой или изменение только метаданных)</value></data>
-  <data name="PreviewOnlySuffix" xml:space="preserve"><value> · Только для предварительного просмотра</value></data>
   <data name="GitDiffLoadFailed" xml:space="preserve"><value>Дифф файла не может быть загружен</value></data>
-  <data name="GitKindModified" xml:space="preserve"><value>Изменён</value></data>
-  <data name="GitKindAdded" xml:space="preserve"><value>Добавлено</value></data>
-  <data name="GitKindDeleted" xml:space="preserve"><value>Удалено</value></data>
-  <data name="GitKindRenamed" xml:space="preserve"><value>Переименовано</value></data>
-  <data name="GitKindCopied" xml:space="preserve"><value>Скопировано</value></data>
-  <data name="GitKindUntracked" xml:space="preserve"><value>Неотслеживаемо</value></data>
-  <data name="GitKindTypeChanged" xml:space="preserve"><value>Тип изменён</value></data>
   <data name="GitKindConflicted" xml:space="preserve"><value>Конфликт</value></data>
   <data name="GitKindRecreated" xml:space="preserve"><value>Пересоздан</value></data>
-  <data name="GitKindSubmodule" xml:space="preserve"><value>Подмодуль</value></data>
-  <data name="GitKindUnknown" xml:space="preserve"><value>Неизвестно</value></data>
   <data name="SwitchState" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="SwitchOn" xml:space="preserve"><value>включено</value></data>
   <data name="SwitchOff" xml:space="preserve"><value>выключено</value></data>
@@ -1225,4 +1191,32 @@
   <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>Спокойный, точный, без эмодзи</value></data>
   <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>Здравствуйте, я {0}. Готов, когда будете готовы вы.</value></data>
   <data name="MyLumi_RowEmpty" xml:space="preserve"><value>Скажите привет 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>Изменён</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>Добавлено</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>Удалено</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>Переименовано</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>Неотслеживаемо</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>Подмодуль</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>Неизвестно</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>Добавлено</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>Изменено</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>Удалено</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>Переименовано</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>Подмодуль</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>Фильтровать измененные файлы…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>Сбросить фильтр</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>Нет совпадающих файлов</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>Попробуйте другую часть имени файла или папки.</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>Свернуть все папки</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>Развернуть все папки</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>Подмодуль</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>Обновлен указатель коммита</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>Репозиторий</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>{0} из {1}</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>Изменения Git</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>Назад</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>Предыдущий файл (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>Следующий файл (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>Изменён 1 файл</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>{0} файлов изменено</value></data>
 </root>

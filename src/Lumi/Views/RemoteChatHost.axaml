@@ -6,6 +6,9 @@
              xmlns:lc="using:Lumi.Views.Controls"
              xmlns:views="using:Lumi.Views"
              xmlns:vm="using:Lumi.ViewModels"
+             xmlns:mvm="using:Lumi.Mobile.ViewModels"
+             xmlns:loc="using:Lumi.Localization"
+             xmlns:ui="using:Lumi.UI"
              x:Class="Lumi.Views.RemoteChatHost"
              Classes.compact="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCompactDensity}"
              FontFamily="{DynamicResource Font.Family}" FontSize="{DynamicResource Font.SizeBody}"
@@ -74,10 +77,10 @@
       <x:Double x:Key="Chat.ReadingColumnWidth">900</x:Double>
       <!-- The desktop's column has its gutters outside it, so lines break where the desktop's do. -->
       <x:Double x:Key="Mobile.Chat.TranscriptMaxWidth">932</x:Double>
-      <!-- The composer keeps the distance the window's own does: 12 beside it and 10 below, inside a 1 px rim. -->
-      <Thickness x:Key="Mobile.Chat.ComposerHostPadding">13,8,13,11</Thickness>
+      <!-- The composer keeps the distance the window's own does. -->
+      <Thickness x:Key="Mobile.Chat.ComposerHostPadding">12,8,12,10</Thickness>
       <Thickness x:Key="Mobile.Chat.TranscriptPadding">16,10,16,4</Thickness>
-      <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-13,0,-13,-11</Thickness>
+      <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-12,0,-12,-10</Thickness>
       <x:Double x:Key="Mobile.Sheet.MaxWidth">460</x:Double>
       <CornerRadius x:Key="Mobile.Sheet.CornerRadius">16</CornerRadius>
       <x:Double x:Key="Mobile.Sheet.TitleSize">16</x:Double>
@@ -132,5 +135,50 @@
       <Setter Property="Margin" Value="8,-5,0,0" />
     </Style>
   </UserControl.Styles>
-  <mobile:MobileShellView x:Name="HubShell" />
+  <Panel>
+    <mobile:MobileShellView x:Name="HubShell" />
+    <!-- With its list hidden, the window's own rail. MainWindow styles both by these names. -->
+    <StackPanel x:DataType="mvm:MobileShellViewModel" IsVisible="{Binding ShowSidebarRail}"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Width="34" Spacing="3" Margin="10,2,0,0">
+      <Button x:Name="SidebarToggleButton" Classes="subtle sidebar-toggle collapsed" Command="{Binding ToggleDrawerCommand}"
+              Height="34" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="8"
+              ToolTip.Placement="Right" ToolTip.HorizontalOffset="8" ToolTip.VerticalOffset="0"
+              ToolTip.Tip="{loc:Str Sidebar_ExpandTooltip}" AutomationProperties.Name="{loc:Str Sidebar_ExpandTooltip}">
+        <Panel x:Name="SidebarToggleGlyph" Width="18" Height="15">
+          <Border x:Name="SidebarToggleFrame" BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="1.4" CornerRadius="4" />
+          <Border x:Name="SidebarTogglePanel" Width="4.4" Margin="0,1.4" HorizontalAlignment="Left"
+                  BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="0,0,1.4,0" />
+        </Panel>
+      </Button>
+      <StackPanel x:Name="SidebarRail" Spacing="3" TextOptions.TextRenderingMode="Antialias"
+                  Classes.motion-disabled="{Binding $parent[views:RemoteChatHost].(ui:UIMotion.IsOff)}">
+        <Button Classes="subtle rail-nav-icon active" Command="{Binding SelectPlaceCommand}" CommandParameter="Chats"
+                ToolTip.Tip="{loc:Str NavTip_Chats}" AutomationProperties.Name="{loc:Str NavLabel_Chats}">
+          <Panel>
+            <PathIcon Classes="nav-chat" Width="17" Height="17" />
+            <Border Classes="unread-nav-badge" Margin="0,-6,-8,0"
+                    IsVisible="{Binding DrawerInbox.UnreadBadge, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
+              <TextBlock Text="{Binding DrawerInbox.UnreadBadge, FallbackValue={x:Null}}" />
+            </Border>
+          </Panel>
+        </Button>
+        <Button Classes="subtle rail-nav-icon" Command="{Binding SelectPlaceCommand}" CommandParameter="Jobs"
+                ToolTip.Tip="{loc:Str NavTip_Jobs}" AutomationProperties.Name="{loc:Str NavLabel_Jobs}">
+          <PathIcon Classes="nav-clock" Width="17" Height="17" />
+        </Button>
+        <Button Classes="subtle rail-nav-icon" Command="{Binding SelectPlaceCommand}" CommandParameter="Customize"
+                ToolTip.Tip="{loc:Str NavLabel_Customize}" AutomationProperties.Name="{loc:Str NavLabel_Customize}">
+          <Panel Classes="nav-tune">
+            <PathIcon Data="{StaticResource Icon.CustomizeTracks}" Width="17" Height="17" />
+            <PathIcon Classes="nav-knob-left" Data="{StaticResource Icon.CustomizeKnobTop}" Width="17" Height="17" />
+            <PathIcon Classes="nav-knob-right" Data="{StaticResource Icon.CustomizeKnobBottom}" Width="17" Height="17" />
+          </Panel>
+        </Button>
+        <Button Classes="subtle rail-nav-icon" Command="{Binding SelectPlaceCommand}" CommandParameter="Settings"
+                ToolTip.Tip="{loc:Str NavLabel_Settings}" AutomationProperties.Name="{loc:Str NavLabel_Settings}">
+          <PathIcon Classes="nav-gear" Width="17" Height="17" />
+        </Button>
+      </StackPanel>
+    </StackPanel>
+  </Panel>
 </UserControl>

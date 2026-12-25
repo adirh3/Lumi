@@ -151,10 +151,10 @@
                 Background="{DynamicResource Brush.Canvas}" />
 
         <!--
-          A file Lumi made, in a pane of its own. Over the chat on one pane; beside it on two, where it
-          takes the chat list's place and the chat moves to the leading side. The view places the host
-          and plays its motion (MobileShellView.FilePreview), and keeps showing a closing file until the
-          pane is gone.
+          A file Lumi made, or the chat's Git changes, in a pane of its own. Over the chat on one pane; beside
+          it on two, where it takes the chat list's place and the chat moves to the leading side. In a desktop's
+          window the list stays, as beside the window's own Workspace. The view places the host and plays its
+          motion (MobileShellView.FilePreview), and keeps showing what closes until the pane is gone.
         -->
         <Panel x:Name="FilePreviewHost" Grid.Column="4" IsVisible="False" ClipToBounds="True">
           <Border x:Name="FilePreviewFrame" HorizontalAlignment="Left">
@@ -163,6 +163,7 @@
             <layout:Island x:Name="FilePreviewSurface" Classes="file-preview-surface">
               <Panel>
                 <views:FilePreviewView x:Name="FilePreviewPane" DataContext="{x:Null}" />
+                <views:GitChangesView x:Name="GitChangesPane" DataContext="{x:Null}" IsVisible="False" />
                 <Panel x:Name="LiveBrowserHost" IsVisible="False" />
               </Panel>
             </layout:Island>
@@ -219,12 +220,12 @@
             </Button>
             <Button x:Name="GitChangesButton" Classes="sheet-item"
                     IsVisible="{Binding Chat.HasChat}"
-                    AutomationProperties.Name="{loc:Str GitChanges}"
+                    AutomationProperties.Name="{loc:Str Workspace_GitChanges}"
                     Command="{Binding Chat.OpenGitChangesFromRunSettingsCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                 <PathIcon Classes="sheet-leading"
                           Data="M7 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm10 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM6 7v9a3 3 0 1 0 2 0v-2h4a6 6 0 0 0 6-6h-2a4 4 0 0 1-4 4H8V7H6zm1 11a1 1 0 1 1 0 2 1 1 0 0 1 0-2z" />
-                <TextBlock Grid.Column="1" Text="{loc:Str GitChanges}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{loc:Str Workspace_GitChanges}" VerticalAlignment="Center" />
                 <PathIcon Grid.Column="2" Classes="sheet-chevron" Data="M9 5 7.6 6.4 13.2 12 7.6 17.6 9 19l7-7-7-7z" />
               </Grid>
             </Button>

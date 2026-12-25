@@ -18,6 +18,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -779,7 +780,7 @@ public sealed class WorkspaceTests
                 Assert.Equal(WorkspacePage.GitChanges, controller.Page);
                 Assert.Equal("Git changes", controller.Header.Title);
                 Assert.Equal("feature/workspace", controller.Header.Subtitle);
-                Assert.IsType<GitChangesView>(pageHost.Content);
+                Assert.IsType<GitChangeList>(pageHost.Content);
 
                 controller.GoBack();
 

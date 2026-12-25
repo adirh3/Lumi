@@ -71,13 +71,14 @@ public static partial class GitService
                 _ when status.Contains('A') => GitChangeKind.Added,
                 _ => GitChangeKind.Modified
             };
-            changes.Add(new GitFileChange
+            var change = new GitFileChange
             {
                 RelativePath = path, RepoRelativePath = path,
                 OriginalRepoRelativePath = originalPath,
                 RepoRoot = repoRoot, FullPath = Path.Combine(repoRoot, path),
                 StatusCode = status, Kind = kind
-            });
+            };
+            changes.Add(change);
             var nestedRoot = Path.GetFullPath(Path.Combine(repoRoot, path));
             if (depth < MaxSubmoduleDepth && Directory.Exists(nestedRoot)
                 && string.Equals(FindRepoRoot(nestedRoot), nestedRoot,
@@ -90,6 +91,12 @@ public static partial class GitService
                 }
                 var nested = await GetReadOnlyChangesAsync(nestedRoot,
                     Math.Max(0, fileLimit - changes.Count), depth + 1, cancellationToken, includeLineStatistics).ConfigureAwait(false);
+                // As the desktop's page lists it: a submodule's own files, and a row for the submodule once its commit moved.
+                if (nested.Files.Count == 0 || status[0] != ' '
+                    || await HasSubmoduleMovedAsync(repoRoot, path, cancellationToken).ConfigureAwait(false))
+                    changes[^1] = change.AsSubmodulePointer();
+                else
+                    changes.RemoveAt(changes.Count - 1);
                 changes.AddRange(nested.Files.Select(file => file.WithSubmodulePrefix(path)));
                 truncated |= nested.Truncated;
             }
@@ -98,6 +105,11 @@ public static partial class GitService
             await PopulateReadOnlyLineStatisticsAsync(repoRoot, changes, cancellationToken).ConfigureAwait(false);
         return (changes, truncated);
     }
+
+    /// <summary>The submodule is on another commit than the repository records, whatever else changed inside it.</summary>
+    private static async Task<bool> HasSubmoduleMovedAsync(string repoRoot, string path, CancellationToken cancellationToken) =>
+        (await RunReadOnlyGitAsync(repoRoot, ["diff", "--name-only", "--ignore-submodules=dirty", "--", path],
+            4096, cancellationToken).ConfigureAwait(false)).Text.Length > 0;
 
     private static async Task PopulateReadOnlyLineStatisticsAsync(
         string repoRoot, List<GitFileChange> changes, CancellationToken cancellationToken)
@@ -215,6 +227,8 @@ public static partial class GitService
             ?? throw new FileNotFoundException(Loc.Git_ChangedFileGone);
         if (file.Kind == GitChangeKind.Untracked)
             return await ReadUntrackedDiffAsync(repoRoot, file, characterLimit, cancellationToken);
+        if (file.Kind == GitChangeKind.Submodule)
+            return await ReadSubmoduleLogAsync(file, characterLimit, cancellationToken);
 
         var arguments = new[] { "diff", "--no-ext-diff", "--no-textconv", "--no-color",
             "--submodule=short", "--unified=3", "--find-renames" };
@@ -250,14 +264,32 @@ public static partial class GitService
         if (buffer.AsSpan(0, count).Contains('\0'))
             return ("", false);
         var content = new string(buffer, 0, Math.Min(count, characterLimit));
+        return ClipReadOnlyOutput(AddedText(file.RelativePath, content), count > characterLimit, characterLimit);
+    }
+
+    /// <summary>The commits a submodule moved by, as the desktop shows them.</summary>
+    private static async Task<(string Text, bool Truncated)> ReadSubmoduleLogAsync(
+        GitFileChange submodule, int characterLimit, CancellationToken cancellationToken)
+    {
+        string[] arguments = ["diff", "--no-ext-diff", "--no-color", "--submodule=log"];
+        var log = await RunReadOnlyGitAsync(submodule.RepoRoot,
+            [.. arguments, "--", submodule.RepoRelativePath], characterLimit, cancellationToken).ConfigureAwait(false);
+        if (log.Text.Length == 0)
+            log = await RunReadOnlyGitAsync(submodule.RepoRoot,
+                [.. arguments, "--cached", "--", submodule.RepoRelativePath], characterLimit, cancellationToken).ConfigureAwait(false);
+        return ClipReadOnlyOutput(AddedText(submodule.RelativePath, log.Text), log.Truncated, characterLimit);
+    }
+
+    /// <summary>Text that is all new, as a diff.</summary>
+    private static string AddedText(string path, string content)
+    {
         if (content.Length == 0)
-            return ("", false);
+            return "";
         var normalized = content.Replace("\r\n", "\n");
         var lines = (normalized.EndsWith('\n') ? normalized[..^1] : normalized).Split('\n');
-        var diff = $"--- /dev/null\n+++ b/{file.RelativePath}\n@@ -0,0 +1,{lines.Length} @@\n"
+        return $"--- /dev/null\n+++ b/{path}\n@@ -0,0 +1,{lines.Length} @@\n"
             + string.Join('\n', lines.Select(line => "+" + line))
             + (normalized.EndsWith('\n') ? "\n" : "\n\\ No newline at end of file\n");
-        return ClipReadOnlyOutput(diff, count > characterLimit, characterLimit);
     }
 
     internal static bool IsReadOnlyPathSafe(string repoRoot, string path)

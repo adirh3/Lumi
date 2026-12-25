@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="Lumi" />
     <InternalsVisibleTo Include="Lumi.Tests" />
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <ProjectReference Include="..\..\Strata\src\StrataTheme\StrataTheme.csproj" />
   </ItemGroup>
 

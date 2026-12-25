@@ -110,7 +110,7 @@ internal sealed class MobilePresenceController : IDisposable
 
     private bool CanAnimate => _shell is { IsChatPage: true } shell
                                && _presence.IsVisible
-                               && !shell.IsNavigationCoveringContent && !shell.Chat.IsGitChangesOpen
+                               && !shell.IsNavigationCoveringContent
                                && !shell.IsFilePreviewCoveringChat && !shell.IsPaneMoving
                                && _host.IsEffectivelyVisible && !LifecycleOpacityPulse.GetIsPaused(_host);
 
@@ -287,8 +287,7 @@ internal sealed class MobilePresenceController : IDisposable
             or nameof(MobileChatViewModel.IsStreaming)
             or nameof(MobileChatViewModel.HasChat)
             or nameof(MobileChatViewModel.IsEmpty)
-            or nameof(MobileChatViewModel.ErrorText)
-            or nameof(MobileChatViewModel.IsGitChangesOpen))
+            or nameof(MobileChatViewModel.ErrorText))
         {
             Sync();
         }

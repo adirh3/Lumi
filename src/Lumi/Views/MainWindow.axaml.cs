@@ -2555,6 +2555,7 @@ public partial class MainWindow : DpiAwareWindow
             app.Resources["Padding.Section"] = new Avalonia.Thickness(12, 8);
             app.Resources["Padding.Card"] = new Avalonia.Thickness(14, 10);
             app.Resources["Font.SizeCaption"] = 11.0;
+            app.Resources["Font.SizeGitRow"] = 11.0;
             app.Resources["Font.SizeBody"] = 13.0;
             app.Resources["Font.SizeBodyStrong"] = 13.0;
             app.Resources["Font.SizeSubtitle"] = 14.0;
@@ -2577,6 +2578,7 @@ public partial class MainWindow : DpiAwareWindow
             app.Resources["Padding.Section"] = new Avalonia.Thickness(16, 12);
             app.Resources["Padding.Card"] = new Avalonia.Thickness(20, 16);
             app.Resources["Font.SizeCaption"] = 12.0;
+            app.Resources["Font.SizeGitRow"] = 12.0;
             app.Resources["Font.SizeBody"] = 14.0;
             app.Resources["Font.SizeBodyStrong"] = 14.0;
             app.Resources["Font.SizeSubtitle"] = 16.0;

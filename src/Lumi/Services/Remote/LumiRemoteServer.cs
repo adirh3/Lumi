@@ -1041,7 +1041,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
     private async Task<RemoteGitScope?> CaptureProjectScopeAsync(Guid projectId) => await Dispatcher.UIThread.InvokeAsync(() =>
         _dataStore.Data.Projects.Exists(project => project.Id == projectId)
-            ? RemoteGitChangesService.CaptureScope(_dataStore, new Chat { ProjectId = projectId })
+            ? RemoteGitChangesService.CaptureScope(_dataStore, new Chat { Id = Guid.Empty, ProjectId = projectId })
             : null);
 
     private async Task HandleChatDetailsAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -1091,12 +1091,15 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             await WriteErrorAsync(context, 405, Loc.Remote_GitGetOnly, cancellationToken);
             return;
         }
-        if (!Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId) || chatId == Guid.Empty)
+        // A new chat has only its project.
+        var hasChat = Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId) && chatId != Guid.Empty;
+        if (!Guid.TryParse(context.Request.QueryValue("projectId"), out var projectId) && !hasChat)
         {
             await WriteErrorAsync(context, 400, Loc.Remote_ExplicitChatRequired, cancellationToken);
             return;
         }
-        var scope = await CaptureGitScopeAsync(chatId);
+        Task<RemoteGitScope?> CaptureAsync() => hasChat ? CaptureGitScopeAsync(chatId) : CaptureProjectScopeAsync(projectId);
+        var scope = await CaptureAsync();
         if (scope is null)
         {
             await WriteErrorAsync(context, 404, Loc.Remote_ChatNotFound, cancellationToken);
@@ -1124,7 +1127,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 : JsonSerializer.Serialize(
                     await RemoteGitChangesService.GetChangesAsync(scope, request.Token).ConfigureAwait(false),
                     RemoteJsonContext.Default.RemoteGitChanges);
-            if ((await CaptureGitScopeAsync(chatId))?.ScopeId != scope.ScopeId)
+            if ((await CaptureAsync())?.ScopeId != scope.ScopeId)
             {
                 await WriteErrorAsync(context, 409, Loc.Remote_GitWorkspaceChanged, cancellationToken);
                 return;

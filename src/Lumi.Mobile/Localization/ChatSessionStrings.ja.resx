@@ -300,9 +300,6 @@
   <data name="InProjectNamed" xml:space="preserve">
     <value>{0} 内</value>
   </data>
-  <data name="ChatNamed" xml:space="preserve">
-    <value>チャット: {0}</value>
-  </data>
   <data name="NewInSection" xml:space="preserve">
     <value>{0} の新規チャット</value>
   </data>
@@ -655,9 +652,6 @@
   <data name="Discard" xml:space="preserve">
     <value>破棄</value>
   </data>
-  <data name="GitChanges" xml:space="preserve">
-    <value>Git の変更</value>
-  </data>
   <data name="PreviousFile" xml:space="preserve">
     <value>前のファイル</value>
   </data>
@@ -670,15 +664,6 @@
   <data name="CloseGitChanges" xml:space="preserve">
     <value>Git の変更を閉じる</value>
   </data>
-  <data name="SelectFileToReview" xml:space="preserve">
-    <value>ファイルを選んで変更を確認</value>
-  </data>
-  <data name="BinaryFile" xml:space="preserve">
-    <value>バイナリファイル</value>
-  </data>
-  <data name="LineCountsUnavailable" xml:space="preserve">
-    <value>行数を取得できません</value>
-  </data>
   <data name="NoChangedFiles" xml:space="preserve">
     <value>変更ファイルなし</value>
   </data>
@@ -687,9 +672,6 @@
   </data>
   <data name="ReadingGitChanges" xml:space="preserve">
     <value>リポジトリの変更を読み取り中…</value>
-  </data>
-  <data name="LoadingFileChanges" xml:space="preserve">
-    <value>ファイルの変更を読み込み中…</value>
   </data>
   <data name="NoTextPreview" xml:space="preserve">
     <value>テキストプレビューなし</value>
@@ -1127,12 +1109,6 @@
   <data name="ActionCountMany" xml:space="preserve">
     <value>{0} 操作</value>
   </data>
-  <data name="FileChangedOne" xml:space="preserve">
-    <value>ファイル 1 件を変更</value>
-  </data>
-  <data name="FileChangedMany" xml:space="preserve">
-    <value>ファイル {0} 件を変更</value>
-  </data>
   <data name="FinishedWithIssue" xml:space="preserve">
     <value>問題を伴って終了</value>
   </data>
@@ -1151,57 +1127,11 @@
   <data name="ReadOnly" xml:space="preserve">
     <value>読み取り専用</value>
   </data>
-  <data name="ReadOnlyHeader" xml:space="preserve">
-    <value>読み取り専用</value>
-  </data>
-  <data name="ReadOnlyAfter" xml:space="preserve">
-    <value>{0} · 読み取り専用</value>
-  </data>
-  <data name="ReadOnlyBefore" xml:space="preserve">
-    <value>読み取り専用 · {0}</value>
-  </data>
-  <data name="GitKnownTextChanges" xml:space="preserve">
-    <value>判明しているテキストの変更 · 一部</value>
-  </data>
-  <data name="GitTotalTextChanges" xml:space="preserve">
-    <value>テキストの変更合計</value>
-  </data>
-  <data name="BackToChangedFiles" xml:space="preserve">
-    <value>変更ファイルに戻る</value>
-  </data>
-  <data name="GitChangedFileOne" xml:space="preserve">
-    <value>変更ファイル 1 件</value>
-  </data>
-  <data name="GitChangedFileMany" xml:space="preserve">
-    <value>変更ファイル {0} 件</value>
-  </data>
-  <data name="LimitedSuffix" xml:space="preserve">
-    <value> · 制限あり</value>
-  </data>
-  <data name="PositionOfCount" xml:space="preserve">
-    <value>{0} / {1}</value>
-  </data>
-  <data name="GitResolvingScope" xml:space="preserve">
-    <value>プロジェクト・ワークツリーを確認中…</value>
-  </data>
-  <data name="GitNoRepositorySelected" xml:space="preserve">
-    <value>リポジトリが未選択です</value>
-  </data>
-  <data name="GitOpenChat" xml:space="preserve">
-    <value>チャットを開くとプロジェクトやワークツリーを確認できます。</value>
-  </data>
-  <data name="GitScopeUnavailable" xml:space="preserve">
-    <value>プロジェクト・ワークツリーの範囲を利用できません</value>
-  </data>
   <data name="GitUpdateRequired" xml:space="preserve">
     <value>スマートフォンで Git の変更を見るには、端末の Lumi を更新してください。</value>
   </data>
   <data name="GitLoadFailed" xml:space="preserve">
     <value>Git の変更を読み込めませんでした。</value>
-  </data>
-  <data name="GitScopeDescription" xml:space="preserve">
-    <value>チャット: {0}
-{1} · 読み取り専用</value>
   </data>
   <data name="GitWorkingTreeClean" xml:space="preserve">
     <value>作業ツリーに変更はありません。デスクトップで変更した後、更新してください。</value>
@@ -1221,44 +1151,14 @@
   <data name="GitNoTextDiff" xml:space="preserve">
     <value>このファイルのテキスト差分はありません（バイナリ、空、メタデータのみの変更）。</value>
   </data>
-  <data name="PreviewOnlySuffix" xml:space="preserve">
-    <value> · プレビューのみ</value>
-  </data>
   <data name="GitDiffLoadFailed" xml:space="preserve">
     <value>ファイルの差分を読み込めませんでした。</value>
-  </data>
-  <data name="GitKindModified" xml:space="preserve">
-    <value>変更済み</value>
-  </data>
-  <data name="GitKindAdded" xml:space="preserve">
-    <value>追加済み</value>
-  </data>
-  <data name="GitKindDeleted" xml:space="preserve">
-    <value>削除済み</value>
-  </data>
-  <data name="GitKindRenamed" xml:space="preserve">
-    <value>名前変更済み</value>
-  </data>
-  <data name="GitKindCopied" xml:space="preserve">
-    <value>コピーしました</value>
-  </data>
-  <data name="GitKindUntracked" xml:space="preserve">
-    <value>未追跡</value>
-  </data>
-  <data name="GitKindTypeChanged" xml:space="preserve">
-    <value>種類変更</value>
   </data>
   <data name="GitKindConflicted" xml:space="preserve">
     <value>競合</value>
   </data>
   <data name="GitKindRecreated" xml:space="preserve">
     <value>再作成</value>
-  </data>
-  <data name="GitKindSubmodule" xml:space="preserve">
-    <value>サブモジュール</value>
-  </data>
-  <data name="GitKindUnknown" xml:space="preserve">
-    <value>不明</value>
   </data>
   <data name="SwitchState" xml:space="preserve">
     <value>{0}: {1}</value>
@@ -2491,4 +2391,32 @@
   <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>落ち着いて正確、絵文字なし</value></data>
   <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>こんにちは、{0}です。準備ができたらいつでもどうぞ。</value></data>
   <data name="MyLumi_RowEmpty" xml:space="preserve"><value>あいさつしよう 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>変更済み</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>追加済み</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>削除済み</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>名前変更済み</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>未追跡</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>サブモジュール</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>不明</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>追加</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>変更</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>削除</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>名前変更</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>サブモジュール</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>変更ファイルを絞り込み…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>フィルターを解除</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>一致するファイルはありません</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>ファイル名やフォルダー名の別の部分をお試しください。</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>すべてのフォルダーを折りたたむ</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>すべてのフォルダーを展開</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>サブモジュール</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>コミットの参照を更新</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>リポジトリ</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>{0} / {1}</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>Git の変更</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>戻る</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>前のファイル (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>次のファイル (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>ファイル 1 件を変更</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>ファイル {0} 件を変更</value></data>
 </root>

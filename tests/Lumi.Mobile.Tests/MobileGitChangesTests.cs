@@ -14,6 +14,9 @@ using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Views;
+using Lumi.Services;
+using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 using System.Reflection;
@@ -24,93 +27,76 @@ namespace Lumi.Mobile.Tests;
 public sealed class MobileGitChangesTests
 {
     [Fact]
-    public async Task GitStatisticsAppearForTheListAndTotalsAndStayHonestWhenIncomplete()
+    public async Task ThePageListsWhatChangedAsTheDesktopDoes()
     {
-        var sink = new GitSink
+        var (_, review) = await OpenAsync(new GitSink
         {
-            Files =
-            [
-                new() { Path = "first.cs", Kind = "Modified", LinesAdded = 12, LinesRemoved = 3 },
-                new() { Path = "new.cs", Kind = "Untracked", LinesAdded = 7, LinesRemoved = 0 },
-                new() { Path = "image.png", Kind = "Modified", IsBinary = true }
-            ]
-        };
+            ListResponse = Task.FromResult<RemoteGitChanges?>(new()
+            {
+                ScopeId = "scope", ScopeLabel = "Lumi · Project checkout · Lumi", Root = @"E:\Git\Lumi", Branch = "main", IsRepository = true,
+                Files =
+                [
+                    new() { Path = "src/App/Main.cs", Kind = "Modified", LinesAdded = 12, LinesRemoved = 3 },
+                    new() { Path = "src/App/New.cs", Kind = "Untracked", LinesAdded = 7, LinesRemoved = 0 },
+                    new() { Path = "both.cs", Kind = "Conflicted", LinesAdded = 1, LinesRemoved = 1 },
+                    new() { Path = "logo.png", Kind = "Modified", IsBinary = true },
+                    new() { Path = "Strata", Kind = "Submodule", Submodule = "Strata" },
+                    new() { Path = "Strata/src/Dialog.cs", Kind = "Added", LinesAdded = 5, LinesRemoved = 0, Submodule = "Strata" },
+                ]
+            })
+        });
+
+        var changes = review.Changes!;
+        Assert.Equal("Git changes", review.Title);
+        Assert.Equal("main", review.Subtitle);
+        Assert.Equal(("Lumi", "main", "6 files changed", "+25", "−4"),
+            (changes.RootName, changes.BranchLabel, changes.TotalFilesLabel, changes.TotalAddedLabel, changes.TotalRemovedLabel));
+        Assert.Equal(["2 added", "3 modified", "1 submodule"], changes.KindFilters.Select(kind => kind.Label));
+        Assert.Equal(["Lumi", "src/App", "Main.cs", "New.cs", "both.cs", "logo.png", "Strata", "src", "Dialog.cs", "Strata"],
+            changes.Rows.Select(row => row switch
+            {
+                GitChangeSourceGroup source => source.Name,
+                GitChangeFolderNode folder => folder.Name,
+                _ => ((GitFileChangeViewModel)row).FileName
+            }));
+        Assert.Contains("Conflicted", changes.FindFile("both.cs")!.InlineNote);
+
+        await review.OpenAsync(changes.FindFile("Strata/src/Dialog.cs")!);
+        Assert.Equal(("Dialog.cs", "Git changes · Strata · 5 of 6"), (review.Title, review.Subtitle));
+    }
+
+    [Fact]
+    public async Task APcThatTellsNoFolderOrBranch_StillShowsOneTreeUnderWhereTheChatWorks()
+    {
+        var (_, review) = await OpenAsync(new GitSink { Files = [new() { Path = "Strata/src/Dialog.cs", Kind = "Modified" }, new() { Path = "legacy.cs" }] });
+
+        Assert.Equal("Project · Chat worktree", review.Subtitle);
+        Assert.Equal("Project · Chat worktree", review.Changes!.RootName);
+        Assert.False(review.Changes.HasMultipleSources);
+        Assert.False(review.Changes.HasTotalStats);
+        Assert.True(review.Changes.FindFile("legacy.cs") is { AddedCell: "", RemovedCell: "", Kind: GitChangeKind.Modified });
+    }
+
+    [Fact]
+    public async Task ANewChatShowsItsProjectsChanges_AndWithoutAProjectThereIsNothingToOpen()
+    {
+        var sink = new GitSink();
         var vm = new MobileChatViewModel(sink);
-        vm.Reset(Guid.NewGuid(), "Statistics");
         await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        Assert.Equal("+19", vm.GitTotalAdditionsText);
-        Assert.Equal("−3", vm.GitTotalDeletionsText);
-        Assert.Equal("Total text changes", vm.GitStatsScopeText);
-        Assert.True(vm.HasGitLineStatistics);
+        Assert.False(vm.IsGitChangesOpen);
 
-        using var session = HeadlessMobileSession.Start();
-        ExceptionDispatchInfo? failure = null;
-        await session.Dispatch(() =>
-        {
-            var view = new GitChangesView { DataContext = vm };
-            var window = new Window { Width = 360, Height = 780, Content = view };
-            try
-            {
-                window.Show();
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal("+19", view.FindControl<TextBlock>("GitTotalAdditions")!.Text);
-                Assert.Equal("−3", view.FindControl<TextBlock>("GitTotalDeletions")!.Text);
-                var totals = view.FindControl<Grid>("GitTotalStats")!;
-                var back = view.FindControl<Button>("GitBackButton")!;
-                Assert.True(totals.Bounds.Width >= 300);
-                Assert.True(totals.TranslatePoint(default, window)!.Value.Y >=
-                    back.TranslatePoint(new Point(0, back.Bounds.Height), window)!.Value.Y);
-                Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Name == "GitRowAdditions" && text.Text == "+12" && text.IsEffectivelyVisible);
-                Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Text == "Binary file" && text.IsEffectivelyVisible);
-            }
-            catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
-            finally
-            {
-                view.DataContext = null;
-                window.Close();
-            }
-        }, CancellationToken.None);
-        failure?.Throw();
-
-        vm.GitFilesTruncated = true;
-        Assert.Contains("partial", vm.GitStatsScopeText);
-        vm.GitFilesTruncated = false;
-        vm.GitFiles = [new() { Path = "legacy.cs" }];
-        Assert.False(vm.HasGitLineStatistics);
-        Assert.Contains("partial", vm.GitStatsScopeText);
-        vm.Reset(Guid.NewGuid(), "Other");
-        Assert.False(vm.HasGitLineStatistics);
+        var project = Guid.NewGuid();
+        vm.ProjectValue = project.ToString();
+        await vm.OpenGitChangesCommand.ExecuteAsync(null);
+        Assert.Equal([project], sink.Projects);
+        Assert.Single(vm.GitReview!.Changes!.Rows);
     }
 
     [Fact]
-    public async Task SelectedPathProjection_NotifiesAndNeverReturnsNullAcrossNavigation()
-    {
-        var vm = new MobileChatViewModel(new GitSink());
-        vm.Reset(Guid.NewGuid(), "Git chat");
-        var paths = new List<string>();
-        vm.PropertyChanged += (_, args) =>
-        {
-            if (args.PropertyName == nameof(MobileChatViewModel.SelectedGitFilePath))
-                paths.Add(vm.SelectedGitFilePath);
-        };
-        Assert.Equal("", vm.SelectedGitFilePath);
-        await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        await vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[0]);
-        vm.BackFromGitFileCommand.Execute(null);
-        await vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[0]);
-        vm.CloseGitChangesCommand.Execute(null);
-        Assert.Equal(new[] { "file.cs", "", "file.cs", "" }, paths);
-        Assert.Equal("", vm.SelectedGitFilePath);
-    }
-
-    [Fact]
-    public async Task GitView_RepeatedListFileBackAndClose_EmitsNoBindingWarnings()
+    public async Task ThePageOpensFilesGoesBackAndCloses_WithoutBindingWarnings()
     {
         using var session = HeadlessMobileSession.Start();
-        ExceptionDispatchInfo? failure = null;
-        await session.Dispatch(() =>
+        await session.Dispatch(async () =>
         {
             var previousLogger = Logger.Sink;
             var logs = new BindingLogSink();
@@ -120,34 +106,31 @@ public sealed class MobileGitChangesTests
                 Logger.Sink = logs;
                 var vm = new MobileChatViewModel(new GitSink());
                 vm.Reset(Guid.NewGuid(), "Git chat");
-                var view = new GitChangesView { DataContext = vm };
-                var overlay = new Border { Child = view };
-                window = new Window { Width = 412, Height = 892, Content = overlay };
+                var view = new GitChangesView();
+                window = new Window { Width = 412, Height = 892, Content = view };
                 window.Show();
                 for (var attempt = 0; attempt < 3; attempt++)
                 {
-                    vm.OpenGitChangesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-                    overlay.IsVisible = true;
+                    await vm.OpenGitChangesCommand.ExecuteAsync(null);
+                    view.DataContext = vm.GitReview;
                     Dispatcher.UIThread.RunJobs();
-                    var path = view.FindControl<TextBlock>("GitSelectedFilePath")!;
-                    Assert.Equal("", path.Text);
-                    vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[0]).GetAwaiter().GetResult();
+                    var title = view.FindControl<TextBlock>("GitTitle")!;
+                    Assert.Equal("Git changes", title.Text);
+                    Assert.True(view.FindControl<ContentControl>("GitListPane")!.IsVisible);
+                    Row(view, "file.cs").Command!.Execute(null);
                     Dispatcher.UIThread.RunJobs();
-                    Assert.Equal("file.cs", path.Text);
-                    Assert.True(path.IsVisible);
+                    Assert.Equal("file.cs", title.Text);
+                    Assert.True(view.FindControl<StrataDiffView>("GitSharedDiff")!.IsEffectivelyVisible);
+                    Assert.False(view.FindControl<ContentControl>("GitListPane")!.IsVisible);
                     view.FindControl<Button>("GitBackButton")!.Command!.Execute(null);
                     Dispatcher.UIThread.RunJobs();
-                    Assert.Equal("", path.Text);
-                    Assert.False(path.IsVisible);
-                    view.FindControl<Button>("GitCloseButton")!.Command!.Execute(null);
-                    overlay.IsVisible = false;
+                    Assert.Equal("Git changes", title.Text);
+                    view.FindControl<Button>("GitBackButton")!.Command!.Execute(null);
+                    Assert.False(vm.IsGitChangesOpen);
+                    view.DataContext = null;
                     Dispatcher.UIThread.RunJobs();
                 }
                 Assert.Empty(logs.Messages);
-            }
-            catch (Exception ex)
-            {
-                failure = ExceptionDispatchInfo.Capture(ex);
             }
             finally
             {
@@ -155,36 +138,37 @@ public sealed class MobileGitChangesTests
                 Logger.Sink = previousLogger;
             }
         }, CancellationToken.None);
-        failure?.Throw();
     }
 
     [Fact]
-    public async Task PreviousAndNextFiles_UpdateSelectionPositionAndCommandBoundaries()
+    public async Task PreviousAndNextFollowTheTree_AndAFilterBesideTheFile()
     {
-        var sink = new GitSink { Files = MultipleFiles() };
-        var vm = new MobileChatViewModel(sink);
-        vm.Reset(Guid.NewGuid(), "Files");
-        await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        Assert.False(vm.PreviousGitFileCommand.CanExecute(null));
-        Assert.False(vm.NextGitFileCommand.CanExecute(null));
-        await vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[0]);
-        Assert.Equal("1 of 3", vm.GitFilePositionText);
-        Assert.False(vm.PreviousGitFileCommand.CanExecute(null));
-        Assert.True(vm.NextGitFileCommand.CanExecute(null));
-        await vm.NextGitFileCommand.ExecuteAsync(null);
-        Assert.Same(vm.GitFiles[1], vm.SelectedGitFile);
-        Assert.Equal("Renamed", vm.SelectedGitFileStatus);
-        await vm.NextGitFileCommand.ExecuteAsync(null);
-        Assert.Equal("3 of 3", vm.GitFilePositionText);
-        Assert.False(vm.NextGitFileCommand.CanExecute(null));
-        await vm.PreviousGitFileCommand.ExecuteAsync(null);
-        Assert.Equal("2 of 3", vm.GitFilePositionText);
-        vm.NavigateGitBackCommand.Execute(null);
-        Assert.False(vm.IsGitFileOpen);
+        var (vm, review) = await OpenAsync(new GitSink { Files = MultipleFiles() });
+        Assert.False(review.PreviousFileCommand.CanExecute(null));
+        Assert.False(review.NextFileCommand.CanExecute(null));
+        Assert.False(review.ShowsSteps);
+
+        await review.OpenAsync(review.Changes!.FindFile("first.cs")!);
+        Assert.Equal("Git changes · 1 of 3", review.Subtitle);
+        Assert.False(review.PreviousFileCommand.CanExecute(null));
+        await review.NextFileCommand.ExecuteAsync(null);
+        Assert.Equal(("image.png", true), (review.File!.RelativePath, review.File.IsSelected));
+        await review.NextFileCommand.ExecuteAsync(null);
+        Assert.Equal(("renamed.cs", "Git changes · 3 of 3"), (review.Title, review.Subtitle));
+        Assert.False(review.NextFileCommand.CanExecute(null));
+
+        // Wide, the list stays beside the file, and what it hides is not stepped through.
+        review.IsWide = true;
+        review.Changes.FilterText = ".cs";
+        Assert.Equal("Git changes · 2 of 2", review.Subtitle);
+        await review.PreviousFileCommand.ExecuteAsync(null);
+        Assert.Equal("first.cs", review.Title);
+
+        Assert.True(vm.DismissTopmostSheet());
+        Assert.False(review.IsFileOpen);
         Assert.True(vm.IsGitChangesOpen);
-        vm.NavigateGitBackCommand.Execute(null);
-        Assert.False(vm.HasOpenSheet);
-        Assert.Empty(sink.Commands);
+        Assert.True(vm.DismissTopmostSheet());
+        Assert.False(vm.IsGitChangesOpen);
     }
 
     [Fact]
@@ -201,193 +185,192 @@ public sealed class MobileGitChangesTests
                     ChatId = chatId, ScopeId = scope, Path = path, UnifiedDiff = "+latest file"
                 })
         };
-        var vm = new MobileChatViewModel(sink);
-        vm.Reset(Guid.NewGuid(), "Files");
-        await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        var first = vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[0]);
+        var (_, review) = await OpenAsync(sink);
+        var first = review.OpenAsync(review.Changes!.FindFile("first.cs")!);
         var firstToken = sink.LastToken;
-        Assert.True(vm.IsGitDiffLoading);
-        await vm.NextGitFileCommand.ExecuteAsync(null);
+        Assert.True(review.IsLoading);
+        await review.NextFileCommand.ExecuteAsync(null);
         Assert.True(firstToken.IsCancellationRequested);
-        Assert.Equal("renamed.cs", vm.SelectedGitFilePath);
-        Assert.Equal("+latest file", vm.GitDiffText);
+        Assert.Equal("image.png", review.Title);
+        Assert.Equal("+latest file", review.DiffText);
         stale.SetException(new IOException("old file failure"));
         await first;
-        Assert.Null(vm.GitError);
-        Assert.Equal("+latest file", vm.GitDiffText);
-        Assert.False(vm.IsGitLoading);
+        Assert.Null(review.Error);
+        Assert.Equal("+latest file", review.DiffText);
+        Assert.False(review.IsLoading);
     }
 
     [Fact]
-    public async Task BinaryTruncationAndRetry_KeepUsefulStatesWithoutParsingDiffs()
+    public async Task WhatThePcAddsStandsOverTheListOrTheDiff_OrInTheirPlace()
     {
         var sink = new GitSink { Files = MultipleFiles() };
-        var vm = new MobileChatViewModel(sink);
-        vm.Reset(Guid.NewGuid(), "Files");
         sink.ListResponse = Task.FromResult<RemoteGitChanges?>(new()
         {
-            ChatId = vm.ChatId, ScopeId = "scope", IsRepository = true,
-            IsTruncated = true, Files = [.. sink.Files]
+            ScopeId = "scope", IsRepository = true, IsTruncated = true, Files = [.. sink.Files], Message = "Only the first files are listed."
         });
-        await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        Assert.Contains("Limited", vm.GitFileCountText);
+        var (_, review) = await OpenAsync(sink);
+        Assert.True(review.ShowsNote);
+        Assert.Equal("Only the first files are listed.", review.Message);
+
         sink.DiffFactory = (chatId, scope, path) => Task.FromResult<RemoteGitDiff?>(new()
         {
-            ChatId = chatId, ScopeId = scope, Path = path,
-            Message = "Binary file: no text diff."
+            ChatId = chatId, ScopeId = scope, Path = path, Message = "Binary file: no text diff."
         });
-        await vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[2]);
-        Assert.True(vm.ShowGitTextPlaceholder);
-        Assert.Equal("Binary file: no text diff.", vm.GitMessage);
+        await review.OpenAsync(review.Changes!.FindFile("image.png")!);
+        Assert.True(review.ShowsNoDiff);
+        Assert.False(review.ShowsNote);
+        Assert.Equal("Binary file: no text diff.", review.NoDiffText);
+
         sink.DiffFactory = (_, _, _) => Task.FromException<RemoteGitDiff?>(new IOException("Try again"));
-        await vm.RetryGitChangesCommand.ExecuteAsync(null);
-        Assert.True(vm.HasGitError);
-        Assert.False(vm.ShowGitTextPlaceholder);
+        await review.RetryCommand.ExecuteAsync(null);
+        Assert.Equal("Try again", review.Error);
+        Assert.False(review.ShowsNoDiff);
+
         sink.DiffFactory = (chatId, scope, path) => Task.FromResult<RemoteGitDiff?>(new()
         {
-            ChatId = chatId, ScopeId = scope, Path = path,
-            UnifiedDiff = "+bounded", IsTruncated = true
+            ChatId = chatId, ScopeId = scope, Path = path, UnifiedDiff = "+bounded", IsTruncated = true
         });
-        await vm.RetryGitChangesCommand.ExecuteAsync(null);
-        Assert.False(vm.HasGitError);
-        Assert.Contains("truncated", vm.GitMessage);
-        Assert.True(vm.HasGitDiffText);
-        Assert.Equal("3 of 3", vm.GitFilePositionText);
+        await review.RetryCommand.ExecuteAsync(null);
+        Assert.Null(review.Error);
+        Assert.True(review.HasDiff && review.ShowsNote);
+        Assert.Contains("truncated", review.Message);
+        Assert.Equal("image.png", review.Title);
+
+        review.Back();
+        Assert.Equal("Only the first files are listed.", review.Message);
     }
 
     [Theory]
     [InlineData(400, 800, false)]
     [InlineData(800, 900, true)]
     [InlineData(600, 320, false)]
-    public async Task FullHeightLayout_UsesSharedRendererAndKeepsTouchHeaderInsideViewport(
-        double width, double height, bool wide)
+    public async Task ThePageFitsAPhone_WithTargetsAFingerFinds(double width, double height, bool wide)
     {
         using var session = HeadlessMobileSession.Start();
-        ExceptionDispatchInfo? failure = null;
-        await session.Dispatch(() =>
+        await session.Dispatch(async () =>
         {
-            Window? window = null;
+            var vm = new MobileChatViewModel(new GitSink { Files = MultipleFiles() });
+            vm.Reset(Guid.NewGuid(), "A chat");
+            await vm.OpenGitChangesCommand.ExecuteAsync(null);
+            var review = vm.GitReview!;
+            var view = new GitChangesView { DataContext = review };
+            var window = new Window { Width = width, Height = height, Content = view };
             try
             {
-                var vm = new MobileChatViewModel(new GitSink { Files = MultipleFiles() });
-                vm.Reset(Guid.NewGuid(), "A deliberately long chat title that must not push header controls offscreen");
-                var view = new GitChangesView { DataContext = vm };
-                window = new Window { Width = width, Height = height, Content = view };
                 window.Show();
-                vm.OpenGitChangesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
                 Dispatcher.UIThread.RunJobs();
-                Assert.True(view.FindControl<Border>("GitFileListPane")!.IsVisible);
-                vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[0]).GetAwaiter().GetResult();
+                Assert.Equal(wide, review.IsWide);
+                foreach (var row in view.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("gc-row")))
+                    Assert.Equal(48, row.Bounds.Height);
+                AssertTargets("GitBackButton", "GitRefreshButton");
+                Assert.False(view.FindControl<Button>("GitCloseButton")!.IsVisible);
+
+                await review.OpenAsync(review.Changes!.FindFile("image.png")!);
                 Dispatcher.UIThread.RunJobs();
-                Assert.Equal(wide, vm.IsGitWideLayout);
-                Assert.Equal(wide, view.FindControl<Border>("GitFileListPane")!.IsVisible);
-                Assert.True(view.FindControl<Grid>("GitDetailPane")!.IsVisible);
+                AssertTargets("GitBackButton", "GitPreviousFileButton", "GitNextFileButton");
+                Assert.Equal(wide, view.FindControl<ContentControl>("GitListPane")!.IsVisible);
                 var diff = view.FindControl<StrataDiffView>("GitSharedDiff")!;
                 Assert.True(diff.IsEffectivelyVisible);
-                Assert.True(diff.Bounds.Height >= height - 220, $"Diff only has {diff.Bounds.Height}px at {width}×{height}.");
-                Assert.True(double.IsNaN(diff.Height));
-                Assert.True(double.IsPositiveInfinity(diff.MaxHeight));
-                Assert.Equal(vm.GitDiffText, diff.UnifiedDiffText);
-                Assert.Equal(vm.SelectedGitFilePath, diff.FilePath);
+                Assert.True(diff.Bounds.Height >= height - 90, $"The diff only has {diff.Bounds.Height}px at {width}×{height}.");
+                Assert.Equal((review.DiffText, "image.png"), (diff.UnifiedDiffText, diff.FilePath));
                 Assert.True(diff.TouchMode);
                 Assert.Equal(14, diff.CodeFontSize);
-                Assert.Equal(height < 480, vm.IsGitShortLayout);
-                var codeViewport = diff.FindControl<ScrollViewer>("DiffScroller")!;
-                Assert.True(codeViewport.Bounds.Height >= (height < 480 ? 150 : height - 300),
-                    $"Code viewport only has {codeViewport.Bounds.Height}px at {width}×{height}.");
-                foreach (var name in new[]
-                {
-                    "GitBackButton", "GitCloseButton", "GitRefreshButton",
-                    height < 480 ? "GitCompactPreviousFileButton" : "GitPreviousFileButton",
-                    height < 480 ? "GitCompactNextFileButton" : "GitNextFileButton"
-                })
-                {
-                    var button = view.FindControl<Button>(name)!;
-                    var origin = button.TranslatePoint(default, view)!.Value;
-                    Assert.True(button.Bounds.Width >= 48 && button.Bounds.Height >= 48, name);
-                    Assert.True(origin.X >= 0 && origin.Y >= 0, name);
-                    Assert.True(origin.X + button.Bounds.Width <= view.Bounds.Width + 1, name);
-                    Assert.True(origin.Y + button.Bounds.Height <= view.Bounds.Height + 1, name);
-                }
                 if (wide)
                 {
                     window.Width = 400;
                     Dispatcher.UIThread.RunJobs();
-                    Assert.False(vm.IsGitWideLayout);
-                    Assert.False(view.FindControl<Border>("GitFileListPane")!.IsVisible);
-                    Assert.Equal("first.cs", vm.SelectedGitFilePath);
+                    Assert.False(view.FindControl<ContentControl>("GitListPane")!.IsVisible);
                     window.Width = width;
                     Dispatcher.UIThread.RunJobs();
-                    Assert.True(vm.IsGitWideLayout);
-                    Assert.True(view.FindControl<Border>("GitFileListPane")!.IsVisible);
-                    Assert.Equal("first.cs", vm.SelectedGitFilePath);
+                    Assert.True(view.FindControl<ContentControl>("GitListPane")!.IsVisible);
+                    Assert.Equal("image.png", review.Title);
                 }
                 view.FindControl<Button>("GitBackButton")!.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs();
-                Assert.True(view.FindControl<Border>("GitFileListPane")!.IsVisible);
-                Assert.Equal(wide, view.FindControl<Grid>("GitDetailPane")!.IsVisible);
+                Assert.True(view.FindControl<ContentControl>("GitListPane")!.IsVisible);
+                Assert.Equal(wide, view.FindControl<StackPanel>("GitPick")!.IsVisible);
+                Assert.Equal(!wide, review.Changes!.FindFile("image.png")!.IsSelected);
             }
-            catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
-            finally { window?.Close(); }
+            finally { window.Close(); }
+
+            void AssertTargets(params string[] names)
+            {
+                foreach (var name in names)
+                {
+                    var button = view.FindControl<Button>(name)!;
+                    var origin = button.TranslatePoint(default, view)!.Value;
+                    Assert.True(button.IsEffectivelyVisible && button.Bounds.Width >= 48 && button.Bounds.Height >= 48, name);
+                    Assert.True(origin.X >= 0 && origin.Y >= 0 && origin.X + button.Bounds.Width <= width && origin.Y + button.Bounds.Height <= height, name);
+                }
+            }
         }, CancellationToken.None);
-        failure?.Throw();
     }
 
-    [Fact]
-    public async Task ChatOverlay_CoversViewportHonorsSafeAreaAndSuppressesNativeComposer()
+    [Theory]
+    [InlineData(400, false)]
+    [InlineData(1100, true)]
+    public async Task TheChangesOpenWhereAFileDoes_AndKeepWhatTheyShowUntilTheyAreGone(double width, bool beside)
     {
         using var session = HeadlessMobileSession.Start();
-        ExceptionDispatchInfo? failure = null;
         await session.Dispatch(async () =>
         {
-            Window? window = null;
-            MobileShellViewModel? shell = null;
+            await using var shell = new MobileShellViewModel(store: session.NewStore(), post: action =>
+            {
+                if (Dispatcher.UIThread.CheckAccess())
+                    action();
+                else
+                    Dispatcher.UIThread.Post(action);
+            });
+            shell.IsPaired = true;
+            shell.Chat.Reset(Guid.NewGuid(), "Git chat");
+            shell.IsDrawerOpen = false;
+            typeof(MobileChatViewModel).GetField("_sink", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(shell.Chat, new GitSink { Files = MultipleFiles() });
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = width, Height = 800, Content = view };
             try
             {
-                shell = new MobileShellViewModel(store: session.NewStore(), post: action => action());
-                shell.SafeArea = new Thickness(11, 23, 17, 31);
-                shell.Chat.Reset(Guid.NewGuid(), "Git chat");
-                shell.Chat.IsGitChangesOpen = true;
-                var view = new ChatDetailView { DataContext = shell };
-                window = new Window { Width = 400, Height = 800, Content = view };
                 window.Show();
-                Dispatcher.UIThread.RunJobs();
-                var overlay = view.FindControl<Border>("GitChangesOverlay")!;
-                var island = view.FindControl<ContentControl>("ChatIsland")!;
-                // The changes take the chat's place. Alone on a phone the chat is the whole pane and keeps
-                // its content clear of the bars, so the overlay needs no inset of its own.
-                var padding = shell.ChatIslandPadding;
-                Assert.Equal(default, island.Margin);
-                Assert.Equal(padding, island.Padding);
-                Assert.Equal(new Thickness(11, 23, 17, shell.ComposerSafeAreaBottom.Bottom), padding);
-                Assert.Equal(view.Bounds.Size, island.Bounds.Size);
-                Assert.Equal(new Size(island.Bounds.Width - padding.Left - padding.Right,
-                    island.Bounds.Height - padding.Top - padding.Bottom), overlay.Bounds.Size);
-                Assert.Equal(default, overlay.Padding);
-                Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(overlay.Background).Color.A);
-                // The changes rest on the chat's own surface rather than painting the canvas over it.
-                Assert.Equal(0, Assert.IsAssignableFrom<ISolidColorBrush>(
-                    view.GetVisualDescendants().OfType<GitChangesView>().Single().Background).Color.A);
-                Assert.Equal(1, overlay.Opacity);
-                Assert.True(shell.Chat.HasOpenSheet);
-                Assert.False(ChatDetailView.ShouldShowNativeComposerEditor(shell));
-                var chatSurface = view.FindControl<StrataChatShell>("ChatShell")!;
-                Assert.False(chatSurface.IsVisible);
+                await SettleAsync(() => true);
+                shell.SafeArea = new Thickness(11, 23, 17, 31);
+                await shell.Chat.OpenGitChangesCommand.ExecuteAsync(null);
+                var review = shell.Chat.GitReview!;
+                Assert.True(shell.IsFilePreviewMoving);
+                Assert.False(review.ShowsList);
+                await SettleAsync(() => !shell.IsFilePreviewMoving);
+
+                var pane = view.FindControl<GitChangesView>("GitChangesPane")!;
+                Assert.True(review.ShowsList && pane.IsEffectivelyVisible);
+                Assert.Equal((beside, !beside), (shell.IsFilePreviewBeside, shell.IsFilePreviewCoveringChat));
+                Assert.Equal((beside, !beside), (pane.FindControl<Button>("GitCloseButton")!.IsVisible, pane.FindControl<Button>("GitBackButton")!.IsVisible));
+                Assert.Equal(beside, ChatDetailView.ShouldShowNativeComposerEditor(shell));
+                var at = pane.TranslatePoint(default, window)!.Value;
+                Assert.True(at.Y >= 23 && at.X + pane.Bounds.Width <= width - 17 + 0.5 && at.Y + pane.Bounds.Height <= 800);
+                if (beside)
+                    Assert.True(at.X >= MobileShellViewModel.MinimumChatBesidePreview);
+
                 shell.Chat.CloseGitChangesCommand.Execute(null);
-                Dispatcher.UIThread.RunJobs();
-                Assert.False(overlay.IsVisible);
-                Assert.False(shell.Chat.HasOpenSheet);
-                Assert.True(chatSurface.IsVisible);
+                Assert.False(shell.Chat.IsGitChangesOpen);
+                Assert.True(pane.IsVisible && ReferenceEquals(review, pane.DataContext) && review.ShowsList);
+                await SettleAsync(() => !shell.IsFilePreviewMoving);
+                Assert.Null(pane.DataContext);
+                Assert.False(view.FindControl<Panel>("FilePreviewHost")!.IsVisible);
+                Assert.True(ChatDetailView.ShouldShowNativeComposerEditor(shell));
             }
-            catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
-            finally
+            finally { window.Close(); }
+
+            async Task SettleAsync(Func<bool> settled)
             {
-                window?.Close();
-                if (shell is not null)
-                    await shell.DisposeAsync();
+                var deadline = DateTime.UtcNow.AddSeconds(5);
+                do
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    await Task.Delay(15);
+                } while (!settled() && DateTime.UtcNow < deadline);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(settled());
             }
         }, CancellationToken.None);
-        failure?.Throw();
     }
 
     [Theory]
@@ -398,13 +381,12 @@ public sealed class MobileGitChangesTests
         using var session = HeadlessMobileSession.Start();
         await session.Dispatch(async () =>
         {
-            var files = Enumerable.Range(0, 100).Select(index => new RemoteGitFile
-            {
-                Path = $"File{index:000}.cs", Kind = "Modified", Status = " M"
-            }).ToArray();
             var sink = new GitSink
             {
-                Files = files,
+                Files = Enumerable.Range(0, 100).Select(index => new RemoteGitFile
+                {
+                    Path = $"File{index:000}.cs", Kind = "Modified", Status = " M"
+                }).ToArray(),
                 DiffFactory = (chatId, scope, path) => Task.FromResult<RemoteGitDiff?>(new()
                 {
                     ChatId = chatId, ScopeId = scope, Path = path,
@@ -412,23 +394,20 @@ public sealed class MobileGitChangesTests
                         Enumerable.Range(0, 150).Select(index => $"+// Line {index} " + new string('x', 150)))
                 })
             };
-            var vm = new MobileChatViewModel(sink);
-            vm.Reset(Guid.NewGuid(), "Scrollable changes");
-            var view = new GitChangesView { DataContext = vm };
+            var (_, review) = await OpenAsync(sink);
+            var view = new GitChangesView { DataContext = review };
             var window = new Window { Width = width, Height = 800, Content = view };
             try
             {
                 window.Show();
-                await vm.OpenGitChangesCommand.ExecuteAsync(null);
                 Dispatcher.UIThread.RunJobs();
-                var list = view.FindControl<ListBox>("GitFileList")!;
-                var listScroll = list.GetVisualDescendants().OfType<ScrollViewer>().First();
+                var listScroll = view.GetVisualDescendants().OfType<GitChangeList>().Single().FindControl<ScrollViewer>("GitChangesScroller")!;
                 Assert.True(listScroll.Extent.Height > listScroll.Viewport.Height);
                 await PanAsync(listScroll, new Vector(4, -200));
                 Assert.True(listScroll.Offset.Y >= 180);
-                Assert.Null(vm.SelectedGitFile);
+                Assert.Null(review.File);
 
-                await vm.OpenGitFileCommand.ExecuteAsync(files[0]);
+                await review.OpenAsync(review.Changes!.FindFile("File000.cs")!);
                 var diff = view.FindControl<StrataDiffView>("GitSharedDiff")!;
                 var scroll = diff.FindControl<ScrollViewer>("DiffScroller")!;
                 var deadline = DateTime.UtcNow.AddSeconds(5);
@@ -464,7 +443,9 @@ public sealed class MobileGitChangesTests
                 window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.None, null);
                 window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.None, null);
                 Assert.Equal(default, scroll.Offset);
-                Assert.Equal(files[0].Path, vm.SelectedGitFilePath);
+                Assert.Equal("File000.cs", review.Title);
+                window.KeyPress(Key.Down, RawInputModifiers.Alt, PhysicalKey.None, null);
+                Assert.Equal("File001.cs", review.Title);
             }
             finally { window.Close(); }
 
@@ -506,6 +487,19 @@ public sealed class MobileGitChangesTests
         new() { Path = "image.png", Kind = "Added", Status = "A " }
     ];
 
+    private static async Task<(MobileChatViewModel Chat, GitReviewViewModel Review)> OpenAsync(GitSink sink)
+    {
+        var chat = new MobileChatViewModel(sink);
+        chat.Reset(Guid.NewGuid(), "Git chat");
+        if (sink.ListResponse is { IsCompletedSuccessfully: true, Result: { } answer })
+            answer.ChatId = chat.ChatId;
+        await chat.OpenGitChangesCommand.ExecuteAsync(null);
+        return (chat, chat.GitReview!);
+    }
+
+    private static Button Row(GitChangesView view, string name) => view.GetVisualDescendants().OfType<Button>()
+        .Single(button => button.Classes.Contains("gc-row") && button.DataContext is GitFileChangeViewModel file && file.FileName == name);
+
     [Fact]
     public async Task OlderPairedDesktop_WithoutGitCapability_DoesNotRequestNewRoutes()
     {
@@ -514,33 +508,10 @@ public sealed class MobileGitChangesTests
         client.Configure("http://127.0.0.1:47653", "fixture-token");
         client.MarkProtocolCompatibleForTests();
         Assert.False(client.SupportsGitChanges);
-        Assert.Null(await client.GetGitChangesAsync(Guid.NewGuid(), CancellationToken.None));
-        Assert.Null(await client.GetGitDiffAsync(Guid.NewGuid(), "scope", "file", CancellationToken.None));
+        Assert.Null(await client.GetGitChangesAsync(Guid.NewGuid(), null, CancellationToken.None));
+        Assert.Null(await client.GetGitDiffAsync(Guid.NewGuid(), null, "scope", "file", CancellationToken.None));
         Assert.Equal(0, handler.Calls);
         Assert.True(RemoteProtocol.HasRequiredCapabilities([RemoteProtocol.Capabilities.ScopedEventsV1]));
-    }
-
-    [Fact]
-    public async Task OpenFileAndBack_PreservesList_ThenClosesSheet()
-    {
-        var sink = new GitSink();
-        var vm = new MobileChatViewModel(sink);
-        vm.Reset(Guid.NewGuid(), "Scoped chat");
-        await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        Assert.True(vm.HasOpenSheet);
-        Assert.Contains("Scoped chat", vm.GitScopeLabel);
-        var file = Assert.Single(vm.GitFiles);
-        await vm.OpenGitFileCommand.ExecuteAsync(file);
-        Assert.True(vm.IsGitFileOpen);
-        Assert.Contains("+new", vm.GitDiffText);
-        Assert.True(vm.DismissTopmostSheet());
-        Assert.False(vm.IsGitFileOpen);
-        Assert.Single(vm.GitFiles);
-        Assert.True(vm.IsGitChangesOpen);
-        Assert.True(vm.DismissTopmostSheet());
-        Assert.False(vm.HasOpenSheet);
-        Assert.Empty(vm.GitDiffText);
-        Assert.Empty(sink.Commands);
     }
 
     [Fact]
@@ -552,16 +523,16 @@ public sealed class MobileGitChangesTests
         var original = Guid.NewGuid();
         vm.Reset(original, "Original");
         var loading = vm.OpenGitChangesCommand.ExecuteAsync(null);
+        var review = vm.GitReview!;
         var token = sink.LastToken;
-        Assert.True(vm.IsGitLoading);
+        Assert.True(review.IsLoading && review.ShowsReading);
         vm.Reset(Guid.NewGuid(), "Other");
         vm.Reset(original, "Original");
         Assert.True(token.IsCancellationRequested);
         pending.SetResult(new RemoteGitChanges { ChatId = original, Files = [new() { Path = "secret.txt" }] });
         await loading;
         Assert.False(vm.IsGitChangesOpen);
-        Assert.Empty(vm.GitFiles);
-        Assert.False(vm.IsGitLoading);
+        Assert.Null(review.Changes);
     }
 
     [Theory]
@@ -571,46 +542,43 @@ public sealed class MobileGitChangesTests
     {
         var pending = new TaskCompletionSource<RemoteGitDiff?>();
         var sink = new GitSink { DiffResponse = pending.Task };
-        var vm = new MobileChatViewModel(sink);
-        vm.Reset(Guid.NewGuid(), "Original");
-        await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        var loading = vm.OpenGitFileCommand.ExecuteAsync(vm.GitFiles[0]);
+        var (vm, review) = await OpenAsync(sink);
+        var loading = review.OpenAsync(review.Changes!.FindFile("file.cs")!);
         var token = sink.LastToken;
         if (fail)
             vm.ResetHostState();
         else
-            vm.BackFromGitFileCommand.Execute(null);
+            review.Back();
         Assert.True(token.IsCancellationRequested);
         if (fail)
             pending.SetException(new IOException("old failure"));
         else
             pending.SetResult(new RemoteGitDiff { UnifiedDiff = "old private code" });
         await loading;
-        Assert.Empty(vm.GitDiffText);
-        Assert.Null(vm.GitError);
-        Assert.False(vm.IsGitFileOpen);
+        Assert.Empty(review.DiffText);
+        Assert.Null(review.Error);
+        Assert.Equal(!fail, vm.IsGitChangesOpen);
     }
 
     [Fact]
     public async Task UnsupportedEmptyAndErrors_AreReadableAndDoNotIssueCommands()
     {
         var sink = new GitSink { SupportsGitChanges = false };
-        var vm = new MobileChatViewModel(sink);
-        vm.Reset(Guid.NewGuid(), "Chat");
-        await vm.OpenGitChangesCommand.ExecuteAsync(null);
-        Assert.Contains("Update Lumi", vm.GitMessage);
+        var (vm, review) = await OpenAsync(sink);
+        Assert.True(review.ShowsNothing);
+        Assert.Contains("Update Lumi", review.NothingText);
         sink.SupportsGitChanges = true;
         sink.ListResponse = Task.FromResult<RemoteGitChanges?>(new()
         {
             ChatId = vm.ChatId, Message = "Not a repository", IsRepository = false
         });
-        await vm.RefreshGitChangesCommand.ExecuteAsync(null);
-        Assert.Empty(vm.GitFiles);
-        Assert.Equal("Not a repository", vm.GitMessage);
+        await review.RefreshCommand.ExecuteAsync(null);
+        Assert.Null(review.Changes);
+        Assert.Equal("Not a repository", review.NothingText);
         sink.ListResponse = Task.FromException<RemoteGitChanges?>(new IOException("Git unavailable"));
-        await vm.RefreshGitChangesCommand.ExecuteAsync(null);
-        Assert.Equal("Git unavailable", vm.GitError);
-        Assert.False(vm.IsGitLoading);
+        await review.RefreshCommand.ExecuteAsync(null);
+        Assert.Equal("Git unavailable", review.Error);
+        Assert.False(review.IsLoading || review.ShowsNothing);
         Assert.Empty(sink.Commands);
     }
 
@@ -653,10 +621,12 @@ public sealed class MobileGitChangesTests
         public Func<Guid, string, string, Task<RemoteGitDiff?>>? DiffFactory { get; set; }
         public CancellationToken LastToken { get; private set; }
         public List<RemoteCommand> Commands { get; } = [];
+        public List<Guid?> Projects { get; } = [];
 
-        public Task<RemoteGitChanges?> GetGitChangesAsync(Guid chatId, CancellationToken cancellationToken)
+        public Task<RemoteGitChanges?> GetGitChangesAsync(Guid chatId, Guid? newChatProject, CancellationToken cancellationToken)
         {
             LastToken = cancellationToken;
+            Projects.Add(newChatProject);
             return ListResponse ?? Task.FromResult<RemoteGitChanges?>(new()
             {
                 ChatId = chatId, ScopeId = "scope", ScopeLabel = "Project · Chat worktree", IsRepository = true,
@@ -665,7 +635,7 @@ public sealed class MobileGitChangesTests
         }
 
         public Task<RemoteGitDiff?> GetGitDiffAsync(
-            Guid chatId, string scopeId, string path, CancellationToken cancellationToken)
+            Guid chatId, Guid? newChatProject, string scopeId, string path, CancellationToken cancellationToken)
         {
             LastToken = cancellationToken;
             if (DiffFactory is not null)

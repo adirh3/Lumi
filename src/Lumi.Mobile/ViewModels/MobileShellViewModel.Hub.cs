@@ -25,6 +25,15 @@ public sealed partial class MobileShellViewModel
     /// <summary>The docked chat list stands in for the desktop window's sidebar, which has New chat and the button that hides it.</summary>
     public bool HasDesktopSidebar => IsDesktopHub && IsDrawerDocked;
 
+    /// <summary>A desktop window whose chat list is hidden has a rail of places in its stead, which counts the unread chats too.</summary>
+    public bool ShowSidebarRail => IsDesktopHub && CanDockDrawer && IsSidebarCollapsed;
+
+    /// <summary>What the rail takes beside the chat.</summary>
+    private const double SidebarRailWidth = 54;
+
+    /// <summary>The user hid the chat list or brought it back. The desktop window does the same with its own.</summary>
+    public event Action<bool>? SidebarToggled;
+
     /// <summary>The width the user gave the desktop window's own sidebar.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DrawerWidth), nameof(NavigationLeadingWidth), nameof(ProjectPickerSheetMargin))]

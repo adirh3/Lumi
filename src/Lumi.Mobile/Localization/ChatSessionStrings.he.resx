@@ -118,7 +118,6 @@
   <data name="ContextNamed" xml:space="preserve"><value>חלון הקשר: {0}</value></data>
   <data name="SelectProjectNamed" xml:space="preserve"><value>בחירת פרויקט: {0}</value></data>
   <data name="InProjectNamed" xml:space="preserve"><value>בפרויקט {0}</value></data>
-  <data name="ChatNamed" xml:space="preserve"><value>שיחה: {0}</value></data>
   <data name="NewInSection" xml:space="preserve"><value>פריט חדש בקטגוריה {0}</value></data>
   <data name="ProfileNamed" xml:space="preserve"><value>{0}: פרופיל וזיכרונות</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>פרופיל · {0}</value></data>
@@ -239,18 +238,13 @@
   <data name="DiscardQuestion" xml:space="preserve"><value>לוותר על השינויים?</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>המשך עריכה</value></data>
   <data name="Discard" xml:space="preserve"><value>ויתור על השינויים</value></data>
-  <data name="GitChanges" xml:space="preserve"><value>שינויי Git</value></data>
   <data name="PreviousFile" xml:space="preserve"><value>הקובץ הקודם</value></data>
   <data name="NextFile" xml:space="preserve"><value>הקובץ הבא</value></data>
   <data name="RefreshChangedFiles" xml:space="preserve"><value>רענון הקבצים שהשתנו</value></data>
   <data name="CloseGitChanges" xml:space="preserve"><value>סגירת שינויי Git</value></data>
-  <data name="SelectFileToReview" xml:space="preserve"><value>יש לבחור קובץ כדי לבדוק את השינויים בו</value></data>
-  <data name="BinaryFile" xml:space="preserve"><value>קובץ בינארי</value></data>
-  <data name="LineCountsUnavailable" xml:space="preserve"><value>ספירת שורות אינה זמינה</value></data>
   <data name="NoChangedFiles" xml:space="preserve"><value>אין קבצים שהשתנו</value></data>
   <data name="NothingToReview" xml:space="preserve"><value>אין מה לבדוק בהיקף הזה.</value></data>
   <data name="ReadingGitChanges" xml:space="preserve"><value>קורא שינויים במאגר…</value></data>
-  <data name="LoadingFileChanges" xml:space="preserve"><value>טוען שינויים בקובץ…</value></data>
   <data name="NoTextPreview" xml:space="preserve"><value>אין תצוגה מקדימה של טקסט</value></data>
   <data name="SelectFile" xml:space="preserve"><value>בחירת קובץ</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>אפשר לבדוק כאן את ההבדלים. המאגר שלך נשאר ללא שינוי.</value></data>
@@ -397,51 +391,23 @@
   <data name="Worked" xml:space="preserve"><value>עבד</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>פעולה אחת</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} פעולות</value></data>
-  <data name="FileChangedOne" xml:space="preserve"><value>קובץ אחד השתנה</value></data>
-  <data name="FileChangedMany" xml:space="preserve"><value>{0} קבצים השתנו</value></data>
   <data name="FinishedWithIssue" xml:space="preserve"><value>הסתיים עם בעיה</value></data>
   <data name="Stopped" xml:space="preserve"><value>נעצר</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0} במשך {1}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>עבד במשך {0}</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>מוצמדים</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>לקריאה בלבד</value></data>
-  <data name="ReadOnlyHeader" xml:space="preserve"><value>לקריאה בלבד</value></data>
-  <data name="ReadOnlyAfter" xml:space="preserve"><value>{0} · לקריאה בלבד</value></data>
-  <data name="ReadOnlyBefore" xml:space="preserve"><value>לקריאה בלבד · {0}</value></data>
-  <data name="GitKnownTextChanges" xml:space="preserve"><value>שינויי טקסט ידועים · חלקי</value></data>
-  <data name="GitTotalTextChanges" xml:space="preserve"><value>סך שינויי הטקסט</value></data>
-  <data name="BackToChangedFiles" xml:space="preserve"><value>חזרה לקבצים שהשתנו</value></data>
-  <data name="GitChangedFileOne" xml:space="preserve"><value>קובץ אחד שהשתנה</value></data>
-  <data name="GitChangedFileMany" xml:space="preserve"><value>{0} קבצים שהשתנו</value></data>
-  <data name="LimitedSuffix" xml:space="preserve"><value> · רשימה מוגבלת</value></data>
-  <data name="PositionOfCount" xml:space="preserve"><value>{0} מתוך {1}</value></data>
-  <data name="GitResolvingScope" xml:space="preserve"><value>מאתר פרויקט / עץ עבודה…</value></data>
-  <data name="GitNoRepositorySelected" xml:space="preserve"><value>לא נבחר מאגר</value></data>
-  <data name="GitOpenChat" xml:space="preserve"><value>יש לפתוח שיחה כדי לבדוק את הפרויקט או עץ העבודה שלה.</value></data>
-  <data name="GitScopeUnavailable" xml:space="preserve"><value>הפרויקט / עץ העבודה אינם זמינים</value></data>
   <data name="GitUpdateRequired" xml:space="preserve"><value>יש לעדכן את Lumi במחשב כדי לראות שינויי Git בטלפון.</value></data>
   <data name="GitLoadFailed" xml:space="preserve"><value>לא ניתן לטעון את שינויי Git.</value></data>
-  <data name="GitScopeDescription" xml:space="preserve"><value>שיחה: {0}
-{1} · לקריאה בלבד</value></data>
   <data name="GitWorkingTreeClean" xml:space="preserve"><value>עץ העבודה שלך נקי. אפשר לרענן אחרי ביצוע שינויים במחשב.</value></data>
   <data name="GitNoRepository" xml:space="preserve"><value>אין מאגר Git זמין לשיחה הזו.</value></data>
   <data name="GitCancelled" xml:space="preserve"><value>בקשת Git בוטלה. אפשר לרענן כדי לנסות שוב.</value></data>
   <data name="GitWorkspaceChanged" xml:space="preserve"><value>סביבת העבודה השתנתה. יש לרענן את שינויי Git.</value></data>
   <data name="GitDiffTruncated" xml:space="preserve"><value>תצוגת ההבדלים קוצרה בנייד. הקובץ המלא זמין במחשב.</value></data>
   <data name="GitNoTextDiff" xml:space="preserve"><value>אין הבדלי טקסט להצגה בקובץ הזה (קובץ בינארי, ריק, או שינוי במטא־נתונים בלבד).</value></data>
-  <data name="PreviewOnlySuffix" xml:space="preserve"><value> · תצוגה מקדימה בלבד</value></data>
   <data name="GitDiffLoadFailed" xml:space="preserve"><value>לא ניתן לטעון את ההבדלים בקובץ.</value></data>
-  <data name="GitKindModified" xml:space="preserve"><value>שונה</value></data>
-  <data name="GitKindAdded" xml:space="preserve"><value>נוסף</value></data>
-  <data name="GitKindDeleted" xml:space="preserve"><value>נמחק</value></data>
-  <data name="GitKindRenamed" xml:space="preserve"><value>שמו שונה</value></data>
-  <data name="GitKindCopied" xml:space="preserve"><value>הועתק</value></data>
-  <data name="GitKindUntracked" xml:space="preserve"><value>לא במעקב</value></data>
-  <data name="GitKindTypeChanged" xml:space="preserve"><value>הסוג השתנה</value></data>
   <data name="GitKindConflicted" xml:space="preserve"><value>התנגשות</value></data>
   <data name="GitKindRecreated" xml:space="preserve"><value>נוצר מחדש</value></data>
-  <data name="GitKindSubmodule" xml:space="preserve"><value>תת־מודול</value></data>
-  <data name="GitKindUnknown" xml:space="preserve"><value>לא ידוע</value></data>
   <data name="SwitchState" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="SwitchOn" xml:space="preserve"><value>מופעל</value></data>
   <data name="SwitchOff" xml:space="preserve"><value>כבוי</value></data>
@@ -1225,4 +1191,32 @@
   <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>רגוע, מדויק, בלי אימוג'י</value></data>
   <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>שלום, אני {0}. אני מוכן כשתהיו מוכנים.</value></data>
   <data name="MyLumi_RowEmpty" xml:space="preserve"><value>תגידו היי 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>שונה</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>נוסף</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>נמחק</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>שמו שונה</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>לא במעקב</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>תת-מודול</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>לא ידוע</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>נוספו</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>שונו</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>נמחקו</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>שמם שונה</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>תת-מודול</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>סינון קבצים שהשתנו…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>נקה סינון</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>אין קבצים תואמים</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>נסה חלק אחר של שם הקובץ או התיקייה.</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>כווץ את כל התיקיות</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>הרחב את כל התיקיות</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>תת-מודול</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>מצביע הקומיט עודכן</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>מאגר</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>{0} מתוך {1}</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>שינויי Git</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>חזרה</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>הקובץ הקודם (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>הקובץ הבא (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>קובץ אחד שונה</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>{0} קבצים שונו</value></data>
 </root>

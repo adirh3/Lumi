@@ -38,6 +38,11 @@ public partial class MainWindow
         }
 
         session.PreferredDrawerWidth = _expandedSidebarWidth;
+        if (DataContext is MainViewModel window)
+        {
+            session.IsSidebarCollapsed = window.IsSidebarCollapsed;
+            session.SidebarToggled += collapsed => window.IsSidebarCollapsed = collapsed;
+        }
         _chatWorkspace?.CloseWorkspacePages();
         // Building the other computer's view holds the window up for a moment, so the picker closes and the title
         // names that computer first.

@@ -133,6 +133,11 @@
     <Setter Property="Margin" Value="0,8,4,0" />
   </Style>
 
+  <!-- A file's or a plan's tables, code and diagrams have tools a finger finds. -->
+  <Style Selector="ItemsControl#PreviewMarkdown sc|StrataMarkdown, sc|StrataMarkdown#PlanMarkdown">
+    <Setter Property="InteractionTouchMode" Value="True" />
+  </Style>
+
   <!-- A diff's code at a size to read on a phone, with buttons to step through its changes. -->
   <Style Selector="sc|StrataDiffView">
     <Setter Property="TouchMode" Value="True" />

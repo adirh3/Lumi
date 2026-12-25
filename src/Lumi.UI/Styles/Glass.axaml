@@ -15,4 +15,6 @@
   <SolidColorBrush x:Key="ChatHeader.MenuDangerHover" Color="{DynamicResource Color.DangerDefault}" Opacity="0.12" />
   <!-- Follow-up chips and the launchpad's capsules wear the pills' glass; hovering tints the rim with the accent. -->
   <SolidColorBrush x:Key="FollowUp.RimHover" Color="{DynamicResource Color.AccentDefault}" Opacity="0.5" />
+  <!-- What stands out quietly on the list of Git changes: a chip, a badge, a row under the pointer. -->
+  <SolidColorBrush x:Key="Brush.GitTile" Color="{DynamicResource Color.Surface2}" />
 </ResourceDictionary>

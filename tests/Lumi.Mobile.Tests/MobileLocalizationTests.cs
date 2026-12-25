@@ -805,19 +805,6 @@ public sealed class MobileLocalizationTests
         Assert.Equal("Keep my English job name", named.JobName);
     }
 
-    [Theory]
-    [InlineData("Modified", "שונה")]
-    [InlineData("Submodule", "תת־מודול")]
-    [InlineData("Conflicted", "התנגשות")]
-    [InlineData("future-kind", "future-kind")]
-    public void GitKindDisplayDoesNotChangeTheWireValue(string kind, string expected)
-    {
-        using var cultures = new CultureScope();
-        ChatSessionStrings.Load("he");
-        var file = new RemoteGitFile { Kind = kind };
-        Assert.Equal(expected, MobileChatViewModel.GitKindDisplay(file.Kind));
-        Assert.Equal(kind, file.Kind);
-    }
 
     [Theory]
     [InlineData("en", "The request was declined", "This invitation has expired")]

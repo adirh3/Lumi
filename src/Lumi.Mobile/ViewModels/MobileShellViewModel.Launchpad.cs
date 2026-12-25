@@ -24,6 +24,8 @@ public sealed class ChatInbox
     public int PausedCount => _inbox.PausedCount;
     public bool HasRunning => RunningCount > 0;
     public int ActivityCount => HasRunning ? RunningCount : PausedCount;
+    /// <summary>The unread chats, as a badge counts them; null without any.</summary>
+    public string? UnreadBadge => (_inbox.TotalCount - _inbox.WaitingCount) switch { <= 0 => null, > 9 => "9+", var count => $"{count}" };
     public string Label => _inbox.WaitingCount switch
     {
         0 => HasChats ? Strings.Get("InboxUnread", _inbox.TotalCount) : Strings.Get("Notifications"),

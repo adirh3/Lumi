@@ -1140,11 +1140,11 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(preview.FindControl<Button>("PreviewBackButton"));
 
-            var git = new GitChangesView { DataContext = shell.Chat };
+            var git = new GitChangesView { DataContext = null };
             window.Content = git;
             Pump(window);
             Assert.Null(git.Content);
-            shell.Chat.IsGitChangesOpen = true;
+            git.DataContext = new GitReviewViewModel(Guid.NewGuid(), null, null, () => { });
             Pump(window);
             Assert.NotNull(git.FindControl<Grid>("GitPanes"));
 

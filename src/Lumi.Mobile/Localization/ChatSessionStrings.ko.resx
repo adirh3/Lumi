@@ -116,7 +116,6 @@
   <data name="ContextNamed" xml:space="preserve"><value>컨텍스트 창: {0}</value></data>
   <data name="SelectProjectNamed" xml:space="preserve"><value>프로젝트 선택: {0}</value></data>
   <data name="InProjectNamed" xml:space="preserve"><value>{0}에서</value></data>
-  <data name="ChatNamed" xml:space="preserve"><value>채팅: {0}</value></data>
   <data name="NewInSection" xml:space="preserve"><value>{0}에 새 항목</value></data>
   <data name="ProfileNamed" xml:space="preserve"><value>{0}: 프로필 및 기억</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>프로필 · {0}</value></data>
@@ -237,18 +236,13 @@
   <data name="DiscardQuestion" xml:space="preserve"><value>변경 사항을 버릴까요?</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>계속 편집</value></data>
   <data name="Discard" xml:space="preserve"><value>버리기</value></data>
-  <data name="GitChanges" xml:space="preserve"><value>Git 변경 사항</value></data>
   <data name="PreviousFile" xml:space="preserve"><value>이전 파일</value></data>
   <data name="NextFile" xml:space="preserve"><value>다음 파일</value></data>
   <data name="RefreshChangedFiles" xml:space="preserve"><value>변경된 파일 새로고침</value></data>
   <data name="CloseGitChanges" xml:space="preserve"><value>Git 변경 사항 닫기</value></data>
-  <data name="SelectFileToReview" xml:space="preserve"><value>변경 사항을 검토할 파일을 선택하세요</value></data>
-  <data name="BinaryFile" xml:space="preserve"><value>바이너리 파일</value></data>
-  <data name="LineCountsUnavailable" xml:space="preserve"><value>줄 수 정보 없음</value></data>
   <data name="NoChangedFiles" xml:space="preserve"><value>변경된 파일 없음</value></data>
   <data name="NothingToReview" xml:space="preserve"><value>이 범위에 검토할 내용이 없어요.</value></data>
   <data name="ReadingGitChanges" xml:space="preserve"><value>저장소 변경 사항 읽는 중…</value></data>
-  <data name="LoadingFileChanges" xml:space="preserve"><value>파일 변경 사항 불러오는 중…</value></data>
   <data name="NoTextPreview" xml:space="preserve"><value>텍스트 미리 보기 없음</value></data>
   <data name="SelectFile" xml:space="preserve"><value>파일 선택</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>여기서 차이를 검토하세요. 저장소는 변경되지 않아요.</value></data>
@@ -395,51 +389,23 @@
   <data name="Worked" xml:space="preserve"><value>작업함</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>작업 1개</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>작업 {0}개</value></data>
-  <data name="FileChangedOne" xml:space="preserve"><value>파일 1개 변경됨</value></data>
-  <data name="FileChangedMany" xml:space="preserve"><value>파일 {0}개 변경됨</value></data>
   <data name="FinishedWithIssue" xml:space="preserve"><value>문제가 있지만 완료됨</value></data>
   <data name="Stopped" xml:space="preserve"><value>중지됨</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{1} 동안 {0}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>{0} 동안 작업함</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>고정됨</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>읽기 전용</value></data>
-  <data name="ReadOnlyHeader" xml:space="preserve"><value>읽기 전용</value></data>
-  <data name="ReadOnlyAfter" xml:space="preserve"><value>{0} · 읽기 전용</value></data>
-  <data name="ReadOnlyBefore" xml:space="preserve"><value>읽기 전용 · {0}</value></data>
-  <data name="GitKnownTextChanges" xml:space="preserve"><value>확인된 텍스트 변경 · 일부</value></data>
-  <data name="GitTotalTextChanges" xml:space="preserve"><value>전체 텍스트 변경</value></data>
-  <data name="BackToChangedFiles" xml:space="preserve"><value>변경된 파일로 돌아가기</value></data>
-  <data name="GitChangedFileOne" xml:space="preserve"><value>변경된 파일 1개</value></data>
-  <data name="GitChangedFileMany" xml:space="preserve"><value>변경된 파일 {0}개</value></data>
-  <data name="LimitedSuffix" xml:space="preserve"><value> · 제한됨</value></data>
-  <data name="PositionOfCount" xml:space="preserve"><value>{1}개 중 {0}개째</value></data>
-  <data name="GitResolvingScope" xml:space="preserve"><value>프로젝트 / 워크트리 확인 중…</value></data>
-  <data name="GitNoRepositorySelected" xml:space="preserve"><value>선택한 저장소 없음</value></data>
-  <data name="GitOpenChat" xml:space="preserve"><value>프로젝트나 워크트리를 확인하려면 채팅을 여세요.</value></data>
-  <data name="GitScopeUnavailable" xml:space="preserve"><value>프로젝트 / 워크트리 범위 확인 불가</value></data>
   <data name="GitUpdateRequired" xml:space="preserve"><value>휴대폰에서 Git 변경 사항을 보려면 데스크톱의 Lumi를 업데이트하세요.</value></data>
   <data name="GitLoadFailed" xml:space="preserve"><value>Git 변경 사항을 불러오지 못했어요.</value></data>
-  <data name="GitScopeDescription" xml:space="preserve"><value>채팅: {0}
-{1} · 읽기 전용</value></data>
   <data name="GitWorkingTreeClean" xml:space="preserve"><value>작업 트리가 깨끗해요. 데스크톱에서 변경 후 새로고침하세요.</value></data>
   <data name="GitNoRepository" xml:space="preserve"><value>이 채팅에는 사용할 수 있는 Git 저장소가 없어요.</value></data>
   <data name="GitCancelled" xml:space="preserve"><value>Git 요청이 취소됐어요. 새로고침하여 다시 시도하세요.</value></data>
   <data name="GitWorkspaceChanged" xml:space="preserve"><value>작업 공간이 바뀌었어요. Git 변경 사항을 새로고침하세요.</value></data>
   <data name="GitDiffTruncated" xml:space="preserve"><value>모바일에서 차이가 잘렸어요. 전체 파일은 데스크톱에서 확인하세요.</value></data>
   <data name="GitNoTextDiff" xml:space="preserve"><value>텍스트 차이가 없어요(바이너리, 빈 파일 또는 메타데이터만 변경).</value></data>
-  <data name="PreviewOnlySuffix" xml:space="preserve"><value> · 미리 보기 전용</value></data>
   <data name="GitDiffLoadFailed" xml:space="preserve"><value>파일 차이를 불러오지 못했어요.</value></data>
-  <data name="GitKindModified" xml:space="preserve"><value>수정됨</value></data>
-  <data name="GitKindAdded" xml:space="preserve"><value>추가됨</value></data>
-  <data name="GitKindDeleted" xml:space="preserve"><value>삭제됨</value></data>
-  <data name="GitKindRenamed" xml:space="preserve"><value>이름 변경됨</value></data>
-  <data name="GitKindCopied" xml:space="preserve"><value>복사됨</value></data>
-  <data name="GitKindUntracked" xml:space="preserve"><value>추적되지 않음</value></data>
-  <data name="GitKindTypeChanged" xml:space="preserve"><value>유형 변경됨</value></data>
   <data name="GitKindConflicted" xml:space="preserve"><value>충돌</value></data>
   <data name="GitKindRecreated" xml:space="preserve"><value>다시 생성됨</value></data>
-  <data name="GitKindSubmodule" xml:space="preserve"><value>서브모듈</value></data>
-  <data name="GitKindUnknown" xml:space="preserve"><value>알 수 없음</value></data>
   <data name="SwitchState" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="SwitchOn" xml:space="preserve"><value>켜짐</value></data>
   <data name="SwitchOff" xml:space="preserve"><value>꺼짐</value></data>
@@ -1223,4 +1189,32 @@
   <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>차분하고 정확하게, 이모지 없이</value></data>
   <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>안녕하세요, {0}입니다. 준비되시면 언제든 말씀하세요.</value></data>
   <data name="MyLumi_RowEmpty" xml:space="preserve"><value>인사해 보세요 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>수정됨</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>추가됨</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>삭제됨</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>이름 변경됨</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>추적되지 않음</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>서브모듈</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>알 수 없음</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>추가됨</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>수정됨</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>삭제됨</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>이름 변경됨</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>서브모듈</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>변경된 파일 필터…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>필터 지우기</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>일치하는 파일 없음</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>파일이나 폴더 이름의 다른 부분으로 검색해 보세요.</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>모든 폴더 접기</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>모든 폴더 펼치기</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>서브모듈</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>커밋 포인터 업데이트됨</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>저장소</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>{0} / {1}</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>Git 변경 사항</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>뒤로</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>이전 파일 (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>다음 파일 (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>파일 1개 변경됨</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>파일 {0}개 변경됨</value></data>
 </root>

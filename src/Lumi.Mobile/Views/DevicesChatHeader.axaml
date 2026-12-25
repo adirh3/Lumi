@@ -7,7 +7,7 @@
              xmlns:lc="using:Lumi.Views.Controls"
              xmlns:ui="using:Lumi.UI"
              x:Class="Lumi.Mobile.Views.DevicesChatHeader"
-             x:DataType="vm:MobileShellViewModel">
+             x:DataType="vm:MobileShellViewModel" ClipToBounds="False">
   <!-- Another computer's chat in a desktop window: the header the window's own chats have, without what only works on
        the computer itself (its folders, desktop and Workspace). The pills keep the names the shared styles know them by. -->
   <UserControl.Resources>

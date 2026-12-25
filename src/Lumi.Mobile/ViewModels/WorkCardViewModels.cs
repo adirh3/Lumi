@@ -1103,7 +1103,7 @@ public sealed partial class FileChangesItemViewModel : TranscriptItemViewModel, 
         TotalStatsAdded = $"+{changes.Sum(static change => change.LinesAdded)}";
         TotalStatsRemoved = $"\u2212{removed}";
         HasTotalRemovals = removed > 0;
-        Label = count == 1 ? Strings.Get("FileChangedOne") : Strings.Get("FileChangedMany", count);
+        Label = count == 1 ? Strings.Get("FileChanges_One") : Strings.Get("FileChanges_N", count);
     }
 }
 

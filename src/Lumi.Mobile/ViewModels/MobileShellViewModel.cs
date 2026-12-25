@@ -518,15 +518,6 @@ public sealed partial class MobileShellViewModel :
                 NotifyWebAppUpdateSafetyChanged();
             }
 
-            if (e.PropertyName == nameof(MobileChatViewModel.IsGitChangesOpen))
-            {
-                if (Chat.IsGitChangesOpen)
-                    Chat.CloseLiveBrowser();
-                if (CanReadChatTranscript)
-                    _ = ReacquireVisibleChatAsync(Chat.ChatId);
-                else
-                    QueueSubscriptionUpdate();
-            }
             if (e.PropertyName is nameof(MobileChatViewModel.IsLatestWindow) or nameof(MobileChatViewModel.OpenWork))
                 QueueSubscriptionUpdate();
 
@@ -590,7 +581,7 @@ public sealed partial class MobileShellViewModel :
             ChatList.SelectedChatId = chatId;
             PromoteActiveChat(chatId, LatestUserPreview(), isNewChat: true);
             ChatList.SetRunning(chatId, Chat.IsBusy || Chat.IsStreaming);
-            if (IsDrawerVisible)
+            if (FollowsChatList)
                 _ = ChatList.RefreshFromServerAsync();
             QueueSubscriptionUpdate();
             _ = Chat.FlushPendingConfigurationAsync();
@@ -995,7 +986,7 @@ public sealed partial class MobileShellViewModel :
     /// New chat is the top right of the chat's title bar in every layout, balancing the back or sidebar
     /// button at its left. A docked list beside the chat leaves it to the chat's bar.
     /// </summary>
-    public bool ShowHeaderNewChat => IsPaired && !HasDesktopSidebar;
+    public bool ShowHeaderNewChat => IsPaired && !HasDesktopSidebar && !ShowSidebarRail;
 
     /// <summary>
     /// The chat list carries New chat beside search only when it is a screen of its own; docked beside
@@ -1721,6 +1712,9 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Docked or slid open — either way the drawer's contents are on screen.</summary>
     public bool IsDrawerVisible => IsNavigationOpen;
 
+    /// <summary>What the list says is on screen: its rows, or how many of them are unread.</summary>
+    private bool FollowsChatList => IsDrawerVisible || ShowSidebarRail;
+
     /// <summary>
     /// Phones use the full screen. Larger layouts keep a readable pane width or honour the hinge.
     /// </summary>
@@ -1736,7 +1730,7 @@ public sealed partial class MobileShellViewModel :
         : IsDrawerDocked ? DrawerWidth : 0;
 
     /// <summary>The shared expander lives beside the chat title in both phone and tablet layouts.</summary>
-    public bool ShowMenuButton => IsPaired && !HasDesktopSidebar;
+    public bool ShowMenuButton => IsPaired && !HasDesktopSidebar && !ShowSidebarRail;
 
     /// <summary>One pane: the button returns to the list. Two panes: it shows or hides the list.</summary>
     public bool ShowBackToChats => IsPaired && !CanDockDrawer;
@@ -1956,11 +1950,12 @@ public sealed partial class MobileShellViewModel :
     /// <summary>
     /// Below three panes the chat list steps aside while a side panel is open; it returns when the
     /// panel closes or the window grows room for all three. A file preview always takes the list's
-    /// place, so the chat moves to the leading side and the preview opens beside it.
+    /// place, so the chat moves to the leading side and the preview opens beside it; only a desktop's
+    /// window keeps the list then, if it has the room.
     /// </summary>
     private void ReconcileSidebarWithSidePanel()
     {
-        var wantsListAway = (Chat.HasSidePanelOpen && !IsThreePane) || IsFilePreviewBeside;
+        var wantsListAway = (Chat.HasSidePanelOpen && !IsThreePane) || (IsFilePreviewBeside && !KeepsListBesidePreview);
         if (wantsListAway && IsDrawerDocked)
             YieldSidebar(collapsed: true);
         else if (_sidebarYieldedToPanel && !wantsListAway)
@@ -2011,6 +2006,7 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(NavigationToggleLabel));
         OnPropertyChanged(nameof(IsDrawerDocked));
         OnPropertyChanged(nameof(HasDesktopSidebar));
+        OnPropertyChanged(nameof(ShowSidebarRail));
         OnPropertyChanged(nameof(IsNavigationCoveringContent));
         OnPropertyChanged(nameof(CanDragDrawer));
         OnPropertyChanged(nameof(IsDrawerOverlay));
@@ -2045,7 +2041,7 @@ public sealed partial class MobileShellViewModel :
             Chat.RestoreChatReferences(draft.References);
         }
 
-        var shown = IsDrawerVisible;
+        var shown = FollowsChatList;
         if (shown == _isChatListShown)
             return;
 
@@ -2055,7 +2051,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     private bool LoadsUnfilteredListFromStream => Client.SupportsScopedPayloads
-        && IsDrawerVisible && ChatList.UsesUnfilteredPage;
+        && FollowsChatList && ChatList.UsesUnfilteredPage;
 
     partial void OnIsSidebarCollapsedChanged(bool value)
     {
@@ -2063,13 +2059,14 @@ public sealed partial class MobileShellViewModel :
         {
             _settings.IsSidebarCollapsed = value;
             _store.Save(_settings);
+            SidebarToggled?.Invoke(value);
 
             // Asking for the list back below three panes trades the supporting panel for it, and
             // at any width trades a preview for it: the preview had taken the list's place. The chat
             // stays an island while the list slides into their place.
             _sidebarYieldedToPanel = false;
             var replacesPanel = !value && Chat.HasSidePanelOpen && !IsThreePane;
-            var replacesPreview = !value && IsFilePreviewBeside;
+            var replacesPreview = !value && IsFilePreviewBeside && !KeepsListBesidePreview;
             _holdChatIsland = replacesPanel || replacesPreview;
             if (replacesPanel)
                 CloseSidePanels();
@@ -2080,6 +2077,7 @@ public sealed partial class MobileShellViewModel :
         IsDrawerOpen = false;
 
         NotifyNavigationLayoutChanged();
+        OnPropertyChanged(nameof(FilePreviewPaneWidth));
         OnPropertyChanged(nameof(HingeGapWidth));
         OnPropertyChanged(nameof(HasHingeGap));
         OnPropertyChanged(nameof(UsableContentHeight));
@@ -2454,6 +2452,9 @@ public sealed partial class MobileShellViewModel :
         double hingeSize = 0, double hingePosition = 0)
     {
         var next = MobileLayoutState.From(width, height, posture, hingeSize, hingePosition).Following(Layout);
+        // Only a phone gives up its list for want of height: a desktop window keeps it, as beside its own chats.
+        if (IsDesktopHub)
+            next = next with { PaneHeight = double.MaxValue };
         if (next != Layout)
             Layout = next;
     }
@@ -2992,7 +2993,7 @@ public sealed partial class MobileShellViewModel :
     {
         if (Page == MobilePage.Chat && Chat.ChatId != Guid.Empty)
             _ = RefreshTranscriptAsync();
-        if (IsDrawerVisible && !LoadsUnfilteredListFromStream)
+        if (FollowsChatList && !LoadsUnfilteredListFromStream)
             _ = ChatList.RefreshFromServerAsync();
         if (Page == MobilePage.Search)
             _ = SearchChatList.RefreshFromServerAsync();
@@ -3037,7 +3038,7 @@ public sealed partial class MobileShellViewModel :
         ChatId = Page == MobilePage.Chat && Chat.ChatId != Guid.Empty
             ? Chat.ChatId
             : null,
-        IncludeChatList = IsDrawerVisible || Page == MobilePage.Search ||
+        IncludeChatList = FollowsChatList || Page == MobilePage.Search ||
                           Chat.GetPendingSendReconciliations().Any(send => send.ChatId == Guid.Empty),
         IncludeLibrary = Page == MobilePage.Library,
         CompactTranscript = Client.SupportsCompactTranscript,
@@ -3047,7 +3048,7 @@ public sealed partial class MobileShellViewModel :
         ChatRowPatches = true,
         ScopedPayloads = Client.SupportsScopedPayloads,
         // Even in a project, opening the drawer primes My Lumi from the all-chats feed.
-        LoadUnfilteredChatList = Client.SupportsScopedPayloads && IsDrawerVisible,
+        LoadUnfilteredChatList = Client.SupportsScopedPayloads && FollowsChatList,
         IncludeLaunchpad = Page == MobilePage.Chat && !Chat.HasChat && !IsDrawerOverlay,
         IsChatCovered = IsTranscriptCovered,
         OpenWork = Client.SupportsWorkCards ? [.. Chat.OpenWork] : null,
@@ -3749,7 +3750,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     private bool IsTranscriptCovered =>
-        IsDrawerOverlay || IsFilePreviewCoveringChat || Chat.IsGitChangesOpen;
+        IsDrawerOverlay || IsFilePreviewCoveringChat;
 
     private bool IsChatTranscriptVisible => IsPaired && _isApplicationActive && Page == MobilePage.Chat
         && !IsTranscriptCovered;
