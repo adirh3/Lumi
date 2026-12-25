@@ -486,7 +486,7 @@ public sealed partial class MobileShellViewModel :
             if (e.PropertyName is nameof(MobileChatViewModel.Starters) && !Launchpad.IsSupported)
                 Launchpad.RefreshSuggestions();
 
-            if (e.PropertyName is nameof(MobileChatViewModel.IsEmpty))
+            if (e.PropertyName is nameof(MobileChatViewModel.IsEmpty) or nameof(MobileChatViewModel.HasChat))
                 OnPropertyChanged(nameof(IsWelcomeVisible));
 
             if (e.PropertyName is nameof(MobileChatViewModel.TranscriptErrorText))
@@ -2539,7 +2539,8 @@ public sealed partial class MobileShellViewModel :
     /// </summary>
     public bool HasWelcomeSpace => IsDesktopHub || Layout.Height >= 500;
 
-    public bool IsWelcomeVisible => Chat.IsEmpty && !IsKeyboardOpen && HasWelcomeSpace;
+    // A chat that exists is never welcomed, even before its first message, as My Lumi's just after it is met.
+    public bool IsWelcomeVisible => !Chat.HasChat && Chat.IsEmpty && !IsKeyboardOpen && HasWelcomeSpace;
 
     partial void OnSafeAreaChanged(Thickness value)
     {

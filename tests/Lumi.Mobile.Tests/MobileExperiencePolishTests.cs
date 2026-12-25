@@ -449,18 +449,22 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 .TranslatePoint(default, invite)!.Value.Y >= invite.Bounds.Height);
             Tap(window, invite);
             await SheetShown();
-            Assert.Equal(ChatSessionStrings.Get("CompanionSayHello"), Required<Button>(view, "MyLumiSetupSave").Content);
+            Assert.Equal(ChatSessionStrings.Get("MyLumi_SetupStart"), AutomationProperties.GetName(Required<Button>(view, "MyLumiSetupSave")));
             Assert.False(Required<Button>(view, "MyLumiModelButton").IsEffectivelyVisible);
             Assert.True(FaceButton(face => face.IsPhoto).Bounds.Height >= 48);
             var name = Required<TextBox>(view, "MyLumiNameBox");
             name.Text = "Nova";
             Pump(window);
             Assert.Contains("Nova", Required<TextBlock>(view, "MyLumiSetupSample").Text);
+            AssertLightAroundTheFace();
+            Required<ScrollViewer>(view, "MyLumiSetupScroll").Offset = new Vector(0, 30);
+            Pump(window);
+            AssertLightAroundTheFace();
             using var picture = new SkiaSharp.SKBitmap(320, 240);
             picture.Erase(SkiaSharp.SKColors.CornflowerBlue);
             using var png = picture.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
             await shell.PickMyLumiPhotoAsync(() => Task.FromResult<Stream?>(png.AsStream()));
-            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Assert.True(shell.MyLumiDraft?.HasImage);
             Pump(window);
             Assert.Contains("selected", FaceButton(face => face.IsPhoto).Classes);
             PumpFrame(window);
@@ -474,6 +478,20 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal("Nova", meet.Get("name"));
             Assert.InRange(Convert.FromBase64String(meet.Get("photo")!).Length, 1, RemoteMyLumiSettings.PhotoBytesLimit);
             Assert.IsType<Avalonia.Media.Imaging.Bitmap>(shell.MyLumiMarkOrPhoto);
+
+            // Just met, its chat waits for its hello rather than offering a new chat's ideas.
+            Assert.False(shell.IsWelcomeVisible);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id, IsBusy = true });
+            Pump(window);
+            Assert.True(shell.Chat.IsCompanionTyping);
+            Assert.True(shell.Chat.ShowsWorkingIndicator);
+            // At work its face wears a ring, which nothing around it cuts.
+            var ring = Required<ContentControl>(view, "HeaderCompanionFace").GetVisualDescendants().OfType<Control>()
+                .Single(part => part is { Name: "PART_Ring", IsEffectivelyVisible: true });
+            Assert.All(ring.GetVisualAncestors().OfType<Control>().Where(static around => around.ClipToBounds), around =>
+                Assert.True(new Rect(around.Bounds.Size).Contains(new Rect(ring.TranslatePoint(default, around)!.Value, ring.Bounds.Size)),
+                    $"{around.GetType().Name} {around.Name} cuts it"));
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id });
 
             // Its header opens its sheet over the chat, with the model it talks on right under its name.
             shell.Chat.PromptText = "Keep my draft";
@@ -527,7 +545,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "SettingsMyLumiRow"));
             await SheetShown();
             Assert.True(shell.MyLumiDraft?.IsEditing);
-            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Assert.True(shell.MyLumiDraft?.HasImage);
             Assert.Equal("Nova", Required<TextBox>(view, "MyLumiNameBox").Text);
             Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
             window.Width = 380;
@@ -560,6 +578,20 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Button FaceButton(Func<MyLumiChoice, bool> match) =>
                 Required<ItemsControl>(view, "MyLumiFaces").GetVisualDescendants().OfType<Button>()
                     .Single(button => button.DataContext is MyLumiChoice face && match(face));
+
+            // Its light falls from the sheet's very top, inside its edge, and stands around the face wherever that scrolls.
+            void AssertLightAroundTheFace()
+            {
+                var sheet = Required<StrataBottomSheet>(view, "MyLumiSheet").GetVisualDescendants().OfType<Border>()
+                    .Single(static part => part.Name == "PART_Sheet");
+                var light = Required<Border>(view, "MyLumiSetupLightArea");
+                Assert.Equal(default, light.TranslatePoint(default, sheet)!.Value);
+                Assert.Equal(sheet.Bounds.Width, light.Bounds.Width, 1);
+                var face = Required<StrataAvatar>(view, "MyLumiSetupAvatar");
+                var halo = Required<Avalonia.Controls.Shapes.Ellipse>(view, "MyLumiSetupHalo");
+                var (at, from) = (face.TranslatePoint(face.Bounds.Center, sheet)!.Value, halo.TranslatePoint(new Rect(halo.Bounds.Size).Center, sheet)!.Value);
+                Assert.True(Point.Distance(at, from) < 1, $"its face is at {at}, its light at {from}");
+            }
 
             // The sheet has risen and a frame shows it, so a finger lands where it is drawn.
             async Task SheetShown()

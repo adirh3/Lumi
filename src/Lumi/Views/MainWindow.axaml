@@ -11,6 +11,7 @@
         xmlns:conv="using:Lumi.Converters"
         xmlns:ctrl="using:Lumi.Views.Controls"
         xmlns:ui="using:Lumi.UI"
+        xmlns:mvm="using:Lumi.Mobile.ViewModels"
         x:Class="Lumi.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         x:CompileBindings="True"
@@ -4209,6 +4210,44 @@
 
     <!-- Another computer's chats over the window's own. While one gives way to another, both are here (MainWindow.Hub). -->
     <Panel x:Name="RemoteExperience" Margin="0,38,0,0" />
+
+    <!-- That computer's My Lumi, in the same dialog as this one's. What this one keeps in Settings comes along: the model
+         it talks on, and turning it off. -->
+    <sc:StrataDialog x:Name="RemoteMyLumiSetupDialog"
+                     DataContext="{Binding Hub.Session}"
+                     Title="{Binding MyLumiSetupTitle}"
+                     IsDialogOpen="{Binding IsMyLumiSetupOpen, Mode=TwoWay, FallbackValue=False}"
+                     CloseCommand="{Binding CloseMyLumiSetupCommand}"
+                     ShowsTitleBar="False"
+                     ContentPadding="0"
+                     MaxDialogWidth="880">
+      <sc:StrataDialog.DialogContent>
+        <views:MyLumiSetupView DataContext="{Binding MyLumiDraft}">
+          <views:MyLumiSetupView.Extras>
+            <StackPanel x:DataType="mvm:MyLumiSetupDraft" Spacing="8" IsVisible="{Binding IsEditing}">
+              <TextBlock Classes="setup-label" Text="{loc:Str Setting_MyLumiModel}" Margin="0" />
+              <ComboBox x:Name="RemoteMyLumiModel" HorizontalAlignment="Stretch"
+                        ItemsSource="{Binding Models}" SelectedItem="{Binding SelectedModel, Mode=TwoWay}"
+                        IsEnabled="{Binding CanChangeSetup}"
+                        AutomationProperties.Name="{loc:Str Setting_MyLumiModel}"
+                        AutomationProperties.HelpText="{loc:Str SettingDesc_MyLumiModel}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="mvm:MyLumiChoice">
+                    <TextBlock TextTrimming="CharacterEllipsis"><Run Text="{Binding Label}" /><Run Text="  " /><Run Text="{Binding Detail}" Foreground="{DynamicResource Brush.TextTertiary}" /></TextBlock>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <Button x:Name="RemoteMyLumiTurnOff" Classes="subtle" HorizontalAlignment="Stretch"
+                      Content="{loc:Str Setting_MyLumiTurnOff}"
+                      IsEnabled="{Binding CanConfirmSetup}"
+                      Command="{Binding Shell.TurnOffMyLumiCommand}"
+                      ToolTip.Tip="{loc:Str SettingDesc_MyLumiTurnOff}" ToolTip.Placement="Top" ToolTip.VerticalOffset="-4" />
+            </StackPanel>
+          </views:MyLumiSetupView.Extras>
+        </views:MyLumiSetupView>
+      </sc:StrataDialog.DialogContent>
+    </sc:StrataDialog>
+
     <views:HubSwitcher x:Name="HubSwitcher" VerticalAlignment="Top" IsVisible="{Binding ShowHub}" />
     <views:DeviceRequestDialog x:Name="DeviceRequestDialog" DataContext="{Binding SettingsVM}" ZIndex="300" />
   </Panel>

@@ -797,14 +797,6 @@
   <data name="CompanionChatUpdate" xml:space="preserve"><value>来自“{0}”的更新</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>来自另一个聊天的更新</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>风格</value></data>
-  <data name="CompanionMannerWarm" xml:space="preserve"><value>温暖</value></data>
-  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>友好又暖心</value></data>
-  <data name="CompanionMannerPlayful" xml:space="preserve"><value>俏皮</value></data>
-  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>轻松幽默，有点调皮</value></data>
-  <data name="CompanionMannerCrisp" xml:space="preserve"><value>干脆</value></data>
-  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>话不多，直奔主题</value></data>
-  <data name="CompanionMannerProfessional" xml:space="preserve"><value>专业</value></data>
-  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>停止当前操作</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>可在电脑上的 Lumi 中更改它的名字、头像和风格。</value></data>
   <data name="Dictate" xml:space="preserve"><value>听写</value></data>
@@ -860,19 +852,6 @@
   <data name="CommentAction" xml:space="preserve"><value>评论</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>评论</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>我的 Lumi</value></data>
-  <data name="CompanionEdit" xml:space="preserve"><value>编辑我的 Lumi</value></data>
-  <data name="CompanionMeetDescription" xml:space="preserve"><value>为我选个名字、一张脸和说话方式。之后随时都能改。</value></data>
-  <data name="CompanionSayHello" xml:space="preserve"><value>打个招呼</value></data>
-  <data name="CompanionFaceLabel" xml:space="preserve"><value>头像</value></data>
-  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi 标志</value></data>
-  <data name="CompanionChoosePhoto" xml:space="preserve"><value>选择照片</value></data>
-  <data name="CompanionTurnOff" xml:space="preserve"><value>关闭</value></data>
-  <data name="CompanionOffDescription" xml:space="preserve"><value>它的后续提醒会暂停，你们的对话会保留到你再次开启它</value></data>
-  <data name="CompanionConsent" xml:space="preserve"><value>它能使用 Lumi 的全部能力（聊天、项目、标签和记忆），凡是你的审批设置要求确认的操作，它仍会先征求你的同意。</value></data>
-  <data name="CompanionSampleWarm" xml:space="preserve"><value>嗨！我是 {0} 😊 有事随时发给我，剩下的交给我。</value></data>
-  <data name="CompanionSamplePlayful" xml:space="preserve"><value>哟，{0} 前来报到 🫡 今天搞点什么？</value></data>
-  <data name="CompanionSampleCrisp" xml:space="preserve"><value>你好，我是 {0}。需要什么直接发我。</value></data>
-  <data name="CompanionSampleProfessional" xml:space="preserve"><value>你好，我是 {0}。随时为你效劳。</value></data>
   <data name="CompanionColor_violet" xml:space="preserve"><value>紫罗兰</value></data>
   <data name="CompanionColor_sky" xml:space="preserve"><value>天蓝</value></data>
   <data name="CompanionColor_mint" xml:space="preserve"><value>薄荷绿</value></data>
@@ -1219,4 +1198,31 @@
   <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>为你推荐</value></data>
   <data name="Launchpad_JustChat" xml:space="preserve"><value>普通聊天</value></data>
   <data name="ModelPicker_Effort" xml:space="preserve"><value>强度</value></data>
+  <data name="MyLumi_SetupHeadline" xml:space="preserve"><value>把我变成你的专属 Lumi</value></data>
+  <data name="MyLumi_SetupSubtitle" xml:space="preserve"><value>为我选个名字、一张脸和说话方式。之后随时都能改。</value></data>
+  <data name="MyLumi_SetupEditTitle" xml:space="preserve"><value>编辑我的 Lumi</value></data>
+  <data name="MyLumi_SetupEditSubtitle" xml:space="preserve"><value>更改会立即生效，它的下一条消息就会按新的设置来。</value></data>
+  <data name="MyLumi_SetupLater" xml:space="preserve"><value>以后再说</value></data>
+  <data name="MyLumi_SetupStart" xml:space="preserve"><value>打个招呼</value></data>
+  <data name="MyLumi_SetupAbilitiesTitle" xml:space="preserve"><value>{0} 能做什么</value></data>
+  <data name="MyLumi_SetupFace" xml:space="preserve"><value>头像</value></data>
+  <data name="MyLumi_SetupTrust" xml:space="preserve"><value>它能使用 Lumi 的全部能力（聊天、项目、标签和记忆），凡是你的审批设置要求确认的操作，它仍会先征求你的同意。</value></data>
+  <data name="MyLumi_SetupMark" xml:space="preserve"><value>Lumi 标志</value></data>
+  <data name="MyLumi_SetupPhoto" xml:space="preserve"><value>选择照片</value></data>
+  <data name="MyLumi_SettingsTurnOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="SettingDesc_MyLumiTurnOff" xml:space="preserve"><value>它的后续提醒会暂停，你们的对话会保留到你再次开启它</value></data>
+  <data name="Rewind_Checking" xml:space="preserve"><value>正在检查此消息之后 Lumi 更改了哪些文件…</value></data>
+  <data name="MyLumi_PersonalityWarm" xml:space="preserve"><value>温暖</value></data>
+  <data name="MyLumi_PersonalityWarmDesc" xml:space="preserve"><value>友好又暖心</value></data>
+  <data name="MyLumi_SampleWarm" xml:space="preserve"><value>嗨！我是 {0} 😊 有事随时发给我，剩下的交给我。</value></data>
+  <data name="MyLumi_PersonalityPlayful" xml:space="preserve"><value>俏皮</value></data>
+  <data name="MyLumi_PersonalityPlayfulDesc" xml:space="preserve"><value>轻松幽默，有点调皮</value></data>
+  <data name="MyLumi_SamplePlayful" xml:space="preserve"><value>哟，{0} 前来报到 🫡 今天搞点什么？</value></data>
+  <data name="MyLumi_PersonalityCrisp" xml:space="preserve"><value>干脆</value></data>
+  <data name="MyLumi_PersonalityCrispDesc" xml:space="preserve"><value>话不多，直奔主题</value></data>
+  <data name="MyLumi_SampleCrisp" xml:space="preserve"><value>你好，我是 {0}。需要什么直接发我。</value></data>
+  <data name="MyLumi_PersonalityProfessional" xml:space="preserve"><value>专业</value></data>
+  <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
+  <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>你好，我是 {0}。随时为你效劳。</value></data>
+  <data name="MyLumi_RowEmpty" xml:space="preserve"><value>打个招呼 👋</value></data>
 </root>

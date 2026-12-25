@@ -277,6 +277,17 @@ public sealed class ChatListStableOrderTests
         Assert.True(shortcut.HasUnreadMessages);
         Assert.Equal("A new message", shortcut.CompanionPreview);
 
+        // Its last words stay while it works. Before it has said any, it is typing them, or waits for a hello.
+        companion.IsRunning = true;
+        list.ApplyLive(Patch(Group("Pinned", companion)));
+        Assert.Equal("A new message", shortcut.CompanionPreview);
+        companion.Preview = null;
+        list.ApplyLive(Patch(Group("Pinned", companion)));
+        Assert.Equal("typing…", shortcut.CompanionPreview);
+        companion.IsRunning = false;
+        list.ApplyLive(Patch(Group("Pinned", companion)));
+        Assert.Equal("Say hi 👋", shortcut.CompanionPreview);
+
         var requests = sink.Requests;
         list.ApplyLive(Page(Group("Today", projectChat)));
         Assert.Null(list.CompanionChat);

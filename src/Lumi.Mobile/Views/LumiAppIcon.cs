@@ -1,3 +1,5 @@
+using Avalonia;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 
@@ -13,6 +15,10 @@ public static class LumiAppIcon
     private const int DecodeWidth = 224;
 
     public static Bitmap Image { get; } = Load();
+
+    /// <summary>Lumi's mark as the app these views are in draws it: a desktop has its own, in the user's accent.</summary>
+    public static IImage Mark =>
+        Application.Current?.TryGetResource("Image.LumiMark", null, out var own) == true && own is IImage mark ? mark : Image;
 
     private static Bitmap Load()
     {

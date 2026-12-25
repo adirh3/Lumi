@@ -175,21 +175,14 @@ public interface ICompanionRow : ICompanionItem
 /// </summary>
 public sealed record CompanionFace(string Name, string? Glyph, IBrush Background, string? Manner = null)
 {
-    public static CompanionFace From(RemoteCompanionProfile? profile)
-    {
-        var colors = RemoteCompanionProfile.Colors;
-        var color = colors.FirstOrDefault(candidate => candidate.Id == profile?.ColorId) ?? colors[0];
-        return new CompanionFace(
-            string.IsNullOrWhiteSpace(profile?.Name) ? "Lumi" : profile!.Name,
-            string.IsNullOrWhiteSpace(profile?.Glyph) ? null : profile!.Glyph,
-            new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-                GradientStops = [new GradientStop(Color.Parse(color.From), 0), new GradientStop(Color.Parse(color.To), 1)],
-            },
-            profile?.Personality);
-    }
+    public static IReadOnlyList<CompanionColor> Colors { get; } = RemoteCompanionProfile.Colors
+        .Select(static color => new CompanionColor(color.Id, Color.Parse(color.From), Color.Parse(color.To))).ToArray();
+
+    public static CompanionFace From(RemoteCompanionProfile? profile) => new(
+        string.IsNullOrWhiteSpace(profile?.Name) ? "Lumi" : profile.Name,
+        string.IsNullOrWhiteSpace(profile?.Glyph) ? null : profile.Glyph,
+        (Colors.FirstOrDefault(color => color.Id == profile?.ColorId) ?? Colors[0]).Brush,
+        profile?.Personality);
 
     public bool UsesMark => Glyph is null;
     public bool UsesGlyph => Glyph is not null;

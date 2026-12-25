@@ -1863,7 +1863,7 @@
                              Foreground="{Binding ChatHeaderMark.Foreground}" />
                 </Border>
                 <!-- My Lumi's face, as in a messaging app's header. -->
-                <ContentControl x:Name="HeaderCompanionFace" Width="34" Height="34" Margin="-4,0,10,0"
+                <ContentControl x:Name="HeaderCompanionFace" Width="34" Height="34" Margin="-4,0,10,0" ClipToBounds="False"
                                 IsVisible="{Binding Chat.IsCompanion}"
                                 Content="{Binding Chat.CompanionFace}">
                   <ContentControl.ContentTemplate>

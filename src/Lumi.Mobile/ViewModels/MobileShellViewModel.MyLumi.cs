@@ -20,13 +20,21 @@ public sealed partial class MobileShellViewModel
     private string? _myLumiDefaultModel;
     private Bitmap? _myLumiPhoto;
 
-    /// <summary>My Lumi's sheet: meeting it, or changing its face, name, manner and model.</summary>
+    /// <summary>My Lumi's setup: meeting it, or changing its face, name, manner and model.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
     [NotifyPropertyChangedFor(nameof(CanDragDrawer))]
     [NotifyPropertyChangedFor(nameof(CanApplyWebAppUpdate))]
     [NotifyCanExecuteChangedFor(nameof(ApplyWebAppUpdateCommand))]
+    [NotifyPropertyChangedFor(nameof(IsMyLumiSheetOpen))]
     private bool _isMyLumiSetupOpen;
+
+    /// <summary>The phone's sheet has it. In a desktop's window, the window's own dialog does.</summary>
+    public bool IsMyLumiSheetOpen
+    {
+        get => IsMyLumiSetupOpen && !IsDesktopHub;
+        set => IsMyLumiSetupOpen = value;
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(MyLumiSetupTitle))]
@@ -54,10 +62,10 @@ public sealed partial class MobileShellViewModel
     public bool CanEditMyLumi => CanSetUpMyLumi && IsConnected && CanChangeMyLumiDraft;
     public string MyLumiSettingsSummary => _myLumi is { IsEnabled: true } profile
         ? profile.Profile.Name : Strings.Get("MyLumi_InviteTitle");
-    public string MyLumiSetupTitle => Strings.Get(MyLumiDraft?.IsEditing == true ? "CompanionEdit" : "MyLumi_InviteTitle");
+    public string MyLumiSetupTitle => Strings.Get(MyLumiDraft?.IsEditing == true ? "MyLumi_SetupEditTitle" : "MyLumi_InviteTitle");
     public string MyLumiSaveLabel => Strings.Get(IsSavingMyLumi ? "Saving"
-        : MyLumiDraft?.IsEditing == true ? "Save" : "CompanionSayHello");
-    public IImage MyLumiMarkOrPhoto => _myLumiPhoto ?? LumiAppIcon.Image;
+        : MyLumiDraft?.IsEditing == true ? "Save" : "MyLumi_SetupStart");
+    public IImage MyLumiMarkOrPhoto => _myLumiPhoto ?? LumiAppIcon.Mark;
 
     /// <summary>The sheet was opened over My Lumi's own chat, so it also shows what the chat used and can stop its work.</summary>
     public bool ShowsMyLumiChatState => MyLumiDraft?.IsEditing == true && Chat.IsCompanion;
@@ -163,7 +171,7 @@ public sealed partial class MobileShellViewModel
         var models = _myLumiModelOptions.ToDictionary(option => option.Model, StringComparer.Ordinal);
         // The default model says which model that is now, so picking it is never a guess.
         var defaultModel = _myLumiDefaultModel is { Length: > 0 } preferred ? Chat.PickerModelName(preferred) : null;
-        MyLumiDraft = new MyLumiSetupDraft(current, DecodeMyLumiPhoto(current.Photo, verify: true),
+        MyLumiDraft = new MyLumiSetupDraft(this, current, DecodeMyLumiPhoto(current.Photo, verify: true),
         [
             new MyLumiChoice("", Strings.Get("ChatDefaultsModel"), defaultModel),
             .. Chat.PickerModels(_myLumiModelChoices).Select(model =>

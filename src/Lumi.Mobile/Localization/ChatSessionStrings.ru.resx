@@ -797,14 +797,6 @@
   <data name="CompanionChatUpdate" xml:space="preserve"><value>Новости из «{0}»</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>Новости из другого чата</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>Манера</value></data>
-  <data name="CompanionMannerWarm" xml:space="preserve"><value>Тёплый</value></data>
-  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>Дружелюбный и ободряющий</value></data>
-  <data name="CompanionMannerPlayful" xml:space="preserve"><value>Игривый</value></data>
-  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>Лёгкий, смешной, немного дерзкий</value></data>
-  <data name="CompanionMannerCrisp" xml:space="preserve"><value>Краткий</value></data>
-  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>Мало слов, сразу к делу</value></data>
-  <data name="CompanionMannerProfessional" xml:space="preserve"><value>Деловой</value></data>
-  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>Спокойный, точный, без эмодзи</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>Остановить текущую работу</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>Имя, облик и манеру можно изменить в Lumi на компьютере.</value></data>
   <data name="Dictate" xml:space="preserve"><value>Диктовка</value></data>
@@ -860,19 +852,6 @@
   <data name="CommentAction" xml:space="preserve"><value>Комментарий</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>Комментарий</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>Мой Lumi</value></data>
-  <data name="CompanionEdit" xml:space="preserve"><value>Изменить моего Lumi</value></data>
-  <data name="CompanionMeetDescription" xml:space="preserve"><value>Выберите мне имя, лицо и манеру речи. Всё это можно изменить позже.</value></data>
-  <data name="CompanionSayHello" xml:space="preserve"><value>Поздороваться</value></data>
-  <data name="CompanionFaceLabel" xml:space="preserve"><value>Облик</value></data>
-  <data name="CompanionUseMark" xml:space="preserve"><value>Знак Lumi</value></data>
-  <data name="CompanionChoosePhoto" xml:space="preserve"><value>Выбрать фото</value></data>
-  <data name="CompanionTurnOff" xml:space="preserve"><value>Выключить</value></data>
-  <data name="CompanionOffDescription" xml:space="preserve"><value>Его напоминания приостановятся, а переписка дождётся, когда вы снова его включите</value></data>
-  <data name="CompanionConsent" xml:space="preserve"><value>Он умеет всё, что умеет Lumi, — чаты, проекты, теги и воспоминания — и по-прежнему спрашивает перед всем, что требуют ваши настройки подтверждения.</value></data>
-  <data name="CompanionSampleWarm" xml:space="preserve"><value>Привет! Я {0} 😊 Пишите что угодно, а остальное я возьму на себя.</value></data>
-  <data name="CompanionSamplePlayful" xml:space="preserve"><value>Йо, {0} прибыл на службу 🫡 Во что ввяжемся сегодня?</value></data>
-  <data name="CompanionSampleCrisp" xml:space="preserve"><value>Привет, я {0}. Пишите, что нужно.</value></data>
-  <data name="CompanionSampleProfessional" xml:space="preserve"><value>Здравствуйте, я {0}. Готов, когда будете готовы вы.</value></data>
   <data name="CompanionColor_violet" xml:space="preserve"><value>Фиолетовый</value></data>
   <data name="CompanionColor_sky" xml:space="preserve"><value>Небесно-голубой</value></data>
   <data name="CompanionColor_mint" xml:space="preserve"><value>Мятный</value></data>
@@ -1219,4 +1198,31 @@
   <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>Для вас</value></data>
   <data name="Launchpad_JustChat" xml:space="preserve"><value>Просто поговорить</value></data>
   <data name="ModelPicker_Effort" xml:space="preserve"><value>Затраты</value></data>
+  <data name="MyLumi_SetupHeadline" xml:space="preserve"><value>Сделайте меня своим</value></data>
+  <data name="MyLumi_SetupSubtitle" xml:space="preserve"><value>Выберите мне имя, лицо и манеру речи. Всё это можно изменить позже.</value></data>
+  <data name="MyLumi_SetupEditTitle" xml:space="preserve"><value>Изменить моего Lumi</value></data>
+  <data name="MyLumi_SetupEditSubtitle" xml:space="preserve"><value>Изменения применяются сразу, и его следующее сообщение уже их учтёт.</value></data>
+  <data name="MyLumi_SetupLater" xml:space="preserve"><value>Может, позже</value></data>
+  <data name="MyLumi_SetupStart" xml:space="preserve"><value>Поздороваться</value></data>
+  <data name="MyLumi_SetupAbilitiesTitle" xml:space="preserve"><value>Что умеет {0}</value></data>
+  <data name="MyLumi_SetupFace" xml:space="preserve"><value>Облик</value></data>
+  <data name="MyLumi_SetupTrust" xml:space="preserve"><value>Он умеет всё, что умеет Lumi, — чаты, проекты, теги и воспоминания — и по-прежнему спрашивает перед всем, что требуют ваши настройки подтверждения.</value></data>
+  <data name="MyLumi_SetupMark" xml:space="preserve"><value>Знак Lumi</value></data>
+  <data name="MyLumi_SetupPhoto" xml:space="preserve"><value>Выбрать фото</value></data>
+  <data name="MyLumi_SettingsTurnOff" xml:space="preserve"><value>Выключить</value></data>
+  <data name="SettingDesc_MyLumiTurnOff" xml:space="preserve"><value>Его напоминания приостановятся, а переписка дождётся, когда вы снова его включите</value></data>
+  <data name="Rewind_Checking" xml:space="preserve"><value>Проверка файлов, измененных Lumi после этого сообщения…</value></data>
+  <data name="MyLumi_PersonalityWarm" xml:space="preserve"><value>Тёплый</value></data>
+  <data name="MyLumi_PersonalityWarmDesc" xml:space="preserve"><value>Дружелюбный и ободряющий</value></data>
+  <data name="MyLumi_SampleWarm" xml:space="preserve"><value>Привет! Я {0} 😊 Пишите что угодно, а остальное я возьму на себя.</value></data>
+  <data name="MyLumi_PersonalityPlayful" xml:space="preserve"><value>Игривый</value></data>
+  <data name="MyLumi_PersonalityPlayfulDesc" xml:space="preserve"><value>Лёгкий, смешной, немного дерзкий</value></data>
+  <data name="MyLumi_SamplePlayful" xml:space="preserve"><value>Йо, {0} прибыл на службу 🫡 Во что ввяжемся сегодня?</value></data>
+  <data name="MyLumi_PersonalityCrisp" xml:space="preserve"><value>Краткий</value></data>
+  <data name="MyLumi_PersonalityCrispDesc" xml:space="preserve"><value>Мало слов, сразу к делу</value></data>
+  <data name="MyLumi_SampleCrisp" xml:space="preserve"><value>Привет, я {0}. Пишите, что нужно.</value></data>
+  <data name="MyLumi_PersonalityProfessional" xml:space="preserve"><value>Деловой</value></data>
+  <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>Спокойный, точный, без эмодзи</value></data>
+  <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>Здравствуйте, я {0}. Готов, когда будете готовы вы.</value></data>
+  <data name="MyLumi_RowEmpty" xml:space="preserve"><value>Скажите привет 👋</value></data>
 </root>

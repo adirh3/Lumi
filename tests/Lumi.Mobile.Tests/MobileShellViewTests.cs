@@ -2401,7 +2401,7 @@ public sealed class MobileShellViewTests
     /// instant you started a chat and you were left staring at nothing.</para>
     /// </summary>
     [Fact]
-    public async Task NewChat_OffersStartersUntilTheConversationHasSomethingInIt()
+    public async Task NewChat_OffersStartersUntilThereIsAChat()
     {
         await RunAsync(async (shell, window) =>
         {
@@ -2419,26 +2419,10 @@ public sealed class MobileShellViewTests
             buttons[0].Command!.Execute(buttons[0].CommandParameter);
             Assert.Equal(shell.Chat.Starters[0].EffectivePrompt, shell.Chat.PromptText);
 
-            // A freshly created chat still counts as empty — this is the case that regressed.
+            // A chat that exists isn't a new one, even before its first message: the starters leave, as on the desktop.
             OpenChat(shell);
             Pump(window);
-            Assert.True(Named(window, "NoChatPlaceholder").IsVisible);
-
-            // ...and it goes away as soon as the conversation actually has content.
-            shell.Chat.ApplyTranscript(new RemoteTranscript
-            {
-                ChatId = shell.Chat.ChatId,
-                Revision = 1,
-                Turns =
-                [
-                    new RemoteTranscriptTurn
-                    {
-                        Id = "t1",
-                        Items = [new RemoteTranscriptItem { Id = "i1", Kind = RemoteProtocol.ItemKinds.User, Text = "hi" }]
-                    }
-                ]
-            });
-            Pump(window);
+            Assert.True(shell.Chat.IsEmpty);
             // On its way out it no longer takes a tap meant for the conversation.
             Assert.False(Named(window, "WelcomeSideInset").IsHitTestVisible);
             await WaitUntilAsync(() => !Named(window, "NoChatPlaceholder").IsEffectivelyVisible);
@@ -2455,7 +2439,6 @@ public sealed class MobileShellViewTests
         {
             Pair(shell);
             Layout(window, shell, 412, 892);
-            OpenChat(shell);
             switch (reason)
             {
                 case "the chat list covers it": shell.IsDrawerOpen = true; break;
@@ -2465,16 +2448,11 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.True(Named(window, "WelcomeSideInset").IsVisible);
 
-            shell.Chat.ApplyTranscript(OneMessage(shell.Chat.ChatId));
+            OpenChat(shell);
             Assert.False(Named(window, "WelcomeSideInset").IsVisible);
         });
     }
 
-    private static RemoteTranscript OneMessage(Guid chatId) => new()
-    {
-        ChatId = chatId, Revision = 1,
-        Turns = [new() { Id = "t1", Items = [new() { Id = "i1", Kind = RemoteProtocol.ItemKinds.User, Text = "hi" }] }]
-    };
 
     /// <summary>
     /// Every change of layout announces the new chat again. Its entrance used to replay each time, so it flickered
@@ -3169,7 +3147,6 @@ public sealed class MobileShellViewTests
         await RunAsync(async (shell, window) =>
         {
             Pair(shell);
-            OpenChat(shell);
             Layout(window, shell, 412, 892);
             await Task.Delay(320);
             Pump(window);
@@ -3203,7 +3180,6 @@ public sealed class MobileShellViewTests
         await Run((shell, window) =>
         {
             Pair(shell);
-            OpenChat(shell);
             Layout(window, shell, 892, 360);
 
             var input = Named(window, "Composer")

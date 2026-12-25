@@ -9,6 +9,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Models;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views.Controls;
 using StrataTheme.Controls;
@@ -92,7 +93,7 @@ public sealed class PresenceController : IDisposable
     internal const double WritingIntensity = 1.6;
     private bool _composerFocused;
     private bool _focusCheckQueued;
-    private MyLumiAvatarColor? _companionTint;
+    private CompanionColor? _companionTint;
 
     public PresenceController(Grid host, bool isEnabled = true)
     {

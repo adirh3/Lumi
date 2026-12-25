@@ -597,6 +597,94 @@ public sealed class RemoteEndToEndTests
         data.Settings.ShowAnimations = false;
     });
 
+    /// <summary>
+    /// Another computer's My Lumi changes in the dialog this one has, not in the phone's sheet. The model it talks on and
+    /// turning it off come along, since that computer's settings have them.
+    /// </summary>
+    [Fact]
+    public Task AnotherComputersMyLumiChangesInTheDesktopsDialog() => RunAsync(async viewer =>
+    {
+        var companion = new Chat { Title = "Nova", IsCompanion = true, MessageCount = 1, Messages = [new ChatMessage { Role = "assistant", Content = "Hi!" }] };
+        await using var host = CreateRig(data =>
+        {
+            data.Settings.PreferredModel = "gpt-6-luna";
+            data.Settings.MyLumi = new MyLumiSettings { Enabled = true, ChatId = companion.Id, Name = "Nova", AvatarGlyph = "🦊", Personality = MyLumiSettings.PersonalityWarm };
+            data.Chats.Add(companion);
+        }, null);
+        host.Main.SettingsVM.UpdateAvailableModels(["gpt-6-luna", "claude-haiku-5.5"]);
+        var hub = viewer.Main.Hub;
+        var window = new MainWindow { Width = 1200, Height = 800, DataContext = viewer.Main };
+        var mark = new DrawingImage();
+        Application.Current!.Resources["Image.LumiMark"] = mark;
+        window.Show();
+        try
+        {
+            await OpenComputerAsync(hub, host);
+            await WaitAsync(() => hub.Session is { IsConnected: true, CanEditMyLumi: true, ChatList.CompanionChat: not null }
+                && window.GetVisualDescendants().OfType<RemoteChatHost>().SingleOrDefault() is { IsHitTestVisible: true },
+                "the other computer's My Lumi");
+            var session = hub.Session!;
+            session.OpenListedChatCommand.Execute(session.ChatList.CompanionChat);
+            await WaitAsync(() => session.Chat is { IsCompanion: true, IsEmpty: false }, "its chat");
+            window.UpdateLayout();
+            var dialog = window.FindControl<StrataDialog>("RemoteMyLumiSetupDialog")!;
+            var remote = window.GetVisualDescendants().OfType<RemoteChatHost>().Single();
+
+            // Lumi's mark is this window's, which draws it in its own accent.
+            Assert.Same(mark, session.MyLumiMarkOrPhoto);
+
+            // Its name in the header opens the dialog, and Escape leaves everything as it was.
+            await OpenAsync();
+            Assert.False(remote.GetVisualDescendants().OfType<StrataBottomSheet>().Single(sheet => sheet.Name == "MyLumiSheet").IsOpen);
+            Assert.False(viewer.Main.MyLumi.IsSetupOpen);
+            Part<TextBox>("MyLumiNameBox").Text = "Never mind";
+            Part<TextBox>("MyLumiNameBox").RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+            await WaitAsync(() => !session.IsMyLumiSetupOpen && !dialog.IsVisible, "the dialog to close");
+            Assert.Equal("Nova", host.Main.DataStore.Data.Settings.MyLumi.Name);
+
+            // Opened again, it starts from what is saved. Only what changes here is sent.
+            await OpenAsync();
+            Assert.Equal("Nova", Part<TextBox>("MyLumiNameBox").Text);
+            Part<TextBox>("MyLumiNameBox").Text = "Mika";
+            Click(Part<ItemsControl>("MyLumiMannerOptions").GetVisualDescendants().OfType<Button>().ElementAt(2));
+            Assert.Contains("Mika", Assert.IsType<TextBlock>(Part<StrataChatBubble>("MyLumiPreviewBubble").Content).Text);
+            var models = Part<ComboBox>("RemoteMyLumiModel");
+            models.SelectedItem = models.Items.OfType<Lumi.Mobile.ViewModels.MyLumiChoice>().Single(model => model.Id == "claude-haiku-5.5");
+            Click(Part<Button>("MyLumiSetupConfirm"));
+            await WaitAsync(() => !dialog.IsVisible && host.Main.DataStore.Data.Settings.MyLumi is
+                { Name: "Mika", Personality: MyLumiSettings.PersonalityCrisp, Model: "claude-haiku-5.5", AvatarGlyph: "🦊" }, "that computer to have it");
+
+            await OpenAsync();
+            Click(Part<Button>("RemoteMyLumiTurnOff"));
+            await WaitAsync(() => !dialog.IsVisible && !host.Main.MyLumi.IsEnabled, "that computer to turn it off");
+            Assert.False(viewer.Main.DataStore.Data.Settings.MyLumi.Enabled);
+
+            async Task OpenAsync()
+            {
+                Click(remote.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "CompanionIdentityButton"));
+                await WaitAsync(() => dialog.IsVisible && dialog.GetVisualDescendants().OfType<MyLumiSetupView>().SingleOrDefault()
+                    is { IsEffectivelyVisible: true, DataContext: Lumi.Mobile.ViewModels.MyLumiSetupDraft { IsEditing: true } }, "the desktop's dialog");
+                window.UpdateLayout();
+            }
+
+            T Part<T>(string name) where T : Control =>
+                dialog.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
+        }
+        finally
+        {
+            window.Close();
+            Application.Current.Resources.Remove("Image.LumiMark");
+        }
+
+        static void Click(Button button) =>
+            ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(button)).Invoke();
+    }, data =>
+    {
+        data.Settings.IsOnboarded = true;
+        data.Settings.HubEnabled = true;
+        data.Settings.ShowAnimations = false;
+    });
+
     [Fact]
     public Task AnotherComputersChatsRestOnTheWindowsOwnMaterial() => RunAsync(async viewer =>
     {

@@ -59,7 +59,6 @@ public sealed partial class ChatListItemViewModel : ObservableObject, IChatRow
     /// <summary>The PC's session is blocked on the user: a question, form or approval.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    [NotifyPropertyChangedFor(nameof(CompanionPreview))]
     private bool _isAwaitingInput;
     /// <summary>The latest reply ends with a form or a pick the user hasn't answered.</summary>
     [ObservableProperty]
@@ -75,9 +74,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject, IChatRow
     [ObservableProperty] private string? _lastModelUsed;
     /// <summary>The conversation belongs to My Lumi, not a project.</summary>
     [ObservableProperty] private bool _isCompanion;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CompanionPreview))]
-    private CompanionFace? _companionFace;
+    [ObservableProperty] private CompanionFace? _companionFace;
     /// <summary>The chat this one is a sub-chat of, as the PC nests it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsSubChat))]
@@ -129,9 +126,9 @@ public sealed partial class ChatListItemViewModel : ObservableObject, IChatRow
     public StrataAvatarPresence CompanionPresence =>
         IsRunning || IsSessionActive ? StrataAvatarPresence.Busy : StrataAvatarPresence.Online;
 
-    public string CompanionPreview => IsRunning && !IsAwaitingInput ? Strings.Get("CompanionWorking")
-        : !string.IsNullOrWhiteSpace(Preview) ? Preview
-        : Strings.Get("MessageNamed", CompanionFace?.Name ?? Title);
+    /// <summary>Its last words, or before it has said any, that it is typing them, or an invitation to say hi.</summary>
+    public string CompanionPreview => !string.IsNullOrWhiteSpace(Preview) ? Preview
+        : Strings.Get(IsRunning ? "CompanionTyping" : "MyLumi_RowEmpty");
 
     public string? CompanionTime
     {

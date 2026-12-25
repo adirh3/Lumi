@@ -2,10 +2,10 @@
      while it is free and a ring while it works. Shows MyLumiProfile.Current unless given a profile. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:ui="using:Lumi.UI"
              xmlns:sc="using:StrataTheme.Controls"
              x:Class="Lumi.Views.Controls.CompanionAvatarView"
-             x:DataType="vm:MyLumiProfile"
+             x:DataType="ui:ICompanionProfile"
              x:CompileBindings="True"
              Width="36" Height="36"
              ClipToBounds="False">

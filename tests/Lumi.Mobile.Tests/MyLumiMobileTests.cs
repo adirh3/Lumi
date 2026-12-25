@@ -471,8 +471,8 @@ public sealed class MyLumiMobileTests
         Assert.True(chat.IsCompanionCardOpen);
         Assert.False(chat.IsRunSettingsSheetOpen);
         Assert.True(chat.HasOpenSheet);
-        Assert.Equal(Strings.Get("CompanionMannerCrisp"), chat.CompanionMannerTitle);
-        Assert.Equal(Strings.Get("CompanionMannerCrispDesc"), chat.CompanionMannerDescription);
+        Assert.Equal(Strings.Get("MyLumi_PersonalityCrisp"), chat.CompanionMannerTitle);
+        Assert.Equal(Strings.Get("MyLumi_PersonalityCrispDesc"), chat.CompanionMannerDescription);
 
         // Back closes it, as any sheet.
         Assert.True(chat.DismissTopmostSheet());

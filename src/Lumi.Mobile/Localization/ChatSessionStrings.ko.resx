@@ -795,14 +795,6 @@
   <data name="CompanionChatUpdate" xml:space="preserve"><value>‘{0}’에서 온 업데이트</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>다른 채팅에서 온 업데이트</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>말투</value></data>
-  <data name="CompanionMannerWarm" xml:space="preserve"><value>다정한</value></data>
-  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>친근하고 힘이 되어 줘요</value></data>
-  <data name="CompanionMannerPlayful" xml:space="preserve"><value>장난스러운</value></data>
-  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>가볍고 재미있고 살짝 짓궂어요</value></data>
-  <data name="CompanionMannerCrisp" xml:space="preserve"><value>간결한</value></data>
-  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>말은 짧게, 바로 본론으로</value></data>
-  <data name="CompanionMannerProfessional" xml:space="preserve"><value>전문적인</value></data>
-  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>차분하고 정확하게, 이모지 없이</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>하던 일 멈추기</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>이름, 얼굴, 말투는 PC의 Lumi에서 바꿀 수 있어요.</value></data>
   <data name="Dictate" xml:space="preserve"><value>받아쓰기</value></data>
@@ -858,19 +850,6 @@
   <data name="CommentAction" xml:space="preserve"><value>댓글</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>댓글</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>나의 Lumi</value></data>
-  <data name="CompanionEdit" xml:space="preserve"><value>나의 Lumi 편집</value></data>
-  <data name="CompanionMeetDescription" xml:space="preserve"><value>이름, 얼굴, 말투를 골라 줘. 나중에 언제든 바꿀 수 있어.</value></data>
-  <data name="CompanionSayHello" xml:space="preserve"><value>인사하기</value></data>
-  <data name="CompanionFaceLabel" xml:space="preserve"><value>얼굴</value></data>
-  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi 마크</value></data>
-  <data name="CompanionChoosePhoto" xml:space="preserve"><value>사진 선택</value></data>
-  <data name="CompanionTurnOff" xml:space="preserve"><value>끄기</value></data>
-  <data name="CompanionOffDescription" xml:space="preserve"><value>후속 작업은 일시 중지되고, 대화는 다시 켤 때까지 그대로 남아요</value></data>
-  <data name="CompanionConsent" xml:space="preserve"><value>Lumi가 할 수 있는 모든 걸 써요(채팅, 프로젝트, 태그, 기억까지). 승인 설정에서 요구하는 작업은 여전히 먼저 물어봐요.</value></data>
-  <data name="CompanionSampleWarm" xml:space="preserve"><value>안녕! 나는 {0}야 😊 뭐든 보내 줘, 나머지는 내가 챙길게.</value></data>
-  <data name="CompanionSamplePlayful" xml:space="preserve"><value>요, {0} 출동 완료 🫡 오늘은 뭐 해볼까?</value></data>
-  <data name="CompanionSampleCrisp" xml:space="preserve"><value>안녕, {0}야. 필요한 걸 보내 줘.</value></data>
-  <data name="CompanionSampleProfessional" xml:space="preserve"><value>안녕하세요, {0}입니다. 준비되시면 언제든 말씀하세요.</value></data>
   <data name="CompanionColor_violet" xml:space="preserve"><value>보라</value></data>
   <data name="CompanionColor_sky" xml:space="preserve"><value>하늘색</value></data>
   <data name="CompanionColor_mint" xml:space="preserve"><value>민트</value></data>
@@ -1217,4 +1196,31 @@
   <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>추천</value></data>
   <data name="Launchpad_JustChat" xml:space="preserve"><value>그냥 채팅하기</value></data>
   <data name="ModelPicker_Effort" xml:space="preserve"><value>수준</value></data>
+  <data name="MyLumi_SetupHeadline" xml:space="preserve"><value>나를 너만의 Lumi로 만들어 줘</value></data>
+  <data name="MyLumi_SetupSubtitle" xml:space="preserve"><value>이름, 얼굴, 말투를 골라 줘. 나중에 언제든 바꿀 수 있어.</value></data>
+  <data name="MyLumi_SetupEditTitle" xml:space="preserve"><value>나의 Lumi 편집</value></data>
+  <data name="MyLumi_SetupEditSubtitle" xml:space="preserve"><value>변경 사항은 바로 적용되고, 다음 메시지부터 반영돼요.</value></data>
+  <data name="MyLumi_SetupLater" xml:space="preserve"><value>나중에 할게요</value></data>
+  <data name="MyLumi_SetupStart" xml:space="preserve"><value>인사하기</value></data>
+  <data name="MyLumi_SetupAbilitiesTitle" xml:space="preserve"><value>{0}에게 맡길 수 있는 일</value></data>
+  <data name="MyLumi_SetupFace" xml:space="preserve"><value>얼굴</value></data>
+  <data name="MyLumi_SetupTrust" xml:space="preserve"><value>Lumi가 할 수 있는 모든 걸 써요(채팅, 프로젝트, 태그, 기억까지). 승인 설정에서 요구하는 작업은 여전히 먼저 물어봐요.</value></data>
+  <data name="MyLumi_SetupMark" xml:space="preserve"><value>Lumi 마크</value></data>
+  <data name="MyLumi_SetupPhoto" xml:space="preserve"><value>사진 선택</value></data>
+  <data name="MyLumi_SettingsTurnOff" xml:space="preserve"><value>끄기</value></data>
+  <data name="SettingDesc_MyLumiTurnOff" xml:space="preserve"><value>후속 작업은 일시 중지되고, 대화는 다시 켤 때까지 그대로 남아요</value></data>
+  <data name="Rewind_Checking" xml:space="preserve"><value>이 메시지 이후 Lumi가 변경한 파일을 확인하는 중…</value></data>
+  <data name="MyLumi_PersonalityWarm" xml:space="preserve"><value>다정한</value></data>
+  <data name="MyLumi_PersonalityWarmDesc" xml:space="preserve"><value>친근하고 힘이 되어 줘요</value></data>
+  <data name="MyLumi_SampleWarm" xml:space="preserve"><value>안녕! 나는 {0}야 😊 뭐든 보내 줘, 나머지는 내가 챙길게.</value></data>
+  <data name="MyLumi_PersonalityPlayful" xml:space="preserve"><value>장난스러운</value></data>
+  <data name="MyLumi_PersonalityPlayfulDesc" xml:space="preserve"><value>가볍고 재미있고 살짝 짓궂어요</value></data>
+  <data name="MyLumi_SamplePlayful" xml:space="preserve"><value>요, {0} 출동 완료 🫡 오늘은 뭐 해볼까?</value></data>
+  <data name="MyLumi_PersonalityCrisp" xml:space="preserve"><value>간결한</value></data>
+  <data name="MyLumi_PersonalityCrispDesc" xml:space="preserve"><value>말은 짧게, 바로 본론으로</value></data>
+  <data name="MyLumi_SampleCrisp" xml:space="preserve"><value>안녕, {0}야. 필요한 걸 보내 줘.</value></data>
+  <data name="MyLumi_PersonalityProfessional" xml:space="preserve"><value>전문적인</value></data>
+  <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>차분하고 정확하게, 이모지 없이</value></data>
+  <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>안녕하세요, {0}입니다. 준비되시면 언제든 말씀하세요.</value></data>
+  <data name="MyLumi_RowEmpty" xml:space="preserve"><value>인사해 보세요 👋</value></data>
 </root>

@@ -106,6 +106,7 @@ public partial class MainWindow
                 RemoteExperience.Children.Remove(leaving);
         }
     }
+
     /// <summary>
     /// Keys that belong to a connection request, the computer picker or another computer's own shell, and never
     /// to the chats behind them.

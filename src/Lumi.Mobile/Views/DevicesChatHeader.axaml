@@ -98,7 +98,7 @@
                     AutomationProperties.Name="{Binding Chat.Title}"
                     AutomationProperties.HelpText="{Binding Chat.CompanionStatusText}">
               <StackPanel Orientation="Horizontal" Spacing="9">
-                <ContentControl Width="26" Height="26" VerticalAlignment="Center" Content="{Binding Chat.CompanionFace}">
+                <ContentControl Width="26" Height="26" VerticalAlignment="Center" ClipToBounds="False" Content="{Binding Chat.CompanionFace}">
                   <ContentControl.ContentTemplate>
                     <DataTemplate x:DataType="vm:CompanionFace">
                       <Panel>

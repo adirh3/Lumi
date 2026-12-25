@@ -388,7 +388,7 @@
         <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,0,12">
             <!-- Its face and name, laid out only while there is a companion to show. -->
-            <ContentControl x:Name="CompanionCardIdentity" Content="{Binding Chat.CompanionFace}">
+            <ContentControl x:Name="CompanionCardIdentity" ClipToBounds="False" Content="{Binding Chat.CompanionFace}">
               <ContentControl.ContentTemplate>
                 <DataTemplate x:DataType="vm:CompanionFace">
                   <StackPanel>
@@ -676,9 +676,15 @@
            HorizontalAlignment="Right" VerticalAlignment="Top">
       <sc:StrataBottomSheet x:Name="MyLumiSheet"
                             Classes="safe-area"
-                            IsOpen="{Binding IsMyLumiSetupOpen, Mode=TwoWay}"
+                            IsOpen="{Binding IsMyLumiSheetOpen, Mode=TwoWay}"
                             AutomationProperties.Name="{Binding MyLumiSetupTitle}">
-        <views:MobileMyLumiSetupView x:Name="MyLumiSetup" />
+        <ContentControl Content="{Binding MyLumiDraft}" HorizontalContentAlignment="Stretch" ClipToBounds="False">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:MyLumiSetupDraft">
+              <views:MobileMyLumiSetupView />
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
       </sc:StrataBottomSheet>
     </Panel>
 

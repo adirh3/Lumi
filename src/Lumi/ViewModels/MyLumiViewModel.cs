@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -9,6 +12,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.MyLumi;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -17,7 +21,7 @@ namespace Lumi.ViewModels;
 /// row above the chat list, and turning it off. The companion's conversation is an ordinary chat marked
 /// <see cref="Chat.IsCompanion"/>, so it opens in the chat surface like any other.
 /// </summary>
-public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
+public sealed partial class MyLumiViewModel : ObservableObject, ICompanionSetup, IDisposable
 {
     private readonly DataStore _dataStore;
     private readonly Func<Guid, Task<bool>> _openChat;
@@ -220,17 +224,29 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
     /// <summary>What the companion can do, said by the name being chosen ("What Nova can do").</summary>
     public string AbilitiesTitle => Loc.Get(nameof(Loc.MyLumi_SetupAbilitiesTitle), Draft.DisplayName);
 
-    public System.Collections.Generic.IReadOnlyList<MyLumiChoice> Glyphs { get; } =
+    public IReadOnlyList<MyLumiChoice> Glyphs { get; } =
         MyLumiProfile.Glyphs.Select(static glyph => new MyLumiChoice(glyph, glyph)).ToArray();
 
-    public System.Collections.Generic.IReadOnlyList<MyLumiChoice> Colors { get; } =
+    public IReadOnlyList<MyLumiChoice> Colors { get; } =
         MyLumiProfile.Colors.Select(static color => new MyLumiChoice(color.Id, color.Id, brush: color.Brush)).ToArray();
 
-    public System.Collections.Generic.IReadOnlyList<MyLumiChoice> Personalities { get; } =
+    public IReadOnlyList<MyLumiChoice> Personalities { get; } =
         MyLumiProfile.Personalities.Select(static manner => new MyLumiChoice(manner.Id, manner.Title, manner.Description, emoji: manner.Emoji)).ToArray();
 
-    /// <summary>Raised to let the user pick a photo for the companion's face; the view answers with <see cref="SetPhoto"/>.</summary>
-    public event Action? PhotoPickRequested;
+    // Saving here takes no time and can't fail.
+    bool ICompanionSetup.CanChangeSetup => true;
+    bool ICompanionSetup.CanConfirmSetup => true;
+    string? ICompanionSetup.SetupError => null;
+    ICompanionProfile ICompanionSetup.Draft => Draft;
+    IReadOnlyList<ICompanionChoice> ICompanionSetup.Glyphs => Glyphs;
+    IReadOnlyList<ICompanionChoice> ICompanionSetup.Colors => Colors;
+    IReadOnlyList<ICompanionChoice> ICompanionSetup.Personalities => Personalities;
+    ICommand ICompanionSetup.UseMarkCommand => UseMarkCommand;
+    ICommand ICompanionSetup.ChooseGlyphCommand => ChooseGlyphCommand;
+    ICommand ICompanionSetup.ChooseColorCommand => ChooseColorCommand;
+    ICommand ICompanionSetup.ChoosePersonalityCommand => ChoosePersonalityCommand;
+    ICommand ICompanionSetup.CancelSetupCommand => CancelSetupCommand;
+    ICommand ICompanionSetup.ConfirmSetupCommand => ConfirmSetupCommand;
 
     /// <summary>Opens the companion's chat, or the setup when the user hasn't met it yet.</summary>
     [RelayCommand]
@@ -306,8 +322,11 @@ public sealed partial class MyLumiViewModel : ObservableObject, IDisposable
             manner.IsSelected = manner.Id == Draft.Personality;
     }
 
-    [RelayCommand]
-    private void PickPhoto() => PhotoPickRequested?.Invoke();
+    public async Task PickPhotoAsync(Func<Task<IStorageFile?>> pick)
+    {
+        if ((await pick())?.TryGetLocalPath() is { } path)
+            SetPhoto(path);
+    }
 
     /// <summary>Takes the photo the user picked, kept with Lumi's data so it stays when the original moves.</summary>
     public void SetPhoto(string path)

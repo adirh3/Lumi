@@ -52,7 +52,7 @@ public sealed partial class MobileChatViewModel
     public string CompanionMannerDescription => Strings.Get(CompanionMannerKey + "Desc");
 
     private string CompanionMannerKey =>
-        "CompanionManner" + global::Lumi.Mobile.ViewModels.CompanionFace.MannerResourceSuffix(CompanionFace?.Manner);
+        "MyLumi_Personality" + global::Lumi.Mobile.ViewModels.CompanionFace.MannerResourceSuffix(CompanionFace?.Manner);
 
     /// <summary>The card's Stop: what My Lumi is doing stops, and the card steps aside so the chat shows it.</summary>
     [RelayCommand]
@@ -68,8 +68,8 @@ public sealed partial class MobileChatViewModel
 
     public StrataAvatarPresence CompanionPresence => IsWorking ? StrataAvatarPresence.Busy : StrataAvatarPresence.Online;
 
-    // The user's newest message is the last word and Lumi is at work on it: Lumi looks like it is typing. Once Lumi
-    // answers (or says it's on it), it only looks busy until it writes again.
+    // The user's newest message is the last word and Lumi is at work on it: Lumi looks like it is typing, as it does
+    // before its hello. Once Lumi answers (or says it's on it), it only looks busy until it writes again.
     private bool _awaitingCompanionReply;
 
     /// <summary>My Lumi looks like it is typing back.</summary>
@@ -323,7 +323,7 @@ public sealed partial class MobileChatViewModel
             }
         }
 
-        var awaiting = pendingOutgoing is not null;
+        var awaiting = pendingOutgoing is not null || Turns.Count == 0;
         if (awaiting != _awaitingCompanionReply)
         {
             _awaitingCompanionReply = awaiting;

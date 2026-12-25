@@ -599,7 +599,7 @@
                           Command="{Binding OpenWebAppInstallCommand}">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                       <Border Classes="row-tile">
-                        <Image Source="{x:Static views:LumiAppIcon.Image}" Width="28" Height="28" />
+                        <Image Source="{x:Static views:LumiAppIcon.Mark}" Width="28" Height="28" />
                       </Border>
                       <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="{loc:Str WebAppInstallSettings}" Classes="row-title" TextWrapping="Wrap" />
@@ -1303,7 +1303,7 @@
             <StackPanel x:Name="AboutSettings" IsVisible="{Binding IsAboutSectionVisible}">
               <Border x:Name="AboutHero" Classes="group-card hero-card" Margin="0,4,0,0" Padding="20,24,20,22">
                 <StackPanel Spacing="6">
-                  <Image Source="{x:Static views:LumiAppIcon.Image}" Width="72" Height="72" Stretch="Uniform"
+                  <Image Source="{x:Static views:LumiAppIcon.Mark}" Width="72" Height="72" Stretch="Uniform"
                          HorizontalAlignment="Center" />
                   <TextBlock Text="Lumi" Classes="hero-title" HorizontalAlignment="Center" Margin="0,6,0,0" />
                   <TextBlock x:Name="AboutVersionText" Text="{Binding AppVersion, StringFormat={loc:Str VersionNamed}}"

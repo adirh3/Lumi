@@ -64,9 +64,7 @@ public sealed class LocalizationCoverageTests
         var keys = ReadCatalog("en");
         var root = Path.Combine(RepositoryRoot(), "src", "Lumi");
         var files = Directory.EnumerateFiles(Path.Combine(root, "Views"), "*.axaml", SearchOption.AllDirectories)
-            .Append(Path.Combine(root, "App.axaml"))
-            .Concat(Directory.EnumerateFiles(
-                Path.Combine(RepositoryRoot(), "src", "Lumi.UI", "Templates"), "*.axaml"));
+            .Append(Path.Combine(root, "App.axaml"));
         var references = 0;
         foreach (var file in files)
         {
@@ -82,16 +80,22 @@ public sealed class LocalizationCoverageTests
 
     /// <summary>Both apps draw the shared pieces, each with the words of its own catalogs.</summary>
     [Fact]
-    public void SharedChatMarkupReferencesOnlyKeysThePhoneHasToo()
+    public void SharedPiecesReferenceOnlyKeysBothAppsHave()
     {
         var source = Path.Combine(RepositoryRoot(), "src");
         var phone = XDocument.Load(Path.Combine(source, "Lumi.Mobile", "Localization", "ChatSessionStrings.resx"))
             .Descendants("data").Select(entry => (string)entry.Attribute("name")!).ToHashSet(StringComparer.Ordinal);
-        var shared = Directory.EnumerateFiles(Path.Combine(source, "Lumi.UI", "Templates"), "*.axaml")
-            .SelectMany(file => Regex.Matches(File.ReadAllText(file), @"\{\w+:Str\s+([A-Za-z_]\w*)"))
-            .Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
+        var library = Path.Combine(source, "Lumi.UI");
+        var shared = Directory.EnumerateFiles(library, "*.*", SearchOption.AllDirectories)
+            .Where(file => Path.GetExtension(file) is ".axaml" or ".cs"
+                && Path.GetRelativePath(library, file).Split(Path.DirectorySeparatorChar)[0] is not ("obj" or "bin"))
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file),
+                @"\{\w+:Str\s+([A-Za-z_]\w*)|UIText\.(?:Lookup|Format)\(""([A-Za-z_]\w*)"""))
+            .Select(match => match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value)
+            .ToHashSet(StringComparer.Ordinal);
         Assert.NotEmpty(shared);
         Assert.Subset(phone, shared);
+        Assert.Subset(ReadCatalog("en").Keys.ToHashSet(StringComparer.Ordinal), shared);
     }
 
     [Fact]

@@ -2063,14 +2063,6 @@
   <data name="CompanionChatUpdate" xml:space="preserve"><value>تحديث من «{0}»</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>تحديث من محادثة أخرى</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>الأسلوب</value></data>
-  <data name="CompanionMannerWarm" xml:space="preserve"><value>دافئ</value></data>
-  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>ودود ومشجّع</value></data>
-  <data name="CompanionMannerPlayful" xml:space="preserve"><value>مرح</value></data>
-  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>خفيف الظل، مضحك، وجريء قليلًا</value></data>
-  <data name="CompanionMannerCrisp" xml:space="preserve"><value>موجز</value></data>
-  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>كلمات قليلة، مباشرة إلى الهدف</value></data>
-  <data name="CompanionMannerProfessional" xml:space="preserve"><value>احترافي</value></data>
-  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>هادئ ودقيق، بلا رموز تعبيرية</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>إيقاف ما يفعله</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>غيّر اسمه ووجهه وأسلوبه في Lumi على جهاز الكمبيوتر.</value></data>
   <data name="Dictate" xml:space="preserve"><value>إملاء</value></data>
@@ -2126,19 +2118,6 @@
   <data name="CommentAction" xml:space="preserve"><value>تعليق</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>تعليق</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>Lumi الخاص بي</value></data>
-  <data name="CompanionEdit" xml:space="preserve"><value>تعديل Lumi الخاص بي</value></data>
-  <data name="CompanionMeetDescription" xml:space="preserve"><value>اختر اسمي ووجهي وطريقة كلامي. يمكنك تغيير أي شيء لاحقًا.</value></data>
-  <data name="CompanionSayHello" xml:space="preserve"><value>قل مرحبًا</value></data>
-  <data name="CompanionFaceLabel" xml:space="preserve"><value>الوجه</value></data>
-  <data name="CompanionUseMark" xml:space="preserve"><value>شعار Lumi</value></data>
-  <data name="CompanionChoosePhoto" xml:space="preserve"><value>اختيار صورة</value></data>
-  <data name="CompanionTurnOff" xml:space="preserve"><value>إيقاف</value></data>
-  <data name="CompanionOffDescription" xml:space="preserve"><value>تتوقف متابعاته مؤقتًا، وتبقى محادثتكما بانتظار إعادة تشغيله</value></data>
-  <data name="CompanionConsent" xml:space="preserve"><value>يمكنه استخدام كل ما يستطيعه Lumi — المحادثات والمشاريع والوسوم والذكريات — ويظل يطلب الإذن قبل أي شيء تتطلبه إعدادات الموافقة لديك.</value></data>
-  <data name="CompanionSampleWarm" xml:space="preserve"><value>مرحبًا! أنا {0} 😊 راسلني بأي شيء، وسأتولى متابعة الباقي.</value></data>
-  <data name="CompanionSamplePlayful" xml:space="preserve"><value>أهلًا، {0} جاهز للمهمة 🫡 ما مغامرة اليوم؟</value></data>
-  <data name="CompanionSampleCrisp" xml:space="preserve"><value>مرحبًا، أنا {0}. أرسل لي ما تحتاجه.</value></data>
-  <data name="CompanionSampleProfessional" xml:space="preserve"><value>مرحبًا، أنا {0}. أنا جاهز متى كنت جاهزًا.</value></data>
   <data name="CompanionColor_violet" xml:space="preserve"><value>بنفسجي</value></data>
   <data name="CompanionColor_sky" xml:space="preserve"><value>أزرق سماوي</value></data>
   <data name="CompanionColor_mint" xml:space="preserve"><value>نعناعي</value></data>
@@ -2485,4 +2464,31 @@
   <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>لك</value></data>
   <data name="Launchpad_JustChat" xml:space="preserve"><value>محادثة عادية</value></data>
   <data name="ModelPicker_Effort" xml:space="preserve"><value>الجهد</value></data>
+  <data name="MyLumi_SetupHeadline" xml:space="preserve"><value>لنجعلني خاصًا بك</value></data>
+  <data name="MyLumi_SetupSubtitle" xml:space="preserve"><value>اختر اسمي ووجهي وطريقة كلامي. يمكنك تغيير أي شيء لاحقًا.</value></data>
+  <data name="MyLumi_SetupEditTitle" xml:space="preserve"><value>تعديل Lumi الخاص بي</value></data>
+  <data name="MyLumi_SetupEditSubtitle" xml:space="preserve"><value>تظهر التغييرات فورًا، وستراعيها رسالته التالية.</value></data>
+  <data name="MyLumi_SetupLater" xml:space="preserve"><value>ربما لاحقًا</value></data>
+  <data name="MyLumi_SetupStart" xml:space="preserve"><value>قل مرحبًا</value></data>
+  <data name="MyLumi_SetupAbilitiesTitle" xml:space="preserve"><value>ما يستطيع {0} فعله</value></data>
+  <data name="MyLumi_SetupFace" xml:space="preserve"><value>الوجه</value></data>
+  <data name="MyLumi_SetupTrust" xml:space="preserve"><value>يمكنه استخدام كل ما يستطيعه Lumi — المحادثات والمشاريع والوسوم والذكريات — ويظل يطلب الإذن قبل أي شيء تتطلبه إعدادات الموافقة لديك.</value></data>
+  <data name="MyLumi_SetupMark" xml:space="preserve"><value>شعار Lumi</value></data>
+  <data name="MyLumi_SetupPhoto" xml:space="preserve"><value>اختيار صورة</value></data>
+  <data name="MyLumi_SettingsTurnOff" xml:space="preserve"><value>إيقاف</value></data>
+  <data name="SettingDesc_MyLumiTurnOff" xml:space="preserve"><value>تتوقف متابعاته مؤقتًا، وتبقى محادثتكما بانتظار إعادة تشغيله</value></data>
+  <data name="Rewind_Checking" xml:space="preserve"><value>جارٍ التحقق من الملفات التي غيّرها Lumi منذ هذه الرسالة…</value></data>
+  <data name="MyLumi_PersonalityWarm" xml:space="preserve"><value>دافئ</value></data>
+  <data name="MyLumi_PersonalityWarmDesc" xml:space="preserve"><value>ودود ومشجّع</value></data>
+  <data name="MyLumi_SampleWarm" xml:space="preserve"><value>مرحبًا! أنا {0} 😊 راسلني بأي شيء، وسأتولى متابعة الباقي.</value></data>
+  <data name="MyLumi_PersonalityPlayful" xml:space="preserve"><value>مرح</value></data>
+  <data name="MyLumi_PersonalityPlayfulDesc" xml:space="preserve"><value>خفيف الظل، مضحك، وجريء قليلًا</value></data>
+  <data name="MyLumi_SamplePlayful" xml:space="preserve"><value>أهلًا، {0} جاهز للمهمة 🫡 ما مغامرة اليوم؟</value></data>
+  <data name="MyLumi_PersonalityCrisp" xml:space="preserve"><value>موجز</value></data>
+  <data name="MyLumi_PersonalityCrispDesc" xml:space="preserve"><value>كلمات قليلة، مباشرة إلى الهدف</value></data>
+  <data name="MyLumi_SampleCrisp" xml:space="preserve"><value>مرحبًا، أنا {0}. أرسل لي ما تحتاجه.</value></data>
+  <data name="MyLumi_PersonalityProfessional" xml:space="preserve"><value>احترافي</value></data>
+  <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>هادئ ودقيق، بلا رموز تعبيرية</value></data>
+  <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>مرحبًا، أنا {0}. أنا جاهز متى كنت جاهزًا.</value></data>
+  <data name="MyLumi_RowEmpty" xml:space="preserve"><value>قل مرحبًا 👋</value></data>
 </root>

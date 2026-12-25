@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
+using Lumi.UI;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
 
@@ -10,8 +11,8 @@ namespace Lumi.Views.Controls;
 public partial class CompanionAvatarView : UserControl
 {
     /// <summary>The profile to show; the companion as set up when null (the setup sheet shows its draft).</summary>
-    public static readonly StyledProperty<MyLumiProfile?> ProfileProperty =
-        AvaloniaProperty.Register<CompanionAvatarView, MyLumiProfile?>(nameof(Profile));
+    public static readonly StyledProperty<ICompanionProfile?> ProfileProperty =
+        AvaloniaProperty.Register<CompanionAvatarView, ICompanionProfile?>(nameof(Profile));
 
     public static readonly StyledProperty<StrataAvatarPresence> PresenceProperty =
         AvaloniaProperty.Register<CompanionAvatarView, StrataAvatarPresence>(nameof(Presence));
@@ -29,7 +30,7 @@ public partial class CompanionAvatarView : UserControl
         _root.DataContext = MyLumiProfile.Current;
     }
 
-    public MyLumiProfile? Profile
+    public ICompanionProfile? Profile
     {
         get => GetValue(ProfileProperty);
         set => SetValue(ProfileProperty, value);

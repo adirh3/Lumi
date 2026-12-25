@@ -4,6 +4,7 @@ using System.Resources;
 using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
@@ -167,7 +168,7 @@ public sealed class MobileLocalizationTests
                 shell.OpenMyLumiSetupCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 var setup = view.GetVisualDescendants().OfType<MobileMyLumiSetupView>().Single();
-                Assert.Equal(hello, setup.GetVisualDescendants().OfType<Button>().Single(item => item.Name == "MyLumiSetupSave").Content);
+                Assert.Equal(hello, AutomationProperties.GetName(setup.GetVisualDescendants().OfType<Button>().Single(item => item.Name == "MyLumiSetupSave")));
                 Assert.Contains(setup.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == manners);
                 Assert.Equal(direction, setup.FlowDirection);
                 Assert.Equal("Nova", setup.GetVisualDescendants().OfType<TextBox>().Single(item => item.Name == "MyLumiNameBox").Text);
