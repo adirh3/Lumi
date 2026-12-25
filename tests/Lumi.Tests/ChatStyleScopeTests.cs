@@ -182,7 +182,7 @@ public sealed class ChatStyleScopeTests
         header.IsVisible = true;
         var headerText = new TextBlock { Text = "Header", Classes = { "header-pill-text" } };
         header.Children.Add(headerText);
-        var voice = chat.FindControl<Border>("VoiceSetupCard")!;
+        var voice = chat.Named<Border>("VoiceSetupCard");
         voice.IsVisible = true;
         Pump(window);
 
@@ -686,7 +686,7 @@ public sealed class ChatStyleScopeTests
                 }));
                 Pump(window);
             }
-            var button = chat.FindControl<Button>(surface)!;
+            var button = chat.Named<Button>(surface);
             button.ApplyTemplate();
             Pump(window);
             var isComposer = surface == "ComposerGitChangesButton";

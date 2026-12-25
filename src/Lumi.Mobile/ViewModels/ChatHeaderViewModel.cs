@@ -18,13 +18,17 @@ public interface IRemoteChatDetailsSink
     /// <summary>One part of <see cref="RemoteChatDetails"/>. Null when it can't be read.</summary>
     Task<RemoteChatDetails?> GetChatDetailsAsync(
         Guid chatId, string part, bool refresh, IReadOnlyCollection<string> openTasks, CancellationToken cancellationToken);
+
+    /// <summary>Where a new chat in a project would work. Null when it can't be read.</summary>
+    Task<RemoteCheckout?> GetProjectCheckoutAsync(Guid projectId, CancellationToken cancellationToken) =>
+        Task.FromResult<RemoteCheckout?>(null);
 }
 
 /// <summary>
 /// The open chat's header, as the desktop's: who the chat is, how full its context window is, what runs in it and where
 /// it works. The pills show what the chat's status brings; what a card adds is read while the card is open, and no longer.
 /// </summary>
-public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, IContextWindow, IRunningWork, ICheckout
+public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, IContextWindow, IRunningWork, INewChatCheckout
 {
     private readonly MobileChatViewModel _chat;
     private readonly IRemoteChatDetailsSink? _source;
@@ -73,6 +77,20 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
             case nameof(MobileChatViewModel.ProjectName) or nameof(MobileChatViewModel.ProjectValue):
                 OnPropertyChanged(nameof(ProjectBadgeText));
                 OnPropertyChanged(nameof(HeaderMark));
+                break;
+            case nameof(MobileChatViewModel.HasChat) when _newChatProject is not null:
+                // It started where it said it would. A new worktree has a branch of its own, which isn't known yet.
+                if (_chat.UseWorktree)
+                    ResetCheckout();
+                _newChatProject = null;
+                NotifyCheckout();
+                break;
+            case nameof(MobileChatViewModel.UseWorktree):
+                NotifyCheckout();
+                break;
+            case nameof(MobileChatViewModel.CanChooseWorktree):
+                OnPropertyChanged(nameof(ShowComposerCheckout));
+                FollowNewChatCheckout();
                 break;
             case nameof(MobileChatViewModel.AgentName) or nameof(MobileChatViewModel.AgentGlyph):
                 OnPropertyChanged(nameof(AgentBadgeText));

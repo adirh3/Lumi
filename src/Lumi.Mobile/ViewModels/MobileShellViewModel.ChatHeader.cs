@@ -9,6 +9,9 @@ public sealed partial class MobileShellViewModel : IRemoteChatDetailsSink
     /// <summary>This session in a desktop window, whose chats have a header of their own. Null elsewhere.</summary>
     public MobileShellViewModel? DesktopHeader => IsDesktopHub ? this : null;
 
+    /// <summary>The open chat in a desktop window, for what only its composer there has. Null elsewhere.</summary>
+    public MobileChatViewModel? DesktopChat => IsDesktopHub ? Chat : null;
+
     /// <summary>On a phone what still runs has a pill under the bar; a desktop's header has it among its own.</summary>
     public bool ShowRunningPill => Chat.HasBackgroundActivity && !IsDesktopHub;
 
@@ -25,5 +28,14 @@ public sealed partial class MobileShellViewModel : IRemoteChatDetailsSink
         using var request = CreateConnectionRequest();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
         return await Client.GetChatDetailsAsync(chatId, part, refresh, openTasks, linked.Token);
+    }
+
+    public async Task<RemoteCheckout?> GetProjectCheckoutAsync(Guid projectId, CancellationToken cancellationToken)
+    {
+        if (!IsConnected)
+            return null;
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        return await Client.GetProjectCheckoutAsync(projectId, linked.Token);
     }
 }

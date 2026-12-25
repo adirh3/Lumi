@@ -55,8 +55,6 @@ public partial class ChatDetailView : UserControl
         new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<TranscriptItemViewModel> _observedItems =
         new(ReferenceEqualityComparer.Instance);
-    private INotifyCollectionChanged? _composerChipChildren;
-    private bool _composerChipUpdateQueued;
     /// <summary>
     /// Coalesces streaming follow-ups into one per frame.
     ///
@@ -111,6 +109,7 @@ public partial class ChatDetailView : UserControl
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
         _transcript = this.FindControl<ItemsControl>("Transcript")!;
         this.FindControl<QueuedSendsPanel>("QueuedSendsPanel")!.Serve(this.FindControl<StrataChatComposer>("Composer")!);
+        UIMotion.RiseIn(this.FindControl<Panel>("PauseBarHost")!, isComposited: true);
         // A swipe can start on the floating button. Only the transcript should own a fling.
         _backToMessage.GestureRecognizers.Add(new ScrollGestureRecognizer
         {
@@ -170,7 +169,6 @@ public partial class ChatDetailView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         _wasWorking = _shell?.Chat.IsWorking == true;
-        Dispatcher.UIThread.Post(AttachComposerChipObserver, DispatcherPriority.Loaded);
         Dispatcher.UIThread.Post(AttachNativeComposerEditor, DispatcherPriority.Loaded);
         // One that opened before the first layout arrives like any other, then where the user was reading.
         if (_shell is { Chat.IsInitialLoading: true } or { HasRestoredTranscriptOffset: true })
@@ -182,7 +180,6 @@ public partial class ChatDetailView : UserControl
         _backToMessage.IsVisible = false;
         SetTranscriptMotionWidth(false);
         DetachNativeComposerEditor();
-        DetachComposerChipObserver();
         _loadingDelay?.Dispose();
         _loadingDelay = null;
         _chatEntranceVersion++;
@@ -505,7 +502,7 @@ public partial class ChatDetailView : UserControl
                       || _nativeComposerEditor?.IsInputFocused == true
                       || _sharedComposerInput?.Classes.Contains("native-input-focused") == true
                       || _composer is { IsCompact: false, IsKeyboardFocusWithin: true };
-        _composer.IsCompact = (_shell?.IsDesktopHub != true || _shell.Chat.IsCompanion)
+        _composer.IsCompact = !IsInDesktopWindow
                               && !focused && string.IsNullOrEmpty(_composer.PromptText)
                               && _shell?.Chat.HasAttachments != true;
         _promptCompletion?.Refresh();
@@ -658,6 +655,9 @@ public partial class ChatDetailView : UserControl
     /// Holding a suggestion puts its words in the composer to finish first. A tap sends it, so holding,
     /// the phone's way of asking for more, is the one gesture that can mean "let me change it".
     /// </summary>
+    private void OnFollowUpRowAttached(object? sender, VisualTreeAttachmentEventArgs e)
+        => ((FollowUpRow)sender!).Serve(this.FindControl<StrataChatComposer>("Composer")!);
+
     private void OnFollowUpHolding(object? sender, HoldingRoutedEventArgs e)
     {
         if (e.HoldingState != HoldingState.Started
@@ -769,8 +769,14 @@ public partial class ChatDetailView : UserControl
         ReleaseComposerFocus();
     }
 
+    /// <summary>The chat shows in a desktop's window, where it is typed in without a keyboard coming up over it.</summary>
+    private bool IsInDesktopWindow => _shell?.IsDesktopHub == true;
+
+    /// <summary>Puts a phone's keyboard away. A desktop's composer keeps the caret, so the next message can follow at once.</summary>
     private void ReleaseComposerFocus()
     {
+        if (IsInDesktopWindow)
+            return;
         if (_composer?.IsKeyboardFocusWithin == true)
             TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
         if (_sharedComposerInput is not null)
@@ -1298,59 +1304,6 @@ public partial class ChatDetailView : UserControl
         }
         && !shell.Chat.HasOpenSheet;
 
-    private void AttachComposerChipObserver()
-    {
-        DetachComposerChipObserver();
-        var chipRow = this.FindControl<StrataChatComposer>("Composer")
-            ?.GetVisualDescendants()
-            .OfType<Panel>()
-            .FirstOrDefault(panel => panel.Name == "PART_ChipsRow");
-        if (chipRow?.Children is not INotifyCollectionChanged children)
-            return;
-
-        _composerChipChildren = children;
-        children.CollectionChanged += OnComposerChipChildrenChanged;
-        ApplyProgrammaticChipSize();
-    }
-
-    private void DetachComposerChipObserver()
-    {
-        if (_composerChipChildren is not null)
-            _composerChipChildren.CollectionChanged -= OnComposerChipChildrenChanged;
-        _composerChipChildren = null;
-        _composerChipUpdateQueued = false;
-    }
-
-    private void OnComposerChipChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (_composerChipUpdateQueued)
-            return;
-
-        _composerChipUpdateQueued = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            _composerChipUpdateQueued = false;
-            if (this.IsAttachedToVisualTree())
-                ApplyProgrammaticChipSize();
-        }, DispatcherPriority.Loaded);
-    }
-
-    private void ApplyProgrammaticChipSize()
-    {
-        if (this.FindControl<StrataChatComposer>("Composer") is not { } composer)
-            return;
-
-        var size = ActionSize;
-        foreach (var button in composer.GetVisualDescendants()
-                     .OfType<Button>()
-                     .Where(candidate => candidate.Classes.Contains("chip-remove")))
-        {
-            button.Width = button.Height = size;
-            button.MinWidth = button.MinHeight = size;
-            button.CornerRadius = new CornerRadius(size / 2);
-        }
-    }
-
     /// <summary>
     /// Picking a file needs a <see cref="TopLevel"/>, which is a view concern — so the command lives
     /// here and hands the bytes to the view model, which owns the upload.
@@ -1379,7 +1332,7 @@ public partial class ChatDetailView : UserControl
             });
 
             foreach (var file in files)
-                await AttachBoundedAsync(shell, file.Name, await TryGetSizeAsync(file), file.OpenReadAsync, shell.Chat.AttachFileAsync);
+                await shell.Chat.AttachBoundedAsync(file.Name, await TryGetSizeAsync(file), file.OpenReadAsync, shell.Chat.AttachFileAsync);
         }
         catch (Exception ex)
         {
@@ -1414,7 +1367,7 @@ public partial class ChatDetailView : UserControl
             // A browser opens its camera only within the tap, so nothing is awaited before this call.
             using var photo = await MobilePlatformServices.PhotoCapture.TakePhotoAsync();
             if (photo is not null)
-                await AttachBoundedAsync(shell, photo.FileName, photo.Size, photo.OpenReadAsync, shell.Chat.AttachPhotoAsync);
+                await shell.Chat.AttachBoundedAsync(photo.FileName, photo.Size, photo.OpenReadAsync, shell.Chat.AttachPhotoAsync);
         }
         catch (Exception ex)
         {
@@ -1428,44 +1381,6 @@ public partial class ChatDetailView : UserControl
             shell.Chat.EndPhotoCapture();
             shell.Chat.IsPickingAttachment = false;
         }
-    }
-
-    /// <summary>
-    /// Hands one file to <paramref name="attach"/>, which uploads it, unless it is over the upload limit.
-    ///
-    /// <para>Size is checked BEFORE reading. The upload encodes as base64, so a file costs roughly 2.4x
-    /// its size in managed memory before it ever leaves the phone — reading a video first and validating
-    /// afterwards is how you turn "too big" into an OutOfMemoryException that no catch block can usefully
-    /// recover from.</para>
-    /// </summary>
-    private static async Task AttachBoundedAsync(
-        MobileShellViewModel shell,
-        string fileName,
-        long size,
-        Func<Task<Stream>> openRead,
-        Func<string, ReadOnlyMemory<byte>, Task> attach)
-    {
-        if (size > RemoteProtocol.MaxUploadBytes)
-        {
-            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size);
-            return;
-        }
-
-        await using var stream = await openRead();
-        var read = await MobileAttachmentReader.ReadBoundedAsync(
-            stream,
-            checked((int)RemoteProtocol.MaxUploadBytes));
-        using var buffer = read.Buffer;
-        if (read.IsTooLarge)
-        {
-            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size: null);
-            return;
-        }
-
-        // GetBuffer avoids a second full-size copy that ToArray would make.
-        await attach(
-            fileName,
-            buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
     }
 
     /// <summary>Best-effort size probe; a provider that cannot answer returns 0 so the read proceeds.</summary>
@@ -1962,6 +1877,9 @@ public partial class ChatDetailView : UserControl
             }
             else
                 _transcriptEntrance?.Reveal();
+            // As on the desktop, a chat opens ready to be typed in, unless it opens where it was being read.
+            if (IsInDesktopWindow && Shell?.IsFollowingTail == true)
+                _composer?.FocusInput();
             PlayWelcomeEntrance();
             ScheduleReadingPause();
             // Hand the first complete viewport to the renderer before preparing the row

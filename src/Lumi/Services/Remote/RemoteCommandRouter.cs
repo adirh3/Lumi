@@ -787,7 +787,7 @@ internal sealed partial class RemoteCommandRouter
             return Fail(Loc.Remote_ChatOpenFailed, chat.Id);
         var result = await owner.StartExternalMessageEditAsync(
             chat, messageId, command.Get("message")!, command.AuthenticatedDeviceId,
-            command.RequestId, cancellationToken).ConfigureAwait(true);
+            command.RequestId, cancellationToken, usesChatSettings: command.Get("settings") == "chat").ConfigureAwait(true);
         return result.Accepted
             ? Success(Loc.Remote_MessageSent, chat.Id)
             : Fail(result.Error ?? Loc.Remote_MessageStartFailed, chat.Id);

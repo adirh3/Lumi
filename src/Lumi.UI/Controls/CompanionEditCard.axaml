@@ -1,0 +1,43 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.CompanionEditCard"
+        x:DataType="ui:ICompanionEdit"
+        Classes="composer-reply"
+        IsVisible="{Binding IsCompanionEditing}"
+        Margin="4,2,4,6">
+  <Grid ColumnDefinitions="3,*,Auto">
+    <Border Classes="composer-reply-bar" />
+    <StackPanel Grid.Column="1" Spacing="2" Margin="10,6,8,6">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.AccentDefault}"
+                           Data="{x:Static sc:StrataIcons.Pencil}" />
+        <TextBlock Text="{ui:Str MyLumi_EditingTitle}"
+                   FontSize="12"
+                   FontWeight="SemiBold"
+                   VerticalAlignment="Center"
+                   Foreground="{DynamicResource Brush.AccentDefault}" />
+      </StackPanel>
+      <TextBlock Text="{Binding CompanionEditingPreview}"
+                 FontSize="12.5"
+                 LineHeight="17"
+                 MaxLines="2"
+                 TextWrapping="Wrap"
+                 TextTrimming="CharacterEllipsis"
+                 Foreground="{DynamicResource Brush.TextSecondary}" />
+    </StackPanel>
+    <Button x:Name="CancelCompanionEditButton"
+            Grid.Column="2"
+            Classes="subtle composer-reply-close"
+            Command="{Binding CancelCompanionEditCommand}"
+            ToolTip.Tip="{ui:Str MyLumi_CancelEdit}"
+            AutomationProperties.Name="{ui:Str MyLumi_CancelEdit}">
+      <PathIcon Width="9" Height="9"
+                Foreground="{DynamicResource Brush.TextTertiary}"
+                Data="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+    </Button>
+  </Grid>
+</Border>

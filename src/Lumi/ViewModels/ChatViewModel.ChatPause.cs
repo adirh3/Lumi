@@ -135,6 +135,7 @@ public partial class ChatViewModel : IContinuation
             : RemoteContinuation.None;
         return (state, state != RemoteContinuation.None && ReferenceEquals(CurrentChat, chat) ? PauseError : null);
     }
+    ICommand IContinuation.PauseChatCommand => TogglePauseCommand;
     ICommand IContinuation.StopGenerationCommand => StopGenerationCommand;
     ICommand IContinuation.ResumeChatCommand => ResumeChatCommand;
     ICommand? IContinuation.SkipConnectorStartupCommand => SkipConnectorStartupCommand;

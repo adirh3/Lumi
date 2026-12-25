@@ -395,7 +395,7 @@ public sealed class MyLumiMobileTests
         // A chat opened after it (or a new one) shows as usual before its transcript arrives.
         Assert.False(chat.IsCompanion);
         Assert.Null(chat.CompanionFace);
-        Assert.Equal("Message Lumi", chat.ComposerPlaceholder);
+        Assert.Equal(Strings.Get("Chat_Placeholder"), chat.ComposerPlaceholder);
         chat.ApplyTranscript(new RemoteTranscript
         {
             ChatId = otherId, Revision = 2, Status = new RemoteChatStatus { ChatId = otherId },

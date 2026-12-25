@@ -270,7 +270,7 @@ public sealed class MobileMessageActionsTests
             Assert.Equal((AnswerId, "message", true), (reply.MessageId, reply.Quote, reply.IsSelection));
             Assert.True(Named<Border>(view, "ComposerReplyBar").IsEffectivelyVisible);
             Assert.Equal("Replying to Lumi", shell.Chat.PendingReplyTitle);
-            Assert.Equal(ChatSessionStrings.Get("ReplyPlaceholder"), shell.Chat.ComposerPlaceholder);
+            Assert.Equal(ChatSessionStrings.Get("Chat_ReplyPlaceholder"), shell.Chat.ComposerPlaceholder);
 
             shell.Chat.PromptText = "Why this word?";
             await shell.Chat.SendCommand.ExecuteAsync(null);

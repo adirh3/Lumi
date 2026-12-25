@@ -1674,7 +1674,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(25, sheets.Length);
+            Assert.Equal(26, sheets.Length);
+            Assert.Contains(sheets, sheet => sheet.Name == "RunningSheet");
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
@@ -2523,14 +2524,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var sendSurface = Required<Border>(send, "PART_Surface");
             Assert.Equal(38, sendSurface.Bounds.Width, precision: 1);
             Assert.Equal(48, send.Bounds.Width, precision: 1);
-            var foreground = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(send.Foreground).Color;
-            foreach (var name in new[] { "PART_SendIcon", "PART_StopIcon" })
-                Assert.Equal(foreground, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(
-                    Required<Avalonia.Controls.Shapes.Path>(send, name).Fill).Color);
-            // The desktop's orb: its line glyphs, and while Lumi works a dark disc with a stop square
-            // ringed by a breath that hugs the disc rather than the whole target.
-            Assert.True(Required<Panel>(send, "PART_OrbGlyphs").IsEffectivelyVisible);
-            Assert.False(Required<Viewbox>(send, "PART_SendGlyphs").IsEffectivelyVisible);
+            // While Lumi works, a quiet disc with a stop square, ringed by a breath that hugs the disc rather than the
+            // whole target.
             Assert.True(Required<Border>(send, "PART_OrbStopIcon").IsEffectivelyVisible);
             var halo = Required<Border>(composer, "PART_SendHalo");
             Assert.True(halo.IsEffectivelyVisible);

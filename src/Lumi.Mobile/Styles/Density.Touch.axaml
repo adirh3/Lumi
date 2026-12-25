@@ -222,6 +222,10 @@
   <x:Double x:Key="Size.BarActionGlyph">18</x:Double>
   <x:Double x:Key="Size.BarQueueHeight">196</x:Double>
 
+  <!-- Pause meets the microphone and Stop as they meet each other: whole targets, side by side. -->
+  <x:Double x:Key="Size.ComposerPause">48</x:Double>
+  <Thickness x:Key="Margin.ComposerPause">0</Thickness>
+
   <!-- The composer chips' remove affordances are 16dp on desktop, which is under half a fingertip. -->
   <x:Double x:Key="Size.IconButtonXS">28</x:Double>
 

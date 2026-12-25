@@ -1039,16 +1039,24 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         return chat is null ? null : RemoteGitChangesService.CaptureScope(_dataStore, chat);
     });
 
+    private async Task<RemoteGitScope?> CaptureProjectScopeAsync(Guid projectId) => await Dispatcher.UIThread.InvokeAsync(() =>
+        _dataStore.Data.Projects.Exists(project => project.Id == projectId)
+            ? RemoteGitChangesService.CaptureScope(_dataStore, new Chat { ProjectId = projectId })
+            : null);
+
     private async Task HandleChatDetailsAsync(RemoteHttpContext context, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId))
+        var part = context.Request.QueryValue("part");
+        // A new chat has only its project, and only where it would work.
+        var projectId = part == RemoteChatDetails.CheckoutPart && Guid.TryParse(context.Request.QueryValue("projectId"), out var project)
+            ? project : (Guid?)null;
+        if (!Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId) && projectId is null)
         {
             await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentRequired", "chatId"), cancellationToken).ConfigureAwait(false);
             return;
         }
 
         RemoteChatDetails? details = null;
-        var part = context.Request.QueryValue("part");
         if (part != RemoteChatDetails.CheckoutPart)
         {
             var refresh = context.Request.QueryValue("refresh") == "true";
@@ -1056,7 +1064,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             details = await Dispatcher.UIThread.InvokeAsync(
                 () => _router.ReadChatDetailsAsync(chatId, part, refresh, open, cancellationToken)).ConfigureAwait(false);
         }
-        else if (await CaptureGitScopeAsync(chatId).ConfigureAwait(false) is { } scope)
+        else if (await (projectId is { } id ? CaptureProjectScopeAsync(id) : CaptureGitScopeAsync(chatId)).ConfigureAwait(false) is { } scope)
         {
             details = new RemoteChatDetails
             {

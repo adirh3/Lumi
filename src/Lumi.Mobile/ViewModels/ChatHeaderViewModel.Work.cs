@@ -136,23 +136,34 @@ public sealed partial class ChatHeaderViewModel
     private RemoteCheckout? _checkout;
     private CancellationTokenSource? _checkoutRead;
     private bool _followsCheckout;
+    private Guid? _newChatProject;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(GitChangesLabel))]
     private bool _isRefreshingGitStatus;
 
     /// <summary>The chat works in a repository on the PC.</summary>
-    public bool ShowHeaderCheckout => _checkout is not null;
+    public bool ShowHeaderCheckout => _checkout is not null && _chat.HasChat;
     public string GitBranchLabel => string.IsNullOrWhiteSpace(_checkout?.Branch) ? "Git" : _checkout.Branch;
     public string? GitFolderName => _checkout?.Folder;
-    public bool IsWorktreeMode => _checkout?.IsWorktree == true;
+    public bool IsWorktreeMode => _checkout?.IsWorktree == true || IsWorktreePending;
     public string GitCheckoutModeLabel => HeaderWords.Checkout(IsWorktreeMode);
-    public bool IsChatVisible => true;
+    public bool IsChatVisible => _chat.HasChat;
+
+    /// <summary>A new chat in a repository chooses its checkout on the composer in a desktop's window. A phone has a sheet for it.</summary>
+    public bool ShowComposerCheckout => _chat.ShowsLikePc && !_chat.HasChat && _chat.CanChooseWorktree;
+    public bool IsWorktreePending => !_chat.HasChat && _chat.UseWorktree;
+    public string GitLocalChoiceDescription => _checkout is { ChangedFiles: > 0 and var files }
+        ? Strings.Get("Git_LocalChoiceChanges", HeaderWords.Changes(files))
+        : Strings.Get("Git_LocalChoice");
+    ICommand INewChatCheckout.ShowGitChangesCommand => _chat.OpenGitChangesCommand;
+    public ICommand UseLocalCheckoutCommand => _chat.SelectLocalWorkspaceCommand;
+    public ICommand UseNewWorktreeCommand => _chat.SelectNewWorktreeCommand;
     public string GitChangesLabel => IsRefreshingGitStatus ? Strings.Get("Git_Refreshing") : HeaderWords.Changes(_checkout?.ChangedFiles ?? 0);
     public IChangeTotals? WorkspaceGit => _checkout is { ChangedFiles: > 0 } changed
         ? new ChangeTotals(changed.ChangedFiles, changed.LinesAdded, changed.LinesRemoved)
         : null;
-    public bool ShowCheckoutChanges => _checkout is { ChangedFiles: > 0 };
+    public bool ShowCheckoutChanges => _checkout is { ChangedFiles: > 0 } && !IsWorktreePending;
     public string? CheckoutPath => _checkout?.Path;
 
     /// <summary>
@@ -167,12 +178,26 @@ public sealed partial class ChatHeaderViewModel
         _ = RefreshGitStatusAsync();
     }
 
+    // A new chat has nothing to ask about yet but its project's folder.
+    private void FollowNewChatCheckout()
+    {
+        var project = ShowComposerCheckout && Guid.TryParse(_chat.ProjectValue, out var id) ? id : (Guid?)null;
+        if (_newChatProject == project)
+            return;
+        _newChatProject = project;
+        if (project is not null)
+            _ = RefreshGitStatusAsync();
+        else if (!_chat.HasChat)
+            ResetCheckout();
+    }
+
     /// <summary>Asks where the chat works and what changed there. A chat that isn't a coding project's works nowhere.</summary>
     [RelayCommand]
     internal async Task RefreshGitStatusAsync()
     {
         _checkoutRead?.Cancel();
-        if (!CanAsk || !_chat.WorksInRepository)
+        var newChatProject = _chat.HasChat ? null : _newChatProject;
+        if (_source is null || newChatProject is null && (!CanAsk || !_chat.WorksInRepository))
         {
             ResetCheckout();
             return;
@@ -182,10 +207,12 @@ public sealed partial class ChatHeaderViewModel
         IsRefreshingGitStatus = _checkout is not null;
         try
         {
-            var details = await AskAsync(RemoteChatDetails.CheckoutPart, read.Token);
-            if (read.IsCancellationRequested || details is null)
+            var checkout = newChatProject is { } project
+                ? await _source.GetProjectCheckoutAsync(project, read.Token)
+                : await AskAsync(RemoteChatDetails.CheckoutPart, read.Token) is { } details ? details.Checkout : _checkout;
+            if (read.IsCancellationRequested)
                 return;
-            _checkout = details.Checkout;
+            _checkout = checkout;
             NotifyCheckout();
         }
         catch (OperationCanceledException)
@@ -204,6 +231,7 @@ public sealed partial class ChatHeaderViewModel
     private void ResetCheckout()
     {
         _followsCheckout = false;
+        _newChatProject = null;
         _checkoutRead?.Cancel();
         _checkoutRead = null;
         IsRefreshingGitStatus = false;
@@ -216,6 +244,8 @@ public sealed partial class ChatHeaderViewModel
     private void NotifyCheckout()
     {
         OnPropertyChanged(nameof(ShowHeaderCheckout));
+        OnPropertyChanged(nameof(IsWorktreePending));
+        OnPropertyChanged(nameof(GitLocalChoiceDescription));
         OnPropertyChanged(nameof(GitBranchLabel));
         OnPropertyChanged(nameof(GitFolderName));
         OnPropertyChanged(nameof(IsWorktreeMode));

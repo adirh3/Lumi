@@ -130,7 +130,6 @@
   <data name="ReturnToLatest" xml:space="preserve"><value>Return to latest</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>Loading conversation</value></data>
   <data name="LoadingConversationEllipsis" xml:space="preserve"><value>Loading conversation...</value></data>
-  <data name="MessageLumi" xml:space="preserve"><value>Message Lumi</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>Add files, an agent, skills and more</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>Adds this to your message</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>Use</value></data>
@@ -816,12 +815,10 @@
   <data name="VoiceListening" xml:space="preserve"><value>Listening…</value></data>
   <data name="VoiceStarting" xml:space="preserve"><value>Starting…</value></data>
   <data name="VoiceTranscribing" xml:space="preserve"><value>Transcribing…</value></data>
-  <data name="VoiceSetupTitle" xml:space="preserve"><value>Set up voice typing</value></data>
   <data name="VoiceSetupBody" xml:space="preserve"><value>Your PC turns what you say into text with its own speech model. Lumi downloads it to the PC once ({0} MB).</value></data>
   <data name="VoiceSetupLocal" xml:space="preserve"><value>Turned into text on your PC, not in the cloud</value></data>
   <data name="VoiceSetupLanguages" xml:space="preserve"><value>Understands 99 languages</value></data>
   <data name="VoiceDownloadToPc" xml:space="preserve"><value>Download to PC</value></data>
-  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>Setting up voice typing…</value></data>
   <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} of {1} MB downloaded to your PC</value></data>
   <data name="VoiceDownloadContinues" xml:space="preserve"><value>You can close this. The download carries on on your PC.</value></data>
   <data name="VoiceCancelDownload" xml:space="preserve"><value>Cancel download</value></data>
@@ -859,21 +856,10 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>Detailed</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>Not available</value></data>
   <data name="Reply" xml:space="preserve"><value>Reply</value></data>
-  <data name="ReplyingTo" xml:space="preserve"><value>Replying to {0}</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>Cancel reply</value></data>
-  <data name="ReplyPlaceholder" xml:space="preserve"><value>Ask about this…</value></data>
   <data name="CommentAction" xml:space="preserve"><value>Comment</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>Comment</value></data>
-  <data name="EditComment" xml:space="preserve"><value>Edit comment</value></data>
-  <data name="CommentPlaceholder" xml:space="preserve"><value>Add a comment…</value></data>
-  <data name="CommentRemove" xml:space="preserve"><value>Remove</value></data>
-  <data name="CommentRemoveNamed" xml:space="preserve"><value>Remove comment</value></data>
-  <data name="CommentsOne" xml:space="preserve"><value>1 comment</value></data>
-  <data name="CommentsMany" xml:space="preserve"><value>{0} comments</value></data>
-  <data name="CommentsHint" xml:space="preserve"><value>Sent with your next message</value></data>
-  <data name="CommentsClear" xml:space="preserve"><value>Clear all</value></data>
-  <data name="CommentsPlaceholder" xml:space="preserve"><value>Add a message, or send your comments…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>My Lumi</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>Edit My Lumi</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>Pick my name, my face and how I talk. You can change any of it later.</value></data>
@@ -1154,4 +1140,54 @@
   <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>Stops the current step and continues this work with {0}</value></data>
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>Chat paused — your draft stays here</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>Model not recorded</value></data>
+  <data name="Chat_Placeholder" xml:space="preserve"><value>Message Lumi…</value></data>
+  <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>Ask about this…</value></data>
+  <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>Add a message, or send your comments…</value></data>
+  <data name="Chat_EditPlaceholder" xml:space="preserve"><value>Edit your message...</value></data>
+  <data name="ModelPicker_ContextBadge" xml:space="preserve"><value>{0} context</value></data>
+  <data name="Chat_CancelReply" xml:space="preserve"><value>Cancel reply (Esc)</value></data>
+  <data name="Chat_CommentsHint" xml:space="preserve"><value>Sent with your next message</value></data>
+  <data name="Chat_CommentsClear" xml:space="preserve"><value>Clear all</value></data>
+  <data name="Chat_CommentEdit" xml:space="preserve"><value>Edit comment</value></data>
+  <data name="Chat_CommentRemoveTooltip" xml:space="preserve"><value>Remove comment</value></data>
+  <data name="Chat_ReplyingTo" xml:space="preserve"><value>Replying to {0}</value></data>
+  <data name="Chat_CommentsOne" xml:space="preserve"><value>1 comment</value></data>
+  <data name="Chat_CommentsMany" xml:space="preserve"><value>{0} comments</value></data>
+  <data name="Chat_EditTitle" xml:space="preserve"><value>Editing message</value></data>
+  <data name="Chat_EditCancel" xml:space="preserve"><value>Cancel editing</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Chat_EditStatus" xml:space="preserve"><value>Sending replaces this message and everything after it.</value></data>
+  <data name="Chat_EditSubmit" xml:space="preserve"><value>Update &amp; resend</value></data>
+  <data name="Chat_PreparingEditedResend" xml:space="preserve"><value>Preparing edited message…</value></data>
+  <data name="MyLumi_EditSubmit" xml:space="preserve"><value>Save edit</value></data>
+  <data name="MyLumi_EditingTitle" xml:space="preserve"><value>Editing message</value></data>
+  <data name="MyLumi_CancelEdit" xml:space="preserve"><value>Cancel edit</value></data>
+  <data name="DragDrop_Hint" xml:space="preserve"><value>Drop files to attach</value></data>
+  <data name="DragDrop_Subhint" xml:space="preserve"><value>Files will be added to your message</value></data>
+  <data name="Git_FromBranch" xml:space="preserve"><value>· from</value></data>
+  <data name="Git_LocalShortcut" xml:space="preserve"><value>Ctrl+Alt+L</value></data>
+  <data name="Git_WorktreeShortcut" xml:space="preserve"><value>Ctrl+Alt+W</value></data>
+  <data name="Git_LocalChoiceChanges" xml:space="preserve"><value>Your folder, with its {0}</value></data>
+  <data name="Voice_SetupTitle" xml:space="preserve"><value>Set up voice typing</value></data>
+  <data name="Voice_SetupDownload" xml:space="preserve"><value>Download and start</value></data>
+  <data name="Voice_SetupLater" xml:space="preserve"><value>Not now</value></data>
+  <data name="Voice_DownloadTitle" xml:space="preserve"><value>Setting up voice typing…</value></data>
+  <data name="Voice_DownloadProgress" xml:space="preserve"><value>{0} of {1} MB · Listening starts as soon as it's ready</value></data>
+  <data name="Voice_OpenSettings" xml:space="preserve"><value>Microphone settings</value></data>
+  <data name="Voice_Dismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="Voice_NoSpeechTitle" xml:space="preserve"><value>Didn't catch that</value></data>
+  <data name="Voice_NoSpeechBody" xml:space="preserve"><value>Lumi didn't hear any words. Try again, a little closer to the microphone.</value></data>
+  <data name="Voice_SilentTitle" xml:space="preserve"><value>Lumi isn't hearing anything</value></data>
+  <data name="Voice_SilentBody" xml:space="preserve"><value>Your microphone sent only silence. It may be muted or blocked.</value></data>
+  <data name="Voice_MicrophoneTitle" xml:space="preserve"><value>Lumi can't use your microphone</value></data>
+  <data name="Voice_FailedTitle" xml:space="preserve"><value>Voice typing stopped</value></data>
+  <data name="Voice_FailedBody" xml:space="preserve"><value>Something went wrong while listening. The text you already have is safe.</value></data>
+  <data name="Voice_DownloadFailedTitle" xml:space="preserve"><value>Couldn't download voice typing</value></data>
+  <data name="App_Name" xml:space="preserve"><value>Lumi</value></data>
+  <data name="External_SectionYours" xml:space="preserve"><value>Yours</value></data>
+  <data name="External_SidebarHeading" xml:space="preserve"><value>From plugins &amp; Copilot</value></data>
+  <data name="Library_Time_JustNow" xml:space="preserve"><value>just now</value></data>
+  <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>{0}m ago</value></data>
+  <data name="Library_Time_HoursAgo" xml:space="preserve"><value>{0}h ago</value></data>
+  <data name="Library_Time_DaysAgo" xml:space="preserve"><value>{0}d ago</value></data>
 </root>

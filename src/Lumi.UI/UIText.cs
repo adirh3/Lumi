@@ -32,6 +32,21 @@ public static class UIText
         minutes %= 60;
         return minutes == 0 ? Format("Chat_DurationHours", hours) : Format("Chat_DurationHoursMinutes", hours, minutes);
     }
+
+    /// <summary>"Just now", "9m ago", "3h ago", "2d ago", then the day.</summary>
+    public static string Ago(DateTimeOffset timestamp)
+    {
+        var age = DateTimeOffset.Now - timestamp;
+        if (age < TimeSpan.FromMinutes(1))
+            return Lookup("Library_Time_JustNow");
+        if (age < TimeSpan.FromHours(1))
+            return Format("Library_Time_MinutesAgo", (int)age.TotalMinutes);
+        if (age < TimeSpan.FromDays(1))
+            return Format("Library_Time_HoursAgo", (int)age.TotalHours);
+        if (age < TimeSpan.FromDays(7))
+            return Format("Library_Time_DaysAgo", (int)age.TotalDays);
+        return timestamp.ToString(age < TimeSpan.FromDays(365) ? "MMM d" : "MMM d, yyyy", CultureInfo.CurrentCulture);
+    }
 }
 
 /// <summary>A shared template's text: <c>{ui:Str ShowDiff}</c>.</summary>

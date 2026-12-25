@@ -21,12 +21,13 @@ public sealed partial class MobileChatViewModel
 
     /// <summary>A message's actions are in use: its menu, or the editor its Edit opened.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen),
+        nameof(IsComposerEditing))]
     [NotifyCanExecuteChangedFor(nameof(SaveMessageEditCommand))]
     private bool _isMessageActionsOpen;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen), nameof(IsComposerEditing))]
     [NotifyCanExecuteChangedFor(nameof(SaveMessageEditCommand))]
     private bool _isEditingMessage;
 
@@ -78,7 +79,7 @@ public sealed partial class MobileChatViewModel
     /// <summary>The editor sheet; dismissing it ends the message's actions.</summary>
     public bool IsMessageEditorOpen
     {
-        get => IsMessageActionsOpen && IsEditingMessage;
+        get => IsMessageActionsOpen && IsEditingMessage && !ShowsLikePc;
         set
         {
             if (!value && IsMessageEditorOpen)
@@ -137,7 +138,11 @@ public sealed partial class MobileChatViewModel
     }
 
     [RelayCommand]
-    private void CancelMessageEdit() => CloseMessageActions();
+    private void CancelMessageEdit()
+    {
+        CloseMessageActions();
+        ReturnToComposer();
+    }
 
     private bool CanSaveMessageEdit() => IsMessageActionsOpen && IsEditingMessage
         && CanEditSelectedMessage && EditedMessageText.Trim().Length > 0;
@@ -159,7 +164,7 @@ public sealed partial class MobileChatViewModel
         _messageEditRequestId = requestId;
         _submittedMessageEditText = text;
         IsSavingMessageEdit = true;
-        MessageActionError = null;
+        ShowMessageEditError(null);
 
         var result = await SendMessageEditAsync(chatId, user.Id, text, requestId);
         if (!IsCurrentHost(host) || _surfaceActivationGeneration != activation
@@ -171,7 +176,7 @@ public sealed partial class MobileChatViewModel
         {
             if (!IsAmbiguousFailure(result))
                 _messageEditRequestId = null;
-            MessageActionError = result.Error ?? Strings.Get("MessageEditFailed");
+            ShowMessageEditError(result.Error ?? Strings.Get("MessageEditFailed"));
             return;
         }
 
@@ -180,14 +185,27 @@ public sealed partial class MobileChatViewModel
         MessageEditAccepted?.Invoke(chatId);
     }
 
+    private void ShowMessageEditError(string? error)
+    {
+        if (IsComposerEditing)
+            ErrorText = error;
+        else
+            MessageActionError = error;
+    }
+
     private async Task<RemoteCommandResult> SendMessageEditAsync(Guid chatId, string messageId, string text, string requestId)
     {
         try
         {
-            return await _sink.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.EditMessage)
+            var command = new RemoteCommand(RemoteProtocol.Actions.EditMessage)
             {
                 RequestId = requestId
-            }.With("chatId", chatId.ToString()).With("messageId", messageId).With("message", text));
+            }.With("chatId", chatId.ToString()).With("messageId", messageId).With("message", text);
+            // The composer shows the model, agent and tools the chat has now, so the edit goes with those, as it would on
+            // the PC. From a sheet, which shows none, it goes with what the message was first sent with.
+            if (IsComposerEditing)
+                command.With("settings", "chat");
+            return await _sink.SendCommandAsync(command);
         }
         catch (Exception ex)
         {

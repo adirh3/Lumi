@@ -13,4 +13,6 @@
   <SolidColorBrush x:Key="ChatHeader.MenuItemHover" Color="{DynamicResource Color.TextPrimary}" Opacity="0.07" />
   <SolidColorBrush x:Key="ChatHeader.MenuItemPressed" Color="{DynamicResource Color.TextPrimary}" Opacity="0.11" />
   <SolidColorBrush x:Key="ChatHeader.MenuDangerHover" Color="{DynamicResource Color.DangerDefault}" Opacity="0.12" />
+  <!-- Follow-up chips and the launchpad's capsules wear the pills' glass; hovering tints the rim with the accent. -->
+  <SolidColorBrush x:Key="FollowUp.RimHover" Color="{DynamicResource Color.AccentDefault}" Opacity="0.5" />
 </ResourceDictionary>

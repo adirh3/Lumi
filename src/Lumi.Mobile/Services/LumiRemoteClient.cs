@@ -565,6 +565,20 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             route += "&refresh=true";
         if (openTasks.Count > 0)
             route += $"&open={Uri.EscapeDataString(string.Join(',', openTasks))}";
+        return await GetChatDetailsAsync(route, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Where a new chat in a project would work. A PC that can't tell says nothing.</summary>
+    public async Task<RemoteCheckout?> GetProjectCheckoutAsync(Guid projectId, CancellationToken cancellationToken) =>
+        SupportsChatHeader && BaseUrl is { Length: > 0 }
+        && await GetChatDetailsAsync(
+            $"{RemoteProtocol.Routes.ChatDetails}?projectId={projectId}&part={RemoteChatDetails.CheckoutPart}", cancellationToken)
+            .ConfigureAwait(false) is { } details
+            ? details.Checkout
+            : null;
+
+    private async Task<RemoteChatDetails?> GetChatDetailsAsync(string route, CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + route);
         ApplyAuth(request);
         return await SendJsonAsync(request, RemoteJsonContext.Default.RemoteChatDetails, cancellationToken, isSideRequest: true)

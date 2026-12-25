@@ -1,0 +1,49 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.ReplyDraftCard"
+        x:DataType="ui:IReplyDraft"
+        Classes="composer-reply"
+        IsVisible="{Binding HasPendingReply}"
+        Margin="4,2,4,6">
+  <!-- The quote the next message replies to. Click to revisit it; Esc or × dismisses. -->
+  <Grid ColumnDefinitions="3,*,Auto">
+    <Border Classes="composer-reply-bar" />
+    <Button Grid.Column="1"
+            Classes="subtle composer-reply-body"
+            Command="{Binding JumpToPendingReplySourceCommand}"
+            ToolTip.Tip="{ui:Str Chat_ShowReplySource}"
+            AutomationProperties.Name="{Binding PendingReplyTitle}">
+      <StackPanel Spacing="2">
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <PathIcon Width="11" Height="11"
+                    VerticalAlignment="Center"
+                    Foreground="{DynamicResource Brush.AccentDefault}"
+                    Data="{x:Static sc:StrataChatMessage.ReplyIconGeometry}" />
+          <TextBlock Text="{Binding PendingReplyTitle}"
+                     FontSize="12"
+                     FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource Brush.AccentDefault}" />
+        </StackPanel>
+        <TextBlock Text="{Binding PendingReplyPreview}"
+                   FontSize="12.5"
+                   LineHeight="17"
+                   MaxLines="2"
+                   TextWrapping="Wrap"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource Brush.TextSecondary}" />
+      </StackPanel>
+    </Button>
+    <Button Grid.Column="2"
+            Classes="subtle composer-reply-close"
+            Command="{Binding CancelReplyCommand}"
+            ToolTip.Tip="{ui:Str Chat_CancelReply}"
+            AutomationProperties.Name="{ui:Str Chat_CancelReply}">
+      <PathIcon Width="9" Height="9"
+                Foreground="{DynamicResource Brush.TextTertiary}"
+                Data="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" />
+    </Button>
+  </Grid>
+</Border>

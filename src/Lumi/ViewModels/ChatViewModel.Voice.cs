@@ -4,11 +4,13 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -17,8 +19,13 @@ namespace Lumi.ViewModels;
 /// the microphone opens at once, the words heard so far show while the user speaks, and each phrase lands in the
 /// draft at a pause. Sending finishes dictation first, so nothing said is lost.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : IVoiceCards
 {
+    ICommand IVoiceCards.DownloadVoiceModelCommand => DownloadVoiceModelCommand;
+    ICommand IVoiceCards.DismissVoiceCommand => DismissVoiceCommand;
+    ICommand IVoiceCards.RetryVoiceCommand => RetryVoiceCommand;
+    ICommand IVoiceCards.OpenMicrophoneSettingsCommand => OpenMicrophoneSettingsCommand;
+
     private enum VoicePhase { Idle, Setup, Downloading, Starting, Listening, Finishing, Problem }
 
     private static readonly TimeSpan MicrophoneWaitHintDelay = TimeSpan.FromSeconds(2);
@@ -65,6 +72,8 @@ public partial class ChatViewModel
     [ObservableProperty] private bool _canOpenMicrophoneSettings;
     /// <summary>What setting voice typing up involves, with the size of this computer's model.</summary>
     [ObservableProperty] private string _voiceSetupMessage = "";
+    public string VoicePrivacyNote => Loc.Voice_SetupPrivate;
+    public string VoiceLanguagesNote => Loc.Voice_SetupOffline;
 
     /// <summary>The languages the voice bar offers first; every other one is in <see cref="MoreVoiceLanguages"/>.</summary>
     public IReadOnlyList<VoiceLanguageOption> VoiceLanguages => VoiceLanguageChoices.Suggested;
@@ -103,11 +112,6 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(MoreVoiceLanguages));
         OnPropertyChanged(nameof(SelectedVoiceLanguage));
     }
-
-    private static string? MicrophoneSettingsUri
-        => OperatingSystem.IsWindows() ? "ms-settings:privacy-microphone"
-            : OperatingSystem.IsMacOS() ? "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
-            : null;
 
     /// <summary>The composer's dictation button: starts, finishes, or answers whatever voice typing is showing.</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -183,19 +187,7 @@ public partial class ChatViewModel
     }
 
     [RelayCommand]
-    private void OpenMicrophoneSettings()
-    {
-        if (MicrophoneSettingsUri is not { } uri)
-            return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            Debug.WriteLine($"[Voice] Could not open microphone settings: {ex.Message}");
-        }
-    }
+    private void OpenMicrophoneSettings() => LocalVoiceRecorder.OpenMicrophoneSettings();
 
     private async Task BeginVoiceAsync()
     {
@@ -393,7 +385,7 @@ public partial class ChatViewModel
         VoiceProblemDetail = kind is VoiceInputErrorKind.NoSpeech or VoiceInputErrorKind.Silent ? "" : detail;
         IsVoiceMicrophoneProblem = kind is VoiceInputErrorKind.Microphone or VoiceInputErrorKind.Silent;
         IsVoiceNoSpeech = kind == VoiceInputErrorKind.NoSpeech;
-        CanOpenMicrophoneSettings = IsVoiceMicrophoneProblem && MicrophoneSettingsUri is not null;
+        CanOpenMicrophoneSettings = IsVoiceMicrophoneProblem && LocalVoiceRecorder.HasMicrophoneSettings;
         SetVoicePhase(VoicePhase.Problem);
     }
 

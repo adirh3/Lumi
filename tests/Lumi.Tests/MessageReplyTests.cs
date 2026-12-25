@@ -1111,7 +1111,7 @@ public sealed class ChatViewReplyWiringTests
                 vm.AddComment(answer.Id, "small and focused", "", "Lumi");
                 vm.AddComment(answer.Id, "Name things clearly", "Which names?", "Lumi");
                 await PumpAsync();
-                var list = view.FindControl<ItemsControl>("ComposerCommentList")!;
+                var list = view.Named<ItemsControl>("ComposerCommentList");
                 var first = vm.PendingComments[0];
 
                 // A comment that only points at its words offers to add some; clicking there edits it in place.

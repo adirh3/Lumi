@@ -32,20 +32,21 @@ public sealed class ChatPauseControlsTests
         var header = view.Descendants().Single(element => element.Name.LocalName == "StrataChatShell.Header");
         var composer = Named(view, "Composer");
         var sendAccessory = composer.Element(composer.Name.Namespace + "StrataChatComposer.SendAccessoryContent");
-
-        Assert.Equal("{Binding TogglePauseCommand}", Attribute(toggle, "Command"));
-        Assert.Equal("{Binding CanPauseChat}", Attribute(toggle, "IsVisible"));
-        // A quiet tool like the microphone, so Stop stays the one disc beside it.
-        Assert.Contains("composer-tool", Attribute(toggle, "Classes")!.Split(' '));
         Assert.NotNull(sendAccessory);
         Assert.Contains(sendAccessory, toggle.Ancestors());
+
+        var button = LoadView("../../Lumi.UI/Controls/PauseButton.axaml").Root!;
+        Assert.Equal("{Binding PauseChatCommand}", Attribute(button, "Command"));
+        Assert.Equal("{Binding CanPauseChat}", Attribute(button, "IsVisible"));
+        // A quiet tool like the microphone, so Stop stays the one disc beside it.
+        Assert.Contains("composer-tool", Attribute(button, "Classes")!.Split(' '));
         Assert.DoesNotContain(view.Descendants(),
             element => (string?)element.Attribute(Xaml + "Name") == "CodingStrip");
         Assert.DoesNotContain(header.Descendants(),
             element => Attribute(element, "Command") == "{Binding TogglePauseCommand}"
                        || Attribute(element, "Command") == "{Binding ResumeChatCommand}");
-        AssertAccessibleButton(toggle, "{loc:Str Chat_Pause}");
-        Assert.Equal("{loc:Str Chat_PauseTooltip}", Attribute(toggle, "ToolTip.Tip"));
+        AssertAccessibleButton(button, "{ui:Str Chat_Pause}");
+        Assert.Equal("{ui:Str Chat_PauseTooltip}", Attribute(button, "ToolTip.Tip"));
     }
 
     [Fact]

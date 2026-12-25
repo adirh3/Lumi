@@ -306,6 +306,7 @@
   <!-- The native editor remains transparent above a glass surface and the presence light. -->
 
   <Style Selector="sc|StrataChatComposer.mobile">
+    <Setter Property="FlowDirection" Value="LeftToRight" />
     <Setter Property="ClipToBounds" Value="False" />
   </Style>
 
@@ -358,94 +359,14 @@
     <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
   </Style>
 
+  <!-- As the microphone's: a 38dp disc within the target. -->
+  <Style Selector="sc|StrataChatComposer.mobile Button#PauseChatButton /template/ Border#PART_Surface">
+    <Setter Property="Margin" Value="5" />
+  </Style>
+
   <!-- The model sits beside send, as on the desktop; the row's other desktop tools are sheets here. -->
   <Style Selector="sc|StrataChatComposer.mobile /template/ WrapPanel#PART_SecondaryActions">
     <Setter Property="HorizontalAlignment" Value="Right" />
-  </Style>
-
-  <!--
-    Send: the desktop's orb in the composer's line glyphs. Lumi's gradient when there is something to
-    send, a quiet disc when there isn't, and to stop while Lumi works the quiet disc a shade stronger,
-    with its square in the theme's own ink, ringed by a slow breath. Strata's touch default is a
-    dimmed accent disc with filled glyphs.
-  -->
-  <Style Selector="sc|StrataChatComposer.mobile /template/ Viewbox#PART_SendGlyphs">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile /template/ Panel#PART_OrbGlyphs">
-    <Setter Property="IsVisible" Value="True" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:busy:not(:steer) /template/ sc|StrataLineIcon#PART_OrbSendIcon">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Border#PART_OrbStopIcon">
-    <Setter Property="IsVisible" Value="True" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:stop-send /template/ sc|StrataLineIcon#PART_OrbStopSendIcon">
-    <Setter Property="IsVisible" Value="True" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile /template/ Button#PART_SendButton /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReadyHover}" />
-  </Style>
-  <!-- Quiet too while the PC has yet to confirm the chat on screen: a draft can be written, and nothing goes. -->
-  <Style Selector="sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton,
-                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton">
-    <Setter Property="Opacity" Value="1" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile:empty:not(:busy):not(:can-send-without-prompt) /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile.awaits-pc:not(:busy) /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbIdle}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton">
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbStop}" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <!-- The breath sits just outside the 38dp disc, not around the whole 48dp target. -->
-  <Style Selector="sc|StrataChatComposer.mobile /template/ Border#PART_SendHalo">
-    <Setter Property="Margin" Value="2" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:busy:not(:steer):not(:stop-send) /template/ Border#PART_SendHalo">
-    <Setter Property="IsVisible" Value="True" />
-    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
-  </Style>
-  <!-- Dictating: send keeps its place under the thumb as the check that finishes, on Lumi's gradient whatever else is
-       going on (an empty draft, Lumi working). The microphone beside it is the warm disc that is recording. -->
-  <Style Selector="sc|StrataChatComposer.mobile:recording /template/ Button#PART_SendButton">
-    <Setter Property="Opacity" Value="1" />
-    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:recording /template/ Button#PART_SendButton /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile:recording /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface,
-                   sc|StrataChatComposer.mobile:recording /template/ Button#PART_SendButton:pressed /template/ Border#PART_Surface">
-    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbReady}" />
-    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.ComposerOrbReady}" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:recording /template/ Border#PART_SendHalo">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:recording /template/ sc|StrataLineIcon#PART_OrbSendIcon,
-                   sc|StrataChatComposer.mobile:recording /template/ sc|StrataLineIcon#PART_OrbStopSendIcon,
-                   sc|StrataChatComposer.mobile:recording /template/ Border#PART_OrbStopIcon">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="sc|StrataChatComposer.mobile:recording /template/ sc|StrataLineIcon#PART_OrbEditIcon">
-    <Setter Property="IsVisible" Value="True" />
   </Style>
 
   <Style Selector="sc|StrataTypingIndicator.mobile-working /template/ TextBlock">

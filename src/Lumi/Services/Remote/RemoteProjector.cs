@@ -11,6 +11,7 @@ using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.Services.Capabilities;
 using Lumi.Services.Sources;
 using Lumi.UI;
 using Lumi.ViewModels;
@@ -620,6 +621,7 @@ internal static class RemoteProjector
             AvailableMcps = isActive ? BuildChips(chatVm.AvailableMcpChips) : [],
             AvailableProjects = isActive ? BuildChips(chatVm.AvailableProjectChips) : [],
             HasComposerCatalogs = isActive,
+            IsWritingSuggestions = chatVm.IsWritingSuggestions(chatId),
             Suggestions = !dataStore.Data.Settings.SuggestFollowUps ? [] : isActive
                 ? new[] { chatVm.SuggestionA, chatVm.SuggestionB, chatVm.SuggestionC }
                     .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion))
@@ -664,7 +666,10 @@ internal static class RemoteProjector
                  Name = BoundRequired(chip.Name, RemoteProtocol.MobileMetadataTextLimit),
                  Glyph = BoundOptional(chip.Glyph, RemoteProtocol.MobileMetadataTextLimit),
                  Description = BoundOptional(chip.SecondaryText, RemoteProtocol.MobileMetadataTextLimit),
-                 Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit)
+                 Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit),
+                 Source = chip.SourceLabel == CapabilityOrigin.Lumi.Label
+                     ? null
+                     : BoundOptional(chip.SourceLabel, RemoteProtocol.MobileMetadataTextLimit)
              })
              .ToList();
 
@@ -3509,6 +3514,7 @@ internal static class RemoteProjector
             PlanContent = BoundOptional(status.PlanContent, RemoteProtocol.MobilePlanTextLimit),
             IsPlanOmitted = status.IsPlanOmitted,
             DetailsVersion = status.DetailsVersion,
+            IsWritingSuggestions = status.IsWritingSuggestions,
             Suggestions = BoundStrings(
                 status.Suggestions,
                 RemoteProtocol.MobileMetadataTextLimit),
@@ -3564,7 +3570,8 @@ internal static class RemoteProjector
                 Name = BoundRequired(chip.Name, RemoteProtocol.MobileMetadataTextLimit),
                 Glyph = BoundOptional(chip.Glyph, RemoteProtocol.MobileStatusValueLimit),
                 Description = BoundOptional(chip.Description, RemoteProtocol.MobileMetadataTextLimit),
-                Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit)
+                Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit),
+                Source = BoundOptional(chip.Source, RemoteProtocol.MobileMetadataTextLimit)
             })
             .ToList();
 

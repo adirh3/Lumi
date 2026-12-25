@@ -1,6 +1,7 @@
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Xunit;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -213,6 +214,70 @@ public sealed class MobileVoiceTests
         Assert.True(chat.IsRecording);
         Assert.Equal(1, microphone.Opened);
         chat.DiscardVoiceCommand.Execute(null);
+    }
+
+    [Fact]
+    public async Task InADesktopsWindow_TheComposersCardsAskAndExplain_AsTheDesktopsOwnDo()
+    {
+        var microphone = new FakeMicrophone();
+        using var _ = UseMicrophone(microphone);
+        var pc = new VoicePc { ShowsLikePc = true };
+        var state = new RemoteVoiceState { State = RemoteVoice.States.NeedsModel, DownloadBytes = 574_000_000 };
+        pc.Voice = command =>
+        {
+            if (command.Action == RemoteProtocol.Actions.InstallVoice)
+                state = new RemoteVoiceState
+                {
+                    State = RemoteVoice.States.Downloading, DownloadBytes = 574_000_000, ReceivedBytes = 287_000_000
+                };
+            return state;
+        };
+        var chat = new MobileChatViewModel(pc, action => action());
+        chat.Reset(Guid.NewGuid(), "Setup");
+        IVoiceCards cards = chat;
+
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        Assert.True(cards.IsVoiceSetupVisible);
+        Assert.Equal(Strings.Get("VoiceSetupBody", 574), cards.VoiceSetupMessage);
+        Assert.False(chat.IsVoiceSheetShown);
+        Assert.False(chat.HasOpenSheet);
+
+        // Typing instead answers the card, and so does the microphone.
+        chat.PromptText = "I'll type";
+        Assert.False(cards.IsVoiceSetupVisible);
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        Assert.True(cards.IsVoiceSetupVisible);
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        Assert.False(cards.IsVoiceSetupVisible);
+
+        // Once the model it asked for is there, it listens by itself.
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        cards.DownloadVoiceModelCommand.Execute(null);
+        Assert.True(cards.IsVoiceDownloadVisible);
+        Assert.Equal(Strings.Get("Voice_DownloadProgress", 287, 574), cards.VoiceDownloadText);
+        state = new RemoteVoiceState { State = RemoteVoice.States.Ready };
+        await WaitAsync(() => chat.IsRecording, "listening to start by itself");
+        Assert.False(cards.IsVoiceDownloadVisible);
+
+        // What went wrong stays until it is answered, and Try again starts over.
+        pc.Answer = static _ => Task.FromResult(new RemoteVoiceResult { Error = RemoteVoice.Errors.NoSpeech });
+        microphone.Speak(seconds: 1);
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        await WaitAsync(() => cards.IsVoiceProblemVisible, "the card that says nothing was heard");
+        Assert.True(cards.IsVoiceNoSpeech);
+        Assert.Equal(Strings.Get("Voice_NoSpeechTitle"), cards.VoiceProblemTitle);
+        Assert.False(chat.HasVoiceNotice);
+        cards.RetryVoiceCommand.Execute(null);
+        await WaitAsync(() => chat.IsRecording, "another try");
+        Assert.False(cards.IsVoiceProblemVisible);
+        chat.DiscardVoiceCommand.Execute(null);
+
+        microphone.StartFailure = new InvalidOperationException("In use.");
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        Assert.True(cards.IsVoiceMicrophoneProblem);
+        Assert.Equal("In use.", cards.VoiceProblemDetail);
+        cards.DismissVoiceCommand.Execute(null);
+        Assert.False(cards.IsVoiceProblemVisible);
     }
 
     [Fact]
@@ -482,8 +547,13 @@ public sealed class MobileVoiceTests
     private readonly record struct Piece(Guid Session, int Sequence, byte[] Audio, bool Final);
 
     /// <summary>A PC that turns a phone's voice into text: it answers each piece as the test says.</summary>
-    private sealed class VoicePc : IRemoteCommandSink, IRemoteVoiceSink
+    private sealed class VoicePc : IRemoteCommandSink, IRemoteVoiceSink, IRemoteActivityDetailSink
     {
+        public bool ShowsLikePc { get; init; }
+
+        public Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId) =>
+            Task.FromResult<RemoteActivityDetails?>(null);
+
         private readonly List<Piece> _pieces = [];
         private readonly List<RemoteCommand> _commands = [];
 

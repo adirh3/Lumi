@@ -1,0 +1,111 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.CommentsDraftCard"
+        x:DataType="ui:ICommentDrafts"
+        Classes="composer-comments"
+        IsVisible="{Binding HasPendingComments}"
+        Margin="4,2,4,6"
+        AutomationProperties.Name="{Binding PendingCommentsTitle}">
+  <!-- Notes on parts of Lumi's answers that go with the next message, which can be sent with nothing typed. An excerpt
+       opens its place in the conversation; the note changes in place. -->
+  <StackPanel>
+    <Grid ColumnDefinitions="Auto,*,Auto" Margin="11,6,5,2">
+      <sc:StrataLineIcon Classes="composer-comments-icon" Data="{x:Static sc:StrataIcons.ChatMessage}" />
+      <TextBlock Grid.Column="1" Classes="composer-comments-title" Margin="7,0,8,0">
+        <Run Text="{Binding PendingCommentsTitle}"
+             FontWeight="SemiBold"
+             Foreground="{DynamicResource Brush.AccentDefault}" />
+        <Run Text=" · " />
+        <Run Text="{ui:Str Chat_CommentsHint}" />
+      </TextBlock>
+      <Button x:Name="ClearCommentsButton"
+              Grid.Column="2"
+              Classes="subtle composer-comments-clear"
+              Content="{ui:Str Chat_CommentsClear}"
+              Command="{Binding ClearCommentsCommand}" />
+    </Grid>
+    <ScrollViewer MaxHeight="220"
+                  HorizontalScrollBarVisibility="Disabled"
+                  VerticalScrollBarVisibility="Auto">
+      <ItemsControl x:Name="ComposerCommentList"
+                    ItemsSource="{Binding PendingComments}"
+                    Margin="5,0,5,5">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><StackPanel Spacing="2" /></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <!-- No tooltips here: a row can leave while the pointer rests on its × (see Avalonia list pitfalls). -->
+          <DataTemplate x:DataType="ui:ICommentDraft">
+            <Border Classes="composer-comment">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <Border Classes="composer-comment-bar" Width="3" Margin="6,6,0,6"
+                        IsVisible="{Binding !IsBrowserComment}" />
+                <Border IsVisible="{Binding IsBrowserComment}" Background="{DynamicResource Brush.AccentSubtle}"
+                        MinWidth="20" Height="20" CornerRadius="10,10,10,3" Margin="4,6,0,0"
+                        VerticalAlignment="Top" Padding="4,0">
+                  <TextBlock Text="{Binding Number}" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource Brush.AccentDefault}"
+                             VerticalAlignment="Center" HorizontalAlignment="Center" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" Margin="9,6,4,7">
+                  <Button Classes="subtle composer-comment-quote"
+                          Command="{Binding ShowSourceCommand}"
+                          AutomationProperties.Name="{ui:Str Chat_ShowReplySource}">
+                    <TextBlock Classes="composer-comment-quote-text"
+                               Text="{Binding QuotePreview, StringFormat='“{0}”'}" />
+                  </Button>
+                  <Button Classes="subtle composer-comment-text"
+                          Command="{Binding EditCommand}"
+                          IsVisible="{Binding !IsEditing}"
+                          AutomationProperties.Name="{ui:Str Chat_CommentEdit}">
+                    <Panel>
+                      <TextBlock Classes="composer-comment-text-value"
+                                 Text="{Binding Text}"
+                                 IsVisible="{Binding HasText}" />
+                      <TextBlock Classes="composer-comment-text-placeholder"
+                                 Text="{ui:Str Chat_CommentPlaceholder}"
+                                 IsVisible="{Binding !HasText}" />
+                    </Panel>
+                  </Button>
+                  <ContentControl Content="{Binding EditingSelf}"
+                                  HorizontalContentAlignment="Stretch">
+                    <ContentControl.ContentTemplate>
+                      <DataTemplate x:DataType="ui:ICommentDraft">
+                        <TextBox Classes="composer-comment-editor"
+                                 Text="{Binding Draft}"
+                                 PlaceholderText="{ui:Str Chat_CommentPlaceholder}"
+                                 AutomationProperties.Name="{ui:Str Chat_CommentEdit}"
+                                 Loaded="OnEditorLoaded"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap" />
+                      </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                  </ContentControl>
+                </StackPanel>
+                <StackPanel Grid.Column="2"
+                            Classes="composer-comment-actions"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Top"
+                            Margin="0,4,4,0">
+                  <Button Classes="subtle composer-comment-action"
+                          Command="{Binding EditCommand}"
+                          IsVisible="{Binding !IsEditing}"
+                          AutomationProperties.Name="{ui:Str Chat_CommentEdit}">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
+                  </Button>
+                  <Button Classes="subtle composer-comment-action"
+                          Command="{Binding RemoveCommand}"
+                          AutomationProperties.Name="{ui:Str Chat_CommentRemoveTooltip}">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+                  </Button>
+                </StackPanel>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </StackPanel>
+</Border>

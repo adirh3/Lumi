@@ -14,7 +14,8 @@ public sealed partial class MobileChatViewModel
     {
         DisplayModel = model => DisplayModel(model) ?? (ShowsLikePc ? Strings.Get("Chat_ModelNotRecorded") : null),
         OpenActions = OpenMessageActions,
-        CanEdit = message => ShowsLikePc && !IsBusy && CanEdit(message.Id, message.Text),
+        CanEdit = message => ShowsLikePc && !IsBusy && CanEdit(message.Id, message.Text)
+            && (!IsComposerEditing || message.IsBeingEdited),
         Edit = EditMessage,
         Resend = message => _ = SendAgainAsync(message),
         Retry = error => _ = TryAgainAsync(error),
@@ -45,9 +46,18 @@ public sealed partial class MobileChatViewModel
             message.RefreshActions();
     }
 
-    /// <summary>Opens the editor on a message, without the menu that leads to it on a phone.</summary>
+    /// <summary>
+    /// Edits a message without the menu that leads to it on a phone: in the composer in a desktop's window, otherwise in
+    /// a sheet. One already being edited comes first.
+    /// </summary>
     private void EditMessage(TranscriptItemViewModel message)
     {
+        if (IsComposerEditing)
+        {
+            ReturnToComposer();
+            return;
+        }
+
         if (HasOpenSheet)
             return;
 
@@ -62,6 +72,7 @@ public sealed partial class MobileChatViewModel
         MessageActionError = null;
         IsEditingMessage = true;
         IsMessageActionsOpen = true;
+        ReturnToComposer();
     }
 
     /// <summary>Sends the message an error answered again. The error offers it again when the PC didn't take it.</summary>

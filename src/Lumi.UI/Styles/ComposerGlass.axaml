@@ -1,0 +1,18 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls">
+  <!-- ── Glass composer ──
+       The card and the pane of glass beneath the stack (ComposerEdgeMaterial) frost only while history is
+       behind them; at rest they let the presence glow through without spending GPU on a blur of nothing.
+       Neither frost adds a tint (the card's glass fill stays as it is), and frost over the empty canvas
+       looks like the canvas, so turning them on changes only the history that has slid beneath. -->
+  <Style Selector="sc|StrataChatComposer#Composer.glass:not(.frosted) /template/ sc|StrataBackdropBlur#PART_Backdrop">
+    <Setter Property="BlurRadius" Value="0" />
+  </Style>
+  <Style Selector="sc|StrataBackdropBlur#ComposerEdgeMaterial">
+    <Setter Property="BlurRadius" Value="0" />
+  </Style>
+  <Style Selector="sc|StrataChatShell:content-under-composer sc|StrataBackdropBlur#ComposerEdgeMaterial">
+    <Setter Property="BlurRadius" Value="24" />
+  </Style>
+</Styles>

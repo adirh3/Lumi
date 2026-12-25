@@ -2156,7 +2156,7 @@ public partial class TurnSummaryItem : TranscriptItem, IWorkSummary
 
 // ── File attachment display item ─────────────────────
 
-public partial class FileAttachmentItem : ObservableObject, IFileChip
+public partial class FileAttachmentItem : ObservableObject, IDraftFile
 {
     private readonly Action<string>? _removeAction;
 
@@ -2169,6 +2169,7 @@ public partial class FileAttachmentItem : ObservableObject, IFileChip
     [ObservableProperty] private bool _isPreviewable;
     [ObservableProperty] private bool _isEdited;
     Avalonia.Media.IImage? IFileChip.IconImage => IconImage;
+    ICommand IDraftFile.RemoveCommand => RemoveCommand;
 
     /// <param name="resolveIconLater">
     /// Shows the file at once and its icon a moment later, for a batch of files listed together.

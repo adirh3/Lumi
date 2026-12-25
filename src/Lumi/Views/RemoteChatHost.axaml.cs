@@ -18,6 +18,7 @@ public partial class RemoteChatHost : UserControl
                 ? session.LoadExplorerPictureAsync(block, item, cancellation)
                 : Task.FromResult<byte[]?>(null));
         AvaloniaXamlLoader.Load(this);
+        TakeFiles();
         ApplyAccent();
         // Another window can change it while this one shows the other computer.
         ResourcesChanged += (_, _) => ApplyAccent();

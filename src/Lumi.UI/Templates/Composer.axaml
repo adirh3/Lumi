@@ -1,0 +1,53 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sc="using:StrataTheme.Controls"
+                    xmlns:ui="using:Lumi.UI">
+  <!-- One line per model: name, an optional status, then cost (when the catalog reports one) and context size in fixed
+       right-aligned columns. Context stays rightmost so it lines up even when some rows have no cost. Everything else
+       that is known is in the row's tooltip. -->
+  <DataTemplate x:Key="ModelRow" x:DataType="ui:IModelRow" DataType="ui:IModelRow">
+    <Grid ColumnDefinitions="*,Auto,Auto,Auto"
+          Background="Transparent"
+          ToolTip.Tip="{Binding DetailsToolTip}"
+          ToolTip.ShowDelay="700">
+      <TextBlock TextTrimming="CharacterEllipsis">
+        <Run Text="{Binding DisplayName}" />
+        <Run Text="{Binding PinnedProviderSuffix}"
+             FontSize="11.5"
+             Foreground="{DynamicResource Brush.TextTertiary}" />
+      </TextBlock>
+      <TextBlock Grid.Column="1"
+                 Classes="model-status warning"
+                 Margin="8,0,0,0"
+                 Text="{Binding Status}"
+                 IsVisible="{Binding HasStatus}" />
+      <TextBlock Grid.Column="2"
+                 Classes="model-meta emphasis"
+                 Width="48"
+                 Margin="8,0,0,0"
+                 Text="{Binding CostBadge}"
+                 IsVisible="{Binding HasCostBadge}" />
+      <TextBlock Grid.Column="3"
+                 Classes="model-meta"
+                 Width="40"
+                 Text="{Binding ContextShort}" />
+    </Grid>
+  </DataTemplate>
+
+  <!-- The closed picker has the model's id, not its row, and nowhere near the width for the rest. -->
+  <DataTemplate x:Key="ModelName">
+    <TextBlock Text="{Binding $parent[sc:StrataModelPicker].SelectedModelDisplayName}" />
+  </DataTemplate>
+
+  <!-- A file the next message carries. -->
+  <DataTemplate x:Key="DraftFile" x:DataType="ui:IDraftFile" DataType="ui:IDraftFile">
+    <sc:StrataFileAttachment FileName="{Binding FileName}"
+                             FileSize="{Binding FileSize}"
+                             IconImage="{Binding IconImage}"
+                             Status="Completed"
+                             IsCompact="True"
+                             IsRemovable="{Binding IsRemovable}"
+                             RemoveCommand="{Binding RemoveCommand}"
+                             Margin="0,0,6,4" />
+  </DataTemplate>
+</ResourceDictionary>

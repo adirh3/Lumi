@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -9,6 +10,8 @@ namespace Lumi.Mobile.ViewModels;
 
 public sealed partial class MobileChatViewModel
 {
+    private const int OfferedChats = 20;
+
     public ObservableCollection<StrataComposerChip> AvailableChatReferences { get; } = [];
     public ObservableCollection<StrataComposerChip> ChatReferenceItems { get; } = [];
 
@@ -21,26 +24,26 @@ public sealed partial class MobileChatViewModel
             return;
         }
 
+        // Until something is typed, the chats the list already shows are the answer, without asking the PC.
+        if (string.IsNullOrWhiteSpace(query) && pages.KnownRecentChats is { Count: > 0 } known)
+        {
+            OfferChatReferences(known.Select(chat => (chat.Id, chat.Title, chat.ProjectName, chat.UpdatedAt)));
+            return;
+        }
+
         var surface = CurrentSurface;
         var activation = _surfaceActivationGeneration;
         try
         {
             await Task.Delay(120, cancellationToken);
-            var page = await pages.GetChatPageAsync(0, 20, query, null, cancellationToken);
+            var page = await pages.GetChatPageAsync(0, OfferedChats, query, null, cancellationToken);
             _post(() =>
             {
                 if (cancellationToken.IsCancellationRequested || !IsCurrentSurfaceActivation(surface, activation))
                     return;
 
-                AvailableChatReferences.Clear();
-                foreach (var chat in (page?.Groups ?? []).SelectMany(group => group.Chats))
-                {
-                    if (chat.Id != surface.ChatId)
-                        AvailableChatReferences.Add(new StrataComposerChip(
-                            string.IsNullOrWhiteSpace(chat.Title) ? Strings.Get("NewChat") : chat.Title.Trim(),
-                            "💬", SecondaryText: chat.ProjectName, Value: chat.Id.ToString(),
-                            SourceLabel: chat.UpdatedAt.LocalDateTime.ToString("g")));
-                }
+                OfferChatReferences((page?.Groups ?? []).SelectMany(group => group.Chats)
+                    .Select(chat => (chat.Id, (string?)chat.Title, chat.ProjectName, chat.UpdatedAt)));
             });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -55,6 +58,21 @@ public sealed partial class MobileChatViewModel
                     AvailableChatReferences.Clear();
             });
         }
+    }
+
+    private void OfferChatReferences(
+        IEnumerable<(Guid Id, string? Title, string? Project, DateTimeOffset UpdatedAt)> chats)
+    {
+        var chips = chats.Where(chat => chat.Id != ChatId).Take(OfferedChats)
+            .Select(chat => new StrataComposerChip(
+                string.IsNullOrWhiteSpace(chat.Title) ? Strings.Get("NewChat") : chat.Title.Trim(),
+                "💬", SecondaryText: chat.Project, Value: chat.Id.ToString(), SourceLabel: UIText.Ago(chat.UpdatedAt)))
+            .ToArray();
+        if (chips.SequenceEqual(AvailableChatReferences))
+            return;
+        AvailableChatReferences.Clear();
+        foreach (var chip in chips)
+            AvailableChatReferences.Add(chip);
     }
 
     internal RemoteChatReference[] CaptureChatReferences() =>

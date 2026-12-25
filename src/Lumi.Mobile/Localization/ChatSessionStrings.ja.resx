@@ -336,9 +336,6 @@
   <data name="LoadingConversationEllipsis" xml:space="preserve">
     <value>会話を読み込み中...</value>
   </data>
-  <data name="MessageLumi" xml:space="preserve">
-    <value>Lumi にメッセージ</value>
-  </data>
   <data name="AddFilesAndContext" xml:space="preserve">
     <value>ファイル、エージェント、スキルなどを追加</value>
   </data>
@@ -2086,12 +2083,10 @@
   <data name="VoiceListening" xml:space="preserve"><value>聞いています…</value></data>
   <data name="VoiceStarting" xml:space="preserve"><value>開始中…</value></data>
   <data name="VoiceTranscribing" xml:space="preserve"><value>文字起こし中…</value></data>
-  <data name="VoiceSetupTitle" xml:space="preserve"><value>音声入力を設定</value></data>
   <data name="VoiceSetupBody" xml:space="preserve"><value>PC が独自の音声モデルで、話した内容を文字に変換します。Lumi はそのモデルを PC に一度だけダウンロードします（{0} MB）。</value></data>
   <data name="VoiceSetupLocal" xml:space="preserve"><value>クラウドではなく、PC で文字に変換</value></data>
   <data name="VoiceSetupLanguages" xml:space="preserve"><value>99 言語に対応</value></data>
   <data name="VoiceDownloadToPc" xml:space="preserve"><value>PC にダウンロード</value></data>
-  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>音声入力を設定中…</value></data>
   <data name="VoiceDownloadProgress" xml:space="preserve"><value>PC に {0} / {1} MB ダウンロード済み</value></data>
   <data name="VoiceDownloadContinues" xml:space="preserve"><value>閉じても大丈夫です。ダウンロードは PC で続きます。</value></data>
   <data name="VoiceCancelDownload" xml:space="preserve"><value>ダウンロードをキャンセル</value></data>
@@ -2129,21 +2124,10 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>詳細</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>利用できません</value></data>
   <data name="Reply" xml:space="preserve"><value>返信</value></data>
-  <data name="ReplyingTo" xml:space="preserve"><value>{0} に返信中</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>返信をキャンセル</value></data>
-  <data name="ReplyPlaceholder" xml:space="preserve"><value>これについて質問…</value></data>
   <data name="CommentAction" xml:space="preserve"><value>コメント</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>コメント</value></data>
-  <data name="EditComment" xml:space="preserve"><value>コメントを編集</value></data>
-  <data name="CommentPlaceholder" xml:space="preserve"><value>コメントを追加…</value></data>
-  <data name="CommentRemove" xml:space="preserve"><value>削除</value></data>
-  <data name="CommentRemoveNamed" xml:space="preserve"><value>コメントを削除</value></data>
-  <data name="CommentsOne" xml:space="preserve"><value>コメント 1 件</value></data>
-  <data name="CommentsMany" xml:space="preserve"><value>コメント {0} 件</value></data>
-  <data name="CommentsHint" xml:space="preserve"><value>次のメッセージと一緒に送信されます</value></data>
-  <data name="CommentsClear" xml:space="preserve"><value>すべてクリア</value></data>
-  <data name="CommentsPlaceholder" xml:space="preserve"><value>メッセージを追加するか、コメントを送信…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>マイ Lumi</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>マイ Lumi を編集</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>名前と顔、話し方を選んでね。あとからいつでも変えられます。</value></data>
@@ -2424,4 +2408,54 @@
   <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>現在のステップを止めて、{0} でこの作業を続けます</value></data>
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>チャットを一時停止中 — 下書きは残ります</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>モデルの記録なし</value></data>
+  <data name="Chat_Placeholder" xml:space="preserve"><value>Lumi にメッセージ…</value></data>
+  <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>これについて質問…</value></data>
+  <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>メッセージを追加するか、コメントを送信…</value></data>
+  <data name="Chat_EditPlaceholder" xml:space="preserve"><value>メッセージを編集...</value></data>
+  <data name="ModelPicker_ContextBadge" xml:space="preserve"><value>コンテキスト {0}</value></data>
+  <data name="Chat_CancelReply" xml:space="preserve"><value>返信をキャンセル (Esc)</value></data>
+  <data name="Chat_CommentsHint" xml:space="preserve"><value>次のメッセージと一緒に送信されます</value></data>
+  <data name="Chat_CommentsClear" xml:space="preserve"><value>すべてクリア</value></data>
+  <data name="Chat_CommentEdit" xml:space="preserve"><value>コメントを編集</value></data>
+  <data name="Chat_CommentRemoveTooltip" xml:space="preserve"><value>コメントを削除</value></data>
+  <data name="Chat_ReplyingTo" xml:space="preserve"><value>{0} に返信中</value></data>
+  <data name="Chat_CommentsOne" xml:space="preserve"><value>コメント 1 件</value></data>
+  <data name="Chat_CommentsMany" xml:space="preserve"><value>コメント {0} 件</value></data>
+  <data name="Chat_EditTitle" xml:space="preserve"><value>メッセージを編集中</value></data>
+  <data name="Chat_EditCancel" xml:space="preserve"><value>編集をキャンセル</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>キャンセル</value></data>
+  <data name="Chat_EditStatus" xml:space="preserve"><value>送信すると、このメッセージとそれ以降のすべてが置き換えられます。</value></data>
+  <data name="Chat_EditSubmit" xml:space="preserve"><value>更新して再送信</value></data>
+  <data name="Chat_PreparingEditedResend" xml:space="preserve"><value>編集したメッセージを準備中…</value></data>
+  <data name="MyLumi_EditSubmit" xml:space="preserve"><value>編集を保存</value></data>
+  <data name="MyLumi_EditingTitle" xml:space="preserve"><value>メッセージを編集中</value></data>
+  <data name="MyLumi_CancelEdit" xml:space="preserve"><value>編集をキャンセル</value></data>
+  <data name="DragDrop_Hint" xml:space="preserve"><value>ファイルをドロップして添付</value></data>
+  <data name="DragDrop_Subhint" xml:space="preserve"><value>メッセージにファイルを追加します</value></data>
+  <data name="Git_FromBranch" xml:space="preserve"><value>· 元:</value></data>
+  <data name="Git_LocalShortcut" xml:space="preserve"><value>Ctrl+Alt+L</value></data>
+  <data name="Git_WorktreeShortcut" xml:space="preserve"><value>Ctrl+Alt+W</value></data>
+  <data name="Git_LocalChoiceChanges" xml:space="preserve"><value>現在のフォルダー（{0} あり）</value></data>
+  <data name="Voice_SetupTitle" xml:space="preserve"><value>音声入力を設定</value></data>
+  <data name="Voice_SetupDownload" xml:space="preserve"><value>ダウンロードして開始</value></data>
+  <data name="Voice_SetupLater" xml:space="preserve"><value>後で</value></data>
+  <data name="Voice_DownloadTitle" xml:space="preserve"><value>音声入力を設定中…</value></data>
+  <data name="Voice_DownloadProgress" xml:space="preserve"><value>{0} / {1} MB · 準備ができ次第、聞き取りを始めます</value></data>
+  <data name="Voice_OpenSettings" xml:space="preserve"><value>マイクの設定</value></data>
+  <data name="Voice_Dismiss" xml:space="preserve"><value>閉じる</value></data>
+  <data name="Voice_NoSpeechTitle" xml:space="preserve"><value>聞き取れませんでした</value></data>
+  <data name="Voice_NoSpeechBody" xml:space="preserve"><value>言葉を聞き取れませんでした。少しマイクに近づいて、もう一度お試しください。</value></data>
+  <data name="Voice_SilentTitle" xml:space="preserve"><value>音声を聞き取れません</value></data>
+  <data name="Voice_SilentBody" xml:space="preserve"><value>マイクから無音だけが届きました。ミュートやアクセス制限の可能性があります。</value></data>
+  <data name="Voice_MicrophoneTitle" xml:space="preserve"><value>マイクを使えません</value></data>
+  <data name="Voice_FailedTitle" xml:space="preserve"><value>音声入力が停止しました</value></data>
+  <data name="Voice_FailedBody" xml:space="preserve"><value>聞き取り中に問題が発生しました。入力済みのテキストは残っています。</value></data>
+  <data name="Voice_DownloadFailedTitle" xml:space="preserve"><value>音声入力をダウンロードできませんでした</value></data>
+  <data name="App_Name" xml:space="preserve"><value>Lumi</value></data>
+  <data name="External_SectionYours" xml:space="preserve"><value>自分のもの</value></data>
+  <data name="External_SidebarHeading" xml:space="preserve"><value>プラグインと Copilot から</value></data>
+  <data name="Library_Time_JustNow" xml:space="preserve"><value>たった今</value></data>
+  <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>{0} 分前</value></data>
+  <data name="Library_Time_HoursAgo" xml:space="preserve"><value>{0} 時間前</value></data>
+  <data name="Library_Time_DaysAgo" xml:space="preserve"><value>{0} 日前</value></data>
 </root>

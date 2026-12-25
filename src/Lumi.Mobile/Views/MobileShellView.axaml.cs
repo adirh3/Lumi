@@ -385,8 +385,9 @@ public partial class MobileShellView : UserControl
     }
 
     /// <summary>
-    /// A tablet with a keyboard answers the desktop's shortcuts: Ctrl+K search, Ctrl+N new chat,
-    /// Ctrl+B the chat list, Ctrl+, Settings and Ctrl+1–4 the places, in the desktop's order.
+    /// A tablet with a keyboard answers the desktop's shortcuts: Ctrl+K search, Ctrl+N new chat, Ctrl+L the
+    /// composer, Ctrl+B the chat list, Ctrl+, Settings and Ctrl+1–4 the places, in the desktop's order. On a
+    /// new chat Ctrl+Alt+L and Ctrl+Alt+W choose its checkout.
     /// </summary>
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
@@ -398,12 +399,19 @@ public partial class MobileShellView : UserControl
             return;
         }
 
-        if (e.Handled
-            || e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta)
-            || DataContext is not MobileShellViewModel { IsPaired: true } shell)
+        if (e.Handled || DataContext is not MobileShellViewModel { IsPaired: true } shell)
+            return;
+
+        if (e.KeyModifiers is (KeyModifiers.Control | KeyModifiers.Alt) or (KeyModifiers.Meta | KeyModifiers.Alt)
+            && shell is { Page: MobilePage.Chat, Chat.Header.ShowComposerCheckout: true } && e.Key is Key.L or Key.W)
         {
+            (e.Key == Key.L ? shell.Chat.Header.UseLocalCheckoutCommand : shell.Chat.Header.UseNewWorktreeCommand).Execute(null);
+            e.Handled = true;
             return;
         }
+
+        if (e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta))
+            return;
 
         switch (e.Key)
         {
@@ -412,6 +420,10 @@ public partial class MobileShellView : UserControl
                 break;
             case Key.N:
                 shell.ChatList.NewChatCommand.Execute(null);
+                break;
+            case Key.L:
+                shell.SelectPlace(MobilePlace.Chats);
+                shell.Chat.FocusComposer();
                 break;
             case Key.B:
                 if (shell.Page != MobilePage.Chat)

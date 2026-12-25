@@ -1,0 +1,59 @@
+<StackPanel xmlns="https://github.com/avaloniaui"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:lc="using:Lumi.Views.Controls"
+            xmlns:ui="using:Lumi.UI"
+            x:Class="Lumi.Views.Controls.FollowUpRow"
+            x:DataType="ui:IFollowUps">
+  <!-- Placeholders while a reply's suggestions are being written -->
+  <StackPanel x:Name="SuggestionLoadingRow"
+              Orientation="Horizontal"
+              Margin="4,0,4,8" Spacing="8"
+              IsVisible="{Binding IsSuggestionsGenerating}"
+              IsHitTestVisible="False">
+    <Border Classes="suggestion-pill pill-a" Width="132" />
+    <Border Classes="suggestion-pill pill-b" Width="168" />
+    <Border Classes="suggestion-pill pill-c" Width="116" />
+  </StackPanel>
+
+  <!-- One row that never wraps. When the three don't fit, the longest trim, and only a trimmed chip offers its full text
+       in a tip. A click sends one, a right-click puts it in the composer to change first. -->
+  <lc:FitRowPanel x:Name="SuggestionChipsRow"
+                  TextOptions.TextRenderingMode="Antialias"
+                  Spacing="8"
+                  Margin="4,0,4,8"
+                  IsVisible="{Binding HasSuggestions}">
+    <Button Classes="follow-up-chip"
+            RightTapped="OnChipRightTapped"
+            Command="{Binding SelectSuggestionCommand}"
+            CommandParameter="{Binding SuggestionA}"
+            AutomationProperties.Name="{Binding SuggestionA}"
+            IsVisible="{Binding SuggestionA, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
+        <Path Classes="follow-up-glyph" />
+        <TextBlock Grid.Column="1" Classes="follow-up-text" Text="{Binding SuggestionA}" />
+      </Grid>
+    </Button>
+    <Button Classes="follow-up-chip"
+            RightTapped="OnChipRightTapped"
+            Command="{Binding SelectSuggestionCommand}"
+            CommandParameter="{Binding SuggestionB}"
+            AutomationProperties.Name="{Binding SuggestionB}"
+            IsVisible="{Binding SuggestionB, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
+        <Path Classes="follow-up-glyph" />
+        <TextBlock Grid.Column="1" Classes="follow-up-text" Text="{Binding SuggestionB}" />
+      </Grid>
+    </Button>
+    <Button Classes="follow-up-chip"
+            RightTapped="OnChipRightTapped"
+            Command="{Binding SelectSuggestionCommand}"
+            CommandParameter="{Binding SuggestionC}"
+            AutomationProperties.Name="{Binding SuggestionC}"
+            IsVisible="{Binding SuggestionC, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7">
+        <Path Classes="follow-up-glyph" />
+        <TextBlock Grid.Column="1" Classes="follow-up-text" Text="{Binding SuggestionC}" />
+      </Grid>
+    </Button>
+  </lc:FitRowPanel>
+</StackPanel>

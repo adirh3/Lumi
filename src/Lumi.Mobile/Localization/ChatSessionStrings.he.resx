@@ -130,7 +130,6 @@
   <data name="ReturnToLatest" xml:space="preserve"><value>חזרה לפעילות האחרונה</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>טוען את השיחה</value></data>
   <data name="LoadingConversationEllipsis" xml:space="preserve"><value>טוען את השיחה...</value></data>
-  <data name="MessageLumi" xml:space="preserve"><value>הודעה ל־Lumi</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>הוספת קבצים, סוכן, כישורים ועוד</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>מוסיף את זה להודעה שלך</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>הוספה</value></data>
@@ -816,12 +815,10 @@
   <data name="VoiceListening" xml:space="preserve"><value>מקשיב…</value></data>
   <data name="VoiceStarting" xml:space="preserve"><value>מתחיל…</value></data>
   <data name="VoiceTranscribing" xml:space="preserve"><value>מתמלל…</value></data>
-  <data name="VoiceSetupTitle" xml:space="preserve"><value>הגדרת הקלדה קולית</value></data>
   <data name="VoiceSetupBody" xml:space="preserve"><value>המחשב שלך הופך את מה שאתה אומר לטקסט עם מודל דיבור משלו. Lumi מוריד אותו למחשב פעם אחת ({0} MB).</value></data>
   <data name="VoiceSetupLocal" xml:space="preserve"><value>התמלול נעשה במחשב שלך, לא בענן</value></data>
   <data name="VoiceSetupLanguages" xml:space="preserve"><value>מבין 99 שפות</value></data>
   <data name="VoiceDownloadToPc" xml:space="preserve"><value>הורדה למחשב</value></data>
-  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>מגדיר הקלדה קולית…</value></data>
   <data name="VoiceDownloadProgress" xml:space="preserve"><value>{0} מתוך {1} MB ירדו למחשב שלך</value></data>
   <data name="VoiceDownloadContinues" xml:space="preserve"><value>אפשר לסגור. ההורדה ממשיכה במחשב שלך.</value></data>
   <data name="VoiceCancelDownload" xml:space="preserve"><value>ביטול ההורדה</value></data>
@@ -859,21 +856,10 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>מפורטות</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>לא זמין</value></data>
   <data name="Reply" xml:space="preserve"><value>השב</value></data>
-  <data name="ReplyingTo" xml:space="preserve"><value>בתגובה ל{0}</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>לומי</value></data>
   <data name="CancelReply" xml:space="preserve"><value>ביטול התגובה</value></data>
-  <data name="ReplyPlaceholder" xml:space="preserve"><value>שאל על זה…</value></data>
   <data name="CommentAction" xml:space="preserve"><value>הערה</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>הערה</value></data>
-  <data name="EditComment" xml:space="preserve"><value>ערוך הערה</value></data>
-  <data name="CommentPlaceholder" xml:space="preserve"><value>הוסף הערה…</value></data>
-  <data name="CommentRemove" xml:space="preserve"><value>הסר</value></data>
-  <data name="CommentRemoveNamed" xml:space="preserve"><value>הסר הערה</value></data>
-  <data name="CommentsOne" xml:space="preserve"><value>הערה אחת</value></data>
-  <data name="CommentsMany" xml:space="preserve"><value>{0} הערות</value></data>
-  <data name="CommentsHint" xml:space="preserve"><value>יישלחו עם ההודעה הבאה שלך</value></data>
-  <data name="CommentsClear" xml:space="preserve"><value>נקה הכול</value></data>
-  <data name="CommentsPlaceholder" xml:space="preserve"><value>הוסף הודעה, או שלח את ההערות…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>Lumi שלי</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>עריכת Lumi שלי</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>בחרו לי שם, פנים ואת הדרך שבה אני מדבר. אפשר לשנות הכול גם אחר כך.</value></data>
@@ -1154,4 +1140,54 @@
   <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>עוצר את השלב הנוכחי וממשיך את העבודה עם {0}</value></data>
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>הצ׳אט מושהה — הטיוטה נשמרת</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>המודל לא תועד</value></data>
+  <data name="Chat_Placeholder" xml:space="preserve"><value>שלח הודעה ללומי…</value></data>
+  <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>שאל על זה…</value></data>
+  <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>הוסף הודעה, או שלח את ההערות…</value></data>
+  <data name="Chat_EditPlaceholder" xml:space="preserve"><value>ערוך את ההודעה...</value></data>
+  <data name="ModelPicker_ContextBadge" xml:space="preserve"><value>הקשר {0}</value></data>
+  <data name="Chat_CancelReply" xml:space="preserve"><value>ביטול התגובה (Esc)</value></data>
+  <data name="Chat_CommentsHint" xml:space="preserve"><value>יישלחו עם ההודעה הבאה שלך</value></data>
+  <data name="Chat_CommentsClear" xml:space="preserve"><value>נקה הכול</value></data>
+  <data name="Chat_CommentEdit" xml:space="preserve"><value>ערוך הערה</value></data>
+  <data name="Chat_CommentRemoveTooltip" xml:space="preserve"><value>הסר הערה</value></data>
+  <data name="Chat_ReplyingTo" xml:space="preserve"><value>בתגובה ל{0}</value></data>
+  <data name="Chat_CommentsOne" xml:space="preserve"><value>הערה אחת</value></data>
+  <data name="Chat_CommentsMany" xml:space="preserve"><value>{0} הערות</value></data>
+  <data name="Chat_EditTitle" xml:space="preserve"><value>עריכת הודעה</value></data>
+  <data name="Chat_EditCancel" xml:space="preserve"><value>ביטול העריכה</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>ביטול</value></data>
+  <data name="Chat_EditStatus" xml:space="preserve"><value>השליחה תחליף את ההודעה הזו ואת כל מה שאחריה.</value></data>
+  <data name="Chat_EditSubmit" xml:space="preserve"><value>עדכן ושלח מחדש</value></data>
+  <data name="Chat_PreparingEditedResend" xml:space="preserve"><value>מכין את ההודעה הערוכה…</value></data>
+  <data name="MyLumi_EditSubmit" xml:space="preserve"><value>שמירת העריכה</value></data>
+  <data name="MyLumi_EditingTitle" xml:space="preserve"><value>עריכת הודעה</value></data>
+  <data name="MyLumi_CancelEdit" xml:space="preserve"><value>ביטול עריכה</value></data>
+  <data name="DragDrop_Hint" xml:space="preserve"><value>שחרר קבצים לצירוף</value></data>
+  <data name="DragDrop_Subhint" xml:space="preserve"><value>הקבצים יצורפו להודעה שלך</value></data>
+  <data name="Git_FromBranch" xml:space="preserve"><value>· מתוך</value></data>
+  <data name="Git_LocalShortcut" xml:space="preserve"><value>Ctrl+Alt+L</value></data>
+  <data name="Git_WorktreeShortcut" xml:space="preserve"><value>Ctrl+Alt+W</value></data>
+  <data name="Git_LocalChoiceChanges" xml:space="preserve"><value>התיקייה שלך, כולל {0}</value></data>
+  <data name="Voice_SetupTitle" xml:space="preserve"><value>הגדרת הקלדה קולית</value></data>
+  <data name="Voice_SetupDownload" xml:space="preserve"><value>הורד והתחל</value></data>
+  <data name="Voice_SetupLater" xml:space="preserve"><value>לא עכשיו</value></data>
+  <data name="Voice_DownloadTitle" xml:space="preserve"><value>מגדיר הקלדה קולית…</value></data>
+  <data name="Voice_DownloadProgress" xml:space="preserve"><value>{0} מתוך {1} MB · ההאזנה תתחיל מיד כשזה יהיה מוכן</value></data>
+  <data name="Voice_OpenSettings" xml:space="preserve"><value>הגדרות מיקרופון</value></data>
+  <data name="Voice_Dismiss" xml:space="preserve"><value>סגור</value></data>
+  <data name="Voice_NoSpeechTitle" xml:space="preserve"><value>לא נקלט דיבור</value></data>
+  <data name="Voice_NoSpeechBody" xml:space="preserve"><value>Lumi לא שמע מילים. נסה שוב, קצת יותר קרוב למיקרופון.</value></data>
+  <data name="Voice_SilentTitle" xml:space="preserve"><value>Lumi לא שומע כלום</value></data>
+  <data name="Voice_SilentBody" xml:space="preserve"><value>המיקרופון שלח רק שקט. ייתכן שהוא מושתק או חסום.</value></data>
+  <data name="Voice_MicrophoneTitle" xml:space="preserve"><value>Lumi לא מצליח להשתמש במיקרופון</value></data>
+  <data name="Voice_FailedTitle" xml:space="preserve"><value>ההקלדה הקולית נעצרה</value></data>
+  <data name="Voice_FailedBody" xml:space="preserve"><value>משהו השתבש בזמן ההאזנה. הטקסט שכבר נכתב נשמר.</value></data>
+  <data name="Voice_DownloadFailedTitle" xml:space="preserve"><value>לא ניתן היה להוריד את ההקלדה הקולית</value></data>
+  <data name="App_Name" xml:space="preserve"><value>לומי</value></data>
+  <data name="External_SectionYours" xml:space="preserve"><value>שלך</value></data>
+  <data name="External_SidebarHeading" xml:space="preserve"><value>מתוספים ומ-Copilot</value></data>
+  <data name="Library_Time_JustNow" xml:space="preserve"><value>ממש עכשיו</value></data>
+  <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>לפני {0} דק׳</value></data>
+  <data name="Library_Time_HoursAgo" xml:space="preserve"><value>לפני {0} שע׳</value></data>
+  <data name="Library_Time_DaysAgo" xml:space="preserve"><value>לפני {0} ימים</value></data>
 </root>

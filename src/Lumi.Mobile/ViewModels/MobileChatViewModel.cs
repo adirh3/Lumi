@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
 using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
@@ -394,6 +395,64 @@ public sealed partial class MobileChatViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Hands one file to <paramref name="attach"/>, which uploads it, unless it is over the upload limit.
+    ///
+    /// <para>Size is checked BEFORE reading. The upload encodes as base64, so a file costs roughly 2.4x
+    /// its size in managed memory before it ever leaves the phone — reading a video first and validating
+    /// afterwards is how you turn "too big" into an OutOfMemoryException that no catch block can usefully
+    /// recover from.</para>
+    /// </summary>
+    internal async Task AttachBoundedAsync(
+        string fileName,
+        long size,
+        Func<Task<Stream>> openRead,
+        Func<string, ReadOnlyMemory<byte>, Task> attach)
+    {
+        if (size > RemoteProtocol.MaxUploadBytes)
+        {
+            ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size);
+            return;
+        }
+
+        await using var stream = await openRead();
+        var read = await MobileAttachmentReader.ReadBoundedAsync(
+            stream,
+            checked((int)RemoteProtocol.MaxUploadBytes));
+        using var buffer = read.Buffer;
+        if (read.IsTooLarge)
+        {
+            ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size: null);
+            return;
+        }
+
+        // GetBuffer avoids a second full-size copy that ToArray would make.
+        await attach(
+            fileName,
+            buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
+    }
+
+    /// <summary>
+    /// Uploads files of this computer, dropped on the chat or pasted into its composer in a desktop's window. Never throws:
+    /// one that can't be read says so in the chat.
+    /// </summary>
+    public async Task AttachFilesAsync(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                await AttachBoundedAsync(file.Name, file.Length, () => Task.FromResult<Stream>(file.OpenRead()), AttachFileAsync);
+            }
+            catch (Exception ex)
+            {
+                ErrorText = Strings.Get("AttachFileFailed");
+                Trace.TraceWarning($"[Mobile] {path} couldn't be attached: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
     /// Uploads a picked file and stages it for the next message.
     ///
     /// <para>Never throws. Its callers are <c>async void</c> event handlers, and the upload
@@ -664,10 +723,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public ObservableCollection<string> Suggestions { get; } = [];
 
     private bool _showFollowUpSuggestions = true;
-    public bool ShowFollowUpSuggestions =>
+    private bool HasFollowUps =>
         _showFollowUpSuggestions && HasChat && Suggestions.Count > 0 && !IsWorking && !IsLoading && IsLatestWindow && !IsAwaitingInput
-        && PromptText.Length == 0 && !HasAttachments && !IsUploading
         && !HasPendingSend;
+
+    /// <summary>On a phone they make room for what is being written.</summary>
+    public bool ShowFollowUpSuggestions => HasFollowUps && PromptText.Length == 0 && !HasAttachments && !IsUploading;
 
     /// <summary>The three static starters shown when the desktop has nothing more specific.</summary>
     private static ChatStarter[] DefaultStarters =>
@@ -1052,6 +1113,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>Why the last pin did not reach the PC, shown in the model sheet until it is next used.</summary>
     [ObservableProperty] private string? _modelPinError;
 
+    private bool _isListingModels;
     private long _modelCatalogRevision;
     private (long Revision, string? SelectedModel, bool CanPin, string Language) _lastBuiltModelRowsKey = (-1, null, false, "");
 
@@ -1070,7 +1132,17 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 .Where(model => FindModelRow(model) is not { } row || row.Model == model).ToArray())
                 .Select(CreateModelRow).ToList(), Strings.Get("PinnedModels"));
         var rows = sections.SelectMany(section => section.Models).Cast<ModelPickerOption>().ToList();
-        SyncRows(ModelOptions, rows);
+        // Handed models while it shows none, the composer's picker takes the first. That fills a gap in the view and is
+        // not the user's choice: taken for one, a new chat would start on whichever model the PC lists first.
+        _isListingModels = true;
+        try
+        {
+            SyncRows(ModelOptions, rows);
+        }
+        finally
+        {
+            _isListingModels = false;
+        }
         for (var i = 0; i < sections.Count; i++)
         {
             if (i >= ModelGroups.Count)
@@ -1437,7 +1509,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>Whether any modal sheet currently covers the conversation. A side panel does not.</summary>
     public bool HasOpenSheet =>
-        IsMessageActionsOpen ||
+        (IsMessageActionsOpen && !IsComposerEditing) ||
         IsCommentEditorOpen ||
         IsCommentsSheetOpen ||
         IsInteractivePickerOpen ||
@@ -1451,7 +1523,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         IsEffortSheetOpen ||
         IsAddSheetOpen ||
         IsContextPickerOpen ||
-        IsVoiceSheetOpen;
+        IsVoiceSheetShown;
 
     /// <summary>
     /// Closes the visually topmost chat sheet. The plan and an agent's work come after the pickers:
@@ -1469,7 +1541,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsCommentsSheetOpen = false;
             return true;
         }
-        if (IsMessageActionsOpen)
+        if (IsMessageActionsOpen && !IsComposerEditing)
         {
             CloseMessageActions();
             return true;
@@ -1607,6 +1679,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         if (!_restoringDraftState)
             ClearPendingRetryIfPayloadChanged();
+        if (!(IsVoiceSheetOpen && IsVoiceDownloading))
+            PutVoiceCardAway();
     }
 
     partial void OnTranscriptErrorTextChanged(string? value)
@@ -2158,6 +2232,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (_pendingConfiguration.TryGetScalar("runOptions", out _) || _pendingRetry?.RestoresRunOptions == true)
             SyncRunOptions(GetDraftRunOptions(_pendingConfiguration, _pendingRetry));
 
+        ShowNewChatConnectors();
         foreach (var skill in _pendingConfiguration.AddSkills)
             AddPendingChip(SkillChips, AvailableSkills, skill, "✦");
         foreach (var mcp in _pendingConfiguration.AddMcps)
@@ -2166,6 +2241,28 @@ public sealed partial class MobileChatViewModel : ObservableObject
             RemoveChipByName(SkillChips, skill);
         foreach (var mcp in _pendingConfiguration.RemoveMcps)
             RemoveChipByName(McpChips, mcp);
+    }
+
+    /// <summary>
+    /// The PC starts a chat with every connector it has on, so a new one shows them, less those the user took out.
+    /// </summary>
+    private void ShowNewChatConnectors()
+    {
+        if (ChatId != Guid.Empty)
+            return;
+        var wasApplyingServerState = _applyingServerState;
+        _applyingServerState = true;
+        try
+        {
+            SyncChips(McpChips,
+                WithPendingChips([.. AvailableMcps.Select(static mcp => mcp.Name)],
+                    _pendingConfiguration.AddMcps, _pendingConfiguration.RemoveMcps),
+                AvailableMcps, "⚙");
+        }
+        finally
+        {
+            _applyingServerState = wasApplyingServerState;
+        }
     }
 
     private static void AddPendingChip(
@@ -2740,6 +2837,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         RefreshOpenWork();
         FollowOpenAgent();
         Header.NotifyLiveActivity();
+        if (IsComposerEditing)
+            MarkEditedTurns();
         RefreshMessageActions();
         RefreshCompanionBubbles();
         // A local projection supplies rows and their conditional version only. Never
@@ -3039,6 +3138,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         ApplyModelSwitchStatus(status);
         Header.FollowCheckout();
 
+        IsWritingSuggestions = status.IsWritingSuggestions;
         Sync(Suggestions, status.Suggestions
             .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion))
             .Distinct(StringComparer.Ordinal)
@@ -3095,9 +3195,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 SyncRunOptions(status.RunOptions);
             if (status.HasComposerCatalogs)
             {
-                SyncCatalog(AvailableAgents, status.AvailableAgents, "◉");
-                SyncCatalog(AvailableSkills, status.AvailableSkills, "✦");
-                SyncCatalog(AvailableMcps, status.AvailableMcps, "⚙");
+                SyncCatalog(AvailableAgents, status.AvailableAgents, "◉", namesSource: true);
+                SyncCatalog(AvailableSkills, status.AvailableSkills, "✦", namesSource: true);
+                SyncCatalog(AvailableMcps, status.AvailableMcps, "⚙", isConnectors: true);
                 SyncCatalog(AvailableProjects, status.AvailableProjects, "▤");
             }
         }
@@ -3233,19 +3333,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(CanUseResearch));
         OnPropertyChanged(nameof(CanDictate));
 
-        // Handed models while nothing is selected, the composer selects the first one. That fills a
-        // gap in the view and is not the user's choice: taken for one, it outranked the PC's preferred
-        // model below and started every new chat on whichever model the PC listed first.
-        var wasApplyingServerState = _applyingServerState;
-        _applyingServerState = true;
-        try
-        {
-            Sync(AvailableModels, settings.AvailableModels);
-        }
-        finally
-        {
-            _applyingServerState = wasApplyingServerState;
-        }
+        Sync(AvailableModels, settings.AvailableModels);
 
         _modelDisplayNames.Clear();
         foreach (var entry in settings.ModelDisplayNames)
@@ -3299,6 +3387,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         RefreshEffortLevels();
         RefreshContextWindowTiers(refreshPicker: false);
+        var wasApplyingServerState = _applyingServerState;
         _applyingServerState = true;
         try
         {
@@ -3334,7 +3423,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 Description = item.Description,
                 Value = item.Id.ToString()
             }).ToList(),
-            "◉");
+            "◉", namesSource: true);
         SyncCatalog(
             AvailableSkills,
             library.Skills.Select(item => new RemoteChip
@@ -3344,7 +3433,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 Description = item.Description,
                 Value = item.Id.ToString()
             }).ToList(),
-            "✦");
+            "✦", namesSource: true);
         SyncCatalog(
             AvailableMcps,
             library.McpServers.Where(item => item.IsEnabled).Select(item => new RemoteChip
@@ -3354,7 +3443,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 Description = item.Description,
                 Value = item.Id.ToString()
             }).ToList(),
-            "⚙");
+            "⚙", isConnectors: true);
+        ShowNewChatConnectors();
         ApplyProjectCatalog(library.Projects, reconcileProjectSelection);
     }
 
@@ -3547,25 +3637,30 @@ public sealed partial class MobileChatViewModel : ObservableObject
             RefreshPickerOptions();
     }
 
+    /// <param name="namesSource">Each says where it comes from, as the PC's own list does.</param>
+    /// <param name="isConnectors">The user's own are listed apart from those of plugins and Copilot.</param>
     private static void SyncCatalog(
         ObservableCollection<StrataComposerChip> target,
         IReadOnlyList<RemoteChip> source,
-        string fallbackGlyph)
+        string fallbackGlyph,
+        bool namesSource = false,
+        bool isConnectors = false)
     {
-        if (target.Count == source.Count
-            && target.Select(static chip => (chip.Name, chip.Value))
-                .SequenceEqual(source.Select(static chip => (chip.Name, chip.Value))))
+        var chips = source.Select(chip => new StrataComposerChip(
+            chip.Name,
+            string.IsNullOrWhiteSpace(chip.Glyph) ? fallbackGlyph : chip.Glyph!,
+            SecondaryText: chip.Description,
+            Value: chip.Value,
+            SourceLabel: namesSource || isConnectors ? chip.Source ?? Strings.Get("App_Name") : null,
+            Group: !isConnectors ? null : Strings.Get(chip.Source is null ? "External_SectionYours" : "External_SidebarHeading")))
+            .ToList();
+        if (target.Select(static chip => (chip.Name, chip.Value, chip.SourceLabel))
+            .SequenceEqual(chips.Select(static chip => (chip.Name, chip.Value, chip.SourceLabel))))
             return;
 
         target.Clear();
-        foreach (var chip in source)
-        {
-            target.Add(new StrataComposerChip(
-                chip.Name,
-                string.IsNullOrWhiteSpace(chip.Glyph) ? fallbackGlyph : chip.Glyph!,
-                SecondaryText: chip.Description,
-                Value: chip.Value));
-        }
+        foreach (var chip in chips)
+            target.Add(chip);
     }
 
     /// <summary>
@@ -4613,7 +4708,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [RelayCommand]
     private Task SendFollowUpAsync(string? suggestion)
     {
-        if (!ShowFollowUpSuggestions || suggestion is null || !Suggestions.Contains(suggestion))
+        if (!(ShowsLikePc ? HasFollowUps : ShowFollowUpSuggestions) || suggestion is null || !Suggestions.Contains(suggestion))
             return Task.CompletedTask;
 
         PromptText = suggestion;
@@ -5179,7 +5274,7 @@ public sealed record ModelPickerOption(
     string? Cost = null,
     string? ContextSize = null,
     IReadOnlyList<string>? Aliases = null,
-    bool IsFusion = false) : IStrataModelOption
+    bool IsFusion = false) : IStrataModelOption, IModelRow
 {
     public IReadOnlyList<string> SelectionAliases => Aliases ?? [];
     public int SortPriority => IsFusion ? 1 : 0;
@@ -5205,6 +5300,18 @@ public sealed record ModelPickerOption(
     public string AccessibleName => string.IsNullOrWhiteSpace(Account) ? Label : $"{Label}, {Account}";
 
     public string PinActionName => Strings.Get(IsPinned ? "UnpinNamed" : "PinNamed", AccessibleName);
+
+    string IModelRow.DisplayName => Label;
+    string? IModelRow.PinnedProviderSuffix => PinnedAccount;
+    string? IModelRow.CostBadge => Cost;
+    bool IModelRow.HasCostBadge => HasCost;
+    string? IModelRow.ContextShort => ContextSize;
+    string? IModelRow.DetailsToolTip => string.Join(" · ", new[]
+        {
+            IsPinned ? Provider : null,
+            Status,
+            HasContextSize ? Strings.Get("ModelPicker_ContextBadge", ContextSize!) : null
+        }.Where(static fact => !string.IsNullOrWhiteSpace(fact))) is { Length: > 0 } details ? details : null;
 }
 
 /// <summary>One row in a picker sheet, carrying whether it is the current selection.</summary>

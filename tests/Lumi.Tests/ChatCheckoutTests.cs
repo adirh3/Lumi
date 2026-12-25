@@ -190,7 +190,7 @@ public sealed class ChatCheckoutTests
 
                     var composer = view.FindControl<StrataChatComposer>("Composer")!;
                     var chip = view.FindControl<Border>("ComposerGitChip")!;
-                    var chipChanges = view.FindControl<Button>("ComposerGitChangesButton")!;
+                    var chipChanges = view.Named<Button>("ComposerGitChangesButton");
                     var pill = view.FindControl<Panel>("HeaderGitPill")!;
                     var pillChanges = view.FindControl<Button>("HeaderGitChangesButton")!;
 
@@ -201,7 +201,7 @@ public sealed class ChatCheckoutTests
                     Assert.False(pill.IsVisible);
                     Assert.True(ProjectChip(composer).IsVisible);
 
-                    var gitButton = view.FindControl<Button>("ComposerGitButton")!;
+                    var gitButton = view.Named<Button>("ComposerGitButton");
                     var card = Assert.IsType<MenuFlyout>(gitButton.Flyout);
                     card.ShowAt(gitButton);
                     Dispatcher.UIThread.RunJobs();

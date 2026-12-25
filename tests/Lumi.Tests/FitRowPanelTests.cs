@@ -112,8 +112,7 @@ public sealed class FitRowPanelTests
                 {
                     await viewModel.LoadChatAsync(chat);
                     await WaitUntilAsync(() => !view.IsChatSurfaceLoading);
-                    var row = view.FindControl<FitRowPanel>("SuggestionChipsRow");
-                    Assert.NotNull(row);
+                    var row = view.Named<FitRowPanel>("SuggestionChipsRow");
                     var chips = row.Children.OfType<Button>().ToArray();
                     Assert.Equal(3, chips.Length);
 
@@ -146,6 +145,7 @@ public sealed class FitRowPanelTests
                     await PumpAsync();
                     Assert.False(row.IsVisible);
                     data.Settings.ShowAnimations = false;
+                    viewModel.NotifyAnimationsChanged();
                     viewModel.SuggestionA = "Show the diff";
                     viewModel.SuggestionB = "Summarize it";
                     viewModel.SuggestionC = "Open the dashboard";

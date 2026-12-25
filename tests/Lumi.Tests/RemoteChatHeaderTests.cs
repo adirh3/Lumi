@@ -116,11 +116,74 @@ public sealed class RemoteChatHeaderTests
         AssertSame<IContinuation>(pc, phone);
     });
 
+    /// <summary>What a message carries, what could be said next and what the empty composer says are worded once.</summary>
+    [Theory]
+    [InlineData("en")]
+    [InlineData("he")]
+    public Task AnotherDevicesComposerSaysWhatThisPcsDoes(string language) => RunAsync(language, () =>
+    {
+        var answer = new ChatMessage { Role = "assistant", Content = "The parser reads one token ahead.\nSo the last comment is dropped." };
+        var question = new ChatMessage { Role = "user", Content = "Why is it missing?" };
+        var chat = new Chat { Title = "Parser", Messages = [question, answer] };
+        var store = Store(new Project { Name = "Lumi" }, new LumiAgent { Name = "Coding Lumi" }, chat);
+        using var pc = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
+        foreach (var message in chat.Messages)
+            pc.Messages.Add(new ChatMessageViewModel(message));
+        var wire = new Wire(store, pc, chat);
+        var phone = new MobileChatViewModel(wire);
+        phone.Reset(chat.Id, chat.Title);
+        Show();
+
+        pc.BeginReply(answer.Id, answer.Content, isSelection: false, "Lumi");
+        OnPhone("BeginReply", answer.Id, answer.Content, false, "Lumi");
+        AssertSame<IReplyDraft>(pc, phone);
+        SamePlaceholder();
+        pc.CancelReplyCommand.Execute(null);
+        phone.CancelReplyCommand.Execute(null);
+
+        // The same words again change their comment.
+        foreach (var (words, comment) in new[] { ("one token ahead", "On purpose?"), ("one token ahead", "Since when?"), ("the last comment", "") })
+        {
+            pc.AddComment(answer.Id, words, comment, "Lumi");
+            OnPhone("ApplyComment", phone.Turns.SelectMany(static turn => turn.Items).OfType<AssistantItemViewModel>().Single(),
+                words, comment, null, false);
+            AssertSame<ICommentDrafts>(pc, phone);
+            SamePlaceholder();
+        }
+        Assert.Equal(2, phone.PendingComments.Count);
+        pc.ClearCommentsCommand.Execute(null);
+        phone.ClearCommentsCommand.Execute(null);
+
+        pc.SuggestionA = "Fix it";
+        pc.SuggestionB = "Add a test";
+        Show();
+        AssertSame<IFollowUps>(pc, phone);
+        pc.IsBusy = true;
+        Show();
+        SamePlaceholder();
+        pc.IsBusy = false;
+        chat.IsPaused = true;
+        Show();
+        SamePlaceholder();
+        chat.IsPaused = false;
+        Show();
+
+        pc.TranscriptTurns.SelectMany(static turn => turn.Items).OfType<UserMessageItem>().Single().BeginEditCommand.Execute(null);
+        phone.Turns.SelectMany(static turn => turn.Items).OfType<UserTurnItemViewModel>().Single().BeginEditCommand!.Execute(null);
+        Assert.Equal(pc.EditingMessageStatusText, ((IMessageEdit)phone).EditingMessageStatusText);
+        SamePlaceholder();
+
+        void Show() => phone.ApplyTranscript(wire.Transcript());
+        void SamePlaceholder() => Assert.Equal(pc.ComposerPlaceholder, phone.ComposerPlaceholder);
+        void OnPhone(string method, params object?[] arguments) =>
+            typeof(MobileChatViewModel).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(phone, arguments);
+    });
+
     /// <summary>A transcript copies its status field by field, so one that is new can be left behind.</summary>
     [Fact]
     public void EveryFieldOfAStatusTravelsWithTheTranscript()
     {
-        List<RemoteChip> chips = [new() { Name = "One" }];
+        List<RemoteChip> chips = [new() { Name = "One", Source = "Project" }];
         var status = new RemoteChatStatus
         {
             ChatId = Guid.NewGuid(), HasBrowser = true, IsPaused = true, IsBusy = true, IsStreaming = true, IsQuietJobRun = true,
@@ -130,7 +193,7 @@ public sealed class RemoteChatHeaderTests
             QueuedMessages = [new() { Id = Guid.NewGuid(), Text = "Next", AttachmentCount = 1, CanEdit = true, CanSteerNow = true }],
             HasUnreadMessages = true, MobileUnreadMark = Guid.NewGuid(), StatusText = "Reading", Model = "gpt-6-luna",
             ModelSwitch = RemoteModelSwitchState.AfterReply, ContextCurrentTokens = 5, ContextTokenLimit = 9,
-            CopilotUsage = new(1.5, true), PlanContent = "- [ ] One", IsPlanOmitted = true, Suggestions = ["Go on"],
+            CopilotUsage = new(1.5, true), PlanContent = "- [ ] One", IsPlanOmitted = true, Suggestions = ["Go on"], IsWritingSuggestions = true,
             Quality = "High", QualityLevels = ["Low", "High"], ContextWindowTier = "Long", ContextWindowTiers = ["Default", "Long"],
             AgentName = "Coding Lumi", AgentId = Guid.NewGuid(), AgentGlyph = "⚙", AgentSelectionVersion = new(Guid.NewGuid(), 3),
             ProjectName = "Lumi", ProjectId = Guid.NewGuid(), UsesWorktree = true, SkillNames = ["Word"], McpNames = ["GitHub"],
@@ -200,6 +263,7 @@ public sealed class RemoteChatHeaderTests
                 nameof(IContextWindow.ContextBreakdownItems) => typeof(IContextShare),
                 nameof(IQueuedSends.QueuedSends) => typeof(IQueuedSend),
                 nameof(ICheckout.WorkspaceGit) => typeof(IChangeTotals),
+                nameof(ICommentDrafts.PendingComments) => typeof(ICommentDraft),
                 _ => null
             };
             if (inner is null || value is null)
@@ -219,7 +283,8 @@ public sealed class RemoteChatHeaderTests
     }
 
     /// <summary>The PC as another device reaches it: what it sends goes through the wire's own format.</summary>
-    private sealed class Wire(DataStore store, ChatViewModel pc, Chat chat) : IRemoteCommandSink, IRemoteChatDetailsSink
+    private sealed class Wire(DataStore store, ChatViewModel pc, Chat chat)
+        : IRemoteCommandSink, IRemoteChatDetailsSink, IRemoteActivityDetailSink
     {
         private long _revision;
 
@@ -227,6 +292,9 @@ public sealed class RemoteChatHeaderTests
         public int Asked { get; private set; }
 
         public bool SupportsChatHeader => true;
+        public bool SupportsMessageEditing => true;
+        public bool SupportsRepliesAndComments => true;
+        public bool ShowsLikePc => true;
 
         public RemoteTranscript Transcript()
         {
@@ -258,6 +326,7 @@ public sealed class RemoteChatHeaderTests
                 JsonSerializer.Serialize(details, RemoteJsonContext.Default.RemoteChatDetails), RemoteJsonContext.Default.RemoteChatDetails));
         }
 
+        public Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId) => Task.FromResult<RemoteActivityDetails?>(null);
         public Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command) => Task.FromResult(new RemoteCommandResult { Ok = true });
         public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) => throw new NotSupportedException();
     }

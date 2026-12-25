@@ -32,6 +32,8 @@ public partial class ChatViewModel
 
     public bool AreAnimationsEnabled => _dataStore.Data.Settings.ShowAnimations;
 
+    internal void NotifyAnimationsChanged() => OnPropertyChanged(nameof(AreAnimationsEnabled));
+
     [ObservableProperty] private bool _sendWithEnter = true;
     [ObservableProperty] private bool _showAmbientPresence = true;
     [ObservableProperty] private bool _animatePresenceWhileWorking;

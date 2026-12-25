@@ -3207,6 +3207,26 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(0, localSends);
     }
 
+    /// <summary>A phone's edit sheet shows no model, so the message keeps its own. A composer shows the chat's.</summary>
+    [Theory]
+    [InlineData(false, "model-then")]
+    [InlineData(true, "model-now")]
+    public async Task RemoteMessageEdit_GoesWithTheChatsSettingsWhenItsComposerShowedThem(bool usesChatSettings, string expected)
+    {
+        using var host = DeferredSendHost.Create();
+        var original = new ChatMessage { Role = "user", Content = "Replace this turn.", Model = "model-then" };
+        host.Chat.Messages.Add(original);
+        host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
+        host.ViewModel.SelectedModel = "model-now";
+
+        var result = await host.ViewModel.StartExternalMessageEditAsync(
+            host.Chat, original.Id, "The corrected turn.", "phone", "edit-request", CancellationToken.None, usesChatSettings)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(result.Accepted, result.Error);
+        Assert.Equal(expected, Assert.Single(host.Chat.Messages, message => message.Role == "user").Model);
+    }
+
     [Fact]
     public async Task Stop_CoalescesRequestsAndKeepsNewSendsQueuedUntilCleanupCompletes()
     {

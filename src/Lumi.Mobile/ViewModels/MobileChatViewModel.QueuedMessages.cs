@@ -97,6 +97,8 @@ public sealed partial class MobileChatViewModel : IQueuedSends
     /// <summary>Edit put a queued message back in the composer, so the caret should follow it.</summary>
     public event Action? ComposerFocusRequested;
 
+    internal void FocusComposer() => ComposerFocusRequested?.Invoke();
+
     /// <summary>
     /// A queue request the PC turned down put its text back ahead of the draft, so typing should go on
     /// after it, without focusing the composer.

@@ -86,4 +86,9 @@
   <!-- The canvas itself, where lists rest as the desktop's sidebar does. In a desktop window it is the
        window's own material (RemoteChatHost), so what slides over something else is filled with Surface0. -->
   <SolidColorBrush x:Key="Brush.Canvas" Color="{StaticResource Color.Background}" />
+
+  <!-- Stop, while Lumi works: the composer's quiet disc a shade lifted, its square in this theme's ink. -->
+  <SolidColorBrush x:Key="Brush.ComposerOrbWorking" Color="#29FFFFFF" />
+  <SolidColorBrush x:Key="Brush.ComposerOrbWorkingHover" Color="#29FFFFFF" />
+  <SolidColorBrush x:Key="Brush.ComposerOrbWorkingForeground" Color="{StaticResource Color.TextPrimary}" />
 </ResourceDictionary>

@@ -77,4 +77,9 @@
   <x:Double x:Key="Size.BarIconAction">26</x:Double>
   <x:Double x:Key="Size.BarActionGlyph">15</x:Double>
   <x:Double x:Key="Size.BarQueueHeight">176</x:Double>
+
+  <!-- ── A tool on the composer ──
+       Pause, beside Stop: its target and what sets it off from there. -->
+  <x:Double x:Key="Size.ComposerPause">34</x:Double>
+  <Thickness x:Key="Margin.ComposerPause">0,0,6,0</Thickness>
 </ResourceDictionary>

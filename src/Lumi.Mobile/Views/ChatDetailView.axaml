@@ -20,6 +20,10 @@
              Background="Transparent">
 
   <UserControl.Resources>
+    <ResourceDictionary>
+    <ResourceDictionary.MergedDictionaries>
+      <ResourceInclude Source="avares://Lumi.UI/Templates/Composer.axaml" />
+    </ResourceDictionary.MergedDictionaries>
     <!-- As on desktop, keep each bar's rules on that bar. Otherwise Avalonia tests all of
          them against every descendant of every new message, even on a cold fling. -->
     <Styles x:Key="Chat.FrameStyles">
@@ -394,7 +398,7 @@
       <Setter Property="Padding" Value="12,0,4,0" />
       <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
     </Style>
-    <Style Selector="#ComposerLayer Button.chip-remove">
+    <Style Selector="#PendingAttachments Button.chip-remove">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Width" Value="{DynamicResource Touch.MinTarget}" />
@@ -405,7 +409,7 @@
       <Setter Property="CornerRadius" Value="24" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="#ComposerLayer Button.chip-remove:pressed">
+    <Style Selector="#PendingAttachments Button.chip-remove:pressed">
       <Setter Property="Background" Value="{DynamicResource Brush.ControlPressed}" />
     </Style>
 
@@ -1576,6 +1580,10 @@
 
     </Styles>
     <Styles x:Key="Chat.TranscriptStyles">
+    <!-- While an earlier message is edited, what sending the edit replaces fades back, as on the desktop. -->
+    <Style Selector="#Transcript views|TranscriptTurnView.replaced-by-edit">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
     <Style Selector="Button#EarlierActivityButton.transcript-nav, #NewerActivityControls Button.transcript-nav">
       <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
       <Setter Property="Padding" Value="14,8" />
@@ -1855,6 +1863,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
       </Style>
     </ControlTheme>
+    </ResourceDictionary>
   </UserControl.Resources>
 
   <UserControl.Styles>
@@ -1999,7 +2008,7 @@
                    Frame="{Binding ChatIslandFrame}"
                    Margin="{Binding ChatIslandMargin}"
                    Padding="{Binding ChatIslandPadding}">
-    <Panel x:Name="ChatIslandContent">
+    <Panel x:Name="ChatIslandContent" DragDrop.AllowDrop="{Binding IsDesktopHub}">
 
     <sc:StrataChatShell x:Name="ChatShell"
                        Classes="mobile"
@@ -2265,14 +2274,14 @@
             </ItemsControl.Template>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TranscriptTurnViewModel">
-                <views:TranscriptTurnView Margin="0,0,0,8" />
+                <views:TranscriptTurnView Margin="0,0,0,8" Classes.replaced-by-edit="{Binding IsReplacedByEdit}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
           <!-- Beside the window's own chats what Lumi is doing is the transcript's last line. On a phone it
                floats over the composer. -->
-          <sc:StrataTypingIndicator x:Name="TranscriptTyping" HorizontalAlignment="Left"
+          <sc:StrataTypingIndicator x:Name="TranscriptTyping" HorizontalAlignment="Left" Margin="0,0,0,8"
                                     Classes.bubble="{Binding Chat.IsCompanion}"
                                     Label="{Binding Chat.WorkingStatusText}"
                                     IsActive="{Binding $self.IsVisible}"
@@ -2362,16 +2371,27 @@
         <Panel x:Name="ComposerLayer">
           <Panel.Styles>
             <StaticResource ResourceKey="Chat.ContextStyles" />
+            <StyleInclude Source="avares://Lumi.UI/Styles/ComposerGlass.axaml" />
+            <StyleInclude Source="avares://Lumi.UI/Styles/Composer.axaml" />
             <StaticResource ResourceKey="Chat.ComposerStyles" />
             <StaticResource ResourceKey="Chat.QueueAndSuggestionsStyles" />
           </Panel.Styles>
         <!-- Scrim while history passes under the floating composer, which is glass of its own. It
              reaches the island's edges; the island itself keeps clear of the gesture bar and keyboard. -->
         <Panel x:Name="BottomEdgeMaterial" Classes="chrome-edge" VerticalAlignment="Bottom"
+               IsVisible="{Binding !IsDesktopHub}"
                Margin="{DynamicResource Mobile.Chat.BottomEdgeMargin}">
           <sc:StrataBackdropBlur x:Name="BottomEdgeFrost" Classes="chrome-frost" Fade="Top" FadeLength="0" />
           <Border x:Name="BottomEdgeTint" Background="{DynamicResource Brush.ChromeEdgeBottom}" />
           <Panel Height="{DynamicResource Mobile.Chat.EdgeScrimExtent}" />
+        </Panel>
+        <!-- In a desktop's window, the desktop's pane of glass instead: the column widened by its soft edge, from the
+             island's bottom up to where the newest message rests. -->
+        <Panel IsVisible="{Binding IsDesktopHub}" Width="{Binding #ComposerStack.Bounds.Width}" HorizontalAlignment="Center">
+          <sc:StrataBackdropBlur x:Name="ComposerEdgeMaterial"
+                                 Margin="-48,-20,-48,-11"
+                                 Fade="Top" FadeLength="48" HorizontalFadeLength="48"
+                                 SamplesBeyondEdges="True" />
         </Panel>
         <!-- The island carries the bottom clearance (the gesture bar, or the keyboard while it is open). -->
         <Border x:Name="ComposerInset">
@@ -2379,14 +2399,22 @@
           <StackPanel x:Name="ComposerStack" Classes.desktop="{Binding IsDesktopHub}"
                       Classes.welcome="{Binding IsWelcomeVisible}"
                       Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
-          <!-- What the PC sends once this reply finishes, then a chat that is held, as over the desktop's composer. Here
-               they float over the conversation, so each has frost of its own. -->
+          <!-- What could be said next, in a desktop's window as the desktop's own row. -->
+          <ContentControl Content="{Binding DesktopChat}">
+            <ContentControl.ContentTemplate>
+              <DataTemplate x:DataType="vm:MobileChatViewModel">
+                <lc:FollowUpRow x:Name="FollowUps" AttachedToVisualTree="OnFollowUpRowAttached" />
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
+          <!-- What the PC sends once this reply finishes, then a chat that is held, as over the desktop's composer. On a
+               phone they float over the conversation, so each has frost of its own; there the pane beneath them all is. -->
           <Panel IsVisible="{Binding Chat.HasQueuedSends}">
-            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #QueuedSendsPanel.CornerRadius}" Margin="{Binding #QueuedSendsPanel.Margin}" />
+            <sc:StrataBackdropBlur Classes="floating-frost" IsVisible="{Binding !IsDesktopHub}" CornerRadius="{Binding #QueuedSendsPanel.CornerRadius}" Margin="{Binding #QueuedSendsPanel.Margin}" />
             <lc:QueuedSendsPanel x:Name="QueuedSendsPanel" DataContext="{Binding Chat}" />
           </Panel>
-          <Panel IsVisible="{Binding Chat.ShowContinuationStatus}">
-            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #ChatPauseStatusPanel.CornerRadius}" Margin="{Binding #ChatPauseStatusPanel.Margin}" />
+          <Panel x:Name="PauseBarHost" IsVisible="{Binding Chat.ShowContinuationStatus}">
+            <sc:StrataBackdropBlur Classes="floating-frost" IsVisible="{Binding !IsDesktopHub}" CornerRadius="{Binding #ChatPauseStatusPanel.CornerRadius}" Margin="{Binding #ChatPauseStatusPanel.Margin}" />
             <lc:PauseBar x:Name="ChatPauseStatusPanel" DataContext="{Binding Chat}" />
           </Panel>
           <sc:StrataTypingIndicator x:Name="ChatTyping" Classes="mobile-working" Margin="8,0,8,8"
@@ -2402,9 +2430,24 @@
             </sc:StrataTypingIndicator.IsVisible>
           </sc:StrataTypingIndicator>
           <Panel IsVisible="{Binding Chat.HasModelSwitchNotice}">
-            <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="{Binding #ModelSwitchBar.CornerRadius}" Margin="{Binding #ModelSwitchBar.Margin}" />
+            <sc:StrataBackdropBlur Classes="floating-frost" IsVisible="{Binding !IsDesktopHub}" CornerRadius="{Binding #ModelSwitchBar.CornerRadius}" Margin="{Binding #ModelSwitchBar.Margin}" />
             <lc:ModelSwitchBar x:Name="ModelSwitchBar" DataContext="{Binding Chat}" />
           </Panel>
+          <!-- An earlier message being edited, which a phone does in a sheet. -->
+          <ContentControl Content="{Binding DesktopChat}">
+            <ContentControl.ContentTemplate>
+              <DataTemplate x:DataType="vm:MobileChatViewModel">
+                <StackPanel>
+                  <lc:MessageEditBar x:Name="ComposerEditBar" />
+                  <sc:StrataTypingIndicator x:Name="EditedResendProgress" HorizontalAlignment="Left"
+                                            IsVisible="{Binding IsSavingMessageEdit}"
+                                            IsActive="{Binding !$self.(ui:UIMotion.IsOff)}"
+                                            Label="{loc:Str Chat_PreparingEditedResend}"
+                                            AutomationProperties.Name="{loc:Str Chat_PreparingEditedResend}" />
+                </StackPanel>
+              </DataTemplate>
+            </ContentControl.ContentTemplate>
+          </ContentControl>
           <TextBlock x:Name="ModelSwitchError" Margin="12,0,12,6"
                      Text="{Binding Chat.ModelSwitchError}" TextWrapping="Wrap"
                      Foreground="{DynamicResource Brush.DangerDefault}"
@@ -2444,8 +2487,13 @@
           <ScrollViewer x:Name="FollowUpSuggestions"
                         Margin="-12,0,-12,2"
                         HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
-                        IsVisible="{Binding Chat.ShowFollowUpSuggestions}"
                         AutomationProperties.Name="{loc:Str FollowUpSuggestions}">
+            <ScrollViewer.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="!IsDesktopHub" />
+                <Binding Path="Chat.ShowFollowUpSuggestions" />
+              </MultiBinding>
+            </ScrollViewer.IsVisible>
             <ItemsControl x:Name="FollowUpSuggestionItems" Margin="12,0"
                           ItemsSource="{Binding Chat.Suggestions}">
               <ItemsControl.ItemsPanel>
@@ -2479,25 +2527,32 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-          <!-- Models are picked in the phone's own sheet. The composer fills an empty choice with the first
-               model it is given, so what it shows never goes back to the chat as if the user had picked it. -->
+          <!-- In a desktop's window it is the desktop's composer: its glass, its chips and a row of tools that open lists.
+               On a phone it is one line that grows as it is written in, and what those lists hold opens in sheets. -->
           <sc:StrataChatComposer x:Name="Composer"
-                               FlowDirection="LeftToRight"
-                               Classes="mobile"
+                               Classes.mobile="{Binding !IsDesktopHub}"
+                               Classes.glass="{Binding IsDesktopHub}"
+                               Classes.frosted="{Binding #ChatShell.IsContentUnderComposer}"
+                               Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}"
                                Classes.awaits-pc="{Binding Chat.AwaitsPc}"
-                               IsCompact="True"
+                               Classes.preparing-resend="{Binding Chat.IsSavingMessageEdit}"
+                               IsCompact="{Binding !IsDesktopHub, Mode=OneTime}"
                                MaxWidth="{DynamicResource Chat.ReadingColumnWidth}"
-                               PromptText="{Binding Chat.PromptText, Mode=TwoWay}"
-                               PreferAutoCompleteAbove="True"
+                               PromptText="{Binding Chat.ComposerText, Mode=TwoWay}"
+                               IsEditing="{Binding Chat.IsComposerEditing}"
+                               CancelEditCommand="{Binding Chat.CancelMessageEditCommand}"
+                               EditingSubmitLabel="{Binding Chat.ComposerEditSubmitLabel}"
+                               PreferAutoCompleteAbove="{Binding !IsDesktopHub}"
                                IsBusy="{Binding Chat.IsWorking}"
                                SendWithEnter="{Binding SendWithEnter}"
-                               AdvancesFillInOnSend="True"
+                               AdvancesFillInOnSend="{Binding !IsDesktopHub}"
                                SteerWhileBusy="{Binding Chat.CanSteerWhileBusy}"
-                               OffersStopInSendMenu="True"
-                               CanAttach="True"
+                               OffersStopInSendMenu="{Binding !IsDesktopHub}"
+                               CanAttach="{Binding !Chat.IsComposerEditing}"
+                               CanSendWithoutPrompt="{Binding Chat.CanSendWithoutWords}"
                                AttachCommand="{Binding Chat.PickAttachmentCommand}"
                                CanVoice="{Binding Chat.CanDictate}"
-                               HoldToDictate="True"
+                               HoldToDictate="{Binding !IsDesktopHub}"
                                IsRecording="{Binding Chat.IsRecording}"
                                VoiceCommand="{Binding Chat.ToggleVoiceCommand}"
                                VoiceCancelCommand="{Binding Chat.DiscardVoiceCommand}"
@@ -2509,16 +2564,20 @@
                                VoiceHoldHint="{loc:Str SlideToCancel}"
                                IsMessaging="{Binding Chat.IsCompanion}"
                                Placeholder="{Binding Chat.ComposerPlaceholder}"
-                               SendCommand="{Binding Chat.SendCommand}"
+                               SendCommand="{Binding Chat.ComposerSendCommand}"
                                StopCommand="{Binding Chat.StopCommand}"
                                StopAndSendCommand="{Binding Chat.StopAndSendCommand}"
                                QueueCommand="{Binding Chat.ComposerQueueCommand}"
-                               Models="{Binding Chat.AvailableModels}"
-                               SelectedModel="{Binding Chat.Model}"
-                               QualityLevels="{Binding Chat.QualityLevels}"
-                               SelectedQuality="{Binding Chat.Quality}"
-                               ContextWindowTiers="{Binding Chat.ContextWindowTiers}"
-                               SelectedContextWindowTier="{Binding Chat.ContextWindowTier}"
+                               Models="{Binding Chat.ModelOptions}"
+                               ModelItemTemplate="{StaticResource ModelRow}"
+                               SelectedModelTemplate="{StaticResource ModelName}"
+                               ModelPickerOpenedCommand="{Binding Chat.RefreshModelsCommand}"
+                               ModelPinCommand="{Binding Chat.ToggleModelPinCommand}"
+                               SelectedModel="{Binding Chat.PickedModel, Mode=TwoWay}"
+                               QualityLevels="{Binding Chat.ComposerQualityLevels}"
+                               SelectedQuality="{Binding Chat.PickedQuality, Mode=TwoWay}"
+                               ContextWindowTiers="{Binding Chat.ComposerContextTiers}"
+                               SelectedContextWindowTier="{Binding Chat.PickedContextTier, Mode=TwoWay}"
                                AgentName="{Binding Chat.AgentName, Mode=TwoWay}"
                                AgentValue="{Binding Chat.AgentValue, Mode=TwoWay}"
                                AgentGlyph="{Binding Chat.AgentGlyph}"
@@ -2532,15 +2591,10 @@
                                DraftOptions="{Binding Chat.ComposerRunOptions}"
                                DraftOptionsLabel="{loc:Str Strategy}"
                                ToggleDraftOptionCommand="{Binding Chat.ToggleRunOptionCommand}"
-                               ShowsDraftOptionChips="False"
+                               ShowsDraftOptionChips="{Binding IsDesktopHub}"
                                McpHeader="{loc:Str ConnectorsHeader}"
-                               AddFilesLabel="{loc:Str ComposerFilesPhotos}"
-                               AddRecentChatsLabel="{loc:Str RecentChats}"
-                               AddAllChatsLabel="{loc:Str AllChats}"
-                               AddSkillsLabel="{loc:Str Skills}"
-                               AddAgentsLabel="{loc:Str Agents}"
-                               AddConnectorsLabel="{loc:Str Connectors}"
-                               AddProjectLabel="{loc:Str Project}"
+                               SkillsManageCommand="{Binding ManageSkillsCommand}"
+                               McpManageCommand="{Binding ManageConnectorsCommand}"
                                McpErrorDetailsLabel="{loc:Str Details}"
                                McpCopyErrorDetailsLabel="{loc:Str CopyDetails}"
                                AvailableProjects="{Binding Chat.AvailableProjects}"
@@ -2548,26 +2602,29 @@
                                AvailableChats="{Binding Chat.AvailableChatReferences}"
                                ChatItems="{Binding Chat.ChatReferenceItems}"
                                ChatQueryChangedCommand="{Binding Chat.SearchChatReferencesCommand}"
+                               ChatsRequestedCommand="{Binding Chat.RecentChatsCommand}"
                                InlinesChatReferences="True"
                                AgentRemovedCommand="{Binding Chat.RemoveAgentCommand}"
                                ProjectRemovedCommand="{Binding Chat.RemoveProjectCommand}"
                                SkillRemovedCommand="{Binding Chat.RemoveSkillCommand}"
                                McpRemovedCommand="{Binding Chat.RemoveMcpCommand}"
                                FileQueryChangedCommand="{Binding Chat.SearchFilesCommand}"
-                               FileSelectedCommand="{Binding Chat.SelectFileCommand}">
-          <!-- A file, or comments, are a message on their own. -->
-          <sc:StrataChatComposer.CanSendWithoutPrompt>
-            <MultiBinding Converter="{x:Static BoolConverters.Or}">
-              <Binding Path="Chat.HasAttachments" />
-              <Binding Path="Chat.HasPendingComments" />
-            </MultiBinding>
-          </sc:StrataChatComposer.CanSendWithoutPrompt>
+                               FileSelectedCommand="{Binding Chat.SelectFileCommand}"
+                               StatusContent="{Binding DesktopChat}">
+          <sc:StrataChatComposer.DataTemplates>
+            <!-- Voice typing's cards, as the desktop's composer shows them. A phone asks in a sheet. -->
+            <DataTemplate x:DataType="vm:MobileChatViewModel">
+              <lc:VoiceCards x:Name="VoiceStatusCards" />
+            </DataTemplate>
+          </sc:StrataChatComposer.DataTemplates>
+
           <!-- One model affordance, as on the desktop: model, effort and context are one picker, not
                three permanent toolbar controls competing with the prompt. -->
           <sc:StrataChatComposer.LeadingContent>
               <!-- The desktop's +, on a quiet disc that answers the send orb across the composer: files
                    and photos, then an agent, project, skills and connectors. -->
               <Button x:Name="ComposerAttachButton" Classes="composer-add"
+                      IsVisible="{Binding !IsDesktopHub}"
                       AutomationProperties.Name="{loc:Str AddFilesAndContext}"
                       Command="{Binding Chat.OpenAddSheetCommand}">
                 <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" />
@@ -2576,7 +2633,6 @@
           <sc:StrataChatComposer.ToolbarContent>
               <!-- The model, beside send as on the desktop: its name and a chevron that opens the picker. -->
               <Button x:Name="ComposerModelButton" Classes="composer-model"
-                      IsVisible="{Binding !Chat.IsCompanion}"
                       AutomationProperties.Name="{Binding Chat.ModelDisplayName, StringFormat={loc:Str ModelNamed}}"
                       Command="{Binding Chat.OpenModelSheetCommand}">
                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -2584,12 +2640,108 @@
                              TextTrimming="CharacterEllipsis" MaxWidth="180" />
                   <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronDown}" />
                 </StackPanel>
+                <Button.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="!IsDesktopHub" />
+                    <Binding Path="!Chat.IsCompanion" />
+                  </MultiBinding>
+                </Button.IsVisible>
               </Button>
           </sc:StrataChatComposer.ToolbarContent>
+          <!-- A new chat's checkout, beside its project, as on the desktop. A phone chooses it in the chat's setup. -->
+          <sc:StrataChatComposer.ContextChipsContent>
+            <ContentControl Content="{Binding DesktopChat}">
+              <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:MobileChatViewModel">
+                  <lc:CheckoutChip x:Name="ComposerGitChip" DataContext="{Binding Header}">
+                    <lc:CheckoutChip.Resources>
+                      <ResourceDictionary>
+                        <ResourceDictionary.MergedDictionaries>
+                          <ResourceInclude Source="avares://Lumi.UI/Styles/HeaderPopups.axaml" />
+                        </ResourceDictionary.MergedDictionaries>
+                      </ResourceDictionary>
+                    </lc:CheckoutChip.Resources>
+                    <lc:CheckoutChip.Styles>
+                      <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
+                    </lc:CheckoutChip.Styles>
+                    <lc:CheckoutChip.Menu>
+                      <MenuFlyout x:DataType="vm:ChatHeaderViewModel"
+                                  Placement="TopEdgeAlignedLeft" HorizontalOffset="-17" VerticalOffset="8"
+                                  FlyoutPresenterTheme="{StaticResource ChatGitCardPresenter}"
+                                  ItemContainerTheme="{StaticResource ChatTitleMenuItem}">
+                        <MenuItem x:Name="ComposerGitLocalItem" ToggleType="Radio" GroupName="ComposerCheckout"
+                                  IsChecked="{Binding !IsWorktreePending, Mode=OneWay}"
+                                  Command="{Binding UseLocalCheckoutCommand}">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9" Data="{x:Static sc:StrataIcons.Monitor}" />
+                          </MenuItem.Icon>
+                          <MenuItem.Header>
+                            <StackPanel Spacing="1" Margin="0,7">
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Classes="header-card-shortcut" Text="{loc:Str Git_LocalShortcut}" />
+                                <TextBlock Classes="header-card-row-title" Text="{loc:Str Git_Local}" />
+                              </DockPanel>
+                              <TextBlock Classes="header-card-row-detail" Text="{Binding GitLocalChoiceDescription}" />
+                            </StackPanel>
+                          </MenuItem.Header>
+                        </MenuItem>
+                        <MenuItem x:Name="ComposerGitWorktreeItem" ToggleType="Radio" GroupName="ComposerCheckout"
+                                  IsChecked="{Binding IsWorktreePending, Mode=OneWay}"
+                                  Command="{Binding UseNewWorktreeCommand}">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9" Data="{x:Static sc:StrataIcons.Layers}" />
+                          </MenuItem.Icon>
+                          <MenuItem.Header>
+                            <StackPanel Spacing="1" Margin="0,7">
+                              <DockPanel>
+                                <TextBlock DockPanel.Dock="Right" Classes="header-card-shortcut" Text="{loc:Str Git_WorktreeShortcut}" />
+                                <TextBlock Classes="header-card-row-title" Text="{loc:Str Git_Worktree}" />
+                              </DockPanel>
+                              <TextBlock Classes="header-card-row-detail" Text="{loc:Str Git_WorktreeChoice}" />
+                            </StackPanel>
+                          </MenuItem.Header>
+                        </MenuItem>
+                        <Separator Margin="6" Background="{StaticResource ChatHeader.MenuDivider}" />
+                        <MenuItem Header="{loc:Str Git_RefreshTooltip}"
+                                  Command="{Binding RefreshGitStatusCommand}" IsEnabled="{Binding !IsRefreshingGitStatus}">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="1.9" Data="{x:Static sc:StrataIcons.Retry}" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                      </MenuFlyout>
+                    </lc:CheckoutChip.Menu>
+                  </lc:CheckoutChip>
+                </DataTemplate>
+              </ContentControl.ContentTemplate>
+            </ContentControl>
+          </sc:StrataChatComposer.ContextChipsContent>
+          <!-- While Lumi works, Pause sits beside Stop, as on the desktop: hold the run where it stands, or end it. -->
+          <sc:StrataChatComposer.SendAccessoryContent>
+            <lc:PauseButton x:Name="PauseChatButton" DataContext="{Binding Chat}" />
+          </sc:StrataChatComposer.SendAccessoryContent>
 
           <!-- What the message carries, then files already uploaded to the PC for it. -->
           <sc:StrataChatComposer.AttachmentContent>
-            <StackPanel>
+            <Panel>
+            <!-- As the desktop's cards in its window. While an earlier message is edited they wait with the next one. -->
+            <ContentControl Content="{Binding DesktopChat}">
+              <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:MobileChatViewModel">
+                  <StackPanel>
+                    <lc:CompanionEditCard x:Name="CompanionEditCard" />
+                    <StackPanel IsVisible="{Binding !IsComposerEditing}">
+                      <lc:ReplyDraftCard x:Name="ComposerReplyCard" />
+                      <lc:CommentsDraftCard x:Name="ComposerCommentsCard" />
+                      <sc:StrataAttachmentList ShowAddButton="False"
+                                               ItemsSource="{Binding PendingAttachmentItems}"
+                                               ItemTemplate="{StaticResource DraftFile}"
+                                               IsVisible="{Binding HasAttachments}" />
+                    </StackPanel>
+                  </StackPanel>
+                </DataTemplate>
+              </ContentControl.ContentTemplate>
+            </ContentControl>
+            <StackPanel IsVisible="{Binding !IsDesktopHub}">
             <!-- The answer the next message replies to; × lets it go. -->
             <Border x:Name="ComposerReplyBar" Classes="composer-quote" IsVisible="{Binding Chat.HasPendingReply}">
               <Grid ColumnDefinitions="3,*,Auto">
@@ -2612,7 +2764,7 @@
             <Button x:Name="ComposerCommentsBar" Classes="composer-comments"
                     IsVisible="{Binding Chat.HasPendingComments}"
                     AutomationProperties.Name="{Binding Chat.PendingCommentsTitle}"
-                    AutomationProperties.HelpText="{loc:Str CommentsHint}"
+                    AutomationProperties.HelpText="{loc:Str Chat_CommentsHint}"
                     Command="{Binding Chat.OpenCommentsCommand}">
               <Border Classes="composer-quote">
                 <Grid ColumnDefinitions="3,Auto,*,Auto">
@@ -2623,7 +2775,7 @@
                     <Run Text="{Binding Chat.PendingCommentsTitle}" FontWeight="SemiBold"
                          Foreground="{DynamicResource Brush.AccentDefault}" />
                     <Run Text=" · " />
-                    <Run Text="{loc:Str CommentsHint}" />
+                    <Run Text="{loc:Str Chat_CommentsHint}" />
                   </TextBlock>
                   <sc:StrataLineIcon Grid.Column="3" Classes="composer-comments-chevron"
                                      Data="{x:Static sc:StrataIcons.ChevronRight}" />
@@ -2746,6 +2898,7 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             </StackPanel>
+            </Panel>
           </sc:StrataChatComposer.AttachmentContent>
           </sc:StrataChatComposer>
           </StackPanel>
@@ -3040,6 +3193,15 @@
       </Canvas>
     </Panel>
     </Panel>
+    <!-- Files dragged over the chat in a desktop's window, which takes them (RemoteChatHost). -->
+    <ContentControl Content="{Binding DesktopChat}" IsHitTestVisible="False" ZIndex="100"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:MobileChatViewModel">
+          <lc:DropHint x:Name="DropOverlay" IsVisible="{Binding IsFileOver}" />
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
     </Panel>
     </layout:Island>
 
@@ -3361,7 +3523,7 @@
     -->
     <sc:StrataBottomSheet x:Name="VoiceSheet"
                           Classes="safe-area"
-                          IsOpen="{Binding Chat.IsVoiceSheetOpen, Mode=TwoWay}"
+                          IsOpen="{Binding Chat.IsVoiceSheetShown, Mode=TwoWay}"
                           Title="{Binding Chat.VoiceSheetTitle}">
       <Border x:Name="VoiceSheetSideInset">
         <Panel Margin="{DynamicResource Mobile.Sheet.ContentMargin}">
@@ -3727,14 +3889,14 @@
           </Border>
           <TextBox x:Name="CommentTextBox" Grid.Row="1" Classes="mobile native-input-text"
                    Text="{Binding Text, Mode=TwoWay}"
-                   PlaceholderText="{loc:Str CommentPlaceholder}"
+                   PlaceholderText="{loc:Str Chat_CommentPlaceholder}"
                    AutomationProperties.Name="{Binding Title}"
                    AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top"
                    MaxHeight="220" />
           <DockPanel x:Name="CommentSheetActions" Grid.Row="2">
             <Button x:Name="RemoveCommentButton" DockPanel.Dock="Left" Classes="touch subtle"
                     IsVisible="{Binding !IsNew}"
-                    Content="{loc:Str CommentRemove}"
+                    Content="{loc:Str Chat_CommentRemove}"
                     Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.RemoveEditedCommentCommand}" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
               <Button x:Name="CancelCommentButton" Classes="touch subtle"
@@ -3755,7 +3917,7 @@
                           IsOpen="{Binding Chat.IsCommentsSheetOpen, Mode=TwoWay}"
                           SheetMargin="{Binding SafeAreaSheetMargin}"
                           Title="{Binding Chat.PendingCommentsTitle}"
-                          Description="{loc:Str CommentsHint}">
+                          Description="{loc:Str Chat_CommentsHint}">
       <Border Padding="{Binding SafeAreaSides}">
         <StackPanel x:Name="CommentsSheetPanel" Spacing="8">
           <ScrollViewer MaxHeight="360" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -3767,7 +3929,7 @@
                 <DataTemplate x:DataType="vm:PendingCommentViewModel">
                   <Grid ColumnDefinitions="*,Auto">
                     <Button Classes="comment-row" behaviors:TouchScrollClickGuard.IsEnabled="True"
-                            AutomationProperties.Name="{loc:Str EditComment}"
+                            AutomationProperties.Name="{loc:Str Chat_CommentEdit}"
                             Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.EditCommentCommand}"
                             CommandParameter="{Binding}">
                       <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -3775,15 +3937,15 @@
                           <TextBlock Text="{Binding Number}" />
                         </Border>
                         <StackPanel Grid.Column="1" Spacing="2">
-                          <TextBlock Classes="comment-row-excerpt" Text="{Binding Excerpt, StringFormat='“{0}”'}" />
+                          <TextBlock Classes="comment-row-excerpt" Text="{Binding QuotePreview, StringFormat='“{0}”'}" />
                           <TextBlock Classes="comment-row-text" Text="{Binding Text}" IsVisible="{Binding HasText}" />
-                          <TextBlock Classes="comment-row-placeholder" Text="{loc:Str CommentPlaceholder}"
+                          <TextBlock Classes="comment-row-placeholder" Text="{loc:Str Chat_CommentPlaceholder}"
                                      IsVisible="{Binding !HasText}" />
                         </StackPanel>
                       </Grid>
                     </Button>
                     <Button Grid.Column="1" Classes="comment-row-remove" behaviors:TouchScrollClickGuard.IsEnabled="True"
-                            AutomationProperties.Name="{loc:Str CommentRemoveNamed}"
+                            AutomationProperties.Name="{loc:Str Chat_CommentRemoveTooltip}"
                             Command="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.RemoveCommentCommand}"
                             CommandParameter="{Binding}">
                       <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
@@ -3794,7 +3956,7 @@
             </ItemsControl>
           </ScrollViewer>
           <Button x:Name="ClearCommentsButton" Classes="touch subtle" HorizontalAlignment="Left"
-                  Content="{loc:Str CommentsClear}" Command="{Binding Chat.ClearCommentsCommand}" />
+                  Content="{loc:Str Chat_CommentsClear}" Command="{Binding Chat.ClearCommentsCommand}" />
         </StackPanel>
       </Border>
     </sc:StrataBottomSheet>

@@ -14,9 +14,10 @@ namespace Lumi.ViewModels;
 /// The floating chat header: who the chat is, what Lumi is doing right now and which agents are
 /// running. Everything here is derived from state the chat already owns.
 /// </summary>
-public partial class ChatViewModel : IChatFacts, ICheckout, IRunningWork
+public partial class ChatViewModel : IChatFacts, INewChatCheckout, IRunningWork
 {
     IChangeTotals? ICheckout.WorkspaceGit => WorkspaceGit;
+    ICommand INewChatCheckout.ShowGitChangesCommand => ShowGitChangesCommand;
     IEnumerable IRunningWork.HeaderRunningAgents => HeaderRunningAgents;
     IEnumerable IRunningWork.RunningSessionActivities => RunningSessionActivities;
     ICommand IRunningWork.StopGenerationCommand => StopGenerationCommand;

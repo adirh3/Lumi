@@ -41,6 +41,18 @@ public interface ICheckout : INotifyPropertyChanged
     IChangeTotals? WorkspaceGit { get; }
 }
 
+/// <summary>Where a chat that hasn't started will work, beside its project on the composer.</summary>
+public interface INewChatCheckout : ICheckout
+{
+    bool ShowComposerCheckout { get; }
+
+    /// <summary>It starts in a worktree that is made then, from the branch and clean.</summary>
+    bool IsWorktreePending { get; }
+    bool IsRefreshingGitStatus { get; }
+    bool ShowCheckoutChanges { get; }
+    ICommand ShowGitChangesCommand { get; }
+}
+
 /// <summary>How much changed in a checkout.</summary>
 public interface IChangeTotals
 {

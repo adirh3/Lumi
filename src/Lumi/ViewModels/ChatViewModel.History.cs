@@ -191,9 +191,13 @@ public partial class ChatViewModel
     }
 
     /// <summary>Edits an explicit remote user's turn without consuming the desktop composer's draft.</summary>
+    /// <param name="usesChatSettings">
+    /// It was edited in a composer that shows the chat's model, agent and tools, so it goes with those. Otherwise it keeps
+    /// what it was sent with.
+    /// </param>
     internal async Task<ExternalMessageStartResult> StartExternalMessageEditAsync(
         Chat chat, Guid messageId, string text, string? remoteDeviceId, string? remoteRequestId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool usesChatSettings = false)
     {
         if (CurrentChat?.Id != chat.Id)
             return ExternalMessageStartResult.Rejected(Loc.Remote_ChatSurfaceActivationFailed);
@@ -226,6 +230,8 @@ public partial class ChatViewModel
         // A phone shows a message sent with comments alone as the comments' text, so what it sends back replaces them.
         if (string.IsNullOrWhiteSpace(content.Text))
             edited.Comments = null;
+        if (usesChatSettings)
+            ApplyCurrentComposerSelectionsToMessage(edited, GetPersistedReasoningEffortPreference());
         var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         _ = RunAsync();

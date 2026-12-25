@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -33,7 +34,7 @@ using RpcMcpServer = Microsoft.Copilot.Rpc.McpServer;
 
 namespace Lumi.ViewModels;
 
-public partial class ChatViewModel : ObservableObject, IDisposable
+public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 {
     // Agentic turns write many progress updates; 200 messages reach two earlier exchanges in 99% of real turns (40 did in 77%).
     private const int SuggestionEarlierMessagesScanned = 200;
@@ -1081,13 +1082,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _selectedModel;
     [ObservableProperty] private bool _isEditingMessage;
     [ObservableProperty] private string _editingMessageStatusText = "";
-    public string ComposerPlaceholder => IsEditingMessage || IsCompanionEditing
-        ? Loc.Get("Chat_EditPlaceholder")
-        : IsRecording ? Loc.Voice_Placeholder
-        : ShowPauseStatus ? Loc.Get("Chat_PausedPlaceholder")
-        : HasPendingComments && !IsCompanionChat ? Loc.Chat_CommentsPlaceholder
-        : HasPendingReply && !IsCompanionChat ? Loc.Chat_ReplyPlaceholder
-        : IsCompanionChat ? CompanionPlaceholder : Loc.Chat_Placeholder;
+    public string ComposerPlaceholder => IsRecording && !IsEditingMessage && !IsCompanionEditing ? Loc.Voice_Placeholder
+        : IsCompanionChat && !IsCompanionEditing && !ShowPauseStatus ? CompanionPlaceholder
+        : ComposerWords.Placeholder(IsEditingMessage || IsCompanionEditing, ShowPauseStatus, HasPendingComments, HasPendingReply);
 
     partial void OnIsBusyChanging(bool value)
     {
@@ -1477,6 +1474,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         (!string.IsNullOrWhiteSpace(SuggestionA) ||
          !string.IsNullOrWhiteSpace(SuggestionB) ||
          !string.IsNullOrWhiteSpace(SuggestionC));
+
+    ICommand IFollowUps.SelectSuggestionCommand => SelectSuggestionCommand;
 
     partial void OnSuggestionAChanged(string value) => OnPropertyChanged(nameof(HasSuggestions));
     partial void OnSuggestionBChanged(string value) => OnPropertyChanged(nameof(HasSuggestions));
@@ -7112,6 +7111,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         => message.Role is "user" or "assistant"
            && MessageCommentFormatter.HasWords(message)
            && (!chat.IsCompanion || Services.MyLumi.CompanionText.ShownText(message) is not null);
+
+    internal bool IsWritingSuggestions(Guid chatId) => _suggestionGenerationInFlightChats.Contains(chatId);
 
     /// <summary>Starts writing suggestions for the chat's latest reply. True while they are being written.</summary>
     private bool QueueSuggestionGenerationForLatestAssistant(Chat chat)

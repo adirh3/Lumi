@@ -99,6 +99,27 @@ internal static partial class DroppedFileMaterializer
         return new CollectedDrop(localPaths, virtualFiles);
     }
 
+    /// <summary>The files a paste brings, as paths on this computer. None when it holds something else.</summary>
+    internal static async Task<List<string>> CollectPasteAsync(IAsyncDataTransfer dataTransfer)
+    {
+        var paths = new List<string>();
+        var virtualFiles = new List<IStorageFile>();
+        foreach (var file in await dataTransfer.TryGetFilesAsync() ?? [])
+        {
+            var path = file.TryGetLocalPath();
+            if (!string.IsNullOrWhiteSpace(path) && (File.Exists(path) || Directory.Exists(path)))
+                paths.Add(path);
+            else if (file is IStorageFile storageFile)
+                virtualFiles.Add(storageFile);
+            else
+                file.Dispose();
+        }
+
+        if (virtualFiles.Count > 0)
+            paths.AddRange(await MaterializeStorageFilesAsync(virtualFiles));
+        return paths;
+    }
+
     /// <summary>
     /// Materializes a batch of virtual <see cref="IStorageFile"/> instances into a unique drop
     /// directory on a background thread and disposes every file (including on cancellation or setup

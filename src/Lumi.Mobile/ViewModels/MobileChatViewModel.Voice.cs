@@ -53,7 +53,7 @@ public sealed partial class MobileChatViewModel
 
     /// <summary>The composer offers dictation: the PC transcribes a phone's voice, and this phone has a microphone.</summary>
     public bool CanDictate =>
-        _sink is IRemoteVoiceSink { SupportsVoice: true } && MobilePlatformServices.VoiceRecorder.IsAvailable;
+        _sink is IRemoteVoiceSink { SupportsVoice: true } && MobilePlatformServices.VoiceRecorder.IsAvailable && !IsComposerEditing;
 
     /// <summary>Dictating: starting the microphone, recording, or waiting for the PC's words.</summary>
     [ObservableProperty]
@@ -76,7 +76,7 @@ public sealed partial class MobileChatViewModel
     public bool HasVoiceNotice => !string.IsNullOrEmpty(VoiceNotice);
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet))]
+    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(IsVoiceSheetShown))]
     private bool _isVoiceSheetOpen;
 
     [ObservableProperty]
@@ -90,11 +90,11 @@ public sealed partial class MobileChatViewModel
 
     public string VoiceSheetTitle => Strings.Get(VoiceSheetMode switch
     {
-        VoiceSheetMode.Downloading => "VoiceDownloadingTitle",
+        VoiceSheetMode.Downloading => "Voice_DownloadTitle",
         VoiceSheetMode.Ready => "VoiceReadyTitle",
         VoiceSheetMode.DownloadFailed => "VoiceDownloadFailedTitle",
         VoiceSheetMode.Microphone => "VoiceMicrophoneTitle",
-        _ => "VoiceSetupTitle"
+        _ => "Voice_SetupTitle"
     });
 
     public bool IsVoiceSetUpOffered => VoiceSheetMode == VoiceSheetMode.SetUp;
@@ -122,6 +122,8 @@ public sealed partial class MobileChatViewModel
                 return;
         }
 
+        if (PutVoiceCardAway())
+            return;
         await BeginVoiceAsync();
     }
 
@@ -161,14 +163,14 @@ public sealed partial class MobileChatViewModel
             {
                 case null:
                     EndVoice();
-                    ShowVoiceNotice(Strings.Get("VoiceCantReachPc"));
+                    ShowVoiceNotice("VoiceCantReachPc");
                     return;
                 case RemoteVoice.States.Ready:
                     _voiceReadyHost = host;
                     break;
                 case RemoteVoice.States.Unavailable:
                     EndVoice();
-                    ShowVoiceNotice(Strings.Get("VoiceUnavailableOnPc"));
+                    ShowVoiceNotice("VoiceUnavailableOnPc");
                     return;
                 default:
                     EndVoice();
@@ -206,7 +208,7 @@ public sealed partial class MobileChatViewModel
         {
             // The user's attention was on the prompt: the next press starts recording.
             EndVoice();
-            ShowVoiceNotice(Strings.Get("VoiceMicrophoneAllowed"));
+            ShowVoiceNotice("VoiceMicrophoneAllowed");
             return;
         }
 
@@ -241,7 +243,7 @@ public sealed partial class MobileChatViewModel
                 }
                 else
                 {
-                    ShowVoiceNotice(Strings.Get(ex is NoMicrophoneException ? "VoiceNoMicrophone" : "VoiceMicrophoneFailed"));
+                    ShowVoiceNotice(ex is NoMicrophoneException ? "VoiceNoMicrophone" : "VoiceMicrophoneFailed", problem: ex.Message);
                 }
             }
             return;
@@ -345,7 +347,7 @@ public sealed partial class MobileChatViewModel
         if (result.IsUnreachable)
         {
             _unsentDictation = (dictation, surface, host);
-            ShowVoiceNotice(Strings.Get("VoiceUnsent"), canRetry: true);
+            ShowVoiceNotice("VoiceUnsent", canRetry: true);
             return;
         }
 
@@ -356,32 +358,42 @@ public sealed partial class MobileChatViewModel
                 OpenVoiceSheet(result.Voice);
                 break;
             case RemoteVoice.Errors.NoSpeech:
-                ShowVoiceNotice(Strings.Get("VoiceNoSpeech"));
+                ShowVoiceNotice("VoiceNoSpeech");
                 break;
             case RemoteVoice.Errors.Silent:
-                ShowVoiceNotice(Strings.Get("VoiceSilent"));
+                ShowVoiceNotice("VoiceSilent");
                 break;
             case RemoteVoice.Errors.Busy:
-                ShowVoiceNotice(Strings.Get("VoiceBusy"));
+                ShowVoiceNotice("VoiceBusy");
                 break;
             case RemoteVoice.Errors.Unavailable:
-                ShowVoiceNotice(Strings.Get("VoiceUnavailableOnPc"));
+                ShowVoiceNotice("VoiceUnavailableOnPc");
                 break;
             default:
-                ShowVoiceNotice(string.IsNullOrWhiteSpace(result.Message)
-                    ? Strings.Get("VoiceFailed")
-                    : Strings.Get("VoiceFailedWith", result.Message));
+                ShowVoiceNotice(
+                    string.IsNullOrWhiteSpace(result.Message) ? "VoiceFailed" : "VoiceFailedWith", problem: result.Message);
                 break;
         }
     }
 
-    /// <summary>Try again on a dictation the PC couldn't be reached to finish: what it heard is sent again.</summary>
+    /// <summary>
+    /// Try again: what a dictation the PC couldn't be reached to finish heard is sent again. A desktop's card offers it
+    /// for every other problem too, where it starts over.
+    /// </summary>
     [RelayCommand]
-    private void RetryVoice()
+    private Task RetryVoiceAsync()
     {
-        if (_unsentDictation is not { } unsent || IsDictating || !IsCurrentHost(unsent.Host))
-            return;
+        if (IsDictating)
+            return Task.CompletedTask;
+        if (_unsentDictation is not { } unsent)
+            return IsVoiceSheetOpen && IsVoiceDownloadFailed ? InstallVoiceModelAsync() : BeginVoiceAsync();
+        if (IsCurrentHost(unsent.Host))
+            SendUnsentDictation(unsent);
+        return Task.CompletedTask;
+    }
 
+    private void SendUnsentDictation((VoiceDictation Dictation, ChatSurfaceIdentity Surface, long Host) unsent)
+    {
         _unsentDictation = null;
         DismissVoiceNotice();
         _dictation = unsent.Dictation;
@@ -398,14 +410,23 @@ public sealed partial class MobileChatViewModel
         _voiceNoticeTimer = null;
         VoiceNotice = null;
         CanRetryVoice = false;
+        ShowVoiceProblemCard(null);
     }
 
-    private void ShowVoiceNotice(string notice, bool canRetry = false)
+    /// <param name="notice">The words' name.</param>
+    /// <param name="problem">What the system or the PC gave as the reason, for words that take it.</param>
+    private void ShowVoiceNotice(string notice, bool canRetry = false, string? problem = null)
     {
+        if (ShowsLikePc)
+        {
+            ShowVoiceProblemCard(DescribeVoiceProblem(notice, problem));
+            return;
+        }
+
         _voiceNoticeTimer?.Cancel();
         var timer = new CancellationTokenSource();
         _voiceNoticeTimer = timer;
-        VoiceNotice = notice;
+        VoiceNotice = Strings.Get(notice, problem ?? "");
         CanRetryVoice = canRetry;
         _ = HideVoiceNoticeLaterAsync(timer);
     }
@@ -443,7 +464,7 @@ public sealed partial class MobileChatViewModel
         if (_unsentDictation is { } unsent && !IsDictating
             && IsCurrentHost(unsent.Host) && IsCurrentSurface(unsent.Surface))
         {
-            ShowVoiceNotice(Strings.Get("VoiceUnsent"), canRetry: true);
+            ShowVoiceNotice("VoiceUnsent", canRetry: true);
         }
     }
 
@@ -537,11 +558,18 @@ public sealed partial class MobileChatViewModel
         VoiceDownloadPercent = state.DownloadBytes > 0
             ? Math.Clamp(state.ReceivedBytes * 100.0 / state.DownloadBytes, 0, 100)
             : 0;
-        VoiceDownloadText = Strings.Get("VoiceDownloadProgress", state.ReceivedBytes / 1_000_000, megabytes);
+        VoiceDownloadText = Strings.Get(ShowsLikePc ? "Voice_DownloadProgress" : "VoiceDownloadProgress", state.ReceivedBytes / 1_000_000, megabytes);
         switch (state.State)
         {
             case RemoteVoice.States.Ready:
                 _voiceReadyHost = Volatile.Read(ref _hostGeneration);
+                if (ShowsLikePc)
+                {
+                    // The download was asked for by the microphone, so it listens now.
+                    IsVoiceSheetOpen = false;
+                    _ = BeginVoiceAsync();
+                    break;
+                }
                 VoiceSheetMode = VoiceSheetMode.Ready;
                 break;
             case RemoteVoice.States.Downloading:
@@ -593,7 +621,10 @@ public sealed partial class MobileChatViewModel
     {
         if (!value)
             StopWatchingVoiceDownload();
+        NotifyVoiceCards();
     }
+
+    partial void OnVoiceSheetModeChanged(VoiceSheetMode value) => NotifyVoiceCards();
 
     /// <summary>While the sheet shows the download, the PC is asked how it is going once a second.</summary>
     private void WatchVoiceDownload()

@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,6 +12,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.MyLumi;
+using Lumi.UI;
 using Microsoft.Extensions.AI;
 using StrataTheme.Controls;
 
@@ -23,8 +25,10 @@ namespace Lumi.ViewModels;
 /// the user does to its bubbles (react, reply, edit, copy), and what it looks like it is doing — online,
 /// typing, checking something.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : ICompanionEdit
 {
+    ICommand ICompanionEdit.CancelCompanionEditCommand => CancelCompanionEditCommand;
+
     // The user's reactions to Lumi's messages, told to it with their next message, by chat. Shared by every
     // surface (and the phone), since the next message may be sent from any of them. UI thread only.
     private static readonly Dictionary<Guid, List<string>> CompanionNotes = new();

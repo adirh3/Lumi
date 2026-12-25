@@ -85,6 +85,9 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
     private string? _steerState;
     [ObservableProperty] private bool _canSendNow;
 
+    /// <summary>The composer holds it, to be changed and sent again.</summary>
+    [ObservableProperty] private bool _isBeingEdited;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayReply), nameof(HasReply))]
     private ReplyQuoteViewModel? _reply;
@@ -134,7 +137,6 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
     public bool HasRunOptions => RunOptions.Count > 0;
 
     public bool IsEditEnabled => _source.CanEdit?.Invoke(this) == true;
-    public bool IsBeingEdited => false;
     public ICommand? BeginEditCommand { get; }
     public ICommand? ResendCommand { get; }
     public ICommand? SendNowCommand { get; }
@@ -864,6 +866,9 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
 
     /// <summary>A turn of My Lumi, whose rows are bubbles.</summary>
     public bool IsCompanion => _companion is not null;
+
+    /// <summary>An earlier message is being edited, and sending it replaces this turn.</summary>
+    [ObservableProperty] private bool _isReplacedByEdit;
 
     internal void AdoptServerIdentity(string turnId, string userId)
     {

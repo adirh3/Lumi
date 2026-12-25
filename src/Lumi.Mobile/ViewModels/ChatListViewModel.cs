@@ -1473,4 +1473,7 @@ public interface IRemoteChatPageSink
         int offset, int limit, string? query, Guid? projectId, RemoteChatFilter filter, CancellationToken cancellationToken) =>
         filter.IsActive ? throw new NotSupportedException("This chat page source does not support filters.")
             : GetChatPageAsync(offset, limit, query, projectId, cancellationToken);
+
+    /// <summary>The latest chats already known, newest first. Empty when only the PC can say.</summary>
+    IReadOnlyList<ChatListItemViewModel> KnownRecentChats => [];
 }

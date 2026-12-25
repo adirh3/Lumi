@@ -94,8 +94,6 @@
   <StaticResource x:Key="Brush.PlacesGlass" ResourceKey="Brush.FloatingGlass" />
   <StaticResource x:Key="Brush.PlacesRim" ResourceKey="Brush.FloatingGlassRim" />
   <BoxShadows x:Key="Shadow.Places">0 1 2 0 #40000000, 0 8 20 -8 #99000000, inset 0 1 0 0 #12FFFFFF</BoxShadows>
-  <!-- Stop, while Lumi works: the composer's quiet disc a shade lifted, its square in this theme's ink. -->
-  <SolidColorBrush x:Key="Brush.ComposerOrbStop" Color="#29FFFFFF" />
 
   <!-- Popup glass, as the desktop's menus: graphite at two-thirds over a deep frost of the page, a light
        rim on the top edge, and a light dim around, so the page stays present behind the sheet. -->

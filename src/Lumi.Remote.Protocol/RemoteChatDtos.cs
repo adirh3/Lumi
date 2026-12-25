@@ -251,6 +251,10 @@ public sealed class RemoteChatStatus
 
     public List<string> Suggestions { get; set; } = [];
 
+    /// <summary>What could be said next is still being written for the latest reply.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsWritingSuggestions { get; set; }
+
     // ── Composer configuration ────────────────────────────────────────────────────────────────
     // Everything below mirrors what the desktop composer shows for the open chat, so the phone can
     // offer the same choices instead of silently inheriting whatever the PC was last set to.
@@ -360,6 +364,9 @@ public sealed class RemoteChip
     public string? Glyph { get; set; }
     public string? Description { get; set; }
     public string? Value { get; set; }
+
+    /// <summary>Where it comes from when it isn't the user's own in Lumi, such as a plugin or the project's folder.</summary>
+    public string? Source { get; set; }
 }
 
 public sealed class RemoteToolCall

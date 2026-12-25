@@ -336,9 +336,6 @@
   <data name="LoadingConversationEllipsis" xml:space="preserve">
     <value>جارٍ تحميل المحادثة...</value>
   </data>
-  <data name="MessageLumi" xml:space="preserve">
-    <value>راسل Lumi</value>
-  </data>
   <data name="AddFilesAndContext" xml:space="preserve">
     <value>إضافة ملفات ووكيل ومهارات والمزيد</value>
   </data>
@@ -2086,12 +2083,10 @@
   <data name="VoiceListening" xml:space="preserve"><value>أستمع…</value></data>
   <data name="VoiceStarting" xml:space="preserve"><value>جارٍ البدء…</value></data>
   <data name="VoiceTranscribing" xml:space="preserve"><value>جارٍ التحويل إلى نص…</value></data>
-  <data name="VoiceSetupTitle" xml:space="preserve"><value>إعداد الكتابة الصوتية</value></data>
   <data name="VoiceSetupBody" xml:space="preserve"><value>يحوّل حاسوبك ما تقوله إلى نص باستخدام نموذج كلام خاص به. ينزّله Lumi على الحاسوب مرة واحدة ({0} MB).</value></data>
   <data name="VoiceSetupLocal" xml:space="preserve"><value>يُحوَّل إلى نص على حاسوبك، لا في السحابة</value></data>
   <data name="VoiceSetupLanguages" xml:space="preserve"><value>يفهم 99 لغة</value></data>
   <data name="VoiceDownloadToPc" xml:space="preserve"><value>التنزيل على الحاسوب</value></data>
-  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>جارٍ إعداد الكتابة الصوتية…</value></data>
   <data name="VoiceDownloadProgress" xml:space="preserve"><value>تم تنزيل {0} من {1} MB على حاسوبك</value></data>
   <data name="VoiceDownloadContinues" xml:space="preserve"><value>يمكنك إغلاق هذا. يستمر التنزيل على حاسوبك.</value></data>
   <data name="VoiceCancelDownload" xml:space="preserve"><value>إلغاء التنزيل</value></data>
@@ -2129,21 +2124,10 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>مفصّل</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>غير متاح</value></data>
   <data name="Reply" xml:space="preserve"><value>رد</value></data>
-  <data name="ReplyingTo" xml:space="preserve"><value>الرد على {0}</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>إلغاء الرد</value></data>
-  <data name="ReplyPlaceholder" xml:space="preserve"><value>اسأل عن هذا…</value></data>
   <data name="CommentAction" xml:space="preserve"><value>تعليق</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>تعليق</value></data>
-  <data name="EditComment" xml:space="preserve"><value>تعديل التعليق</value></data>
-  <data name="CommentPlaceholder" xml:space="preserve"><value>أضف تعليقًا…</value></data>
-  <data name="CommentRemove" xml:space="preserve"><value>إزالة</value></data>
-  <data name="CommentRemoveNamed" xml:space="preserve"><value>إزالة التعليق</value></data>
-  <data name="CommentsOne" xml:space="preserve"><value>تعليق واحد</value></data>
-  <data name="CommentsMany" xml:space="preserve"><value>{0} تعليقات</value></data>
-  <data name="CommentsHint" xml:space="preserve"><value>ستُرسل مع رسالتك التالية</value></data>
-  <data name="CommentsClear" xml:space="preserve"><value>مسح الكل</value></data>
-  <data name="CommentsPlaceholder" xml:space="preserve"><value>أضف رسالة، أو أرسل تعليقاتك…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>Lumi الخاص بي</value></data>
   <data name="CompanionEdit" xml:space="preserve"><value>تعديل Lumi الخاص بي</value></data>
   <data name="CompanionMeetDescription" xml:space="preserve"><value>اختر اسمي ووجهي وطريقة كلامي. يمكنك تغيير أي شيء لاحقًا.</value></data>
@@ -2424,4 +2408,54 @@
   <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>يوقف الخطوة الحالية ويواصل هذا العمل باستخدام {0}</value></data>
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>المحادثة متوقفة مؤقتًا — تبقى مسودتك هنا</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>النموذج غير مسجّل</value></data>
+  <data name="Chat_Placeholder" xml:space="preserve"><value>راسل Lumi…</value></data>
+  <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>اسأل عن هذا…</value></data>
+  <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>أضف رسالة، أو أرسل تعليقاتك…</value></data>
+  <data name="Chat_EditPlaceholder" xml:space="preserve"><value>حرّر رسالتك...</value></data>
+  <data name="ModelPicker_ContextBadge" xml:space="preserve"><value>سياق {0}</value></data>
+  <data name="Chat_CancelReply" xml:space="preserve"><value>إلغاء الرد (Esc)</value></data>
+  <data name="Chat_CommentsHint" xml:space="preserve"><value>ستُرسل مع رسالتك التالية</value></data>
+  <data name="Chat_CommentsClear" xml:space="preserve"><value>مسح الكل</value></data>
+  <data name="Chat_CommentEdit" xml:space="preserve"><value>تعديل التعليق</value></data>
+  <data name="Chat_CommentRemoveTooltip" xml:space="preserve"><value>إزالة التعليق</value></data>
+  <data name="Chat_ReplyingTo" xml:space="preserve"><value>الرد على {0}</value></data>
+  <data name="Chat_CommentsOne" xml:space="preserve"><value>تعليق واحد</value></data>
+  <data name="Chat_CommentsMany" xml:space="preserve"><value>{0} تعليقات</value></data>
+  <data name="Chat_EditTitle" xml:space="preserve"><value>تحرير الرسالة</value></data>
+  <data name="Chat_EditCancel" xml:space="preserve"><value>إلغاء التحرير</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>إلغاء</value></data>
+  <data name="Chat_EditStatus" xml:space="preserve"><value>عند الإرسال، ستُستبدل هذه الرسالة وكل ما يليها.</value></data>
+  <data name="Chat_EditSubmit" xml:space="preserve"><value>تحديث وإعادة الإرسال</value></data>
+  <data name="Chat_PreparingEditedResend" xml:space="preserve"><value>جارٍ تجهيز الرسالة المعدّلة…</value></data>
+  <data name="MyLumi_EditSubmit" xml:space="preserve"><value>حفظ التعديل</value></data>
+  <data name="MyLumi_EditingTitle" xml:space="preserve"><value>تعديل الرسالة</value></data>
+  <data name="MyLumi_CancelEdit" xml:space="preserve"><value>إلغاء التعديل</value></data>
+  <data name="DragDrop_Hint" xml:space="preserve"><value>أفلت الملفات لإرفاقها</value></data>
+  <data name="DragDrop_Subhint" xml:space="preserve"><value>ستُضاف الملفات إلى رسالتك</value></data>
+  <data name="Git_FromBranch" xml:space="preserve"><value>· من</value></data>
+  <data name="Git_LocalShortcut" xml:space="preserve"><value>Ctrl+Alt+L</value></data>
+  <data name="Git_WorktreeShortcut" xml:space="preserve"><value>Ctrl+Alt+W</value></data>
+  <data name="Git_LocalChoiceChanges" xml:space="preserve"><value>مجلدك مع {0}</value></data>
+  <data name="Voice_SetupTitle" xml:space="preserve"><value>إعداد الكتابة الصوتية</value></data>
+  <data name="Voice_SetupDownload" xml:space="preserve"><value>تنزيل وبدء</value></data>
+  <data name="Voice_SetupLater" xml:space="preserve"><value>ليس الآن</value></data>
+  <data name="Voice_DownloadTitle" xml:space="preserve"><value>جارٍ إعداد الكتابة الصوتية…</value></data>
+  <data name="Voice_DownloadProgress" xml:space="preserve"><value>{0} من {1} MB · يبدأ الاستماع فور الجاهزية</value></data>
+  <data name="Voice_OpenSettings" xml:space="preserve"><value>إعدادات الميكروفون</value></data>
+  <data name="Voice_Dismiss" xml:space="preserve"><value>إغلاق</value></data>
+  <data name="Voice_NoSpeechTitle" xml:space="preserve"><value>لم ألتقط ذلك</value></data>
+  <data name="Voice_NoSpeechBody" xml:space="preserve"><value>لم يسمع Lumi كلمات. حاول مجددًا وأنت أقرب قليلًا إلى الميكروفون.</value></data>
+  <data name="Voice_SilentTitle" xml:space="preserve"><value>لا يسمع Lumi شيئًا</value></data>
+  <data name="Voice_SilentBody" xml:space="preserve"><value>أرسل ميكروفونك صمتًا فقط. قد يكون مكتومًا أو محظورًا.</value></data>
+  <data name="Voice_MicrophoneTitle" xml:space="preserve"><value>لا يستطيع Lumi استخدام ميكروفونك</value></data>
+  <data name="Voice_FailedTitle" xml:space="preserve"><value>توقفت الكتابة الصوتية</value></data>
+  <data name="Voice_FailedBody" xml:space="preserve"><value>حدث خطأ أثناء الاستماع. النص الموجود لديك آمن.</value></data>
+  <data name="Voice_DownloadFailedTitle" xml:space="preserve"><value>تعذّر تنزيل الكتابة الصوتية</value></data>
+  <data name="App_Name" xml:space="preserve"><value>Lumi</value></data>
+  <data name="External_SectionYours" xml:space="preserve"><value>خاصتك</value></data>
+  <data name="External_SidebarHeading" xml:space="preserve"><value>من الإضافات وCopilot</value></data>
+  <data name="Library_Time_JustNow" xml:space="preserve"><value>الآن</value></data>
+  <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>منذ {0} د</value></data>
+  <data name="Library_Time_HoursAgo" xml:space="preserve"><value>منذ {0} س</value></data>
+  <data name="Library_Time_DaysAgo" xml:space="preserve"><value>منذ {0} ي</value></data>
 </root>

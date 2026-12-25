@@ -80,11 +80,9 @@ public sealed partial class MobileChatViewModel
 
     public string ComposerPlaceholder => _voicePhase == VoicePhase.Transcribing ? Strings.Get("VoiceTranscribing")
         : IsRecording ? Strings.Get("VoiceListening")
-        : HasPendingReply ? Strings.Get("ReplyPlaceholder")
-        : HasPendingComments ? Strings.Get("CommentsPlaceholder")
-        : IsCompanion && CompanionFace is { } face
-        ? Strings.Get("MessageNamed", face.Name)
-        : Strings.Get("MessageLumi");
+        : IsCompanion && CompanionFace is { } face && !HasPendingReply && !IsHeld && !IsComposerEditing
+            ? Strings.Get("MessageNamed", face.Name)
+        : ComposerWords.Placeholder(IsComposerEditing, IsHeld, HasPendingComments, HasPendingReply);
 
     /// <summary>Asks the view to copy a bubble's text, since only the view reaches the clipboard.</summary>
     public event Action<string>? CopyTextRequested;

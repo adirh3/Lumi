@@ -138,6 +138,39 @@ public sealed class ComposerContextTests
         Assert.False(chat.HasOpenSheet);
     }
 
+    /// <summary>The PC starts a chat with every connector it has on, so that is what a new one shows and offers to take out.</summary>
+    [Fact]
+    public async Task ANewChatShowsTheConnectorsItStartsWith()
+    {
+        var sink = new RecordingSink();
+        var chat = new MobileChatViewModel(sink, action => action());
+        chat.Reset(Guid.Empty, "New chat");
+        chat.ApplyLibraryCatalogs(new RemoteLibrary
+        {
+            McpServers =
+            [
+                new RemoteMcpServer { Id = Guid.NewGuid(), Name = "GitHub", IsEnabled = true },
+                new RemoteMcpServer { Id = Guid.NewGuid(), Name = "Files", IsEnabled = true },
+                new RemoteMcpServer { Id = Guid.NewGuid(), Name = "Mail", IsEnabled = false }
+            ]
+        });
+        Assert.Equal(["GitHub", "Files"], chat.McpChips.Select(static chip => chip.Name));
+        Assert.Empty(sink.Commands);
+
+        // What was taken out stays out, also when its draft comes back.
+        await chat.RemoveMcpCommand.ExecuteAsync("Files");
+        chat.PromptText = "Look at the issues";
+        chat.Reset(Guid.NewGuid(), "Another chat");
+        Assert.Empty(chat.McpChips);
+        chat.Reset(Guid.Empty, "New chat", restoreBlankDraft: true);
+        Assert.Equal("GitHub", Assert.Single(chat.McpChips).Name);
+
+        await chat.SendCommand.ExecuteAsync(null);
+        var send = sink.Commands.Single(static command => command.Get("message") == "Look at the issues");
+        Assert.Equal(["Files"], send.GetList("removeMcps"));
+        Assert.Null(send.GetList("addMcps"));
+    }
+
     [Fact]
     public void AnAgentOrProjectIsOneChoiceThatClosesThePicker()
     {

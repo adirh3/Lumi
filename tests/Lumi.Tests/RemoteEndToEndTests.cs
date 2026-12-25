@@ -2375,6 +2375,11 @@ public sealed class RemoteEndToEndTests
             Assert.Equal(new RemoteChatFacts(chat.CreatedAt, 2, 0), facts?.Facts);
             Assert.Null(await rig.Client.GetChatDetailsAsync(Guid.NewGuid(), RemoteChatDetails.FactsPart, false, [], CancellationToken.None));
 
+            // A new chat has only its project to ask about: where its first message would work.
+            var checkout = await rig.Client.GetProjectCheckoutAsync(project.Id, CancellationToken.None);
+            Assert.Equal(("trunk", 1), (checkout?.Branch, checkout?.ChangedFiles));
+            Assert.Null(await rig.Client.GetProjectCheckoutAsync(Guid.NewGuid(), CancellationToken.None));
+
             await phone.PauseChatCommand.ExecuteAsync(null);
             Assert.True(chat.IsPaused);
             await WaitAsync(() => phone.Continuation == RemoteContinuation.Paused, "the pause to show on the phone");
@@ -3213,6 +3218,28 @@ public sealed class RemoteEndToEndTests
             UpdatedAt = DateTimeOffset.Now.AddMinutes(-1)
         });
     });
+
+    /// <summary>A new chat on the phone shows every connector the PC has on, and the chat then starts with what it shows.</summary>
+    [Fact]
+    public Task ANewChatStartsWithTheConnectorsThePhoneShows() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        var phone = rig.Shell.Chat;
+        await WaitAsync(() => rig.Shell.IsConnected && phone.McpChips.Count == 2, "the PC's connectors to show in the new chat");
+        Assert.False(phone.HasChat);
+
+        await phone.RemoveMcpCommand.ExecuteAsync("Files");
+        phone.PromptText = "hello";
+        await phone.SendCommand.ExecuteAsync(null);
+
+        await WaitAsync(() => phone.HasChat, "the phone to adopt the new chat");
+        var created = rig.DataStore.Data.Chats.Single(chat => chat.Id == phone.ChatId);
+        await WaitAsync(() => created.ActiveMcpServerNames.SequenceEqual(["GitHub"]), "the chat to start without what was taken out");
+    }, seed: data => data.McpServers.AddRange(
+    [
+        new McpServer { Name = "GitHub", IsEnabled = true, ServerType = "remote", Url = "https://example.invalid/github" },
+        new McpServer { Name = "Files", IsEnabled = true, ServerType = "remote", Url = "https://example.invalid/files" }
+    ]));
 
     /// <summary>
     /// The phone owns its own project lens. The desktop's ChatGroups are filtered VIEW state, so using

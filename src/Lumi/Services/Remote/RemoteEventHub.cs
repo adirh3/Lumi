@@ -270,6 +270,7 @@ internal sealed class RemoteEventHub : IDisposable
                 catalogs.Add(chip.Glyph);
                 catalogs.Add(chip.Description);
                 catalogs.Add(chip.Value);
+                catalogs.Add(chip.Source);
             }
         }
 

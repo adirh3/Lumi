@@ -1872,6 +1872,19 @@ public sealed partial class MobileShellViewModel :
     [RelayCommand]
     private void ShowMemories() => ShowLibraryScope(LibraryScope.Memories);
 
+    /// <summary>The composer's lists lead to where what they offer is set up.</summary>
+    [RelayCommand]
+    private void ManageSkills() => ShowCustomizeSection(LibrarySection.Skills);
+
+    /// <inheritdoc cref="ManageSkills"/>
+    [RelayCommand]
+    private void ManageConnectors() => ShowCustomizeSection(LibrarySection.McpServers);
+
+    private void ShowCustomizeSection(LibrarySection section)
+    {
+        ShowLibraryScope(LibraryScope.Customize);
+        Library.Section = section;
+    }
     /// <summary>The Settings page in view. A phone starts on the list; a wide window shows a page beside it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
@@ -4982,6 +4995,10 @@ public sealed partial class MobileShellViewModel :
     }
 
     public Task RefreshCatalogsAsync() => RefreshSnapshotAsync();
+
+    IReadOnlyList<ChatListItemViewModel> IRemoteChatPageSink.KnownRecentChats => ChatList.IsWholeList
+        ? [.. ChatList.Groups.SelectMany(static group => group.Chats).OrderByDescending(static chat => chat.UpdatedAt)]
+        : [];
 
     public Task<RemoteChatPage?> GetChatPageAsync(
         int offset,

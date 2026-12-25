@@ -746,7 +746,7 @@
                                Classes="preview-text" Margin="2,0,20,0" />
                     <Border x:Name="PreviewComposer" Classes="preview-composer">
                       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <TextBlock Text="{loc:Str MessageLumi}" />
+                        <TextBlock Text="{loc:Str Chat_Placeholder}" />
                         <Border Grid.Column="1" Classes="preview-send">
                           <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ArrowUp}" />
                         </Border>

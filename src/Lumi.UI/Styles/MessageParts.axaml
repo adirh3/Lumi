@@ -627,4 +627,11 @@
       <Setter Property="TextWrapping" Value="Wrap" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TerminalPreviewOutput}" />
     </Style>
+
+    <!-- While the composer holds an earlier message to edit it, that message stays visibly connected to it. -->
+    <Style Selector="#Transcript sc|StrataChatMessage.editing-source /template/ Border#PART_Bubble">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BoxShadow" Value="0 0 0 2 #20818CF8" />
+    </Style>
 </Styles>
