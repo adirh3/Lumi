@@ -556,8 +556,8 @@ public sealed class RemoteEndToEndTests
             // This window's list is hidden, so its own is too, and the rail has what the list and the header had.
             await AssertShapesAsync(own[2], own[3]);
             var rail = Part<StackPanel>(remote, "SidebarRail");
-            Assert.Empty(remote.GetVisualDescendants().OfType<Button>().Where(b =>
-                b is { Name: "HeaderListButton" or "HeaderNewChatButton", IsEffectivelyVisible: true }));
+            Assert.DoesNotContain(remote.GetVisualDescendants().OfType<Button>(), b =>
+                b is { Name: "HeaderListButton" or "HeaderNewChatButton", IsEffectivelyVisible: true });
             Assert.Equal("1", Assert.Single(rail.GetVisualDescendants().OfType<TextBlock>(), badge => badge.IsEffectivelyVisible).Text);
             Click(rail.Children.OfType<Button>().ElementAt(1));
             Assert.True(shell.IsJobsPlace && !rail.IsEffectivelyVisible);

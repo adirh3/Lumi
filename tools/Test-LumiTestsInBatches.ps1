@@ -106,7 +106,10 @@ $isolatedClasses = @(
     "Lumi.Tests.BuiltInSourceBrowserTests",
     "Lumi.Tests.SourceAgentTests",
     # Archive tests exercise the full themed window and the persistent profile.
-    "Lumi.Tests.ChatArchiveTests"
+    "Lumi.Tests.ChatArchiveTests",
+    # Tests of what a phone gets of a chat's header and of Lumi's work run in their own hosts for the same reason.
+    "Lumi.Tests.RemoteChatHeaderTests",
+    "Lumi.Tests.RemoteWorkCardsTests"
 ) | Where-Object { $classes -contains $_ }
 $batchedClasses = @($classes | Where-Object { $_ -notin $isolatedClasses })
 $batchCount = [Math]::Ceiling($batchedClasses.Count / $BatchSize)

@@ -27,7 +27,7 @@ public sealed partial class MobileChatViewModel
         // Until something is typed, the chats the list already shows are the answer, without asking the PC.
         if (string.IsNullOrWhiteSpace(query) && pages.KnownRecentChats is { Count: > 0 } known)
         {
-            OfferChatReferences(known.Select(chat => (chat.Id, chat.Title, chat.ProjectName, chat.UpdatedAt)));
+            OfferChatReferences(known.Select(chat => (chat.Id, (string?)chat.Title, chat.ProjectName, chat.UpdatedAt)));
             return;
         }
 
