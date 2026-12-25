@@ -189,6 +189,42 @@ public sealed class ChatStorageTests : IDisposable
         Assert.True(message.Revision > revision);
     }
 
+    /// <summary>A save says which change it holds last, so that a phone which was told of that one needn't look again.</summary>
+    [Fact]
+    public async Task ASaveSaysWhichChangeItHoldsLast()
+    {
+        var first = OpenDataStore(out _);
+        await first.SaveChatAsync(CreateChat(first, exchanges: 3, toolsPerExchange: 1));
+        CloseStores();
+        var dataStore = OpenDataStore(out var store);
+        var chat = Assert.Single(dataStore.Data.Chats);
+        await dataStore.LoadChatMessagesAsync(chat);
+        long? held = null;
+        dataStore.ChatContentChanged += change => held = change.Revision;
+
+        chat.Messages[^1].Content = "Changed";
+        Assert.Equal(chat.Messages[^1].Revision, await SaveAsync());
+
+        // An agent's step shows only in its run.
+        chat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "view", ToolCallId = "step", ParentToolCallId = "agent", ToolStatus = "InProgress" });
+        Assert.Equal(0, await SaveAsync());
+
+        // Phones read older messages from storage, so a change to one is news once it is there. So is one that is gone.
+        var older = (await store.ReadAllAsync(chat.Id))[0];
+        dataStore.AttachHistoryMessages(chat, [older]);
+        older.Content = "Changed as well";
+        Assert.Equal(long.MaxValue, await SaveAsync());
+        chat.Messages.RemoveAt(chat.Messages.Count - 1);
+        Assert.Equal(long.MaxValue, await SaveAsync());
+
+        async Task<long?> SaveAsync()
+        {
+            held = null;
+            await dataStore.SaveChatAsync(chat);
+            return held;
+        }
+    }
+
     // ── Store ───────────────────────────────────────────────────────────────
 
     [Fact]

@@ -861,6 +861,7 @@ public partial class DataStore
                 lastSeq = seq;
             }
 
+            var fromTail = written.Count;
             foreach (var (seq, message) in state.AttachedHistory)
             {
                 if (seq >= state.TailStartSeq || !message.HasUnpersistedChanges)
@@ -887,7 +888,8 @@ public partial class DataStore
                 if (!currentSeqs.Contains(seq))
                     batch.DeletedSeqs.Add(seq);
             }
-            if (batch.DeletedSeqs.Count == 0)
+            // Phones read older messages from storage, so a change to one is news once it is there.
+            if (batch.DeletedSeqs.Count == 0 && written.Count == fromTail)
                 batch.Revision = written.Where(static message => !ToolDisplayHelper.IsAgentStep(message) && !ToolDisplayHelper.IsAgentAtWork(message))
                     .Select(static message => message.PersistedRevision).DefaultIfEmpty().Max();
 

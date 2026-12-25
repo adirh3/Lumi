@@ -1214,6 +1214,61 @@ public sealed class RemoteEventHubObserverTests
         failure?.Throw();
     }
 
+    /// <summary>
+    /// Lumi's last words are the turn's answer once it is done, which only its state says. It stops for a moment between
+    /// steps too, which is no end.
+    /// </summary>
+    [Fact]
+    public async Task APhoneIsToldOnceLumiIsDone()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("At work");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            main.ChatVM.IsBusy = true;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var cancellation = new CancellationTokenSource();
+            // It connects with the chat already open.
+            using var client = hub.AddClient(stream, "phone", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, ChatId = chat.Id, CompactTranscript = true, OpenWork = []
+            });
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                Flush(hub);
+                var before = Told();
+                main.ChatVM.IsBusy = false;
+                main.ChatVM.IsBusy = true;
+                Flush(hub);
+                Assert.Equal(before, Told());
+                main.ChatVM.IsBusy = false;
+                Flush(hub);
+                Assert.Equal(before + 1, Told());
+                main.ChatVM.StatusText = "";
+                main.ChatVM.StatusText = "Ready";
+                Flush(hub);
+                Assert.Equal(before + 1, Told());
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+
+            int Told()
+            {
+                WriteBarrierAndWait(hub, stream);
+                return CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated);
+            }
+        }, CancellationToken.None);
+    }
+
     /// <summary>A phone told of a thought reads it with its name. Only a name that wasn't whole yet is worth another look.</summary>
     [Theory]
     [InlineData("**Looking around**\n", 1)]

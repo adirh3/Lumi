@@ -4675,15 +4675,22 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
 
         var written = PromptText.Length > 0 ? CaptureCurrentDraft() : null;
+        var strategy = GetSelectedRunOptionIds();
         if (written is not null)
+        {
             ApplyDraft(written with { Attachments = [], ChatReferences = [], Quotes = MessageQuotes.None }, restoreSelections: false);
+            SyncRunOptions([]);
+        }
         PromptText = suggestion!;
         var sending = SendCommand.CanExecute(null) ? SendCommand.ExecuteAsync(null) : Task.CompletedTask;
         if (written is not null)
+        {
             ApplyDraft(CaptureCurrentDraft() with
             {
                 PromptText = written.PromptText, Attachments = written.Attachments, ChatReferences = written.ChatReferences, Quotes = written.Quotes
             }, restoreSelections: false);
+            SyncRunOptions(strategy);
+        }
         await sending;
 
         bool IsOffered() =>

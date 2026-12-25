@@ -57,7 +57,8 @@ internal sealed class RemoteEventHub : IDisposable
     private readonly HashSet<Guid> _agentWorkChatIds = [];
     private readonly Dictionary<Guid, int> _agentRows = [];
     private readonly Dictionary<Guid, long> _toldRevisions = [];
-    private readonly HashSet<Guid> _workingChatIds = [];
+    /// <summary>Chats where Lumi started or stopped working since phones were last told. A step can do both.</summary>
+    private readonly HashSet<Guid> _workMovedChatIds = [];
     private readonly HashSet<Guid> _deletedChatIds = [];
     private HashSet<Guid> _archivedChatIds = [];
     private readonly HashSet<Guid> _chatStateDirtyIds = [];
@@ -291,8 +292,6 @@ internal sealed class RemoteEventHub : IDisposable
         }
 
         var isWorking = status.IsBusy || status.IsStreaming;
-        if (isWorking)
-            _workingChatIds.Add(chat.Id);
         return new RemoteStatusFrames(
             chat.Id,
             full,
@@ -734,6 +733,10 @@ internal sealed class RemoteEventHub : IDisposable
 
     private void OnChatPropertyChanged(SurfaceObserver observer, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName is nameof(ChatViewModel.IsBusy) or nameof(ChatViewModel.IsStreaming)
+            && observer.Surface.CurrentChat?.Id is { } workingId && HasChatSubscriber(workingId))
+            _workMovedChatIds.Add(workingId);
+
         switch (e.PropertyName)
         {
             case nameof(ChatViewModel.IsBusy):
@@ -1175,6 +1178,7 @@ internal sealed class RemoteEventHub : IDisposable
             _statusDirtyChatIds.Clear();
             _transcriptDirtyChatIds.Clear();
             _agentWorkChatIds.Clear();
+            _workMovedChatIds.Clear();
             _deletedChatIds.Clear();
             _chatStateDirtyIds.Clear();
             return;
@@ -1283,8 +1287,8 @@ internal sealed class RemoteEventHub : IDisposable
                     chat,
                     includeSlim: _clients.Values.Any(client => client.WantsCompactStatus && Wants(client)));
                 // Lumi's last words are the turn's answer once it is done, which none of its messages says.
-                if (!frames.ListActivity.IsRunning && _workingChatIds.Remove(chatId))
-                    _transcriptDirtyChatIds.Add(chatId);
+                if (_workMovedChatIds.Remove(chatId) && !frames.ListActivity.IsRunning)
+                    MarkTranscriptDirty(chatId);
                 foreach (var client in _clients.Values)
                 {
                     // A phone that shows only the list hears about this chat when its row's running

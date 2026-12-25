@@ -223,6 +223,7 @@ public sealed class DesktopComposerTests
             chat.Attachments.Add(file);
             chat.ReplyToAnswer(answer, "with words");
             chat.ApplyComment(answer, "with words", "Which?", null, isRemoval: false);
+            chat.RunOptions.Add(RunOptionBadge.FromId(RemoteProtocol.RunOptions.Parallel)!);
 
             await chat.SendFollowUpCommand.ExecuteAsync("Run the tests");
 
@@ -235,6 +236,7 @@ public sealed class DesktopComposerTests
             Assert.Equal(waits ? [trip] : [], chat.CaptureChatReferences());
             Assert.Equal(waits ? [file] : [], chat.Attachments);
             Assert.Equal((waits, waits), (chat.HasPendingReply, chat.HasPendingComments));
+            Assert.Equal((waits, waits), (!sent.Arguments.ContainsKey("runOptions"), chat.RunOptions.Count == 1));
         }, CancellationToken.None);
     }
 
