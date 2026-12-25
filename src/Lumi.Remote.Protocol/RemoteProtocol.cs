@@ -107,7 +107,7 @@ public static class RemoteProtocol
     public const int MobileStatusValueLimit = 512;
 
     public const int MobileQuestionOptionCountLimit = 32;
-    public const int MobileSourceCountLimit = 24;
+    public const int MobileSourceCountLimit = 100;
     public const int MobileAttachmentCountLimit = 24;
     public const int MobileInlineImageCountLimit = 8;
     public const int MobileToolCallCountLimit = 32;
