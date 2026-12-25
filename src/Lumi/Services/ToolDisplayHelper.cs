@@ -48,9 +48,9 @@ public static partial class ToolDisplayHelper
     /// the turn's own.
     /// </summary>
     internal static bool IsAgentStep(ChatMessage message) =>
-        message is { Role: "tool", ParentToolCallId.Length: > 0, ToolName: not ("announce_file" or "ask_question" or "ask_input") }
-        && !IsFileEditTool(message.ToolName)
-        && message.ToolName != WorkspaceFileChangedToolName;
+        message is { Role: "tool", ParentToolCallId.Length: > 0, ToolName: { } tool }
+        && tool is not ("announce_file" or "ask_question" or "ask_input" or WorkspaceFileChangedToolName)
+        && !IsFileEditTool(tool);
 
     /// <summary>An agent that isn't done yet. What it writes and thinks grows in its message until then.</summary>
     internal static bool IsAgentAtWork(ChatMessage message) =>
