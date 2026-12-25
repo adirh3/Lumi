@@ -2,13 +2,11 @@ using System;
 using System.ComponentModel;
 using System.Linq;
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using Lumi.ViewModels;
 
 namespace Lumi.Views;
@@ -126,24 +124,9 @@ public partial class SubagentRunView : UserControl
                 _runScroller.ScrollToHome();
 
             if (crossfade)
-                _ = (_runCrossfade ??= CreateCrossfade()).RunAsync(_runScroller);
+                _ = WorkspaceMotion.FadeInAsync(_runScroller);
         }, DispatcherPriority.Background);
     }
-
-    // Per view rather than static: Avalonia animations belong to the dispatcher that created them.
-    private Animation? _runCrossfade;
-
-    private static Animation CreateCrossfade() => new()
-    {
-        Duration = TimeSpan.FromMilliseconds(160),
-        Easing = new CubicEaseOut(),
-        FillMode = FillMode.Forward,
-        Children =
-        {
-            new KeyFrame { Cue = new Cue(0d), Setters = { new Setter(OpacityProperty, 0d) } },
-            new KeyFrame { Cue = new Cue(1d), Setters = { new Setter(OpacityProperty, 1d) } },
-        },
-    };
 
     /// <summary>
     /// The run page lives inside a data template (so nothing binds against a null selection), so its

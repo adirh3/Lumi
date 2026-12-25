@@ -1,5 +1,11 @@
 using System.Threading.Channels;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.ViewModels;
+using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
 using Xunit;
@@ -711,6 +717,35 @@ public sealed class WorkCardTests
         chat.OpenPlanCommand.Execute(null);
         chat.PlanContent = null;
         Assert.Null(chat.Page);
+    }
+
+    /// <summary>As on the desktop, another agent's run starts at its top. The same one, drawn anew as its line folds, stays where it was read.</summary>
+    [Fact]
+    public async Task AnotherAgentsRunStartsAtItsTop()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(() =>
+        {
+            var page = new ChatPageViewModel(new RelayCommand(() => { })).Show(Run("a"));
+            var window = new Window { Width = 420, Height = 320, Content = new ChatPageView { DataContext = page } };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().Single(static viewer => viewer.Name == "ChatPageScroller");
+            scroller.Offset = new Vector(0, 200);
+
+            page.Show(Run("a"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(200, scroller.Offset.Y);
+            page.Show(Run("b"));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, scroller.Offset.Y);
+            window.Close();
+        }, CancellationToken.None);
+
+        static AgentRunViewModel Run(string id) => new(new RemoteAgentRun { Id = id, Name = id, Title = "Look for races" }, "agents", null)
+        {
+            Answer = string.Join("\n\n", Enumerable.Range(1, 60).Select(static line => $"Finding {line}"))
+        };
     }
 
     /// <summary>As on the desktop, a chip after the chat's last answer opens its plan, and waits there while Lumi works on the next one.</summary>

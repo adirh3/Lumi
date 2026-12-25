@@ -41,7 +41,7 @@
       <Border Classes="ws-header-line" />
     </StackPanel>
 
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <ScrollViewer x:Name="ChatPageScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
       <Panel>
         <sc:StrataMarkdown x:Name="ChatPagePlan" Margin="16,12,16,18" IsInline="True" Markdown="{Binding Plan}"
                            InteractionLanguage="{x:Static loc:ChatSessionStrings.Language}"

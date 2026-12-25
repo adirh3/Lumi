@@ -281,6 +281,7 @@ public partial class MobileShellView
         SetPreviewMoving(false);
         completed();
     }
+
     private void FinishPreviewClose()
     {
         StopPreviewMotion();

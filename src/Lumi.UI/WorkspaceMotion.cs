@@ -37,6 +37,19 @@ public static class WorkspaceMotion
     public static Task<bool> EnterPageAsync(Control page, bool back, CancellationToken token) =>
         ComeInAsync(page, back ? -PageOffset : PageOffset, PageDuration, token);
 
+    /// <summary>What a page shows gives way to another of its kind, in place.</summary>
+    public static Task FadeInAsync(Control content) => new Animation
+    {
+        Duration = TimeSpan.FromMilliseconds(160),
+        Easing = new CubicEaseOut(),
+        FillMode = FillMode.Forward,
+        Children =
+        {
+            new KeyFrame { Cue = new Cue(0), Setters = { new Setter(Visual.OpacityProperty, 0d) } },
+            new KeyFrame { Cue = new Cue(1), Setters = { new Setter(Visual.OpacityProperty, 1d) } },
+        },
+    }.RunAsync(content);
+
     public static void Rest(Control control)
     {
         control.Opacity = 1;
