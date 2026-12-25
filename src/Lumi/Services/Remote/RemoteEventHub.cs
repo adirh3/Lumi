@@ -1313,7 +1313,9 @@ internal sealed class RemoteEventHub : IDisposable
                 if (!HasChatSubscriber(chatId))
                     continue;
 
+                // It covers what changed silently since the chat was marked, which a window read in between lacks.
                 _toldRevisions[chatId] = ChatMessage.LastRevision;
+                _chatVersions.AddOrUpdate(chatId, 1, static (_, version) => version + 1);
                 NoteNamedThought(chatId);
                 var frame = TranscriptChange(chatId);
                 foreach (var client in _clients.Values)

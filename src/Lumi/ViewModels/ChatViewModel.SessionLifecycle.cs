@@ -542,7 +542,10 @@ public partial class ChatViewModel
             toolMsg.PlanSnapshot = snapshot;
             QueueSaveChat(chat, saveIndex: false);
             if (IsDisplayedSession() && Messages.LastOrDefault(m => m.Message.ToolCallId == toolCallId) is { } toolVm)
+            {
                 _transcriptBuilder.ApplyPlanSnapshot(toolVm);
+                toolVm.NotifyPlanSnapshotChanged();
+            }
         }
 
         void TrackStreamingToolCall(AssistantToolCallDeltaData delta)

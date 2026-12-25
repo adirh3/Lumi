@@ -1215,6 +1215,31 @@ public sealed class RemoteEventHubObserverTests
     }
 
     /// <summary>
+    /// A phone can read a chat between a change and its notice. The notice also covers what changed silently after that
+    /// read, so the window the phone has must not pass as current.
+    /// </summary>
+    [Fact]
+    public async Task WhatWasReadBeforeANoticeIsOutdatedByIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("At work");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            using var client = hub.AddClient(Stream.Null, "phone", subscription: new RemoteEventSubscription { ChatId = chat.Id, IsForeground = true });
+            Dispatcher.UIThread.RunJobs();
+
+            main.ChatVM.Messages.Add(new ChatMessageViewModel(new ChatMessage { Role = "tool", ToolName = "sql", ToolStatus = "Completed" }));
+            var read = hub.GetChatVersion(chat.Id);
+            Flush(hub);
+            Assert.NotEqual(read, hub.GetChatVersion(chat.Id));
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
     /// Lumi's last words are the turn's answer once it is done, which only its state says. It stops for a moment between
     /// steps too, which is no end.
     /// </summary>

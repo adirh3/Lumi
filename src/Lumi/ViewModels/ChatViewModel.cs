@@ -8419,6 +8419,8 @@ public partial class ChatMessageViewModel : ObservableObject, ISentState
 
     public void NotifyGeneratedImagesChanged() => OnPropertyChanged(nameof(ChatMessage.GeneratedImages));
 
+    public void NotifyPlanSnapshotChanged() => OnPropertyChanged(nameof(ChatMessage.PlanSnapshot));
+
     public void NotifyLinkedChatChanged()
     {
         LinkedChatId = Message.LinkedChatId;

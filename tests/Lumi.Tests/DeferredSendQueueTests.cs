@@ -778,6 +778,30 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    /// <summary>The plan is read back after the query that changed it, and phones show it, so it is news of its own.</summary>
+    [Fact]
+    public async Task APlanReadBackIsNewsOfItsQuery()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            rpc.Emit(new ToolExecutionStartEvent { Data = new ToolExecutionStartData { ToolCallId = "query", ToolName = "sql" } });
+            Dispatcher.UIThread.RunJobs();
+            var query = Assert.Single(host.ViewModel.Messages);
+            var news = new List<string?>();
+            query.PropertyChanged += (_, args) => news.Add(args.PropertyName);
+
+            rpc.Emit(new SessionTodosChangedEvent { Data = new SessionTodosChangedData() });
+            await WaitUntilAsync(() => query.Message.PlanSnapshot is not null);
+
+            Assert.Contains("Fix the race", query.Message.PlanSnapshot, StringComparison.Ordinal);
+            Assert.Contains(nameof(ChatMessage.PlanSnapshot), news);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task StopDuringManualCompaction_WaitsForCompactionTermination()
     {
@@ -6308,6 +6332,12 @@ public sealed partial class DeferredSendQueueTests
                 Operations.Add($"programmatic:{(bool)enabled}");
             return new { success = true };
         }
+
+        [JsonRpcMethod("session.plan.readSqlTodosWithDependencies", UseSingleObjectParameterDeserialization = true)]
+        public object ReadTodos(object request) => new
+        {
+            rows = new[] { new { id = "race", title = "Fix the race", status = "in_progress" } }, dependencies = Array.Empty<object>()
+        };
 
         [JsonRpcMethod("session.usage.getMetrics", UseSingleObjectParameterDeserialization = true)]
         public object GetUsageMetrics(object request) => new
