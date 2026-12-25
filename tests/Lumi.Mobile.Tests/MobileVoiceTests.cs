@@ -324,6 +324,26 @@ public sealed class MobileVoiceTests
         }
     }
 
+    /// <summary>A suggestion goes as it reads, so what was being said beside it lands in the draft, which waits.</summary>
+    [Fact]
+    public async Task InADesktopsWindow_ASuggestionLeavesTheDictationToTheDraft()
+    {
+        var microphone = new FakeMicrophone();
+        using var _ = UseMicrophone(microphone);
+        var pc = new VoicePc { ShowsLikePc = true };
+        var chat = new MobileChatViewModel(pc, action => action());
+        chat.Reset(Guid.NewGuid(), "Lights");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId, Suggestions = ["Run the tests"] });
+        chat.PromptText = "Please";
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        microphone.Speak(seconds: 1);
+
+        await chat.SendFollowUpCommand.ExecuteAsync("Run the tests").WaitAsync(TimeSpan.FromSeconds(10));
+
+        var sent = Assert.Single(pc.Commands(), static command => command.Action == RemoteProtocol.Actions.SendMessage);
+        Assert.Equal(("Run the tests", "Please turn on the lights"), (sent.Get("message"), chat.PromptText));
+    }
+
     /// <summary>An edit takes the composer over, so what was being said lands in the draft that waits behind it.</summary>
     [Fact]
     public async Task InADesktopsWindow_AnEditLeavesTheDictationToTheDraft()

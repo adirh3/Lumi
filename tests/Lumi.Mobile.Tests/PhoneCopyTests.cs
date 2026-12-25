@@ -1,4 +1,5 @@
 using Lumi.Mobile.Services;
+using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Xunit;
 
@@ -109,6 +110,28 @@ public sealed class PhoneCopyTests
         Assert.Equal("InProgress", held.Turns[0].Items[1].Status);
         Assert.True(held.Turns[0].Items[1].Cards![0].IsActive);
         Assert.Equal("t1", held.TranscriptVersion);
+    }
+
+    /// <summary>My Lumi's card says how its chat stands. Whether that one still works, or waits for the user, only the PC knows.</summary>
+    [Theory]
+    [InlineData(ChatListState.Working, ChatListState.Idle)]
+    [InlineData(ChatListState.NeedsYouNow, ChatListState.Idle)]
+    [InlineData(ChatListState.Background, ChatListState.Idle)]
+    [InlineData(ChatListState.Unread, ChatListState.Unread)]
+    public async Task AChatOnACardIsNotAtWorkUntilThePcSaysSo(ChatListState stored, ChatListState shown)
+    {
+        var chatId = Guid.NewGuid();
+        var copy = new PhoneCopy();
+        var window = Window(chatId, "t1", 0, 2);
+        window.Turns[0].Items.Add(new RemoteTranscriptItem
+        {
+            Id = "card", Kind = RemoteProtocol.ItemKinds.Chat, LinkedChatId = Guid.NewGuid(), LinkedChatState = stored.ToString()
+        });
+        copy.Store(window, "stamp");
+
+        var read = (await copy.ReadLatestAsync(chatId))!;
+        Assert.Equal(shown.ToString(), read.Turns[0].Items[1].LinkedChatState);
+        Assert.Equal(shown == stored ? "t1" : null, read.TranscriptVersion);
     }
 
     [Fact]

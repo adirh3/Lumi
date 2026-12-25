@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Lumi.Models;
 using Lumi.Remote.Protocol;
 
 namespace Lumi.Mobile.Services;
@@ -682,6 +683,8 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
         {
             item.IsStreaming = false;
             item.JobRunChecking = null;
+            if (IsLinkedChatAtWork(item))
+                item.LinkedChatState = nameof(ChatListState.Idle);
             if (item.Status == InProgress)
                 item.Status = Completed;
             foreach (var tool in item.Tools ?? [])
@@ -714,8 +717,12 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
     private const string Completed = "Completed";
 
     private static bool IsUnfinished(RemoteTranscriptItem item) =>
-        item.IsStreaming || item.Status == InProgress || item.JobRunChecking == true
+        item.IsStreaming || item.Status == InProgress || item.JobRunChecking == true || IsLinkedChatAtWork(item)
         || item.Tools?.Exists(static tool => tool.Status == InProgress) == true;
+
+    /// <summary>As in the list, the chat My Lumi's card opens isn't at work until the PC says so.</summary>
+    private static bool IsLinkedChatAtWork(RemoteTranscriptItem item) =>
+        item.LinkedChatState is nameof(ChatListState.Working) or nameof(ChatListState.NeedsYouNow) or nameof(ChatListState.Background);
 
     private static byte[] Serialize(RemoteTranscript window) =>
         JsonSerializer.SerializeToUtf8Bytes(window, RemoteJsonContext.Default.RemoteTranscript);

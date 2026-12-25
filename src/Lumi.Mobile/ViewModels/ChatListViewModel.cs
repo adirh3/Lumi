@@ -543,7 +543,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         }
 
         ApplyLivePage(page, replace);
-        if (changed && TracksFilterChanges)
+        // A project's list learns that a chat was archived only by the whole first page the PC then sends.
+        if (changed && (TracksFilterChanges || page.ReplaceFirstPage && !UsesUnfilteredPage))
             RefreshFilteredWindow();
     }
 

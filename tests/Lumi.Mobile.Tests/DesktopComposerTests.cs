@@ -172,16 +172,7 @@ public sealed class DesktopComposerTests
     {
         var pc = new Pc();
         var chat = Open(pc, "First");
-        chat.ApplyTranscript(new RemoteTranscript
-        {
-            ChatId = chat.ChatId, Revision = 2, IsLatestWindow = true, Status = new RemoteChatStatus { ChatId = chat.ChatId },
-            Turns = [new() { Id = "turn", Items =
-            [
-                new() { Id = Guid.NewGuid().ToString(), Kind = RemoteProtocol.ItemKinds.User, Text = "First" },
-                new() { Id = Guid.NewGuid().ToString(), Kind = RemoteProtocol.ItemKinds.Assistant, Text = "An answer with words" }
-            ] }]
-        });
-        var (question, answer) = ((UserTurnItemViewModel)chat.Turns[0].Items[0], (AssistantItemViewModel)chat.Turns[0].Items[1]);
+        var (question, answer) = Answer(chat);
         var focused = 0;
         chat.ComposerFocusRequested += () => focused++;
         question.BeginEditCommand!.Execute(null);
@@ -208,19 +199,57 @@ public sealed class DesktopComposerTests
         Assert.True(chat.HasPendingReply && chat.HasPendingComments);
     }
 
-    /// <summary>A suggested reply goes as it reads, and what was being written beside it waits for its own turn.</summary>
-    [Fact]
-    public async Task ASuggestionLeavesWhatIsBeingWritten()
+    /// <summary>
+    /// A suggested reply goes as it reads, and what was being written beside it waits for its own turn, with all that goes
+    /// with it. With nothing written, the suggestion is the next message, which takes a reply and comments along as on the PC.
+    /// </summary>
+    [Theory]
+    [InlineData("A longer thought on #[Trip planning]")]
+    [InlineData("")]
+    public async Task ASuggestionLeavesWhatIsBeingWritten(string written)
     {
-        var pc = new Pc();
-        var chat = Open(pc, "Hello");
-        chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId, Suggestions = ["Run the tests"] });
-        chat.PromptText = "A longer thought";
+        // A file's picture is drawn.
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var pc = new Pc();
+            var chat = Open(pc, "Hello");
+            var (_, answer) = Answer(chat);
+            chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId, Suggestions = ["Run the tests"] });
+            chat.PromptText = written;
+            var trip = new RemoteChatReference(Guid.NewGuid(), "#[Trip planning]");
+            chat.RestoreChatReferences([trip]);
+            var file = new PendingAttachment("notes.txt", "notes.txt");
+            chat.Attachments.Add(file);
+            chat.ReplyToAnswer(answer, "with words");
+            chat.ApplyComment(answer, "with words", "Which?", null, isRemoval: false);
 
-        await chat.SendFollowUpCommand.ExecuteAsync("Run the tests");
+            await chat.SendFollowUpCommand.ExecuteAsync("Run the tests");
 
-        Assert.Equal("Run the tests", Assert.Single(pc.Commands).Get("message"));
-        Assert.Equal("A longer thought", chat.PromptText);
+            var sent = Assert.Single(pc.Commands);
+            var waits = written.Length > 0;
+            Assert.StartsWith("Run the tests", sent.Get("message"), StringComparison.Ordinal);
+            Assert.Equal((waits, waits, waits), (sent.Get("message") == "Run the tests", sent.ReplyTo is null, sent.Comments is null));
+            Assert.Null(sent.ChatReferences);
+            Assert.Equal(written, chat.PromptText);
+            Assert.Equal(waits ? [trip] : [], chat.CaptureChatReferences());
+            Assert.Equal(waits ? [file] : [], chat.Attachments);
+            Assert.Equal((waits, waits), (chat.HasPendingReply, chat.HasPendingComments));
+        }, CancellationToken.None);
+    }
+
+    private static (UserTurnItemViewModel Question, AssistantItemViewModel Answer) Answer(MobileChatViewModel chat)
+    {
+        chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = chat.ChatId, Revision = 2, IsLatestWindow = true, Status = new RemoteChatStatus { ChatId = chat.ChatId },
+            Turns = [new() { Id = "turn", Items =
+            [
+                new() { Id = Guid.NewGuid().ToString(), Kind = RemoteProtocol.ItemKinds.User, Text = "First" },
+                new() { Id = Guid.NewGuid().ToString(), Kind = RemoteProtocol.ItemKinds.Assistant, Text = "An answer with words" }
+            ] }]
+        });
+        return ((UserTurnItemViewModel)chat.Turns[0].Items[0], (AssistantItemViewModel)chat.Turns[0].Items[1]);
     }
 
     private static MobileChatViewModel Open(Pc pc, params string[] messages)

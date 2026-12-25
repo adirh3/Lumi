@@ -4664,27 +4664,30 @@ public sealed partial class MobileChatViewModel : ObservableObject
             PromptText = suggestion;
     }
 
-    /// <summary>Tapping a suggestion sends it as it reads, as the desktop's chip does.</summary>
+    /// <summary>
+    /// Tapping a suggestion sends it as it reads, as the desktop's chip does. In a desktop's window it stays beside what is
+    /// being written, which waits for its own turn: the words, those still being heard, and all that goes with them.
+    /// </summary>
     [RelayCommand]
-    private Task SendFollowUpAsync(string? suggestion)
+    private async Task SendFollowUpAsync(string? suggestion)
     {
-        if (!(ShowsLikePc ? HasFollowUps : ShowFollowUpSuggestions) || suggestion is null || !Suggestions.Contains(suggestion))
-            return Task.CompletedTask;
+        if (!IsOffered() || ShowsLikePc && IsDictating && (!await FinishVoiceBeforeSendAsync() || !IsOffered()))
+            return;
 
-        // In a desktop's window they stay beside what is being written, which waits for its own turn.
-        var written = PromptText;
-        PromptText = suggestion;
-        if (!SendCommand.CanExecute(null))
-        {
-            if (written.Length > 0)
-                PromptText = written;
-            return Task.CompletedTask;
-        }
+        var written = PromptText.Length > 0 ? CaptureCurrentDraft() : null;
+        if (written is not null)
+            ApplyDraft(written with { Attachments = [], ChatReferences = [], Quotes = MessageQuotes.None }, restoreSelections: false);
+        PromptText = suggestion!;
+        var sending = SendCommand.CanExecute(null) ? SendCommand.ExecuteAsync(null) : Task.CompletedTask;
+        if (written is not null)
+            ApplyDraft(CaptureCurrentDraft() with
+            {
+                PromptText = written.PromptText, Attachments = written.Attachments, ChatReferences = written.ChatReferences, Quotes = written.Quotes
+            }, restoreSelections: false);
+        await sending;
 
-        var sending = SendCommand.ExecuteAsync(null);
-        if (written.Length > 0 && PromptText.Length == 0)
-            PromptText = written;
-        return sending;
+        bool IsOffered() =>
+            (ShowsLikePc ? HasFollowUps : ShowFollowUpSuggestions) && suggestion is not null && Suggestions.Contains(suggestion);
     }
 
     [RelayCommand]
