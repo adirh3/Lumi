@@ -130,31 +130,41 @@ public sealed class MyLumiMobileTests
         Assert.False(((CompanionBubbleItemViewModel)items[4]).HasTimeHeader);
     }
 
-    /// <summary>The card of a chat Lumi started says how that chat stands, as the phone's list knows it.</summary>
+    /// <summary>
+    /// The card of a chat Lumi started says how that chat stands, as the PC says with it: a phone showing My Lumi doesn't
+    /// follow its list. One that is gone, or on a PC that doesn't say, keeps its name.
+    /// </summary>
     [Fact]
-    public void AChatCardFollowsItsChatInTheList()
+    public void AChatCardSaysHowItsChatStands()
     {
-        var work = new RemoteChat { Id = Guid.NewGuid(), Title = "Parser speed-up", IsRunning = true };
-        var list = new ChatListViewModel(new RecordingSink());
-        var chat = new MobileChatViewModel(new RecordingSink()) { FindChat = list.FindChat };
-        list.Rebuilt += chat.FollowLinkedChats;
+        var chat = new MobileChatViewModel(new RecordingSink());
         var chatId = Guid.NewGuid();
+        var worker = Guid.NewGuid();
+        var revision = 0;
         chat.Reset(chatId, "Pixel");
-        chat.ApplyTranscript(Companion(chatId, revision: 1, Turn("t0", new RemoteTranscriptItem
+
+        var card = Show("Parser", null);
+        Assert.Equal((null, "Parser"), (card.LinkedChat, card.FallbackTitle));
+
+        Assert.Same(card, Show("Parser speed-up", ChatListState.Working));
+        var standing = card.LinkedChat!;
+        Assert.Equal(("Parser speed-up", ChatListState.Working), (standing.Title, standing.ListState));
+        Show("Parser speed-up", ChatListState.NeedsYouNow);
+        Assert.Same(standing, card.LinkedChat);
+        Assert.Equal(ChatListState.NeedsYouNow, standing.ListState);
+
+        Show("Parser", null);
+        Assert.Null(card.LinkedChat);
+
+        CompanionChatCardItemViewModel Show(string title, ChatListState? state)
         {
-            Id = "c0", Kind = RemoteProtocol.ItemKinds.Chat, LinkedChatId = work.Id, Label = "Parser", Timestamp = DateTimeOffset.Now
-        })));
-        var card = Assert.IsType<CompanionChatCardItemViewModel>(Assert.Single(Assert.Single(chat.Turns).Items));
-        Assert.Null(card.LinkedChat);
-        Assert.Equal("Parser", card.FallbackTitle);
-
-        list.Apply([new RemoteChatGroup { Label = "Today", Chats = [work] }]);
-        Assert.Equal(("Parser speed-up", ChatListState.Working), (card.LinkedChat!.Title, card.LinkedChat.ListState));
-        list.SetAwaitingUser(work.Id, isAwaitingInput: true, replyAwaitsInput: false);
-        Assert.Equal(ChatListState.NeedsYouNow, card.LinkedChat.ListState);
-
-        list.Apply([]);
-        Assert.Null(card.LinkedChat);
+            chat.ApplyTranscript(Companion(chatId, ++revision, Turn("t0", new RemoteTranscriptItem
+            {
+                Id = "c0", Kind = RemoteProtocol.ItemKinds.Chat, LinkedChatId = worker, Label = title,
+                LinkedChatState = state?.ToString(), Timestamp = DateTimeOffset.Now
+            })));
+            return Assert.IsType<CompanionChatCardItemViewModel>(Assert.Single(Assert.Single(chat.Turns).Items));
+        }
     }
 
     [Fact]

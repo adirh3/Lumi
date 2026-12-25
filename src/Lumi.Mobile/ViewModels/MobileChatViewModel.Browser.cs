@@ -59,7 +59,7 @@ public sealed partial class MobileChatViewModel
 
     private void CommentOnPage(RemoteBrowserSelection selection)
     {
-        if (!CanReplyToAnswers || PendingComments.Count >= RemoteProtocol.MobileCommentCountLimit)
+        if (!CanReplyToAnswers || PendingComments.Count >= RemoteProtocol.MobileCommentCountLimit || ReturnToEdit())
             return;
         CloseLiveBrowser();
         OpenCommentEditor(new CommentEditorViewModel(new RemoteMessageComment

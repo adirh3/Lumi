@@ -368,11 +368,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
         string fileName,
         long size,
         Func<Task<Stream>> openRead,
-        Func<string, ReadOnlyMemory<byte>, Task> attach)
+        Func<string, ReadOnlyMemory<byte>, Task> attach,
+        Action<string>? reportTooLarge = null)
     {
+        reportTooLarge ??= message => ErrorText = message;
         if (size > RemoteProtocol.MaxUploadBytes)
         {
-            ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size);
+            reportTooLarge(MobileAttachmentReader.FileTooLargeMessage(fileName, size));
             return;
         }
 
@@ -383,7 +385,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         using var buffer = read.Buffer;
         if (read.IsTooLarge)
         {
-            ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size: null);
+            reportTooLarge(MobileAttachmentReader.FileTooLargeMessage(fileName, size: null));
             return;
         }
 
@@ -393,26 +395,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
     }
 
-    /// <summary>
-    /// Uploads files of this computer, dropped on the chat or pasted into its composer in a desktop's window. Never throws:
-    /// one that can't be read says so in the chat.
-    /// </summary>
-    public async Task AttachFilesAsync(IEnumerable<string> paths)
-    {
-        foreach (var path in paths)
-        {
-            try
-            {
-                var file = new FileInfo(path);
-                await AttachBoundedAsync(file.Name, file.Length, () => Task.FromResult<Stream>(file.OpenRead()), AttachFileAsync);
-            }
-            catch (Exception ex)
-            {
-                ErrorText = Strings.Get("AttachFileFailed");
-                Trace.TraceWarning($"[Mobile] {path} couldn't be attached: {ex.Message}");
-            }
-        }
-    }
 
     /// <summary>
     /// Uploads a picked file and stages it for the next message.
@@ -430,11 +412,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         long hostGeneration,
         ChatSurfaceIdentity surface)
     {
-        _attachmentUploads.Add((hostGeneration, surface));
-        _uploadsInFlight++;
-        // Progress shows on the draft on screen; a taken photo can be bound for one that is not.
-        if (IsCurrentSurface(surface))
-            IsUploading = true;
+        BeginUpload(hostGeneration, surface);
         try
         {
             var result = await _sink.UploadAsync(fileName, content);
@@ -463,12 +441,26 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         finally
         {
-            _attachmentUploads.Remove((hostGeneration, surface));
-            if (IsCurrentHost(hostGeneration) && IsCurrentSurface(surface))
-                IsUploading = HasAttachmentUpload;
-            _uploadsInFlight--;
-            OnPropertyChanged(nameof(HasUnsentWork));
+            EndUpload(hostGeneration, surface);
         }
+    }
+
+    private void BeginUpload(long hostGeneration, ChatSurfaceIdentity surface)
+    {
+        _attachmentUploads.Add((hostGeneration, surface));
+        _uploadsInFlight++;
+        // Progress shows on the draft on screen; a file can be bound for one that is not.
+        if (IsCurrentHost(hostGeneration) && IsCurrentSurface(ResolveSurface(surface)))
+            IsUploading = true;
+    }
+
+    private void EndUpload(long hostGeneration, ChatSurfaceIdentity surface)
+    {
+        _attachmentUploads.Remove((hostGeneration, surface));
+        if (IsCurrentHost(hostGeneration) && IsCurrentSurface(ResolveSurface(surface)))
+            IsUploading = HasAttachmentUpload;
+        _uploadsInFlight--;
+        OnPropertyChanged(nameof(HasUnsentWork));
     }
 
     /// <summary>The draft and PC on screen when Take photo was tapped, until the photo is staged or dropped.</summary>
@@ -1794,6 +1786,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
+        // A new chat's changes are its project's.
+        if (!HasChat)
+            CloseGitChanges();
         ResetWorktreeChoiceForProjectChange();
         RefreshWorktreeChoice();
         PushIdentityConfiguration("projectId", newValue ?? "", "project");
@@ -3763,17 +3758,23 @@ public sealed partial class MobileChatViewModel : ObservableObject
         && !IsUploading
         && !IsTakingPhotoForCurrentDraft
         && !HasPendingSend
-        && !IsDictating
-        && HasSendDraft;
+        // In a desktop's window sending ends a dictation and takes its words along. A phone's ✓ ends it first.
+        && (IsDictating ? ShowsLikePc : HasSendDraft);
 
     [RelayCommand(CanExecute = nameof(CanSend))]
-    private Task SendAsync() => SendCoreAsync(!IsWorking ? SendMode.Send
-        : HasRunOptions ? SendMode.StopAndSend : SendMode.Steer);
+    private Task SendAsync() => SendDraftAsync();
 
     private bool CanQueueSend() => HasChat && SupportsQueuedSends && CanSend();
 
     [RelayCommand(CanExecute = nameof(CanQueueSend))]
-    private Task QueueSendAsync() => SendCoreAsync(SendMode.Queue);
+    private Task QueueSendAsync() => SendDraftAsync(SendMode.Queue);
+
+    private async Task SendDraftAsync(SendMode? mode = null)
+    {
+        if (await FinishVoiceBeforeSendAsync())
+            await SendCoreAsync(mode ?? (!IsWorking ? SendMode.Send
+                : HasRunOptions ? SendMode.StopAndSend : SendMode.Steer));
+    }
 
     private async Task SendCoreAsync(SendMode mode)
     {
@@ -4612,7 +4613,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// Ordinary mid-turn Send remains steering.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanSend))]
-    private Task StopAndSendAsync() => SendCoreAsync(SendMode.StopAndSend);
+    private Task StopAndSendAsync() => SendDraftAsync(SendMode.StopAndSend);
 
     [RelayCommand]
     private async Task SendSteeredNowAsync(UserTurnItemViewModel? item)
@@ -4670,8 +4671,20 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (!(ShowsLikePc ? HasFollowUps : ShowFollowUpSuggestions) || suggestion is null || !Suggestions.Contains(suggestion))
             return Task.CompletedTask;
 
+        // In a desktop's window they stay beside what is being written, which waits for its own turn.
+        var written = PromptText;
         PromptText = suggestion;
-        return SendCommand.CanExecute(null) ? SendCommand.ExecuteAsync(null) : Task.CompletedTask;
+        if (!SendCommand.CanExecute(null))
+        {
+            if (written.Length > 0)
+                PromptText = written;
+            return Task.CompletedTask;
+        }
+
+        var sending = SendCommand.ExecuteAsync(null);
+        if (written.Length > 0 && PromptText.Length == 0)
+            PromptText = written;
+        return sending;
     }
 
     [RelayCommand]

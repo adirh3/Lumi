@@ -60,6 +60,7 @@
   <CornerRadius x:Key="Radius.CardChip">12</CornerRadius>
   <x:Double x:Key="Size.CardButton">28</x:Double>
   <x:Double x:Key="Size.CardRow">34</x:Double>
+  <x:Double x:Key="Size.RunningListHeight">380</x:Double>
 
   <!-- ── A page beside a chat ──
        Its header, and the list of a checkout's Git changes: what changed where, a filter, and the tree's rows. -->
@@ -102,6 +103,8 @@
   <x:Double x:Key="Size.BarIconAction">26</x:Double>
   <x:Double x:Key="Size.BarActionGlyph">15</x:Double>
   <x:Double x:Key="Size.BarQueueHeight">176</x:Double>
+  <!-- The rim of a paused chat's mark breathes. -->
+  <x:Boolean x:Key="Motion.PausedMark">True</x:Boolean>
 
   <!-- ── A tool on the composer ──
        Pause, beside Stop: its target and what sets it off from there. -->

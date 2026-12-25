@@ -622,7 +622,10 @@ public sealed class WorkCardTests
             new() { After = after, Rows = [Row([.. ids.Select(id => new RemoteWorkCard { Id = id, Label = $"Finished {id}" })])] };
     }
 
-    /// <summary>A chat opened while the PC can't be reached says so in an open line, and reads it once the PC answers.</summary>
+    /// <summary>
+    /// What an agent was asked and answered comes when its line opens, and again when it ends. An answer from before it ended
+    /// doesn't set it back to work.
+    /// </summary>
     [Fact]
     public async Task AnAgentsTaskAndAnswerAreReadWhenItsLineOpens_AndOnceMoreWhenItEnds()
     {
@@ -632,7 +635,11 @@ public sealed class WorkCardTests
             Agents = [new() { Id = "run", Name = "Explorer", Title = "Look for races", Initial = "E", Status = status }]
         };
         RemoteActivityDetails Run(string status, string? answer) =>
-            Steps(new RemoteWorkStep { Id = "run", Status = status, Parameters = "List them.", Result = answer });
+            Steps(new RemoteWorkStep
+            {
+                Id = "run", Status = status, Parameters = "List them.", Result = answer,
+                Agent = new() { Id = "run", Name = "Explorer", Title = "Look for races", Initial = "E", Status = status }
+            });
         var pc = new Pc();
         var chat = pc.Chat(Turn(Agent("InProgress")));
         AgentRunViewModel Line() => Assert.Single(Assert.IsType<AgentCardViewModel>(Assert.Single(Assert.Single(chat.Turns).Items)).Agents);
@@ -640,10 +647,12 @@ public sealed class WorkCardTests
 
         Line().OpenRunCommand!.Execute(null);
         Assert.True(chat.IsAgentSheetOpen);
-        await pc.AnswerAsync("agent", "run", Run("InProgress", null));
-        Assert.Equal(("List them.", (string?)null), (chat.SelectedAgent!.Prompt, chat.SelectedAgent.Answer));
-
+        var asked = await pc.NextAsync("agent", "run");
         chat.ApplyTranscript(pc.Transcript(2, Turn(Agent("Completed"))));
+        asked.SetResult(Run("InProgress", null));
+        await Task.Delay(30);
+        Assert.Equal(("List them.", (string?)null), (chat.SelectedAgent!.Prompt, chat.SelectedAgent.Answer));
+        Assert.Equal(StrataAiToolCallStatus.Completed, chat.SelectedAgent.Status);
         await pc.AnswerAsync("agent", "run", Run("Completed", "None found."));
         Assert.Equal("None found.", chat.SelectedAgent.Answer);
 

@@ -1127,6 +1127,8 @@ Three rules hold for every piece:
 | A thought or a console open while Lumi is at it | What it says by then, then its text as it grows (`RemoteEventSubscription.OpenWork`) |
 | The same, closed | One refresh for its first line, then nothing until it ends |
 | A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |
+| An agent at work | Its line, again when that says something else. Its steps, and what it writes meanwhile, cost nothing (`RemoteEventHub.TellOfAgentWork`) |
+| My Lumi, with the card of a chat it started | How that chat stands, again when it stands differently. Nothing of the rest of the list |
 
 A phone reads such work once, when it opens. From then on its text comes from the stream alone until the work ends: the PC
 sends a phone what it missed whenever it opens the work or comes back to it. Of a long console only the end travels. It
@@ -1135,7 +1137,10 @@ so a command costs about twice what it prints, however long it runs.
 
 `RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
 Phones from before cards get the rows they always got, and a phone with cards shows an older PC's
-rows as cards (`WorkWithoutCards`).
+rows as cards (`WorkWithoutCards`). Those phones (1.3 and earlier) know a row again by writing it out themselves, so
+a field they don't know would have them read the whole window at every refresh. Whatever a row learns to say is
+therefore cleared for them in `LumiRemoteServer.KeepToOlderRows`
+(`AnOlderPhonesRowsSayOnlyWhatItKnows`). Newer phones take the PC's name for a row as it comes.
 
 **Motion.** `NewChatMotion` says how a new chat gives way to the conversation, and both apps follow it. The
 desktop's is style rules; the phone, busy with the message at that moment, plays it on the render thread

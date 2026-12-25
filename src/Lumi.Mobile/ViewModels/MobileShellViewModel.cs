@@ -415,8 +415,7 @@ public sealed partial class MobileShellViewModel :
         ChatList.ChatRemoved += OnChatRemoved;
         ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox, OpenWaitingChat);
         ChatList.Rebuilt += RefreshOpenChatFamily;
-        ChatList.Rebuilt += Chat.FollowLinkedChats;
-        Chat.FindChat = ChatList.FindChat;
+
         ChatList.Rebuilt += () => OnPropertyChanged(nameof(ShowConnectionBanner));
         SearchChatList.ChatActivated += OnSearchResultActivated;
         Client.StreamFrameReceived += OnFrameReceived;
@@ -2738,6 +2737,7 @@ public sealed partial class MobileShellViewModel :
     {
         // The microphone closes with the app, and what was said still lands in its draft.
         Chat.FinishVoiceInBackground();
+        Chat.Header.SetAppActive(false);
         SaveResumeState();
         YieldReadAhead();
         StoreChatList();
@@ -2794,6 +2794,7 @@ public sealed partial class MobileShellViewModel :
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         var wasInBackground = !_isApplicationActive;
         _isApplicationActive = true;
+        Chat.Header.SetAppActive(true);
         if (wasInBackground)
             Chat.LiveBrowser?.ResumeAfterPicker();
         NotifyWebAppUpdateSafetyChanged();

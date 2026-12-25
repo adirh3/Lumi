@@ -8,6 +8,7 @@ using Avalonia.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Services;
+using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.UI;
 using StrataTheme.Controls;
@@ -26,9 +27,6 @@ public sealed record CompanionBubbleContext(
     public Action<TranscriptItemViewModel>? Reply { get; init; }
     public Action<TranscriptItemViewModel>? Edit { get; init; }
     public Action<RemoteAttachment>? OpenFile { get; init; }
-
-    /// <summary>A chat as it stands now, when the phone's list has it.</summary>
-    public Func<Guid, IChatState?>? FindChat { get; init; }
 }
 
 /// <summary>A picture Lumi shared, whole in its bubble. A tap opens it.</summary>
@@ -389,6 +387,13 @@ public sealed partial class CompanionBubbleItemViewModel : TranscriptItemViewMod
     }
 }
 
+/// <summary>A chat a card opens, as the PC says it stands.</summary>
+public sealed partial class LinkedChatViewModel : ObservableObject, IChatState
+{
+    [ObservableProperty] private string _title = "";
+    [ObservableProperty] private ChatListState _listState;
+}
+
 /// <summary>A chat My Lumi started or handed work to: a card with its title and how it stands, which opens it.</summary>
 public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewModel, ICompanionRow, ICompanionChatCard
 {
@@ -398,7 +403,7 @@ public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewM
     [NotifyPropertyChangedFor(nameof(FallbackTitle))]
     private string _title = "";
     [ObservableProperty] private bool _isContinuation;
-    [ObservableProperty] private IChatState? _linkedChat;
+    [ObservableProperty] private LinkedChatViewModel? _linkedChat;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
@@ -416,6 +421,7 @@ public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewM
     public bool HasTimeHeader => !string.IsNullOrEmpty(TimeHeader);
     public string FallbackTitle => Title;
     public bool CanOpen => ChatId is not null;
+    IChatState? ICompanionChatCard.LinkedChat => LinkedChat;
     ICommand ICompanionChatCard.OpenCommand => OpenCommand;
 
     public override void Update(RemoteTranscriptItem item)
@@ -423,17 +429,22 @@ public sealed partial class CompanionChatCardItemViewModel : TranscriptItemViewM
         Title = string.IsNullOrWhiteSpace(item.Label) ? Strings.Get("Chat") : item.Label.Trim();
         ChatId = item.LinkedChatId;
         Timestamp = item.Timestamp;
-        FollowChat();
-    }
+        if (!Enum.TryParse<ChatListState>(item.LinkedChatState, out var state))
+        {
+            LinkedChat = null;
+            return;
+        }
 
-    /// <summary>Finds the chat again, whose row comes and goes with the phone's list.</summary>
-    internal void FollowChat() => LinkedChat = ChatId is { } chatId ? _context.FindChat?.Invoke(chatId) : null;
+        var chat = LinkedChat ?? new LinkedChatViewModel();
+        (chat.Title, chat.ListState) = (Title, state);
+        LinkedChat = chat;
+    }
 
     [RelayCommand]
     private void Open()
     {
         if (ChatId is { } chatId)
-            _context.OpenChat(chatId, LinkedChat?.Title ?? Title);
+            _context.OpenChat(chatId, Title);
     }
 }
 

@@ -115,7 +115,7 @@
     </Grid>
     <Border Classes="header-card-divider" Margin="0,0,0,4" />
   </StackPanel>
-  <ScrollViewer MaxHeight="380"
+  <ScrollViewer MaxHeight="{DynamicResource Size.RunningListHeight}"
                 HorizontalScrollBarVisibility="Disabled"
                 IsVisible="{Binding HasRunningSessionActivities}">
     <ItemsControl Name="RunningSessionActivities"

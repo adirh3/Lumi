@@ -35,11 +35,12 @@ public partial class ReplyDraftCard : Border
         base.OnDetachedFromVisualTree(e);
     }
 
-    // The composer's own lists and an edit come first.
+    // The composer's own lists and an edit come first, and keys pressed in what it opens over the chat aren't its own.
     private void OnComposerKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e is not { Handled: false, Key: Key.Escape, KeyModifiers: KeyModifiers.None }
-            || _composer?.IsEditing == true
+        if (e is not { Handled: false, Key: Key.Escape, KeyModifiers: KeyModifiers.None, Source: Visual source }
+            || _composer is not { IsEditing: false } composer
+            || !(source == composer || composer.IsVisualAncestorOf(source))
             || DataContext is not IReplyDraft { HasPendingReply: true } draft)
             return;
 

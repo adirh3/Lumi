@@ -54,8 +54,12 @@ internal sealed class RemoteEventHub : IDisposable
         new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Guid> _statusDirtyChatIds = [];
     private readonly HashSet<Guid> _transcriptDirtyChatIds = [];
+    private readonly HashSet<Guid> _agentWorkChatIds = [];
+    private readonly Dictionary<Guid, int> _agentRows = [];
     private readonly HashSet<Guid> _deletedChatIds = [];
+    private HashSet<Guid> _archivedChatIds = [];
     private readonly HashSet<Guid> _chatStateDirtyIds = [];
+    private readonly HashSet<Guid> _linkedChatIds = [];
     private readonly Dictionary<Guid, ChatRowState> _chatRowStates = [];
     private readonly ConcurrentDictionary<Guid, long> _chatVersions = new();
 
@@ -646,6 +650,16 @@ internal sealed class RemoteEventHub : IDisposable
         MarkStatusDirty(chatId);
         // A reply read leaves the chats the new chat says need the user.
         MarkNeedsYouDirty();
+        MarkLinkedChatDirty(chatId);
+    }
+
+    /// <summary>A chat a card in My Lumi's transcript opens. From now on, how it stands is part of that transcript.</summary>
+    internal void FollowLinkedChat(Guid chatId) => _linkedChatIds.Add(chatId);
+
+    private void MarkLinkedChatDirty(Guid chatId)
+    {
+        if (_linkedChatIds.Contains(chatId))
+            MarkTranscriptDirty(_main.MyLumi.Chat?.Id);
     }
 
     private void OnAttentionRaised(ChatAttention attention)
@@ -701,6 +715,7 @@ internal sealed class RemoteEventHub : IDisposable
 
     private void OnChatDeleted(Guid chatId)
     {
+        MarkLinkedChatDirty(chatId);
         if (!HasChatListSubscriber())
             return;
 
@@ -769,10 +784,15 @@ internal sealed class RemoteEventHub : IDisposable
         }
     }
 
-    private void OnMessagesChanged(SurfaceObserver observer)
+    private void OnMessagesChanged(SurfaceObserver observer, NotifyCollectionChangedEventArgs change)
     {
         SynchronizeObservedMessages(observer);
-        MarkTranscriptDirty(observer.Surface.CurrentChat?.Id);
+        var chatId = observer.Surface.CurrentChat?.Id;
+        if (change is { Action: NotifyCollectionChangedAction.Add, NewItems: { } added }
+            && added.OfType<ChatMessageViewModel>().All(static message => RemoteWorkCards.IsAgentStep(message.Message)))
+            MarkAgentWorkDirty(chatId);
+        else
+            MarkTranscriptDirty(chatId);
     }
 
     private void OnMessagePropertyChanged(
@@ -832,6 +852,12 @@ internal sealed class RemoteEventHub : IDisposable
                     RemoveClient(client);
             }
 
+            return;
+        }
+
+        if (RemoteWorkCards.IsAgentStep(message.Message) || RemoteWorkCards.IsAgentAtWork(message.Message))
+        {
+            MarkAgentWorkDirty(chatId);
             return;
         }
 
@@ -1070,6 +1096,48 @@ internal sealed class RemoteEventHub : IDisposable
             _transcriptDirtyChatIds.Add(id);
     }
 
+    /// <summary>
+    /// An agent took a step or wrote on. That stays in its run, so phones are told only if their rows changed by it
+    /// (<see cref="TellOfAgentWork"/>). Whoever reads the chat next still gets all of it.
+    /// </summary>
+    private void MarkAgentWorkDirty(Guid? chatId)
+    {
+        Interlocked.Increment(ref _revision);
+        if (chatId is not { } id)
+            return;
+
+        _chatVersions.AddOrUpdate(id, 1, static (_, version) => version + 1);
+        if (HasChatSubscriber(id))
+            _agentWorkChatIds.Add(id);
+    }
+
+    /// <summary>
+    /// Agents take several steps a second and write on in between. Compared once those are in the transcript, their rows
+    /// rarely changed. Phones from before cards list the steps themselves, so they hear of each.
+    /// </summary>
+    private void TellOfAgentWork()
+    {
+        foreach (var chatId in _agentWorkChatIds)
+        {
+            if (!HasChatSubscriber(chatId) || _transcriptDirtyChatIds.Contains(chatId))
+                continue;
+
+            var surface = _surfaceObservers.Values.FirstOrDefault(observer => observer.CurrentChatId == chatId)?.Surface;
+            var rows = surface is null ? (int?)null : RemoteWorkCards.AgentRowsOf(surface.TranscriptTurns);
+            if (rows is null || !_agentRows.TryGetValue(chatId, out var told) || told != rows)
+            {
+                if (rows is { } shown)
+                    _agentRows[chatId] = shown;
+                _transcriptDirtyChatIds.Add(chatId);
+                continue;
+            }
+
+            foreach (var client in _clients.Values.Where(static client => !client.HasWorkCards))
+                EnqueueTranscriptChange(client, chatId);
+        }
+        _agentWorkChatIds.Clear();
+    }
+
     // ── Coalesced flush ─────────────────────────────────────────────────────────────────────
 
     private void FlushPending()
@@ -1081,6 +1149,7 @@ internal sealed class RemoteEventHub : IDisposable
             _chatsDirty = _libraryDirty = _snapshotDirty = false;
             _statusDirtyChatIds.Clear();
             _transcriptDirtyChatIds.Clear();
+            _agentWorkChatIds.Clear();
             _deletedChatIds.Clear();
             _chatStateDirtyIds.Clear();
             return;
@@ -1101,6 +1170,10 @@ internal sealed class RemoteEventHub : IDisposable
                 foreach (var chat in _dataStore.Data.Chats)
                     _chatRowStates[chat.Id] = BuildChatRowState(chat);
                 page.RemovedChatIds = [.. _deletedChatIds];
+                // An archived chat leaves the list too. A patch can't say so: what it removes, a phone lets go of for good.
+                var archived = _dataStore.Data.Chats.Where(static chat => chat.IsArchived).Select(static chat => chat.Id).ToHashSet();
+                var isAnyArchived = !archived.IsSubsetOf(_archivedChatIds);
+                _archivedChatIds = archived;
                 var pageJson = JsonSerializer.Serialize(page, RemoteJsonContext.Default.RemoteChatPage);
                 var fullFrame = new RemoteEventFrame(RemoteProtocol.Events.Chats, pageJson);
                 var rowFrames = BuildChatPageFrames(page, fullFrame);
@@ -1119,7 +1192,7 @@ internal sealed class RemoteEventHub : IDisposable
                     bool queued;
                     if (client.WantsChatRowPatches)
                     {
-                        queued = client.EnqueueChatPage(rowFrames);
+                        queued = client.EnqueueChatPage(rowFrames, replace: isAnyArchived);
                     }
                     else if (fullPageChanged)
                     {
@@ -1198,6 +1271,7 @@ internal sealed class RemoteEventHub : IDisposable
             _chatStateDirtyIds.Clear();
         }
 
+        TellOfAgentWork();
         if (_transcriptDirtyChatIds.Count > 0)
         {
             var dirtyChatIds = _transcriptDirtyChatIds.ToArray();
@@ -1321,7 +1395,7 @@ internal sealed class RemoteEventHub : IDisposable
             Surface = surface;
             CurrentChatId = surface.CurrentChat?.Id;
             PropertyChanged = (_, args) => owner.OnChatPropertyChanged(this, args);
-            MessagesChanged = (_, _) => owner.OnMessagesChanged(this);
+            MessagesChanged = (_, args) => owner.OnMessagesChanged(this, args);
             ComposerChipsChanged = (_, _) => owner.OnComposerChipsChanged(this);
             MessagePropertyChanged = (sender, args) =>
                 owner.OnMessagePropertyChanged(this, sender, args);

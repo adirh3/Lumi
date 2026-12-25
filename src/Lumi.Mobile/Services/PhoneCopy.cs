@@ -697,6 +697,14 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
                     if (step.Status == InProgress)
                         step.Status = null;
                 }
+                foreach (var agent in card.Agents ?? [])
+                {
+                    if (agent.Status != InProgress)
+                        continue;
+                    agent.Status = null;
+                    agent.StatusText = "";
+                    agent.StartedAt = null;
+                }
             }
         }
         return settled;

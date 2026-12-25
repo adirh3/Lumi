@@ -15,6 +15,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Views;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views.Controls;
 using StrataTheme.Controls;
@@ -90,6 +91,13 @@ public sealed class MobileGitChangesTests
         await vm.OpenGitChangesCommand.ExecuteAsync(null);
         Assert.Equal([project], sink.Projects);
         Assert.Single(vm.GitReview!.Changes!.Rows);
+
+        // Another project has changes of its own.
+        var other = Guid.NewGuid();
+        vm.ProjectValue = other.ToString();
+        Assert.False(vm.IsGitChangesOpen);
+        await vm.OpenGitChangesCommand.ExecuteAsync(null);
+        Assert.Equal([project, other], sink.Projects);
     }
 
     [Fact]
@@ -355,6 +363,11 @@ public sealed class MobileGitChangesTests
                 Assert.Null(pane.DataContext);
                 Assert.False(view.FindControl<Panel>("FilePreviewHost")!.IsVisible);
                 Assert.True(ChatDetailView.ShouldShowNativeComposerEditor(shell));
+
+                // With the system's animations off it is there at once.
+                UIMotion.SetIsOff(window, true);
+                await shell.Chat.OpenGitChangesCommand.ExecuteAsync(null);
+                Assert.Equal((false, true), (shell.IsFilePreviewMoving, shell.Chat.GitReview!.ShowsList));
             }
             finally { window.Close(); }
 

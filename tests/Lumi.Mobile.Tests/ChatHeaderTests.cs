@@ -39,6 +39,86 @@ public sealed class ChatHeaderTests : IDisposable
         Assert.Empty(pc.Asked);
     }
 
+    /// <summary>With the phone locked or another app in front nobody sees the card, so it asks for nothing until the app is back.</summary>
+    [Fact]
+    public async Task AnOpenCardRestsWhileTheAppIsAway()
+    {
+        var pc = new Pc();
+        var chat = Open(pc);
+        chat.IsRunningSheetOpen = true;
+        await Until(() => pc.Asked.Count >= 2);
+
+        chat.Header.SetAppActive(false);
+        pc.Asked.Clear();
+        await Task.Delay(100);
+        Assert.Empty(pc.Asked);
+        chat.Header.SetAppActive(true);
+        await Until(() => pc.Asked.Count >= 2);
+
+        // Closed while the app was away, it stays quiet.
+        chat.Header.SetAppActive(false);
+        chat.IsRunningSheetOpen = false;
+        chat.Header.SetAppActive(true);
+        pc.Asked.Clear();
+        await Task.Delay(100);
+        Assert.Empty(pc.Asked);
+    }
+
+    /// <summary>A connection that starts anew takes what was being read with it. The card is still open, so it asks again.</summary>
+    [Fact]
+    public async Task ACardWhoseReadWasLostAsksAgain()
+    {
+        var pc = new Pc();
+        var chat = Open(pc);
+        chat.IsRunningSheetOpen = true;
+        await Until(() => pc.Asked.Count >= 2);
+
+        await FailAsync(new OperationCanceledException());
+        pc.Asked.Clear();
+        await Until(() => pc.Asked.Count >= 2);
+
+        // Once the app closes there is nobody left to ask.
+        await FailAsync(new ObjectDisposedException("shell"));
+        pc.Asked.Clear();
+        await Task.Delay(100);
+        Assert.Empty(pc.Asked);
+
+        async Task FailAsync(Exception failure)
+        {
+            pc.Failure = failure;
+            await Until(() => pc.Failure is null);
+        }
+    }
+
+    /// <summary>
+    /// What was asked before the connection went may never have come, and files may have changed since. Each status says that
+    /// the chat works in a repository, but only the first asks.
+    /// </summary>
+    [Fact]
+    public async Task ADesktopsWindowAsksAgainWhereAChatWorksOnceThePcIsBack()
+    {
+        var project = Guid.NewGuid();
+        var pc = new Pc { ShowsLikePc = true, Failure = new OperationCanceledException() };
+        var chat = new MobileChatViewModel(pc) { IsConnected = true };
+        chat.ApplyLibraryCatalogs(new RemoteLibrary { Projects = [new() { Id = project, Name = "Lumi", IsCodingProject = true }] });
+        chat.Reset(Guid.NewGuid(), "Chat");
+        Tell();
+        Tell();
+        await Until(() => pc.Failure is null);
+        Assert.Single(pc.Asked);
+        Assert.False(chat.Header.ShowHeaderCheckout);
+
+        chat.IsConnected = false;
+        chat.IsConnected = true;
+        Tell();
+        Tell();
+        await Until(() => chat.Header.ShowHeaderCheckout);
+        Assert.Equal("main", chat.Header.GitBranchLabel);
+        Assert.Equal(2, pc.Asked.Count);
+
+        void Tell() => chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId, ProjectId = project, ProjectName = "Lumi" });
+    }
+
     [Fact]
     public async Task TheContextIsAskedForAgainOnlyWhileThePcIsStillReadingIt()
     {
@@ -115,19 +195,31 @@ public sealed class ChatHeaderTests : IDisposable
             Assert.True(DateTime.UtcNow < deadline, "It never happened.");
     }
 
-    private sealed class Pc : IRemoteCommandSink, IRemoteChatDetailsSink
+    private sealed class Pc : IRemoteCommandSink, IRemoteChatDetailsSink, IRemoteActivityDetailSink
     {
+        public Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId) =>
+            Task.FromResult<RemoteActivityDetails?>(null);
+
         /// <summary>Each part that was asked for, with the tasks shown open.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<(string Part, string Open)> Asked { get; } = [];
         public RemoteContextWindow? Context { get; set; }
         public TaskCompletionSource? Late { get; set; }
         public bool IsHeld { get; private set; }
+
+        /// <summary>What the next read ends with.</summary>
+        public Exception? Failure { get; set; }
+        public bool ShowsLikePc { get; init; }
         public bool SupportsChatHeader => true;
 
         public async Task<RemoteChatDetails?> GetChatDetailsAsync(
             Guid chatId, string part, bool refresh, IReadOnlyCollection<string> openTasks, CancellationToken cancellationToken)
         {
             Asked.Enqueue((part, string.Join(',', openTasks)));
+            if (Failure is { } failure)
+            {
+                Failure = null;
+                throw failure;
+            }
             if (Late is { } late)
             {
                 IsHeld = true;
@@ -137,6 +229,7 @@ public sealed class ChatHeaderTests : IDisposable
             {
                 ChatId = chatId,
                 Context = Context,
+                Checkout = part == RemoteChatDetails.CheckoutPart ? new() { Branch = "main" } : null,
                 Running =
                 [
                     new()

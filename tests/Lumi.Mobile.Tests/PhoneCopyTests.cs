@@ -79,7 +79,15 @@ public sealed class PhoneCopyTests
         window.Turns[0].Items.Add(new RemoteTranscriptItem
         {
             Id = "work", Kind = RemoteProtocol.ItemKinds.Activity, Status = "InProgress",
-            Cards = [new() { Id = "card", IsActive = true, IsOpen = true, Steps = [new() { Id = "step", Status = "InProgress", StartedAt = DateTimeOffset.UtcNow, IsOpen = true }] }]
+            Cards =
+            [
+                new()
+                {
+                    Id = "card", IsActive = true, IsOpen = true,
+                    Steps = [new() { Id = "step", Status = "InProgress", StartedAt = DateTimeOffset.UtcNow, IsOpen = true }],
+                    Agents = [new() { Id = "agent", Status = "InProgress", StatusText = "Running", StartedAt = DateTimeOffset.UtcNow }, new() { Id = "ended", Status = "Failed", StatusText = "Failed" }]
+                }
+            ]
         });
         window.Turns[0].Items.Add(new RemoteTranscriptItem { Id = "reply", Text = "So far", IsStreaming = true });
         copy.Store(window, "stamp");
@@ -92,6 +100,7 @@ public sealed class PhoneCopyTests
         Assert.False(card.IsOpen || card.Steps![0].IsOpen);
         // Its clock would otherwise count on from when the step started.
         Assert.Equal((null, null), (card.Steps![0].Status, card.Steps[0].StartedAt));
+        Assert.Equal([(null, "", null), ("Failed", "Failed", null)], card.Agents!.Select(static agent => (agent.Status, agent.StatusText, agent.StartedAt)));
         Assert.False(shown.Turns[0].Items[2].IsStreaming);
         // Its rows only look finished, so the PC must not be asked to confirm them.
         Assert.Null(shown.TranscriptVersion);

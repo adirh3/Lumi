@@ -231,7 +231,7 @@
     <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.7" />
     <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:3.2" />
     <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
-    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="{DynamicResource Motion.PausedMark}" />
   </Style>
   <Style Selector="Border#ChatPauseStatusPanel.pause-bar.motion-disabled Border.pause-badge-rim">
     <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />

@@ -178,6 +178,15 @@ public sealed partial class ChatHeaderViewModel
         _ = RefreshGitStatusAsync();
     }
 
+    // The PC can be asked again, and what it was asked before the connection went may never have come. An open chat's
+    // status, which arrives next, leads to its checkout.
+    private void AskForCheckoutAgain()
+    {
+        _followsCheckout = false;
+        if (_chat.IsConnected && _newChatProject is not null)
+            _ = RefreshGitStatusAsync();
+    }
+
     // A new chat has nothing to ask about yet but its project's folder.
     private void FollowNewChatCheckout()
     {

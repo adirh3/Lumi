@@ -533,8 +533,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             Tap(window, Required<Button>(view, "HeaderDetailsButton"));
             await Settle(() => shell.IsMyLumiSetupOpen);
+            // What changed in it goes with it, and holds nobody on this computer.
+            shell.MyLumiDraft!.Name = "Someone else";
+            Assert.False(shell.CanSwitchComputer);
             shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsMyLumiSetupOpen);
+            Assert.True(shell.CanSwitchComputer);
             Assert.Equal(id, shell.Chat.ChatId);
             Assert.Equal("Keep my draft", shell.Chat.PromptText);
 

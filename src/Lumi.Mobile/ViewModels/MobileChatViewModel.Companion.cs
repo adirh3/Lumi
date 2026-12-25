@@ -90,17 +90,6 @@ public sealed partial class MobileChatViewModel
     /// <summary>A chat My Lumi started was opened from its card.</summary>
     public event Action<Guid, string>? LinkedChatOpenRequested;
 
-    /// <summary>A chat's row, where the phone's list has it. A card that stands for the chat shows how it stands from it.</summary>
-    public Func<Guid, IChatState?>? FindChat { get; set; }
-
-    /// <summary>The list's rows changed, so the cards find theirs again.</summary>
-    internal void FollowLinkedChats()
-    {
-        if (!IsCompanion)
-            return;
-        foreach (var card in Turns.SelectMany(static turn => turn.Items).OfType<CompanionChatCardItemViewModel>())
-            card.FollowChat();
-    }
 
     private void NotifyCompanionWorkingChanged()
     {
@@ -160,7 +149,6 @@ public sealed partial class MobileChatViewModel
                 Reply = message => ReplyToMessageCommand.Execute(message),
                 Edit = EditMessage,
                 OpenFile = file => OpenFilePreview(file),
-                FindChat = chatId => FindChat?.Invoke(chatId),
             };
         }
         else

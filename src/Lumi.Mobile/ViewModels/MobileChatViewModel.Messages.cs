@@ -52,13 +52,7 @@ public sealed partial class MobileChatViewModel
     /// </summary>
     private void EditMessage(TranscriptItemViewModel message)
     {
-        if (IsComposerEditing)
-        {
-            ReturnToComposer();
-            return;
-        }
-
-        if (HasOpenSheet)
+        if (ReturnToEdit() || HasOpenSheet)
             return;
 
         SelectedMessage = message;
@@ -68,6 +62,8 @@ public sealed partial class MobileChatViewModel
             return;
         }
 
+        // What was being said still lands in the draft, which waits behind the edit.
+        FinishVoiceForLeaving();
         EditedMessageText = SelectedMessageText;
         MessageActionError = null;
         IsEditingMessage = true;

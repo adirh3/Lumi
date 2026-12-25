@@ -442,7 +442,7 @@
                     Command="{Binding OpenMyLumiSetupCommand}">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
                 <sc:StrataLineIcon Classes="sheet-leading" Data="{x:Static sc:StrataIcons.Pencil}" />
-                <TextBlock Grid.Column="1" Text="{loc:Str CompanionEdit}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{loc:Str MyLumi_SetupEditTitle}" VerticalAlignment="Center" />
               </Grid>
             </Button>
 

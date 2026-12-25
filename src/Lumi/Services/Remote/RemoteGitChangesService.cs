@@ -43,12 +43,11 @@ internal static class RemoteGitChangesService
         if (scope is not { Repository: { } repository, Directory: { } directory })
             return null;
 
-        var branch = GitService.GetCurrentBranchAsync(repository, cancellationToken);
         var changes = await GitService.GetReadOnlyChangesAsync(
             repository, RemoteProtocol.GitFileLimit, cancellationToken, includeLineStatistics: true).ConfigureAwait(false);
         return new RemoteCheckout
         {
-            Branch = await branch.ConfigureAwait(false),
+            Branch = await GitService.GetReadOnlyBranchAsync(repository, cancellationToken).ConfigureAwait(false),
             Folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)) is { Length: > 0 } name ? name : directory,
             Path = directory,
             IsWorktree = scope.UsesWorktree,
@@ -72,11 +71,10 @@ internal static class RemoteGitChangesService
             result.Message = Loc.Remote_GitRepositoryUnavailable;
             return result;
         }
-        var branch = GitService.GetCurrentBranchAsync(scope.Repository, cancellationToken);
         var state = await GitService.GetReadOnlyChangesAsync(
             scope.Repository, RemoteProtocol.GitFileLimit, cancellationToken, includeLineStatistics: true).ConfigureAwait(false);
         result.Root = scope.Repository;
-        result.Branch = await branch.ConfigureAwait(false);
+        result.Branch = await GitService.GetReadOnlyBranchAsync(scope.Repository, cancellationToken).ConfigureAwait(false);
         result.Files = state.Files.Select(file => new RemoteGitFile
         {
             Path = file.RelativePath, Status = file.StatusCode,

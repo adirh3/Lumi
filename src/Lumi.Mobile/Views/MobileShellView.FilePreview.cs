@@ -112,6 +112,8 @@ public partial class MobileShellView
     private void SyncFilePreview(bool animate)
     {
         var shell = _previewSource;
+        // A phone keeps still when its system asks for that. A window's own Workspace slides either way.
+        animate &= shell is { IsDesktopHub: true } || !UIMotion.GetIsOff(this);
         var target = shell is null ? default : PaneContent.Of(shell.Chat);
         if (shell is null || target.IsEmpty)
         {

@@ -230,6 +230,9 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
     [RelayCommand(CanExecute = nameof(CanReplyToMessage))]
     private void ReplyToMessage(TranscriptItemViewModel? item)
     {
+        if (ReturnToEdit())
+            return;
+
         CloseMessageActions();
         switch (item)
         {
@@ -274,6 +277,18 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
     }
 
     /// <summary>
+    /// A message edited in the composer keeps what it replied to and commented on, so the edit comes first: writing goes on
+    /// there. False when none is being edited.
+    /// </summary>
+    private bool ReturnToEdit()
+    {
+        if (!IsComposerEditing)
+            return false;
+        ReturnToComposer();
+        return true;
+    }
+
+    /// <summary>
     /// The message a reply or comment can quote: a finished answer of Lumi's, or a bubble of Lumi's in My Lumi, that the
     /// PC already holds.
     /// </summary>
@@ -296,15 +311,8 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
     private void BeginReply(Guid messageId, string? text, bool isSelection, string? author)
     {
         var quote = text?.Trim() ?? "";
-        if (quote.Length == 0)
+        if (quote.Length == 0 || ReturnToEdit())
             return;
-
-        // An edit keeps what its message replied to, so the edit comes first.
-        if (IsComposerEditing)
-        {
-            ReturnToComposer();
-            return;
-        }
 
         // A whole answer is identified by its opening; the PC keeps the same.
         if (!isSelection && quote.Length > WholeMessageQuoteLength)
@@ -382,7 +390,7 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
             else
                 CurrentComment(comment)?.ApplyText(text.Trim());
         }
-        else if (!isRemoval && !IsComposerEditing && quote.Trim() is { Length: > 0 } words && ReplyTarget(answer) is { } target)
+        else if (!isRemoval && !ReturnToEdit() && quote.Trim() is { Length: > 0 } words && ReplyTarget(answer) is { } target)
         {
             var written = new PendingCommentViewModel(new RemoteMessageComment
             {
@@ -480,6 +488,9 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
 
     private void OpenCommentEditor(CommentEditorViewModel editor)
     {
+        if (ReturnToEdit())
+            return;
+
         CloseMessageActions();
         CommentEditor = editor;
         IsCommentEditorOpen = true;

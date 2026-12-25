@@ -199,8 +199,10 @@ public sealed class RemoteWorkCardsTests
     /// A phone hears no more of a card that folded while the user has it open, and work often folds in the very update
     /// that ends it. So it asks once how the card ended.
     /// </summary>
-    [Fact]
-    public void ACardHeldOpenShowsHowItEnded()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACardHeldOpenShowsHowItEnded(bool isAnnounced)
     {
         List<ChatMessage> messages = [User("Fix it."), Thought("First."), Step("a", "view", """{"path":"a.cs"}"""), Thought("It races")];
         messages[^1].IsStreaming = true;
@@ -210,6 +212,9 @@ public sealed class RemoteWorkCardsTests
         Assert.Equal((true, "It races"), (thought.IsActive, thought.Content));
 
         (messages[^1].Content, messages[^1].IsStreaming) = ("It races its own server.", false);
+        // What Lumi says it is about to do names the card, and isn't a step of it.
+        if (isAnnounced)
+            messages.Add(Step("i", "report_intent", """{"intent":"Testing the fix"}"""));
         messages.Add(Step("b", "powershell", """{"command":"dotnet test","description":"Run the tests"}""", "InProgress"));
         phone.Apply(Sent(messages, isWorking: true));
         Assert.Equal([typeof(WorkSummaryItemViewModel), typeof(ReasoningCardViewModel), typeof(WorkGroupViewModel)], phone.Items.Skip(1).Select(item => item.GetType()));
@@ -501,7 +506,6 @@ public sealed class RemoteWorkCardsTests
         AssertSame(shown, Read(Exchanges(messages).SelectMany(turn => turn.DisplayItems), opened: true));
     }
 
-    /// <summary>Trying again belongs to the end of a chat that isn't at work, for a failure that may pass.</summary>
     /// <summary>My Lumi's chat is a messaging app's on both: the same bubbles, cards and quiet lines.</summary>
     [Fact]
     public void MyLumisChatReadsTheSame()
@@ -539,12 +543,14 @@ public sealed class RemoteWorkCardsTests
 
         var builder = new TranscriptBuilder(store, _ => { }, (_, _) => { }, _ => { }, (_, _) => Task.CompletedTask, () => null) { IsCompanionChat = true };
         var desktop = builder.Rebuild(chat.Messages.Select(message => new ChatMessageViewModel(message))).SelectMany(turn => turn.Items).SelectMany(Companion).ToList();
-        Assert.Contains("chat | Parser speed-up | Working | Parser", desktop);
+        Assert.Contains("chat | Parser speed-up | Working", desktop);
 
-        var phone = new MobileChatViewModel(new Nothing()) { FindChat = id => id == work.Id ? work : null };
+        var phone = new MobileChatViewModel(new Nothing());
         phone.Reset(chat.Id, chat.Title);
-        phone.ApplyTranscript(RemoteProjector.BuildTranscript(chat, Copies(chat.Messages), new RemoteChatStatus { ChatId = chat.Id },
-            showReasoning: true, showToolCalls: true, revision: 1, compact: true, workCards: new RemoteWorkCards(store)));
+        var sent = RemoteProjector.BuildTranscript(chat, Copies(chat.Messages), new RemoteChatStatus { ChatId = chat.Id },
+            showReasoning: true, showToolCalls: true, revision: 1, compact: true, workCards: new RemoteWorkCards(store));
+        RemoteProjector.ShowLinkedChat(Assert.Single(RemoteProjector.LinkedChatCards(sent)), work);
+        phone.ApplyTranscript(sent);
         AssertSame(desktop, phone.Turns.SelectMany(turn => turn.Items).SelectMany(Companion).ToList());
 
         static IEnumerable<string> Companion(object item)
@@ -555,7 +561,7 @@ public sealed class RemoteWorkCardsTests
             {
                 ICompanionBubble bubble => $"{(bubble.IsOutgoing ? "you" : "lumi")} | {bubble.Text} | tucked={bubble.IsContinuation} media={bubble.IsMedia}"
                     + $" | {(bubble.QuoteText is { } quote ? $"{bubble.QuoteAuthor}: {quote}" : "")} | {bubble.Reaction} | {bubble.Receipt} | {bubble.Delivery}",
-                ICompanionChatCard card => $"chat | {card.LinkedChat?.Title} | {card.LinkedChat?.ListState} | {card.FallbackTitle}",
+                ICompanionChatCard card => $"chat | {card.LinkedChat?.Title ?? card.FallbackTitle} | {card.LinkedChat?.ListState}",
                 ICompanionEvent line => $"woke | {line.Text} | chat={line.IsChatEvent}",
                 _ => $"unread {item.GetType().Name}"
             };
@@ -568,6 +574,7 @@ public sealed class RemoteWorkCardsTests
         public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) => throw new NotSupportedException();
     }
 
+    /// <summary>Trying again belongs to the end of a chat that isn't at work, for a failure that may pass.</summary>
     [Fact]
     public void OnlyTheErrorAChatEndedOnOffersToTryAgain()
     {

@@ -1495,6 +1495,7 @@
     <!-- With a finger: a long press selects words of an answer in place, and opens the menu of the user's own message,
          which also says when it was sent once it is tapped. -->
     <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user" x:DataType="vm:UserTurnItemViewModel">
+      <Setter Property="HasContextMenu" Value="False" />
       <Setter Property="RevealActionsOnClick" Value="True" />
       <Setter Property="behaviors:MessageLongPress.IsEnabled" Value="True" />
       <Setter Property="behaviors:MessageLongPress.Command" Value="{Binding OpenActionsCommand}" />
@@ -1588,6 +1589,10 @@
       <Setter Property="MaxWidth" Value="900" />
       <Setter Property="CanComment" Value="{Binding CanComment}" />
       <Setter Property="CommentHighlights" Value="{Binding CommentHighlights}" />
+    </Style>
+    <!-- An edit from here changes a message's words only, so nothing is offered that it couldn't take along. -->
+    <Style Selector="#Transcript.desktop.editing sc|StrataChatMessage.answer">
+      <Setter Property="CanComment" Value="False" />
     </Style>
     <!-- A question at the phone's rungs: Strata sizes its options and reply field for touch; its label,
          and once answered its one line and the answer, take the caption and meta rungs. -->
@@ -2042,8 +2047,8 @@
                        Foreground="{DynamicResource Brush.TextTertiary}" />
           </StackPanel>
 
-          <ItemsControl x:Name="Transcript" Classes.desktop="{Binding IsDesktopHub}" ItemsSource="{Binding Chat.Turns}"
-                        ClipToBounds="False">
+          <ItemsControl x:Name="Transcript" Classes.desktop="{Binding IsDesktopHub}" Classes.editing="{Binding Chat.IsComposerEditing}"
+                        ItemsSource="{Binding Chat.Turns}" ClipToBounds="False">
             <ItemsControl.Template>
               <ControlTemplate TargetType="ItemsControl">
                 <StackPanel>
@@ -2717,8 +2722,9 @@
         <StaticResource ResourceKey="Chat.SetupStyles" />
       </Panel.Styles>
     <!-- What a new chat offers, in a desktop's window as the desktop's own: inside the island's 1 px rim, and as far over
-         the composer as there, whose host keeps 11 px below it. -->
-    <ContentControl Content="{Binding DesktopShell}"
+         the composer as there, whose host keeps 11 px below it. It keeps clear of a header with something to press
+         (code-behind). -->
+    <ContentControl x:Name="DesktopWelcomeHost" Content="{Binding DesktopShell}"
                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
       <ContentControl.ContentTemplate>
         <DataTemplate x:DataType="vm:MobileShellViewModel">
@@ -3261,7 +3267,9 @@
         <StyleInclude Source="avares://Lumi.UI/Styles/HeaderCards.axaml" />
       </sc:StrataBottomSheet.Styles>
       <Border x:Name="RunningSheetSideInset">
-        <lc:RunningWorkCard x:Name="RunningWorkCard" DataContext="{Binding Chat.Header}" Margin="8,0" />
+        <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
+          <lc:RunningWorkCard x:Name="RunningWorkCard" DataContext="{Binding Chat.Header}" Margin="8,0" />
+        </ScrollViewer>
       </Border>
     </sc:StrataBottomSheet>
 

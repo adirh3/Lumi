@@ -61,7 +61,7 @@ public sealed partial class MobileShellViewModel
     internal bool CanSwitchComputer => Volatile.Read(ref _commandsInFlight) == 0 && (IsPaired || !Connect.IsBusy)
         && !Chat.HasPendingOperation && !Chat.IsEditingMessage
         && !Library.HasUnsavedChanges && !Library.IsSaving && !Library.IsActionBusy && !IsChatActionBusy
-        && !HasPendingShare && MyLumiDraft?.HasChanges != true;
+        && !HasPendingShare && !(IsMyLumiSetupOpen && MyLumiDraft?.HasChanges == true);
 
     // ── Leaving one computer and returning to it, in the desktop and Android apps ───────────
 

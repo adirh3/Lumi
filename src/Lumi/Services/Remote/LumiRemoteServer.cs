@@ -2330,6 +2330,10 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             workCards);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
+        if (workCards is null)
+            KeepToOlderRows(transcript.Turns.SelectMany(static turn => turn.Items));
+        else if (transcript.IsCompanion)
+            await ShowHowLinkedChatsStandAsync(transcript).ConfigureAwait(false);
         if (scoped)
         {
             if (!transcript.Status.IsPlanOmitted)
@@ -2347,6 +2351,45 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(transcript, RemoteJsonContext.Default.RemoteTranscript),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// My Lumi's cards say how the chats they open stand now, live, as on the desktop. A phone that shows My Lumi doesn't
+    /// follow its list of chats, so the cards bring it.
+    /// </summary>
+    private async Task ShowHowLinkedChatsStandAsync(RemoteTranscript transcript)
+    {
+        var cards = RemoteProjector.LinkedChatCards(transcript);
+        if (cards.Count == 0)
+            return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            foreach (var card in cards)
+            {
+                _hub?.FollowLinkedChat(card.LinkedChatId!.Value);
+                if (_dataStore.FindChat(card.LinkedChatId) is { } chat)
+                    RemoteProjector.ShowLinkedChat(card, chat);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Lumi 1.3 and earlier name a row by what they know of it, and read the whole window again when the PC names it
+    /// otherwise. So what they don't know stays off their rows; whatever a row learns to say belongs here too.
+    /// </summary>
+    private static void KeepToOlderRows(IEnumerable<RemoteTranscriptItem> items)
+    {
+        foreach (var item in items)
+        {
+            item.QuoteMessageId = null;
+            item.CanRetry = false;
+            item.Skills = null;
+            item.ReferencedChats = null;
+            item.JobRunCount = null;
+            foreach (var file in item.Attachments ?? [])
+                file.SizeText = null;
+        }
     }
 
     /// <summary>Leaves out what a phone asks for once it shows it: pictures, and what each source says.</summary>

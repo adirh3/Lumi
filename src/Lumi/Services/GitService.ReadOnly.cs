@@ -106,6 +106,31 @@ public static partial class GitService
         return (changes, truncated);
     }
 
+    /// <summary>
+    /// The branch, or the commit without one. Read apart from the desktop's commands, which run one at a time: a long fetch
+    /// there must not hold a phone up.
+    /// </summary>
+    internal static async Task<string?> GetReadOnlyBranchAsync(string repoRoot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await ReadAsync("branch", "--show-current").ConfigureAwait(false) is { Length: > 0 } branch)
+                return branch;
+            return await ReadAsync("rev-parse", "--short", "HEAD").ConfigureAwait(false) is { Length: > 0 } commit
+                ? string.Format(Loc.Git_DetachedBranch, commit)
+                : null;
+        }
+        catch (IOException ex)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Trace.TraceWarning($"[Git] The branch is unavailable: {ex.Message}");
+            return null;
+        }
+
+        async Task<string> ReadAsync(params string[] arguments) =>
+            (await RunReadOnlyGitAsync(repoRoot, arguments, 4096, cancellationToken).ConfigureAwait(false)).Text.Trim();
+    }
+
     /// <summary>The submodule is on another commit than the repository records, whatever else changed inside it.</summary>
     private static async Task<bool> HasSubmoduleMovedAsync(string repoRoot, string path, CancellationToken cancellationToken) =>
         (await RunReadOnlyGitAsync(repoRoot, ["diff", "--name-only", "--ignore-submodules=dirty", "--", path],

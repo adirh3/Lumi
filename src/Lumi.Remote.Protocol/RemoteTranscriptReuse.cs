@@ -99,7 +99,15 @@ public static class RemoteTranscriptReuse
         }
     }
 
-    public static bool TryRestore(RemoteTranscript transcript, IReadOnlyDictionary<string, RemoteTranscriptItem> known)
+    /// <summary>
+    /// Puts known rows back between the ones an answer brought. Those are taken in the order it names them: a newer PC may
+    /// say more in a row than is known here, so its name for one can't be worked out from it.
+    /// </summary>
+    /// <param name="named">Told what the PC calls each row the answer brought, which it is known by from then on.</param>
+    public static bool TryRestore(
+        RemoteTranscript transcript,
+        IReadOnlyDictionary<string, RemoteTranscriptItem> known,
+        Action<RemoteTranscriptItem, string>? named = null)
     {
         foreach (var turn in transcript.Turns)
         {
@@ -112,12 +120,14 @@ public static class RemoteTranscriptReuse
             var next = 0;
             foreach (var key in order)
             {
-                if (known.TryGetValue(key, out var item))
-                    restored.Add(item);
-                else if (next < turn.Items.Count && Key(turn.Items[next]) == key)
-                    restored.Add(turn.Items[next++]);
-                else
-                    return false;
+                if (!known.TryGetValue(key, out var item))
+                {
+                    if (next == turn.Items.Count)
+                        return false;
+                    item = turn.Items[next++];
+                    named?.Invoke(item, key);
+                }
+                restored.Add(item);
             }
 
             if (next != turn.Items.Count)

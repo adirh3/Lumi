@@ -59,20 +59,21 @@ public partial class RemoteChatHost
         var dropped = DroppedFileMaterializer.CollectDrop(e.DataTransfer);
         e.DragEffects = dropped.HasAnyWork ? DragDropEffects.Copy : DragDropEffects.None;
         var materialized = DroppedFileMaterializer.MaterializeStorageFilesAsync(dropped.VirtualFiles);
+        var draft = chat.AttachHere();
         // An app that only promises its files is asked for them once the drop has returned to it.
-        Dispatcher.UIThread.Post(() => _ = TakeDropAsync(chat, dropped, materialized), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => _ = TakeDropAsync(draft, dropped, materialized), DispatcherPriority.Background);
     }
 
     private async Task TakeDropAsync(
-        MobileChatViewModel chat, DroppedFileMaterializer.CollectedDrop dropped, Task<List<string>> materialized)
+        MobileChatViewModel.AttachmentTarget draft, DroppedFileMaterializer.CollectedDrop dropped, Task<List<string>> materialized)
     {
         try
         {
             FocusComposer();
-            await chat.AttachFilesAsync(dropped.LocalPaths);
-            await chat.AttachFilesAsync(await materialized);
+            await draft.AddAsync(dropped.LocalPaths);
+            await draft.AddAsync(await materialized);
             if (dropped.AsyncFallback is { } fetch)
-                await chat.AttachFilesAsync(await fetch());
+                await draft.AddAsync(await fetch());
         }
         catch (Exception ex)
         {
@@ -85,6 +86,7 @@ public partial class RemoteChatHost
         if (e.Source is not StrataChatComposer composer || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
             return;
 
+        var draft = Receiver?.AttachHere();
         try
         {
             using var pasted = await clipboard.TryGetDataAsync();
@@ -92,14 +94,14 @@ public partial class RemoteChatHost
                 return;
             if (await DroppedFileMaterializer.CollectPasteAsync(pasted) is { Count: > 0 } files)
             {
-                await (Receiver?.AttachFilesAsync(files) ?? Task.CompletedTask);
+                await (draft?.AddAsync(files) ?? Task.CompletedTask);
             }
             // Office also copies a picture of rich text; keep the editable content, not that picture.
             else if (await ChatClipboardText.ReadAsync(pasted, await clipboard.TryGetTextAsync()) is { Length: > 0 } text)
             {
                 composer.InsertTextAtSelection(text);
             }
-            else if (Receiver is { } chat
+            else if (draft is not null
                      && await ClipboardImage.TryGetImageAsync(pasted, OperatingSystem.IsMacOS() ? MacOsNative.TryConvertImageToPng : null)
                          is { } picture)
             {
@@ -107,7 +109,7 @@ public partial class RemoteChatHost
                 using (var png = new MemoryStream())
                 {
                     picture.Save(png, PngBitmapEncoderOptions.Default);
-                    await chat.AttachFileAsync($"clipboard-{DateTime.Now:yyyyMMdd-HHmmss}.png", png.ToArray());
+                    await draft.AddAsync($"clipboard-{DateTime.Now:yyyyMMdd-HHmmss}.png", png.ToArray());
                 }
             }
         }

@@ -280,6 +280,76 @@ public sealed class MobileVoiceTests
         Assert.False(cards.IsVoiceProblemVisible);
     }
 
+    /// <summary>
+    /// As on the PC, sending ends a dictation and takes its words along. Without any, what was typed goes as it is; words
+    /// the PC couldn't give would be missing, so then nothing goes.
+    /// </summary>
+    [Fact]
+    public async Task InADesktopsWindow_SendingTakesTheWordsStillBeingHeard()
+    {
+        var microphone = new FakeMicrophone();
+        using var _ = UseMicrophone(microphone);
+        var pc = new VoicePc { ShowsLikePc = true };
+        var chat = new MobileChatViewModel(pc, action => action()) { VoiceRetryDelays = NoWaiting };
+        var sent = new List<string?>();
+
+        await DictateAndSendAsync("");
+        Assert.Equal(["turn on the lights"], sent);
+        await DictateAndSendAsync("Please");
+        Assert.Equal("Please turn on the lights", sent[^1]);
+
+        pc.Answer = static piece => Task.FromResult(piece.Final
+            ? new RemoteVoiceResult { Error = RemoteVoice.Errors.NoSpeech }
+            : new RemoteVoiceResult { Ok = true });
+        await DictateAndSendAsync("Never mind");
+        Assert.Equal((3, "Never mind"), (sent.Count, sent[^1]));
+
+        pc.Answer = static _ => Task.FromResult(new RemoteVoiceResult { IsUnreachable = true });
+        await DictateAndSendAsync("Then");
+        Assert.Equal((3, "Then"), (sent.Count, chat.PromptText));
+        Assert.True(((IVoiceCards)chat).IsVoiceProblemVisible);
+
+        async Task DictateAndSendAsync(string typed)
+        {
+            chat.Reset(Guid.NewGuid(), "Lights");
+            chat.PromptText = typed;
+            await chat.ToggleVoiceCommand.ExecuteAsync(null);
+            microphone.Speak(seconds: 1);
+            Assert.True(chat.IsRecording && chat.SendCommand.CanExecute(null));
+            await chat.SendCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(chat.IsRecording);
+            sent.Clear();
+            sent.AddRange(pc.Commands().Where(static command => command.Action == RemoteProtocol.Actions.SendMessage)
+                .Select(static command => command.Get("message")));
+        }
+    }
+
+    /// <summary>An edit takes the composer over, so what was being said lands in the draft that waits behind it.</summary>
+    [Fact]
+    public async Task InADesktopsWindow_AnEditLeavesTheDictationToTheDraft()
+    {
+        var microphone = new FakeMicrophone();
+        using var _ = UseMicrophone(microphone);
+        var pc = new VoicePc { ShowsLikePc = true };
+        var chat = new MobileChatViewModel(pc, action => action());
+        chat.Reset(Guid.NewGuid(), "Lights");
+        chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = chat.ChatId, Revision = 1, IsLatestWindow = true, Status = new RemoteChatStatus { ChatId = chat.ChatId },
+            Turns = [new() { Id = "turn", Items = [new() { Id = Guid.NewGuid().ToString(), Kind = RemoteProtocol.ItemKinds.User, Text = "Lights?" }] }]
+        });
+        chat.PromptText = "Please";
+        await chat.ToggleVoiceCommand.ExecuteAsync(null);
+        microphone.Speak(seconds: 1);
+
+        ((UserTurnItemViewModel)chat.Turns[0].Items[0]).BeginEditCommand!.Execute(null);
+
+        Assert.True(chat.IsComposerEditing);
+        Assert.False(chat.IsRecording);
+        await WaitAsync(() => chat.PromptText == "Please turn on the lights", "the words to land");
+        Assert.Equal("Lights?", chat.ComposerText);
+    }
+
     [Fact]
     public async Task TheMicrophone_IsAskedForFirst_AndARefusalSaysHowToAllowIt()
     {
@@ -550,6 +620,7 @@ public sealed class MobileVoiceTests
     private sealed class VoicePc : IRemoteCommandSink, IRemoteVoiceSink, IRemoteActivityDetailSink
     {
         public bool ShowsLikePc { get; init; }
+        public bool SupportsMessageEditing => ShowsLikePc;
 
         public Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId) =>
             Task.FromResult<RemoteActivityDetails?>(null);

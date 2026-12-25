@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
@@ -217,6 +218,32 @@ public sealed class RemoteGitChangesTests
 
         Task CommitAsync(string where, string message) => repo.Git("-C", where, "-c", "user.name=Test",
             "-c", "user.email=test@example.invalid", "commit", "-m", message);
+    }
+
+    /// <summary>The desktop runs its own Git commands one at a time, and a fetch can hold their turn for minutes. A phone doesn't wait for it.</summary>
+    [Fact]
+    public async Task ChangesAndTheirBranchAreReadWhileTheDesktopsOwnGitIsBusy()
+    {
+        using var repo = new Repository();
+        await repo.Git("init", "-b", "main");
+        File.WriteAllText(repo.File("a.txt"), "first\n");
+        await repo.Git("add", ".");
+        await repo.Git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-m", "Fixture");
+        var scope = new RemoteGitScope(Guid.NewGuid(), null, "Test", "scope", false, repo.Path, repo.Path);
+        var turn = (SemaphoreSlim)typeof(GitService).GetField("GitInvocationGate", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await turn.WaitAsync(limit.Token);
+        try
+        {
+            Assert.Equal("main", (await RemoteGitChangesService.GetChangesAsync(scope, limit.Token)).Branch);
+            await repo.Git("checkout", "--detach");
+            var commit = (await repo.Git("rev-parse", "--short", "HEAD")).Trim();
+            Assert.Contains(commit, (await RemoteGitChangesService.GetCheckoutAsync(scope, limit.Token))!.Branch);
+        }
+        finally
+        {
+            turn.Release();
+        }
     }
 
     [Fact]

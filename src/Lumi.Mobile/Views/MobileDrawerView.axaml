@@ -130,6 +130,7 @@
             <!-- In a desktop window: the glyph of the button that hides the window's own sidebar. -->
             <Button x:Name="DrawerCollapseButton" Classes="chat-header-action subtle" HorizontalAlignment="Left"
                     Margin="-10,0,0,0" IsVisible="{Binding HasDesktopSidebar}" Command="{Binding ToggleDrawerCommand}"
+                    ToolTip.Tip="{Binding NavigationToggleLabel}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     AutomationProperties.Name="{Binding NavigationToggleLabel}">
               <Panel Width="18" Height="15">
                 <Border BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="1.4" CornerRadius="4" />
@@ -149,6 +150,7 @@
             <Button x:Name="DrawerInboxButton" Grid.Column="1" Classes="subtle touch"
                     Margin="0,0,-10,0" HorizontalAlignment="Right"
                     Content="{Binding DrawerInbox}" Command="{Binding OpenDrawerInboxCommand}"
+                    ToolTip.Tip="{Binding DrawerInboxName}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     AutomationProperties.Name="{Binding DrawerInboxName}">
               <Button.IsVisible>
                 <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -222,6 +224,7 @@
             <DockPanel HorizontalAlignment="Left">
               <Button x:Name="DrawerClearScopeButton" DockPanel.Dock="Right" Classes="chat-header-action subtle"
                       IsVisible="{Binding HasChatScope}" Command="{Binding ClearChatFiltersCommand}"
+                      ToolTip.Tip="{loc:Str ClearChatFilters}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                       AutomationProperties.Name="{loc:Str ClearChatFilters}">
                 <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="18" Height="18"
                                    Foreground="{DynamicResource Brush.TextSecondary}" />
@@ -242,11 +245,13 @@
               </Button>
             </DockPanel>
             <Button x:Name="DrawerSearchButton" Grid.Column="1" Classes="chat-header-action subtle"
+                    ToolTip.Tip="{loc:Str SearchChats}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     AutomationProperties.Name="{loc:Str SearchChats}" Command="{Binding OpenSearchCommand}">
               <sc:StrataLineIcon Classes="header-glyph" Data="{x:Static sc:StrataIcons.Search}" />
             </Button>
             <Button x:Name="DrawerNewChatButton" Grid.Column="2" Classes="chat-header-action subtle"
                     IsVisible="{Binding ShowListNewChat}" AutomationProperties.Name="{loc:Str StartNewChat}"
+                    ToolTip.Tip="{loc:Str StartNewChat}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     Command="{Binding NewListedChatCommand}">
               <sc:StrataLineIcon Classes="header-glyph" Data="{StaticResource Icon.NewChatLine}" />
             </Button>

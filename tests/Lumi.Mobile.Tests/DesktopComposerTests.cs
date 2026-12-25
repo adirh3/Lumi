@@ -107,7 +107,7 @@ public sealed class DesktopComposerTests
             File.WriteAllText(path, "notes");
             try
             {
-                await chat.AttachFilesAsync([path]);
+                await chat.AttachHere().AddAsync([path]);
             }
             finally { File.Delete(path); }
 
@@ -116,7 +116,7 @@ public sealed class DesktopComposerTests
             Assert.Equal(Path.GetFileName(path), file.FileName);
             Assert.True(chat.CanSendWithoutWords);
 
-            await chat.AttachFilesAsync([path]);
+            await chat.AttachHere().AddAsync([path]);
             Assert.Equal(Strings.Get("AttachFileFailed"), chat.ErrorText);
             Assert.Same(file, Assert.Single(chat.PendingAttachmentItems));
             file.RemoveCommand.Execute(null);
@@ -124,6 +124,105 @@ public sealed class DesktopComposerTests
             Assert.False(chat.CanSendWithoutWords);
         }, CancellationToken.None);
     }
+
+    /// <summary>
+    /// Files dropped together go to the chat they were dropped on, whatever opens while they are read, and to no other
+    /// computer. That chat's Send waits for the last of them.
+    /// </summary>
+    [Fact]
+    public async Task FilesDroppedTogetherStayWithTheirChat()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var pc = new Pc();
+            var chat = Open(pc, "Hello");
+            var here = chat.ChatId;
+            var reading = new TaskCompletionSource<Stream>();
+            var adding = chat.AttachHere().AddAsync([File("a.md", Task.FromResult<Stream>(new MemoryStream([65]))), File("b.md", reading.Task)]);
+            chat.PromptText = "See these";
+            Assert.Equal("a.md", Assert.Single(chat.PendingAttachmentItems).FileName);
+            Assert.True(chat.IsUploading);
+            Assert.False(chat.SendCommand.CanExecute(null));
+
+            chat.Reset(Guid.NewGuid(), "Another");
+            Assert.False(chat.IsUploading);
+            reading.SetResult(new MemoryStream([66]));
+            await adding;
+            Assert.Empty(chat.PendingAttachmentItems);
+            chat.Reset(here, "Work");
+            Assert.Equal(["a.md", "b.md"], chat.PendingAttachmentItems.Select(static file => file.FileName));
+            Assert.True(chat.SendCommand.CanExecute(null));
+
+            // Another computer is shown before the next one is read.
+            var late = new TaskCompletionSource<Stream>();
+            adding = chat.AttachHere().AddAsync([File("c.md", late.Task)]);
+            chat.ResetHostState();
+            late.SetResult(new MemoryStream([67]));
+            await adding;
+            Assert.Equal(["a.md", "b.md"], pc.Uploads.Select(static file => file.Name));
+        }, CancellationToken.None);
+
+        static AttachmentSource File(string name, Task<Stream> content) => new(name, () => Task.FromResult(1L), () => content);
+    }
+
+    /// <summary>An edit keeps what its message replied to and commented on, so a reply or a comment waits until it is done.</summary>
+    [Fact]
+    public void AReplyOrACommentLeavesAnOpenEditAlone()
+    {
+        var pc = new Pc();
+        var chat = Open(pc, "First");
+        chat.ApplyTranscript(new RemoteTranscript
+        {
+            ChatId = chat.ChatId, Revision = 2, IsLatestWindow = true, Status = new RemoteChatStatus { ChatId = chat.ChatId },
+            Turns = [new() { Id = "turn", Items =
+            [
+                new() { Id = Guid.NewGuid().ToString(), Kind = RemoteProtocol.ItemKinds.User, Text = "First" },
+                new() { Id = Guid.NewGuid().ToString(), Kind = RemoteProtocol.ItemKinds.Assistant, Text = "An answer with words" }
+            ] }]
+        });
+        var (question, answer) = ((UserTurnItemViewModel)chat.Turns[0].Items[0], (AssistantItemViewModel)chat.Turns[0].Items[1]);
+        var focused = 0;
+        chat.ComposerFocusRequested += () => focused++;
+        question.BeginEditCommand!.Execute(null);
+        chat.ComposerText = "First, corrected";
+        focused = 0;
+
+        Action[] attempts =
+        [
+            () => chat.ReplyToAnswer(answer, null),
+            () => chat.ReplyToAnswer(answer, "with words"),
+            () => chat.ApplyComment(answer, "with words", "Which?", null, isRemoval: false)
+        ];
+        foreach (var attempt in attempts)
+        {
+            attempt();
+            Assert.Equal((true, "First, corrected"), (chat.IsComposerEditing, chat.ComposerText));
+        }
+        Assert.Equal(attempts.Length, focused);
+        Assert.False(chat.HasPendingReply || chat.HasPendingComments);
+
+        chat.CancelMessageEditCommand.Execute(null);
+        foreach (var attempt in attempts)
+            attempt();
+        Assert.True(chat.HasPendingReply && chat.HasPendingComments);
+    }
+
+    /// <summary>A suggested reply goes as it reads, and what was being written beside it waits for its own turn.</summary>
+    [Fact]
+    public async Task ASuggestionLeavesWhatIsBeingWritten()
+    {
+        var pc = new Pc();
+        var chat = Open(pc, "Hello");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId, Suggestions = ["Run the tests"] });
+        chat.PromptText = "A longer thought";
+
+        await chat.SendFollowUpCommand.ExecuteAsync("Run the tests");
+
+        Assert.Equal("Run the tests", Assert.Single(pc.Commands).Get("message"));
+        Assert.Equal("A longer thought", chat.PromptText);
+    }
+
     private static MobileChatViewModel Open(Pc pc, params string[] messages)
     {
         var chat = new MobileChatViewModel(pc, action => action());
@@ -151,6 +250,7 @@ public sealed class DesktopComposerTests
         public IReadOnlyList<ChatListItemViewModel> KnownRecentChats { get; set; } = [];
         public bool ShowsLikePc => true;
         public bool SupportsMessageEditing => true;
+        public bool SupportsRepliesAndComments => true;
         public bool SupportsChatReferences => true;
 
         public Task<RemoteChatPage?> GetChatPageAsync(int offset, int limit, string? query, Guid? projectId, CancellationToken cancellationToken)

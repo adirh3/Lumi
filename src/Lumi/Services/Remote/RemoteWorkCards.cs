@@ -578,6 +578,41 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         return steps.Count > 0 ? steps : null;
     }
 
+    /// <summary>
+    /// A step an agent took. It is part of the agent's run, whose steps stay on the PC. A file it edits or announces joins
+    /// the turn's own.
+    /// </summary>
+    internal static bool IsAgentStep(ChatMessage message) =>
+        message is { Role: "tool", ParentToolCallId.Length: > 0, ToolName: not "announce_file" }
+        && !ToolDisplayHelper.IsFileEditTool(message.ToolName)
+        && message.ToolName != ToolDisplayHelper.WorkspaceFileChangedToolName;
+
+    /// <summary>An agent that isn't done yet. What it writes and thinks grows in its message until then.</summary>
+    internal static bool IsAgentAtWork(ChatMessage message) =>
+        message.ToolStatus == "InProgress" && ToolDisplayHelper.IsSubagentTool(message.ToolName);
+
+    /// <summary>
+    /// What agents at work can change among a phone's rows, as one number: their own lines, and what they put beside them,
+    /// such as a file they announce.
+    /// </summary>
+    internal static int AgentRowsOf(IEnumerable<TranscriptTurn> turns)
+    {
+        var rows = new HashCode();
+        foreach (var item in turns.Where(static turn => turn.HistorySegment is null).SelectMany(static turn => turn.Items))
+        {
+            rows.Add(item.StableId);
+            IEnumerable<SubagentToolCallItem> agents = item switch
+            {
+                SubagentToolCallItem agent => [agent],
+                SubagentGroupItem group => group.Subagents,
+                _ => []
+            };
+            foreach (var agent in agents)
+                rows.Add((agent.StableId, agent.DisplayName, agent.Title, agent.Status, agent.StatusText));
+        }
+        return rows.ToHashCode();
+    }
+
     internal static RemoteAgentRun ToRun(SubagentToolCallItem agent) => new()
     {
         Id = agent.StableId,
@@ -911,6 +946,8 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
 
             var named = item switch
             {
+                // Not by what named the group, which may be no step: one step left of it is a card of its own.
+                ToolGroupItem { ToolCalls: [var first, ..] } => first.StableId,
                 ToolGroupItem or SubagentToolCallItem or IChipRow => item.StableId,
                 SingleToolItem single => single.Inner.StableId,
                 SubagentGroupItem { Subagents: [var first, ..] } => first.StableId,

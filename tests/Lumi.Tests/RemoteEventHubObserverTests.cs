@@ -137,6 +137,53 @@ public sealed class RemoteEventHubObserverTests
         }
     }
 
+    /// <summary>An archived chat leaves a list that is on screen, but isn't deleted there: its drafts and stored messages stay.</summary>
+    [Fact]
+    public async Task ArchivingAChatSendsTheListAnewWithoutIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Chat[] chats = [Chat("Kept"), Chat("Done with")];
+            var store = new DataStore(new AppData { Chats = [.. chats], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var client = hub.AddClient(stream, "phone", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, IncludeChatList = true, ChatRowPatches = true
+            });
+            using var cancellation = new CancellationTokenSource();
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var baseline = stream.Text.Length;
+
+                await main.ToggleChatArchiveCommand.ExecuteAsync(chats[1]);
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var page = Page(stream.Text[baseline..]);
+                Assert.True(page.ReplaceFirstPage);
+                Assert.Empty(page.RemovedChatIds);
+                Assert.Equal(chats[0].Id, Assert.Single(page.Groups.SelectMany(group => group.Chats)).Id);
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+        }, CancellationToken.None);
+
+        static RemoteChatPage Page(string wire) => JsonSerializer.Deserialize(
+            wire.Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+                .Last(static frame => frame.StartsWith($"event: {RemoteProtocol.Events.Chats}\n", StringComparison.Ordinal))
+                .Split('\n').Single(static line => line.StartsWith("data: ", StringComparison.Ordinal))[6..],
+            RemoteJsonContext.Default.RemoteChatPage)!;
+    }
+
     [Theory]
     [InlineData("ask_question", false)]
     [InlineData("ask_question", true)]

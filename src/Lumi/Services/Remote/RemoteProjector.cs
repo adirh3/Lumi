@@ -1467,6 +1467,19 @@ internal static class RemoteProjector
         _ => false,
     };
 
+    /// <summary>The cards in My Lumi's transcript that open a chat it started or handed work to.</summary>
+    internal static List<RemoteTranscriptItem> LinkedChatCards(RemoteTranscript transcript) =>
+        transcript.Turns.SelectMany(static turn => turn.Items)
+            .Where(static item => item is { Kind: RemoteProtocol.ItemKinds.Chat, LinkedChatId: not null })
+            .ToList();
+
+    /// <summary>A card shows its chat as it stands now, not as it was when the card was made.</summary>
+    internal static void ShowLinkedChat(RemoteTranscriptItem card, Chat chat)
+    {
+        card.Label = chat.Title;
+        card.LinkedChatState = chat.ListState.ToString();
+    }
+
     /// <summary>
     /// My Lumi as the phone shows it, a chat of bubbles: the user's messages (not the cues Lumi gets in their
     /// place), each of Lumi's messages split as the desktop splits it, the wakes between them and anything it

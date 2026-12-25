@@ -21,6 +21,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Behaviors;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.Localization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.Views;
 using Lumi.UI;
@@ -1222,6 +1223,27 @@ public sealed class MobileShellViewTests
             Assert.True(stop.IsEffectivelyVisible && stop.IsEnabled);
             Assert.True(stop.Bounds.Height >= 48, "a finger has to find it");
             Assert.Same(shell.Chat.StopCommand, stop.Command);
+
+            // However much runs, the sheet scrolls as one, down to Stop.
+            for (var index = 0; index < 20; index++)
+                shell.Chat.Header.RunningSessionActivities.Add(new RunningTaskViewModel(shell.Chat.Header, new RemoteRunningTask
+                {
+                    Id = $"{index}", Title = $"Command {index}", Owner = "PowerShell", StartedAt = DateTimeOffset.UtcNow
+                }));
+            typeof(ObservableObject).GetMethod("OnPropertyChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, [typeof(string)])!
+                .Invoke(shell.Chat.Header, [nameof(ChatHeaderViewModel.HasRunningSessionActivities)]);
+            Layout(window, shell, 390, 700);
+            Pump(window);
+            Assert.False(IsWithin(stop));
+            Assert.Single(stop.GetVisualAncestors().OfType<ScrollViewer>()).ScrollToEnd();
+            Pump(window);
+            Assert.True(IsWithin(stop));
+            shell.Chat.Header.RunningSessionActivities.Clear();
+            Layout(window, shell, 1200, 900);
+
+            bool IsWithin(Control control) =>
+                control.TranslatePoint(new Point(0, control.Bounds.Height), window) is { Y: var bottom } && bottom <= window.Height;
+
             shell.Chat.IsRunningSheetOpen = false;
             Pump(window);
             Assert.False(Assert.IsType<StrataChatComposer>(Named(window, "Composer")).IsBusy);

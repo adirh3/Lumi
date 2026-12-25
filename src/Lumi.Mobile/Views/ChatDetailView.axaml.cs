@@ -800,6 +800,18 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     private void UpdateWelcomeInsets()
     {
+        if (_shell is { IsWelcomeVisible: true, IsDesktopHub: true } window
+            && this.FindControl<Control>("DesktopWelcomeHost") is { } host)
+        {
+            // It lies over the header, which rarely has anything to press on a new chat: the list, or the connection.
+            var inset = window.ShowMenuButton || window.ShowConnectionBanner
+                ? this.FindControl<Border>("ChatHeaderSideInset")?.Bounds.Height ?? 0
+                : 0;
+            if (host.Margin.Top != inset)
+                host.Margin = new Thickness(0, inset, 0, 0);
+            return;
+        }
+
         if (ShowsPhoneWelcome
             && this.FindControl<StackPanel>("ComposerStack") is { } composer
             && this.FindControl<Border>("WelcomeSideInset") is { Parent: Visual island } welcome
@@ -1334,8 +1346,8 @@ public partial class ChatDetailView : UserControl
                 AllowMultiple = true
             });
 
-            foreach (var file in files)
-                await shell.Chat.AttachBoundedAsync(file.Name, await TryGetSizeAsync(file), file.OpenReadAsync, shell.Chat.AttachFileAsync);
+            await shell.Chat.AttachHere().AddAsync(files.Select(static file =>
+                new AttachmentSource(file.Name, () => TryGetSizeAsync(file), file.OpenReadAsync)));
         }
         catch (Exception ex)
         {
@@ -1557,7 +1569,7 @@ public partial class ChatDetailView : UserControl
             // Only the surrounding canvas follows moving panes: the drawer docking beside the chat, or
             // a file preview growing beside it. The transcript reflows once, at rest.
             SetTranscriptMotionWidth(_shell is { IsDrawerMoving: true, CanDockDrawer: true, HasHingeGap: false }
-                                     || _shell is { IsFilePreviewMoving: true, Layout.CanShowTwoPanes: true });
+                                     || _shell is { IsFilePreviewMoving: true, IsDesktopHub: false, Layout.CanShowTwoPanes: true });
         }
 
         if (e.PropertyName == nameof(MobileShellViewModel.IsDrawerMoving)

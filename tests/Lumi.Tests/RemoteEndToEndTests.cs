@@ -564,6 +564,13 @@ public sealed class RemoteEndToEndTests
             shell.SelectPlace(MobilePlace.Chats);
             window.UpdateLayout();
             Assert.True(rail.IsEffectivelyVisible);
+            // Search has a Back of its own where the rail would be.
+            shell.ShowPageCommand.Execute(nameof(MobilePage.Search));
+            window.UpdateLayout();
+            Assert.False(rail.IsEffectivelyVisible);
+            shell.SelectPlace(MobilePlace.Chats);
+            window.UpdateLayout();
+            Assert.True(rail.IsEffectivelyVisible);
 
             Click(Part<Button>(remote, "SidebarToggleButton"));
             Assert.False(viewer.Main.IsSidebarCollapsed);
@@ -576,6 +583,8 @@ public sealed class RemoteEndToEndTests
             {
                 Assert.Equal(alone, await AtRestAsync(remote));
                 shell.Chat.OpenFilePreviewCommand.Execute(new RemoteAttachment { FileName = "notes.md", Extension = ".md", MessageId = Guid.NewGuid() });
+                // Its words make room as the pane slides in, as they do for the Workspace.
+                Assert.True(shell.IsFilePreviewMoving && double.IsNaN(Part<Border>(remote, "ChatTranscriptSideInset").Width));
                 Assert.Equal(besideFile, await AtRestAsync(remote));
 
                 // Its plan opens there too, not in the sheet a phone has for it.
@@ -692,6 +701,17 @@ public sealed class RemoteEndToEndTests
             await WaitAsync(() => list.GetRealizedContainers().Any(), "the waiting chats");
             Click(list.GetVisualDescendants().OfType<Button>().Single());
             await WaitAsync(() => session.Chat.ChatId == waiting.Id && !needsYou.Flyout!.IsOpen && !welcome.IsActive, "the waiting chat to open");
+
+            // The launchpad lies over the header, but not over what that has to press.
+            session.ChatList.NewChatCommand.Execute(null);
+            await WaitAsync(() => welcome.IsActive, "a new chat");
+            host.Server.Stop();
+            await WaitAsync(() => session.ShowConnectionBanner, "the lost connection to be said");
+            session.IsConnectionOffline = true;
+            var retry = remote.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "RetryConnectionButton");
+            await WaitAsync(() => retry.IsEffectivelyVisible && window.InputHitTest(
+                retry.TranslatePoint(new Point(retry.Bounds.Width / 2, retry.Bounds.Height / 2), window)!.Value) is Visual hit
+                && (hit == retry || retry.IsVisualAncestorOf(hit)), "Retry to be in reach");
         }
         finally
         {
@@ -1380,6 +1400,14 @@ public sealed class RemoteEndToEndTests
             Assert.Equal("Under it", Press(Key.Down));
             Assert.Equal("Other", Press(Key.End));
             Assert.Equal("Parent", Press(Key.Home));
+
+            // Where the list lies over the chat, writing on closes it.
+            window.Width = 560;
+            await WaitAsync(() => !shell.CanDockDrawer, "one pane");
+            shell.IsDrawerOpen = true;
+            window.KeyPress(Key.L, RawInputModifiers.Control, PhysicalKey.None, null);
+            await WaitAsync(() => !shell.IsDrawerOpen && window.FocusManager?.GetFocusedElement() is Visual writing
+                && writing.FindAncestorOfType<StrataChatComposer>() is not null, "the composer");
         }
         finally
         {
@@ -2666,8 +2694,10 @@ public sealed class RemoteEndToEndTests
             Assert.Equal(("trunk", 1), (checkout?.Branch, checkout?.ChangedFiles));
             Assert.Null(await rig.Client.GetProjectCheckoutAsync(Guid.NewGuid(), CancellationToken.None));
 
+            chat.IsRunning = true;
             await phone.PauseChatCommand.ExecuteAsync(null);
             Assert.True(chat.IsPaused);
+            chat.IsRunning = false;
             await WaitAsync(() => phone.Continuation == RemoteContinuation.Paused, "the pause to show on the phone");
             await phone.ResumeChatCommand.ExecuteAsync(null);
             Assert.False(chat.IsPaused);
@@ -2936,6 +2966,95 @@ public sealed class RemoteEndToEndTests
             });
 
     /// <summary>
+    /// Lumi 1.3 and earlier put a refresh back together by naming its rows from what they know of them, and read the whole
+    /// window again when the PC's names differ. So their rows never say more than those apps know, whatever a row learns.
+    /// </summary>
+    [Fact]
+    public async Task AnOlderPhonesRowsSayOnlyWhatItKnows()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"lumi-{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(file, new string('x', 2048));
+        try
+        {
+            await RunAsync(async rig =>
+            {
+                await PairAsync(rig);
+                var chat = Assert.Single(rig.DataStore.Data.Chats);
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+                http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
+                Task<string> Older(string query = "") =>
+                    http.GetStringAsync($"{rig.BaseUrl}{RemoteProtocol.Routes.Transcript}?chatId={chat.Id}&limit=40&mode=compact{query}");
+
+                // As Lumi 1.2 declares them.
+                HashSet<string> row = [.. ("id kind text author requestId timestamp steerState canSendNow isStreaming isProgress label icon status "
+                    + "durationMs model activityId actionCount detailVersion fileChangeCount tools fileChanges attachments runOptions sources "
+                    + "sourceDetailsVersion inlineImages inlineImagesOnDemand interactionStates interactionLanguage question inputRequest "
+                    + "interactionReceipt linkedChatId messageId reaction isEdited isSeen quoteAuthor quoteText comments hasOnlyComments "
+                    + "jobRunStatus jobRunChecking").Split(' ')];
+                HashSet<string> attachment = [.. "path fileName extension messageId attachmentIndex".Split(' ')];
+                var json = await Older();
+                using (var document = JsonDocument.Parse(json))
+                {
+                    var rows = document.RootElement.GetProperty("turns").EnumerateArray()
+                        .SelectMany(static turn => turn.GetProperty("items").EnumerateArray()).ToList();
+                    Assert.All(rows.SelectMany(static item => item.EnumerateObject()), property => Assert.Contains(property.Name, row));
+                    var files = rows.Where(static item => item.TryGetProperty("attachments", out _))
+                        .SelectMany(static item => item.GetProperty("attachments").EnumerateArray()).ToList();
+                    Assert.NotEmpty(files);
+                    Assert.All(files.SelectMany(static item => item.EnumerateObject()), property => Assert.Contains(property.Name, attachment));
+                }
+
+                // This phone gets all of it.
+                var here = Assert.IsType<RemoteTranscript>(await rig.Client.GetTranscriptAsync(chat.Id, CancellationToken.None))
+                    .Turns.SelectMany(static turn => turn.Items).ToList();
+                Assert.Contains(here, static item => item is { Skills: not null, ReferencedChats: not null } && item.Attachments![0].SizeText == "2.0 KB");
+                Assert.Contains(here, static item => item.QuoteMessageId is not null);
+                Assert.Contains(here, static item => item.JobRunCount == 2);
+                Assert.Contains(here, static item => item.CanRetry);
+            }, seed: data =>
+            {
+                var chat = new Chat { Title = "Everything a row says" };
+                var answer = new ChatMessage { Role = "assistant", Content = "They match." };
+                var job = new BackgroundJob { Name = "Watch", Prompt = "Check it." };
+                IEnumerable<ChatMessage> Quiet(string status) =>
+                [
+                    new()
+                    {
+                        Role = "user", Author = "Lumi Job - Watch",
+                        Content = ChatViewModel.BuildBackgroundJobPrompt(job, BackgroundJobService.ScheduledRunContextPrefix + "now."),
+                        JobRun = new JobRunRecord { JobId = job.Id, Outcome = JobRunOutcomes.Quiet, Status = status, CheckedAt = DateTimeOffset.Now }
+                    },
+                    new() { Role = "assistant", Content = status }
+                ];
+                chat.Messages.AddRange(
+                [
+                    new()
+                    {
+                        Role = "user", Content = "Compare these.", Attachments = [file],
+                        ActiveSkills = [new() { Name = "Web Researcher", Description = "Searches" }],
+                        ReferencedChats = [new() { ChatId = Guid.NewGuid(), Title = "Last week's plan" }]
+                    },
+                    answer,
+                    .. Quiet("Pending, 0 of 2."),
+                    .. Quiet("Pending, 1 of 2."),
+                    new()
+                    {
+                        Role = "user", Content = "And this?",
+                        ReplyTo = new() { MessageId = answer.Id, Quote = "They match.", Author = "Lumi" }
+                    },
+                    new() { Role = "error", Content = "The connection was lost." }
+                ]);
+                chat.MessageCount = chat.Messages.Count;
+                data.Chats.Add(chat);
+            });
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    /// <summary>
     /// What a command prints and a thought says costs a phone nothing while they are closed. Opened, they are streamed,
     /// so watching Lumi work asks for nothing either.
     /// </summary>
@@ -3048,6 +3167,92 @@ public sealed class RemoteEndToEndTests
     {
         var chat = new Chat { Title = "At work", UpdatedAt = DateTimeOffset.Now };
         chat.Messages.Add(new ChatMessage { Role = "user", Content = "Run the tests" });
+        chat.MessageCount = 1;
+        data.Chats.Add(chat);
+    });
+
+    /// <summary>
+    /// Agents take several steps a second and write on in between, and none of it shows on a phone. It asks for nothing until
+    /// a row it does show changes: an agent's own line, a file one announces, an agent that is done.
+    /// </summary>
+    [Fact]
+    public Task WhatAgentsDoReachesAPhoneOnceItShows() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        await WaitAsync(() => rig.Shell.IsConnected, "the event stream to attach");
+        var chat = Assert.Single(rig.DataStore.Data.Chats);
+        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+        GetPrivateField<Dictionary<Guid, ChatRuntimeState>>(rig.Main.ChatVM, "_runtimeStates")[chat.Id] =
+            new ChatRuntimeState { Chat = chat, IsBusy = true, TurnInProgress = true };
+        rig.Main.ChatVM.IsBusy = true;
+        var agents = Enumerable.Range(0, 2).Select(index => Add(new ChatMessage
+        {
+            Role = "tool", ToolName = "task", ToolCallId = $"agent{index}", ToolStatus = "InProgress", Content = Run(index, "")
+        })).ToList();
+        rig.Shell.ChatList.OpenChatCommand.Execute(rig.Shell.ChatList.FindChat(chat.Id));
+        await WaitAsync(() => Lines().Count == 2, "the agents");
+        await WaitAsync(() => rig.Server.EventHub?.HasChatSubscriber(chat.Id) == true, "the phone's subscription");
+        // The first step leads to a look at what shows.
+        Step(0);
+        var asked = await SettleAsync(Asked);
+
+        for (var step = 1; step < 20; step++)
+        {
+            var row = Step(step);
+            agents[step % 2].Message.Content = Run(step % 2, new string('w', step * 40));
+            agents[step % 2].NotifyContentChanged();
+            await Task.Delay(20);
+            row.Message.ToolOutput = "using System;";
+            row.Message.ToolStatus = "Completed";
+            row.NotifyToolStatusChanged();
+            await Task.Delay(20);
+        }
+        await Task.Delay(400);
+        Assert.Equal(asked, Asked());
+
+        Add(new ChatMessage { Role = "tool", ToolName = "report_intent", ToolCallId = "intent", ParentToolCallId = "agent1", ToolStatus = "Completed", Content = """{"intent":"Reading the parser"}""" });
+        await WaitAsync(() => Lines()[1].Title == "Reading the parser", "what an agent is at");
+        var file = Path.Combine(TestProfile.Root, $"races-{Guid.NewGuid():N}.md");
+        await File.WriteAllTextAsync(file, "# Races");
+        try
+        {
+            Add(new ChatMessage
+            {
+                Role = "tool", ToolName = "announce_file", ToolCallId = "file", ParentToolCallId = "agent0", ToolStatus = "Completed",
+                Content = JsonSerializer.Serialize(new { filePath = file })
+            });
+            await WaitAsync(() => rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<FileItemViewModel>().Any(), "its file");
+        }
+        finally { File.Delete(file); }
+        agents[0].Message.ToolStatus = "Completed";
+        agents[0].NotifyToolStatusChanged();
+        await WaitAsync(() => Lines()[0].Status == StrataAiToolCallStatus.Completed, "the agent to be done");
+        Assert.InRange(Asked() - asked, 3, 8);
+
+        int Asked() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript);
+        List<AgentRunViewModel> Lines() =>
+            rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<AgentGroupViewModel>().SelectMany(group => group.Subagents).ToList();
+        static string Run(int index, string words) => JsonSerializer.Serialize(new
+        {
+            description = $"Look for races {index}", agentName = "explore", prompt = "List them all.", transcript = words
+        });
+        ChatMessageViewModel Step(int step) => Add(new ChatMessage
+        {
+            Role = "tool", ToolName = "view", ToolCallId = $"step{step}", ParentToolCallId = $"agent{step % 2}", ToolStatus = "InProgress",
+            Content = $$"""{"path":"C:\\repo\\File{{step}}.cs"}"""
+        });
+        ChatMessageViewModel Add(ChatMessage message)
+        {
+            chat.Messages.Add(message);
+            var row = new ChatMessageViewModel(message);
+            rig.Main.ChatVM.Messages.Add(row);
+            return row;
+        }
+    },
+    seed: data =>
+    {
+        var chat = new Chat { Title = "At work", UpdatedAt = DateTimeOffset.Now };
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Look for races" });
         chat.MessageCount = 1;
         data.Chats.Add(chat);
     });
@@ -5432,6 +5637,63 @@ public sealed class RemoteEndToEndTests
         chat.Messages.Add(new ChatMessage { Id = Guid.NewGuid(), Role = "user", Content = "Reply with exactly: PHONE_E2E_OK" });
         chat.MessageCount = chat.Messages.Count;
         data.Chats.Add(chat);
+    });
+
+    /// <summary>
+    /// The card of a chat My Lumi started follows that chat on a phone that shows only My Lumi. The phone reads its
+    /// transcript again when that chat stands differently, and for no other chat.
+    /// </summary>
+    [Fact]
+    public Task MyLumisCardFollowsItsChatOnAPhoneThatShowsNoList() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        await WaitAsync(() => rig.Shell.IsConnected, "the event stream to attach");
+        var chats = rig.DataStore.Data.Chats;
+        var (companion, work, other) = (chats[0], chats[1], chats[2]);
+        rig.Shell.OpenLinkedChat(companion.Id);
+        CompanionChatCardItemViewModel? Card() =>
+            rig.Shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<CompanionChatCardItemViewModel>().SingleOrDefault();
+        int Asked() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Transcript);
+        // Its chat was called something else when Lumi started it.
+        await WaitAsync(() => Card()?.LinkedChat is { Title: "Parser", ListState: ChatListState.Idle }, "the card");
+        await WaitAsync(() => rig.Server.EventHub?.HasChatSubscriber(companion.Id) == true, "the phone's subscription");
+        Assert.False(rig.Shell.IsDrawerVisible);
+        var asked = await SettleAsync(Asked);
+
+        other.IsRunning = true;
+        await Task.Delay(500);
+        Assert.Equal(asked, Asked());
+
+        work.IsRunning = true;
+        await WaitAsync(() => Card()?.LinkedChat?.ListState == ChatListState.Working, "it to be at work");
+        work.IsRunning = false;
+        work.HasUnreadMessages = true;
+        await WaitAsync(() => Card()?.LinkedChat?.ListState == ChatListState.Unread, "its reply");
+        Assert.InRange(Asked() - asked, 2, 4);
+
+        await rig.Main.DeleteChatCommand.ExecuteAsync(work);
+        await WaitAsync(() => Card() is { LinkedChat: null, FallbackTitle: "Speed the parser up" }, "it to be gone");
+    },
+    seed: data =>
+    {
+        var work = new Chat { Title = "Parser" };
+        var companion = new Chat
+        {
+            Title = "Nova", IsCompanion = true, UpdatedAt = DateTimeOffset.Now,
+            Messages =
+            [
+                new ChatMessage { Role = "user", Content = "speed the parser up?" },
+                new ChatMessage
+                {
+                    Role = "tool", ToolName = "manage_chats", ToolCallId = "start", ToolStatus = "Completed", Content = "{}",
+                    LinkedChatId = work.Id, LinkedChatTitle = "Speed the parser up"
+                },
+                new ChatMessage { Role = "assistant", Content = "On it" }
+            ]
+        };
+        companion.MessageCount = companion.Messages.Count;
+        data.Chats.AddRange([companion, work, new Chat { Title = "Something else" }]);
+        data.Settings.MyLumi = new MyLumiSettings { Enabled = true, ChatId = companion.Id, Name = "Nova" };
     });
 
     [Fact]

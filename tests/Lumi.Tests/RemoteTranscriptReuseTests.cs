@@ -62,6 +62,26 @@ public sealed class RemoteTranscriptReuseTests
         Assert.DoesNotContain("turns=", new RemoteTranscriptBaseline(held, wholeTurns: false).Query, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A newer PC may say more in a row than this phone knows, and then names it otherwise than the phone would. The phone
+    /// takes the row in the order given, and calls it what the PC does from then on, so it isn't sent again and again.
+    /// </summary>
+    [Fact]
+    public void ARowFromANewerPcKeepsTheNameThatPcGaveIt()
+    {
+        const string name = "a-newer-pcs-name";
+        var user = Row("user", new string('b', 8192));
+        var baseline = new RemoteTranscriptBaseline(new() { Turns = [Turn(0, user, Row("step", "Running"))] }, wholeTurns: true);
+        var received = new RemoteTranscript
+        {
+            Turns = [new RemoteTranscriptTurn { Id = "turn-0", Items = [Row("step", "Done")], ItemOrder = [RemoteTranscriptReuse.Key(user), name] }]
+        };
+
+        Assert.True(baseline.TryRestore(received));
+        Assert.Equal(["user", "step"], Assert.Single(received.Turns).Items.Select(static item => item.Id));
+        Assert.Contains(name, new RemoteTranscriptBaseline(received, wholeTurns: true).Query, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ARefreshOfAnIdleChatNamesEveryTurnWhole()
     {

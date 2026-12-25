@@ -790,11 +790,14 @@ public sealed class ChatWorkspaceViewTests
     {
         var root = FindRepoRoot();
         var chatViewXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "ChatView.axaml"));
+        string Shared(string control) => File.ReadAllText(Path.Combine(root, "src", "Lumi.UI", "Controls", control + ".axaml"));
 
         // A new chat's checkout is a composer chip; a started chat's is the header's git pill.
-        Assert.Contains("IsVisible=\"{Binding ShowComposerCheckout}\"", chatViewXaml);
+        Assert.Contains("<lc:CheckoutChip x:Name=\"ComposerGitChip\">", chatViewXaml);
+        Assert.Contains("IsVisible=\"{Binding ShowComposerCheckout}\"", Shared("CheckoutChip"));
         Assert.Contains("x:Name=\"HeaderGitPill\" IsVisible=\"{Binding ShowHeaderCheckout}\"", chatViewXaml);
-        Assert.Contains("Text=\"{Binding GitBranchLabel}\"", chatViewXaml);
+        Assert.Contains("<lc:CheckoutLabel", chatViewXaml);
+        Assert.Contains("Text=\"{Binding GitBranchLabel}\"", Shared("CheckoutLabel"));
     }
 
     [Fact]

@@ -12,7 +12,8 @@ public sealed class RemoteTranscriptBaseline
     /// <summary>How many of the newest turn's last rows are named one by one. The rows before them share one name.</summary>
     private const int NamedRows = 60;
 
-    // Rows and turns are never edited once they arrived, so each is named once however often it is refreshed.
+    // Rows and turns are never edited once they arrived, so each is named once however often it is refreshed: a row by the
+    // PC where it did, by what it says otherwise.
     private static readonly ConditionalWeakTable<RemoteTranscriptItem, string> RowKeys = new();
     private static readonly ConditionalWeakTable<RemoteTranscriptTurn, string> TurnKeys = new();
 
@@ -65,7 +66,7 @@ public sealed class RemoteTranscriptBaseline
             transcript.Turns[index] = held.Id == turn.Id ? held : held.WithId(turn.Id);
         }
 
-        if (!RemoteTranscriptReuse.TryRestore(transcript, _rows))
+        if (!RemoteTranscriptReuse.TryRestore(transcript, _rows, RowKeys.AddOrUpdate))
             return false;
 
         foreach (var turn in transcript.Turns)

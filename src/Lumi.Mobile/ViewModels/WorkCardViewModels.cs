@@ -896,6 +896,7 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun, IAg
     private async Task ReadAsync()
     {
         _isReading = true;
+        var asked = Status;
         if (Prompt is null)
             Note = Strings.Get("LoadingDetails");
         RemoteWorkStep? run = null;
@@ -924,7 +925,10 @@ public sealed partial class AgentRunViewModel : ObservableObject, IAgentRun, IAg
         Prompt = Strings.LocalizeMobileTruncation(run.Parameters) ?? "";
         Answer = Strings.LocalizeMobileTruncation(run.Result);
         Note = null;
-        if (run.Agent is { } line)
+        // Its line moved on meanwhile, so the answer may say how it stood before.
+        if (Status != asked)
+            ReadIfOpen();
+        else if (run.Agent is { } line)
             Update(line);
     }
 }

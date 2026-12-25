@@ -21,10 +21,11 @@ public sealed partial class MobileChatViewModel
         var newChatProject = !HasChat && Guid.TryParse(ProjectValue, out var project) ? project : (Guid?)null;
         if (!HasChat && newChatProject is null)
             return Task.CompletedTask;
-        if (GitReview is { } open)
+        if (GitReview is { } open && open.IsOf(ChatId, newChatProject))
             return open.RefreshAsync();
 
         var review = new GitReviewViewModel(ChatId, newChatProject, _sink as IRemoteGitChangesSink, CloseGitChanges);
+        GitReview?.Stop();
         GitReview = review;
         CloseLiveBrowser();
         ReplaceFilePreview(null);

@@ -30,6 +30,9 @@ public sealed partial class GitReviewViewModel(Guid chatId, Guid? newChatProject
     private string? _scope;
     private string? _listMessage;
 
+    /// <summary>It shows where this chat works, or where a new one in this project would.</summary>
+    internal bool IsOf(Guid chat, Guid? project) => chat == chatId && project == newChatProject;
+
     /// <summary>The changed files. Null until the PC names any.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ListedChanges), nameof(Subtitle), nameof(ShowsList), nameof(ShowsDetail), nameof(ShowsPick), nameof(ShowsReading), nameof(ShowsNothing), nameof(ShowsNote))]

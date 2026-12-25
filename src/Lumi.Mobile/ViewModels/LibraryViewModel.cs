@@ -424,6 +424,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         _lastSectionByScope[_scope] = Section;
         _scope = scope;
         _pendingScope = null;
+        _wantedJob = null;
         EndEdit();
         CloseView();
         IsRowActionsOpen = false;
@@ -835,6 +836,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         OnPropertyChanged(nameof(ScopeSectionIndex));
         MemoryCount = library.CatalogMemoryCount ?? library.Memories.Count;
         Rebuild();
+        OpenWantedJob();
     }
 
     /// <summary>How many memories Lumi keeps, shown with the profile in Settings.</summary>
@@ -892,6 +894,7 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
+        _wantedJob = null;
         if (!_suppressSearchRebuild)
             Rebuild();
     }
@@ -1201,15 +1204,20 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (entry is null)
             return;
 
+        _wantedJob = null;
         if (entry.CanEdit)
             await BeginEditAsync(entry);
         else
             await ViewEntryAsync(entry);
     }
 
+    private static readonly TimeSpan JobsArriveWithin = TimeSpan.FromSeconds(15);
+    private (string Name, Guid ChatId, long Until)? _wantedJob;
+
     /// <summary>
     /// Opens the job a wake names, which is all it knows of it: the one that runs in <paramref name="chatId"/> before
-    /// another of that name. One that is gone leaves the list of jobs.
+    /// another of that name. The page may only now ask for its jobs, so it is looked for again as they arrive. One that
+    /// is gone leaves the list of jobs.
     /// </summary>
     internal void OpenJob(string name, Guid chatId)
     {
@@ -1218,8 +1226,19 @@ public sealed partial class LibraryViewModel : ObservableObject
             return;
 
         SearchText = "";
-        if (Entries.Where(entry => entry.Section == LibrarySection.Jobs && entry.Name == name)
-                .OrderByDescending(entry => entry.ChatId == chatId).FirstOrDefault() is { } job)
+        _wantedJob = (name, chatId, Environment.TickCount64 + (long)JobsArriveWithin.TotalMilliseconds);
+        OpenWantedJob();
+    }
+
+    private void OpenWantedJob()
+    {
+        if (_wantedJob is not var (name, chatId, until))
+            return;
+
+        if (Environment.TickCount64 > until)
+            _wantedJob = null;
+        else if (Entries.Where(entry => entry.Section == LibrarySection.Jobs && entry.Name == name)
+                     .OrderByDescending(entry => entry.ChatId == chatId).FirstOrDefault() is { } job)
             OpenEntryCommand.Execute(job);
     }
 

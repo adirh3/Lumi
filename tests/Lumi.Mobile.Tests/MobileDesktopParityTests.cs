@@ -292,6 +292,36 @@ public sealed class MobileDesktopParityTests
         Assert.Equal(2, library.Entries.Count);
     }
 
+    /// <summary>
+    /// A phone reads its jobs only once they show, and what it kept of them can be older than the job a wake names. The job
+    /// opens as it arrives, unless the user went on to something else.
+    /// </summary>
+    [Fact]
+    public void AWakesJobOpensOnceTheJobsArrive()
+    {
+        var chatId = Guid.NewGuid();
+        var library = new LibraryViewModel(new RecordingSink());
+        library.RequestScope(LibraryScope.Jobs);
+
+        library.OpenJob("Watcher", chatId);
+        library.Apply(Jobs("Older"));
+        Assert.Null(library.ViewedEntry);
+        library.Apply(Jobs("Older", "Watcher"));
+        Assert.Equal("Watcher", library.ViewedEntry?.Name);
+        library.CloseViewCommand.Execute(null);
+        library.Apply(Jobs("Older", "Watcher"));
+        Assert.Null(library.ViewedEntry);
+
+        library.OpenJob("Digest", chatId);
+        library.SearchText = "Old";
+        library.SearchText = "";
+        library.Apply(Jobs("Older", "Watcher", "Digest"));
+        Assert.Null(library.ViewedEntry);
+
+        RemoteLibrary Jobs(params string[] names) =>
+            new() { Jobs = [.. names.Select(name => new RemoteJob { Id = Guid.NewGuid(), Name = name, ChatId = chatId })] };
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

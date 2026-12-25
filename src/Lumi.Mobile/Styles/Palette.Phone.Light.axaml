@@ -83,9 +83,4 @@
   <SolidColorBrush x:Key="Brush.AccentSubtleHover" Color="{StaticResource Color.AccentSubtleHover}" />
 
   <SolidColorBrush x:Key="Brush.Canvas" Color="{StaticResource Color.Background}" />
-
-  <!-- Stop, while Lumi works: the composer's quiet disc a shade deeper, its square in this theme's ink. -->
-  <SolidColorBrush x:Key="Brush.ComposerOrbWorking" Color="#1A18181C" />
-  <SolidColorBrush x:Key="Brush.ComposerOrbWorkingHover" Color="#1A18181C" />
-  <SolidColorBrush x:Key="Brush.ComposerOrbWorkingForeground" Color="{StaticResource Color.TextPrimary}" />
 </ResourceDictionary>

@@ -1,5 +1,6 @@
 using System.Collections;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -52,6 +53,18 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
         string part, CancellationToken cancellationToken, bool refresh = false, IReadOnlyCollection<string>? open = null) =>
         _source!.GetChatDetailsAsync(_chat.ChatId, part, refresh, open ?? [], cancellationToken);
 
+    /// <summary>The app left the screen, or is back on it. A card asks only while it can be seen.</summary>
+    internal void SetAppActive(bool isActive)
+    {
+        foreach (var card in new[] { _contextCard, _runningCard })
+        {
+            if (isActive)
+                card.Resume();
+            else
+                card.Suspend();
+        }
+    }
+
     /// <summary>Another chat is open: nothing read for the one before is shown for it.</summary>
     internal void Reset()
     {
@@ -77,6 +90,9 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
             case nameof(MobileChatViewModel.ProjectName) or nameof(MobileChatViewModel.ProjectValue):
                 OnPropertyChanged(nameof(ProjectBadgeText));
                 OnPropertyChanged(nameof(HeaderMark));
+                break;
+            case nameof(MobileChatViewModel.IsConnected):
+                AskForCheckoutAgain();
                 break;
             case nameof(MobileChatViewModel.HasChat) when _newChatProject is not null:
                 // It started where it said it would. A new worktree has a branch of its own, which isn't known yet.
@@ -325,6 +341,7 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
 internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
 {
     private CancellationTokenSource? _open;
+    private bool _isSuspended;
 
     public bool IsOpen => _open is not null;
 
@@ -337,7 +354,7 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
         {
             if (!askFirst)
                 await Task.Delay(ChatHeaderViewModel.AskAgainAfter, open.Token);
-            while (await read(open.Token))
+            while (await TryReadAsync(open.Token))
                 await Task.Delay(ChatHeaderViewModel.AskAgainAfter, open.Token);
         }
         catch (OperationCanceledException)
@@ -350,9 +367,44 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
         }
     }
 
+    // A read lost along with its connection is made again: the card is still open.
+    private async Task<bool> TryReadAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await read(cancellationToken);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The app is closing.
+            return false;
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            Trace.TraceWarning($"[Mobile] What a card shows couldn't be read: {ex.Message}");
+            return true;
+        }
+    }
+
     public void Close()
     {
+        _isSuspended = false;
         _open?.Cancel();
         _open = null;
+    }
+
+    /// <summary>Asks no more until <see cref="Resume"/>.</summary>
+    public void Suspend()
+    {
+        var wasOpen = IsOpen;
+        Close();
+        _isSuspended = wasOpen;
+    }
+
+    /// <summary>Goes on as before, after the pause, since the connection may only just be coming back.</summary>
+    public void Resume()
+    {
+        if (_isSuspended)
+            Open(askFirst: false);
     }
 }

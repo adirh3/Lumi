@@ -422,7 +422,11 @@ public partial class MobileShellView : UserControl
                 shell.ChatList.NewChatCommand.Execute(null);
                 break;
             case Key.L:
-                shell.SelectPlace(MobilePlace.Chats);
+                if (shell.Page != MobilePage.Chat)
+                    shell.SelectPlace(MobilePlace.Chats);
+                // With one pane the list lies over the chat.
+                if (!shell.CanDockDrawer)
+                    shell.IsDrawerOpen = false;
                 shell.Chat.FocusComposer();
                 break;
             case Key.B:

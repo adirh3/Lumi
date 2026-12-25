@@ -299,13 +299,21 @@ public sealed partial class MobileChatViewModel
         _post(() =>
         {
             var shown = ReferenceEquals(_dictation, dictation);
+            var send = shown ? _sendAfterVoice : null;
             if (shown)
+            {
+                _sendAfterVoice = null;
                 EndVoice();
+            }
             if (!IsCurrentHost(host))
+            {
+                send?.TrySetResult(false);
                 return;
+            }
             if (result is { Ok: true, Text.Length: > 0 })
             {
                 LandVoiceText(surface, result.Text);
+                send?.TrySetResult(true);
                 return;
             }
             if (shown || IsCurrentSurface(surface))
@@ -313,7 +321,36 @@ public sealed partial class MobileChatViewModel
             else if (result.IsUnreachable)
                 // Kept for the draft it was said for: Try again is offered there once the user is back.
                 _unsentDictation = (dictation, surface, host);
+            // With nothing said, what was typed goes as it is. Words the PC couldn't give are missing from it.
+            send?.TrySetResult(result.Error is RemoteVoice.Errors.NoSpeech or RemoteVoice.Errors.Silent);
         });
+    }
+
+    // A message that waits for the words still being heard. True once they are in the draft.
+    private TaskCompletionSource<bool>? _sendAfterVoice;
+
+    /// <summary>
+    /// As on the PC, sending takes the words still being heard along. False when the user moved on while the last of them
+    /// were on their way (another chat, an edit, a discard), or they never came: nothing is sent then.
+    /// </summary>
+    private async Task<bool> FinishVoiceBeforeSendAsync()
+    {
+        if (!IsDictating)
+            return true;
+        if (_sendAfterVoice is not null)
+            return false;
+        if (_voicePhase == VoicePhase.Starting)
+        {
+            FinishVoice();
+            return true;
+        }
+
+        var surface = CurrentSurface;
+        var activation = _surfaceActivationGeneration;
+        var landed = _sendAfterVoice = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_voicePhase == VoicePhase.Recording)
+            FinishVoice();
+        return await landed.Task && IsCurrentSurfaceActivation(surface, activation) && !IsComposerEditing;
     }
 
     private void OnVoiceRefused(VoiceDictation dictation, RemoteVoiceResult result)
@@ -489,6 +526,8 @@ public sealed partial class MobileChatViewModel
     private void EndVoice()
     {
         _dictation = null;
+        _sendAfterVoice?.TrySetResult(false);
+        _sendAfterVoice = null;
         SetVoicePhase(VoicePhase.Idle);
     }
 

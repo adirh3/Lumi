@@ -104,6 +104,10 @@ internal sealed partial class RemoteCommandRouter
         if (command.GetBool("paused") is not { } paused)
             return Fail(Loc.Get("Remote_ArgumentInvalid", "paused"), chat.Id);
 
+        // The reply can end while the tap is on its way. As on the desktop, there is then nothing left to pause.
+        if (paused && !chat.CanPause)
+            return Success("", chat.Id);
+
         if (paused || chat.IsPaused)
         {
             var error = await _main.SetChatPausedAsync(chat, paused);

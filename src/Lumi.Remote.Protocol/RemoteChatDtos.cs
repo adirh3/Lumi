@@ -546,6 +546,9 @@ public sealed class RemoteTranscriptItem
     public RemoteInputRequest? InputRequest { get; set; }
     public RemoteInteractionReceipt? InteractionReceipt { get; set; }
     public Guid? LinkedChatId { get; set; }
+    /// <summary>My Lumi: how the chat its card opens stands now, by the state's name. Null once that chat is gone.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LinkedChatState { get; set; }
     /// <summary>My Lumi: the stored message this bubble shows (one reply can show as several bubbles).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MessageId { get; set; }

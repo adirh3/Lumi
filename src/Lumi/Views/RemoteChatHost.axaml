@@ -138,8 +138,15 @@
   <Panel>
     <mobile:MobileShellView x:Name="HubShell" />
     <!-- With its list hidden, the window's own rail. MainWindow styles both by these names. -->
-    <StackPanel x:DataType="mvm:MobileShellViewModel" IsVisible="{Binding ShowSidebarRail}"
+    <StackPanel x:DataType="mvm:MobileShellViewModel"
                 HorizontalAlignment="Left" VerticalAlignment="Top" Width="34" Spacing="3" Margin="10,2,0,0">
+      <!-- The search page has a Back of its own, where the rail would be. -->
+      <StackPanel.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="ShowSidebarRail" />
+          <Binding Path="!IsSearchPage" />
+        </MultiBinding>
+      </StackPanel.IsVisible>
       <Button x:Name="SidebarToggleButton" Classes="subtle sidebar-toggle collapsed" Command="{Binding ToggleDrawerCommand}"
               Height="34" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="8"
               ToolTip.Placement="Right" ToolTip.HorizontalOffset="8" ToolTip.VerticalOffset="0"
