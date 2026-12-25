@@ -667,6 +667,7 @@
   <data name="FilePreviewSaveFailed" xml:space="preserve"><value>Ce fichier n’a pas pu être enregistré.</value></data>
   <data name="FilePreviewClose" xml:space="preserve"><value>Fermer l’aperçu</value></data>
   <data name="Notifications" xml:space="preserve"><value>Notifications</value></data>
+  <data name="Inbox" xml:space="preserve"><value>Boîte de réception</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>Me prévenir sur ce téléphone</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>Réponses et questions de {0} quand vous n’êtes pas devant</value></data>
   <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} vous considère absent quand il est verrouillé ou après {1} min sans clavier ni souris. Modifiable sur l’ordinateur, dans Paramètres → Appareils.</value></data>

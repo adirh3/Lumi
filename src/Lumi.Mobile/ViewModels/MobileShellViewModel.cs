@@ -413,7 +413,7 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.ChatActivated += OnChatActivated;
         ChatList.ChatRemoved += OnChatRemoved;
-        ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox, OpenWaitingChat);
+        ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox, InboxName, OpenWaitingChat);
         ChatList.Rebuilt += RefreshOpenChatFamily;
 
         ChatList.Rebuilt += () => OnPropertyChanged(nameof(ShowConnectionBanner));

@@ -11,10 +11,12 @@ namespace Lumi.Mobile.ViewModels;
 public sealed class ChatInbox
 {
     private readonly RemoteChatInbox _inbox;
+    private readonly string _name;
 
-    internal ChatInbox(RemoteChatInbox inbox, Action<LaunchpadChatItem> open)
+    internal ChatInbox(RemoteChatInbox inbox, string name, Action<LaunchpadChatItem> open)
     {
         _inbox = inbox;
+        _name = name;
         Chats = inbox.Chats.Select(chat => new LaunchpadChatItem(chat, open)).ToArray();
     }
 
@@ -28,7 +30,7 @@ public sealed class ChatInbox
     public string? UnreadBadge => (_inbox.TotalCount - _inbox.WaitingCount) switch { <= 0 => null, > 9 => "9+", var count => $"{count}" };
     public string Label => _inbox.WaitingCount switch
     {
-        0 => HasChats ? Strings.Get("InboxUnread", _inbox.TotalCount) : Strings.Get("Notifications"),
+        0 => HasChats ? Strings.Get("InboxUnread", _inbox.TotalCount) : _name,
         1 => Strings.Get("InboxWaitingOne"),
         _ => Strings.Get("InboxWaitingMany", _inbox.WaitingCount)
     };
@@ -67,12 +69,14 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty] private string? _bulkChatPauseError;
 
     public IReadOnlyList<LaunchpadChatItem> DisplayedNotifications => ShowDrawerInbox ? DrawerInbox?.Chats ?? [] : Launchpad.NeedsYouItems;
+    /// <summary>What the bell says while nothing waits. A desktop's window keeps the desktop's word when it switches computers.</summary>
+    private string InboxName => Strings.Get(IsDesktopHub ? "Inbox" : "Notifications");
+
     public string DrawerInboxName
     {
         get
         {
-            var name = DrawerInbox is { HasChats: true } inbox
-                ? $"{Strings.Get("Notifications")}: {inbox.Label}" : Strings.Get("Notifications");
+            var name = DrawerInbox is { HasChats: true } inbox ? $"{InboxName}: {inbox.Label}" : InboxName;
             return ChatActivitySummary is { } summary ? $"{name} · {summary}" : name;
         }
     }

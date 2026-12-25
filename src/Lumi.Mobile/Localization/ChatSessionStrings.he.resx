@@ -667,6 +667,7 @@
   <data name="FilePreviewSaveFailed" xml:space="preserve"><value>לא ניתן לשמור את הקובץ.</value></data>
   <data name="FilePreviewClose" xml:space="preserve"><value>סגירת התצוגה המקדימה</value></data>
   <data name="Notifications" xml:space="preserve"><value>התראות</value></data>
+  <data name="Inbox" xml:space="preserve"><value>התראות</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>קבלת התראות בטלפון הזה</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>תשובות ושאלות מ־{0} כשאתה לא לידו</value></data>
   <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} מחשיב אותך כמי שלא לידו כשהוא נעול או אחרי {1} דק׳ בלי מקלדת ועכבר. אפשר לשנות זאת במחשב, בהגדרות ← מכשירים.</value></data>

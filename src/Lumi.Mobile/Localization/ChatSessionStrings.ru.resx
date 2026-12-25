@@ -667,6 +667,7 @@
   <data name="FilePreviewSaveFailed" xml:space="preserve"><value>Этот файл не может быть сохранен.</value></data>
   <data name="FilePreviewClose" xml:space="preserve"><value>Закрыть превью</value></data>
   <data name="Notifications" xml:space="preserve"><value>Уведомления</value></data>
+  <data name="Inbox" xml:space="preserve"><value>Входящие</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>Уведомлять меня на этом телефоне</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>Уведомления: ответы и вопросы от {0} во время отсутствия</value></data>
   <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} считает вас отсутствующим, когда компьютер заблокирован или если клавиатура и мышь не использовались {1} мин. Изменить это можно на компьютере в разделе «Настройки → Устройства».</value></data>

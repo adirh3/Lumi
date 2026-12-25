@@ -1867,6 +1867,7 @@
   <data name="FilePreviewSaveFailed" xml:space="preserve"><value>تعذّر حفظ الملف.</value></data>
   <data name="FilePreviewClose" xml:space="preserve"><value>إغلاق المعاينة</value></data>
   <data name="Notifications" xml:space="preserve"><value>الإشعارات</value></data>
+  <data name="Inbox" xml:space="preserve"><value>الوارد</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>أرسل إشعارات إلى هذا الهاتف</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>الردود والأسئلة من {0} عندما تكون بعيدًا عنه</value></data>
   <data name="NotificationsAwayRule" xml:space="preserve"><value>يعدّك {0} بعيدًا عندما يكون مقفلًا أو بعد {1} د دون لوحة مفاتيح أو ماوس. يمكنك تغيير ذلك على الحاسوب من الإعدادات ← الأجهزة.</value></data>

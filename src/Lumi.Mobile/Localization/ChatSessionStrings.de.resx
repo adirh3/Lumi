@@ -667,6 +667,7 @@
   <data name="FilePreviewSaveFailed" xml:space="preserve"><value>Diese Datei konnte nicht gespeichert werden.</value></data>
   <data name="FilePreviewClose" xml:space="preserve"><value>Vorschau schließen</value></data>
   <data name="Notifications" xml:space="preserve"><value>Benachrichtigungen</value></data>
+  <data name="Inbox" xml:space="preserve"><value>Posteingang</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>Auf diesem Handy benachrichtigen</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>Antworten und Fragen von {0}, während du nicht dort bist</value></data>
   <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} zählt dich als abwesend, wenn er gesperrt ist oder {1} Min. ohne Tastatur und Maus bleibt. Ändern kannst du das am Computer unter Einstellungen → Geräte.</value></data>

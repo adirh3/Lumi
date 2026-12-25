@@ -114,7 +114,7 @@
                     </DataTemplate>
                   </ContentControl.ContentTemplate>
                 </ContentControl>
-                <TextBlock Text="{Binding Chat.CompanionFace.Name}" FontSize="13.5" FontWeight="SemiBold"
+                <TextBlock Text="{Binding Chat.CompanionFace?.Name}" FontSize="13.5" FontWeight="SemiBold"
                            VerticalAlignment="Center" MaxWidth="200" TextTrimming="CharacterEllipsis"
                            Foreground="{DynamicResource Brush.TextPrimary}" />
                 <TextBlock Classes="companion-status" Classes.active="{Binding Chat.IsWorking}"

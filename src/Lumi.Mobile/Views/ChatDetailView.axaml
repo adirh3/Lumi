@@ -3075,7 +3075,7 @@
                           Classes="safe-area"
                           Classes.side-panel="{Binding Chat.UseSidePanels}"
                           IsOpen="{Binding Chat.IsAgentSheetOpen, Mode=TwoWay}"
-                          Title="{Binding Chat.SelectedAgent.DisplayName, FallbackValue=''}">
+                          Title="{Binding Chat.SelectedAgent?.DisplayName}">
       <Border x:Name="AgentSheetSideInset">
         <ContentControl Content="{Binding Chat.SelectedAgent}">
           <ContentControl.ContentTemplate>

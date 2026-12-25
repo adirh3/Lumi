@@ -130,8 +130,8 @@
                                     IsFailed="{Binding HasError}" />
             </Border>
             <!-- A lone image step shows the images it created -->
-            <ItemsControl x:Name="GeneratedImages" Classes="generated-images" ItemsSource="{Binding ImageStep.Images, FallbackValue={x:Null}}"
-                          IsVisible="{Binding ImageStep.HasImages, FallbackValue=False}" />
+            <ItemsControl x:Name="GeneratedImages" Classes="generated-images" ItemsSource="{Binding ImageStep?.Images}"
+                          IsVisible="{Binding ImageStep?.HasImages, TargetNullValue=False}" />
             <!-- A lone plan lists its steps -->
             <ContentControl Content="{Binding Plan}" IsVisible="{Binding IsPlan}" />
             <!-- Terminal: the command, then its output -->

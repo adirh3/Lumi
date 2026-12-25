@@ -164,8 +164,8 @@
           <Panel>
             <PathIcon Classes="nav-chat" Width="17" Height="17" />
             <Border Classes="unread-nav-badge" Margin="0,-6,-8,0"
-                    IsVisible="{Binding DrawerInbox.UnreadBadge, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}">
-              <TextBlock Text="{Binding DrawerInbox.UnreadBadge, FallbackValue={x:Null}}" />
+                    IsVisible="{Binding DrawerInbox?.UnreadBadge, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Text="{Binding DrawerInbox?.UnreadBadge}" />
             </Border>
           </Panel>
         </Button>

@@ -667,6 +667,7 @@
   <data name="FilePreviewSaveFailed" xml:space="preserve"><value>Não foi possível salvar esse arquivo.</value></data>
   <data name="FilePreviewClose" xml:space="preserve"><value>Fechar prévia</value></data>
   <data name="Notifications" xml:space="preserve"><value>Notificações</value></data>
+  <data name="Inbox" xml:space="preserve"><value>Caixa de entrada</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>Avisar neste celular</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>Respostas e perguntas de {0} enquanto você está longe dele</value></data>
   <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} considera você ausente quando está bloqueado ou após {1} min sem teclado nem mouse. Mude isso no computador, em Configurações → Dispositivos.</value></data>

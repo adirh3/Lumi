@@ -464,6 +464,10 @@ public sealed class RemoteEndToEndTests
             var remote = Assert.Single(window.GetVisualDescendants().OfType<RemoteChatHost>());
             var drawer = remote.GetVisualDescendants().OfType<StrataNavigationDrawer>().Single();
             Assert.Equal(sidebarWidth, drawer.PanelWidth, 1);
+            // The bell is called the same whichever computer shows.
+            string? BellOf(Visual root, string name) => root.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name)
+                .GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "UnreadSummaryLabel").Text;
+            Assert.Equal(BellOf(window, "UnreadInboxToggle"), BellOf(remote, "DrawerInboxButton"));
             var categories = remote.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "LaunchpadCategories");
             Assert.True(categories.IsEffectivelyVisible);
             Assert.NotEmpty(categories.GetRealizedContainers());
