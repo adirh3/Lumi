@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipelines;
@@ -504,6 +505,500 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(receipt, Assert.Single(host.Chat.Messages).ToolOutput);
             Assert.Contains("No live question", await tool.ManageChatsAsync("answer", target,
                 questionId: id, choices: ["JSON"], sourceChatId: other.Id));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManageChats_WaitTrueCompletesAtAssistantIdleWhileBackgroundSessionWorkStaysActiveAndJobIdleStaysUnchanged()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            rpc.RunningShells.Add("shell-1");
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc, subscribe: true);
+
+            var lifecycleEvents = new List<ChatLifecycleEvent>();
+            host.ViewModel.ChatEvents.EventPublished += lifecycleEvents.Add;
+
+            var tool = store.OrchestrationService;
+            var target = host.Chat.Id.ToString();
+
+            var waitTask = tool.ManageChatsAsync("send", target,
+                message: "Start background shell", wait: true, timeoutSeconds: 5);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Start background shell" } });
+            rpc.Emit(new SessionBackgroundTasksChangedEvent { Data = new SessionBackgroundTasksChangedData() });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-1" } });
+            rpc.Emit(new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "reply-1", Content = "Background shell started" }
+            });
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            Dispatcher.UIThread.RunJobs();
+
+            var reply = await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("finished this turn", reply);
+            Assert.Contains("Background shell started", reply);
+            Assert.True(host.Chat.IsSessionActive);
+            Assert.DoesNotContain(lifecycleEvents, e => e.EventType == ChatLifecycleEventTypes.Idle);
+
+            rpc.RunningShells.Clear();
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(lifecycleEvents, e => e.EventType == ChatLifecycleEventTypes.Idle);
+            Assert.False(host.Chat.IsSessionActive);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManageChats_WaitFalseAllowsManagedFollowUpAfterAssistantIdleWhileBackgroundSessionWorkStaysActive()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            rpc.RunningShells.Add("shell-1");
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc, subscribe: true);
+
+            var tool = store.OrchestrationService;
+            var target = host.Chat.Id.ToString();
+
+            var first = await tool.ManageChatsAsync("send", target,
+                message: "First delegated task", wait: false);
+            Assert.Contains("Started delivery", first);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await tool.WaitForRunsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "First delegated task" } });
+            rpc.Emit(new SessionBackgroundTasksChangedEvent { Data = new SessionBackgroundTasksChangedData() });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-1" } });
+            Dispatcher.UIThread.RunJobs();
+
+            var whileReplying = await tool.ManageChatsAsync("send", target,
+                message: "Too early follow-up", wait: false);
+            Assert.Contains("already running", whileReplying);
+
+            rpc.Emit(new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "reply-1", Content = "First reply ready" }
+            });
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(host.Chat.IsSessionActive);
+            Assert.False(host.ViewModel.IsAssistantBusy(host.Chat.Id));
+
+            var followUp = await tool.ManageChatsAsync("send", target,
+                message: "Second managed follow-up", wait: false);
+            Assert.Contains("Started delivery", followUp);
+            await rpc.SecondSendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await tool.WaitForRunsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(2, rpc.SendCount);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ManageChats_ConfigConflictQueuedSendDoesNotReportCompletedOrReturnEarlierTurnText(bool wait)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            rpc.RunningShells.Add("shell-1");
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "Earlier question" });
+            host.Chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Earlier turn answer" });
+            host.AttachSession(rpc, subscribe: true);
+            host.MarkTurnEndedWithBackgroundWorkPending();
+            host.MarkRuntimeTerminal();
+            host.Runtime.IsSessionActive = true;
+            host.Chat.IsSessionActive = true;
+            host.Runtime.HasPendingBackgroundWork = true;
+            host.QueueSessionRefresh(sameSession: false);
+
+            var tool = store.OrchestrationService;
+            var target = host.Chat.Id.ToString();
+
+            var result = await tool.ManageChatsAsync("send", target,
+                message: "Delegated while config conflicts", wait: wait, timeoutSeconds: 5);
+            if (wait)
+            {
+                Assert.Contains("queued this message behind active session work", result);
+                Assert.Contains("did not start a turn", result);
+            }
+            else
+            {
+                Assert.Contains("Queued delivery", result);
+                Assert.DoesNotContain("Started delivery", result);
+            }
+
+            Assert.DoesNotContain("finished", result, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Earlier turn answer", result);
+            Assert.Equal(0, rpc.SendCount);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManageChats_AbortBeforeNewTextReportsInterruptedWithoutReturningEarlierTurnText()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "Earlier question" });
+            host.Chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Earlier turn answer" });
+            host.AttachSession(rpc, subscribe: true);
+
+            var tool = store.OrchestrationService;
+            var target = host.Chat.Id.ToString();
+
+            var waitTask = tool.ManageChatsAsync("send", target,
+                message: "Abort before reply", wait: true, timeoutSeconds: 5);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Abort before reply" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-abort" } });
+            rpc.Emit(new AbortEvent { Data = new AbortData { Reason = new AbortReason("runtime_failure") } });
+            Dispatcher.UIThread.RunJobs();
+
+            var result = await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("was interrupted before completing this turn", result);
+            Assert.Contains("produced no new reply", result);
+            Assert.DoesNotContain("finished", result, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Earlier turn answer", result);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManageChats_PausingTheChatEndsTheWaitAndFreesTheChat(bool abortEventsAfterAcknowledgement)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            using var host = DeferredSendHost.Create();
+            var abortReply = new TaskCompletionSource<AbortResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var rpc = new AbortRpc { AbortReply = abortReply };
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc, subscribe: true);
+
+            var tool = store.OrchestrationService;
+            var target = host.Chat.Id.ToString();
+
+            var waitTask = tool.ManageChatsAsync("send", target,
+                message: "Write the report", wait: true, timeoutSeconds: 30);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Write the report" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-1" } });
+            rpc.Emit(new AssistantMessageDeltaEvent
+            {
+                Data = new AssistantMessageDeltaData { MessageId = "reply-1", DeltaContent = "Half a report" }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            var pause = host.ViewModel.TrySetChatPausedAsync(host.Chat, true);
+            await rpc.AbortReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (!abortEventsAfterAcknowledgement)
+                EmitAbort();
+            abortReply.SetResult(new AbortResult { Success = true });
+            Assert.Null(await pause);
+            if (abortEventsAfterAcknowledgement)
+                EmitAbort();
+
+            var result = await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("was interrupted before completing this turn", result);
+            Assert.Contains("Half a report", result);
+            await tool.WaitForRunsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            // "Cancel task" on the paused chat, then a new message.
+            Assert.Null(await host.StopGenerationAsync());
+            var followUp = await tool.ManageChatsAsync("send", target, message: "Start over", wait: false);
+            Assert.Contains("Started delivery", followUp);
+            await rpc.SecondSendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await tool.WaitForRunsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+
+            void EmitAbort()
+            {
+                rpc.Emit(new AbortEvent { Data = new AbortData { Reason = AbortReason.UserInitiated } });
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+                Dispatcher.UIThread.RunJobs();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ManageChats_WaitTrueKeepsTheWholeReplyWhenAMessageIsQueuedDuringIt(bool hasEarlierText, bool isStopped)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.AutoGenerateTitles = false;
+            using var rpc = new AbortRpc();
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc, subscribe: true);
+            host.RecordCatalogState();
+
+            var tool = store.OrchestrationService;
+            var waitTask = tool.ManageChatsAsync("send", host.Chat.Id.ToString(),
+                message: "Write the report", wait: true, timeoutSeconds: 30);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => !IsSubmitting(tool, host.Chat.Id));
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Write the report" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-1" } });
+            if (hasEarlierText)
+                EmitText("reply-1", "Reading the notes first");
+            Dispatcher.UIThread.RunJobs();
+
+            // A changed setting needs a new session, so what the user writes now waits for the reply to end.
+            host.ViewModel.InvalidateSystemPromptSession();
+            await host.SendCoreAsync("Then translate it");
+            var queued = Assert.Single(host.Chat.Messages, message => message.Content == "Then translate it");
+            Assert.Equal(MessageSteerState.Queued, queued.SteerDelivery);
+
+            if (isStopped)
+            {
+                rpc.Emit(new AssistantMessageDeltaEvent
+                {
+                    Data = new AssistantMessageDeltaData { MessageId = "reply-2", DeltaContent = "The report so far" }
+                });
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(await host.StopGenerationAsync());
+                rpc.Emit(new AbortEvent { Data = new AbortData { Reason = AbortReason.UserInitiated } });
+                rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData { Aborted = true } });
+            }
+            else
+            {
+                EmitText("reply-2", "The whole report");
+                rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            }
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(MessageSteerState.None, queued.SteerDelivery);
+
+            var result = await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains(isStopped ? "was interrupted before completing this turn" : "finished this turn", result);
+            Assert.Contains(isStopped ? "The report so far" : "The whole report", result);
+
+            void EmitText(string messageId, string content) => rpc.Emit(new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = messageId, Content = content }
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManageChats_ErrorDuringTheReplyIsReportedAsTheChatShowsIt()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.AutoGenerateTitles = false;
+            using var rpc = new AbortRpc();
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc, subscribe: true);
+            host.RecordCatalogState();
+
+            var tool = store.OrchestrationService;
+            var waitTask = tool.ManageChatsAsync("send", host.Chat.Id.ToString(),
+                message: "Write the report", wait: true, timeoutSeconds: 30);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => !IsSubmitting(tool, host.Chat.Id));
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Write the report" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-1" } });
+            rpc.Emit(new SessionErrorEvent
+            {
+                Data = new SessionErrorData { ErrorType = "query", Message = "The model is overloaded" }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            var result = await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
+            var card = Assert.Single(host.Chat.Messages, message => message.Role == "error");
+            Assert.Contains("ended this turn with an error", result);
+            Assert.Contains($"Error recorded:\n{card.Content}", result);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManageChats_WaitTrueReturnsTheRecoveredReplyRatherThanItsFirstWords()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.AutoGenerateTitles = false;
+            using var rpc = new AbortRpc();
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc, subscribe: true);
+            host.RecordCatalogState();
+
+            var tool = store.OrchestrationService;
+            var waitTask = tool.ManageChatsAsync("send", host.Chat.Id.ToString(),
+                message: "Write the report", wait: true, timeoutSeconds: 30);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitUntilAsync(() => !IsSubmitting(tool, host.Chat.Id));
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Write the report" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-1" } });
+            rpc.Emit(new AssistantMessageDeltaEvent
+            {
+                Data = new AssistantMessageDeltaData { MessageId = "reply-1", DeltaContent = "The first" }
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            // The rest never arrived live, and Copilot's log has the whole reply.
+            await host.RecoverStepAsync(new RecoveredAssistantMessage("The first and last chapters"), endsTurn: true);
+
+            var result = await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("finished this turn", result);
+            Assert.Contains("The first and last chapters", result);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ManageChats_ReconnectDuringTheReplyIsNotReportedAsFinished()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.AutoGenerateTitles = false;
+            using var rpc = new AbortRpc();
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc, subscribe: true);
+            host.RecordCatalogState();
+
+            var tool = store.OrchestrationService;
+            var waitTask = tool.ManageChatsAsync("send", host.Chat.Id.ToString(),
+                message: "Write the report", wait: true, timeoutSeconds: 30);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            // A reconnect before Copilot answers the send fails the send itself.
+            await WaitUntilAsync(() => !IsSubmitting(tool, host.Chat.Id));
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Write the report" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "turn-1" } });
+            rpc.Emit(new AssistantMessageEvent
+            {
+                Data = new AssistantMessageData { MessageId = "reply-1", Content = "First chapter" }
+            });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.ViewModel.IsAssistantBusy(host.Chat.Id));
+
+            host.ResetAfterReconnect();
+
+            var result = await waitTask.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Contains("was interrupted before completing this turn", result);
+            Assert.Contains("First chapter", result);
+            Assert.DoesNotContain("finished", result, StringComparison.OrdinalIgnoreCase);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ManageChats_WaitFalseCanBeCanceledWhileCopilotIsStillConnecting_UnlessItsTurnIsFollowed(bool isFollowed)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            using var host = DeferredSendHost.Create();
+            host.DataStore.Data.Settings.AutoGenerateTitles = false;
+            using var rpc = new AbortRpc();
+            using var registry = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(
+                host.DataStore, TestCopilot.Shared, registry, chatEvents: host.ViewModel.ChatEvents);
+            registry.Attach(host.ViewModel);
+            host.AttachSession(rpc);
+            host.RecordCatalogState();
+
+            var tool = store.OrchestrationService;
+            var turnsFollowed = 0;
+            using var cancellation = new CancellationTokenSource();
+            connection.SetState(ConnectionState.Disconnected);
+            var gate = (SemaphoreSlim)typeof(CopilotService)
+                .GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(TestCopilot.Shared)!;
+            await gate.WaitAsync();
+            Task<string> send;
+            try
+            {
+                send = tool.ManageChatsAsync("send", host.Chat.Id.ToString(),
+                    message: "Start when you can", wait: false, cancellationToken: cancellation.Token,
+                    onTurnStarted: isFollowed ? (_, _) => turnsFollowed++ : null);
+                await WaitUntilAsync(() => host.ViewModel.IsExternalSendReserved(host.Chat.Id));
+                Assert.False(send.IsCompleted);
+
+                cancellation.Cancel();
+
+                if (!isFollowed)
+                    Assert.Contains("Stopped waiting on chat", await send.WaitAsync(TimeSpan.FromSeconds(5)));
+                else
+                    Assert.NotSame(send, await Task.WhenAny(send, Task.Delay(TimeSpan.FromMilliseconds(200))));
+                Assert.Equal(0, rpc.SendCount);
+            }
+            finally
+            {
+                connection.SetState(ConnectionState.Connected);
+                gate.Release();
+            }
+
+            // Only the tool call was canceled: the chat still gets its message.
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await tool.WaitForRunsAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(1, rpc.SendCount);
+            Assert.Contains(isFollowed ? "Started delivery" : "Stopped waiting", await send.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(isFollowed ? 1 : 0, turnsFollowed);
         }, CancellationToken.None);
     }
 
@@ -2815,6 +3310,12 @@ public sealed partial class DeferredSendQueueTests
             await Task.Run(ui.Dispose);
         }
     }
+
+    /// <summary>Whether a message <c>manage_chats</c> sent to the chat still waits for Copilot to answer the send.</summary>
+    private static bool IsSubmitting(ChatOrchestrationService service, Guid chatId)
+        => ((ConcurrentDictionary<Guid, byte>)typeof(ChatOrchestrationService)
+            .GetField("_submitting", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(service)!).ContainsKey(chatId);
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
@@ -5997,13 +6498,13 @@ public sealed partial class DeferredSendQueueTests
         public void PrepareFreshTurn()
             => Invoke("PreparePendingTurnTracking", Chat, 1, 0);
 
-        public Task RecoverStepAsync(RecoveredAssistantMessage message)
+        public Task RecoverStepAsync(RecoveredAssistantMessage message, bool endsTurn = false)
             => (Task)Invoke("ApplyRecoveredTurnStateAsync", Chat, new PendingTurnRecoveryAnalysis
             {
                 UserMessageObserved = true,
                 AssistantTurnEnded = true,
                 AssistantMessages = [message]
-            }, 0, false)!;
+            }, 0, endsTurn)!;
 
         public Task WaitForRecoveredTurnAsync(int userCount, int previousAssistantCount)
             => (Task)Invoke("WaitForRecoveredTurnAsync", CachedSession, Chat, userCount, previousAssistantCount, CancellationToken.None)!;

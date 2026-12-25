@@ -1169,6 +1169,21 @@ public partial class ChatViewModel
                 ScrollToEndRequested?.Invoke();
             }
 
+            if (wasBusy && !runtime.IsSwitchingModel && !chat.IsPausePending)
+            {
+                var replyCompletionKind = aborted || stoppedByUser || chat.IsPaused
+                    ? ChatReplyCompletionKind.Interrupted
+                    : ChatReplyCompletionKind.Completed;
+                var replyCompletionDetail = chat.IsPaused
+                    ? Loc.Get("Chat_Paused")
+                    : stoppedByUser
+                        ? Loc.Status_RunStopped
+                        : aborted
+                            ? Loc.Status_RunAborted
+                            : null;
+                _chatEvents.PublishReplyFinished(chat.Id, replyCompletionKind, replyCompletionDetail);
+            }
+
             if (!wasBusy || chat.IsPaused)
                 return;
 
@@ -3426,7 +3441,19 @@ public partial class ChatViewModel
             CancelPendingQuestions(chat);
 
         ReleaseSessionResources(chatId, cancelActiveRequest: true);
-        _runtimeStates.Remove(chatId);
+        if (_runtimeStates.Remove(chatId, out var runtime))
+        {
+            var wasActive = runtime.IsBusy
+                || runtime.IsStreaming
+                || runtime.IsSessionActive
+                || runtime.Chat?.IsRunning == true;
+            runtime.IsSwitchingModel = false;
+            if (wasActive)
+                _chatEvents.PublishReplyFinished(chatId, ChatReplyCompletionKind.Interrupted, "Session cleaned up");
+            MarkSessionEnded(runtime);
+            if (CurrentChat?.Id == chatId)
+                ApplyDisplayedRuntimeState(runtime);
+        }
         _pendingWorktreeCreations.Remove(chatId);
         lock (_chatLifecycleEventSync)
         {

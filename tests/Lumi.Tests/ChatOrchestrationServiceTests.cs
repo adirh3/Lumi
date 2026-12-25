@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -1339,6 +1340,498 @@ public sealed class ChatOrchestrationServiceTests
         Assert.Equal(seedModels, acquiredModels);
         Assert.NotNull(acquiredQualityLevels);
         Assert.Equal(3, acquiredQualityLevels!.Length);
+    }
+
+    [Theory]
+    [InlineData(ChatLifecycleEventTypes.Idle, nameof(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed))]
+    [InlineData(ChatLifecycleEventTypes.Error, nameof(ChatOrchestrationService.ExternalTurnOutcomeKind.Failed))]
+    [InlineData(ChatLifecycleEventTypes.Aborted, nameof(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted))]
+    public async Task WaitForExternalTurnCompletionAsync_WaitsUntilTerminalLifecycleEvent(
+        string terminalEvent,
+        string expectedKindName)
+    {
+        var expectedKind = Enum.Parse<ChatOrchestrationService.ExternalTurnOutcomeKind>(expectedKindName);
+        var chat = new Chat { Title = "Worker" };
+        var events = new ChatEventHub();
+        var busy = false;
+
+        var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            events,
+            isStillBusy: () => busy,
+            dispatchAsync: markTurnStarted =>
+            {
+                // Stale terminal event from a previous turn before this turn starts must be ignored.
+                events.Publish(new ChatLifecycleEvent(chat.Id, chat.Title, ChatLifecycleEventTypes.Idle, DateTimeOffset.UtcNow));
+                events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Completed);
+                chat.IsRunning = true;
+                chat.IsSessionActive = true;
+                busy = true;
+                markTurnStarted();
+                // Mirrors session.SendAsync returning immediately once Copilot accepts the prompt.
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+
+        // Non-terminal events or events for other chats must not release the waiter prematurely.
+        events.Publish(new ChatLifecycleEvent(chat.Id, chat.Title, ChatLifecycleEventTypes.TurnStart, DateTimeOffset.UtcNow));
+        events.Publish(new ChatLifecycleEvent(Guid.NewGuid(), "Other", terminalEvent, DateTimeOffset.UtcNow));
+        events.PublishReplyFinished(Guid.NewGuid(), ChatReplyCompletionKind.Completed);
+        await Task.Delay(25);
+        Assert.False(waitTask.IsCompleted);
+
+        // Publish while chat/busy state is still active so completion is driven exclusively by OnLifecycleEvent.
+        events.Publish(new ChatLifecycleEvent(chat.Id, chat.Title, terminalEvent, DateTimeOffset.UtcNow, "detail"));
+
+        var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(expectedKind, outcome.Kind);
+        Assert.Equal("detail", outcome.Detail);
+    }
+
+    [Fact]
+    public async Task WaitForExternalTurnCompletionAsync_CompletesWhenTerminalEventFiresDuringDispatch()
+    {
+        var chat = new Chat { Title = "Fast worker" };
+        var events = new ChatEventHub();
+
+        var outcome = await ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            events,
+            isStillBusy: () => true,
+            dispatchAsync: markTurnStarted =>
+            {
+                chat.IsRunning = true;
+                chat.IsSessionActive = true;
+                markTurnStarted();
+                events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Completed);
+                return Task.CompletedTask;
+            },
+            CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed, outcome.Kind);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WaitForExternalTurnCompletionAsync_EndsForATurnStoppedDuringDispatchOnceTheChatIsFree(bool isStopping)
+    {
+        var chat = new Chat { Title = "Stopped worker" };
+        var executorState = new FakeExecutorState();
+        var repliesRead = 0;
+
+        var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            new ChatEventHub(),
+            isStillBusy: () => false,
+            dispatchAsync: markTurnStarted =>
+            {
+                // Stopped before Copilot answers the send, so no event is left to end the wait.
+                markTurnStarted();
+                return Task.CompletedTask;
+            },
+            CancellationToken.None,
+            executorState: executorState,
+            isStopping: () => isStopping,
+            wasStopRequested: () => true,
+            onReplyEnded: _ => repliesRead++);
+
+        if (isStopping)
+        {
+            await Task.Delay(25);
+            Assert.False(waitTask.IsCompleted);
+            isStopping = false;
+            executorState.RaiseStopFinished();
+        }
+
+        var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, outcome.Kind);
+        Assert.Equal(1, repliesRead);
+    }
+
+    [Fact]
+    public async Task WaitForExternalTurnCompletionAsync_CompletesAtReplyFinishedWhileBackgroundSessionWorkRemainsActive()
+    {
+        // On the UI thread, as in the app: a chat stops running just before its reply is announced, and only the
+        // announcement tells a finished reply from one that was cut short.
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var chat = new Chat { Title = "Background worker" };
+            var events = new ChatEventHub();
+            var busy = false;
+            var lifecycleEvents = new List<ChatLifecycleEvent>();
+            events.EventPublished += lifecycleEvents.Add;
+
+            var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+                chat,
+                events,
+                isStillBusy: () => busy,
+                dispatchAsync: markTurnStarted =>
+                {
+                    chat.IsRunning = true;
+                    chat.IsSessionActive = true;
+                    busy = true;
+                    markTurnStarted();
+                    return Task.CompletedTask;
+                },
+                CancellationToken.None);
+
+            // Mirrors AssistantIdleEvent finalizing the reply while a background subagent or shell keeps the session active.
+            busy = false;
+            chat.IsRunning = false;
+            events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Completed);
+
+            var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed, outcome.Kind);
+            Assert.True(chat.IsSessionActive);
+            Assert.DoesNotContain(lifecycleEvents, e => e.EventType == ChatLifecycleEventTypes.Idle);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task WaitForExternalTurnCompletionAsync_PropagatesInterruptedReplyFinished()
+    {
+        var chat = new Chat { Title = "Interrupted worker" };
+        var events = new ChatEventHub();
+        var busy = false;
+
+        var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            events,
+            isStillBusy: () => busy,
+            dispatchAsync: markTurnStarted =>
+            {
+                chat.IsRunning = true;
+                chat.IsSessionActive = true;
+                busy = true;
+                markTurnStarted();
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+
+        events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Interrupted, "Stopped");
+        busy = false;
+        chat.IsRunning = false;
+
+        var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, outcome.Kind);
+        Assert.Equal("Stopped", outcome.Detail);
+    }
+
+    [Fact]
+    public async Task WaitForExternalTurnCompletionAsync_CompletesWhenPausedChatClearsExecutorBusyAfterChatStopsRunning()
+    {
+        var chat = new Chat { Title = "Paused worker" };
+        var events = new ChatEventHub();
+        var executorState = new FakeExecutorState();
+        var runtimeBusy = false;
+
+        var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            events,
+            isStillBusy: () => runtimeBusy || executorState.IsBusy || executorState.IsStreaming,
+            dispatchAsync: markTurnStarted =>
+            {
+                chat.IsRunning = true;
+                chat.IsSessionActive = true;
+                runtimeBusy = true;
+                executorState.IsBusy = true;
+                executorState.IsStreaming = true;
+                markTurnStarted();
+                return Task.CompletedTask;
+            },
+            CancellationToken.None,
+            executorState: executorState);
+
+        await Task.Delay(25);
+        Assert.False(waitTask.IsCompleted);
+
+        // Mirrors StopGenerationWithIntentAsync(preservePause: true) on a displayed or background-surface chat:
+        // pause suppresses Idle/Aborted publication, Chat.IsRunning turns false before ChatViewModel.IsBusy,
+        // and kept detached shells may leave Chat.IsSessionActive true.
+        chat.IsPaused = true;
+        chat.IsPausePending = true;
+        runtimeBusy = false;
+        chat.IsRunning = false;
+        events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Completed);
+        await Task.Delay(25);
+        Assert.False(waitTask.IsCompleted);
+
+        executorState.IsBusy = false;
+        executorState.IsStreaming = false;
+        await Task.Delay(25);
+        // Must not settle while StopRemainingSessionTasksAsync is still pending (pause could still roll back).
+        Assert.False(waitTask.IsCompleted);
+
+        chat.IsPausePending = false;
+        var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, outcome.Kind);
+    }
+
+    [Fact]
+    public async Task WaitForExternalTurnCompletionAsync_DoesNotSettleDuringSwitchNowModelSwitch()
+    {
+        var chat = new Chat { Title = "Model switch worker" };
+        var events = new ChatEventHub();
+        var busy = false;
+        var switchingModel = false;
+        Action<Guid>? modelSwitchChanged = null;
+
+        var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            events,
+            isStillBusy: () => busy,
+            dispatchAsync: markTurnStarted =>
+            {
+                chat.IsRunning = true;
+                chat.IsSessionActive = true;
+                busy = true;
+                markTurnStarted();
+                return Task.CompletedTask;
+            },
+            CancellationToken.None,
+            isSwitchingModel: () => switchingModel,
+            subscribeModelSwitchChanged: handler =>
+            {
+                modelSwitchChanged += handler;
+                return () => modelSwitchChanged -= handler;
+            });
+
+        // Mirrors TrySwitchModelNowAsync: pause half completes while IsSwitchingModel is true.
+        switchingModel = true;
+        chat.IsPaused = true;
+        busy = false;
+        chat.IsRunning = false;
+        chat.IsSessionActive = false;
+        events.PublishReplyFinished(chat.Id, ChatReplyCompletionKind.Interrupted, "Switch in progress");
+        events.Publish(new ChatLifecycleEvent(chat.Id, chat.Title, ChatLifecycleEventTypes.Aborted, DateTimeOffset.UtcNow));
+        await Task.Delay(25);
+        Assert.False(waitTask.IsCompleted);
+
+        // Mirrors resume half starting the turn on the new model before IsSwitchingModel clears.
+        chat.IsPaused = false;
+        chat.IsRunning = true;
+        chat.IsSessionActive = true;
+        busy = true;
+        switchingModel = false;
+        modelSwitchChanged?.Invoke(chat.Id);
+        await Task.Delay(25);
+        Assert.False(waitTask.IsCompleted);
+
+        // If a subsequent switch fails to resume and leaves the chat paused, clearing IsSwitchingModel settles it.
+        switchingModel = true;
+        chat.IsPaused = true;
+        busy = false;
+        chat.IsRunning = false;
+        await Task.Delay(25);
+        Assert.False(waitTask.IsCompleted);
+
+        switchingModel = false;
+        modelSwitchChanged?.Invoke(chat.Id);
+        var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, outcome.Kind);
+    }
+
+    [Fact]
+    public async Task WaitForExternalTurnCompletionAsync_CompletesWhenSessionCleanupEndsRunningChat()
+    {
+        var chat = new Chat { Title = "Deleted worker", IsRunning = true, IsSessionActive = true };
+        var data = CreateData(chat);
+        using var session = HeadlessTestSession.Start();
+        Exception? failure = null;
+
+        await session.Dispatch(async () =>
+        {
+            try
+            {
+                var dataStore = new DataStore(data);
+                using var chatVm = new ChatViewModel(dataStore, TestCopilot.Shared);
+                await chatVm.LoadChatAsync(chat);
+
+                // Seed live runtime state as SendExternalMessageAsync does when a turn is in flight.
+                var getRuntime = typeof(ChatViewModel).GetMethod(
+                    "GetOrCreateRuntimeState",
+                    BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.NotNull(getRuntime);
+                var runtime = getRuntime!.Invoke(chatVm, [chat.Id])!;
+                runtime.GetType().GetProperty("IsBusy")!.SetValue(runtime, true);
+
+                var waitTask = ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+                    chat,
+                    chatVm.ChatEvents,
+                    isStillBusy: () => chatVm.IsAssistantBusy(chat.Id),
+                    dispatchAsync: markTurnStarted =>
+                    {
+                        markTurnStarted();
+                        return Task.CompletedTask;
+                    },
+                    CancellationToken.None,
+                    executorState: chatVm);
+
+                await Task.Delay(25);
+                Assert.False(waitTask.IsCompleted);
+
+                // Mirrors PerformDeleteChatAsync: ClearChat + CleanupSession without publishing a lifecycle event.
+                chatVm.ClearChat();
+                chatVm.CleanupSession(chat.Id);
+
+                var outcome = await waitTask.WaitAsync(TimeSpan.FromSeconds(2));
+                Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, outcome.Kind);
+                Assert.False(chat.IsRunning);
+                Assert.False(chat.IsSessionActive);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        }, CancellationToken.None);
+
+        Assert.Null(failure);
+    }
+
+    [Fact]
+    public async Task WaitForExternalTurnCompletionAsync_ReturnsQueuedImmediatelyWhenTurnWasQueuedWithoutStarting()
+    {
+        var chat = new Chat { Title = "Queued worker" };
+        var events = new ChatEventHub();
+
+        var outcome = await ChatOrchestrationService.WaitForExternalTurnCompletionAsync(
+            chat,
+            events,
+            isStillBusy: () => true,
+            dispatchAsync: _ => Task.CompletedTask,
+            CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(ChatOrchestrationService.ExternalTurnOutcomeKind.Queued, outcome.Kind);
+    }
+
+    [Fact]
+    public void DescribeReply_DistinguishesQueuedInterruptedFailedAndCompletedAndScopesToDelegatedTurn()
+    {
+        var earlierUser = new ChatMessage { Role = "user", Content = "Earlier question" };
+        var earlierAssistant = new ChatMessage { Role = "assistant", Content = "Earlier turn answer" };
+        var earlierError = new ChatMessage { Role = "error", Content = "Earlier turn error" };
+        var delegatedUser = new ChatMessage { Role = "user", Content = "Delegated prompt" };
+        var chat = new Chat
+        {
+            Title = "Scoped worker",
+            Messages = [earlierUser, earlierAssistant, earlierError, delegatedUser]
+        };
+
+        // Queued send must never report turn completion or leak earlier-turn text.
+        var queued = ChatOrchestrationService.DescribeReply(
+            chat,
+            new ChatOrchestrationService.ExternalTurnOutcome(ChatOrchestrationService.ExternalTurnOutcomeKind.Queued),
+            delegatedUser.Id);
+        Assert.Contains("queued this message behind active session work", queued);
+        Assert.Contains("did not start a turn", queued);
+        Assert.DoesNotContain("finished", queued, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Earlier turn answer", queued);
+        Assert.DoesNotContain("Earlier turn error", queued);
+
+        // Interrupted before any new text must never report completion or leak earlier-turn text.
+        var interruptedEmpty = ChatOrchestrationService.DescribeReply(
+            chat,
+            new ChatOrchestrationService.ExternalTurnOutcome(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, "Run aborted"),
+            delegatedUser.Id);
+        Assert.Contains("was interrupted before completing this turn (Run aborted)", interruptedEmpty);
+        Assert.Contains("produced no new reply", interruptedEmpty);
+        Assert.DoesNotContain("finished", interruptedEmpty, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Earlier turn answer", interruptedEmpty);
+        Assert.DoesNotContain("Earlier turn error", interruptedEmpty);
+
+        // Failed without a new error message uses the outcome detail and never leaks earlier turns.
+        var failed = ChatOrchestrationService.DescribeReply(
+            chat,
+            new ChatOrchestrationService.ExternalTurnOutcome(ChatOrchestrationService.ExternalTurnOutcomeKind.Failed, "Request failed"),
+            delegatedUser.Id);
+        Assert.Contains("ended this turn with an error", failed);
+        Assert.Contains("Error details:\nRequest failed", failed);
+        Assert.DoesNotContain("Earlier turn answer", failed);
+        Assert.DoesNotContain("Earlier turn error", failed);
+
+        // Completed with no assistant message after delegatedUser must not fall back to earlier turns.
+        var completedEmpty = ChatOrchestrationService.DescribeReply(
+            chat,
+            new ChatOrchestrationService.ExternalTurnOutcome(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed),
+            delegatedUser.Id);
+        Assert.Contains("finished this turn.\nIt produced no text reply", completedEmpty);
+        Assert.DoesNotContain("Earlier turn answer", completedEmpty);
+
+        // Missing delegated message id must also refuse to fall back to earlier turns.
+        var missingAnchor = ChatOrchestrationService.DescribeReply(
+            chat,
+            new ChatOrchestrationService.ExternalTurnOutcome(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed),
+            Guid.NewGuid());
+        Assert.Contains("finished this turn.\nIt produced no text reply", missingAnchor);
+        Assert.DoesNotContain("Earlier turn answer", missingAnchor);
+
+        // Partial text appended after delegatedUser is surfaced for interrupted runs.
+        var partialAssistant = new ChatMessage { Role = "assistant", Content = "Partial delegated reply" };
+        chat.Messages.Add(partialAssistant);
+        var interruptedPartial = ChatOrchestrationService.DescribeReply(
+            chat,
+            new ChatOrchestrationService.ExternalTurnOutcome(ChatOrchestrationService.ExternalTurnOutcomeKind.Interrupted, "Stopped"),
+            delegatedUser.Id);
+        Assert.Contains("was interrupted before completing this turn (Stopped)", interruptedPartial);
+        Assert.Contains("Partial delegated reply", interruptedPartial);
+        Assert.DoesNotContain("Earlier turn answer", interruptedPartial);
+
+        // In-turn steer + reply remain in scope, while a subsequent independent turn is excluded.
+        chat.Messages.Add(new ChatMessage
+        {
+            Role = "user",
+            Content = "In-turn steer",
+            SteerDelivery = MessageSteerState.Steered
+        });
+        chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Final delegated reply" });
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Later unrelated turn" });
+        chat.Messages.Add(new ChatMessage { Role = "assistant", Content = "Later turn reply" });
+
+        var completedScoped = ChatOrchestrationService.DescribeReply(
+            chat,
+            new ChatOrchestrationService.ExternalTurnOutcome(ChatOrchestrationService.ExternalTurnOutcomeKind.Completed),
+            delegatedUser.Id);
+        Assert.Contains("finished this turn", completedScoped);
+        Assert.Contains("Final delegated reply", completedScoped);
+        Assert.DoesNotContain("Earlier turn answer", completedScoped);
+        Assert.DoesNotContain("Later turn reply", completedScoped);
+    }
+
+    private sealed class FakeExecutorState : INotifyPropertyChanged
+    {
+        private bool _isBusy;
+        private bool _isStreaming;
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void RaiseStopFinished()
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChatViewModel.IsSessionActive)));
+
+        public bool IsBusy
+        {
+            get => _isBusy;
+            set
+            {
+                if (_isBusy == value)
+                    return;
+                _isBusy = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChatViewModel.IsBusy)));
+            }
+        }
+
+        public bool IsStreaming
+        {
+            get => _isStreaming;
+            set
+            {
+                if (_isStreaming == value)
+                    return;
+                _isStreaming = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ChatViewModel.IsStreaming)));
+            }
+        }
     }
 
     private static ModelInfo CreateModelWithEfforts(string id)

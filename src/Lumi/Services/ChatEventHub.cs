@@ -36,6 +36,12 @@ public sealed record ChatAttention(
     string Text,
     string? RequestId = null);
 
+internal enum ChatReplyCompletionKind
+{
+    Completed,
+    Interrupted
+}
+
 public sealed class ChatEventHub
 {
     public event Action<ChatLifecycleEvent>? EventPublished;
@@ -54,6 +60,14 @@ public sealed class ChatEventHub
 
     internal event Action<Guid>? CopilotUsageChanged;
 
+    /// <summary>
+    /// Raised when the assistant reply for a turn has finalized (e.g. <c>assistant.idle</c>) or been
+    /// interrupted by session cleanup, even when detached background shells or subagents keep the
+    /// session active. Distinct from <see cref="ChatLifecycleEventTypes.Idle"/>, which stays scoped
+    /// to full session idleness for background jobs.
+    /// </summary>
+    internal event Action<Guid, ChatReplyCompletionKind, string?>? ReplyFinished;
+
     public void PublishAttention(ChatAttention attention)
     {
         ArgumentNullException.ThrowIfNull(attention);
@@ -68,6 +82,9 @@ public sealed class ChatEventHub
 
     internal void PublishCopilotUsageChanged(Guid chatId) =>
         Raise(CopilotUsageChanged, handler => handler(chatId));
+
+    internal void PublishReplyFinished(Guid chatId, ChatReplyCompletionKind kind, string? detail = null) =>
+        Raise(ReplyFinished, handler => handler(chatId, kind, detail));
 
     private static void Raise<T>(T? handlers, Action<T> invoke) where T : Delegate
     {
