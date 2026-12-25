@@ -1086,6 +1086,10 @@ stored messages (`TurnSummaryItem.DeferInnerItems`), and the phone reads them fr
 Nor does a template ask whether it is remote: what an app can't do yet is null in its item, and the
 template leaves it out.
 
+A conversation builds many rows, on a phone too. A part few of them have, such as a message's files or an
+error's retry, goes in an `OptionalPart`, which builds it once a row has it. Hidden with `IsVisible`, it
+would be styled and bound in every row.
+
 | Piece | Contract | Drawn by |
 |---|---|---|
 | Lumi's work: thoughts, steps, groups, plans, changed files, "Worked for" | `WorkContracts` | `WorkCardTemplates`, `WorkRowTemplates` |
