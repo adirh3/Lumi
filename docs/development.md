@@ -1008,6 +1008,8 @@ shared Inter, Hebrew and emoji assets are unchanged. The upstream Chinese font i
 upstream's `Sans/SubsetOTF/JP` and `KR` folders and share the bundled CJK license.
 Noto Sans Arabic comes from `google/fonts`, `ofl/notosansarabic`
 (`f1d01edce4ebaedcbe9a06fc75fec07b304ec3df`), with its own bundled SIL license.
+Noto Sans Math, for the symbols in formulas, comes from the same repository's
+`ofl/notosansmath` (`7e505c9bad286732f4d6daf0165e6b6cbbe57079`), also with its own license.
 The browser prefers the UI language's CJK typeface while retaining all script
 fallbacks so the native names in the language picker remain readable.
 

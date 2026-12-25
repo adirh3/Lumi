@@ -1862,6 +1862,42 @@ public sealed class ChatViewScrollBehaviorTests
     }
 
     [Fact]
+    public async Task Search_StopsAtEveryHitInsideAndAfterFormulas()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F,
+                KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control });
+            var input = view.FindControl<TextBox>("SearchInput")!;
+            input.Text = "orchard";
+            await PumpAsync();
+
+            // Among words, a formula is a single character, selected whole.
+            Next();
+            await WaitForAsync(() => Selected() == "\uFFFC");
+            await SettleAsync(vm, view);
+
+            // On its own it has no text to select: the search lands on it, not on the message.
+            Next();
+            await WaitForAsync(() => Selected() == "" && view.FindDescendantOfType<StrataMath>() is { } formula
+                && Math.Abs(formula.TranslatePoint(default, viewer)!.Value.Y - viewer.Viewport.Height * 0.25) <= 3);
+            await SettleAsync(vm, view);
+
+            Next();
+            await WaitForAsync(() => Selected() == "orchard");
+
+            void Next() => input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            string Selected() => string.Concat(viewer.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Select(block => StrataTextSelection.GetSelectableText(block)[block.SelectionStart..block.SelectionEnd]));
+        }, arrange: chat =>
+        {
+            var body = string.Concat(Enumerable.Repeat("This sentence wraps across the column. ", 200));
+            chat.Messages[5].Content = $"Take $x_{{orchard}}$. {body}\n\n$$\ny_{{orchard}} = 1\n$$\n\n{body} Then the orchard.";
+        });
+    }
+
+    [Fact]
     public async Task ReceiptSource_LandsOnItsBlockNotTheTopOfTheStoredAnswer()
     {
         using var session = HeadlessTestSession.Start();

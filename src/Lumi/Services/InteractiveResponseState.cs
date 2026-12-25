@@ -15,7 +15,8 @@ internal static class InteractiveResponseState
     /// </summary>
     public static string? FindInputTitle(string? content)
     {
-        if (string.IsNullOrWhiteSpace(content) || !content.Contains("```", StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(content)
+            || !content.Contains("```", StringComparison.Ordinal) && !content.Contains("~~~", StringComparison.Ordinal))
             return null;
         foreach (var block in MarkdownParser.Parse(MarkdownParser.NormalizeLineEndings(content)))
         {
