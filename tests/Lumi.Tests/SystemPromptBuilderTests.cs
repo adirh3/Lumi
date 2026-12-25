@@ -915,4 +915,294 @@ public sealed class SystemPromptBuilderTests
             Assert.Contains("`open <url-or-path>`", prompt);
         }
     }
+
+    [Fact]
+    public void Build_RestrictedAgentWithNoTools_PrunesDisabledLumiToolSectionsAndBackgroundJobs()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Minimal Agent",
+            HasExplicitToolSelection = true,
+            ToolNames = []
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en", UserName = "Adir" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [new Memory { Key = "Preference", Content = "Likes concise answers.", Category = "Preferences" }],
+            SystemPromptBuilder.PromptPlatform.Windows,
+            backgroundJobs: [new BackgroundJob { Name = "Daily digest", IsEnabled = true }]);
+
+        Assert.DoesNotContain("## Browser Automation", prompt);
+        Assert.DoesNotContain("lumi_browser_open", prompt);
+        Assert.DoesNotContain("**Automate the browser**", prompt);
+        Assert.DoesNotContain("and browser automation.", prompt);
+        Assert.DoesNotContain("built-in browser", prompt);
+        Assert.DoesNotContain("## Window Automation (UI Automation)", prompt);
+        Assert.DoesNotContain("**Automate any desktop window**", prompt);
+        Assert.DoesNotContain("lumi_fetch", prompt);
+        Assert.DoesNotContain("and fetch webpages", prompt);
+        Assert.DoesNotContain("## File Deliverables", prompt);
+        Assert.DoesNotContain("## Interactive Questions", prompt);
+        Assert.DoesNotContain("ask_question", prompt);
+        Assert.DoesNotContain("ask_input", prompt);
+        Assert.DoesNotContain("## Keeping the Current Chat Aligned", prompt);
+        Assert.DoesNotContain("## Managing Lumi Itself", prompt);
+        Assert.DoesNotContain("## Searching Past Chats", prompt);
+        Assert.DoesNotContain("## Orchestrating Chats (Lumi as a manager)", prompt);
+        Assert.DoesNotContain("## Background Jobs", prompt);
+        Assert.DoesNotContain("--- Background Jobs ---", prompt);
+        Assert.DoesNotContain("Daily digest", prompt);
+        Assert.DoesNotContain("recall_memory", prompt);
+        Assert.DoesNotContain("manage_memories", prompt);
+        Assert.DoesNotContain("**Tools available in this chat:**", prompt);
+
+        // Memories are saved in the background, and Copilot's own skills load, whatever the agent's tools.
+        Assert.Contains("background sync will handle persistence.", prompt);
+        Assert.Contains("explicitly tell the user that automatic memory saving is off", prompt);
+        Assert.Contains("## Skill reuse", prompt);
+
+        // Built-in search, declarative blocks, agent header, and injected memory facts stay intact.
+        Assert.Contains("## Web Search & Research", prompt);
+        Assert.Contains("`web_search`", prompt);
+        Assert.Contains("## Visualizations", prompt);
+        Assert.Contains("## Link Deliverables", prompt);
+        Assert.Contains("--- Active Agent: Minimal Agent ---", prompt);
+        Assert.Contains("--- Your Memories About Adir ---", prompt);
+        Assert.Contains("Likes concise answers.", prompt);
+        Assert.Contains("## Subagent Model Selection", prompt);
+        Assert.Contains("--- Response Presentation Check ---", prompt);
+    }
+
+    [Fact]
+    public void Build_CompanionWithRestrictedAgent_PrunesRichPresentationAndDisabledToolsCleanly()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Minimal Companion",
+            HasExplicitToolSelection = true,
+            ToolNames = []
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en", UserName = "Adir" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.MacOS,
+            isCompanion: true);
+
+        Assert.Contains("## Web Search & Research", prompt);
+        Assert.Contains("`web_search`", prompt);
+        Assert.DoesNotContain("lumi_fetch", prompt);
+        Assert.DoesNotContain("`explorer`", prompt);
+        Assert.DoesNotContain("lumi_browser_open", prompt);
+        Assert.DoesNotContain("unavailable on this Mac", prompt);
+        Assert.DoesNotContain("## Interactive responses", prompt);
+        Assert.DoesNotContain("## File Deliverables", prompt);
+        Assert.DoesNotContain("## Interactive Questions", prompt);
+        Assert.DoesNotContain("--- Response Presentation Check ---", prompt);
+    }
+
+    [Fact]
+    public void Build_RestrictedAgentWithSelectedTools_KeepsOnlyEnabledSectionsAndSupportsLegacyAliases()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Focused Coder",
+            HasExplicitToolSelection = true,
+            ToolNames = ["browser", "fetch_skill", "lumi_fetch", "manage_current_chat", "recall_memory"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en", UserName = "Adir" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows,
+            backgroundJobs: [new BackgroundJob { Name = "Morning check", IsEnabled = true }]);
+
+        Assert.Contains("## Web Search & Research", prompt);
+        Assert.Contains("`lumi_fetch`", prompt);
+        Assert.Contains("## Browser Automation", prompt);
+        Assert.Contains("## Keeping the Current Chat Aligned", prompt);
+        Assert.Contains("## Skill reuse", prompt);
+        Assert.Contains("## Memory", prompt);
+
+        Assert.DoesNotContain("## Window Automation (UI Automation)", prompt);
+        Assert.DoesNotContain("## File Deliverables", prompt);
+        Assert.DoesNotContain("## Interactive Questions", prompt);
+        Assert.DoesNotContain("## Managing Lumi Itself", prompt);
+        Assert.DoesNotContain("## Searching Past Chats", prompt);
+        Assert.DoesNotContain("## Orchestrating Chats (Lumi as a manager)", prompt);
+        Assert.DoesNotContain("## Background Jobs", prompt);
+        Assert.DoesNotContain("--- Background Jobs ---", prompt);
+    }
+
+    [Fact]
+    public void Build_RestrictedAgentWithWindowAutomationOnly_KeepsWindowAutomationWithoutBrowser()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Desktop Helper",
+            HasExplicitToolSelection = true,
+            ToolNames = ["ui_inspect"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.DoesNotContain("## Browser Automation", prompt);
+        Assert.Contains("## Window Automation (UI Automation)", prompt);
+        Assert.Contains("## Visualizations", prompt);
+    }
+
+    [Fact]
+    public void Build_RestrictedAgentWithAskInputOnly_KeepsAskInputAndPrunesAskQuestionGuidance()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Forms Only",
+            HasExplicitToolSelection = true,
+            ToolNames = ["ask_input"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("ask_input(kind, definition)", prompt);
+        Assert.Contains("If `ask_input` is", prompt);
+        Assert.Contains("Use `ask_input` for a blocking form or shortlist selection.", prompt);
+        Assert.DoesNotContain("ask_question", prompt);
+
+        // Blocking forms and shortlists need the same care as questions.
+        Assert.Contains("## Interactive Questions", prompt);
+        Assert.Contains("only ask when the choice genuinely affects the outcome", prompt);
+        Assert.Contains("Before asking the user to decide, briefly explain in a visible chat message", prompt);
+        Assert.Contains("answer their question first in a visible chat message", prompt);
+        Assert.Contains("A clarification isn't confirmation. Ask again with `ask_input` only if a decision is still needed.", prompt);
+        Assert.DoesNotContain("`allowFreeText`", prompt);
+    }
+
+    [Fact]
+    public void Build_RestrictedAgentWithAskQuestionOnly_KeepsAskQuestionAndPrunesAskInputGuidance()
+    {
+        var agent = new LumiAgent
+        {
+            Name = "Questions Only",
+            HasExplicitToolSelection = true,
+            ToolNames = ["ask_question"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            agent,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("## Interactive Questions", prompt);
+        Assert.Contains("Keep `ask_question` for one simple choice.", prompt);
+        Assert.Contains("Keep `ask_question` for one simple blocking choice.", prompt);
+        Assert.Contains("Before asking the user to decide, briefly explain in a visible chat message", prompt);
+        Assert.Contains("Ask again with `ask_question` only if a decision is still needed.", prompt);
+        Assert.DoesNotContain("ask_input", prompt);
+    }
+
+    [Fact]
+    public void Build_RestrictedAgentWithManageChatsOnly_PreservesChatLinkGuidanceWithoutHistoryTools()
+    {
+        var manageChatsOnly = new LumiAgent
+        {
+            Name = "Chat Manager",
+            HasExplicitToolSelection = true,
+            ToolNames = ["manage_chats"]
+        };
+        var prompt = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            manageChatsOnly,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("## Orchestrating Chats (Lumi as a manager)", prompt);
+        Assert.Contains("[Trip planning](lumi://chat/<chat id>)", prompt);
+        Assert.Contains("use only ids that `manage_chats` returned", prompt);
+        Assert.DoesNotContain("## Searching Past Chats", prompt);
+        Assert.DoesNotContain("search_chats", prompt);
+        Assert.DoesNotContain("read_chat", prompt);
+        Assert.DoesNotContain("/message/<message id>", prompt);
+
+        var manageChatsWithJobs = new LumiAgent
+        {
+            Name = "Chat And Job Manager",
+            HasExplicitToolSelection = true,
+            ToolNames = ["manage_chats", "manage_jobs"]
+        };
+        var promptWithFollowingSection = SystemPromptBuilder.Build(
+            new UserSettings { Language = "en" },
+            manageChatsWithJobs,
+            project: null,
+            allSkills: [],
+            activeSkills: [],
+            memories: [],
+            SystemPromptBuilder.PromptPlatform.Windows);
+
+        Assert.Contains("[Trip planning](lumi://chat/<chat id>)", promptWithFollowingSection);
+        Assert.Contains("## Background Jobs", promptWithFollowingSection);
+        Assert.True(
+            promptWithFollowingSection.IndexOf("[Trip planning](lumi://chat/<chat id>)", StringComparison.Ordinal)
+            < promptWithFollowingSection.IndexOf("## Background Jobs", StringComparison.Ordinal));
+        Assert.DoesNotContain("## Searching Past Chats", promptWithFollowingSection);
+        Assert.DoesNotContain("search_chats", promptWithFollowingSection);
+        Assert.DoesNotContain("read_chat", promptWithFollowingSection);
+        Assert.DoesNotContain("/message/<message id>", promptWithFollowingSection);
+    }
+
+    [Fact]
+    public void BuildBackgroundJobsContext_NonAuthoritativeExcludesPausedJobsEvenAfterPreviousRuns()
+    {
+        var jobs = new List<BackgroundJob>
+        {
+            new() { Name = "Active monitor", IsEnabled = true },
+            new()
+            {
+                Name = "Finished one-shot",
+                IsEnabled = false,
+                LastRunAt = DateTimeOffset.UtcNow.AddDays(-2),
+                LastRunStatus = BackgroundJobRunStatuses.Completed
+            },
+            new() { Name = "Never-run paused", IsEnabled = false }
+        };
+
+        var nonAuthoritative = SystemPromptBuilder.BuildBackgroundJobsContext(jobs);
+        Assert.Contains("Active monitor", nonAuthoritative);
+        Assert.DoesNotContain("Finished one-shot", nonAuthoritative);
+        Assert.DoesNotContain("Never-run paused", nonAuthoritative);
+
+        var onlyPaused = SystemPromptBuilder.BuildBackgroundJobsContext([jobs[1], jobs[2]]);
+        Assert.Equal(string.Empty, onlyPaused);
+
+        var authoritative = SystemPromptBuilder.BuildBackgroundJobsContext(jobs, authoritative: true);
+        Assert.Contains("Active monitor", authoritative);
+        Assert.Contains("Finished one-shot", authoritative);
+        Assert.Contains("Never-run paused", authoritative);
+    }
 }
