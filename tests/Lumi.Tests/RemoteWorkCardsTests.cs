@@ -235,6 +235,65 @@ public sealed class RemoteWorkCardsTests
         Assert.Equal(4, phone.Items.Count);
     }
 
+    [Fact]
+    public void AReceiptStaysByEarlierWorkUntilTheTurnEnds()
+    {
+        _store.Data.Settings.ShowToolCalls = false;
+        var chat = new Chat();
+        var phone = new MobileChatViewModel(new Nothing());
+        phone.Reset(chat.Id, chat.Title);
+        List<ChatMessage> messages = [User("Publish it."), Said("I'll check the build.", isProgress: true)];
+        var request = new RemoteApproval { Id = "session/publish", Title = "Publish", Answers = [RemoteProtocol.ApprovalAnswers.Deny] };
+        Show(request);
+        var rows = Assert.Single(phone.Turns).DisplayItems;
+        var receipt = Assert.IsType<ApprovalItemViewModel>(rows[^1]);
+        var denied = request with { State = RemoteApprovalState.Denied, Receipt = "Denied by you", Answers = [] };
+        phone.ApplyStatus(new RemoteChatStatus { ChatId = chat.Id, IsBusy = true, Approvals = [denied] });
+
+        messages.Add(Said("I'll leave it local.", isProgress: true));
+        messages.Add(Said("Checking the files.", isProgress: true));
+        Show(denied);
+        var fold = Assert.Single(rows.OfType<WorkSummaryItemViewModel>());
+        Assert.Same(receipt, rows[rows.IndexOf(fold) + 1]);
+        Assert.Equal("Denied by you", receipt.ReceiptText);
+        Assert.False(fold.IsExpanded);
+
+        messages.Add(Said("Nothing was published."));
+        Show(null);
+        Assert.DoesNotContain(receipt, rows);
+
+        void Show(RemoteApproval? approval) => phone.ApplyTranscript(RemoteProjector.BuildTranscript(
+            chat, Copies(messages), new RemoteChatStatus
+            {
+                ChatId = chat.Id, IsBusy = approval is not null, Approvals = approval is null ? null : [approval]
+            }, showReasoning: true, showToolCalls: false, revision: messages.Count, compact: true, workCards: new RemoteWorkCards(_store)));
+    }
+
+    [Fact]
+    public void ALivePlanOpensWithThePcInDevicesButWaitsForATapOnThePhone()
+    {
+        List<ChatMessage> messages =
+        [
+            User("Check the task plan."),
+            Step("plan", "sql", """{"description":"Read task plan","query":"SELECT * FROM todos"}"""),
+            Step("read", "view", """{"path":"README.md"}"""),
+            Thought("Checking the steps."),
+            Said("Ready to proceed.", isProgress: true)
+        ];
+        var desktop = Opened(Desktop(messages, isWorking: true));
+        Assert.Equal(["fold open"], desktop);
+        using var other = Window(messages, isWorking: true);
+        using var phone = Phone(messages, isWorking: true);
+        AssertSame(desktop, Opened(other.DisplayItems));
+        Assert.NotEmpty(Assert.Single(other.Items.OfType<WorkSummaryItemViewModel>()).InnerItems);
+        Assert.Equal(["fold"], Opened(phone.DisplayItems));
+        Assert.Empty(Assert.Single(phone.Items.OfType<WorkSummaryItemViewModel>()).InnerItems);
+
+        messages.Add(Said("All done."));
+        other.Apply(Sent(messages, isWorking: false));
+        Assert.Equal(["fold"], Opened(other.DisplayItems));
+    }
+
     /// <summary>Alone it shows its console. With other steps its card opens onto all of them.</summary>
     [Theory]
     [InlineData(true, "command open")]

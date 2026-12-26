@@ -1112,6 +1112,8 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
             var place = items.FindIndex(row => row.Id == item.Id);
             if (place >= 0)
             {
+                if (!isAtWork && item is WorkSummaryItemViewModel)
+                    MoveReceipts(item.Id, null);
                 // A step that ended has a new card there.
                 if (!ReferenceEquals(items[place], item))
                     gone.Add(item);
@@ -1120,7 +1122,8 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
                 continue;
             }
 
-            if (item is not WorkCardViewModel { IsOpen: true })
+            var heldOpen = item is WorkCardViewModel { IsOpen: true };
+            if (!heldOpen && (!isAtWork || _approvals.Count == 0))
             {
                 gone.Add(item);
                 continue;
@@ -1132,7 +1135,7 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
                 fold = items.OfType<WorkSummaryItemViewModel>().First(line => line.Id == _foldedHere.Id);
             fold ??= items.ElementAtOrDefault(next - 1) as WorkSummaryItemViewModel
                      ?? items.ElementAtOrDefault(next) as WorkSummaryItemViewModel;
-            if (fold is null)
+            if (fold is null || !heldOpen)
             {
                 gone.Add(item);
             }
@@ -1145,14 +1148,26 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
             {
                 next = Math.Max(next, items.IndexOf(fold) + 1);
                 items.Insert(next++, item);
+                continue;
             }
             else
             {
                 fold.OpenAround([item]);
             }
+
+            // Receipts travel with status, not the fold's rows. Keep them beside the fold until the turn settles.
+            if (isAtWork && fold is not null)
+                MoveReceipts(item.Id, fold.Id);
         }
 
         return gone;
+
+        void MoveReceipts(string from, string? to)
+        {
+            foreach (var approval in _approvals)
+                if (!approval.IsPending && approval.Follows == from)
+                    approval.Follows = to;
+        }
     }
 
     private void RefreshDisplayItems()

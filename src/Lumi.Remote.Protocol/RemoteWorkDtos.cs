@@ -20,8 +20,8 @@ public sealed class RemoteWorkCard
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsActive { get; set; }
     /// <summary>
-    /// The PC's own transcript has it open by itself: a thought while it is written, or a command left running. Another
-    /// desktop opens it too; a phone leaves that to the user.
+    /// The PC's own transcript has it open by itself: a thought while it is written, a command left running or a fold
+    /// showing a live plan. Another desktop opens it too; a phone leaves that to the user.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsOpen { get; set; }

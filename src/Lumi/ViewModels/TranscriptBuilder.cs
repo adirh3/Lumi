@@ -3198,7 +3198,7 @@ public partial class TranscriptBuilder
         // reset a user's expansion and the scroll position while they inspect earlier steps.
         var summary = blocksToMerge[0] as TurnSummaryItem;
         // Lumi holds a row open to keep a live plan in view; the finished answer folds it again.
-        var isLiveWork = !IsRebuildingTranscript && answer is null;
+        var isLiveWork = ShowsLiveWork && answer is null;
         if (summary is not null)
         {
             summary.Label = label;

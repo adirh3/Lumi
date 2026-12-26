@@ -87,7 +87,7 @@ public sealed partial class MobileChatViewModel : IApprovalsWaiting
 
     /// <summary>
     /// A card stays with the row it followed, as on the PC, so a message sent meanwhile lands below it. A new one goes to the
-    /// end of the chat, which an earlier page of the conversation doesn't show. An answered one is done once its row folds.
+    /// end of the chat, which an earlier page of the conversation doesn't show. A live fold takes its rows' receipts with it.
     /// </summary>
     private void PlaceApprovals()
     {

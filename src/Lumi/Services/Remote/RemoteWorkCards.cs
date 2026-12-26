@@ -468,6 +468,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             Id = FoldPrefix + firstRowId,
             Kind = RemoteProtocol.WorkCardKinds.Fold,
             Label = Clip(summary.Label),
+            IsOpen = summary.IsAutoExpanded,
             HasFailures = summary.HasFailures,
             DetailVersion = Shorten(covered),
         });

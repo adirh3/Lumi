@@ -1153,7 +1153,8 @@ so a command costs about twice what it prints, however long it runs.
 
 **Approvals** are how a chat stands, not something said in it, so they travel in its status (`RemoteChatStatus.Approvals`)
 and no phone stores them. The PC lists what waits and what this turn got an answer to, so a card shown elsewhere folds to
-how it went. An answer (`answer_approval`) names one the card offers and gets the request back as it stands by then: the
+how it went. If its row moves into Earlier work, the receipt stays beside the fold until the turn ends. An answer
+(`answer_approval`) names one the card offers and gets the request back as it stands by then: the
 first answer counts, wherever it was given.
 
 `RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.

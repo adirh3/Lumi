@@ -31,7 +31,7 @@ public sealed partial class ApprovalItemViewModel : TranscriptItemViewModel, IAp
     internal Guid ChatId { get; }
     internal string ApprovalId => _approval.Id;
 
-    /// <summary>The row it stands after. Answered, it stays there for as long as that row does, as work that ends folds both.</summary>
+    /// <summary>The row it stands after, or the live fold that took that row once it was answered.</summary>
     internal string? Follows { get; set; }
 
     IApprovalRequest IApprovalCard.Request => this;
