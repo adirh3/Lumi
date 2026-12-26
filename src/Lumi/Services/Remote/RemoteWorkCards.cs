@@ -26,7 +26,7 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
     /// </summary>
     public static RemoteTranscriptItem PlaceFor(ChatMessage message) => WorkRow(message.Id.ToString("N"));
 
-    /// <summary>The first row the fold with this id covers. Null for any other card.</summary>
+    /// <summary>The first stable row the fold with this id covers. Null for any other card.</summary>
     public static string? FirstRowOf(string cardId) =>
         cardId.StartsWith(FoldPrefix, StringComparison.Ordinal) ? cardId[FoldPrefix.Length..] : null;
 
@@ -135,8 +135,8 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
             if (stepId == cardId && item is AssistantMessageItem && exchange.RowIdOf(item) == cardId)
             {
                 var location = new RemoteActivityDetails { ChatId = chatId, ActivityId = cardId };
-                if (summary?.InnerItems.Select(exchange.RowIdOf).FirstOrDefault(id => id is not null) is { } first)
-                    location.Rows = [FoldRow(summary, first, exchange)];
+                if (summary is not null)
+                    location.Rows = [FoldRow(summary, cardId, exchange)];
                 return location;
             }
 
@@ -464,18 +464,25 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         Cards = [],
     };
 
-    /// <summary>A fold is named after the first row it covers, so it is the same one as more work joins it.</summary>
-    private static RemoteTranscriptItem FoldRow(TurnSummaryItem summary, string firstRowId, Exchange exchange)
+    /// <summary>A fold is named after its first stable row. A skill can be absent if an earlier turn already showed it.</summary>
+    private static RemoteTranscriptItem FoldRow(TurnSummaryItem summary, string fallbackRowId, Exchange exchange)
     {
         // Only finished work folds, so nothing but more of it changes what a fold covers.
         var covered = new RemoteContentHash();
+        string? anchor = null;
         foreach (var item in summary.InnerItems)
-            covered.Add(exchange.RowIdOf(item));
+        {
+            var rowId = exchange.RowIdOf(item);
+            covered.Add(rowId);
+            if (item is not SkillLoadedItem)
+                anchor ??= rowId;
+        }
 
-        var row = WorkRow(FoldPrefix + firstRowId);
+        var id = FoldPrefix + (anchor ?? fallbackRowId);
+        var row = WorkRow(id);
         row.Cards!.Add(new RemoteWorkCard
         {
-            Id = FoldPrefix + firstRowId,
+            Id = id,
             Kind = RemoteProtocol.WorkCardKinds.Fold,
             Label = Clip(summary.Label),
             IsOpen = summary.IsAutoExpanded,

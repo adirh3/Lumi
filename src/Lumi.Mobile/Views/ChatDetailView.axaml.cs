@@ -81,6 +81,7 @@ public partial class ChatDetailView : UserControl
     private bool _followUpsShown;
     private bool _wasWorking;
     private int _chatEntranceVersion;
+    private int _messageJump;
     private bool _awaitingChatEntrance;
     private bool _chatEntranceQueued;
     internal bool IsAwaitingChatEntrance => _awaitingChatEntrance;
@@ -263,7 +264,8 @@ public partial class ChatDetailView : UserControl
             return false;
         var chatId = shell.Chat.ChatId;
         var version = _chatEntranceVersion;
-        bool Current() => _shell == shell && shell.Chat.ChatId == chatId && _chatEntranceVersion == version;
+        var jump = ++_messageJump;
+        bool Current() => jump == _messageJump && _shell == shell && shell.Chat.ChatId == chatId && _chatEntranceVersion == version;
         var rowId = shell.Chat.Turns.Any(turn => turn.ContainsRow(messageId))
             ? messageId : await shell.RowOfMessageAsync(messageId);
         TranscriptTurnViewModel? FindTurn() => shell.Chat.Turns.FirstOrDefault(turn => turn.ContainsRow(rowId));

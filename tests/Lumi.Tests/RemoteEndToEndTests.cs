@@ -1558,8 +1558,10 @@ public sealed class RemoteEndToEndTests
         for (var i = 1; i <= 24; i++)
             chat.Messages.Add(new() { Role = "assistant", Content = $"Checking step {i}.", IsProgress = true });
         var source = chat.Messages[^1];
-        chat.Messages.Add(new() { Role = "assistant", Content = "All done.", IsProgress = false });
+        var answer = new ChatMessage { Role = "assistant", Content = "All done.", IsProgress = false };
+        chat.Messages.Add(answer);
         chat.Messages.Add(new() { Role = "user", Content = "What happened here?", ReplyTo = new() { MessageId = source.Id, Quote = source.Content } });
+        chat.Messages.Add(new() { Role = "user", Content = "And here?", ReplyTo = new() { MessageId = answer.Id, Quote = answer.Content } });
         chat.MessageCount = chat.Messages.Count;
         await using var host = CreateRig(data => data.Chats.Add(chat), null);
         await OpenComputerAsync(viewer.Main.Hub, host);
@@ -1574,6 +1576,17 @@ public sealed class RemoteEndToEndTests
             var fold = Assert.Single(shell.Chat.Turns[0].Items.OfType<WorkSummaryItemViewModel>());
             Assert.False(fold.IsExpanded);
             Assert.Empty(fold.InnerItems);
+
+            // While its source is still on the PC, a second click goes to the answer already on screen.
+            var quotes = shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<UserTurnItemViewModel>()
+                .Where(message => message.HasReply).Select(message => message.Reply!.OpenReplySourceCommand!).ToList();
+            quotes[0].Execute(null);
+            quotes[1].Execute(null);
+            await WaitAsync(() => shell.Client.Stats.Snapshot().Requests.GetValueOrDefault(RemoteProtocol.Routes.Activity).Bytes > 0
+                && window.GetVisualDescendants().OfType<StrataChatMessage>().Any(message =>
+                    message.DataContext is AssistantItemViewModel { Text: "All done." } && message.Classes.Contains("reply-flash")), "the later jump");
+            await SettleAsync(Reads);
+            Assert.False(fold.IsExpanded);
 
             var reads = Reads();
             ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(Quote()!)).Invoke();

@@ -531,8 +531,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             await Settle(() => !shell.IsMyLumiSetupOpen && shell.Chat.ChatId == id && shell.Chat.IsCompanion);
             Assert.False(shell.ShowMyLumiInvite);
             Assert.Equal("Nova", shell.ChatList.CompanionChat?.Title);
-            var meet = Assert.Single(desktop.ReceivedCommands, command =>
-                command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            var meet = Assert.Single(SetupCommands());
             Assert.Equal("meet", meet.Get("operation"));
             Assert.Equal("Nova", meet.Get("name"));
             Assert.InRange(Convert.FromBase64String(meet.Get("photo")!).Length, 1, RemoteMyLumiSettings.PhotoBytesLimit);
@@ -579,7 +578,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
             Tap(window, Required<Button>(view, "MyLumiSetupSave"));
             await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
-            var edit = desktop.ReceivedCommands.Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            var edit = SetupCommands()[^1];
             Assert.Equal("edit", edit.Get("operation"));
             Assert.Equal("claude-opus-5.5", edit.Get("model"));
             Assert.False(edit.Arguments.ContainsKey("name"));
@@ -620,7 +619,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.False(shell.IsMyLumiSetupOpen);
             Assert.True(drawer.IsDragEnabled);
             Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
-            Assert.Equal(2, desktop.ReceivedCommands.Count(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi));
+            Assert.Equal(2, SetupCommands().Length);
 
             // Turning it off from Settings leaves the user in Settings, where it can be met again.
             await Settle(() => !shell.IsModalSheetPresented);
@@ -632,11 +631,16 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             Tap(window, turnOff);
             await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
-            Assert.Equal(RemoteProtocol.MyLumiOperations.TurnOff, desktop.ReceivedCommands
-                .Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi).Get("operation"));
+            Assert.Equal(RemoteProtocol.MyLumiOperations.TurnOff, SetupCommands()[^1].Get("operation"));
             Assert.Equal(MobilePage.Settings, shell.Page);
             Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
             Assert.True(shell.ShowMyLumiInvite);
+
+            RemoteCommand[] SetupCommands()
+            {
+                lock (desktop.ReceivedCommands)
+                    return [.. desktop.ReceivedCommands.Where(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi)];
+            }
 
             Button FaceButton(Func<MyLumiChoice, bool> match) =>
                 Required<ItemsControl>(view, "MyLumiFaces").GetVisualDescendants().OfType<Button>()

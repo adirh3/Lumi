@@ -87,6 +87,12 @@ public sealed class DesktopComposerTests
         {
             Assert.Single(pc.Commands);
             Assert.Equal(("Corrected", "Unavailable"), (chat.ComposerText, chat.ErrorText));
+
+            pc.Configuration = null;
+            await chat.SaveMessageEditCommand.ExecuteAsync(null);
+            Assert.Equal([RemoteProtocol.Actions.ConfigureChat, RemoteProtocol.Actions.ConfigureChat, RemoteProtocol.Actions.EditMessage],
+                pc.Commands.Select(command => command.Action));
+            Assert.False(chat.IsComposerEditing);
         }
     }
 
@@ -302,7 +308,7 @@ public sealed class DesktopComposerTests
         public List<RemoteCommand> Commands { get; } = [];
         public List<(string Name, string Content)> Uploads { get; } = [];
         public RemoteCommandResult Answer { get; set; } = new() { Ok = true };
-        public TaskCompletionSource<RemoteCommandResult>? Configuration { get; init; }
+        public TaskCompletionSource<RemoteCommandResult>? Configuration { get; set; }
         public int Searches { get; private set; }
         public IReadOnlyList<ChatListItemViewModel> KnownRecentChats { get; set; } = [];
         public bool ShowsLikePc => true;

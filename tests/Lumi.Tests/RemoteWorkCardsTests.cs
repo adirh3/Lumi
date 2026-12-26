@@ -426,6 +426,23 @@ public sealed class RemoteWorkCardsTests
         Assert.NotEqual(first, Version());
     }
 
+    [Fact]
+    public void AQuotedUpdatesFoldHasTheSameIdWhenASkillAlreadyShowedInAnEarlierTurn()
+    {
+        _store.Data.Skills.Add(new() { Name = "Review" });
+        var update = Said("Checking the tests.", isProgress: true);
+        List<ChatMessage> exchange =
+        [
+            User("Again."), Step("again", "fetch_skill", """{"name":"Review"}"""),
+            Said("Checking the code.", isProgress: true), update, Said("All clear.")
+        ];
+        var sent = Project([User("Review."), Step("first", "fetch_skill", """{"name":"Review"}"""), Said("Done."), .. exchange], isWorking: false);
+        var fold = Assert.Single(sent.Turns[^1].Items.SelectMany(row => row.Cards ?? []));
+        var id = update.Id.ToString("N");
+        var location = new RemoteWorkCards(_store).BuildDetails(Guid.Empty, exchange, id, id, isWorking: false, null);
+        Assert.Equal(fold.Id, Assert.Single(Assert.Single(location!.Rows!).Cards!).Id);
+    }
+
     /// <summary>What only the desktop used to read of a live step: the plan its query changed, and the skill it loaded.</summary>
     [Fact]
     public void APlanKeptInTheAgentsTodosAndASkillsNameReachThePhone()

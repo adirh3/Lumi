@@ -170,7 +170,12 @@ public sealed partial class MobileChatViewModel
         // or rewind the conversation with a selection the PC didn't accept.
         var usesChatSettings = IsComposerEditing && !IsCompanion;
         if (usesChatSettings)
+        {
+            // A pending pick with no writer left is a failed write. An explicit retry can send it again.
+            if (HasPendingConfiguration && _configurationGate.CurrentCount > 0)
+                await FlushPendingConfigurationAsync();
             await _configurationGate.WaitAsync();
+        }
         RemoteCommandResult result;
         try
         {
