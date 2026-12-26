@@ -300,8 +300,7 @@ public partial class TranscriptBuilder
     {
         var tempTurns = _rebuildTarget ?? [];
         CloseCurrentToolGroup();
-        // A turn still in progress stays open, so live messages extend it and its updates stay in view until
-        // its answer or its end folds them. Its end-of-turn files, plan and model label wait for that end too.
+        // A working turn stays open for live messages. Its files, plan and model label wait for its end.
         var workingTurn = isWorking
             && _currentTurn is { Items: [not (UserMessageItem or JobWakeItem or InteractionReceiptItem), ..] } last
             ? last
@@ -425,6 +424,7 @@ public partial class TranscriptBuilder
 
         foreach (var message in messages)
             FindLiveAssistant(message.Id)?.RefreshProgress();
+        CompactEarlierActivity();
     }
 
     private AssistantMessageItem? FindLiveAssistant(Guid messageId)
@@ -1963,6 +1963,9 @@ public partial class TranscriptBuilder
                     if (takesFiles)
                         chipTurn.Pending.Clear();
 
+                    // A stream only takes a place among the latest updates once its role is known.
+                    if (capturedItem.IsProgress)
+                        CollapseActivityOnlyBlocks(capturedTurn, keepLatest: true);
                     CollapseCompletedTurnBlocks(capturedTurn, capturedItem);
                     FlushPendingPlanCard();
                     msgVm.PropertyChanged -= handler;
@@ -2385,13 +2388,12 @@ public partial class TranscriptBuilder
     }
 
     /// <summary>
-    /// Folds a turn Lumi is still working on the way it folded while live: each update stays in view as a
-    /// boundary that its finished steps fold up to, and only an answer settles the work before it. A message
-    /// still streaming has no role yet, so the end of its stream folds around it, as it does live.
+    /// Fold earlier work in one pass before folding around the remaining messages, just as when live.
+    /// A message still streaming has no role yet; its stream's end folds around it.
     /// </summary>
     private void CollapseWorkingTurnBlocks(TranscriptTurn turn)
     {
-        ApplyAssistantRoles(turn);
+        CollapseActivityOnlyBlocks(turn, keepLatest: true);
         var messages = turn.Items.OfType<AssistantMessageItem>().Where(static item => !item.IsStreaming).ToList();
         if (messages.Count == 0)
         {
@@ -2769,8 +2771,7 @@ public partial class TranscriptBuilder
         if (idx < 0)
             return;
 
-        // While Lumi works, every update stays in view as a boundary its finished steps fold up to. The answer
-        // settles the work before it, and the end of the turn all of it; only then do the updates fold too.
+        // Only an answer takes the recent updates into its own "Worked for" row.
         var settlesWorkBefore = !IsFoldableProgress(assistantItem);
         CollapseTranscriptBlocks(turn, CollectAdjacentSummaryBlocks(items, idx - 1, -1, latest, settlesWorkBefore), assistantItem, "before");
 
@@ -2787,6 +2788,26 @@ public partial class TranscriptBuilder
             CollapseActivityOnlyBlocks(_currentTurn, keepLatest: true);
     }
 
+    // Keep two completed, readable updates alongside whatever is still streaming. A file delivery
+    // stays in view in its own right and doesn't displace the narration.
+    private int RecentProgressStart(IList<TranscriptItem> items)
+    {
+        if (!_foldProgressMessages)
+            return 0;
+
+        var remaining = 2;
+        for (var i = items.Count - 1; i >= 0; i--)
+        {
+            if (items[i] is not AssistantMessageItem
+                { IsProgress: true, IsStreaming: false, IsItemVisible: true, HasFileAttachments: false })
+                continue;
+            if (--remaining == 0)
+                return i;
+        }
+
+        return 0;
+    }
+
     /// <param name="settled">The work is settled, so what only narrated it folds with it.</param>
     private void CollapseActivityOnlyBlocks(TranscriptTurn turn, bool keepLatest = false, bool settled = false)
     {
@@ -2798,9 +2819,13 @@ public partial class TranscriptBuilder
         var latest = FindLatestAssistant(items);
 
         var limit = keepLatest ? items.Count - 1 : items.Count;
+        var recentStart = keepLatest ? RecentProgressStart(items) : 0;
         for (var i = 0; i < limit; i++)
         {
-            if (IsActivityOnlySummaryEligibleBlock(items[i], latest, settled)
+            var eligible = i < recentStart
+                ? IsSummaryEligibleBlock(items[i], latest, settled: true)
+                : IsActivityOnlySummaryEligibleBlock(items[i], latest, settled);
+            if (eligible
                 && (!keepLatest || items[i] is TurnSummaryItem || !IsExpandedActivity(items[i])))
             {
                 if (currentRun.Count == 0)
@@ -2818,12 +2843,14 @@ public partial class TranscriptBuilder
         for (var i = runs.Count - 1; i >= 0; i--)
         {
             var (startIndex, blocks) = runs[i];
-            CollapseTranscriptBlocks(turn, blocks, $"turn-summary:{turn.StableId}:activity:{startIndex}", keepLatest);
+            // The steps between the two recent updates still belong to those updates.
+            var earlierWork = keepLatest && (recentStart == 0 || startIndex < recentStart);
+            CollapseTranscriptBlocks(turn, blocks, $"turn-summary:{turn.StableId}:activity:{startIndex}", earlierWork);
         }
 
         void AddActivityRunIfCollapsible()
         {
-            if (currentRun.Count >= 2)
+            if (currentRun.Count >= 2 || (keepLatest && currentRun is [AssistantMessageItem]))
                 runs.Add((currentRunStart, currentRun.ToList()));
 
             currentRun.Clear();
@@ -2937,6 +2964,8 @@ public partial class TranscriptBuilder
         => item switch
         {
             ToolGroupItem group => group.HasExpandedContent,
+            SubagentGroupItem agents => agents.IsExpanded,
+            QuestionItem question => question.IsExpanded,
             ReasoningItem reasoning => reasoning.IsReaderExpanded,
             SingleToolItem single => single.IsExpanded,
             TurnSummaryItem summary => summary.IsExpanded
@@ -3011,9 +3040,10 @@ public partial class TranscriptBuilder
         bool earlierActivity = false,
         AssistantMessageItem? answer = null)
     {
-        // A finished answer folds even a lone update or history row before it, so it takes the
-        // "Worked for" row; other lone blocks already read as one line on their own.
+        // A lone update can be a whole paragraph even when tools are hidden. Other lone blocks
+        // already read as one line unless the answer takes their history row.
         if (blocksToMerge.Count < 2
+            && !(earlierActivity && blocksToMerge is [AssistantMessageItem])
             && !(answer is not null && blocksToMerge is [TurnSummaryItem or AssistantMessageItem]))
         {
             return;
@@ -3023,7 +3053,7 @@ public partial class TranscriptBuilder
         var totalToolCalls = 0;
         var failedCount = 0;
         var hasReasoning = false;
-        var hasNarration = false;
+        var updates = 0;
         var hasTodoProgress = false;
         var approvalCount = 0;
         string? todoMeta = null;
@@ -3086,7 +3116,7 @@ public partial class TranscriptBuilder
             }
             else if (sourceBlock is AssistantMessageItem)
             {
-                hasNarration = true;
+                updates++;
             }
             else if (sourceBlock is ApprovalItem)
             {
@@ -3103,7 +3133,7 @@ public partial class TranscriptBuilder
         if (answer is not null && GetWorkDuration(turn, answer, flattenedBlocks) is { } worked)
         {
             label = Loc.Get(
-                totalToolCalls > 0 || hasNarration ? "TurnSummary_WorkedFor" : "TurnSummary_ThoughtFor",
+                totalToolCalls > 0 || updates > 0 ? "TurnSummary_WorkedFor" : "TurnSummary_ThoughtFor",
                 FormatWorkDuration(worked));
         }
         else if (hasTodoProgress)
@@ -3120,7 +3150,9 @@ public partial class TranscriptBuilder
             label = totalToolCalls == 1 ? Loc.ToolGroup_FinishedOne : string.Format(Loc.ToolGroup_FinishedCount, totalToolCalls);
         else if (hasReasoning)
             label = Loc.TurnSummary_Reasoned;
-        else if (hasNarration)
+        else if (earlierActivity && updates > 0)
+            label = updates == 1 ? Loc.ChatHeader_OneMessage : string.Format(Loc.Culture, Loc.ChatHeader_Messages, updates);
+        else if (updates > 0)
             label = Loc.TurnSummary_Worked;
         else if (approvalCount > 0)
             label = approvalCount == 1 ? Loc.Get("TurnSummary_OneApproval") : Loc.Get("TurnSummary_Approvals", approvalCount);

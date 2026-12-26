@@ -15,8 +15,8 @@ using Xunit;
 namespace Lumi.Tests;
 
 /// <summary>
-/// Progress updates — the narration an assistant writes while it works — stay in view while it works,
-/// and once the answer finishes or the turn ends they fold with the work into one "Worked for" row.
+/// The two newest progress updates stay in view while the assistant works. The answer folds
+/// the rest of the work into the same row.
 /// </summary>
 public sealed class TranscriptWorkFoldTests
 {
@@ -290,7 +290,7 @@ public sealed class TranscriptWorkFoldTests
     }
 
     [Fact]
-    public void WhileWorking_EveryUpdateStaysInViewUntilTheAnswerFoldsTheWork()
+    public void WhileWorking_KeepsTwoUpdatesAndGrowsEarlierWorkInPlace()
     {
         Lumi.Localization.Loc.Load("en");
         var (builder, turns) = CreateLiveBuilder();
@@ -312,18 +312,76 @@ public sealed class TranscriptWorkFoldTests
 
         running.Message.ToolStatus = "Completed";
         running.NotifyToolStatusChanged();
+        var third = StreamAssistant(builder, "The build passed.", isProgress: true, AskedAt.AddSeconds(50));
+        var earlier = Assert.IsType<TurnSummaryItem>(work.Items[0]);
+        Assert.StartsWith("Earlier work", earlier.Label);
+        Assert.False(earlier.IsExpanded);
+        Assert.Equal(first.Message.Id, Assert.Single(earlier.InnerItems.OfType<AssistantMessageItem>()).MessageId);
+        Assert.Equal([second.Message.Id, third.Message.Id], work.Items.OfType<AssistantMessageItem>().Select(item => item.MessageId));
+
+        earlier.IsExpanded = true;
+        builder.ProcessMessageToTranscript(Tool("tool-3", "Completed"));
+        var fourth = StreamAssistant(builder, "Checking the warnings.", isProgress: true, AskedAt.AddSeconds(70));
+        Assert.Same(earlier, work.Items[0]);
+        Assert.True(earlier.IsExpanded);
+        Assert.Equal([first.Message.Id, second.Message.Id], earlier.InnerItems.OfType<AssistantMessageItem>().Select(item => item.MessageId));
+        Assert.Equal([third.Message.Id, fourth.Message.Id], work.Items.OfType<AssistantMessageItem>().Select(item => item.MessageId));
+
         var answer = StreamAssistant(builder, "Fixed: added the missing using.", isProgress: false, AskedAt.AddSeconds(90));
 
         var history = Assert.IsType<TurnSummaryItem>(Assert.Single(work.Items, static item => item is TurnSummaryItem));
+        Assert.Same(earlier, history);
+        Assert.True(history.IsExpanded);
         Assert.Equal("Worked for 1m 30s", history.Label);
         Assert.Equal(
-            [first.Message.Id, second.Message.Id],
+            [first.Message.Id, second.Message.Id, third.Message.Id, fourth.Message.Id],
             history.InnerItems.OfType<AssistantMessageItem>().Select(static item => item.MessageId));
         Assert.Equal(answer.Message.Id, Assert.IsType<AssistantMessageItem>(work.Items[^1]).MessageId);
     }
 
     [Fact]
-    public void Rebuild_OfAWorkingChat_KeepsItsUpdatesInViewAndTheAnswerFoldsTheWholeTurn()
+    public void EarlierProgress_FoldsEvenWithoutToolRowsAndNeverHidesAnOpenQuestionOrAnActiveTool()
+    {
+        var (builder, turns) = CreateLiveBuilder();
+        builder.ProcessMessageToTranscript(User("Check it", AskedAt));
+        StreamAssistant(builder, "Starting.", true, AskedAt.AddSeconds(1));
+        builder.AddQuestionToTranscript("format", "Which format?", ["A", "B"], false);
+        StreamAssistant(builder, "Reading.", true, AskedAt.AddSeconds(2));
+        builder.ProcessMessageToTranscript(Tool("running", "InProgress"));
+        StreamAssistant(builder, "Building.", true, AskedAt.AddSeconds(3));
+        StreamAssistant(builder, "Testing.", true, AskedAt.AddSeconds(4));
+
+        var work = turns[^1];
+        Assert.Equal(["Building.", "Testing."], work.Items.OfType<AssistantMessageItem>().Select(item => item.Content));
+        Assert.Equal(["Starting.", "Reading.", "Building.", "Testing."],
+            work.EnumerateItems().OfType<AssistantMessageItem>().Select(item => item.Content));
+        Assert.False(Assert.Single(work.Items.OfType<QuestionItem>()).IsAnswered);
+        Assert.True(Assert.Single(work.Items.OfType<ToolGroupItem>()).IsActive);
+    }
+
+    [Fact]
+    public void EarlierProgress_LeavesAReopenedQuestionInViewUntilTheReaderClosesIt()
+    {
+        var (builder, turns) = CreateLiveBuilder();
+        builder.ProcessMessageToTranscript(User("Check it", AskedAt));
+        StreamAssistant(builder, "Starting.", true, AskedAt.AddSeconds(1));
+        builder.AddQuestionToTranscript("format", "Which format?", ["A", "B"], false);
+        var work = turns[^1];
+        var question = Assert.Single(work.Items.OfType<QuestionItem>());
+        question.ApplyAnswer("A");
+        question.IsExpanded = true;
+
+        StreamAssistant(builder, "Reading.", true, AskedAt.AddSeconds(2));
+        StreamAssistant(builder, "Building.", true, AskedAt.AddSeconds(3));
+        Assert.Contains(question, work.Items);
+
+        question.IsExpanded = false;
+        StreamAssistant(builder, "Testing.", true, AskedAt.AddSeconds(4));
+        Assert.Contains(question, Assert.IsType<TurnSummaryItem>(work.Items[0]).InnerItems);
+    }
+
+    [Fact]
+    public void Rebuild_OfAWorkingChat_KeepsTwoUpdatesAndTheAnswerFoldsTheWholeTurn()
     {
         Lumi.Localization.Loc.Load("en");
         var builder = CreateBuilder();
@@ -334,12 +392,18 @@ public sealed class TranscriptWorkFoldTests
                 Tool("tool-1", "Completed"),
                 new ChatMessageViewModel(new ChatMessage { Role = "assistant", Content = "Now the tests.", IsProgress = true, Timestamp = AskedAt.AddSeconds(9), Model = "claude-opus-5.5" }),
                 Tool("tool-2", "Completed"),
+                Reasoning("Reading the test log."),
+                new ChatMessageViewModel(new ChatMessage { Role = "assistant", Content = "Checking the results.", IsProgress = true, Timestamp = AskedAt.AddSeconds(15) }),
             ],
             forkOrigin: null,
             isWorking: true);
 
         var work = turns[^1];
-        Assert.Equal(["Let me look.", "Now the tests."], work.Items.OfType<AssistantMessageItem>().Select(static item => item.Content));
+        Assert.Equal(["Now the tests.", "Checking the results."], work.Items.OfType<AssistantMessageItem>().Select(static item => item.Content));
+        var earlier = Assert.IsType<TurnSummaryItem>(work.Items[0]);
+        Assert.StartsWith("Earlier work", earlier.Label);
+        Assert.Equal("Let me look.", Assert.Single(earlier.InnerItems.OfType<AssistantMessageItem>()).Content);
+        Assert.DoesNotContain("Earlier work", Assert.IsType<TurnSummaryItem>(work.Items[2]).Label);
         Assert.DoesNotContain(work.Items, static item => item is TurnModelItem or FileChangesSummaryItem);
 
         // The live work continues the same turn, so the answer folds all of it.
@@ -348,13 +412,14 @@ public sealed class TranscriptWorkFoldTests
 
         Assert.Same(work, turns[^1]);
         var history = Assert.IsType<TurnSummaryItem>(work.Items[0]);
+        Assert.Same(earlier, history);
         Assert.Equal("Worked for 40s", history.Label);
-        Assert.Equal(["Let me look.", "Now the tests."], history.InnerItems.OfType<AssistantMessageItem>().Select(static item => item.Content));
+        Assert.Equal(["Let me look.", "Now the tests.", "Checking the results."], history.InnerItems.OfType<AssistantMessageItem>().Select(static item => item.Content));
         Assert.Equal(answer.Message.Id, Assert.IsType<AssistantMessageItem>(work.Items[^1]).MessageId);
     }
 
     [Fact]
-    public void Rebuild_OfAWorkingChat_WhileAnUpdateStreams_KeepsEveryUpdateInView()
+    public void Rebuild_OfAWorkingChat_OnlyAdvancesTheWindowWhenTheStreamBecomesProgress()
     {
         var builder = CreateBuilder();
         var streaming = new ChatMessageViewModel(new ChatMessage
@@ -368,7 +433,7 @@ public sealed class TranscriptWorkFoldTests
             [
                 User("Fix the build", AskedAt),
                 new ChatMessageViewModel(new ChatMessage { Role = "assistant", Content = "Let me look.", IsProgress = true, Timestamp = AskedAt.AddSeconds(1) }),
-                Tool("tool-1", "Completed"),
+                new ChatMessageViewModel(new ChatMessage { Role = "assistant", Content = "Found it.", IsProgress = true, Timestamp = AskedAt.AddSeconds(4) }),
                 streaming,
             ],
             forkOrigin: null,
@@ -376,13 +441,14 @@ public sealed class TranscriptWorkFoldTests
 
         // The message still streaming has no role yet, so it settles nothing before it.
         var work = turns[^1];
-        Assert.Equal(["Let me look.", "Now I'll rerun the tests"], work.Items.OfType<AssistantMessageItem>().Select(static item => item.Content));
+        Assert.Equal(["Let me look.", "Found it.", "Now I'll rerun the tests"], work.Items.OfType<AssistantMessageItem>().Select(static item => item.Content));
 
         streaming.Message.IsProgress = true;
         streaming.Message.IsStreaming = false;
         streaming.NotifyStreamingEnded();
 
-        Assert.Equal(["Let me look.", "Now I'll rerun the tests"], work.Items.OfType<AssistantMessageItem>().Select(static item => item.Content));
+        Assert.Equal(["Found it.", "Now I'll rerun the tests"], work.Items.OfType<AssistantMessageItem>().Select(static item => item.Content));
+        Assert.Equal("Let me look.", Assert.Single(Assert.IsType<TurnSummaryItem>(work.Items[0]).InnerItems.OfType<AssistantMessageItem>()).Content);
     }
 
     [Fact]
