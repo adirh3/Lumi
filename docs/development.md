@@ -1096,6 +1096,8 @@ would be styled and bound in every row.
 | Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes | `MessageContracts` | `MessageTemplates` |
 | My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |
 | Chat rows and their state | `IChatRow`, `ChatStates` | `ChatRowContent`, `ChatStateMark` |
+| The list of chats: its mark, presses, keys, folds and motion. A phone has a list of its own, for a finger | `IChatGroup`, `IChatListHost` | `ChatGroups`, `ChatList` |
+| The cards beside that list: what waits for the user, and what narrows the list. A phone has sheets | `IChatInbox`, `IChatFilter` | `SidebarCard`, `InboxPanel`, `ChatFilterShelf` |
 | The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
 | The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
 | A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |

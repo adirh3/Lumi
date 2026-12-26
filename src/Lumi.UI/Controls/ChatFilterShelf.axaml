@@ -171,7 +171,7 @@
           </Button>
         </TextBox.InnerRightContent>
       </TextBox>
-      <Grid x:Name="ShelfProjectsHeading" Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="20,6,10,4" ColumnSpacing="3">
+      <Grid x:Name="ShelfProjectsHeading" Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="20,6,10,4" ColumnSpacing="3" MinHeight="28">
         <TextBlock x:Name="ProjectSwitchMetaText" Classes="shelf-heading" />
         <Button Grid.Column="1" x:Name="ProjectSwitcherNewButton" Classes="subtle shelf-action"
                 Click="OnAddProject"
@@ -205,7 +205,7 @@
                     HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
         <StackPanel>
           <StackPanel x:Name="ShelfTagsSection" Margin="14,0,10,6" IsVisible="False">
-            <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,3">
+            <Grid ColumnDefinitions="*,Auto" Margin="6,0,0,3" MinHeight="28">
               <TextBlock Classes="shelf-heading" Text="{ui:Str ChatTags_ListTitle}" />
               <Button x:Name="ShelfManageTagsButton" Grid.Column="1" Classes="subtle shelf-action"
                       Click="OnManageTags"
