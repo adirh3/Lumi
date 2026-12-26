@@ -15,6 +15,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -83,7 +84,8 @@ public sealed class MobileLocalizationTests
                 window.Show();
                 shell.IsNavigationOpen = true;
                 shell.OpenProjectPickerCommand.Execute(null);
-                shell.FilterSearch = "Lumi";
+                var search = view.FindControl<ChatFilterPanel>("ChatFilterPanel")!.FindControl<TextBox>("ProjectFilterSearchBox")!;
+                search.Text = "Lumi";
                 Dispatcher.UIThread.RunJobs();
                 window.Width = 984;
                 view.ApplyPlatformInsets(new Thickness(0, 24, 0, 16), keyboardInset: 300);
@@ -93,7 +95,7 @@ public sealed class MobileLocalizationTests
                 var surface = sheet.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet");
                 var bounds = new Rect(surface.Bounds.Size).TransformToAABB(surface.TransformToVisual(view)!.Value);
                 Assert.Equal(FlowDirection.RightToLeft, surface.FlowDirection);
-                Assert.Equal("Lumi", view.FindControl<TextBox>("ChatFilterSearch")!.Text);
+                Assert.Equal("Lumi", search.Text);
                 Assert.True(bounds.Left >= shell.DrawerWidth, $"Filters at {bounds} overlap the list.");
                 Assert.True(bounds.Bottom <= 500);
 
@@ -102,8 +104,9 @@ public sealed class MobileLocalizationTests
                 shell.OpenDrawerInboxCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 var notifications = view.FindControl<StrataBottomSheet>("LaunchpadNeedsYouSheet")!;
-                Assert.Equal("התראות", notifications.Title);
-                Assert.Equal("אין התראות חדשות.", view.FindControl<TextBlock>("DrawerInboxEmpty")!.Text);
+                var inbox = view.FindControl<InboxPanel>("InboxPanel")!;
+                Assert.Equal("התראות", inbox.Title);
+                Assert.Equal("אין התראות חדשות.", inbox.FindControl<TextBlock>("NotificationEmpty")!.Text);
                 var card = notifications.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet");
                 var cardBounds = new Rect(card.Bounds.Size).TransformToAABB(card.TransformToVisual(view)!.Value);
                 Assert.True(cardBounds.Left >= shell.DrawerWidth);
@@ -114,8 +117,8 @@ public sealed class MobileLocalizationTests
                     IsPatch = true, Inbox = new(0, 0, []) { RunningCount = 2, PausedCount = 1 }
                 });
                 Assert.Contains("2 פעילים · 1 מושהים", shell.DrawerInboxName);
-                Assert.Equal("השהה את כל הצ׳אטים", view.FindControl<TextBlock>("InboxPauseAllLabel")!.Text);
-                Assert.Equal("המשך את כל הצ׳אטים", view.FindControl<TextBlock>("InboxResumeAllLabel")!.Text);
+                Assert.Equal("השהה את כל הצ׳אטים", AutomationProperties.GetName(inbox.FindControl<Button>("InboxPauseAllButton")!));
+                Assert.Equal("המשך את כל הצ׳אטים", AutomationProperties.GetName(inbox.FindControl<Button>("InboxResumeAllButton")!));
                 Assert.False(shell.ShowPauseAllChats || shell.ShowResumeAllChats); // No bulk command advertised.
             }
             finally
@@ -750,7 +753,7 @@ public sealed class MobileLocalizationTests
         Assert.False(reopened.LanguageRestartRequired);
         Assert.Equal("חיבור הטלפון", reopened.Connect.PairActionText);
         Assert.Equal("כל השיחות", reopened.ProjectSwitcherTitle);
-        Assert.Equal("לא נקראו", reopened.PickerStatuses.Single(item => item.Status == ChatFilterStatus.Unread).Name);
+        Assert.Equal("לא נקראו", ChatSessionStrings.FilterStatus(ChatFilterStatus.Unread));
         Assert.Contains("כישורים", reopened.Library.SectionNames);
         Assert.Equal("גבוה", MobileChatViewModel.EffortDisplay("high"));
         Assert.Equal("ברירת מחדל", MobileChatViewModel.ContextDisplay("Default"));

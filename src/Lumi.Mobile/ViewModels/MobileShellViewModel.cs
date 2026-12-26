@@ -73,7 +73,6 @@ public sealed partial class ProjectPickViewModel : ObservableObject
     public required Guid Id { get; init; }
 
     public required string Name { get; init; }
-    public IBrush FolderBrush => new SolidColorBrush(ChatMark.HueFor(Id));
 }
 
 /// <summary>
@@ -222,6 +221,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(ConnectionStateLabel))]
     [NotifyPropertyChangedFor(nameof(CanEditChatDefaults))]
     [NotifyPropertyChangedFor(nameof(CanEditMyLumi))]
+    [NotifyCanExecuteChangedFor(nameof(PauseAllChatsCommand), nameof(ResumeAllChatsCommand), nameof(MarkAllChatsReadCommand))]
     private bool _isConnected;
 
     /// <summary>
@@ -371,7 +371,6 @@ public sealed partial class MobileShellViewModel :
             Strings.Load(_settings.Language);
         _language = Strings.Language;
         ChatScopeTitle = ChatScopeDescription = Strings.Get("AllChats");
-        PickerStatuses = Enum.GetValues<ChatFilterStatus>().Select(status => new ChatFilterChoice(status)).ToArray();
         _sendWithEnter = _settings.SendWithEnter;
         _post = post ?? (action => Dispatcher.UIThread.Post(action));
 
@@ -935,22 +934,6 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(PinActionLabel));
     }
 
-    /// <summary>
-    /// Project scope filters history and becomes the destination for a pending new chat.
-    /// The picker has an explicit All projects choice rather than toggling the selected project off.
-    /// </summary>
-    [RelayCommand]
-    private void SelectProject(ProjectPickViewModel? project)
-    {
-        if (project is null)
-            return;
-
-        CommitProjectPick(project.Id);
-
-        // Stay in the drawer: the point of picking a project is to then choose one of ITS chats,
-        // and closing here would make the user reopen the drawer to do it.
-    }
-
     /// <summary>The stable project currently filtering the drawer, or null for everything.</summary>
     [ObservableProperty] private Guid? _activeProjectId;
 
@@ -967,12 +950,6 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Leave the title its own space, even with several filters in a narrow list.</summary>
     public string ProjectSwitcherMeta => HiddenFilterCount > 0 ? $"+{HiddenFilterCount}" : "";
 
-    public string ProjectPickerHeading => Projects.Count switch
-    {
-        0 => Strings.Get("Projects"),
-        1 => Strings.Get("ProjectCountOne"),
-        _ => Strings.Get("ProjectCountMany", Projects.Count)
-    };
 
     /// <summary>The open project's initial on its hue; empty while every chat is in view.</summary>
     public ChatMark ProjectSwitcherMark => ActiveProjectId is { } id && ActiveProject is { } name
@@ -1001,7 +978,6 @@ public sealed partial class MobileShellViewModel :
         DescribeChatScope();
         OnPropertyChanged(nameof(ProjectSwitcherTitle));
         OnPropertyChanged(nameof(ProjectSwitcherMeta));
-        OnPropertyChanged(nameof(ProjectPickerHeading));
         OnPropertyChanged(nameof(ProjectSwitcherMark));
         OnPropertyChanged(nameof(ChatScopeDescription));
         OnPropertyChanged(nameof(HasChatScope));
@@ -1046,9 +1022,6 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
-    [RelayCommand]
-    private void ClearProject() => CommitProjectPick(null);
-
     private void SyncProjectSelection()
     {
         foreach (var project in Projects)
@@ -1081,7 +1054,7 @@ public sealed partial class MobileShellViewModel :
             OnPropertyChanged(nameof(ActiveProject));
             NotifyProjectSwitcherChanged();
             if (IsProjectPickerOpen)
-                SearchFilterChoices();
+                _filterChoicesChanged?.Invoke();
         }
 
         SyncProjectSelection();

@@ -51,6 +51,13 @@ public static class MobileTypeScale
         "Font.SizeMessageFile",
         "Font.SizeMessageFileMeta",
         "Font.SizeInbox",
+        "Font.SizeInboxTitle",
+        "Font.SizeFilterSearch",
+        "Font.SizeFilterHeading",
+        "Font.SizeFilterAction",
+        "Font.SizeFilterChoice",
+        "Font.SizeFilterCount",
+        "Font.SizeFilterUnread",
         "Font.SizeCompanionName",
         "Font.SizeCompanionTime",
         "Font.SizeCompanionPreview",
@@ -98,7 +105,10 @@ public static class MobileTypeScale
         ("Font.LineHeightMessageNote", "Font.SizeWorkLabel"),
         ("Font.LineHeightMessageExcerpt", "Font.SizeWorkMeta"),
         ("Font.LineHeightCardOutput", "Font.SizeCardOutput"),
-        ("Font.LineHeightBarDetail", "Font.SizeBarDetail")
+        ("Font.LineHeightBarDetail", "Font.SizeBarDetail"),
+        ("Font.LineHeightFilterChoice", "Font.SizeFilterChoice"),
+        ("Font.LineHeightInboxRow", "Font.SizeCardRow"),
+        ("Font.LineHeightInboxDetail", "Font.SizeCardDetail")
     ];
 
     /// <summary>

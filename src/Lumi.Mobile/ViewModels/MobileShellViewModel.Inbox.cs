@@ -9,8 +9,8 @@ using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 namespace Lumi.Mobile.ViewModels;
 
 /// <summary>
-/// The PC's inbox as the desktop's own card shows it, for a desktop window that shows another computer. The phone's sheet
-/// has the same chats.
+/// The PC's inbox for the desktop's own card: beside the list in a desktop window that shows another computer, in a sheet
+/// on a phone, where a new chat's own waiting chats open in it too.
 /// </summary>
 public sealed partial class MobileShellViewModel : IChatInbox
 {
@@ -19,11 +19,11 @@ public sealed partial class MobileShellViewModel : IChatInbox
 
     public void CloseDrawerInbox() => IsDrawerInboxOpen = false;
 
-    public IEnumerable NotificationChats => DrawerInbox?.Chats ?? [];
-    public bool HasNotifications => DrawerInbox is { HasChats: true };
-    public bool HasUnreadOverflow => DrawerInbox is { MoreCount: > 0 };
-    public string? UnreadOverflowText => DrawerInbox is { MoreCount: > 0 and var more } ? UIText.Format("Unread_MoreChats", more) : null;
-    public bool HasUnreadChats => Client.SupportsMarkAllRead && DrawerInbox is { UnreadCount: > 0 };
+    public IEnumerable NotificationChats => DisplayedNotifications;
+    public bool HasNotifications => DisplayedNotifications.Count > 0;
+    public bool HasUnreadOverflow => ShowDrawerInbox && DrawerInbox is { MoreCount: > 0 };
+    public string? UnreadOverflowText => HasUnreadOverflow ? UIText.Format("Unread_MoreChats", DrawerInbox!.MoreCount) : null;
+    public bool HasUnreadChats => ShowDrawerInbox && Client.SupportsMarkAllRead && DrawerInbox is { UnreadCount: > 0 };
     public bool CanPauseAllChats => ShowPauseAllChats;
     public bool CanResumeAllChats => ShowResumeAllChats;
     public bool HasChatActivity => CanPauseAllChats || CanResumeAllChats;
@@ -40,13 +40,13 @@ public sealed partial class MobileShellViewModel : IChatInbox
             OpenWaitingChat(chat);
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(IsConnected))]
     private Task PauseAllChatsAsync() => SetAllChatsPausedAsync(paused: true);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(IsConnected))]
     private Task ResumeAllChatsAsync() => SetAllChatsPausedAsync(paused: false);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(IsConnected))]
     private async Task MarkAllChatsReadAsync()
     {
         if (!IsConnected || !HasUnreadChats)

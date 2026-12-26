@@ -835,7 +835,7 @@ public class RemoteClientEndToEndTests
         await PairAsync(shell, desktop);
         await WaitAsync(() => shell.Projects.Count > 0, "the project list to arrive");
 
-        shell.SelectProjectCommand.Execute(shell.Projects[0]);
+        shell.CommitProjectPick(shell.Projects[0].Id);
         shell.ChatList.NewChatCommand.Execute(null);
 
         shell.Chat.PromptText = "scoped";

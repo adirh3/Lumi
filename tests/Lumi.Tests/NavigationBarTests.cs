@@ -219,7 +219,7 @@ public sealed class NavigationBarTests
             try
             {
                 T Find<T>(string name) where T : Control => window.FindControl<T>(name)
-                    ?? window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<T>(name)!;
+                    ?? window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<T>(name)!;
                 Point Center(Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
                 async Task Settle()
                 {
@@ -487,11 +487,11 @@ public sealed class NavigationBarTests
                 await Settle();
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await Settle();
-                var projects = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ScrollViewer>("ProjectShelfScroller")!;
+                var projects = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ScrollViewer>("ProjectShelfScroller")!;
                 Assert.True(projects.Viewport.Height >= 40, $"Project viewport: {projects.Viewport}");
                 var project = projects.GetVisualDescendants().OfType<Button>().First(b => b.Tag is ChatFilterOption { Kind: ChatFilterKind.Project });
                 AssertReachable(project);
-                var status = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<UniformGrid>("ShelfStatusFilters")!.Children.Last();
+                var status = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<UniformGrid>("ShelfStatusFilters")!.Children.Last();
                 status.BringIntoView();
                 await Settle();
                 AssertReachable(status);
@@ -532,19 +532,19 @@ public sealed class NavigationBarTests
 
             try
             {
-                var results = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!;
-                var scroll = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ScrollViewer>("ProjectShelfScroller")!;
-                var search = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<TextBox>("ProjectFilterSearchBox")!;
+                var results = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!;
+                var scroll = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ScrollViewer>("ProjectShelfScroller")!;
+                var search = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<TextBox>("ProjectFilterSearchBox")!;
                 var shelf = window.FindControl<Border>("ProjectSwitchRevealHost")!;
                 var trigger = new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!);
-                var manage = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<Button>("ProjectSwitcherManageButton")!;
+                var manage = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<Button>("ProjectSwitcherManageButton")!;
                 Button[] Pills() => results.GetVisualDescendants().OfType<Button>()
                     .Where(button => button.Tag is ChatFilterOption { Kind: ChatFilterKind.Project } && button.IsEffectivelyVisible).ToArray();
 
                 trigger.Invoke();
                 await Settle();
                 Assert.True(search.IsFocused);
-                Assert.False(window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<StackPanel>("ShelfTagsSection")!.IsVisible);
+                Assert.False(window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<StackPanel>("ShelfTagsSection")!.IsVisible);
                 // The loading window's hand-off can finish after the user opens search.
                 window.FocusFirstScreen();
                 await Settle();
@@ -681,7 +681,7 @@ public sealed class NavigationBarTests
                 var trigger = window.FindControl<Button>("ProjectSwitchButton")!;
                 var preview = window.FindControl<ItemsControl>("ProjectChatPreview")!;
                 var shelf = window.FindControl<Border>("ProjectSwitchRevealHost")!;
-                var grid = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!;
+                var grid = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!;
                 var origin = Center(trigger);
 
                 async Task<Point> Slide()

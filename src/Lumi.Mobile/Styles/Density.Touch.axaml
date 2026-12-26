@@ -213,6 +213,38 @@
   <x:Double x:Key="Size.CardRow">56</x:Double>
   <x:Double x:Key="Size.RunningListHeight">Infinity</x:Double>
 
+  <!-- What narrows the list, in a sheet. -->
+  <x:Double x:Key="Font.SizeFilterSearch">16</x:Double>
+  <x:Double x:Key="Size.FilterSearch">48</x:Double>
+  <x:Double x:Key="Font.SizeFilterHeading">13</x:Double>
+  <x:Double x:Key="Size.FilterHeading">32</x:Double>
+  <x:Double x:Key="Font.SizeFilterAction">13</x:Double>
+  <x:Double x:Key="Size.FilterAction">48</x:Double>
+  <x:Double x:Key="Font.SizeFilterChoice">14.5</x:Double>
+  <x:Double x:Key="Font.LineHeightFilterChoice">18</x:Double>
+  <x:Double x:Key="Font.SizeFilterCount">13</x:Double>
+  <x:Double x:Key="Font.SizeFilterUnread">13</x:Double>
+  <x:Double x:Key="Size.FilterProject">48</x:Double>
+  <x:Double x:Key="Size.FilterProjects">168</x:Double>
+  <x:Double x:Key="Size.FilterFolder">16</x:Double>
+  <x:Double x:Key="Size.FilterState">48</x:Double>
+  <x:Double x:Key="Size.FilterGlyph">18</x:Double>
+  <x:Double x:Key="Size.FilterTag">48</x:Double>
+  <x:Double x:Key="Size.FilterTagWidth">220</x:Double>
+  <Thickness x:Key="Margin.FilterTag">0,0,6,6</Thickness>
+  <x:Double x:Key="Size.FilterTags">108</x:Double>
+
+  <!-- What waits, in a sheet, under a sheet's title. -->
+  <Thickness x:Key="Margin.InboxHeader">16,0,4,4</Thickness>
+  <x:Double x:Key="Font.SizeInboxTitle">20.5</x:Double>
+  <x:Double x:Key="Size.InboxAction">48</x:Double>
+  <Thickness x:Key="Padding.InboxRow">16,9</Thickness>
+  <CornerRadius x:Key="Radius.InboxRow">16</CornerRadius>
+  <x:Double x:Key="Font.LineHeightInboxRow">22</x:Double>
+  <x:Double x:Key="Font.LineHeightInboxDetail">20</x:Double>
+  <x:Double x:Key="Size.InboxTime">74</x:Double>
+  <x:Double x:Key="Size.InboxListHeight">520</x:Double>
+
   <!-- A page beside the chat or over it, and the list of Git changes: every row a finger finds. -->
   <x:Double x:Key="Size.WorkspaceHeader">48</x:Double>
   <Thickness x:Key="Margin.WorkspaceHeader">12,16,12,10</Thickness>

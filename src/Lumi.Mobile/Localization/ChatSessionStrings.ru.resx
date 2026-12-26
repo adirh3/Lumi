@@ -81,7 +81,6 @@
   <data name="Language" xml:space="preserve"><value>Язык</value></data>
   <data name="LanguageDescription" xml:space="preserve"><value>Выберите язык для этой программы.</value></data>
   <data name="LanguageRestart" xml:space="preserve"><value>Закройте и снова откройте Lumi, чтобы применить язык. В браузере перезагрузите страницу после сохранения всех неотправленных текстов.</value></data>
-  <data name="AllProjects" xml:space="preserve"><value>Все проекты</value></data>
   <data name="AllChats" xml:space="preserve"><value>Все чаты</value></data>
   <data name="NewChat" xml:space="preserve"><value>Новый чат</value></data>
   <data name="StartNewChat" xml:space="preserve"><value>Начать новый чат</value></data>
@@ -288,8 +287,6 @@
   <data name="SetupsBeforeFirstMessage" xml:space="preserve"><value>Настройки доступны до первого сообщения.</value></data>
   <data name="SetupUnavailable" xml:space="preserve"><value>Эта настройка больше недоступна. Выберите другую настройку.</value></data>
   <data name="ActionIncomplete" xml:space="preserve"><value>Это действие не завершилось. Пожалуйста, попробуйте снова.</value></data>
-  <data name="ProjectCountOne" xml:space="preserve"><value>1 проект</value></data>
-  <data name="ProjectCountMany" xml:space="preserve"><value>{0} проектов</value></data>
   <data name="UpdateDownloading" xml:space="preserve"><value>Скачивание обновления</value></data>
   <data name="UpdateReady" xml:space="preserve"><value>Обновление готово</value></data>
   <data name="UpdateApplying" xml:space="preserve"><value>Применение обновления</value></data>
@@ -831,24 +828,15 @@
   <data name="CompanionModelDescription" xml:space="preserve"><value>Модель, на которой говорит {0}. Быстрая модель делает переписку живее.</value></data>
   <data name="ChatFilters" xml:space="preserve"><value>Фильтры чатов</value></data>
   <data name="FilterChatsNamed" xml:space="preserve"><value>Фильтр чатов: {0}</value></data>
-  <data name="SearchProjects" xml:space="preserve"><value>Поиск проектов…</value></data>
-  <data name="SearchProjectsAndTags" xml:space="preserve"><value>Поиск проектов и меток…</value></data>
-  <data name="FilterTags" xml:space="preserve"><value>Метки</value></data>
-  <data name="FilterStatus" xml:space="preserve"><value>Статус</value></data>
   <data name="FilterNeedsYou" xml:space="preserve"><value>Ждут вас</value></data>
-  <data name="InboxEmpty" xml:space="preserve"><value>Новых уведомлений нет.</value></data>
   <data name="InboxWaitingOne" xml:space="preserve"><value>1 ждёт вас</value></data>
   <data name="InboxWaitingMany" xml:space="preserve"><value>{0} ждут вас</value></data>
   <data name="InboxUnread" xml:space="preserve"><value>{0} непрочитанных</value></data>
   <data name="InboxActivitySummary" xml:space="preserve"><value>{0} активно · {1} приостановлено</value></data>
-  <data name="PauseAllChats" xml:space="preserve"><value>Приостановить все чаты</value></data>
-  <data name="ResumeAllChats" xml:space="preserve"><value>Возобновить все чаты</value></data>
   <data name="FilterRead" xml:space="preserve"><value>Прочитано</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>Не прочитано</value></data>
-  <data name="GroupByStatus" xml:space="preserve"><value>Группировать по статусу</value></data>
   <data name="ClearChatFilters" xml:space="preserve"><value>Сбросить фильтры</value></data>
   <data name="NoMatchingChatFilters" xml:space="preserve"><value>Нет чатов, соответствующих этим фильтрам.</value></data>
-  <data name="NoFilterChoices" xml:space="preserve"><value>Нет подходящих проектов или меток</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>Показать 1 чат</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Показать чаты ({0:N0})</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Браузер в реальном времени</value></data>

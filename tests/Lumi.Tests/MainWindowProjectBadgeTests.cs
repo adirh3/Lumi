@@ -251,7 +251,7 @@ public sealed class MainWindowProjectBadgeTests
                 Assert.True(offset.Y > 0);
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await Settle();
-                var project = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
+                var project = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
                     .OfType<Button>().Single(b => b.Tag is ChatFilterOption entry && entry.Id == work.Id);
                 new ButtonAutomationPeer(project).Invoke();
                 await Settle();

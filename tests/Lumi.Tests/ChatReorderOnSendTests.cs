@@ -531,7 +531,7 @@ public class ChatReorderOnSendTests
                 Assert.Same(notification, vm.ChatVM.CurrentChat);
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await DrainSidebarAsync(window);
-                var button = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
+                var button = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
                     .OfType<Button>().Single(b => b.Tag is ChatFilterOption entry && entry.Id == work.Id);
                 new ButtonAutomationPeer(button).Invoke();
                 await DrainSidebarAsync(window);
@@ -567,7 +567,7 @@ public class ChatReorderOnSendTests
                 await DrainSidebarAsync(window);
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await DrainSidebarAsync(window);
-                var results = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!;
+                var results = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!;
 
                 vm.SelectedProjectFilter = home.Id;
                 await DrainSidebarAsync(window);

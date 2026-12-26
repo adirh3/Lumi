@@ -731,7 +731,8 @@ public sealed class LaunchpadChatItem : ObservableObject, ILaunchpadChat, IInbox
 
     public bool StartsUnreadSection { get; init; }
     bool IInboxChat.NeedsInput => IsWaiting;
-    string IInboxChat.AskHint => Meta;
+    // A new chat's waiting chats come without their project, which the PC names in what they say.
+    string? IInboxChat.AskHint => IsReply && Summary is not null ? null : HasMeta ? Meta : StateLabel;
     public bool HasProject => Summary?.ProjectId is not null;
     public string? ProjectName => Summary?.ProjectName;
     public string? ProjectColor => Summary?.ProjectId is { } project ? ChatMark.HueFor(project).ToString() : null;

@@ -248,7 +248,7 @@ public sealed class MobileLaunchpadTests
         await using var shell = ShellWithLaunchpad();
         var travel = new ProjectPickViewModel { Id = TravelId, Name = "Travel" };
         shell.Projects.Add(travel);
-        shell.SelectProjectCommand.Execute(travel);
+        shell.CommitProjectPick(travel.Id);
         var starter = shell.Launchpad.Setups.Single(setup => setup.Title == (projectless ? "Just chat" : "UI dev"));
 
         starter.SelectCommand.Execute(null);

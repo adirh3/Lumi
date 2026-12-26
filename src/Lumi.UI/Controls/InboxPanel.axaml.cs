@@ -22,6 +22,14 @@ public sealed partial class InboxPanel : Grid
         });
     }
 
+    public static readonly StyledProperty<string?> TitleProperty = AvaloniaProperty.Register<InboxPanel, string?>(nameof(Title));
+
+    public string? Title
+    {
+        get => GetValue(TitleProperty);
+        set => SetValue(TitleProperty, value);
+    }
+
     /// <summary>What opens the card: Tab goes from it to the first row, and Shift+Tab back.</summary>
     public Control? Bell { get; set; }
 

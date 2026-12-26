@@ -4316,7 +4316,7 @@ public sealed class MobileShellViewTests
             };
             shell.Projects.Add(project);
             shell.Chat.Reset(Guid.Empty, "New chat");
-            shell.SelectProjectCommand.Execute(project);
+            shell.CommitProjectPick(project.Id);
             shell.Chat.OpenRunSettingsSheetCommand.Execute(null);
             Pump(window);
 
@@ -4435,7 +4435,7 @@ public sealed class MobileShellViewTests
             shell.Projects.Add(firstProject);
             shell.Projects.Add(secondProject);
             shell.Chat.Reset(Guid.Empty, "New chat");
-            shell.SelectProjectCommand.Execute(firstProject);
+            shell.CommitProjectPick(firstProject.Id);
             shell.Chat.IsBusy = true;
             shell.IsNavigationOpen = true;
             await Task.Delay(260);
@@ -4447,44 +4447,15 @@ public sealed class MobileShellViewTests
             Tap(window, Named(window, "DrawerProjectButton"));
             Assert.True(shell.IsProjectPickerOpen);
 
-            shell.SelectProjectCommand.Execute(secondProject);
+            shell.CommitProjectPick(secondProject.Id);
             Assert.Equal(secondProjectId, shell.ActiveProjectId);
             Assert.Equal(secondProjectId, shell.ChatList.ProjectFilterId);
-            shell.ClearProjectCommand.Execute(null);
+            shell.CommitProjectPick(null);
 
             Assert.Null(shell.ActiveProjectId);
             Assert.Null(shell.ChatList.ProjectFilterId);
             Assert.Equal(firstProjectId.ToString(), shell.Chat.ProjectValue);
             Assert.Equal("First", shell.Chat.ProjectName);
-        });
-    }
-
-    [Fact]
-    public async Task SelectingAllProjectsClearsABlankChatEvenWhenTheListAlreadyShowsAllProjects()
-    {
-        await RunAsync(async (shell, window) =>
-        {
-            Pair(shell);
-            Layout(window, shell, 412, 892);
-            shell.Chat.Reset(Guid.Empty, "New chat");
-            shell.Chat.ProjectValue = Guid.NewGuid().ToString();
-            shell.Chat.ProjectName = "Lumi";
-            Assert.Null(shell.ActiveProjectId);
-            shell.IsNavigationOpen = true;
-            await Task.Delay(260);
-            Pump(window);
-            shell.OpenProjectPickerCommand.Execute(null);
-            await Task.Delay(260);
-            Pump(window);
-
-            var allProjects = Assert.IsType<Button>(Named(window, "AllProjectsButton"));
-            Tap(window, allProjects);
-
-            Assert.Null(shell.ActiveProjectId);
-            Assert.Null(shell.ChatList.ProjectFilterId);
-            Assert.Null(shell.Chat.ProjectValue);
-            Assert.Null(shell.Chat.ProjectName);
-            Assert.False(shell.Chat.HasProject);
         });
     }
 

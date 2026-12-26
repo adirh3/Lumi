@@ -35,6 +35,7 @@ public interface IInboxChat
 {
     string Title { get; }
     bool NeedsInput { get; }
+    /// <summary>What it asks. Without it, its project shows.</summary>
     string? AskHint { get; }
     bool HasProject { get; }
     string? ProjectName { get; }

@@ -1577,7 +1577,7 @@ public sealed class RemoteEndToEndTests
             Click(heading);
             Assert.Equal((true, true, false), (shelf.IsVisible, shell.IsProjectPickerOpen, shell.IsProjectSheetOpen));
             // Projects are set up on the computer they are on.
-            Assert.False(shelf.GetControl<Button>("ProjectSwitcherNewButton").IsVisible);
+            Assert.False(shelf.Choices.GetControl<Button>("ProjectSwitcherNewButton").IsVisible);
             await WaitAsync(() => CountOf(work) == "2" && CountOf(home) == "", "each project's unread chats");
 
             Click(Choice(review.Id));
@@ -1602,7 +1602,7 @@ public sealed class RemoteEndToEndTests
             await WaitAsync(() => Listed() is ["Draft"], "the project's chats with the tag");
 
             Click(heading);
-            Click(shelf.GetControl<Button>("ShelfClearAllButton"));
+            Click(shelf.Choices.GetControl<Button>("ShelfClearAllButton"));
             await WaitAsync(() => Listed() is ["Draft", "Garden", "Plan"], "every chat again");
             Assert.False(shell.HasChatScope);
         }
@@ -3853,7 +3853,7 @@ public sealed class RemoteEndToEndTests
             "the project list to reach the drawer");
 
         // Filter to Apollo: only its chats survive.
-        rig.Shell.SelectProjectCommand.Execute(rig.Shell.Projects.First(p => p.Name == "Apollo"));
+        Filter(rig.Shell).Choose(new(ChatFilterKind.Project, rig.Shell.Projects.First(p => p.Name == "Apollo").Id, ""));
 
         await WaitAsync(
             () => rig.Shell.ChatList.Groups.SelectMany(g => g.Chats).Count() == 2,
@@ -3881,7 +3881,7 @@ public sealed class RemoteEndToEndTests
         Assert.Equal(apollo.Id, created.ProjectId);
 
         // Clearing brings everything back.
-        rig.Shell.ClearProjectCommand.Execute(null);
+        Filter(rig.Shell).ClearAll();
         await WaitAsync(
             () => rig.Shell.ChatList.Groups.SelectMany(g => g.Chats).Any(c => c.Title == "Loose chat"),
             "the unfiltered list to return");
@@ -3919,8 +3919,7 @@ public sealed class RemoteEndToEndTests
             () => rig.Shell.Projects.Any(project => project.Id == selectedProject.Id),
             "duplicate projects to reach the phone");
 
-        rig.Shell.SelectProjectCommand.Execute(
-            rig.Shell.Projects.Single(project => project.Id == selectedProject.Id));
+        Filter(rig.Shell).Choose(new(ChatFilterKind.Project, selectedProject.Id, ""));
         await WaitAsync(
             () => rig.Shell.ChatList.Groups.SelectMany(group => group.Chats)
                 .Select(chat => chat.Title)
@@ -4036,7 +4035,7 @@ public sealed class RemoteEndToEndTests
         await WaitAsync(() => shell.ChatList.VisibleChatCount == 2 && shell.IsDrawerDocked, "the docked list");
         shell.OpenProjectPickerCommand.Execute(null);
         await WaitAsync(() => shell.HasFilterOptions, "the filter sheet");
-        shell.ToggleChatFilterCommand.Execute(Assert.Single(shell.PickerTags));
+        Filter(shell).Choose(Assert.Single(Filter(shell).FindTags(null)));
         shell.ShowFilteredChatsCommand.Execute(null);
         shell.OpenSearchCommand.Execute(null);
         shell.SearchChatList.SearchText = "Build";
@@ -4067,12 +4066,12 @@ public sealed class RemoteEndToEndTests
         await WaitAsync(() => shell.Projects.Count == 1 && shell.ChatList.HasMoreChats, "the initial page");
         var target = rig.DataStore.Data.Chats.Last();
         Assert.Null(shell.ChatList.FindLoadedChat(target.Id));
-        shell.SelectProjectCommand.Execute(shell.Projects[0]);
+        Filter(shell).Choose(new(ChatFilterKind.Project, shell.Projects[0].Id, ""));
         if (!assignTag)
         {
             shell.OpenProjectPickerCommand.Execute(null);
             await WaitAsync(() => shell.HasFilterOptions, "the tag catalog");
-            shell.ToggleChatFilterCommand.Execute(Assert.Single(shell.PickerTags));
+            Filter(shell).Choose(Assert.Single(Filter(shell).FindTags(null)));
             shell.ShowFilteredChatsCommand.Execute(null);
         }
         shell.OpenSearchCommand.Execute(null);
@@ -4109,7 +4108,7 @@ public sealed class RemoteEndToEndTests
         target.IsSessionActive = true;
         await WaitAsync(() => shell.ShowPauseAllChats, "the off-page chat to reach the bell");
         Assert.Equal(1, shell.DrawerInbox!.ActivityCount);
-        await shell.SetAllChatsPausedCommand.ExecuteAsync(true);
+        await shell.PauseAllChatsCommand.ExecuteAsync(null);
         await WaitAsync(() => shell.ShowResumeAllChats && !shell.ShowPauseAllChats, "the paused count");
         Assert.Same(target, Assert.Single(rig.DataStore.Data.Chats, chat => chat.IsPaused));
 
@@ -4121,12 +4120,12 @@ public sealed class RemoteEndToEndTests
         var unavailable = rig.DataStore.Data.Chats.First();
         unavailable.PauseNeedsContinuation = true;
         unavailable.IsPaused = true;
-        await shell.SetAllChatsPausedCommand.ExecuteAsync(false);
+        await shell.ResumeAllChatsCommand.ExecuteAsync(null);
         Assert.False(target.IsPaused);
         Assert.True(unavailable.IsPaused);
         Assert.Contains(unavailable.Title, shell.BulkChatPauseError);
         unavailable.PauseNeedsContinuation = false;
-        await shell.SetAllChatsPausedCommand.ExecuteAsync(false);
+        await shell.ResumeAllChatsCommand.ExecuteAsync(null);
         Assert.Null(shell.BulkChatPauseError);
         Assert.False(unavailable.IsPaused);
         target.IsSessionActive = false;
@@ -4147,7 +4146,7 @@ public sealed class RemoteEndToEndTests
         await PairAsync(rig);
         await WaitAsync(() => shell.Projects.Count == 2 && shell.DrawerInbox?.Chats.Count == 2, "both notifications");
         var project = shell.Projects.Single(p => p.Name == "Work");
-        shell.SelectProjectCommand.Execute(project);
+        Filter(shell).Choose(new(ChatFilterKind.Project, project.Id, ""));
         await WaitAsync(() => !shell.ChatList.IsRefreshing && shell.ChatList.VisibleChatCount == 1, "only Work chats");
 
         var child = rig.DataStore.Data.Chats.Single(c => c.ParentChatId.HasValue);
@@ -4188,7 +4187,7 @@ public sealed class RemoteEndToEndTests
         await WaitAsync(() => shell.ChatList.FindChat(child.Id) is not null, "the family");
         shell.OpenProjectPickerCommand.Execute(null);
         await WaitAsync(() => shell.HasFilterOptions, "the status options");
-        shell.ToggleChatFilterCommand.Execute(shell.PickerStatuses.Single(s => s.Status == ChatFilterStatus.Working));
+        Filter(shell).Choose(new(ChatFilterKind.Working, default, "Working"));
         shell.ShowFilteredChatsCommand.Execute(null);
         await WaitAsync(() => !shell.ChatList.IsRefreshing, "the Working list");
         shell.OpenListedChatCommand.Execute(shell.ChatList.FindChat(child.Id));
@@ -4210,27 +4209,7 @@ public sealed class RemoteEndToEndTests
         data.Chats.Add(new Chat { Title = "Child", ParentChatId = parent.Id, IsPaused = true });
     });
 
-    [Fact]
-    public Task ReopeningThePhonePickerUsesTheLatestProjectActivity() => RunAsync(async rig =>
-    {
-        var shell = rig.Shell;
-        await PairAsync(rig);
-        await WaitAsync(() => shell.Projects.Count == 2, "both projects");
-        shell.OpenProjectPickerCommand.Execute(null);
-        await WaitAsync(() => shell.HasFilterOptions, "the initial project order");
-        Assert.Equal("First", shell.PickerRows[0].Projects[0].Name);
-        shell.GoBackCommand.Execute(null);
-        rig.DataStore.Data.Chats.Single(c => c.Title == "Older").UpdatedAt = DateTimeOffset.Now;
-        shell.OpenProjectPickerCommand.Execute(null);
-        await WaitAsync(() => shell.PickerRows[0].Projects[0].Name == "Second", "the newly active project to lead");
-    }, seed: data =>
-    {
-        var first = new Project { Name = "First" };
-        var second = new Project { Name = "Second" };
-        data.Projects.AddRange([first, second]);
-        data.Chats.Add(new Chat { Title = "Recent", ProjectId = first.Id, UpdatedAt = DateTimeOffset.Now.AddMinutes(-1) });
-        data.Chats.Add(new Chat { Title = "Older", ProjectId = second.Id, UpdatedAt = DateTimeOffset.Now.AddDays(-1) });
-    });
+    private static IChatFilter Filter(MobileShellViewModel shell) => shell;
 
     [Fact]
     public Task PhoneCombinesTagsAndLiveStatusBeyondTheFirstPage() => RunAsync(async rig =>
@@ -4243,21 +4222,23 @@ public sealed class RemoteEndToEndTests
         Assert.Null(shell.ChatList.FindLoadedChat(target.Id));
         shell.OpenProjectPickerCommand.Execute(null);
         await WaitAsync(() => shell.HasFilterOptions, "project filter counts");
-        Assert.Equal(2, shell.PickerTags.Count);
-        foreach (var tag in shell.PickerTags)
-            shell.ToggleChatFilterCommand.Execute(tag);
-        var unread = shell.PickerStatuses.Single(item => item.Status == ChatFilterStatus.Unread);
-        Assert.Equal(2, unread.Count);
-        shell.ToggleChatFilterCommand.Execute(unread);
+        var tags = Filter(shell).FindTags(null);
+        Assert.Equal(2, tags.Count);
+        foreach (var tag in tags)
+            Filter(shell).Choose(tag);
+        var unread = new ChatFilterOption(ChatFilterKind.Unread, default, "Unread");
+        int? Count(ChatFilterOption option) => Filter(shell).CountOf(option)?.Shown;
+        Assert.Equal(2, Count(unread));
+        Filter(shell).Choose(unread);
         target.IsPaused = true;
-        await WaitAsync(() => unread.Count == 1, "the open sheet to reflect a paused chat beyond the first page");
-        Assert.Equal(1, shell.PickerStatuses.Single(item => item.Status == ChatFilterStatus.Working).Count);
+        await WaitAsync(() => Count(unread) == 1, "the open sheet to reflect a paused chat beyond the first page");
+        Assert.Equal(1, Count(new(ChatFilterKind.Working, default, "Working")));
         Assert.Equal("Show 1 chat", shell.ShowFilteredChatsLabel);
         Assert.False(shell.ChatList.HasChatFilters);
         target.IsPaused = false;
-        await WaitAsync(() => unread.Count == 2, "the open sheet to reflect the chat returning to Unread");
-        Assert.All(shell.PickerTags, tag => Assert.True(tag.IsSelected));
-        shell.DraftGroupByStatus = true;
+        await WaitAsync(() => Count(unread) == 2, "the open sheet to reflect the chat returning to Unread");
+        Assert.All(tags, tag => Assert.True(Filter(shell).IsChosen(tag)));
+        Filter(shell).ChatListGroupByStatus = true;
         shell.ShowFilteredChatsCommand.Execute(null);
         await WaitAsync(() => shell.ChatList.VisibleChatCount == 2 && !shell.ChatList.IsRefreshing, "filtered chats");
         Assert.False(shell.ChatList.HasMoreChats);

@@ -15,6 +15,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Behaviors;
 using Lumi.UI;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using StrataTheme.Animation;
 
@@ -874,13 +875,10 @@ public partial class MobileShellView : UserControl
     /// </summary>
     private void OnShellPlaceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // A short screen may still be scrolled down to Status, hiding every search match.
-        if (e.PropertyName is nameof(MobileShellViewModel.FilterSearch) or nameof(MobileShellViewModel.IsProjectPickerOpen)
-            && sender is MobileShellViewModel { IsProjectPickerOpen: true })
+
+        if (e.PropertyName == nameof(MobileShellViewModel.IsNeedsYouSheetOpen) && sender is MobileShellViewModel { IsNeedsYouSheetOpen: true })
         {
-            this.FindControl<ScrollViewer>("FilterChoicesScroll")?.ScrollToHome();
-            this.FindControl<ScrollViewer>("PickerProjectsScroll")?.ScrollToHome();
-            this.FindControl<ScrollViewer>("PickerTagsScroll")?.ScrollToHome();
+            this.FindControl<InboxPanel>("InboxPanel")?.ScrollToTop();
             return;
         }
 

@@ -38,7 +38,6 @@ public sealed class ChatInbox
     };
     public IReadOnlyList<LaunchpadChatItem> Chats { get; }
     public int MoreCount => Math.Max(0, _inbox.TotalCount - Chats.Count);
-    public string? More => MoreCount > 0 ? $"+{MoreCount}" : null;
 }
 
 // The new chat's launchpad in the shell: what a phone opens over it (its sheets, the setups' speed dial, the chats that
@@ -56,7 +55,6 @@ public sealed partial class MobileShellViewModel
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
-    [NotifyPropertyChangedFor(nameof(NotificationOverflow))]
     [NotifyPropertyChangedFor(nameof(DrawerInboxName))]
     [NotifyPropertyChangedFor(nameof(RunningChatCount), nameof(PausedChatCount), nameof(ChatActivitySummary))]
     [NotifyPropertyChangedFor(nameof(ShowPauseAllChats), nameof(ShowResumeAllChats), nameof(IsNotificationInboxEmpty))]
@@ -68,8 +66,9 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayedNotifications))]
     [NotifyPropertyChangedFor(nameof(NotificationSheetTitle))]
-    [NotifyPropertyChangedFor(nameof(NotificationOverflow))]
     [NotifyPropertyChangedFor(nameof(ShowPauseAllChats), nameof(ShowResumeAllChats), nameof(IsNotificationInboxEmpty))]
+    [NotifyPropertyChangedFor(nameof(NotificationChats), nameof(HasNotifications), nameof(HasUnreadChats))]
+    [NotifyPropertyChangedFor(nameof(HasUnreadOverflow), nameof(UnreadOverflowText))]
     [NotifyPropertyChangedFor(nameof(CanPauseAllChats), nameof(CanResumeAllChats), nameof(HasChatActivity))]
     private bool _showDrawerInbox;
 
@@ -95,7 +94,6 @@ public sealed partial class MobileShellViewModel
     public bool ShowResumeAllChats => ShowDrawerInbox && Client.SupportsBulkChatPause && PausedChatCount > 0;
     public bool IsNotificationInboxEmpty => DisplayedNotifications.Count == 0 && !ShowPauseAllChats && !ShowResumeAllChats;
     public string NotificationSheetTitle => ShowDrawerInbox ? Strings.Get("Notifications") : Launchpad.NeedsYouLabel;
-    public string? NotificationOverflow => ShowDrawerInbox ? DrawerInbox?.More : null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
@@ -128,6 +126,8 @@ public sealed partial class MobileShellViewModel
                 break;
             case nameof(LaunchpadViewModel.NeedsYouItems):
                 OnPropertyChanged(nameof(DisplayedNotifications));
+                OnPropertyChanged(nameof(NotificationChats));
+                OnPropertyChanged(nameof(HasNotifications));
                 OnPropertyChanged(nameof(IsNotificationInboxEmpty));
                 break;
         }
@@ -172,7 +172,6 @@ public sealed partial class MobileShellViewModel
             chat.RefreshTime();
     }
 
-    [RelayCommand]
     private async Task SetAllChatsPausedAsync(bool paused)
     {
         if (!IsConnected || !(IsNeedsYouSheetOpen || IsDrawerInboxOpen) || !(paused ? ShowPauseAllChats : ShowResumeAllChats))

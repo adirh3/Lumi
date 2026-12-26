@@ -81,7 +81,6 @@
   <data name="Language" xml:space="preserve"><value>Language</value></data>
   <data name="LanguageDescription" xml:space="preserve"><value>Choose the language for this app.</value></data>
   <data name="LanguageRestart" xml:space="preserve"><value>Close and reopen Lumi to apply the language. In a browser, reload the page after saving any unsent text.</value></data>
-  <data name="AllProjects" xml:space="preserve"><value>All projects</value></data>
   <data name="AllChats" xml:space="preserve"><value>All chats</value></data>
   <data name="NewChat" xml:space="preserve"><value>New chat</value></data>
   <data name="StartNewChat" xml:space="preserve"><value>Start a new chat</value></data>
@@ -288,8 +287,6 @@
   <data name="SetupsBeforeFirstMessage" xml:space="preserve"><value>Setups are available before the first message.</value></data>
   <data name="SetupUnavailable" xml:space="preserve"><value>That setup is no longer available. Choose another setup.</value></data>
   <data name="ActionIncomplete" xml:space="preserve"><value>This action didn't complete. Please try again.</value></data>
-  <data name="ProjectCountOne" xml:space="preserve"><value>1 project</value></data>
-  <data name="ProjectCountMany" xml:space="preserve"><value>{0} projects</value></data>
   <data name="UpdateDownloading" xml:space="preserve"><value>Downloading update</value></data>
   <data name="UpdateReady" xml:space="preserve"><value>Update ready</value></data>
   <data name="UpdateApplying" xml:space="preserve"><value>Applying update</value></data>
@@ -831,24 +828,15 @@
   <data name="CompanionModelDescription" xml:space="preserve"><value>The model {0} talks on. A fast one keeps the chat snappy.</value></data>
   <data name="ChatFilters" xml:space="preserve"><value>Chat filters</value></data>
   <data name="FilterChatsNamed" xml:space="preserve"><value>Filter chats: {0}</value></data>
-  <data name="SearchProjects" xml:space="preserve"><value>Search projects…</value></data>
-  <data name="SearchProjectsAndTags" xml:space="preserve"><value>Search projects and tags…</value></data>
-  <data name="FilterTags" xml:space="preserve"><value>Tags</value></data>
-  <data name="FilterStatus" xml:space="preserve"><value>Status</value></data>
   <data name="FilterNeedsYou" xml:space="preserve"><value>Needs you</value></data>
-  <data name="InboxEmpty" xml:space="preserve"><value>You’re all caught up.</value></data>
   <data name="InboxWaitingOne" xml:space="preserve"><value>1 needs you</value></data>
   <data name="InboxWaitingMany" xml:space="preserve"><value>{0} need you</value></data>
   <data name="InboxUnread" xml:space="preserve"><value>{0} unread</value></data>
   <data name="InboxActivitySummary" xml:space="preserve"><value>{0} active · {1} paused</value></data>
-  <data name="PauseAllChats" xml:space="preserve"><value>Pause all chats</value></data>
-  <data name="ResumeAllChats" xml:space="preserve"><value>Resume all chats</value></data>
   <data name="FilterRead" xml:space="preserve"><value>Read</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>Unread</value></data>
-  <data name="GroupByStatus" xml:space="preserve"><value>Group by status</value></data>
   <data name="ClearChatFilters" xml:space="preserve"><value>Clear filters</value></data>
   <data name="NoMatchingChatFilters" xml:space="preserve"><value>No chats match these filters.</value></data>
-  <data name="NoFilterChoices" xml:space="preserve"><value>No matching projects or tags</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>Show 1 chat</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>Show {0:N0} chats</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>Live browser</value></data>

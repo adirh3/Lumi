@@ -23,6 +23,9 @@ public interface IChatFilter
     /// <summary>What is chosen changed, or how many chats a choice has.</summary>
     event Action? CountsChanged;
 
+    /// <summary>False where only projects narrow the list, as from an older computer.</summary>
+    bool CanFilterByStatus => true;
+
     bool HasTags { get; }
 
     /// <summary>A tag or state is chosen, so projects count the chats that match.</summary>
@@ -44,7 +47,7 @@ public interface IChatFilter
     /// <summary>Null until it is known.</summary>
     ChatFilterCount? CountOf(ChatFilterOption option);
 
-    /// <summary>Chooses it, or takes it back when it is chosen.</summary>
+    /// <summary>Chooses it, or takes it back when it is chosen. A project is the last choice, so what shows this goes away.</summary>
     void Choose(ChatFilterOption option);
 
     void ClearAll();

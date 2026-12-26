@@ -1,50 +1,9 @@
-using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Lumi.Converters;
 using Lumi.Remote.Protocol;
-using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
-
-public sealed record ProjectPickerRow(IReadOnlyList<ProjectPickViewModel> Projects);
-
-public sealed partial class ChatFilterChoice : ObservableObject
-{
-    internal ChatFilterChoice(ChatFilterStatus status)
-    {
-        Status = status;
-        Name = Strings.FilterStatus(status);
-    }
-
-    internal ChatFilterChoice(RemoteChatTag tag)
-    {
-        Tag = tag;
-        Name = tag.Name;
-    }
-
-    public RemoteChatTag? Tag { get; }
-    public ChatFilterStatus? Status { get; }
-    public string Name { get; }
-    public bool IsNeedsYou => Status == ChatFilterStatus.NeedsYou;
-    public bool IsRead => Status == ChatFilterStatus.Read;
-    public IBrush TagBrush => ChatTagBrushConverter.CreateBrush(Tag?.Color);
-    public Geometry Icon => Status switch
-    {
-        ChatFilterStatus.NeedsYou => StrataIcons.Bell,
-        ChatFilterStatus.Working => StrataIcons.Wave,
-        ChatFilterStatus.Unread => StrataIcons.Mail,
-        ChatFilterStatus.Read => StrataIcons.CheckCircle,
-        _ => StrataIcons.Tag
-    };
-
-    [ObservableProperty] private bool _isSelected;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    private int _count;
-    public string AccessibilityName => $"{Name} · {Count}";
-}
 
 public sealed partial class MobileShellViewModel
 {
@@ -63,17 +22,17 @@ public sealed partial class MobileShellViewModel
     public bool SupportsChatFilters => Client.SupportsChatFilters;
     public bool HasChatScope => HasActiveProject || _chatFilter.HasFilters;
     public string FilterSheetTitle => Strings.Get(SupportsChatFilters ? "ChatFilters" : "Projects");
-    public string FilterSearchHint => Strings.Get(SupportsChatFilters ? "SearchProjectsAndTags" : "SearchProjects");
 
-    [ObservableProperty] private string _filterSearch = "";
     [ObservableProperty] private bool _draftGroupByStatus;
     [ObservableProperty] private bool _filterOptionsLoading;
-    [ObservableProperty] private bool _filterOptionsFailed;
-    [ObservableProperty] private bool _hasFilterOptions;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowFilterOptionsFailure))]
+    private bool _filterOptionsFailed;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowFilterOptionsFailure))]
+    private bool _hasFilterOptions;
     [ObservableProperty] private string _showFilteredChatsLabel = "";
-    [ObservableProperty] private IReadOnlyList<ProjectPickerRow> _pickerRows = [];
-    [ObservableProperty] private IReadOnlyList<ChatFilterChoice> _pickerTags = [];
-    public IReadOnlyList<ChatFilterChoice> PickerStatuses { get; }
+    public bool ShowFilterOptionsFailure => FilterOptionsFailed && !HasFilterOptions;
 
     public string ChatScopeDescription { get; private set; }
     private string ChatScopeTitle { get; set; }
@@ -106,10 +65,10 @@ public sealed partial class MobileShellViewModel
             _draftTagIds.AddRange(ids);
         _draftStatus = _chatFilter.Status;
         DraftGroupByStatus = _chatFilter.GroupByStatus;
-        FilterSearch = "";
         HasFilterOptions = SupportsChatFilters && _filterOptions is not null && _optionsProject == ActiveProjectId;
         FilterOptionsFailed = false;
-        SearchFilterChoices();
+        UpdateFilterCounts();
+        _filterChoicesChanged?.Invoke();
         if (SupportsChatFilters)
             _ = LoadFilterOptionsAsync();
     }
@@ -134,7 +93,7 @@ public sealed partial class MobileShellViewModel
 #endif
             var options = known is not null
                 ? LocalChatPages.FilterOptions(known, project)
-                : await Client.GetChatFilterOptionsAsync(project, IsDesktopHub ? _chatFilter : null, request.Token);
+                : await Client.GetChatFilterOptionsAsync(project, _chatFilter, request.Token);
             if (request.IsCancellationRequested || !IsProjectPickerOpen || project != ActiveProjectId)
                 return;
             if (options is null)
@@ -162,12 +121,10 @@ public sealed partial class MobileShellViewModel
                 else
                     NotifyProjectSwitcherChanged();
             }
-            var first = !HasFilterOptions;
             HasFilterOptions = true;
-            if (catalogChanged || recentsChanged || first)
-                SearchFilterChoices();
-            else
-                UpdateFilterCounts();
+            UpdateFilterCounts();
+            if (catalogChanged || recentsChanged)
+                _filterChoicesChanged?.Invoke();
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         finally
@@ -180,48 +137,6 @@ public sealed partial class MobileShellViewModel
         }
     }
 
-    partial void OnFilterSearchChanged(string value) => SearchFilterChoices();
-
-    [RelayCommand]
-    private void ClearFilterSearch() => FilterSearch = "";
-
-    private void SearchFilterChoices()
-    {
-        var text = FilterSearch.Trim();
-        bool Matches(string name) => name.Contains(text, StringComparison.CurrentCultureIgnoreCase);
-        var recent = _filterOptions?.RecentProjects;
-        var projects = Projects.Where(p => Matches(p.Name))
-            .OrderByDescending(p => text.Length > 0 && p.Name.StartsWith(text, StringComparison.CurrentCultureIgnoreCase))
-            .ThenByDescending(p => p.IsActive)
-            .ThenBy(p => recent?.IndexOf(p.Id) is >= 0 and var i ? i : int.MaxValue)
-            .ThenBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase);
-        PickerRows = projects.Chunk(2).Select(row => new ProjectPickerRow(row)).ToArray();
-        PickerTags = HasFilterOptions && _filterOptions is { } options
-            ? options.Tags.Where(t => Matches(t.Tag.Name)).Select(t => new ChatFilterChoice(t.Tag)).ToArray()
-            : [];
-        OnPropertyChanged(nameof(ShowNoFilterChoices));
-        UpdateFilterCounts();
-        _filterChoicesChanged?.Invoke();
-    }
-
-    public bool ShowNoFilterChoices => !string.IsNullOrWhiteSpace(FilterSearch) && PickerRows.Count == 0 && PickerTags.Count == 0;
-
-    [RelayCommand]
-    private void ToggleChatFilter(ChatFilterChoice choice)
-    {
-        if (choice.Tag is { } tag)
-            ToggleDraftTag(tag.Id);
-        else
-            _draftStatus = _draftStatus == choice.Status ? null : choice.Status;
-        UpdateFilterCounts();
-    }
-
-    private void ToggleDraftTag(Guid id)
-    {
-        if (!_draftTagIds.Remove(id))
-            _draftTagIds.Add(id);
-    }
-
     private int CountTag(RemoteChatTagCounts tag) =>
         _draftStatus is { } status ? tag.Counts.GetValueOrDefault(status) : tag.Counts.Values.Sum();
 
@@ -229,38 +144,25 @@ public sealed partial class MobileShellViewModel
         ? options.Statuses.GetValueOrDefault(status)
         : options.Tags.Where(t => _draftTagIds.Contains(t.Tag.Id)).Sum(t => t.Counts.GetValueOrDefault(status));
 
-    // Counts come from the entire project, not just the pages on this phone. Combining chips
-    // is local; only the final choice asks the PC for a new page.
+    // Counts come from the entire project, not just the pages on this phone. Combining choices is local; only the final
+    // one asks the PC for a new page.
     private void UpdateFilterCounts()
     {
-        if (!HasFilterOptions || _filterOptions is not { } options)
-            return;
-        foreach (var choice in PickerTags)
+        if (HasFilterOptions && _filterOptions is { } options)
         {
-            var id = choice.Tag!.Id;
-            choice.Count = CountTag(options.Tags.First(t => t.Tag.Id == id));
-            choice.IsSelected = _draftTagIds.Contains(id);
+            var matches = _draftStatus is { } chosen ? CountStatus(options, chosen)
+                : Enum.GetValues<ChatFilterStatus>().Sum(status => CountStatus(options, status));
+            ShowFilteredChatsLabel = matches == 1 ? Strings.Get("ShowOneChat") : Strings.Get("ShowChatCount", matches);
         }
-        var matches = 0;
-        foreach (var choice in PickerStatuses)
-        {
-            var status = choice.Status!.Value;
-            choice.Count = CountStatus(options, status);
-            choice.IsSelected = _draftStatus == status;
-            if (_draftStatus is null || choice.IsSelected)
-                matches += choice.Count;
-        }
-        ShowFilteredChatsLabel = matches == 1 ? Strings.Get("ShowOneChat") : Strings.Get("ShowChatCount", matches);
         OnPropertyChanged(nameof(CanClearChatFilters));
         _filterCountsChanged?.Invoke();
     }
-
     public bool CanClearChatFilters => HasChatScope || _draftTagIds.Count != 0 || _draftStatus.HasValue;
 
     [RelayCommand]
     private void ShowFilteredChats() => CommitProjectPick(ActiveProjectId, syncDraft: false);
 
-    private void CommitProjectPick(Guid? projectId, bool syncDraft = true)
+    internal void CommitProjectPick(Guid? projectId, bool syncDraft = true)
     {
         if (IsProjectPickerOpen && HasFilterOptions)
             CommitDraftFilter();
@@ -310,7 +212,6 @@ public sealed partial class MobileShellViewModel
         ChatList.SetScope(ActiveProjectId, _chatFilter, reload: false);
         OnPropertyChanged(nameof(SupportsChatFilters));
         OnPropertyChanged(nameof(FilterSheetTitle));
-        OnPropertyChanged(nameof(FilterSearchHint));
         NotifyProjectSwitcherChanged();
     }
 

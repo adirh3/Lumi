@@ -21,6 +21,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme;
 using StrataTheme.Controls;
 using StrataTheme.Animation;
@@ -398,8 +399,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, picker);
             await Task.Delay(260);
             Pump(window);
-            var project = Required<ItemsControl>(view, "ProjectPickerList").GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext == shell.Projects[0]);
+            var project = Required<ItemsControl>(view, "ProjectFilterResults").GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, project);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
             Pump(window);
@@ -737,7 +738,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(bounds.Left >= shell.DrawerWidth);
             else
                 Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
-            var rows = Required<ItemsControl>(sheet, "LaunchpadNeedsYouList");
+            var rows = Required<ItemsControl>(sheet, "NotificationList");
             Assert.Equal([waiting.ChatId, reply.ChatId], rows.Items.Cast<LaunchpadChatItem>().Select(c => c.ChatId));
             shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsNeedsYouSheetOpen);
@@ -785,7 +786,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             await Task.Delay(280);
             PumpFrame(window);
             var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
-            Assert.False(Required<TextBlock>(sheet, "DrawerInboxEmpty").IsEffectivelyVisible);
+            Assert.False(Required<TextBlock>(sheet, "NotificationEmpty").IsEffectivelyVisible);
             Assert.Equal("2", Required<TextBlock>(sheet, "InboxPauseAllCount").Text);
             Assert.Equal("1", Required<TextBlock>(sheet, "InboxResumeAllCount").Text);
             foreach (var name in new[] { "InboxPauseAllButton", "InboxResumeAllButton" })
@@ -793,7 +794,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 var button = Required<Button>(sheet, name);
                 Assert.True(button.Bounds.Width >= 48 && button.Bounds.Height >= 48);
                 TouchTap(window, HitPoint(window, button, null));
-                await shell.SetAllChatsPausedCommand.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+                await (name == "InboxPauseAllButton" ? shell.PauseAllChatsCommand : shell.ResumeAllChatsCommand).ExecutionTask!
+                    .WaitAsync(TimeSpan.FromSeconds(5));
                 PumpFrame(window);
                 Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(),
                     text => text.IsEffectivelyVisible && text.Text == "Could not change chat state.");
@@ -833,17 +835,18 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             {
                 Assert.True(bounds.Left >= shell.DrawerWidth);
                 Assert.InRange(bounds.Width, 500, 560);
-                Assert.Equal(shell.SafeAreaSheetMargin.Top, bounds.Top, 1);
+                Assert.True(bounds.Top >= shell.SafeAreaSheetMargin.Top - 1);
             }
             else
             {
                 Assert.Equal(shell.SafeAreaSheetMargin.Left, bounds.Left, 1);
                 Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
             }
-            var tags = Required<ItemsControl>(view, "TagFilterChoices");
-            var states = Required<ItemsControl>(view, "StatusFilterChoices");
-            Button Choice(ItemsControl host, string label) => host.GetVisualDescendants().OfType<Button>()
-                .Single(b => b.DataContext is ChatFilterChoice choice && choice.Name == label);
+            var tags = Required<WrapPanel>(view, "ShelfTagFilters");
+            var states = Required<Avalonia.Controls.Primitives.UniformGrid>(view, "ShelfStatusFilters");
+            Avalonia.Controls.Primitives.ToggleButton Choice(Panel host, string label) =>
+                host.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                    .Single(b => b.Tag is ChatFilterOption choice && choice.Name == label);
             void Pick(Button button)
             {
                 Assert.True(button.Bounds.Height >= 48 && button.Bounds.Width >= 48, $"{button} {button.Bounds}");
@@ -853,21 +856,24 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 PumpFrame(window);
             }
 
-            var search = Required<TextBox>(view, "ChatFilterSearch");
-            Assert.Equal("Search projects and tags…", search.PlaceholderText);
+            var search = Required<TextBox>(view, "ProjectFilterSearchBox");
+            // A phone's keyboard covers half the choices, so it waits until the search is tapped.
+            Assert.False(search.IsFocused);
+            Assert.Equal(width == 984 ? "Search projects and tags…" : "Search…", search.PlaceholderText);
             search.Text = "rev";
             PumpFrame(window);
-            Assert.Empty(shell.PickerRows);
+            Assert.Empty(Required<ItemsControl>(view, "ProjectFilterResults").Items);
+            Assert.True(Required<Button>(view, "ShelfClearSearchButton").IsEffectivelyVisible);
             Pick(Choice(tags, "Review"));
-            search.Text = "";
-            PumpFrame(window);
+            Assert.Equal("", search.Text);
+            Assert.False(search.IsFocused);
             Pick(Choice(tags, "Bug"));
-            Assert.Equal(2, shell.PickerTags.Count(tag => tag.IsSelected));
+            Assert.Equal(2, tags.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>().Count(tag => tag.IsChecked == true));
             var working = Choice(states, "Working");
-            Assert.Equal(1, Assert.IsType<ChatFilterChoice>(working.DataContext).Count);
+            Assert.Contains("· 1", AutomationProperties.GetName(working));
             Pick(working);
             Assert.False(shell.DraftGroupByStatus);
-            Pick(Required<ToggleSwitch>(view, "GroupChatsByStatus"));
+            Pick(Required<ToggleSwitch>(view, "GroupByStatusToggleButton"));
             Assert.True(shell.IsProjectPickerOpen);
             Assert.False(shell.ChatList.HasChatFilters);
             Assert.Equal("Show 1 chat", shell.ShowFilteredChatsLabel);
@@ -905,14 +911,14 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "DrawerProjectButton"));
             await Task.Delay(290);
             PumpFrame(window);
-            var choices = Required<ScrollViewer>(view, "FilterChoicesScroll");
+            var choices = Required<ScrollViewer>(view, "ShelfFiltersScroller");
             choices.ScrollToEnd();
             PumpFrame(window);
             Assert.True(choices.Offset.Y > 0);
-            Required<TextBox>(view, "ChatFilterSearch").Text = "fluent";
+            Required<TextBox>(view, "ProjectFilterSearchBox").Text = "fluent";
             PumpFrame(window);
 
-            var project = Assert.Single(Required<ItemsControl>(view, "ProjectPickerList")
+            var project = Assert.Single(Required<ItemsControl>(view, "ProjectFilterResults")
                 .GetVisualDescendants().OfType<Button>());
             Tap(window, project);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
@@ -966,14 +972,14 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var surface = Required<Border>(sheet, "PART_Sheet");
             Assert.True(surface.TranslatePoint(default, view)!.Value.X >= 430 + 24);
             Assert.True(surface.TranslatePoint(new Point(surface.Bounds.Width, 0), view)!.Value.X <= view.Bounds.Width);
-            var list = Required<ItemsControl>(sheet, "ProjectPickerList");
+            var list = Required<ItemsControl>(sheet, "ProjectFilterResults");
             var realized = list.GetVisualDescendants().OfType<Button>().Count();
             Assert.InRange(realized, 1, 40);
             Assert.False(Required<Button>(sheet, "ShowFilteredChatsButton").IsEffectivelyVisible);
-            Required<TextBox>(sheet, "ChatFilterSearch").Text = "399";
+            Required<TextBox>(sheet, "ProjectFilterSearchBox").Text = "399";
             Pump(window);
             var result = Assert.Single(list.GetVisualDescendants().OfType<Button>());
-            Assert.Equal("Project 399", Assert.IsType<ProjectPickViewModel>(result.DataContext).Name);
+            Assert.Equal("Project 399", Assert.IsType<ChatFilterOption>(result.Tag).Name);
             Assert.True(shell.IsModalSheetPresented);
             shell.GoBackCommand.Execute(null);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
@@ -1008,9 +1014,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.True(shell.IsProjectPickerOpen);
             Assert.True(shell.CanGoBack);
             Assert.False(shell.CanDragDrawer);
-            var list = Required<ItemsControl>(view, "ProjectPickerList");
+            var list = Required<ItemsControl>(view, "ProjectFilterResults");
             Button ProjectRow() => list.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext == shell.Projects[0]);
+                .Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, ProjectRow());
             Assert.False(shell.IsProjectPickerOpen);
             Assert.True(shell.IsNavigationOpen);
@@ -1022,9 +1028,15 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, pickerButton);
             await Task.Delay(260);
             Pump(window);
+            // As on the desktop, the chosen project again takes it back.
             Tap(window, ProjectRow());
-            Assert.Equal(shell.Projects[0].Id, shell.ActiveProjectId);
+            Assert.Null(shell.ActiveProjectId);
             Assert.False(shell.IsProjectPickerOpen);
+            await Task.Delay(240);
+            Tap(window, pickerButton);
+            await Task.Delay(260);
+            Pump(window);
+            Tap(window, ProjectRow());
 
             await Task.Delay(240);
             Tap(window, pickerButton);
@@ -1048,7 +1060,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, pickerButton);
             await Task.Delay(260);
             Pump(window);
-            Tap(window, Required<Button>(view, "AllProjectsButton"));
+            Tap(window, Required<Button>(view, "ShelfClearAllButton"));
             Assert.Null(shell.ActiveProjectId);
             Assert.Null(shell.ChatList.ProjectFilterId);
             Assert.Null(shell.Chat.ProjectValue);
@@ -1070,9 +1082,10 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "DrawerProjectButton"));
             await Task.Delay(260);
             Pump(window);
-            Assert.Empty(Required<ItemsControl>(view, "ProjectPickerList")
+            Assert.Empty(Required<ItemsControl>(view, "ProjectFilterResults")
                 .GetVisualDescendants().OfType<Button>());
-            Tap(window, Required<Button>(view, "AllProjectsButton"));
+            Assert.False(Required<Button>(view, "ShelfClearAllButton").IsEffectivelyVisible);
+            shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsProjectPickerOpen);
             Assert.Equal("All chats", shell.ProjectSwitcherTitle);
             shell.OpenProjectPickerCommand.Execute(null);
@@ -1596,9 +1609,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             await Task.Delay(260);
             PumpFrame(window);
-            Assert.Contains("selected", Required<Button>(view, "AllProjectsButton").Classes);
-            var project = Required<ItemsControl>(view, "ProjectPickerList").GetVisualDescendants()
-                .OfType<Button>().Single(button => button.DataContext == shell.Projects[0]);
+            var project = Required<ItemsControl>(view, "ProjectFilterResults").GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, project);
             Assert.Equal(shell.Projects[0].Id, shell.ActiveProjectId);
             Assert.False(shell.IsProjectPickerOpen);

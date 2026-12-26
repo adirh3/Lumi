@@ -42,8 +42,9 @@ public sealed class UnreadChatEntry : IInboxChat
     public string? Ask => PendingRequest?.Ask;
     public bool StartsUnreadSection { get; init; }
     public bool HasAmbiguousTitle { get; init; }
-    public string AskHint => (HasAmbiguousTitle ? (ProjectName ?? Loc.Unread_NoProject) + " · " : "")
-        + LaunchpadPlanner.CleanPreview(Ask);
+    public string? AskHint => NeedsInput
+        ? (HasAmbiguousTitle ? (ProjectName ?? Loc.Unread_NoProject) + " · " : "") + LaunchpadPlanner.CleanPreview(Ask)
+        : null;
     public string StateLabel => Loc.Get(NeedsInput ? "NeedsYou_Title" : "NeedsYou_UnreadReply");
     public string AccessibleName => Title + " · " + StateLabel;
     public string AccessibleDetails => string.Join("\n", new[]

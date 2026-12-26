@@ -4,8 +4,8 @@ using Lumi.UI;
 namespace Lumi.Mobile.ViewModels;
 
 /// <summary>
-/// What another computer's chats can be narrowed to, in the card a desktop window has for it. A choice applies at once,
-/// where the phone's sheet gathers several first.
+/// What the PC's chats can be narrowed to, for the desktop's own panel. In a desktop window a choice applies at once, as it
+/// does for its own chats. A phone gathers them and asks the PC once, when the user says to show the chats.
 /// </summary>
 public sealed partial class MobileShellViewModel : IChatFilter
 {
@@ -37,15 +37,19 @@ public sealed partial class MobileShellViewModel : IChatFilter
         remove => _filterCountsChanged -= value;
     }
 
+    bool IChatFilter.CanFilterByStatus => SupportsChatFilters;
     bool IChatFilter.HasTags => _filterOptions is { Tags.Count: > 0 };
-    bool IChatFilter.HasChatFilters => _chatFilter.HasFilters;
+    bool IChatFilter.HasChatFilters => _draftTagIds.Count > 0 || _draftStatus is not null;
+    bool IChatFilter.HasChatScope => CanClearChatFilters;
 
     bool IChatFilter.ChatListGroupByStatus
     {
-        get => _chatFilter.GroupByStatus;
+        get => IsProjectPickerOpen ? DraftGroupByStatus : _chatFilter.GroupByStatus;
         set
         {
             DraftGroupByStatus = value;
+            if (!IsDesktopHub)
+                return;
             CommitDraftFilter();
             ApplyChatScope();
         }
@@ -91,8 +95,10 @@ public sealed partial class MobileShellViewModel : IChatFilter
             return null;
         return option.Kind switch
         {
-            ChatFilterKind.Project => options.Projects?.GetValueOrDefault(option.Id) is { } project
-                ? new(project.Shown, project.Chats, project.IsWorking) : null,
+            // The PC counted them for the choices that apply.
+            ChatFilterKind.Project => _draftStatus == _chatFilter.Status && _draftTagIds.SequenceEqual(_chatFilter.TagIds ?? [])
+                && options.Projects?.GetValueOrDefault(option.Id) is { } project
+                    ? new(project.Shown, project.Chats, project.IsWorking) : null,
             ChatFilterKind.Tag => options.Tags.FirstOrDefault(counted => counted.Tag.Id == option.Id) is { } tag
                 ? new(CountTag(tag)) : null,
             var state => new(CountStatus(options, StatusOf(state)))
@@ -107,15 +113,19 @@ public sealed partial class MobileShellViewModel : IChatFilter
             return;
         }
 
-        if (option.Kind == ChatFilterKind.Tag)
-            ToggleDraftTag(option.Id);
-        else
+        if (option.Kind != ChatFilterKind.Tag)
             _draftStatus = _draftStatus == StatusOf(option.Kind) ? null : StatusOf(option.Kind);
-        CommitDraftFilter();
-        ApplyChatScope();
-        _filterCountsChanged?.Invoke();
+        else if (!_draftTagIds.Remove(option.Id))
+            _draftTagIds.Add(option.Id);
+        if (IsDesktopHub)
+        {
+            CommitDraftFilter();
+            ApplyChatScope();
+        }
+        UpdateFilterCounts();
         // Projects count what matches now.
-        _ = LoadFilterOptionsAsync();
+        if (IsDesktopHub)
+            _ = LoadFilterOptionsAsync();
     }
 
     void IChatFilter.ClearAll() => ClearChatFilters();
