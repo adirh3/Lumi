@@ -4090,17 +4090,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 if (!ok)
                     throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
-                // Not the chat's own id: another agent's is saved there only once the message is sent.
-                var openedSessionId = SessionForTurn(targetChat).SessionId;
                 needsReplayPrompt = ShouldReplayTranscriptAfterSessionReset(
                     chatWasCreatedThisTurn: false,
                     previousSessionId,
-                    openedSessionId,
+                    targetChat.RuntimeSessionId,
                     CountRetainedMessages(targetChat, retainedContext));
 
                 // A replacement session holds none of this chat's earlier skill loads, so the
                 // selection persisted on the chat has to be activated again for this turn.
-                sessionLostSkillLoads = previousSessionId != openedSessionId;
+                sessionLostSkillLoads = SessionChanged(previousSessionId, targetChat.RuntimeSessionId);
 
                 _ = RefreshQuotaAsync(service);
             }
@@ -4148,7 +4146,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
                 var recovered = SessionForTurn(targetChat);
                 RestoreDisplayedSessionFromCache();
-                if (!string.Equals(previousSessionId, recovered.SessionId, StringComparison.Ordinal))
+                if (SessionChanged(previousSessionId, targetChat.RuntimeSessionId))
                 {
                     // Only a replacement needs text replay; a resumed session keeps the original send.
                     skillDirectives = await ActivateExternalSkillsAsync(
@@ -5411,16 +5409,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     return;
                 }
 
-                // Not the chat's own id: another agent's is saved there only once the message is sent.
-                var openedSessionId = SessionForTurn(targetChat).SessionId;
                 // Retained history can outlive the session after a fork or a failed edit replacement.
                 needsReplayPrompt = ShouldReplayTranscriptAfterSessionReset(
-                    createdChat, previousSessionId, openedSessionId, CountRetainedMessages(targetChat, retainedContext));
+                    createdChat, previousSessionId, targetChat.RuntimeSessionId, CountRetainedMessages(targetChat, retainedContext));
 
                 // Skills are one-shot per session: a replacement session carries none of the loads
                 // from earlier turns, so every still-selected skill has to be activated again rather
                 // than only the ones queued since the last send.
-                sessionLostSkillLoads = previousSessionId != openedSessionId;
+                sessionLostSkillLoads = SessionChanged(previousSessionId, targetChat.RuntimeSessionId);
 
                 _ = RefreshQuotaAsync(service);
             }
@@ -5471,8 +5467,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 }
                 var recovered = SessionForTurn(targetChat);
                 RestoreDisplayedSessionFromCache();
-                var sessionLostHistory = !string.Equals(
-                    previousSessionId, recovered.SessionId, StringComparison.Ordinal);
+                var sessionLostHistory = SessionChanged(previousSessionId, targetChat.RuntimeSessionId);
                 // Pending activation may have failed on the stale handle even when its history survives.
                 skillDirectives = await ActivateTurnExternalSkillsAsync(recovered, targetChat, sessionLostHistory, cts.Token);
                 if (sessionLostHistory)
@@ -6230,6 +6225,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             Messages.Add(new ChatMessageViewModel(errorMsg));
     }
 
+    // An agent can reuse the same id in every process. Compare the chat's saved ids: for a
+    // replacement that doesn't persist on create, the saved id stays null until the first send.
+    private static bool SessionChanged(string? previousSessionId, string? currentSessionId) =>
+        string.IsNullOrWhiteSpace(previousSessionId) || previousSessionId != currentSessionId;
+
     private static bool ShouldReplayTranscriptAfterSessionReset(
         bool chatWasCreatedThisTurn,
         string? previousSessionId,
@@ -6239,8 +6239,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         if (chatWasCreatedThisTurn || retainedContextCount == 0)
             return false;
 
-        return string.IsNullOrWhiteSpace(previousSessionId)
-               || !string.Equals(previousSessionId, currentSessionId, StringComparison.Ordinal);
+        return SessionChanged(previousSessionId, currentSessionId);
     }
 
     /// <summary>Handles a send error by surfacing it as a status + error message in the transcript.</summary>
@@ -7718,13 +7717,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     return;
                 }
 
-                // Not the chat's own id: another agent's is saved there only once the message is sent.
-                if (SessionForTurn(resendChat).SessionId is var openedSessionId && previousSessionId != openedSessionId)
+                if (SessionChanged(previousSessionId, resendChat.RuntimeSessionId))
                 {
                     shouldReplayPrompt = ShouldReplayTranscriptAfterSessionReset(
                         chatWasCreatedThisTurn: false,
                         previousSessionId,
-                        openedSessionId,
+                        resendChat.RuntimeSessionId,
                         CountRetainedMessages(resendChat, retainedContext));
                     if (wasEdited)
                         historyRewound = false;
@@ -7792,7 +7790,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // composer selection, which may have moved on. A plain regenerate keeps the session and its
             // history intact, so the original load still applies and only newly queued skills are sent.
             skillDirectives = await ActivateTurnExternalSkillsAsync(agent, resendChat,
-                historyRewound || previousSessionId != agent.SessionId, cts.Token, newUserMsg);
+                historyRewound || SessionChanged(previousSessionId, resendChat.RuntimeSessionId), cts.Token, newUserMsg);
 
             // The resent turn reads the chats it brings in again, as they are now.
             modelPrompt += await BuildReferencedChatsContextAsync(newUserMsg, cts.Token);
@@ -7840,7 +7838,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 }
                 var recovered = SessionForTurn(targetChat);
                 RestoreDisplayedSessionFromCache();
-                var sessionWasReplaced = previousSessionId != recovered.SessionId;
+                var sessionWasReplaced = SessionChanged(previousSessionId, targetChat.RuntimeSessionId);
                 skillDirectives = await ActivateTurnExternalSkillsAsync(recovered, targetChat,
                     sessionWasReplaced || resendOptions is null, cts.Token, userMessage);
                 if (sessionWasReplaced || resendOptions is null)

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -361,10 +363,15 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
         if (IsCommand)
         {
             var parts = SplitCommand(OwnCommand);
-            if (parts.Length == 0 || !CommandLocator.IsAvailable(parts[0]))
+            if (parts.Length == 0 || CommandLocator.Find(parts[0]) is not { } executable)
                 throw new InvalidOperationException(Loc.Get("AgentConnect_NotFound", parts.FirstOrDefault() ?? OwnCommand));
-            await CheckAsync(new($"{Own}-{Guid.NewGuid().ToString("N")[..8]}", OwnName.Trim() is { Length: > 0 } name ? name
-                : Path.GetFileNameWithoutExtension(parts[0]), parts[0], parts[1..]), ct);
+            // Reconnecting the same program and arguments restores its chats, even under another name.
+            var path = Path.GetFullPath(executable);
+            var arguments = parts[1..];
+            var command = string.Join('\0', arguments.Prepend(OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path));
+            var id = $"{Own}-{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(command)).AsSpan(0, 16))}";
+            await CheckAsync(new(id, OwnName.Trim() is { Length: > 0 } name ? name
+                : Path.GetFileNameWithoutExtension(parts[0]), parts[0], arguments), ct);
             return;
         }
 

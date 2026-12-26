@@ -21,7 +21,7 @@ internal static class AcpPeer
     }
 
     /// <param name="behavior">
-    /// <c>load-only</c> resumes with session/load, which repeats what was said, <c>stale</c> can only load a session it can also resume, <c>lost</c> has
+    /// <c>new-only</c> keeps no sessions, <c>load-only</c> resumes with session/load, which repeats what was said, <c>stale</c> can only load a session it can also resume, <c>lost</c> has
     /// none, <c>reject-open</c> and <c>reject-effort</c> refuse with a sign-in error, <c>deaf</c> ignores a stop,
     /// <c>slow</c> takes a while to open one, <c>unreviewed</c> has no reviewer, <c>grows</c> has another model in a session it opens again,
     /// <c>lags</c> repeats each change of its options only behind the answer to the next one, as Antigravity can, <c>tells</c> has a request for
@@ -110,7 +110,7 @@ internal static class AcpPeer
           if(method==='initialize') out({id,result:{protocolVersion:1,
             ...(behavior==='tells'?{_meta:{steering:{supported:true},jetbrains:{air:{capabilities:p.clientCapabilities.tasks?['asyncTasks']:[]}}}}:{}),
             agentCapabilities:{mcpCapabilities:{http:true},
-            ...(behavior==='load-only'?{loadSession:true,promptCapabilities:{image:true}}
+            ...(behavior==='new-only'?{}:behavior==='load-only'?{loadSession:true,promptCapabilities:{image:true}}
               :{sessionCapabilities:{resume:{},...(behavior==='tells'?{systemPrompt:{}}:{})},loadSession:/^(stale|lost)$/.test(behavior)})}}});
           if(method==='_session/steering') steers.shift()({id,text:p.prompt[0].text});
           if(method==='_session/async_task/stop') { tasks.get(p.asyncTaskId)(undefined,'stopped'); out({id,result:{}}); }

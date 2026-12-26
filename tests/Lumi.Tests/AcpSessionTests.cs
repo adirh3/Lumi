@@ -57,11 +57,13 @@ public sealed class AcpSessionTests
         }
 
         /// <summary>Has the agent run a script and returns its last words.</summary>
-        public async Task<string> RunAsync(string script)
+        public Task<string> RunAsync(string script) => RunAsync<SessionIdleEvent>(script);
+
+        public async Task<string> RunAsync<T>(string script) where T : SessionEvent
         {
-            var turns = Events<SessionIdleEvent>().Length;
+            var turns = Events<T>().Length;
             await session.SendAsync(new() { Prompt = $"js{{{script}}}js" });
-            await NextAsync<SessionIdleEvent>(turns + 1);
+            await NextAsync<T>(turns + 1);
             return Events<AssistantMessageEvent>().LastOrDefault()?.Data.Content ?? "";
         }
 
@@ -220,7 +222,7 @@ public sealed class AcpSessionTests
     [InlineData("say('Working'); const steer = await next(); conclude(' on it.'); say('Now ' + steer)", "Working on it.|user|Now blue")]
     [InlineData("const steer = await next(); conclude('Red it is.'); say('Now ' + steer)", "Red it is.|user|Now blue")]
     [InlineData("think('Which one'); const steer = await next(); think(' to take?'); conclude('Red.'); think('Oh.'); say('Now ' + steer)", "(Which one to take?)|Red.|user|(Oh.)|Now blue")]
-    [InlineData("work('make'); say('While that'); const steer = await next(); conclude(' builds:'); say('Now ' + steer)", "tool|While that builds:|user|Now blue")]
+    [InlineData("const end = work('make'); say('While that'); const steer = await next(); conclude(' builds:'); end(); say('Now ' + steer)", "tool|While that builds:|user|Now blue")]
     // It can have said all it had to say.
     [InlineData("conclude('Done.'); const steer = await next(); say('Now ' + steer)", "Done.|user|Now blue")]
     [InlineData("const end = work('make'); const steer = await next(); end(); say('Now ' + steer)", "tool|user|Now blue")]
@@ -411,7 +413,8 @@ public sealed class AcpSessionTests
     public async Task ACommandLeftRunningOutlivesItsTurnAndTheAgentSpeaksUpWhenItEnds()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service());
-        Assert.Equal("Started.", await chat.RunAsync("globalThis.end = daemon('npm run dev'); say('Started.')"));
+        Assert.Equal("Started.", await chat.RunAsync<AssistantIdleEvent>("globalThis.end = daemon('npm run dev'); say('Started.')"));
+        Assert.Empty(chat.Events<SessionIdleEvent>());
         var call = Assert.Single(chat.Events<ToolExecutionStartEvent>()).Data.ToolCallId;
         Assert.True(Assert.Single(chat.Events<ToolExecutionCompleteEvent>()).Data.Success);
         Assert.Equal([call], chat.Session.KeptCommandIds);
@@ -419,8 +422,8 @@ public sealed class AcpSessionTests
         Assert.Equal((call, "npm run dev", Microsoft.Copilot.Rpc.TaskStatus.Running), (task.Id, task.Command, task.Status));
 
         // The next message doesn't wait for it. When it ends, nobody asks, and the agent still has something to say.
-        Assert.Equal("Hi", await chat.RunAsync("setTimeout(async () => { end('exit 1'); await sleep(20); conclude('It crashed.'); }, 100); say('Hi')"));
-        await chat.NextAsync<SessionIdleEvent>(3);
+        Assert.Equal("Hi", await chat.RunAsync<AssistantIdleEvent>("setTimeout(async () => { end('exit 1'); await sleep(20); conclude('It crashed.'); }, 100); say('Hi')"));
+        await chat.NextAsync<SessionIdleEvent>();
         Assert.Empty(chat.Session.KeptCommandIds);
         Assert.Equal(["Started.", "Hi", "It crashed."], chat.Events<AssistantMessageEvent>().Select(message => message.Data.Content));
         Assert.All(chat.Events<AssistantMessageEvent>(), message => Assert.Equal("final_answer", message.Data.Phase));
@@ -430,12 +433,13 @@ public sealed class AcpSessionTests
         Assert.Single(chat.Events<ToolExecutionStartEvent>());
 
         // It may well start the command again, which then goes on after that turn like the first.
-        await chat.RunAsync("globalThis.end = daemon('npm run dev'); setTimeout(async () => { end('exit 1'); await sleep(20); end = daemon('npm run dev'); conclude('Restarted it.'); }, 100)");
-        await chat.NextAsync<SessionIdleEvent>(5);
+        await chat.RunAsync<AssistantIdleEvent>("globalThis.end = daemon('npm run dev'); setTimeout(async () => { end('exit 1'); await sleep(20); end = daemon('npm run dev'); conclude('Restarted it.'); }, 100)");
+        await chat.NextAsync<AssistantIdleEvent>(5);
+        Assert.Single(chat.Events<SessionIdleEvent>());
         Assert.Equal("Restarted it.", chat.Events<AssistantMessageEvent>()[^1].Data.Content);
         Assert.Single(chat.Session.KeptCommandIds);
         // Neither does an error end it. The agent's process has to live for that.
-        await chat.RunAsync("throw Error('over quota')");
+        await chat.RunAsync<SessionErrorEvent>("throw Error('over quota')");
         Assert.Equal("over quota", Assert.Single(chat.Events<SessionErrorEvent>()).Data.Message);
         Assert.Single(chat.Session.KeptCommandIds);
         Assert.Equal("still running", await chat.RunAsync("say(end('') ? 'still running' : 'over')"));
@@ -472,20 +476,26 @@ public sealed class AcpSessionTests
     public async Task AnAgentThatTellsOfItsTasksIsTakenAtItsWord()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service("tells"));
-        await chat.RunAsync("""
+        await chat.RunAsync<AssistantIdleEvent>("""
             const end = task('npm run dev'); say('Started.');
             setTimeout(() => { end('It crashed'); alone(async () => { conclude('Looking.'); await sleep(500); say('Fixed.'); }); }, 100);
             """);
         var call = Assert.Single(chat.Events<ToolExecutionStartEvent>()).Data.ToolCallId;
         Assert.Equal([call], chat.Session.KeptCommandIds);
+        Assert.Empty(chat.Events<SessionIdleEvent>());
         // Its work goes on through a silence that would tell another agent's is over.
-        await chat.NextAsync<SessionIdleEvent>(2);
+        await chat.NextAsync<SessionIdleEvent>();
         Assert.Equal(["Started.", "Looking.", "Fixed."], chat.Events<AssistantMessageEvent>().Select(message => message.Data.Content));
         Assert.Equal((call, "It crashed"), chat.Events<ToolExecutionProgressEvent>().Select(output => (output.Data.ToolCallId, output.Data.ProgressMessage)).Single());
         Assert.Empty(chat.Session.KeptCommandIds);
 
+        // An agent can also finish a task without a report or an autonomous turn.
+        await chat.RunAsync("const end = task('npm test'); setTimeout(() => end(), 100)");
+        Assert.Empty(chat.Session.KeptCommandIds);
+        Assert.Equal(3, chat.Events<AssistantTurnStartEvent>().Length);
+
         // Its cancel ends only a turn, so a stop ends each command.
-        await chat.RunAsync("task('npm test'); task('npm run dev')");
+        await chat.RunAsync<AssistantIdleEvent>("task('npm test'); task('npm run dev')");
         Assert.Equal(2, chat.Session.KeptCommandIds.Count);
         await chat.Session.AbortAsync().WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Empty(chat.Session.KeptCommandIds);
@@ -508,9 +518,9 @@ public sealed class AcpSessionTests
     public async Task AProcessThatEndsBetweenTurnsTakesItsCommandsAlongAndIsStartedAgain()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service());
-        await chat.RunAsync("daemon('npm run dev'); say('Started.'); setTimeout(() => process.exit(1), 200)");
+        await chat.RunAsync<AssistantIdleEvent>("daemon('npm run dev'); say('Started.'); setTimeout(() => process.exit(1), 200)");
         Assert.Single(await chat.Session.ListTasksAsync());
-        await chat.NextAsync<SessionIdleEvent>(2);
+        await chat.NextAsync<SessionIdleEvent>();
         Assert.Empty(await chat.Session.ListTasksAsync());
         Assert.Equal(Loc.Get("AgentRuntime_Stopped", "Local"), Assert.Single(chat.Events<ToolExecutionProgressEvent>()).Data.ProgressMessage);
         Assert.Equal("session/resume", await chat.RunAsync("say(setup.method)"));
@@ -543,7 +553,7 @@ public sealed class AcpSessionTests
         }
         else
         {
-            await chat.RunAsync(start);
+            await chat.RunAsync<AssistantIdleEvent>(start);
             Assert.Single(chat.Session.KeptCommandIds);
         }
         await chat.Session.AbortAsync().WaitAsync(TimeSpan.FromSeconds(15));
@@ -557,7 +567,7 @@ public sealed class AcpSessionTests
     public async Task AReplyStoppedAloneLeavesWhatEarlierOnesStarted()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service("tells"));
-        await chat.RunAsync("task('npm run dev')");
+        await chat.RunAsync<AssistantIdleEvent>("task('npm run dev')");
         await chat.Session.SendAsync(new() { Prompt = "js{say('Counting'); await sleep(60000)}js" });
         await chat.NextAsync<AssistantMessageDeltaEvent>();
         Assert.True(await chat.Session.InterruptMainTurnAsync().WaitAsync(TimeSpan.FromSeconds(15)));
@@ -570,23 +580,23 @@ public sealed class AcpSessionTests
     public async Task WorkTheAgentStartsByItselfAsksAndStopsLikeAnyOther()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service(), options => options.Permissions.OnRequest = AskAPerson);
-        await chat.RunAsync("""
+        await chat.RunAsync<AssistantIdleEvent>("""
             const end = daemon('npm run dev'); setTimeout(async () => { end('exit 1');
             await ask({toolCallId:'again',kind:'execute',title:'npm start',rawInput:{command:'npm start'}});
             update({sessionUpdate:'tool_call_update',toolCallId:'again',status:'failed'}); }, 50);
             """);
         Assert.True(await chat.DecideAsync(await chat.NextAsync<PermissionRequestedEvent>(), PermissionDecision.Reject("Leave it")));
-        await chat.NextAsync<SessionIdleEvent>(2);
+        await chat.NextAsync<SessionIdleEvent>();
         Assert.Contains("- npm start: Leave it", chat.Events<AssistantMessageEvent>()[^1].Data.Content);
         Assert.Single(chat.Events<UserMessageEvent>());
 
-        await chat.RunAsync("""
+        await chat.RunAsync<AssistantIdleEvent>("""
             const end = daemon('npm test'); setTimeout(() => { end('1 failed'); say('Looking into it.'); daemon('npm test -- one');
             setTimeout(() => say('Too late.'), 300); }, 50);
             """);
         await chat.NextAsync<ToolExecutionStartEvent>(4);
         await chat.Session.AbortAsync().WaitAsync(TimeSpan.FromSeconds(15));
-        Assert.True((await chat.NextAsync<SessionIdleEvent>(4)).Data.Aborted);
+        Assert.True((await chat.NextAsync<SessionIdleEvent>(2)).Data.Aborted);
         await Task.Delay(500);
         Assert.Equal(4, chat.Events<AssistantTurnStartEvent>().Length);
         Assert.DoesNotContain(chat.Events<AssistantMessageDeltaEvent>(), delta => delta.Data.DeltaContent == "Too late.");
@@ -597,14 +607,14 @@ public sealed class AcpSessionTests
     public async Task TheAgentHasTimeToAnswerARefusalThatComesLate()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service(), options => options.Permissions.OnRequest = AskAPerson);
-        await chat.RunAsync("""
+        await chat.RunAsync<AssistantIdleEvent>("""
             const end = daemon('npm run dev'); setTimeout(async () => { end('exit 1');
             await ask({toolCallId:'again',kind:'execute',title:'npm start',rawInput:{command:'npm start'}}); await sleep(200); say('Then I leave it.'); }, 50);
             """);
         var request = await chat.NextAsync<PermissionRequestedEvent>();
         await Task.Delay(800);
         Assert.True(await chat.DecideAsync(request, PermissionDecision.Reject("Leave it")));
-        await chat.NextAsync<SessionIdleEvent>(2);
+        await chat.NextAsync<SessionIdleEvent>();
         Assert.Equal("Then I leave it.", chat.Events<AssistantMessageEvent>()[^1].Data.Content);
         Assert.Equal(2, chat.Events<AssistantTurnStartEvent>().Length);
     }
@@ -619,6 +629,7 @@ public sealed class AcpSessionTests
         var missing = await Assert.ThrowsAsync<AcpException>(() => service.ResumeSessionAsync("original", Options<ResumeSessionOptions>()));
         Assert.True(service.CanReplaceMissingSession(missing));
         Assert.False(service.CanReplaceMissingSession(new AcpException(-32603, "cannot read the session")));
+        Assert.False(service.CanReplaceMissingSession(new NotSupportedException()));
     }
 
     [SkippableTheory]
@@ -864,16 +875,16 @@ public sealed class AcpSessionTests
     {
         var service = AcpPeer.Service(strict: static () => { });
         await using var asking = await Conversation.OpenAsync(service, PermissionMode.Manual);
-        await asking.RunAsync("globalThis.end = daemon('npm run dev')");
+        await asking.RunAsync<AssistantIdleEvent>("globalThis.end = daemon('npm run dev')");
         await asking.ApplyAsync(PermissionMode.Assisted);
         const string strict = "say(String(setup.strict))";
-        Assert.Equal("true", await asking.RunAsync(strict));
+        Assert.Equal("true", await asking.RunAsync<AssistantIdleEvent>(strict));
         Assert.Single(asking.Session.KeptCommandIds);
         await asking.RunAsync("end('exit 0'); say('over')");
         Assert.Equal("false", await asking.RunAsync(strict));
 
         await using var reviewed = await Conversation.OpenAsync(service, PermissionMode.Assisted);
-        await reviewed.RunAsync("daemon('npm run dev')");
+        await reviewed.RunAsync<AssistantIdleEvent>("daemon('npm run dev')");
         await reviewed.ApplyAsync(PermissionMode.Manual);
         Assert.Empty(reviewed.Session.KeptCommandIds);
         Assert.Equal(Loc.Get("AgentRuntime_EndedForApprovals", "Local"), Assert.Single(reviewed.Events<ToolExecutionProgressEvent>()).Data.ProgressMessage);
@@ -1156,10 +1167,12 @@ public sealed class AcpSessionTests
         const string say = "const text = text => [{type:'content',content:{type:'text',text}}]; ";
         // Kimi writes the arguments as text while they come in, and says no kind. Others only give them when they ask.
         Assert.Equal("no,ok,no,no", await chat.RunAsync(say + """
-            const run = (toolCallId, command) => { const all = JSON.stringify({command});
+            const run = async (toolCallId, command) => { const all = JSON.stringify({command});
               for (const part of ['', all.slice(0, 14), all])
                 update({sessionUpdate:'tool_call_update',toolCallId,status:'in_progress',title:'Shell',content:text(part)});
-              return ask({toolCallId,status:undefined,title:'Shell',content:text('Requesting approval')}); };
+              const answer = await ask({toolCallId,status:undefined,title:'Shell',content:text('Requesting approval')});
+              if(answer==='ok') update({sessionUpdate:'tool_call_update',toolCallId,status:'completed'});
+              return answer; };
             update({sessionUpdate:'tool_call',toolCallId:'late',status:'in_progress',kind:'execute',title:'Bash'});
             say([await run('a','git push'), await run('b','npm test'), await ask({toolCallId:'late',kind:'execute',title:'Bash',rawInput:{command:'git push'}}),
               await ask({title:'StrReplaceFile',content:[{type:'diff',path:'/work/secret.txt',oldText:'a',newText:'b'}]})].join())

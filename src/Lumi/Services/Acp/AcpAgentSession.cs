@@ -38,6 +38,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private JsonArray _servers = [];
     private string _instructions = "";
     private Turn? _turn;
+    private int _turnNumber;
     private Selection? _model;
     private Selection? _thoughtLevel;
     // The agent may not have the model and effort above any more, so the next message sets both.
@@ -104,7 +105,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
         }
         turn?.Stop();
         _tools?.Dispose();
-        // Lumi may be closing, which doesn't wait for the agent's process to end first.
+        // Release the connectors and the agent in parallel.
         var connectors = _lead is null ? _connectors.DisposeAsync().AsTask() : Task.CompletedTask;
         if (_connection is { } connection)
             await connection.DisposeAsync().ConfigureAwait(false);
@@ -172,7 +173,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
             SupportsImages = (bool?)supports["promptCapabilities"]?["image"] == true
         };
         if (id is not null && !Capabilities.CanResume)
-            throw new NotSupportedException(Loc.Get("AgentRuntime_Incompatible"));
+            throw new AcpResumeUnsupportedException();
 
         var setup = new JsonObject { ["cwd"] = _options.WorkingDirectory, ["mcpServers"] = await LendAsync(ct).ConfigureAwait(false) };
         if (id is not null)

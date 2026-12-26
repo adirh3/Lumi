@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -23,6 +24,27 @@ internal sealed class AcpClosedException(string message, Exception? inner = null
 /// </summary>
 internal sealed class AcpConnection : IAsyncDisposable
 {
+    private static readonly TimeSpan ExitGrace = TimeSpan.FromSeconds(2);
+    private static readonly ConcurrentDictionary<Process, Lazy<Task>> OpenProcesses = new();
+
+    static AcpConnection()
+    {
+        // Closing a surface starts disposal without waiting. At process exit, finish those releases
+        // together with any agent still open for a sign-in, model list or AI feature.
+        AppDomain.CurrentDomain.ProcessExit += static (_, _) =>
+        {
+            try
+            {
+                Task.WhenAll(OpenProcesses.Values.Select(static end => end.Value))
+                    .WaitAsync(ExitGrace + TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+            }
+            catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or IOException or Win32Exception or AggregateException)
+            {
+                Trace.TraceWarning("[ACP] Could not close all agents on exit: {0}", ex.Message);
+            }
+        };
+    }
+
     private readonly Process _process;
     private readonly Action<string, JsonNode?> _notified;
     private readonly Func<string, JsonNode?, Task<JsonNode?>> _requested;
@@ -41,6 +63,7 @@ internal sealed class AcpConnection : IAsyncDisposable
         _notified = notified;
         _requested = requested;
         _ended = new(EndAsync);
+        OpenProcesses[process] = _ended;
         process.ErrorDataReceived += (_, line) =>
         {
             lock (_complaints)
@@ -228,7 +251,7 @@ internal sealed class AcpConnection : IAsyncDisposable
             if (!_process.HasExited)
             {
                 _process.StandardInput.Close();
-                await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                await _process.WaitForExitAsync().WaitAsync(ExitGrace).ConfigureAwait(false);
             }
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or InvalidOperationException)
@@ -239,6 +262,7 @@ internal sealed class AcpConnection : IAsyncDisposable
         }
         finally
         {
+            OpenProcesses.TryRemove(_process, out _);
             _process.Dispose();
         }
     }

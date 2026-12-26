@@ -564,6 +564,28 @@ public sealed class AcpAgentTests
     }
 
     [SkippableFact]
+    public Task MyLumiCanLeaveAPausedCopilotSessionForAnAgentWithoutPause() => OnUiAsync(async () =>
+    {
+        var companion = new Chat
+        {
+            IsCompanion = true, CopilotSessionId = "before", LastModelUsed = "gpt-6-luna",
+            IsPaused = true, PauseNeedsContinuation = true, UnfinishedTurn = UnfinishedChatTurn.Interactive,
+            Messages = [new() { Role = "user", Content = "Remember COBALT." }]
+        };
+        var data = new AppData { Settings = new() { AutoSaveChats = false, NotificationsEnabled = false,
+            MyLumi = new() { Enabled = true, ChatId = companion.Id } }, Chats = [companion] };
+        using var vm = CreateSurface(data, Local(AcpPeer.Service()));
+        await vm.LoadChatAsync(companion);
+        TalkOn(vm, companion, "agent:local:flash");
+        await vm.ResumeChatCommand.ExecuteAsync(null);
+        Assert.False(companion.IsPaused);
+        Assert.False(companion.PauseNeedsContinuation);
+        Assert.Null(vm.CachedSession(companion.Id));
+        Assert.Contains("Remember COBALT.", await SendAsync(vm, "What was the word?"));
+        Assert.Equal("local", companion.AgentRuntimeId);
+    });
+
+    [SkippableFact]
     public Task MyLumiTakesItsLatestBubblesAlongToAnotherAgent() => WithMyLumiAsync(async (vm, companion) =>
     {
         // The agent repeats all it was sent.
@@ -1033,8 +1055,33 @@ public sealed class AcpAgentTests
     });
 
     [SkippableFact]
+    public Task AnAgentWithoutResumeGetsTheTranscriptWhenItsProcessIsReleased() => WithPeerAsync(async (vm, data) =>
+    {
+        Assert.Equal("Remember COBALT.", await SendAsync(vm, "Remember COBALT."));
+        var chat = Assert.Single(data.Chats);
+        var first = vm.CachedSession(chat.Id)!;
+        vm.ReleaseIdleSessionRuntimes(DateTimeOffset.UtcNow.AddDays(1), TimeSpan.FromMinutes(1));
+        await vm.AwaitPendingSessionReleaseAsync(chat.Id, CancellationToken.None);
+        Assert.False(first.IsConnected);
+
+        // This peer uses the same session id in every process, even for a brand new conversation.
+        var heard = await SendAsync(vm, "Which word?");
+        Assert.Contains("User: Remember COBALT.", heard);
+        Assert.EndsWith("Which word?", heard);
+        Assert.Equal("Thanks!", await SendAsync(vm, "Thanks!"));
+        Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
+    }, AcpPeer.Service("new-only"));
+
+    [SkippableFact]
     public Task ACommandLeftRunningIsShownAndKeptUntilItEndsOrIsStopped() => WithPeerAsync(async (vm, _) =>
     {
+        var idle = new List<ChatLifecycleEvent>();
+        vm.ChatEvents.EventPublished += evt =>
+        {
+            if (evt.EventType == ChatLifecycleEventTypes.Idle)
+                idle.Add(evt);
+        };
+
         async Task RunAsync(string prompt, string answer)
         {
             vm.PromptText = prompt;
@@ -1061,6 +1108,7 @@ public sealed class AcpAgentTests
         Assert.Same(session, vm.CachedSession(chat.Id));
         Assert.True(chat.IsSessionActive && session.IsConnected);
         Assert.Single(session.KeptCommandIds);
+        Assert.Empty(idle);
 
         await vm.StopGenerationCommand.ExecuteAsync(null);
         await SettleAsync(vm);
@@ -1069,9 +1117,12 @@ public sealed class AcpAgentTests
         Assert.Same(session, vm.CachedSession(chat.Id));
 
         // One that ends by itself makes the agent go on, and the chat shows it.
+        idle.Clear();
         await RunAsync($"js{{{start}; setTimeout(async () => {{ end('exit 1'); await sleep(20); conclude('It crashed.'); }}, 300)}}js", "Started.");
+        Assert.Empty(idle);
         await WaitFor(() => chat.Messages.Last().Content == "It crashed.");
         await SettleAsync(vm);
+        Assert.Single(idle);
         Assert.False(chat.IsSessionActive);
         Assert.Contains("exit 1", chat.Messages.Last(message => message.ToolName is not null).ToolOutput);
         Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
@@ -1417,7 +1468,7 @@ public sealed class AcpAgentTests
         var prefix = agent == "claude" ? "mcp__lumi__" : "mcp_lumi_";
         var listed = string.Join('\n', offeredTools is null
             ? [await SendLiveAsync($"List the exact names of all your tools whose names start with {prefix}, one per line, nothing else. Leave none out.")] : offeredTools());
-        Assert.Empty(LumiTools(vm, chat).Where(tool => !Regex.IsMatch(listed, $@"\b({prefix})?{tool}\b")));
+        Assert.DoesNotContain(LumiTools(vm, chat), tool => !Regex.IsMatch(listed, $@"\b({prefix})?{tool}\b"));
 
         vm.PromptText = "Write the numbers from 1 to 300, one per line.";
         await vm.SendMessageCommand.ExecuteAsync(null);

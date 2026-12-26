@@ -257,7 +257,11 @@ internal abstract class CopilotModelEndpoint : IDisposable
             // What the user said while the tools ran comes with their results.
             if (words.Length > 0)
                 await Session.SendAsync(new MessageOptions { Prompt = words, Mode = "immediate" }, ct);
-            var pictures = message.Pictures.ConvertAll(static picture => new ToolBinaryResult { Data = picture.Data, MimeType = picture.MimeType, Type = ToolBinaryResultType.Image });
+            var pictures = message.Pictures.ConvertAll(static picture => new ToolBinaryResult
+            {
+                Data = picture.Data ?? throw new InvalidDataException("Missing image data."),
+                MimeType = picture.MimeType, Type = ToolBinaryResultType.Image
+            });
             lock (_asked)
                 foreach (var (call, result) in message.Results)
                     _given[call] = new()

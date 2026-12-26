@@ -97,7 +97,8 @@ internal sealed class CopilotClaudeEndpoint : CopilotModelEndpoint
         async Task OpenAsync(JsonObject block)
         {
             await CloseAsync();
-            blocks.Add(open = block);
+            open = block;
+            blocks.Add((JsonNode)block);
             await TellAsync("content_block_start", new() { ["index"] = blocks.Count - 1, ["content_block"] = block.DeepClone() });
         }
 
@@ -170,8 +171,9 @@ internal sealed class CopilotClaudeEndpoint : CopilotModelEndpoint
         }
     }
 
-    private static IEnumerable<JsonNode> Blocks(JsonNode? content) =>
-        content as JsonArray ?? (content is null ? [] : [new JsonObject { ["type"] = "text", ["text"] = (string?)content }]);
+    private static IEnumerable<JsonObject> Blocks(JsonNode? content) =>
+        content is JsonArray blocks ? blocks.OfType<JsonObject>()
+            : content is null ? [] : [new JsonObject { ["type"] = "text", ["text"] = (string?)content }];
 
     private static string Instructions(JsonNode? system) => string.Join('\n', Blocks(system).Select(static block => (string?)block["text"]));
 }

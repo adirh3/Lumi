@@ -94,6 +94,7 @@ internal sealed partial class AcpAgentSession
 
     private Turn Begin()
     {
+        _turnNumber++;
         _stopped = false;
         return _turn = new(new(Emit, ReadCall));
     }
@@ -424,7 +425,11 @@ internal sealed partial class AcpAgentSession
             Trace.TraceWarning("[ACP] The agent didn't acknowledge a stop: {0}", ex.Message);
             lock (_gate)
             {
-                _commands.Clear();
+                if (_commands.Count > 0)
+                {
+                    _commands.Clear();
+                    TellIfIdle();
+                }
                 Rest();
             }
             await _connection!.DisposeAsync().ConfigureAwait(false);
@@ -488,8 +493,8 @@ internal sealed partial class AcpAgentSession
             if (AcpTurn.Output(update.AsObject(), isCommand: true) is { Length: > 0 } output)
                 Emit(new ToolExecutionProgressEvent { Data = new() { ToolCallId = command.Id, ProgressMessage = output } });
             // The agent is told as well, and goes to work on it once it has thought about it.
-            if (_turn is null)
-                Wake();
+            if (_turn is null && Wake() is null)
+                TellIfIdle();
         }
         return true;
     }
@@ -512,8 +517,12 @@ internal sealed partial class AcpAgentSession
             if ((string?)update["toolCallId"] is { } call && _turn?.Story.CommandOf(call) is { } command)
                 _commands[id] = command;
         }
-        else if (_commands.Remove(id, out var ended) && (string?)update["summary"] is { Length: > 0 } summary)
-            Emit(new ToolExecutionProgressEvent { Data = new() { ToolCallId = ended.Id, ProgressMessage = summary } });
+        else if (_commands.Remove(id, out var ended))
+        {
+            if ((string?)update["summary"] is { Length: > 0 } summary)
+                Emit(new ToolExecutionProgressEvent { Data = new() { ToolCallId = ended.Id, ProgressMessage = summary } });
+            TellIfIdle(afterTask: true);
+        }
     }
 
     public IReadOnlyCollection<string> KeptCommandIds => [.. Commands().Select(static command => command.Id)];
@@ -588,12 +597,27 @@ internal sealed partial class AcpAgentSession
         TellIfIdle();
     }
 
-    /// <summary>The session is idle when neither its agent nor a sub-agent is at work. Asked under the gate whenever one is done.</summary>
-    private void TellIfIdle()
+    /// <summary>Only the assistant is ready while a command or a sub-agent is still at work. Called under the gate.</summary>
+    private void TellIfIdle(bool afterTask = false)
     {
-        if (_turn is not null || _subagents.Count > 0)
+        if (_turn is not null || _subagents.Count > 0 || _commands.Count > 0)
             return;
+        if (afterTask && !_stopped)
+        {
+            _ = WaitForFollowUpAsync(_turnNumber);
+            return;
+        }
         Emit(new SessionIdleEvent { Data = new() { Aborted = _stopped ? true : null } });
+    }
+
+    // The agent announces an autonomous turn just after the task's end, if it has something to say.
+    // A turn that started meanwhile owns the next idle, even if it has already finished.
+    private async Task WaitForFollowUpAsync(int turnNumber)
+    {
+        await Task.Delay(_owner.Quiet).ConfigureAwait(false);
+        lock (_gate)
+            if (turnNumber == _turnNumber)
+                TellIfIdle();
     }
 
     /// <summary>Stops the reply alone.</summary>

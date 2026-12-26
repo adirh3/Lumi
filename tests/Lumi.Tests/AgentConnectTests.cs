@@ -311,6 +311,37 @@ public sealed class AgentConnectTests
     [InlineData("  ")]
     public void ACommandLineIsTakenApartAsInATerminal(string line, params string[] parts) => Assert.Equal(parts, AgentConnectViewModel.SplitCommand(line));
 
+    [SkippableFact]
+    public Task ReconnectingTheSameCommandRestoresItsChats() => WithConnectAsync(async (connect, _, store, agents) =>
+    {
+        var script = Path.Combine(TestProfile.Root, "reconnect agent.cjs");
+        await File.WriteAllTextAsync(script, AcpPeer.Script);
+        async Task AddAsync(string name, string arguments)
+        {
+            connect.Open("own");
+            (connect.OwnName, connect.OwnCommand) = (name, $"\"{AcpPeer.Node}\" \"{script}\" {arguments}");
+            await connect.ConnectCommand.ExecuteAsync(null);
+            Assert.Equal(("", AgentStage.Ready), (connect.Error, connect.Stage));
+        }
+
+        await AddAsync("First", "\"one two\"");
+        var owner = Assert.Single(agents.Available);
+        var chat = new Chat { AgentRuntimeId = owner.Id, AgentSessionId = "original", LastModelUsed = owner.Selection("flash") };
+        store.Data.Chats.Add(chat);
+        await connect.RemoveCommand.ExecuteAsync(null);
+        await AddAsync("Other arguments", "one two");
+        Assert.Null(agents.ForChat(chat).Service);
+        await AddAsync("Renamed", "'one two'");
+        var restored = new AgentRuntimeRegistry(null, store.Data.Settings);
+        Assert.Equal("Renamed", restored.ForChat(chat).Name);
+        using var vm = new ChatViewModel(new VoiceInputService(), store, null, agentRuntimes: restored);
+        await vm.LoadChatAsync(chat);
+        vm.PromptText = "js{say(setup.method)}js";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        await WaitFor(() => !vm.IsBusy);
+        Assert.Equal("session/resume", chat.Messages.Last().Content);
+    });
+
     [Fact]
     public void ClaudesWindowsBuildIsFoundThoughTheRegistryLeavesItOut()
     {

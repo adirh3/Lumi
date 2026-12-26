@@ -1171,6 +1171,8 @@ public partial class ChatViewModel
             AttachPendingSourcesToFinalAssistantMessage();
             LocalTurn()?.Finish(aborted || stoppedByUser || chat.IsPaused);
             ResolvePendingSteersAsDelivered(chat.Id);
+            // A command can outlive this reply. It keeps the session, but the next send needn't wait for it.
+            runtime.KeptDetachedShellIds.UnionWith(agent.KeptCommandIds);
             MarkAssistantIdle(runtime);
             if (updateDisplayed)
             {
@@ -2168,9 +2170,7 @@ public partial class ChatViewModel
 
                         // In SDK 0.2.2+, session.idle is only emitted once background work is drained.
                         // Clearing IsBusy updates Chat.IsRunning, so keep it on the UI thread. The commands
-                        // Copilot kept through a stop outlive this reply, stopped or not, and so do those an
-                        // agent left running.
-                        runtime.KeptDetachedShellIds.UnionWith(agent.KeptCommandIds);
+                        // Copilot kept through a stop outlive this reply, stopped or not.
                         MarkRuntimeTerminal(runtime);
                         if (aborted)
                             runtime.StoppedTurnIdle = true;

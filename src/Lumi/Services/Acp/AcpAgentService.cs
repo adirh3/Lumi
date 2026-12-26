@@ -11,6 +11,8 @@ namespace Lumi.Services.Acp;
 /// <summary>How a CLI disables its own tools for one AI feature. Null arguments keep its usual command line.</summary>
 internal sealed record AcpHelper(string[]? Arguments = null, JsonObject? Metadata = null);
 
+internal sealed class AcpResumeUnsupportedException() : NotSupportedException(Loc.Get("AgentRuntime_Incompatible"));
+
 /// <summary>
 /// Runs an agent CLI that speaks the Agent Client Protocol. Each session is a process of its own, started in the
 /// chat's folder. What the protocol leaves to vendors is described by the properties a vendor's profile sets.
@@ -190,8 +192,9 @@ internal sealed class AcpAgentService : IAgentService
     public SendFailureClassification ClassifyPersistedSendFailure(SessionFailureDisposition? disposition, string? message)
         => new(disposition ?? SessionFailureDisposition.Fatal, IsImageError: false) { RetryOriginalMessage = true };
 
-    // The agent's own list was cleared, or the chat came from another computer. Lumi still has the conversation.
-    public bool CanReplaceMissingSession(Exception error) => error is AcpException { Code: AcpException.NotFound };
+    // Only a missing session or an agent that keeps no sessions can start over from Lumi's transcript.
+    public bool CanReplaceMissingSession(Exception error) =>
+        error is AcpException { Code: AcpException.NotFound } or AcpResumeUnsupportedException;
 
     public Task<IAgentSession> CreateSessionAsync(CreateSessionOptions config, CancellationToken ct = default)
         => OpenAsync(null, config, ct);

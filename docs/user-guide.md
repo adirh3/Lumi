@@ -191,7 +191,9 @@ A chat stays on the agent it started with, and can't run in the sandbox there. M
 moves to another one with its next message, and takes its latest messages along.
 Claude and Gemini can also run [AI Features](#ai-features), without a second account.
 Choose a connected agent to update it, sign out, start new chats on it, or disconnect it.
-Its chats stay, and go on once you connect it again.
+Its chats stay, and go on once you connect it again. For **Your own agent**, use the
+same program and arguments. If the agent can't reopen a conversation, Lumi gives it
+the earlier messages with your next one.
 
 You can ask a chat to delegate to an enabled model from any of your connected
 accounts. The parent keeps its selected model; the subagent can use another

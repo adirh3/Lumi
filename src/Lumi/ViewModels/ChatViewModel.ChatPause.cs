@@ -241,7 +241,8 @@ public partial class ChatViewModel : IContinuation
 
     private Task<string?> TrySetChatPausedAsync(Chat chat, bool paused, ExternalSendReservation? reservation)
     {
-        if (!CapabilitiesFor(chat).CanPause)
+        // Leaving a paused conversation for another agent only releases Lumi's queue, not a turn on that agent.
+        if (!CapabilitiesFor(chat).CanPause && (paused || !AgentRuntimeRegistry.Moves(chat)))
             return Task.FromResult<string?>(Loc.Get("AgentRuntime_Incompatible"));
         var runtime = GetOrCreateRuntimeState(chat.Id);
         if (runtime.StopOperation is { IsCompleted: false } stopping)
@@ -330,6 +331,8 @@ public partial class ChatViewModel : IContinuation
 
             if (!resumeInterrupted && (!chat.PauseNeedsContinuation || AgentRuntimeRegistry.Moves(chat)))
             {
+                chat.PauseNeedsContinuation = false;
+                chat.PauseContinuesAutopilot = false;
                 SetChatPaused(chat, false);
                 return null;
             }

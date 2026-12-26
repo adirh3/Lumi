@@ -242,14 +242,16 @@ runtime acts on the configuration itself, `AcpAgentSession` does it for the CLI:
 | Approval modes and rules | The CLI asks about everything it does; `AcpApprovals` applies the native rules, then the chat's mode decides or the usual card appears. In Auto-review the CLI's own reviewer settles routine work. It can't know the chat's rules, so with a Never or Always ask rule the CLI asks instead. A call is judged by all the CLI has said of it when it asks; where that still doesn't tell what it does, a chat with such rules asks a person |
 | Tool names in the transcript | Mapped to Copilot's (`AcpToolCall`, and the vendor's `ReadTool`) |
 | Model list | Read from a session that is opened for it and never prompted (`AcpAgentService.ReadModelsAsync`), so a new chat offers exactly what its session will have, with each model's efforts |
-| Commands in the background | One still running when its turn ends keeps the session alive (`KeptCommandIds`) and shows as running. Its end opens a turn for what the agent does next, and a stop ends it |
+| Commands in the background | One still running when its turn ends keeps the session alive (`KeptCommandIds`) and shows as running. The assistant can take another message, but `session.idle` waits for the commands and any turn that reports their results. Stop ends them |
 
 A CLI gives up on a tool call after a while, but a question can wait much longer.
 A Lumi or connector tool that outlasts `ToolPatience` tells the agent to go on, and
 its result follows as a message in the same turn. A process that ends by itself
 between turns is started again with the next message or report, in the same
-conversation. One the CLI no longer has is replaced by a new one that starts from
-Lumi's own transcript.
+conversation. If the CLI has lost the session or supports neither resume nor load,
+the next message starts a new session with Lumi's own transcript. At app exit
+`AcpConnection` finishes closing the agents it started, including any still closing
+after a window went away.
 
 Three things about sub-agents differ from Copilot's. An agent written to have only
 some tools isn't offered as one, because nothing keeps a CLI's own tools from it. One
@@ -275,7 +277,8 @@ the user's own. `AgentConnectViewModel` leads through it, beside the model accou
   names, on its maker's page or in a terminal. Lumi sees no password or token.
 - What is connected is saved in `UserSettings.Agents`. `AgentRuntimeRegistry` makes the
   runtimes from that at start, and again when one is connected, updated or disconnected
-  (`Changed`). A chat whose agent is gone stays, and says how it can go on.
+  (`Changed`). A chat whose agent is gone stays, and says how it can go on. A custom
+  agent's id comes from its resolved program path and arguments, not its display name.
 
 An agent works without any code for it, though one without a mode that asks (`default`)
 runs chats with Full access only. A profile is for one whose modes, tools or session
