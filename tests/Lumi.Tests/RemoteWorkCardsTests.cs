@@ -114,6 +114,7 @@ public sealed class RemoteWorkCardsTests
         Finish(plan);
         var edit = Add(Step("f", "edit", """{"path":"tests/Hub.cs","old_str":"a","new_str":"b"}""", "InProgress"));
         Finish(edit);
+        Finish(Add(Writing(Said("The list is locked. I'll check the other tests."))), isProgress: true);
         Add(Thought("Someone should check the other tests."));
         var agent = Add(Step("g", "task", """{"description":"Look for races","prompt":"List them.","agent_type":"explore"}""", "InProgress"));
         var inner = Step("h", "view", """{"path":"tests/Other.cs"}""", "InProgress");
@@ -121,6 +122,8 @@ public sealed class RemoteWorkCardsTests
         Add(inner);
         Finish(inner);
         Finish(agent, "None.");
+        // The third update folds the first on both surfaces, including a phone reading the open fold.
+        Finish(Add(Writing(Said("No other races turned up. I'll run the suite."))), isProgress: true);
         plan = Add(Step("i", "update_todo", """{"todos":"- [x] Find it\n- [x] Fix it\n- [ ] Run the tests"}""", "InProgress"));
         Finish(plan);
         Add(Thought("Now the whole suite."));
