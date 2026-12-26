@@ -76,8 +76,9 @@ public sealed class AcpSubagentTests
         Assert.Equal("""{"model":"pro","effort":"xhigh","mode":"ask"}""", plain["state"]!.ToJsonString());
         // It can't hand its work on, and uses the connections the chat has.
         Assert.Equal("""{"lumi":["ping"],"notes":["add","draw"]}""", plain["offered"]!.ToJsonString());
-        // Lumi's picker writes a model's id in its own way, a CLI may tell its model only what it is called, and what an agent was written for may not be here.
-        foreach (var name in new[] { "agent:local:flash", "Flash", "flash (High)" })
+        // Lumi's picker writes a model's id in its own way, a CLI may tell its model only what it is called or the maker's id, and what an agent was
+        // written for may not be here.
+        foreach (var name in new[] { "agent:local:flash", "Flash", "flash (High)", "maker-flash" })
             Assert.Equal("flash", (string?)(await AskAsync($", model:'{name}'"))["state"]!["model"]);
         Assert.Equal(plain["state"]!.ToJsonString(), (await AskAsync(", agent_type:'Planner'"))["state"]!.ToJsonString());
 
@@ -90,7 +91,7 @@ public sealed class AcpSubagentTests
             await chat.RunAsync($"say({Task("say('Read.')", ", agent_type:'reader'")})"));
         Assert.Equal("failed: There is no model called \"gpt-9\". Leave it out to use yours, or take one of these: flash, pro.",
             await chat.RunAsync($"say({Task("say('Read.')", ", model:'gpt-9'")})"));
-        Assert.Equal(6, chat.Events<SubagentStartedEvent>().Length);
+        Assert.Equal(7, chat.Events<SubagentStartedEvent>().Length);
     }
 
     [SkippableFact]

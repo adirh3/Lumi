@@ -48,7 +48,7 @@ internal static class SettingsTool
         Toggle("Chat", "ExpandReasoningWhileStreaming", s => s.ExpandReasoningWhileStreaming, (vm, v) => vm.ExpandReasoningWhileStreaming = v),
         new("Chat", "ResponseDetail", s => s.ResponseDetail.ToString(), _ => Enum.GetNames<ResponseDetailLevel>(),
             (vm, v) => vm.ResponseDetail = Enum.Parse<ResponseDetailLevel>(v), Aliases: "verbosity reply length response length"),
-        new("Models", "PreferredModel", s => s.PreferredModel, vm => vm.AvailableModels, (vm, v) => vm.PreferredModel = v, Aliases: "default model"),
+        new("Models", "PreferredModel", s => s.NewChatModel, vm => vm.DefaultModelOptions.Select(option => option.Id), (vm, v) => vm.DefaultModel = v, Aliases: "default model"),
         new("Models", "BackgroundModel", s => s.BackgroundModel, vm => vm.AvailableBackgroundModels, (vm, v) => vm.BackgroundModel = v),
         Toggle("AI features", "AutoGenerateTitles", s => s.AutoGenerateTitles, (vm, v) => vm.AutoGenerateTitles = v),
         Toggle("AI features", "SuggestFollowUps", s => s.SuggestFollowUps, (vm, v) => vm.SuggestFollowUps = v, "follow up suggestions"),

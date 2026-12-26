@@ -121,6 +121,9 @@ public sealed class RemoteMyLumiSettings
     public bool IsInviteDismissed { get; set; }
     public Guid? ChatId { get; set; }
     public string? Model { get; set; }
+
+    /// <summary>What it runs on without a model of its own. New chats can start on an agent, which it can't run on.</summary>
+    public string? DefaultModel { get; set; }
     public RemoteCompanionProfile Profile { get; set; } = new();
 
     /// <summary>A bounded WebP thumbnail, not an original file or path. Only travels with settings.</summary>

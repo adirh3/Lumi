@@ -620,7 +620,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         LibraryVM = new LibraryViewModel(
             dataStore,
             async chatId => await OpenChatByIdAsync(chatId));
-        SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore)
+        SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore, agentRuntimes: _chatSessionStore.AgentRuntimes)
         {
             ProgrammaticAccess = _chatSessionStore.ProgrammaticAccess
         };
@@ -771,6 +771,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _chatSessionStore.ApplyToSurfaces(surface => surface.OnApprovalPolicyChanged());
             ProjectsVM.RefreshApprovals();
         };
+        SettingsVM.DefaultAgentChanged += () => _chatSessionStore.ApplyToSurfaces(static surface => surface.OnDefaultModelChanged());
         SettingsVM.SystemPromptSettingsChanged += () =>
         {
             _chatSessionStore.ApplyToSurfaces(surface => surface.InvalidateSystemPromptSession());
@@ -1149,6 +1150,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private void OnChatDefaultModelSelectionChanged(string model, string? reasoningEffort, string? contextWindowTier)
     {
+        SettingsVM.NotifyDefaultModelChanged();
         if (SettingsVM.PreferredModel == model
             && SettingsVM.ReasoningEffort == (reasoningEffort ?? string.Empty)
             && SettingsVM.ContextWindowTier == (contextWindowTier ?? SettingsVM.ContextWindowTier))
@@ -2815,6 +2817,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return null;
 
         var now = DateTimeOffset.Now;
+        var model = !string.IsNullOrWhiteSpace(rootParent.LastModelUsed) ? rootParent.LastModelUsed : _dataStore.Data.Settings.NewChatModel;
         var subChat = new Chat
         {
             Title = Loc.Sidebar_NewSubChat,
@@ -2825,12 +2828,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ProjectId = rootParent.ProjectId,
             AgentId = rootParent.AgentId,
             SdkAgentName = rootParent.SdkAgentName,
-            LastModelUsed = !string.IsNullOrWhiteSpace(rootParent.LastModelUsed)
-                ? rootParent.LastModelUsed
-                : _dataStore.Data.Settings.PreferredModel,
+            LastModelUsed = model,
+            // An agent's model has efforts of its own.
             LastReasoningEffortUsed = !string.IsNullOrWhiteSpace(rootParent.LastReasoningEffortUsed)
                 ? rootParent.LastReasoningEffortUsed
-                : _dataStore.Data.Settings.ReasoningEffort,
+                : AgentRuntimeRegistry.IsAgentModel(model) ? null : _dataStore.Data.Settings.ReasoningEffort,
             LastContextWindowTierUsed = !string.IsNullOrWhiteSpace(rootParent.LastContextWindowTierUsed)
                 ? rootParent.LastContextWindowTierUsed
                 : _dataStore.Data.Settings.ContextWindowTier

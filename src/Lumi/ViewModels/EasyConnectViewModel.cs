@@ -21,7 +21,7 @@ using Lumi.Services.ImageGeneration;
 namespace Lumi.ViewModels;
 
 /// <summary>Where the add/manage AI account dialog currently is.</summary>
-public enum ConnectStage { Gallery, Account, Models, Connecting, Done }
+public enum ConnectStage { Gallery, Account, Models, Connecting, Done, Agent }
 
 /// <summary>A provider's identity tile: a monogram on its own colour, or a neutral glyph.</summary>
 public sealed class ProviderBadge
@@ -109,6 +109,7 @@ public sealed class ProviderCard
         { HasBrowserSignIn: true } => Loc.Get("EasyConnect_MethodSignIn"),
         { IsLocal: true } => Loc.Get("EasyConnect_MethodLocal"),
         { IsCustom: true } => Loc.Get("EasyConnect_MethodCustom"),
+        { IsAgent: true } => Loc.Get("AgentConnect_Method"),
         { Id: "minimax-plan" } => Loc.Get("EasyConnect_MethodSubscriptionKey"),
         _ => Loc.Get("EasyConnect_MethodApiKey")
     };
@@ -264,7 +265,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
 {
     private static readonly ProviderCategory[] GalleryOrder =
     [
-        ProviderCategory.Recommended, ProviderCategory.SignIn, ProviderCategory.Plans,
+        ProviderCategory.Recommended, ProviderCategory.Agents, ProviderCategory.SignIn, ProviderCategory.Plans,
         ProviderCategory.Apis, ProviderCategory.Local, ProviderCategory.Custom
     ];
 
@@ -333,7 +334,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     public bool IsGitHubCodeCopied => LoginVM?.DeviceCodeCopied == true;
     public string GitHubError => LoginVM?.ErrorText ?? "";
     public bool HasGitHubError => !string.IsNullOrWhiteSpace(GitHubError);
-    public bool IsGitHubDefault => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly
+    public bool IsGitHubDefault => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly && _store.Data.Settings.DefaultAgentModel is null
         && !ByokConfigHelper.IsByokModel(_store.Data.Settings.PreferredModel)
         && ((CopilotAccountSelection.AccountOf(_store.Data.Settings.PreferredModel)
                 ?? _store.Data.Settings.CopilotPrimaryAccount?.Id) is not { } account
@@ -363,6 +364,42 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(GitHubUsageText))]
     private bool _isGitHubUsageLoading;
 
+    // ── Agents with an account of their own ──
+    /// <summary>Claude, Gemini and other agents. Null where only models are connected.</summary>
+    public AgentConnectViewModel? Agents
+    {
+        get;
+        internal init
+        {
+            field = value;
+            if (value is null)
+                return;
+            value.HasUsableDefault = () => HasUsableDefault();
+            value.HasAccounts = () => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly || HasUsableConnections;
+            value.OffersChanged += RefreshProviders;
+            value.Opened += () =>
+            {
+                Stage = ConnectStage.Agent;
+                IsDialogOpen = true;
+            };
+            value.Removed += () => IsDialogOpen = false;
+            value.PropertyChanged += (_, args) =>
+            {
+                if (args.PropertyName == nameof(AgentConnectViewModel.DialogTitle))
+                    OnPropertyChanged(nameof(DialogTitle));
+                else if (args.PropertyName == nameof(AgentConnectViewModel.HasConnected))
+                {
+                    OnPropertyChanged(nameof(HasAgents));
+                    RefreshGitHub();
+                }
+            };
+            RefreshProviders();
+        }
+    }
+
+    public bool HasAgents => Agents?.HasConnected == true;
+    public bool IsAgentStage => Stage == ConnectStage.Agent;
+
     // ── ChatGPT ──
     public ProviderBadge ChatGptBadge => ProviderBadge.ChatGpt;
     /// <summary>Offers ChatGPT right under GitHub Copilot until an account is connected.</summary>
@@ -385,7 +422,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     public bool IsModelStage => Stage == ConnectStage.Models;
     public bool IsConnectingStage => Stage == ConnectStage.Connecting;
     public bool IsComplete => Stage == ConnectStage.Done;
-    public bool ShowProviderHeader => Stage != ConnectStage.Gallery;
+    public bool ShowProviderHeader => Stage is not (ConnectStage.Gallery or ConnectStage.Agent);
     public bool ShowStepper => !IsManaging && Stage is not ConnectStage.Gallery;
     public bool IsAccountStepActive => Stage == ConnectStage.Account;
     public bool IsAccountStepDone => Stage > ConnectStage.Account;
@@ -393,7 +430,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     public bool IsModelStepDone => Stage > ConnectStage.Models;
     public bool IsReadyStepActive => Stage == ConnectStage.Connecting;
     public bool IsReadyStepDone => Stage == ConnectStage.Done;
-    public string DialogTitle => Stage == ConnectStage.Gallery
+    public string DialogTitle => IsAgentStage && Agents is { } agents ? agents.DialogTitle : Stage == ConnectStage.Gallery
         ? Loc.Get(IsImageSetup ? "EasyConnect_ImageDialogTitle" : "EasyConnect_DialogTitle")
         : string.Format(Loc.Get(IsManaging ? "EasyConnect_ManageTitle" : "EasyConnect_ConnectTitle"), SelectedName);
 
@@ -813,7 +850,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     }
     partial void OnStageChanged(ConnectStage value)
     {
-        foreach (var name in new[] { nameof(IsGallery), nameof(IsAccountStage), nameof(IsModelStage),
+        foreach (var name in new[] { nameof(IsGallery), nameof(IsAgentStage), nameof(IsAccountStage), nameof(IsModelStage),
                      nameof(IsConnectingStage), nameof(IsComplete), nameof(ShowProviderHeader), nameof(ShowStepper),
                      nameof(IsAccountStepActive), nameof(IsAccountStepDone), nameof(IsModelStepActive),
                      nameof(IsModelStepDone), nameof(IsReadyStepActive), nameof(IsReadyStepDone), nameof(DialogTitle),
@@ -836,6 +873,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         if (_isCommitting)
             return;
         _operation?.Cancel();
+        Agents?.Close();
         if (!IsWorking)
             ResetWizard();
         IsImageSetup = false;
@@ -906,7 +944,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         var signature = string.Join('|', settings.ByokEndpoints.Select(endpoint =>
             $"{endpoint.Id}:{endpoint.Name}:{endpoint.IsEnabled}:{endpoint.ConnectionProviderId}:{endpoint.CredentialExpiresAt?.Ticks}:"
             + settings.ByokModels.Count(model => model.EndpointId == endpoint.Id && model.IsEnabled)))
-            + "|" + settings.PreferredModel + "|" + settings.UseBYOKOnly
+            + "|" + settings.NewChatModel + "|" + settings.UseBYOKOnly
             + "|" + settings.ImageGenerationProvider + ":" + settings.ImageGenerationModel;
         if (!force && signature == _overviewSignature)
             return;
@@ -915,13 +953,14 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         foreach (var endpoint in settings.ByokEndpoints)
         {
             var models = settings.ByokModels.Where(model => model.EndpointId == endpoint.Id && model.IsEnabled).ToList();
-            var isDefault = models.Any(model => ByokConfigHelper.BuildModelToken(model) == settings.PreferredModel);
+            var isDefault = models.Any(model => ByokConfigHelper.BuildModelToken(model) == settings.NewChatModel);
             var imageModel = settings.ImageGenerationProvider == endpoint.Id
                 ? settings.ImageGenerationModel ?? Loc.Get("ImageGen_ModelNewest")
                 : null;
             Connections.Add(new(endpoint, ExistingProfile(endpoint), models.Count, isDefault,
                 Manage, MakeConnectionDefaultAsync, card => DisconnectAsync(card.Endpoint), OpenUrl, imageModel));
         }
+        Agents?.RefreshRows();
         OnPropertyChanged(nameof(HasUsableConnections));
         OnPropertyChanged(nameof(ShowChatGptOffer));
         RefreshGitHub();
@@ -944,6 +983,10 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
                          || profile.Billing.Contains(Search, StringComparison.OrdinalIgnoreCase)
                          || profile.Notice.Contains(Search, StringComparison.OrdinalIgnoreCase))))
             Providers.Add(new(profile, !profile.IsChatGpt && connected.Contains(profile.Id), Select));
+        foreach (var agent in IsImageSetup ? [] : Agents?.Profiles(!string.IsNullOrWhiteSpace(Search)) ?? [])
+            if (string.IsNullOrWhiteSpace(Search) || agent.Name.Contains(Search, StringComparison.OrdinalIgnoreCase)
+                || agent.Description.Contains(Search, StringComparison.OrdinalIgnoreCase))
+                Providers.Add(new(agent, _store.Data.Settings.Agents.Any(item => ProviderProfile.AgentPrefix + item.Id == agent.Id), Select));
 
         ProviderGroups.Clear();
         foreach (var category in GalleryOrder)
@@ -972,7 +1015,11 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         IsImageSetup = false;
         RefreshProviders();
         IsDialogOpen = true;
+        _ = Agents?.LoadOffersAsync();
     }
+
+    [RelayCommand]
+    private void BackToGallery() => ResetWizard();
 
     [RelayCommand]
     private void CloseDialog() => IsDialogOpen = false;
@@ -1042,6 +1089,11 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         {
             IsDialogOpen = false;
             SignInGitHub();
+            return;
+        }
+        if (profile.IsAgent)
+        {
+            Agents?.Open(profile.Id[ProviderProfile.AgentPrefix.Length..]);
             return;
         }
         // A ChatGPT registration is for a user and workspace, not for the provider as a whole.
@@ -1310,6 +1362,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     private async Task SetGitHubDefaultAsync(string model)
     {
         _store.Data.Settings.PreferredModel = model;
+        _store.Data.Settings.DefaultAgentModel = null;
         await _store.SaveAsync();
         _saved();
         RefreshOverview(force: true);
@@ -1362,6 +1415,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             || GetUsableModels().FirstOrDefault(model => model.EndpointId == card.Endpoint.Id) is not { } model)
             return;
         settings.PreferredModel = ByokConfigHelper.BuildModelToken(model);
+        settings.DefaultAgentModel = null;
         await _store.SaveAsync();
         _saved();
         RefreshOverview(force: true);
@@ -1389,11 +1443,15 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         return accountId is not null && model is not null ? CopilotAccountSelection.For(accountId, model) : model;
     }
 
+    /// <summary>True when new chats have something to start on: an agent, or a working model.</summary>
+    private bool HasUsableDefault(string? excludingEndpointId = null) =>
+        _store.Data.Settings.DefaultAgentModel is not null || HasUsableModel(excludingEndpointId);
+
     /// <summary>
-    /// True when Lumi already has a working default: a signed-in GitHub Copilot account, or a
-    /// valid external model (other than <paramref name="excludingEndpointId"/>'s).
+    /// True when Lumi already has a working model, which its own features also need: a signed-in GitHub Copilot
+    /// account's, or a valid external one (other than <paramref name="excludingEndpointId"/>'s).
     /// </summary>
-    private bool HasUsableDefault(string? excludingEndpointId = null)
+    private bool HasUsableModel(string? excludingEndpointId = null)
     {
         var settings = _store.Data.Settings;
         var preferred = settings.PreferredModel;
@@ -1811,7 +1869,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             Error = Loc.Get("EasyConnect_StorageConsentRequired");
             return;
         }
-        var hadUsableDefault = HasUsableDefault(_reconnecting?.Id);
+        var hadUsableModel = HasUsableModel(_reconnecting?.Id);
         var skipModelCheck = SkipModelCheck;
         await RunAsync(async ct =>
         {
@@ -1955,9 +2013,11 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
                     && ByokConfigHelper.BuildModelToken(model) == settings.PreferredModel);
                 var lostDefault = settings.ByokModels.Any(model => model.EndpointId == endpoint.Id && !model.IsEnabled
                     && ByokConfigHelper.BuildModelToken(model) == settings.PreferredModel);
-                var becameDefault = !keepsCurrentDefault && (MakeDefault || !hadUsableDefault || lostDefault);
+                var becameDefault = !keepsCurrentDefault && (MakeDefault || !hadUsableModel || lostDefault);
                 if (becameDefault)
                     settings.PreferredModel = starterToken;
+                if (MakeDefault && !IsManaging)
+                    settings.DefaultAgentModel = null;
             }
             var imageModel = ApplyImageChoice(settings, endpoint.Id);
             await _store.SaveAsync();
@@ -1966,7 +2026,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             _pendingKey = null;
             var defaultChoice = selected.FirstOrDefault(choice => settings.ByokModels.Any(model =>
                 model.EndpointId == endpoint.Id && model.ModelId == choice.Id
-                && ByokConfigHelper.BuildModelToken(model) == settings.PreferredModel));
+                && ByokConfigHelper.BuildModelToken(model) == settings.NewChatModel));
             var chatChecked = !skipModelCheck;
             DoneText = IsImageSetup || starter is null
                 ? string.Format(Loc.Get("EasyConnect_DoneImages"), imageModel, SelectedName)
@@ -2114,6 +2174,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         if (_loginVM is not null)
             _loginVM.PropertyChanged -= OnLoginPropertyChanged;
         _operation?.Cancel();
+        Agents?.Dispose();
         _connections.Dispose();
         _oauth.Dispose();
         if (_ownsChatGpt)

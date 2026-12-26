@@ -842,11 +842,11 @@
             <Border Classes="ob-card" Margin="0,28,0,0" Padding="6,10">
               <ctrl:EasyConnectView x:Name="OnboardingEasyConnect" DataContext="{Binding EasyConnect}" />
             </Border>
-            <Border x:Name="ConnectStatus" Classes="ob-status" Classes.ready="{Binding CanLearn}" Margin="0,14,0,0">
+            <Border x:Name="ConnectStatus" Classes="ob-status" Classes.ready="{Binding CanChat}" Margin="0,14,0,0">
               <Grid ColumnDefinitions="Auto,*">
                 <Panel VerticalAlignment="Center">
-                  <PathIcon Data="{StaticResource Ob.Check}" IsVisible="{Binding CanLearn}" />
-                  <PathIcon Data="{StaticResource Ob.Info}" IsVisible="{Binding !CanLearn}" />
+                  <PathIcon Data="{StaticResource Ob.Check}" IsVisible="{Binding CanChat}" />
+                  <PathIcon Data="{StaticResource Ob.Info}" IsVisible="{Binding !CanChat}" />
                 </Panel>
                 <TextBlock Grid.Column="1" Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center"
                            TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextSecondary}"
@@ -1072,9 +1072,9 @@
                   <Border Classes="ob-divider" />
                   <Grid ColumnDefinitions="Auto,*">
                     <Ellipse Width="7" Height="7" VerticalAlignment="Center"
-                             Fill="{DynamicResource Brush.SuccessDefault}" IsVisible="{Binding CanLearn}" />
+                             Fill="{DynamicResource Brush.SuccessDefault}" IsVisible="{Binding CanChat}" />
                     <Ellipse Width="7" Height="7" VerticalAlignment="Center"
-                             Fill="{DynamicResource Brush.WarningDefault}" IsVisible="{Binding !CanLearn}" />
+                             Fill="{DynamicResource Brush.WarningDefault}" IsVisible="{Binding !CanChat}" />
                     <TextBlock Grid.Column="1" Classes="ob-row-caption" Margin="9,0,0,0" Text="{Binding AiStatus}" />
                   </Grid>
                   <Grid x:Name="ReadyApprovalLine" ColumnDefinitions="Auto,*">

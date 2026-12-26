@@ -26,7 +26,6 @@ public partial class ChatViewModel
 
     /// <summary>Why the chosen agent can't take the message, shown over the composer.</summary>
     public string? AgentNotice => !AgentRuntimeRegistry.IsAgentModel(SelectedModel) ? null
-        : IsModelBlockedByByokOnlyFlag(SelectedModel) ? Loc.Byok_Error_ByokOnly
         : RuntimeBlockReason(CurrentChat, SelectedModel, DraftRunOptions);
 
     private bool HasAgentChoices(Chat? chat) => _agentRuntimes.Available.Count > 0
@@ -61,6 +60,30 @@ public partial class ChatViewModel
     }
 
     /// <summary>
+    /// An agent was connected, updated or disconnected. A chat it works in finishes first, and goes on with what is there now.
+    /// </summary>
+    private void OnAgentsChanged()
+    {
+        foreach (var chatId in _sessionCache.Keys.ToArray())
+            if (_runtimeStates.GetValueOrDefault(chatId)?.Chat is { } chat && CachedSession(chatId) is { } session
+                && !ReferenceEquals(session.Service, _agentRuntimes.ForChat(chat).Service))
+                InvalidateSessionConfiguration(chat);
+        if (CurrentChat is null && AgentRuntimeRegistry.IsAgentModel(SelectedModel) && _agentRuntimes.ForModel(SelectedModel).Service is null)
+            RestoreDefaultModelSelection();
+        RebuildModelOptions();
+        OnPropertyChanged(nameof(AgentNotice));
+        ModelCatalogVersion++;
+        OnPropertyChanged(nameof(ModelCatalogVersion));
+    }
+
+    /// <summary>A new chat nobody said anything in starts on the new default.</summary>
+    internal void OnDefaultModelChanged()
+    {
+        if (CurrentChat is null)
+            RestoreDefaultModelSelection();
+    }
+
+    /// <summary>
     /// Copilot's runtime finds the skills, agents and connectors in folders for every agent, signed in or not. A chat that
     /// doesn't run on it can open before it is up.
     /// </summary>
@@ -87,25 +110,7 @@ public partial class ChatViewModel
 
     private async Task RefreshAgentModelsAsync(AgentRuntime owner)
     {
-        if (_dataStore.Data.Settings.UseBYOKOnly || owner.Service is not { } service)
-            return;
-        try
-        {
-            if (service.CachedModelCatalog is null)
-            {
-                if ((await service.GetModelsAsync()).Count == 0)
-                    return;
-            }
-            else if (!await service.RefreshModelCatalogAsync())
-                return;
-        }
-        catch (Exception ex)
-        {
-            // It may need a sign-in, which the first message to it asks for.
-            Trace.TraceWarning("[Chat] {0}'s models aren't available: {1}", owner.Name, ex.Message);
-            return;
-        }
-        if (_isDisposed)
+        if (!await AgentRuntimeRegistry.RefreshModelsAsync(owner) || _isDisposed)
             return;
         RebuildModelOptions();
         if (AgentRuntimeRegistry.RuntimeId(SelectedModel) == owner.Id)
@@ -142,6 +147,7 @@ public partial class ChatViewModel
 
         // Evicting an idle CLI must not evict the choices the user can make before resuming.
         runtime.AgentModels = options.Models;
+        AgentRuntimeRegistry.Remember(_agentRuntimes.ForChat(chat), options.Models ?? new Dictionary<string, string>());
         _agentEfforts[_agentRuntimes.ForChat(chat).Selection(options.CurrentModel)] = options.Efforts;
         if (CurrentChat == chat)
         {

@@ -115,8 +115,8 @@ class Program
     internal static bool BrowserNativeHarnessKeepOpen { get; private set; }
     internal static string? BrowserNativeHarnessOutput { get; private set; }
 
-    /// <summary>The Copilot model that answers for Antigravity's in this run.</summary>
-    internal static string? AntigravityCopilotModel { get; private set; }
+    /// <summary>The Copilot model that answers for Claude's and Gemini's in this run.</summary>
+    internal static string? AgentsCopilotModel { get; private set; }
     internal static Qa.QaSmokeOptions? QaSmokeOptions { get; private set; }
 #endif
 
@@ -221,12 +221,12 @@ class Program
             SkipOnboarding = true;
         }
 
-        var antigravityIndex = Array.FindIndex(args, value => value.Equals("--antigravity-on-copilot", StringComparison.OrdinalIgnoreCase));
-        if (antigravityIndex >= 0)
+        var agentsIndex = Array.FindIndex(args, value => value.Equals("--agents-on-copilot", StringComparison.OrdinalIgnoreCase));
+        if (agentsIndex >= 0)
         {
-            AntigravityCopilotModel = args.ElementAtOrDefault(antigravityIndex + 1) is { } model && !model.StartsWith("--", StringComparison.Ordinal)
+            AgentsCopilotModel = args.ElementAtOrDefault(agentsIndex + 1) is { } model && !model.StartsWith("--", StringComparison.Ordinal)
                 ? model : "gpt-6-luna";
-            EnsureIsolatedHarnessAppDataDir("antigravity");
+            EnsureIsolatedHarnessAppDataDir("agents");
         }
 
         BrowserNativeHarnessEnabled = args.Contains("--test-browser-native", StringComparer.OrdinalIgnoreCase);

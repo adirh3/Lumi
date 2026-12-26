@@ -155,16 +155,22 @@ internal sealed partial class AcpAgentSession
         decision is PermissionDecisionReject { Feedback: { Length: > 0 } feedback } ? feedback : "The user isn't there to allow it.";
 
     // Lumi decides about its own tools when they reach it.
-    private Task<PermissionDecision> DecideAsync(Turn turn, string id, AcpToolCall call) => call.Server == AcpToolServer.Name
-        ? Task.FromResult(PermissionDecision.ApproveOnce()) : DecideAsync(turn, call.ToPermissionRequest(id, _owner.Name));
+    private async Task<PermissionDecision> DecideAsync(Turn turn, string id, AcpToolCall call)
+    {
+        PermissionDecision decision = PermissionDecision.ApproveOnce();
+        foreach (var request in call.Server == AcpToolServer.Name ? [] : call.ToPermissionRequests(id, _owner.Name))
+            if (!Allows(decision = await DecideAsync(turn, request, call.Unclear is not null).ConfigureAwait(false)))
+                break;
+        return decision;
+    }
 
     /// <summary>Settles a request as Copilot's runtime does: by the rules, else by the chat's mode, else by a person.</summary>
-    private async Task<PermissionDecision> DecideAsync(Turn turn, PermissionRequest request)
+    private async Task<PermissionDecision> DecideAsync(Turn turn, PermissionRequest request, bool isUnclear = false)
     {
         var id = Guid.NewGuid().ToString("N");
         AcpApprovals.Verdict verdict;
         lock (_gate)
-            verdict = _approvals.Check(request);
+            verdict = _approvals.Check(request, isUnclear);
         switch (verdict)
         {
             case AcpApprovals.Verdict.Allow:

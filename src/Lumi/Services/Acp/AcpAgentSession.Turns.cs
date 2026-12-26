@@ -77,10 +77,14 @@ internal sealed partial class AcpAgentSession
             case "current_mode_update":
                 _mode = (string?)update["currentModeId"];
                 break;
+            case "async_task_spawned" or "async_task_state_update":
+                lock (_gate)
+                    HearTask(update);
+                break;
             default:
                 lock (_gate)
                     if (!HearCommand(update))
-                        (_turn ?? ((string?)update["sessionUpdate"] is "agent_message_chunk" or "agent_thought_chunk" or "tool_call" ? Wake() : null))
+                        (_turn ?? (!_tellsOfTasks && (string?)update["sessionUpdate"] is "agent_message_chunk" or "agent_thought_chunk" or "tool_call" ? Wake() : null))
                             ?.Story.Update(update);
                 break;
         }
@@ -116,6 +120,7 @@ internal sealed partial class AcpAgentSession
         var prompt = await DescribeAsync(options, cancellationToken).ConfigureAwait(false);
         var echo = new UserMessageEvent { Id = Guid.NewGuid(), Data = new() { Content = options.Prompt } };
         Turn turn;
+        var steers = false;
         lock (_gate)
         {
             if (!IsConnected)
@@ -129,7 +134,11 @@ internal sealed partial class AcpAgentSession
             else if (!Capabilities.CanSteer)
                 throw new InvalidOperationException(Loc.Remote_ChatAlreadyStartingTurn);
             else if ((turn = _turn).Unanswered > 0)
-                turn.Steers.Enqueue(echo);
+            {
+                steers = _steersByRequest;
+                if (!steers)
+                    turn.Steers.Enqueue(echo);
+            }
             else if (turn.Outcome is null)
                 turn.Story.TakeIn(echo); // It is at work by itself.
             else
@@ -146,6 +155,8 @@ internal sealed partial class AcpAgentSession
         {
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, turn.Stopping);
             await EnsureStartedAsync(stopping.Token).ConfigureAwait(false);
+            if (steers && await SteerAsync(turn, echo, prompt, stopping.Token).ConfigureAwait(false))
+                return (echo.Id.ToString(), turn);
             reply = await PromptAsync(turn, prompt).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -157,6 +168,37 @@ internal sealed partial class AcpAgentSession
         }
         _ = HoldOpenAsync(turn, () => FollowAsync(turn, reply));
         return (echo.Id.ToString(), turn);
+    }
+
+    /// <summary>
+    /// Gives the agent a message to take into the work it does, which its answer to that work then covers. False when it was
+    /// done just then, and the message is a prompt like any other.
+    /// </summary>
+    private async Task<bool> SteerAsync(Turn turn, UserMessageEvent message, JsonArray prompt, CancellationToken ct)
+    {
+        var isTaken = false;
+        await RequestAsync("_session/steering", new()
+        {
+            ["sessionId"] = SessionId, ["prompt"] = prompt.DeepClone(),
+            ["_meta"] = new JsonObject { ["steering"] = new JsonObject { ["idleBehavior"] = "promptRequired" } }
+        }, ct, answer =>
+        {
+            lock (_gate)
+            {
+                if (isTaken = (string?)answer["outcome"] == "injected")
+                {
+                    turn.Unanswered--;
+                    turn.Story.TakeIn(message);
+                    return;
+                }
+                turn.Story.Continue();
+                Emit(message);
+            }
+        }).ConfigureAwait(false);
+        if (isTaken)
+            lock (_gate)
+                LetGo(turn);
+        return isTaken;
     }
 
     /// <summary>
@@ -255,6 +297,7 @@ internal sealed partial class AcpAgentSession
         // An agent that can't be steered gets one prompt at a time.
         if (!Capabilities.CanSteer)
             await turn.Floor.WaitAsync(turn.Stopping).ConfigureAwait(false);
+        _hasConversation = true;
         return await _connection!.SendAsync("session/prompt", new() { ["sessionId"] = SessionId, ["prompt"] = prompt }, turn.Stopping,
             answer => OnAnswered(turn, answer)).ConfigureAwait(false);
     }
@@ -351,6 +394,12 @@ internal sealed partial class AcpAgentSession
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await _connection!.NotifyAsync("session/cancel", new() { ["sessionId"] = SessionId }, limit.Token).ConfigureAwait(false);
+            string[] commands;
+            lock (_gate)
+                commands = _tellsOfTasks ? [.. _commands.Keys] : [];
+            // Its cancel only ends the turn.
+            foreach (var command in commands)
+                await RequestAsync("_session/async_task/stop", new() { ["sessionId"] = SessionId, ["asyncTaskId"] = command }, limit.Token).ConfigureAwait(false);
             await AcknowledgedAsync().WaitAsync(limit.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -395,7 +444,7 @@ internal sealed partial class AcpAgentSession
                 lock (_gate)
                 {
                     // A message sent meanwhile is answered when all of the work is done.
-                    if (turn.Outcome is null ? !turn.Story.IsOver(_owner.Quiet, turn.Refusals.Count > 0) : turn.Unanswered > 0)
+                    if (turn.Outcome is null ? _tellsOfTasks || !turn.Story.IsOver(_owner.Quiet, turn.Refusals.Count > 0) : turn.Unanswered > 0)
                         continue;
                     turn.Outcome ??= "end_turn";
                     NoteRefusals(turn);
@@ -420,13 +469,35 @@ internal sealed partial class AcpAgentSession
         if ((string?)update["status"] is "completed" or "failed")
         {
             _commands.Remove(id);
-            if (AcpTurn.Output(update.AsObject()) is { Length: > 0 } output)
+            if (AcpTurn.Output(update.AsObject(), isCommand: true) is { Length: > 0 } output)
                 Emit(new ToolExecutionProgressEvent { Data = new() { ToolCallId = command.Id, ProgressMessage = output } });
             // The agent is told as well, and goes to work on it once it has thought about it.
             if (_turn is null)
                 Wake();
         }
         return true;
+    }
+
+    /// <summary>Takes in what an agent says of work that goes on by itself: a command in the background, or a turn nobody asked for.</summary>
+    private void HearTask(JsonNode update)
+    {
+        var id = (string?)update["asyncTaskId"] ?? "";
+        var isOver = (string?)update["state"] is "completed" or "failed" or "stopped";
+        if (id.StartsWith("autonomous-turn-", StringComparison.Ordinal))
+        {
+            if (!isOver && _turn is null)
+                Wake();
+            else if (isOver && _turn is { Unanswered: 0 } turn)
+                turn.Outcome ??= "end_turn";
+        }
+        else if (!isOver)
+        {
+            // Its call is over once it runs.
+            if ((string?)update["toolCallId"] is { } call && _turn?.Story.CommandOf(call) is { } command)
+                _commands[id] = command;
+        }
+        else if (_commands.Remove(id, out var ended) && (string?)update["summary"] is { Length: > 0 } summary)
+            Emit(new ToolExecutionProgressEvent { Data = new() { ToolCallId = ended.Id, ProgressMessage = summary } });
     }
 
     public IReadOnlyCollection<string> KeptCommandIds => [.. Commands().Select(static command => command.Id)];

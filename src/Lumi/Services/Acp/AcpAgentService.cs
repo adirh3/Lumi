@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services.Discover;
 using Microsoft.Copilot;
 
 namespace Lumi.Services.Acp;
@@ -13,15 +14,17 @@ namespace Lumi.Services.Acp;
 /// </summary>
 internal sealed class AcpAgentService : IAgentService
 {
-    private readonly string _executable;
+    private readonly string _command;
     private readonly string[] _arguments;
+    private string _executable;
     private readonly Lock _modelGate = new();
     private Task<ModelCatalogSnapshot>? _modelRead;
     private string? _modelSession;
 
-    public AcpAgentService(string executable, params string[] arguments)
+    /// <param name="command">A file, or the name of a program on the PATH.</param>
+    public AcpAgentService(string command, params string[] arguments)
     {
-        (_executable, _arguments) = (executable, arguments);
+        (_command, _executable, _arguments) = (command, command, arguments);
         Catalog = new(ct =>
         {
             // Whoever asks during a read gets what it finds.
@@ -35,9 +38,13 @@ internal sealed class AcpAgentService : IAgentService
 
     /// <summary>Holds the chats' connectors, which only borrow their tools to the agent.</summary>
     public IAgentService? ConnectorHost { get; init; }
-    public Func<string>? SignInMessage { get; init; }
     public ModelCatalogCache Catalog { get; init; }
+
+    /// <summary>What the agent's process gets on top of Lumi's own environment.</summary>
     public IReadOnlyDictionary<string, string>? Environment { get; init; }
+
+    /// <summary>Ways to sign in that the agent names, but that take what Lumi has no place for.</summary>
+    public string[] UnofferedSignIns { get; init; } = [];
 
     /// <summary>The agent's mode that asks before every command, edit and connector call.</summary>
     public string? AskMode { get; init; }
@@ -53,15 +60,19 @@ internal sealed class AcpAgentService : IAgentService
 
     /// <summary>
     /// Arguments that have the agent ask about everything it does, reading included. They hold for the whole process, and
-    /// a chat that leaves routine work to the agent's reviewer runs without them.
+    /// a chat that leaves routine work to the agent's reviewer runs without them. None are needed when
+    /// <see cref="DescribeSession"/> says it.
     /// </summary>
     public Func<string[]>? AskAboutEverything { get; init; }
 
+    /// <summary>Extensions of ACP that Lumi understands, as the agent is told of them.</summary>
+    public Func<JsonObject> ClientCapabilities { get; init; } = static () => [];
+
     /// <summary>
-    /// The <c>_meta</c> that gives a session its instructions and tools natively, from the agent's capabilities and the
-    /// instructions. Without one the instructions go ahead of the first message.
+    /// What the vendor's <c>_meta</c> tells a session, from the agent's capabilities, the instructions, and whether it is to
+    /// ask about everything. Without one, and without ACP's own field for them, the instructions go ahead of the first message.
     /// </summary>
-    public Func<JsonNode, string, JsonObject?>? DescribeSession { get; init; }
+    public Func<JsonNode, string, bool, JsonObject?>? DescribeSession { get; init; }
 
     /// <summary>Reads the agent's own tools, by name and arguments; null for one it doesn't know.</summary>
     public Func<string, JsonObject, AcpToolCall?>? ReadTool { get; init; }
@@ -87,9 +98,9 @@ internal sealed class AcpAgentService : IAgentService
     public Task ConnectAsync(CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        IsConnected = File.Exists(_executable);
-        if (!IsConnected)
-            throw new FileNotFoundException(Loc.Status_ConnectionFailedShort, _executable);
+        var file = CommandLocator.Find(_command);
+        IsConnected = file is not null;
+        _executable = file ?? throw new FileNotFoundException(Loc.Status_ConnectionFailedShort, _command);
         return Task.CompletedTask;
     }
 
@@ -107,14 +118,24 @@ internal sealed class AcpAgentService : IAgentService
 
     /// <summary>
     /// ACP tells an agent's models, and each one's efforts, only in a session. This one is never prompted, and is opened
-    /// again the next time, since an agent may keep even an empty conversation.
+    /// again the next time from an agent that keeps even an empty conversation.
     /// </summary>
     private async Task<ModelCatalogSnapshot> ReadModelsAsync()
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var known = _modelSession;
         _modelSession = null;
-        await using var session = await OpenAsync(known, new CreateSessionOptions { WorkingDirectory = Path.GetTempPath() }, limit.Token).ConfigureAwait(false);
+        var options = new CreateSessionOptions { WorkingDirectory = Path.GetTempPath() };
+        IAgentSession opened;
+        try
+        {
+            opened = await OpenAsync(known, options, limit.Token).ConfigureAwait(false);
+        }
+        catch (AcpException) when (known is not null)
+        {
+            opened = await OpenAsync(null, options, limit.Token).ConfigureAwait(false);
+        }
+        await using var session = opened;
         var start = session.ModelOptions;
         Task StartOverAsync() => session.SetModelAsync(start?.CurrentModel, new() { ReasoningEffort = start?.Efforts.Current }, limit.Token);
         List<ModelInfo> models = [];
@@ -122,16 +143,31 @@ internal sealed class AcpAgentService : IAgentService
         {
             // A model can keep the effort of the one before it, which in a new chat is the one the agent starts on.
             if (session.ModelOptions!.Efforts.Current != start!.Efforts.Current)
-                await StartOverAsync().ConfigureAwait(false);
-            await session.SetModelAsync(id, new(), limit.Token).ConfigureAwait(false);
+                await TryAsync(StartOverAsync()).ConfigureAwait(false);
+            if (!await TryAsync(session.SetModelAsync(id, new(), limit.Token)).ConfigureAwait(false))
+                continue;
             var efforts = session.ModelOptions.Efforts;
             models.Add(new() { Id = id, Name = name, SupportedReasoningEfforts = [.. efforts.Available], DefaultReasoningEffort = efforts.Current });
         }
         // The next read may find the session as this one leaves it.
-        await StartOverAsync().ConfigureAwait(false);
-        if (session.Capabilities.CanResume)
+        if (await TryAsync(StartOverAsync()).ConfigureAwait(false) && session.Capabilities.CanResume)
             _modelSession = session.SessionId;
         return new(models, ModelCatalogCache.Empty);
+
+        // An agent can list a model it won't run, or fetch a newer list meanwhile.
+        async Task<bool> TryAsync(Task choice)
+        {
+            try
+            {
+                await choice.ConfigureAwait(false);
+                return true;
+            }
+            catch (InvalidOperationException ex) when (ex is not AcpClosedException)
+            {
+                Trace.TraceInformation("[ACP] {0} doesn't take a model it lists: {1}", Name, ex.Message);
+                return false;
+            }
+        }
     }
 
     public Task<Microsoft.Copilot.Rpc.AccountGetQuotaResult?> GetAccountQuotaAsync(CancellationToken ct = default) =>
@@ -175,7 +211,7 @@ internal sealed class AcpAgentService : IAgentService
 
     public Process Start(string? folder, bool asksAboutEverything)
     {
-        var start = new ProcessStartInfo(_executable)
+        var start = new ProcessStartInfo(_executable, asksAboutEverything ? [.. _arguments, .. AskAboutEverything!()] : _arguments)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -186,15 +222,37 @@ internal sealed class AcpAgentService : IAgentService
             StandardInputEncoding = new UTF8Encoding(false),
             StandardOutputEncoding = Encoding.UTF8
         };
-        foreach (var arg in asksAboutEverything ? [.. _arguments, .. AskAboutEverything!()] : _arguments)
-            start.ArgumentList.Add(arg);
-        if (Environment is not null)
-        {
-            start.Environment.Clear();
-            foreach (var (key, value) in Environment)
-                start.Environment[key] = value;
-        }
+        foreach (var (key, value) in Environment ?? new Dictionary<string, string>())
+            start.Environment[key] = value;
         UnixShellPath.ApplyTo(start);
         return Process.Start(start) ?? throw new InvalidOperationException(Loc.Status_ConnectionFailedShort);
+    }
+
+    /// <summary>Runs the agent's command in a terminal the user sees. Null when that doesn't tell when the command is over.</summary>
+    /// <param name="arguments">What it takes besides its usual ones.</param>
+    public Process? OpenTerminal(IReadOnlyList<string> arguments)
+    {
+        string[] all = [.. _arguments, .. arguments];
+        if (OperatingSystem.IsWindows())
+        {
+            // A console program that an app without a console starts has a window of its own.
+            var start = new ProcessStartInfo(_executable, all) { UseShellExecute = false };
+            foreach (var (key, value) in Environment ?? new Dictionary<string, string>())
+                start.Environment[key] = value;
+            return Process.Start(start);
+        }
+
+        static string Quote(string text) => $"'{text.Replace("'", "'\\''")}'";
+        var script = Path.Combine(Path.GetTempPath(), $"lumi-sign-in-{Guid.NewGuid():N}.command");
+        File.WriteAllText(script, string.Join('\n', ["#!/bin/sh", "rm -- \"$0\"",
+            .. (Environment ?? new Dictionary<string, string>()).Select(static item => $"export {item.Key}={Quote(item.Value)}"),
+            $"exec {string.Join(' ', all.Prepend(_executable).Select(Quote))}", ""]));
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        string[][] terminals = OperatingSystem.IsMacOS() ? [["open", "-a", "Terminal"]]
+            : [["x-terminal-emulator", "-e"], ["gnome-terminal", "--"], ["konsole", "-e"], ["xfce4-terminal", "-x"], ["xterm", "-e"]];
+        if (terminals.FirstOrDefault(static terminal => CommandLocator.IsAvailable(terminal[0])) is not { } terminal)
+            throw new InvalidOperationException(Loc.Get("AgentConnect_NoTerminal", string.Join(' ', all.Prepend(_executable).Select(Quote))));
+        using var opened = Process.Start(terminal[0], [.. terminal[1..], script]);
+        return null;
     }
 }

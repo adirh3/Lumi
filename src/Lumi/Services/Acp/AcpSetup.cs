@@ -37,7 +37,7 @@ internal static class AcpSetup
                 + string.Join('\n', skills.Catalog.Select(static skill => $"- {skill.Name}: {skill.Description}")));
         if (text.Length > 0)
             Section("Your tools in this session", $"""
-                Lumi's tools come from the `{AcpToolServer.Name}` MCP server, so their names may carry a prefix: `ask_question` can be `mcp_{AcpToolServer.Name}_ask_question`. Use Lumi's `ask_question` or `ask_input`, never a question tool of your own, to ask the user something, and Lumi's `manage_jobs`, never a scheduler of your own, for what should happen later. {(canDelegate ? "Lumi's `task` runs sub-agents; yours are switched off. They use your model by themselves, so whatever is said above, don't look up its id and leave `model` out unless another one was chosen." : "You have no sub-agents.")}
+                Lumi's tools come from the `{AcpToolServer.Name}` MCP server, so their names may carry a prefix: `ask_question` can be `mcp_{AcpToolServer.Name}_ask_question`. For these, never use a tool of your own, which knows nothing of this app: `ask_question` or `ask_input` to ask the user something, `manage_jobs` for what should happen later{(skills.Catalog.Count > 0 ? ", `skill` to load a skill" : "")}{(canDelegate ? ", `task` for sub-agents" : "")}. {(canDelegate ? "Sub-agents use your model by themselves, so whatever is said above, don't look up its id and leave `model` out unless another one was chosen." : "You have no sub-agents.")}
                 Where these instructions name a built-in tool you don't have (`powershell`, `view`, `edit`, `web_search`), use your own tool for the same work, and skip advice about parameters yours lacks.
                 """);
         return text.ToString();

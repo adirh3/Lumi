@@ -391,6 +391,7 @@ internal static class RemoteProjector
             IsInviteDismissed = settings.InviteDismissed,
             ChatId = chatId,
             Model = settings.Model,
+            DefaultModel = store.Data.Settings.PreferredModel,
             Profile = BuildCompanionProfile(),
             Photo = MyLumiProfile.Current.RemoteThumbnail,
         };
@@ -1030,7 +1031,7 @@ internal static class RemoteProjector
             UserName = settings.UserName ?? "",
             NewChat = includeNewChat && chatVm is not null ? BuildNewChatExperience(dataStore, chatVm) : null,
             IsDarkTheme = settings.IsDarkTheme,
-            PreferredModel = settings.PreferredModel,
+            PreferredModel = settings.NewChatModel,
             ReasoningEffort = settings.ReasoningEffort,
             SendWithEnter = settings.SendWithEnter,
             ShowToolCalls = settings.ShowToolCalls,

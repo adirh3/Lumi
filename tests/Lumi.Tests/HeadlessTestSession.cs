@@ -34,10 +34,11 @@ internal sealed class HeadlessTestSession : IDisposable
             AvaloniaTestIsolationLevel.PerTest));
     }
 
-    public Task Dispatch(Action action, CancellationToken cancellationToken)
+    public Task Dispatch(Action action, CancellationToken cancellationToken) => Dispatch(() =>
     {
-        return _inner.Dispatch(action, cancellationToken);
-    }
+        action();
+        return Task.CompletedTask;
+    }, cancellationToken);
 
     // Avalonia has no Func<Task> overload: forwarding it directly returns Task<Task> as Task.
     // Select the async generic overload so the dispatcher pumps and propagates the whole operation.
@@ -45,7 +46,15 @@ internal sealed class HeadlessTestSession : IDisposable
     {
         return _inner.Dispatch<int>(async () =>
         {
-            await action();
+            try
+            {
+                await action();
+            }
+            finally
+            {
+                // This thread ends with the test, and with it a connection that a page started on it.
+                await TestCopilot.ConnectedAsync();
+            }
             return 0;
         }, cancellationToken);
     }

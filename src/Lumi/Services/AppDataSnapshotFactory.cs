@@ -76,6 +76,8 @@ internal static class AppDataSnapshotFactory
                 McpRegistryUrls = settings.McpRegistryUrls is null ? [] : [.. settings.McpRegistryUrls],
                 ContextWindowTier = settings.ContextWindowTier,
                 ChatGptHostId = settings.ChatGptHostId,
+                Agents = [.. settings.Agents],
+                DefaultAgentModel = settings.DefaultAgentModel,
                 ByokEndpoints = settings.ByokEndpoints
                     .Select(e => new ByokEndpoint
                     {

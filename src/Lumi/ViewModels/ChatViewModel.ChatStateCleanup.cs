@@ -157,6 +157,7 @@ public partial class ChatViewModel
         foreach (var observer in _runtimeObservers)
             observer.Dispose();
         _runtimeObservers.Clear();
+        _agentRuntimes.Changed -= OnAgentsChanged;
 
         // Detach the title-tracking subscription from the chat model. The chat outlives this surface
         // (it stays in DataStore.Data.Chats and MainViewModel keeps a running-state PropertyChanged

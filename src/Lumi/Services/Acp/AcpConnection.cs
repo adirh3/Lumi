@@ -29,6 +29,7 @@ internal sealed class AcpConnection : IAsyncDisposable
     private readonly ConcurrentDictionary<int, (TaskCompletionSource<JsonNode> Answer, Action<JsonNode>? Answered)> _replies = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly Lazy<Task> _ended;
+    private readonly Queue<string> _complaints = [];
     private volatile Exception? _closed;
     private int _nextId;
 
@@ -40,6 +41,17 @@ internal sealed class AcpConnection : IAsyncDisposable
         _notified = notified;
         _requested = requested;
         _ended = new(EndAsync);
+        process.ErrorDataReceived += (_, line) =>
+        {
+            lock (_complaints)
+            {
+                // What npx says about itself comes last, and would hide why the agent it runs stopped.
+                if (!string.IsNullOrWhiteSpace(line.Data) && !line.Data.StartsWith("npm notice", StringComparison.Ordinal))
+                    _complaints.Enqueue(line.Data.Trim());
+                if (_complaints.Count > 4)
+                    _complaints.Dequeue();
+            }
+        };
         process.BeginErrorReadLine();
         // .NET tells of this under a lock that disposing of the process needs too.
         process.Exited += (_, _) => Task.Run(exited);
@@ -48,6 +60,19 @@ internal sealed class AcpConnection : IAsyncDisposable
     }
 
     public bool IsOpen => _closed is null && !_process.HasExited;
+
+    /// <summary>What the agent said was something else than this protocol.</summary>
+    public bool WasUnreadable => _closed is InvalidDataException;
+
+    /// <summary>The last lines the program wrote for people rather than for Lumi.</summary>
+    public string Complaints
+    {
+        get
+        {
+            lock (_complaints)
+                return ToolDisplayHelper.NormalizeDisplayText(string.Join('\n', _complaints))!;
+        }
+    }
 
     public async Task<JsonNode> RequestAsync(string method, JsonObject parameters, CancellationToken ct, Action<JsonNode>? answered = null) =>
         await (await SendAsync(method, parameters, ct, answered).ConfigureAwait(false)).WaitAsync(ct).ConfigureAwait(false);

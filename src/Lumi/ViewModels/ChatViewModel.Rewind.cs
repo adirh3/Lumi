@@ -155,12 +155,9 @@ public partial class ChatViewModel : IMessageEdit
     /// session rebuild is already pending.
     /// </summary>
     private bool EditResumesSession(Chat chat, string? model)
-    {
-        var route = ResolveModelRouteForChat(model);
-        return !_pendingSessionInvalidations.Contains(chat.Id)
-            && !route.IsInvalidByok
-            && (!_dataStore.Data.Settings.UseBYOKOnly || route.IsByok);
-    }
+        => !_pendingSessionInvalidations.Contains(chat.Id)
+            && !ResolveModelRouteForChat(model).IsInvalidByok
+            && !IsModelBlockedByByokOnlyFlag(model);
 
     /// <summary>
     /// A model picked while editing is the one the edit is sent with. When it moves the edit into or out

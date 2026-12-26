@@ -328,22 +328,14 @@ public partial class ChatViewModel
     private void SyncModelOptions(ObservableCollection<ModelOption> options, IEnumerable<string> modelIds)
     {
         ModelOptionCatalog.SyncOptions(options, modelIds, _dataStore.Data.Settings, _modelOptionMetadata);
-        // An agent names its own models, and an open session may name ones its list doesn't have.
         var sessionModels = CurrentChat is { } chat ? _runtimeStates.GetValueOrDefault(chat.Id)?.AgentModels : null;
         foreach (var option in options)
         {
             if (!AgentRuntimeRegistry.IsAgentModel(option.Id))
                 continue;
-            var owner = _agentRuntimes.ForModel(option.Id);
-            option.ProviderName = owner.GroupName;
-            if (AgentRuntimeRegistry.ModelId(option.Id) is { } id)
-            {
-                var info = _agentRuntimes.ModelInfoFor(option.Id);
-                option.DisplayName = sessionModels?.GetValueOrDefault(id) ?? info?.Name ?? option.DisplayName;
+            ModelOptionCatalog.NameAgentModel(option, _agentRuntimes, sessionModels);
+            if (AgentRuntimeRegistry.ModelId(option.Id) is not null)
                 option.SupportsReasoning = EffortsFor(option.Id)?.Available.Length > 0;
-            }
-            else
-                option.DisplayName = owner.Name;
         }
     }
 

@@ -117,6 +117,7 @@ $isolatedClasses = @(
     "Lumi.Tests.AcpConnectorTests",
     "Lumi.Tests.AcpSessionTests",
     "Lumi.Tests.AcpSubagentTests",
+    "Lumi.Tests.AgentConnectTests",
     "Lumi.Tests.CopilotAcpIntegrationTests"
 ) | Where-Object { $classes -contains $_ }
 $batchedClasses = @($classes | Where-Object { $_ -notin $isolatedClasses })

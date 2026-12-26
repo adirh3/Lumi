@@ -1891,12 +1891,12 @@
           <sc:StrataSetting Header="{loc:Str Setting_PreferredModel}" Description="{loc:Str SettingDesc_PreferredModel}"
                             IsModified="{Binding IsDefaultModelSelectionModified}">
             <sc:StrataModelPicker Width="300"
-                                  Models="{Binding ModelOptions}"
-                                  PickerOpenedCommand="{Binding RefreshModelCatalogCommand}"
-                                  SelectedModel="{Binding PreferredModel, Mode=TwoWay}"
-                                  QualityLevels="{Binding QualityLevels}"
+                                  Models="{Binding DefaultModelOptions}"
+                                  PickerOpenedCommand="{Binding RefreshDefaultModelsCommand}"
+                                  SelectedModel="{Binding DefaultModel, Mode=TwoWay}"
+                                  QualityLevels="{Binding DefaultQualityLevels}"
                                   SelectedQuality="{Binding SelectedQuality, Mode=TwoWay}"
-                                  ContextWindowTiers="{Binding ContextWindowTiers}"
+                                  ContextWindowTiers="{Binding DefaultContextWindowTiers}"
                                   SelectedContextWindowTier="{Binding SelectedContextWindowTier, Mode=TwoWay}">
               <sc:StrataModelPicker.ModelItemTemplate>
                 <DataTemplate x:DataType="vm:ModelOption">

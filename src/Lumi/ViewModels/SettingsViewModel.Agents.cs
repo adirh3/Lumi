@@ -1,0 +1,79 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.Input;
+using Lumi.Services;
+
+namespace Lumi.ViewModels;
+
+// Chats can also run on agents that have an account of their own. Lumi's AI features can't, so what new chats start on is
+// kept apart from the preferred model.
+public partial class SettingsViewModel
+{
+    private readonly AgentRuntimeRegistry _agentRuntimes;
+
+    /// <summary>The models a new chat can start on: the accounts' and the agents'.</summary>
+    public ObservableCollection<ModelOption> DefaultModelOptions { get; } = [];
+    public string[]? DefaultQualityLevels => StartsOnAgent ? null : QualityLevels;
+    public string[]? DefaultContextWindowTiers => StartsOnAgent ? null : ContextWindowTiers;
+    private bool StartsOnAgent => _dataStore.Data.Settings.DefaultAgentModel is not null;
+
+    /// <summary>What new chats start on was changed from or to an agent.</summary>
+    internal event Action? DefaultAgentChanged;
+
+    /// <summary>The model new chats start on.</summary>
+    public string DefaultModel
+    {
+        get => _dataStore.Data.Settings.NewChatModel;
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return;
+            var isAgent = AgentRuntimeRegistry.IsAgentModel(value);
+            if (!isAgent)
+                PreferredModel = value;
+            SetDefaultAgent(isAgent ? value : null);
+        }
+    }
+
+    internal void SetDefaultAgent(string? model)
+    {
+        if (_dataStore.Data.Settings.DefaultAgentModel == model)
+            return;
+        _dataStore.Data.Settings.DefaultAgentModel = model;
+        Save();
+        NotifyDefaultModelChanged();
+        DefaultAgentChanged?.Invoke();
+    }
+
+    internal void NotifyDefaultModelChanged()
+    {
+        RebuildDefaultModelOptions();
+        OnPropertyChanged(nameof(DefaultModel));
+        OnPropertyChanged(nameof(DefaultQualityLevels));
+        OnPropertyChanged(nameof(DefaultContextWindowTiers));
+        NotifyModified();
+    }
+
+    /// <summary>Reads the accounts' and the agents' models again, as the default is about to be chosen.</summary>
+    [RelayCommand]
+    private Task RefreshDefaultModelsAsync()
+    {
+        return Task.WhenAll([RefreshModelCatalogAsync(), .. _agentRuntimes.Available.Select(ReadAsync)]);
+
+        async Task ReadAsync(AgentRuntime agent)
+        {
+            if (await AgentRuntimeRegistry.RefreshModelsAsync(agent))
+                RebuildDefaultModelOptions();
+        }
+    }
+
+    private void RebuildDefaultModelOptions()
+    {
+        // A pick stays listed while its agent has yet to name its models.
+        var agents = _agentRuntimes.Available.SelectMany(static agent => agent.DraftSelections());
+        if (_dataStore.Data.Settings.DefaultAgentModel is { } picked)
+            agents = agents.Append(picked);
+        ModelOptionCatalog.SyncOptions(DefaultModelOptions, [.. AvailableModels, .. agents.Distinct()], _dataStore.Data.Settings, _modelOptionMetadata);
+        foreach (var option in DefaultModelOptions.Where(static option => AgentRuntimeRegistry.IsAgentModel(option.Id)))
+            ModelOptionCatalog.NameAgentModel(option, _agentRuntimes);
+    }
+}

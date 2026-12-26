@@ -443,6 +443,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
             var settings = _dataStore.Data.Settings;
             string? FromParentOr(string? parentValue, string? setting)
                 => string.IsNullOrWhiteSpace(parentValue) ? setting : parentValue;
+            var chatModel = string.IsNullOrWhiteSpace(model) ? FromParentOr(parentChat?.LastModelUsed, settings.NewChatModel) : model.Trim();
             var chat = new Chat
             {
                 Title = resolvedTitle,
@@ -454,12 +455,11 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 AgentId = lumi?.Id,
                 SdkAgentName = string.IsNullOrWhiteSpace(agent) ? parentChat?.SdkAgentName : null,
                 ActiveSkillIds = skillIds,
-                LastModelUsed = string.IsNullOrWhiteSpace(model)
-                    ? FromParentOr(parentChat?.LastModelUsed, settings.PreferredModel)
-                    : model.Trim(),
-                LastReasoningEffortUsed = string.IsNullOrWhiteSpace(reasoningEffort)
-                    ? FromParentOr(parentChat?.LastReasoningEffortUsed, settings.ReasoningEffort)
-                    : reasoningEffort.Trim(),
+                LastModelUsed = chatModel,
+                // An agent's model has efforts of its own.
+                LastReasoningEffortUsed = !string.IsNullOrWhiteSpace(reasoningEffort) ? reasoningEffort.Trim()
+                    : !AgentRuntimeRegistry.IsAgentModel(chatModel) ? FromParentOr(parentChat?.LastReasoningEffortUsed, settings.ReasoningEffort)
+                    : chatModel == parentChat?.LastModelUsed ? parentChat?.LastReasoningEffortUsed : null,
                 LastContextWindowTierUsed = FromParentOr(parentChat?.LastContextWindowTierUsed, settings.ContextWindowTier)
             };
 

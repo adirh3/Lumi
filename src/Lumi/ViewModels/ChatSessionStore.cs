@@ -92,7 +92,7 @@ public sealed class ChatSessionStore : IDisposable
 
         _dataStore = dataStore;
         _copilotService = copilotService;
-        _agentRuntimes = agentRuntimes ?? AgentRuntimeRegistry.CreateDefault(copilotService);
+        _agentRuntimes = agentRuntimes ?? new AgentRuntimeRegistry(copilotService, dataStore.Data.Settings);
         _registry = registry;
         _globalSearchService = globalSearchService;
         _secureKeyStore = secureKeyStore;
@@ -144,6 +144,7 @@ public sealed class ChatSessionStore : IDisposable
     internal ProgrammaticAccessViewModel ProgrammaticAccess { get; }
     internal ChatEventHub ChatEvents => _chatEvents;
     internal AgentRuntime RuntimeFor(Chat chat) => _agentRuntimes.ForChat(chat);
+    internal AgentRuntimeRegistry AgentRuntimes => _agentRuntimes;
 
     /// <summary>The capability catalog every surface reads; Customize lists external items from it too.</summary>
     internal CapabilityCatalog CapabilityCatalog => _capabilityCatalog;

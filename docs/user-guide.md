@@ -179,6 +179,20 @@ URL, wire API, a key from an environment variable, or per-model limits. **Use on
 own accounts**, beside it, disables GitHub Copilot inference, including in chats
 that are already running. It doesn't sign you out of GitHub.
 
+**Claude** and **Gemini** run on their makers' own agents, Claude Code and Google
+Antigravity, with the plan you have there. Choose **Connect**: Lumi downloads the
+agent from its maker and opens its sign-in, and never sees your password. Its models
+then join the model picker for new chats, with Lumi's tools, skills and connectors. If
+Claude Code is already signed in on this computer, there is nothing to sign in to.
+**Add an AI account > More agents** lists dozens of others, and **Your own agent** takes
+any command that speaks the Agent Client Protocol (ACP).
+
+A chat stays on the agent it started with, and can't run in the sandbox there. Chat
+titles, suggestions, memories, daily briefs and My Lumi can't run on an agent, so they
+also need GitHub Copilot or a model account. Choose a connected agent to update it, sign
+out, start new chats on it, or disconnect it. Its chats stay, and go on once you connect
+it again.
+
 You can ask a chat to delegate to an enabled model from any of your connected
 accounts. The parent keeps its selected model; the subagent can use another
 account. Unique model names and deployment IDs are accepted as shorthand. If

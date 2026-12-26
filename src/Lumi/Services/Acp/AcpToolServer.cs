@@ -38,7 +38,9 @@ internal sealed class AcpToolServer(IEnumerable<AcpMcpServer> servers) : IDispos
         var byName = tools.ToDictionary(static tool => tool.Name, StringComparer.Ordinal);
         return new(Name, _ => Task.FromResult<JsonArray>([.. byName.Values.Select(static tool => new JsonObject
             {
-                ["name"] = tool.Name, ["description"] = tool.Description, ["inputSchema"] = JsonNode.Parse(tool.JsonSchema.GetRawText())
+                ["name"] = tool.Name, ["description"] = tool.Description, ["inputSchema"] = JsonNode.Parse(tool.JsonSchema.GetRawText()),
+                // Claude Code looks up the tools of others when it needs them, but these belong in front of its model.
+                ["_meta"] = new JsonObject { ["anthropic/alwaysLoad"] = true }
             })]),
             (name, arguments) => call(byName.GetValueOrDefault(name) ?? throw new ArgumentException("Unknown tool."), arguments));
     }

@@ -36,7 +36,9 @@ public sealed partial class MobileShellViewModel
     public bool CanEditChatDefaults => IsConnected && !IsSavingChatDefault;
     public bool HasChatDefaultModels => _chatDefaults?.DefaultModelChoices.Count > 0;
     public string ChatDefaultModel => Chat.DisplayModelName(_chatDefaults?.PreferredModel) ?? Strings.Get("ChatDefaultsUnavailable");
-    public bool HasChatDefaultQuality => Chat.QualityLevelsOf(_chatDefaults?.PreferredModel).Count > 0;
+    // The PC keeps no default effort for an agent, which starts each chat on its own.
+    public bool HasChatDefaultQuality => MobileChatViewModel.AgentOf(_chatDefaults?.PreferredModel) is null
+        && Chat.QualityLevelsOf(_chatDefaults?.PreferredModel).Count > 0;
     public string? ChatDefaultQuality => Chat.DefaultQualityOf(_chatDefaults?.PreferredModel) is { } quality
         ? MobileChatViewModel.EffortDisplay(quality)
         : null;

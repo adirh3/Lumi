@@ -15,38 +15,28 @@ internal static class AntigravityCli
     ];
 
     /// <param name="connectorHost">Holds the connectors of its chats.</param>
-    public static AgentRuntime Create(IAgentService? connectorHost)
+    public static AcpAgentService Create(string command, IAgentService? connectorHost)
     {
-        var path = Environment.GetEnvironmentVariable("LUMI_ANTIGRAVITY_CLI");
-        var runtime = new AgentRuntime("antigravity", "Antigravity", null)
-        {
-            GroupName = "Google Antigravity", SetupMessageKey = "Antigravity_Unavailable"
-        };
-        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path) || !File.Exists(path))
-            return runtime;
-
         // A home of Lumi's own. The rules saved in the user's CLI would let the agent act without asking Lumi, and its hooks
         // and connectors would run without Lumi knowing. The sign-in is in the system's keyring, so both share it.
         var home = Path.Combine(DataStore.AppDirectory, "antigravity");
         TurnAwayReplaced(home);
-        return runtime with
+        return new(command, "acp", "--process-per-session", "--gemini-dir", home)
         {
-            Service = new AcpAgentService(path, "acp", "--process-per-session", "--gemini-dir", home)
-            {
-                Name = "Antigravity",
-                ConnectorHost = connectorHost,
-                AgentsFileLimit = 24_000,
-                // A prompt sent during another one steers it, and it gives up on an MCP call after three minutes.
-                Capabilities = new() { CanSteer = true },
-                ToolPatience = TimeSpan.FromSeconds(150),
-                NoteArgument = "toolSummary",
-                AskMode = "default",
-                ReviewMode = "auto",
-                AskAboutEverything = () => AskAboutEverything(home),
-                DescribeSession = DescribeSession,
-                ReadTool = ReadTool,
-                SignInMessage = () => Loc.Get("Antigravity_SignIn", LoginCommand(path, home))
-            }
+            Name = AgentCatalog.NameOf(AgentCatalog.Gemini),
+            ConnectorHost = connectorHost,
+            AgentsFileLimit = 24_000,
+            // A prompt sent during another one steers it, and it gives up on an MCP call after three minutes.
+            Capabilities = new() { CanSteer = true },
+            ToolPatience = TimeSpan.FromSeconds(150),
+            NoteArgument = "toolSummary",
+            AskMode = "default",
+            ReviewMode = "auto",
+            AskAboutEverything = () => AskAboutEverything(home),
+            DescribeSession = DescribeSession,
+            ReadTool = ReadTool,
+            // Lumi has the Gemini API among its accounts.
+            UnofferedSignIns = ["gemini-api-key"]
         };
     }
 
@@ -90,7 +80,7 @@ internal static class AntigravityCli
     // Its system prompt isn't saved with a session, so it is sent whenever one opens. By default its model sees only the
     // names of MCP tools and looks up those it needs; an eager server's tools are given to it directly. Connectors aren't
     // eager: they can have more tools than a request has room for, and it silently leaves out some of an eager server's.
-    private static JsonObject? DescribeSession(JsonNode capabilities, string instructions) =>
+    private static JsonObject? DescribeSession(JsonNode capabilities, string instructions, bool asksAboutEverything) =>
         (bool?)capabilities["_meta"]?["antigravity"]?["systemPrompt"]?["append"] != true ? null : new()
         {
             ["antigravity"] = new JsonObject
@@ -142,9 +132,4 @@ internal static class AntigravityCli
         };
     }
 
-    private static string LoginCommand(string path, string home)
-    {
-        static string Quote(string text) => $"'{text.Replace("'", OperatingSystem.IsWindows() ? "''" : "'\\''")}'";
-        return $"{(OperatingSystem.IsWindows() ? "& " : "")}{Quote(path)} acp --login --gemini-dir {Quote(home)}";
-    }
 }

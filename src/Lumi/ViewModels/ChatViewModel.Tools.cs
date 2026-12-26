@@ -634,6 +634,7 @@ public partial class ChatViewModel
         if (!AgentRuntimeRegistry.IsAgentModel(value) && (CurrentChat is null || CurrentChat.Messages.Count == 0))
         {
             _dataStore.Data.Settings.PreferredModel = value;
+            _dataStore.Data.Settings.DefaultAgentModel = null;
             if (!ByokConfigHelper.IsByokModel(value))
                 _dataStore.Data.Settings.ReasoningEffort = reasoningEffort ?? string.Empty;
             if (contextTier is not null)

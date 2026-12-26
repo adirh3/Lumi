@@ -28,11 +28,12 @@ internal sealed class AcpApprovals(ManagedSettings? managed, string? folder)
     public void SetRules(PermissionRulesSet rules, bool allowReads = true) => (_rules, _allowReads) = (rules, allowReads);
     public void ForgetSession() => _forSession.Clear();
 
-    public Verdict Check(PermissionRequest request)
+    /// <param name="isUnclear">Nobody can tell from the request what it does, so where there are such rules a person has to.</param>
+    public Verdict Check(PermissionRequest request, bool isUnclear = false)
     {
         if (_rules.Denied.Any(rule => Covers(rule, request, anywhere: true)))
             return Verdict.Deny;
-        if (_alwaysAsk.Any(rule => Covers(rule, request, anywhere: true)))
+        if (isUnclear && Restricts || _alwaysAsk.Any(rule => Covers(rule, request, anywhere: true)))
             return Verdict.Person;
         return request is PermissionRequestCustomTool { SkipPermission: true }
                || request is PermissionRequestRead or PermissionRequestMcp { ReadOnly: true } && _allowReads

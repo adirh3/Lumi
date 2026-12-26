@@ -28,6 +28,15 @@ internal sealed record AcpToolCall(string Name, JsonObject Arguments, string? Ti
     /// <summary>Its connector says it changes nothing.</summary>
     public bool IsReadOnly { get; init; }
 
+    /// <summary>A file it changes in a way Lumi has no words for, so that the rules for that file still hold.</summary>
+    public string? ChangedPath { get; init; }
+
+    /// <summary>
+    /// The agent's own words, when it doesn't say what exactly the call does. No rule can tell then, and allowing it says nothing
+    /// of the next one.
+    /// </summary>
+    public string? Unclear { get; init; }
+
     public static AcpToolCall Hosted(string server, string tool, JsonObject arguments, string? title = null) =>
         new(server == AcpToolServer.Name ? tool : $"{server}-{tool}", arguments, title) { Server = server, ServerTool = tool };
 
@@ -48,63 +57,100 @@ internal sealed record AcpToolCall(string Name, JsonObject Arguments, string? Ti
         // Agents join a server and its tool in their own way: mcp_lumi_react, mcp__lumi__react, lumi/react. The
         // longest server name goes first, so "lumi" doesn't claim the tools of "lumi-mcp". ACP has no field for the name.
         // The title can hold it, but that of a command or an edit can be "lumi/build.cmd", which nobody allowed.
-        var said = name.Length > 0 || (string?)call["kind"] is not (null or "other") ? name : title ?? "";
+        var tool = name.Length > 0 || (string?)call["kind"] is not (null or "other") ? name : title ?? "";
         foreach (var server in servers.OrderByDescending(static server => server.Length))
         {
-            var match = Regex.Match(said,
+            var match = Regex.Match(tool,
                 $@"^(?:mcp[_\-.]+{Regex.Escape(server)}[_\-./:]+|{Regex.Escape(server)}[\-./:]+)(\S+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (match.Success)
                 return Hosted(server, match.Groups[1].Value, input, title);
         }
 
-        var diff = (call["content"] as JsonArray)?.FirstOrDefault(static item => (string?)item?["type"] == "diff");
-        var path = (string?)diff?["path"] ?? (string?)(call["locations"] as JsonArray)?.FirstOrDefault()?["path"];
-        return (string?)call["kind"] switch
+        // A patch has a diff for each of its parts. Not every agent shows an edit as one.
+        var diffs = (call["content"] as JsonArray ?? []).OfType<JsonObject>().Where(static item => (string?)item["type"] == "diff").ToArray();
+        var path = (string?)diffs.FirstOrDefault()?["path"] ?? (string?)(call["locations"] as JsonArray)?.FirstOrDefault()?["path"]
+            ?? Argument(input, "path", "filepath", "file");
+        var (before, after) = diffs is [var diff, ..] ? ((string?)diff["oldText"], (string?)diff["newText"])
+            : (Argument(input, "oldstring", "oldtext", "oldstr"), Argument(input, "newstring", "newtext", "newstr"));
+        // What wasn't there before is a new file.
+        var whole = diffs.Length == 0 ? Argument(input, "content", "contents", "filetext") : before is null ? after : null;
+        // Not every agent says what kind of call it is. What it changes or runs tells.
+        var command = CommandIn(input);
+        var kind = (string?)call["kind"];
+        if (kind is null or "other")
+            kind = diffs.Length > 0 ? "edit" : command is not null ? "execute" : null;
+        var changes = kind is "edit" or "delete" or "move";
+        return kind switch
         {
-            "execute" => new(Shell, new() { ["command"] = Text(input["command"]) ?? title }, title),
+            "execute" => new(Shell, new() { ["command"] = command ?? title }, title) { Unclear = command is null ? TextOf(call) ?? "" : null },
             "read" when path is not null => new("view", new() { ["path"] = path }, title),
-            "edit" when diff is not null => new("edit", new()
+            "edit" when diffs.Length > 1 => new("multi_replace_string_in_file", new()
             {
-                ["path"] = path, ["old_str"] = (string?)diff["oldText"], ["new_str"] = (string?)diff["newText"]
+                ["replacements"] = new JsonArray([.. diffs.Select(static part => new JsonObject
+                {
+                    ["path"] = (string?)part["path"], ["oldString"] = (string?)part["oldText"], ["newString"] = (string?)part["newText"]
+                })])
             }, title),
-            var kind => new("acp:" + (name.Length > 0 ? name : kind ?? "tool"), input, title)
+            "edit" when path is not null && whole is not null => new("create", new() { ["path"] = path, ["file_text"] = whole }, title),
+            "edit" when path is not null && after is not null =>
+                new("edit", new() { ["path"] = path, ["old_str"] = before, ["new_str"] = after }, title),
+            _ => new("acp:" + (name.Length > 0 ? name : kind ?? "tool"), input, title)
+            {
+                ChangedPath = changes ? path : null,
+                Unclear = kind is not null && !(changes && path is null) ? null : input.Count > 0 ? "" : TextOf(call) ?? ""
+            }
         };
     }
 
-    /// <summary>What the agent asks permission for, as the request Copilot's runtime would raise.</summary>
+    /// <summary>What a call has in text, or null when it has none.</summary>
+    public static string? TextOf(JsonObject call) => (call["content"] as JsonArray ?? [])
+        .Select(static item => (string?)item?["content"]?["text"]).OfType<string>().ToArray() is { Length: > 0 } texts ? string.Join('\n', texts) : null;
+
+    /// <summary>The command among a call's arguments.</summary>
+    public static string? CommandIn(JsonObject input) => Argument(input, "command", "commandline", "cmd");
+
+    // Each agent spells them its own way: filePath, file_path.
+    private static string? Argument(JsonObject input, params string[] names) =>
+        Text(input.FirstOrDefault(field => names.Contains(field.Key.Replace("_", "", StringComparison.Ordinal), StringComparer.OrdinalIgnoreCase)).Value);
+
+    /// <summary>What the agent asks permission for, as Copilot's runtime would ask: once, or for each file of a patch.</summary>
     /// <param name="agent">Stands for the server of a tool of the agent's own that Lumi has no words for.</param>
-    public PermissionRequest ToPermissionRequest(string callId, string agent)
+    public IReadOnlyList<PermissionRequest> ToPermissionRequests(string callId, string agent)
     {
         string? Text(string key) => Arguments[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
         if (Name == Shell)
         {
             var command = Text("command") ?? "";
-            return new PermissionRequestShell
+            return [new PermissionRequestShell
             {
-                ToolCallId = callId, FullCommandText = command, Intention = Text("description") ?? "",
+                ToolCallId = callId, FullCommandText = command, Intention = Text("description") ?? Unclear ?? "",
                 Commands = [], PossiblePaths = [], PossibleUrls = [], HasWriteFileRedirection = false,
-                CanOfferSessionApproval = AcpApprovals.CommandName(command) is not null
-            };
+                CanOfferSessionApproval = Unclear is null && AcpApprovals.CommandName(command) is not null
+            }];
         }
-        if (Server is null && Name == "view")
-            return new PermissionRequestRead { ToolCallId = callId, Path = Text("path") ?? "", Intention = "" };
+        if (Server is null && Name is "view" or "glob" or "grep")
+            return [new PermissionRequestRead { ToolCallId = callId, Path = Text("path") ?? "", Intention = "" }];
         if (Server is null && ToolDisplayHelper.IsFileEditTool(Name)
             && ToolDisplayHelper.ExtractAllDiffs(Name, Arguments.ToJsonString()) is { Count: > 0 } edits)
         {
             var creates = ToolDisplayHelper.IsFileCreateTool(Name);
-            return new PermissionRequestWrite
+            return [.. edits.GroupBy(static edit => edit.FilePath).Select(file => new PermissionRequestWrite
             {
-                ToolCallId = callId, FileName = edits[0].FilePath, Intention = "", CanOfferSessionApproval = true,
-                NewFileContents = creates ? edits[0].NewText : null,
-                Diff = creates ? "" : string.Concat(edits.Select(static edit => Lines('-', edit.OldText) + Lines('+', edit.NewText)))
-            };
+                ToolCallId = callId, FileName = file.Key, Intention = "", CanOfferSessionApproval = true,
+                NewFileContents = creates ? file.First().NewText : null,
+                Diff = creates ? "" : string.Concat(file.Select(static edit => Lines('-', edit.OldText) + Lines('+', edit.NewText)))
+            })];
         }
-        return new PermissionRequestMcp
+        if (ChangedPath is { } changed)
+            return [new PermissionRequestWrite { ToolCallId = callId, FileName = changed, Intention = Title ?? "", Diff = "", CanOfferSessionApproval = true }];
+        return [new PermissionRequestMcp
         {
-            ToolCallId = callId, ServerName = Server ?? agent, ToolName = ServerTool ?? Name.Replace("acp:", "", StringComparison.Ordinal),
-            ToolTitle = Title ?? ServerTool ?? Name, Args = ToElement(Arguments), ReadOnly = IsReadOnly
-        };
+            ToolCallId = callId, ServerName = Server ?? agent,
+            ToolName = ServerTool ?? (Unclear is null ? null : Title) ?? Name.Replace("acp:", "", StringComparison.Ordinal),
+            ToolTitle = Title ?? ServerTool ?? Name, ReadOnly = IsReadOnly,
+            Args = ToElement(Unclear is { Length: > 0 } words ? new JsonObject { ["details"] = words } : Arguments)
+        }];
 
         static string Lines(char sign, string? text) => string.IsNullOrEmpty(text) ? ""
             : string.Concat(text.ReplaceLineEndings("\n").TrimEnd('\n').Split('\n').Select(line => $"{sign}{line}\n"));
@@ -230,15 +276,22 @@ internal sealed class AcpTurn(Action<SessionEvent> emit, Func<JsonObject, AcpToo
                 continue;
             call.Finished = true;
             FinishTool(id, true, "");
-            left[(string)call.Reported["toolCallId"]!] = new()
-            {
-                Id = id, Command = AcpToolCall.Text(command.Arguments["command"]) ?? "", Description = AcpToolCall.Text(command.Arguments["description"]) ?? "",
-                StartedAt = call.StartedAt, Status = Microsoft.Copilot.Rpc.TaskStatus.Running,
-                ExecutionMode = TaskExecutionMode.Background, AttachmentMode = TaskShellInfoAttachmentMode.Attached
-            };
+            left[(string)call.Reported["toolCallId"]!] = Describe(id, call, command);
         }
         return left;
     }
+
+    /// <summary>The command behind one of the agent's calls, by the agent's own id.</summary>
+    public TaskInfoShell? CommandOf(string reported) =>
+        _calls.TryGetValue($"{_id}:{reported}", out var call) && call.Started is { } command && command.Name == AcpToolCall.Shell
+            ? Describe($"{_id}:{reported}", call, command) : null;
+
+    private static TaskInfoShell Describe(string id, Call call, AcpToolCall command) => new()
+    {
+        Id = id, Command = AcpToolCall.Text(command.Arguments["command"]) ?? "", Description = AcpToolCall.Text(command.Arguments["description"]) ?? "",
+        StartedAt = call.StartedAt, Status = Microsoft.Copilot.Rpc.TaskStatus.Running,
+        ExecutionMode = TaskExecutionMode.Background, AttachmentMode = TaskShellInfoAttachmentMode.Attached
+    };
 
     /// <summary>Takes in what the agent says about one of its calls, and returns the call once it is known.</summary>
     /// <param name="settled">Nothing more will come before Lumi acts on it, such as when the agent asks permission.</param>
@@ -252,8 +305,10 @@ internal sealed class AcpTurn(Action<SessionEvent> emit, Func<JsonObject, AcpToo
             if (value is not null)
                 call.Reported[key] = value.DeepClone();
 
+        // It is pending while its arguments come in. Not every agent tells when they all have, and a command without its text says nothing.
         var status = (string?)call.Reported["status"];
-        if (call.Started is null && (settled || status is not (null or "pending") || call.Reported["rawInput"] is JsonObject { Count: > 0 }))
+        if (call.Started is null && (settled || status is not (null or "pending") && !IsBeingWritten(call.Reported)
+            || call.Reported["rawInput"] is JsonObject { Count: > 0 } input && ((string?)call.Reported["kind"] != "execute" || AcpToolCall.CommandIn(input) is not null)))
         {
             call.Started = read(call.Reported);
             if (IsUntold(call))
@@ -268,9 +323,30 @@ internal sealed class AcpTurn(Action<SessionEvent> emit, Func<JsonObject, AcpToo
         {
             call.Finished = true;
             if (!IsUntold(call))
-                FinishTool(id, status == "completed", Output(call.Reported));
+                FinishTool(id, status == "completed", Output(call.Reported, call.Started?.Name == AcpToolCall.Shell));
         }
-        return (id, call.Started);
+        // It can say more when it asks than when it started.
+        return (id, settled ? read(call.Reported) : call.Started);
+    }
+
+    /// <summary>
+    /// Some agents write the arguments as text while they come in, when to them the call is already in progress.
+    /// They are all there once that is JSON.
+    /// </summary>
+    private static bool IsBeingWritten(JsonObject reported)
+    {
+        if (reported["rawInput"] is not null || (string?)reported["status"] != "in_progress"
+            || AcpToolCall.TextOf(reported) is not { } text || text is not ("" or ['{', ..]))
+            return false;
+        try
+        {
+            reported["rawInput"] = text.EndsWith('}') ? JsonNode.Parse(text) : null;
+        }
+        catch (JsonException)
+        {
+            // It ends in the middle of them.
+        }
+        return reported["rawInput"] is null;
     }
 
     /// <summary>A refused call is over, whatever the agent still says of it.</summary>
@@ -317,10 +393,15 @@ internal sealed class AcpTurn(Action<SessionEvent> emit, Func<JsonObject, AcpToo
         }
     });
 
-    public static string Output(JsonObject call)
+    public static string Output(JsonObject call, bool isCommand)
     {
-        var text = string.Join('\n', (call["content"] as JsonArray ?? [])
-            .Select(static item => (string?)item?["content"]?["text"]).OfType<string>());
+        var text = AcpToolCall.TextOf(call) ?? "";
+        // Some agents put it in a code block, which it has no use for in a terminal.
+        if (isCommand && text.StartsWith("```", StringComparison.Ordinal) && text.TrimEnd().EndsWith("\n```", StringComparison.Ordinal))
+        {
+            var (start, end) = (text.IndexOf('\n') + 1, text.LastIndexOf("\n```", StringComparison.Ordinal));
+            return end > start ? text[start..end] : "";
+        }
         return text.Length > 0 ? text : call["rawOutput"] switch
         {
             null => "",

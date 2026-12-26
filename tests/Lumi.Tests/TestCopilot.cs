@@ -39,6 +39,16 @@ public static class TestCopilot
     /// <summary>The shared service handed to test surfaces that just need a non-null CopilotService.</summary>
     public static CopilotService Shared => LazyShared.Value;
 
+    /// <summary>Waits while the shared service connects. Left halfway, it would keep every later test that needs it waiting.</summary>
+    internal static async Task ConnectedAsync()
+    {
+        if (!LazyShared.IsValueCreated)
+            return;
+        var gate = (SemaphoreSlim)typeof(CopilotService).GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Shared)!;
+        for (var waited = 0; gate.CurrentCount == 0 && waited < 20_000; waited += 20)
+            await Task.Delay(20);
+    }
+
     // Seed a live handle without subscribing to events on the synthetic SDK session.
     internal static IAgentSession CacheSession(ChatViewModel surface, Guid chatId, CopilotSession session,
         CopilotService? owner = null, bool displayed = false)

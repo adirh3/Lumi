@@ -1662,7 +1662,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         _voiceService = voiceService;
         _dataStore = dataStore;
         _copilotService = copilotService;
-        _agentRuntimes = agentRuntimes ?? AgentRuntimeRegistry.CreateDefault(copilotService);
+        _agentRuntimes = agentRuntimes ?? new AgentRuntimeRegistry(copilotService, dataStore.Data.Settings);
         _chatEvents = chatEvents ?? new ChatEventHub();
         _globalSearchService = globalSearchService;
         _secureKeyStore = secureKeyStore;
@@ -1671,7 +1671,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         _capabilityCatalog = capabilityCatalog ?? CapabilityCatalog.ForChats(dataStore, copilotService);
         if (copilotService is not null)
             _memoryAgentService = new MemoryAgentService(dataStore, copilotService);
-        _selectedModel = dataStore.Data.Settings.PreferredModel;
+        _selectedModel = dataStore.Data.Settings.NewChatModel;
 
         _transcriptBuilder = CreateTranscriptBuilder(subagentRunsChanged: RefreshSubagentRunState);
         _transcriptBuilder.FollowsLiveTail = true;
@@ -1684,8 +1684,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         _transcriptBuilder.SetLiveTarget(_transcriptTurns);
 
         // Seed with preferred modelso the ComboBox has an initial selection
-        if (_agentRuntimes.Default.Service is not null && !string.IsNullOrWhiteSpace(_selectedModel))
-            AvailableModels.Add(_selectedModel);
+        if (_agentRuntimes.Default.Service is not null && dataStore.Data.Settings.PreferredModel is { Length: > 0 } preferred)
+            AvailableModels.Add(preferred);
 
         // Every path that touches the model list (catalog sync, BYOK injection, a selection that
         // introduces an unlisted id) goes through this collection, so deriving the picker rows from
@@ -1727,6 +1727,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     () => OnRuntimeReconnected(service), id => OnSessionDeletedRemotely(service, id)) is { } observer)
                 _runtimeObservers.Add(observer);
         }
+        _agentRuntimes.Changed += OnAgentsChanged;
 
         InitializeMvvmUiState();
         InitializeWorkspace();
@@ -1799,10 +1800,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     public void RestoreDefaultModelSelection()
     {
-        ApplyModelSelection(
-            _dataStore.Data.Settings.PreferredModel,
-            _dataStore.Data.Settings.ReasoningEffort,
-            _dataStore.Data.Settings.ContextWindowTier);
+        var settings = _dataStore.Data.Settings;
+        // The effort the user prefers is for the accounts' models. An agent's start with its own.
+        ApplyModelSelection(settings.NewChatModel, settings.DefaultAgentModel is null ? settings.ReasoningEffort : null, settings.ContextWindowTier);
     }
 
     partial void OnIsBusyChanged(bool value)
@@ -2204,7 +2204,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private bool IsModelBlockedByByokOnlyFlag(string? model)
     {
-        if (!_dataStore.Data.Settings.UseBYOKOnly)
+        // An agent runs on the user's account with its maker.
+        if (!_dataStore.Data.Settings.UseBYOKOnly || AgentRuntimeRegistry.IsAgentModel(model))
             return false;
 
         var route = ResolveModelRouteForChat(model);
@@ -2492,7 +2493,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         var disableGitHubCapi = _dataStore.Data.Settings.UseBYOKOnly;
-        if (disableGitHubCapi && !modelRoute.IsByok)
+        if (IsModelBlockedByByokOnlyFlag(modelRoute.SelectionToken))
         {
             // Non-BYOK model (no BYOK endpoint URL resolved) while the BYOK Only block is on. Refuse up
             // front with a clear error instead of letting the request reach GitHub's endpoints
@@ -2685,8 +2686,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     .Select(static model => model.Id)
                     .ToHashSet(StringComparer.Ordinal);
             }
-            if ((features.AcceptsAccountModels && providerSettingsVersion != _providerSettingsVersion)
-                || disableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
+            if (features.AcceptsAccountModels && (providerSettingsVersion != _providerSettingsVersion
+                || disableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly))
             {
                 InvalidateSessionConfiguration(chat);
                 return false;
@@ -3303,8 +3304,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     if (!runtime.SessionDisableGitHubCapi)
                         _ = DisableCopilotInferenceAsync(chat, session);
                 }
-                else if (CachedSession(chatId) is { } agent && IsModelBlockedByByokOnlyFlag(ResolveSelectedModelForChat(chat)))
-                    _ = StopIncompatibleSessionAsync(chat, agent);
             }
         }
         RefreshComposerRunOptions();
@@ -3849,7 +3848,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var modelRoute = ResolveModelRouteForChat(requestedModel);
         if (modelRoute.IsInvalidByok)
             throw new InvalidOperationException(Loc.Byok_Error_StaleModel);
-        if (_dataStore.Data.Settings.UseBYOKOnly && !modelRoute.IsByok)
+        if (IsModelBlockedByByokOnlyFlag(modelRoute.SelectionToken))
             throw new ByokOnlyRequestBlockedException(Loc.Byok_Error_ByokOnly);
         if ((runOptions & ChatRunOptions.Research) != 0
             && ResearchUnavailableReason(modelRoute.SelectionToken) is { } researchReason)
@@ -7320,7 +7319,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     {
         if (string.IsNullOrWhiteSpace(modelId)) return null;
         if (AgentRuntimeRegistry.IsAgentModel(modelId))
-            return ModelNames.FromId(AgentRuntimeRegistry.ModelId(modelId) ?? AgentRuntimeRegistry.RuntimeId(modelId)!);
+            return AgentRuntimeRegistry.NameOf(modelId) ?? ModelNames.FromId(AgentRuntimeRegistry.ModelId(modelId) ?? AgentRuntimeRegistry.RuntimeId(modelId)!);
 
         if (CopilotModelCatalog.FormatAutoTierName(modelId) is { } autoTierName)
             return autoTierName;

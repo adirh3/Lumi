@@ -188,15 +188,20 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     // ── AI & Models ──
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BackgroundModelStatus))]
+    [NotifyPropertyChangedFor(nameof(DefaultModel))]
     private string _preferredModel;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(BackgroundModelStatus))]
     private string _backgroundModel;
     [ObservableProperty] private string _reasoningEffort;
-    [ObservableProperty] private string[]? _qualityLevels;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DefaultQualityLevels))]
+    private string[]? _qualityLevels;
     [ObservableProperty] private string? _selectedQuality;
     [ObservableProperty] private string _contextWindowTier;
-    [ObservableProperty] private string[]? _contextWindowTiers;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DefaultContextWindowTiers))]
+    private string[]? _contextWindowTiers;
     [ObservableProperty] private string? _selectedContextWindowTier;
     [ObservableProperty] private string _globalCustomInstructions;
     [ObservableProperty]
@@ -715,7 +720,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>The embedded browser needs macOS 14+ for an isolated persistent profile.</summary>
     public bool IsEmbeddedBrowserAvailable => NativeBrowserLogic.IsEmbeddedBrowserAvailable;
 
-    public SettingsViewModel(DataStore dataStore, CopilotService copilotService, BrowserService browserService, UpdateService updateService, Lumi.Services.Byok.ISecureKeyStore? secureKeyStore = null, McpProxyRuntime? mcpProxyRuntime = null)
+    internal SettingsViewModel(DataStore dataStore, CopilotService copilotService, BrowserService browserService, UpdateService updateService, Lumi.Services.Byok.ISecureKeyStore? secureKeyStore = null, McpProxyRuntime? mcpProxyRuntime = null, AgentRuntimeRegistry? agentRuntimes = null)
     {
         _dataStore = dataStore;
         _copilotService = copilotService;
@@ -723,6 +728,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _updateService = updateService;
         _secureKeyStore = secureKeyStore;
         _mcpProxyRuntime = mcpProxyRuntime ?? McpProxyRuntime.Shared;
+        _agentRuntimes = agentRuntimes ?? new AgentRuntimeRegistry(copilotService, dataStore.Data.Settings);
         ByokApiKeyModeOptions =
         [
             new(ByokApiKeyMode.None, Loc.Settings_Byok_ApiKeyMode_None),
@@ -871,7 +877,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         {
             CopilotModels = () => AvailableModels.ToList(),
             ShowsGitHubAccountUsage = true,
+            Agents = new AgentConnectViewModel(dataStore, _agentRuntimes) { SetDefault = SetDefaultAgent },
         };
+        _agentRuntimes.Changed += NotifyDefaultModelChanged;
         AvailableModels.CollectionChanged += (_, _) =>
         {
             EasyConnect.NotifyCopilotModelsChanged();
@@ -885,6 +893,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     {
         _personalSkillDirectoriesDisposed = true;
         _dataStore.PersonalSkillDirectoriesChanged -= OnPersonalSkillDirectoriesChanged;
+        _agentRuntimes.Changed -= NotifyDefaultModelChanged;
         EasyConnect.Dispose();
         DisposeImageGeneration();
         _updateService.StatusChanged -= OnUpdateStatusChanged;
@@ -906,8 +915,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
             ByokModels.Add(model);
         PreferredModel = settings.PreferredModel;
         UseBYOKOnly = settings.UseBYOKOnly;
-        NotifyModified();
+        NotifyDefaultModelChanged();
         ByokConfigurationChanged?.Invoke();
+        DefaultAgentChanged?.Invoke();
     }
 
     // Another Settings window changed a look setting that every window shares; this one shows it.
@@ -1572,6 +1582,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private void RebuildModelOptions()
     {
         ModelOptionCatalog.SyncOptions(ModelOptions, AvailableModels, _dataStore.Data.Settings, _modelOptionMetadata);
+        RebuildDefaultModelOptions();
         ModelOptionCatalog.SyncOptions(BackgroundModelOptions, AvailableBackgroundModels,
             _dataStore.Data.Settings, _modelOptionMetadata, backgroundChoices: true);
         ModelOptionCatalog.SyncOptions(AiFeatureModelOptions, AiFeatureModelChoices,
@@ -2357,7 +2368,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public bool IsIdleSessionTimeoutModified => IdleSessionTimeoutMinutes != _defaults.IdleSessionTimeoutMinutes;
     public bool IsEnableProgrammaticToolCallingModified => EnableProgrammaticToolCalling != _defaults.EnableProgrammaticToolCalling;
 
-    public bool IsDefaultModelSelectionModified => PreferredModel != _defaults.PreferredModel
+    public bool IsDefaultModelSelectionModified => StartsOnAgent || PreferredModel != _defaults.PreferredModel
         || ReasoningEffort != _defaults.ReasoningEffort
         || ContextWindowTier != _defaults.ContextWindowTier;
     public bool IsPreferredModelModified=> PreferredModel != _defaults.PreferredModel;
@@ -2460,6 +2471,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void RevertDefaultModelSelection()
     {
+        SetDefaultAgent(null);
         PreferredModel = _defaults.PreferredModel;
         ReasoningEffort = _defaults.ReasoningEffort;
         ContextWindowTier = _defaults.ContextWindowTier;
@@ -2658,6 +2670,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         SetPersonalSkillDirectories(defaults.PersonalSkillDirectories);
         ResetPermissions(defaults);
         ResetSandbox(defaults);
+        SetDefaultAgent(null);
         PreferredModel = defaults.PreferredModel;
         BackgroundModel = defaults.BackgroundModel;
         ResetAiFeatureModels();

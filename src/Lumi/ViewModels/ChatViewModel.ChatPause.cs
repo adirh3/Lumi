@@ -74,7 +74,8 @@ public partial class ChatViewModel : IContinuation
 
             // A new session can still be empty after a failed model/effort change. Keep the replay
             // pending until submission; after this boundary a lost response is not safe to replay.
-            if (chat.RuntimeSessionId is null)
+            // An agent that saves nothing before the first message can have started over since.
+            if (chat.RuntimeSessionId is null || !agent.Capabilities.PersistsOnCreate && chat.RuntimeSessionId != agent.SessionId)
             {
                 chat.RuntimeSessionId = agent.SessionId;
                 QueueSaveChatIndex(chat);

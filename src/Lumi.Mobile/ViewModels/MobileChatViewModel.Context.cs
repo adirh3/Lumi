@@ -408,7 +408,7 @@ public sealed partial class MobileChatViewModel
     }
 
     /// <summary>The agent a model runs on, as the PC names it ("agent:antigravity:gemini"); null for the PC's own accounts.</summary>
-    private static string? AgentOf(string? model) => model?.Split(':') is ["agent", var agent, ..] ? agent : null;
+    internal static string? AgentOf(string? model) => model?.Split(':') is ["agent", var agent, ..] ? agent : null;
 
     private bool IsModelByok(string? model)
     {

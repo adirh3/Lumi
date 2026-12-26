@@ -81,7 +81,7 @@ public sealed partial class MobileShellViewModel
     {
         _myLumiModelChoices = settings.DefaultModelChoices;
         _myLumiModelOptions = settings.ModelOptions;
-        _myLumiDefaultModel = settings.PreferredModel;
+        _myLumiDefaultModel = settings.MyLumi?.DefaultModel ?? settings.PreferredModel;
         ApplyMyLumiSettings(Client.SupportsMyLumiSetup ? settings.MyLumi : null);
     }
 

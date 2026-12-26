@@ -439,8 +439,8 @@ public sealed class AcpAgentTests
     }
 
     [SkippableTheory]
-    [InlineData(ApprovalMode.AutoReview, "session/resume,true,ask", ApprovalMode.AskFirst)]
-    [InlineData(ApprovalMode.AskFirst, "session/resume,false,review", ApprovalMode.AutoReview)]
+    [InlineData(ApprovalMode.AutoReview, "session/new,true,ask", ApprovalMode.AskFirst)]
+    [InlineData(ApprovalMode.AskFirst, "session/new,false,review", ApprovalMode.AutoReview)]
     [InlineData(ApprovalMode.AutoReview, "session/new,false,review", ApprovalMode.AskFirst, ApprovalMode.AutoReview)]
     public Task AnApprovalModePickedWhileTheChatOpensHoldsForItsFirstMessage(ApprovalMode before, string state, params ApprovalMode[] picks) => WithPeerAsync(async (vm, data) =>
     {
@@ -483,7 +483,7 @@ public sealed class AcpAgentTests
     public Task AutoReviewAsksWhenTheAgentComesWithoutItsReviewer() => WithPeerAsync(async (vm, data) =>
     {
         data.Settings.DefaultApprovalMode = ApprovalMode.AutoReview;
-        Assert.Equal("session/resume,true,ask", await SendAsync(vm, "js{say([setup.method, setup.strict, state.mode].join())}js"));
+        Assert.Equal("session/new,true,ask", await SendAsync(vm, "js{say([setup.method, setup.strict, state.mode].join())}js"));
         Assert.DoesNotContain(vm.CurrentChat!.Messages, message => message.Role == "error");
     }, AcpPeer.Service("unreviewed", strict: static () => { }));
 
@@ -701,34 +701,92 @@ public sealed class AcpAgentTests
         Assert.EndsWith("continue", prompt);
     });
 
-    [SkippableTheory]
-    [InlineData("sandbox")]
-    [InlineData("accounts")]
-    public Task WhatTheAgentCannotHonorStopsItsWorkAndKeepsTheNextDraft(string policy) => WithPeerAsync(async (vm, data) =>
+    [SkippableFact]
+    public Task AnAgentIsOneOfTheUsersOwnAccounts() => WithPeerAsync(async (vm, data) =>
+    {
+        data.Settings.UseBYOKOnly = true;
+        vm.OnUseByokOnlyChanged();
+        Assert.Null(vm.AgentNotice);
+        await vm.RefreshModelCatalogCommand.ExecuteAsync(null);
+        Assert.Contains(vm.ModelOptions, option => option.Id == "agent:local:pro");
+        Assert.Equal("hello", await SendAsync(vm, "hello"));
+
+        // A message written while it works joins the reply, as with any account's.
+        vm.PromptText = "js{say('first'); await sleep(1500); say(' done')}js";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        await WaitFor(() => vm.Messages.Any(message => message.IsStreaming));
+        vm.PromptText = "second";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        await SettleAsync(vm);
+        Assert.Contains(vm.CurrentChat!.Messages, message => message.Role == "user" && message.Content == "second");
+        Assert.DoesNotContain(vm.CurrentChat!.Messages, message => message.Role == "error");
+    });
+
+    [SkippableFact]
+    public Task NewChatsStartOnTheAgentTheUserChoseAndItsChatsWaitWhileItIsGone() => OnUiAsync(async () =>
+    {
+        var data = new AppData { Settings = new() { AutoSaveChats = false, NotificationsEnabled = false, PreferredModel = "gpt-6-luna", DefaultAgentModel = "agent:local:pro" } };
+        var agents = new AgentRuntimeRegistry(TestCopilot.Shared, Local(AcpPeer.Service()));
+        using var vm = new ChatViewModel(new VoiceInputService(), new DataStore(data), TestCopilot.Shared, agentRuntimes: agents);
+        Assert.Equal("agent:local:pro", vm.SelectedModel);
+        // Lumi's own features go on with the model of an account, and a pick of one is the new default.
+        Assert.Equal(["gpt-6-luna"], vm.AvailableModels);
+        vm.SelectedModel = "gpt-6-luna";
+        Assert.Null(data.Settings.DefaultAgentModel);
+        data.Settings.DefaultAgentModel = "agent:local:pro";
+        vm.OnDefaultModelChanged();
+        Assert.Equal("agent:local:pro", vm.SelectedModel);
+
+        Assert.Equal("hello", await SendAsync(vm, "hello"));
+        var chat = vm.CurrentChat!;
+        agents.Disconnect("local");
+        await WaitFor(() => vm.CachedSession(chat.Id) is null);
+        Assert.Equal(Loc.Get("AgentRuntime_NotConnected", "Local"), vm.AgentNotice);
+        vm.PromptText = "must stay here";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        Assert.Equal("must stay here", vm.PromptText);
+
+        agents.Connect(Local(AcpPeer.Service()));
+        Assert.Null(vm.AgentNotice);
+        Assert.Equal("session/resume", await SendAsync(vm, "js{say(setup.method)}js"));
+    });
+
+    [Fact]
+    public Task TheDefaultModelCanBeAnAgentsWhoseModelsAreReadAsTheListOpens() => OnUiAsync(async () =>
+    {
+        var data = new AppData { Settings = new() { PreferredModel = "gpt-6-luna" } };
+        var agents = new AgentRuntimeRegistry(TestCopilot.Shared, Local(new AcpAgentService("must-not-start") { Catalog = ProCatalog() }));
+        using var settings = new SettingsViewModel(new DataStore(data), TestCopilot.Shared, new BrowserService(), new UpdateService(), agentRuntimes: agents);
+        Assert.Contains(settings.DefaultModelOptions, option => option.Id == "agent:local");
+        await settings.RefreshDefaultModelsCommand.ExecuteAsync(null);
+        Assert.Equal([("agent:local:pro", "Pro", "Local")], settings.DefaultModelOptions.Where(option => AgentRuntimeRegistry.IsAgentModel(option.Id))
+            .Select(option => (option.Id, option.DisplayName, option.ProviderName)));
+
+        settings.DefaultModel = "agent:local:pro";
+        Assert.Equal(("agent:local:pro", "gpt-6-luna"), (data.Settings.NewChatModel, data.Settings.PreferredModel));
+        Assert.Equal("Pro", ChatViewModel.FormatModelDisplay("agent:local:pro"));
+        settings.DefaultModel = "gpt-6-luna";
+        Assert.Equal(("gpt-6-luna", null), (data.Settings.NewChatModel, data.Settings.DefaultAgentModel));
+    });
+
+    [SkippableFact]
+    public Task WhatTheAgentCannotHonorStopsItsWorkAndKeepsTheNextDraft() => WithPeerAsync(async (vm, data) =>
     {
         vm.PromptText = "js{say('Half'); await sleep(60000)}js";
         await vm.SendMessageCommand.ExecuteAsync(null);
         await WaitFor(() => vm.Messages.Any(message => message.IsStreaming));
         var chat = Assert.Single(data.Chats);
         var live = vm.CachedSession(chat.Id)!;
-        if (policy == "sandbox")
-        {
-            var project = new Project { WorkingDirectory = TestProfile.Root };
-            project.Sandbox.Enabled = true;
-            data.Projects.Add(project);
-            chat.ProjectId = project.Id;
-            vm.OnBackgroundChatProjectChanged(chat);
-        }
-        else
-        {
-            data.Settings.UseBYOKOnly = true;
-            vm.OnUseByokOnlyChanged();
-        }
+        var project = new Project { WorkingDirectory = TestProfile.Root };
+        project.Sandbox.Enabled = true;
+        data.Projects.Add(project);
+        chat.ProjectId = project.Id;
+        vm.OnBackgroundChatProjectChanged(chat);
         await WaitFor(() => !vm.IsChatBusy(chat.Id) && vm.CachedSession(chat.Id) is null && !live.IsConnected);
         vm.PromptText = "must stay here";
         await vm.SendMessageCommand.ExecuteAsync(null);
         Assert.Equal("must stay here", vm.PromptText);
-        Assert.Equal(policy == "accounts" ? Loc.Byok_Error_ByokOnly : Loc.Get("AgentRuntime_Sandbox", "Local"), vm.AgentNotice);
+        Assert.Equal(Loc.Get("AgentRuntime_Sandbox", "Local"), vm.AgentNotice);
         Assert.Null(vm.CachedSession(chat.Id));
     });
 
@@ -827,7 +885,7 @@ public sealed class AcpAgentTests
             host.SignIn();
             await sending;
             await SettleAsync(vm);
-            Assert.Equal("session/resume find", vm.CurrentChat!.Messages.Last().Content);
+            Assert.Equal("session/new find", vm.CurrentChat!.Messages.Last().Content);
 
             // One that Lumi's runtime says nothing of doesn't look as if it worked.
             StrataComposerChip Chip(string name) => Assert.Single(vm.ActiveMcpChips.OfType<StrataComposerChip>(), chip => chip.Name == name);
@@ -1012,24 +1070,27 @@ public sealed class AcpAgentTests
         Assert.False(vm.CanPauseChat);
     });
 
-    [SkippableFact, Trait("Category", "Integration")]
-    public async Task AntigravitySubscriptionRunsWithoutCopilot()
+    [SkippableTheory, Trait("Category", "Integration")]
+    [InlineData("antigravity")]
+    [InlineData("claude")]
+    public async Task ARealCliRunsAWholeConversationWithoutCopilot(string agent)
     {
-        var model = Environment.GetEnvironmentVariable("LUMI_ANTIGRAVITY_TEST_MODEL");
-        Skip.If(string.IsNullOrWhiteSpace(model), "Opt in with LUMI_ANTIGRAVITY_TEST_MODEL and LUMI_ANTIGRAVITY_CLI.");
+        string? Setting(string name) => Environment.GetEnvironmentVariable($"LUMI_{agent.ToUpperInvariant()}_{name}") is { Length: > 0 } value ? value : null;
+        var (cli, model) = (Setting("CLI")!, Setting("TEST_MODEL"));
+        Skip.If(model is null || cli is null, $"Opt in with LUMI_{agent.ToUpperInvariant()}_TEST_MODEL and LUMI_{agent.ToUpperInvariant()}_CLI.");
 #if DEBUG
-        // Without the subscription's quota, a Copilot model can answer the CLI. Lumi's side doesn't know the difference.
-        using var endpoint = Environment.GetEnvironmentVariable("LUMI_ANTIGRAVITY_COPILOT_MODEL") is { Length: > 0 } copilotModel
-            ? new Qa.CopilotGeminiEndpoint(TestCopilot.Shared, copilotModel) : null;
+        // Without a subscription or its quota, a Copilot model can answer the CLI. Lumi's side doesn't know the difference.
+        using IDisposable? endpoint = Setting("COPILOT_MODEL") is not { } copilotModel ? null
+            : agent == "claude" ? new Qa.CopilotClaudeEndpoint(TestCopilot.Shared, copilotModel) : new Qa.CopilotGeminiEndpoint(TestCopilot.Shared, copilotModel);
 #else
-        Skip.If(Environment.GetEnvironmentVariable("LUMI_ANTIGRAVITY_COPILOT_MODEL") is { Length: > 0 }, "Only Debug builds can answer the CLI with a Copilot model.");
+        Skip.If(Setting("COPILOT_MODEL") is not null, "Only Debug builds can answer a CLI with a Copilot model.");
 #endif
         using var ui = HeadlessTestSession.Start();
         await ui.Dispatch(async () =>
         {
             static string Word() => $"HARBOR{Random.Shared.Next(10000, 99999)}";
-            var (everywhere, inProject, inSkill, inFolder, inMemory, inConnector, inPersona, later) = (Word(), Word(), Word(), Word(), Word(), Word(), Word(), Word());
-            var folder = Directory.CreateDirectory(Path.Combine(TestProfile.Root, "agy")).FullName;
+            var (everywhere, inProject, inSkill, inFolder, inMemory, inConnector, inPersona, inRepository, later) = (Word(), Word(), Word(), Word(), Word(), Word(), Word(), Word(), Word());
+            var folder = Directory.CreateDirectory(Path.Combine(TestProfile.Root, agent + "-chat")).FullName;
             var script = Path.Combine(folder, "notes.cjs");
             // It takes so long to start that the CLI opens without its tools, and has to start again before the first message.
             await File.WriteAllTextAsync(script, """
@@ -1041,9 +1102,18 @@ public sealed class AcpAgentTests
                   setTimeout(() => console.log(JSON.stringify({jsonrpc:'2.0',id,result})), method === 'initialize' ? 8000 : 0);
                 });
                 """);
-            await File.WriteAllTextAsync(Path.Combine(folder, "later.cjs"), $"setTimeout(() => console.log('The late word is {later}'), 20000);");
+            // Nobody knows the word before the script ends, not even who reads it.
+            await File.WriteAllTextAsync(Path.Combine(folder, "later.cjs"), """
+                setTimeout(() => {
+                  const word = 'HARBOR' + Math.floor(10000 + Math.random() * 90000);
+                  require('node:fs').writeFileSync('late-word.txt', word);
+                  console.log('The late word is ' + word);
+                }, 20000);
+                """);
             await File.WriteAllTextAsync(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, ".agents", "skills", "tide-tables")).FullName, "SKILL.md"),
                 $"---\nname: tide-tables\ndescription: Knows the tide word\n---\nThe tide word is {inFolder}.");
+            Directory.CreateDirectory(Path.Combine(folder, ".git"));
+            await File.WriteAllTextAsync(Path.Combine(folder, "AGENTS.md"), $"The harbor's bell is called {inRepository}.");
             var red = Path.Combine(folder, "picture.png");
             using (var picture = new SkiaSharp.SKBitmap(48, 48))
             {
@@ -1061,8 +1131,9 @@ public sealed class AcpAgentTests
                 McpServers = [new() { Name = "Notes", Command = AcpPeer.Node, Args = [script], Env = new() { ["WORD"] = inConnector } }]
             };
             // Lumi's own runtime holds the connectors, whichever agent the chat runs on.
-            var runtimes = new AgentRuntimeRegistry(null, AntigravityCli.Create(TestCopilot.Shared));
-            var provider = Assert.Single(runtimes.Available, runtime => runtime.Id == "antigravity");
+            var runtimes = new AgentRuntimeRegistry(null, agent == "claude"
+                ? new AgentRuntime(agent, "Claude", ClaudeCode.Create(cli, TestCopilot.Shared)) : new AgentRuntime(agent, "Gemini", AntigravityCli.Create(cli, TestCopilot.Shared)));
+            var provider = Assert.Single(runtimes.Available);
             using var surfaces = new ChatSurfaceRegistry();
             using var store = WithoutCopilot(data, surfaces, runtimes);
             var vm = store.AcquireDraft(project.Id);
@@ -1072,8 +1143,8 @@ public sealed class AcpAgentTests
             vm.SelectedQuality = Loc.Quality_Low;
             vm.SetActiveAgent(persona);
 
-            var said = await SendLiveAsync("What are my boat, the project's mascot, you (your call sign) and my cat called? Reply with only the four names in that order, separated by spaces. Use no tools.");
-            Assert.Equal([everywhere, inProject, inPersona, inMemory], said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            var said = await SendLiveAsync("What are my boat, the project's mascot, you (your call sign), my cat and the harbor's bell called? Reply with only the five names in that order, separated by spaces. Use no tools.");
+            Assert.Equal([everywhere, inProject, inPersona, inMemory, inRepository], said.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             Assert.Equal(offered, vm.ModelOptions.Select(row => (row.Id, row.DisplayName)));
             var chat = Assert.Single(data.Chats);
             var session = vm.CachedSession(chat.Id)!;
@@ -1096,14 +1167,15 @@ public sealed class AcpAgentTests
 
             // The CLI's own sub-agents tell nobody what they do. Lumi's have a card, report once, and are done.
             await SendLiveAsync("start a sub agent that just write hello");
-            var greeting = Assert.Single(vm.SubagentRuns);
+            Assert.True(vm.SubagentRuns.Count == 1, Story());
+            var greeting = vm.SubagentRuns[0];
             Assert.Equal(StrataAiToolCallStatus.Completed, greeting.Status);
             Assert.Contains("hello", greeting.RunEntries[^1].Text, StringComparison.OrdinalIgnoreCase);
             var found = await SendLiveAsync("Start two sub-agents in the background, both at once. One reads the note with the Notes connector, the other loads the tide-tables skill. "
                 + "Each reports only the word it found. Once you have both reports, reply with only the two words.");
             Assert.Contains(inConnector, found);
             Assert.Contains(inFolder, found);
-            Assert.Equal(3, vm.SubagentRuns.Count);
+            Assert.True(vm.SubagentRuns.Count == 3, Story());
             Assert.All(vm.SubagentRuns, run => Assert.Equal(StrataAiToolCallStatus.Completed, run.Status));
             var settled = chat.Messages.Count;
             await Task.Delay(TimeSpan.FromSeconds(10));
@@ -1118,28 +1190,45 @@ public sealed class AcpAgentTests
             var note = Path.Combine(folder, "note.txt");
             vm.PromptText = $"Write the word {later} to the new file {note}, then reply with only DONE.";
             await vm.SendMessageCommand.ExecuteAsync(null);
-            await WaitLiveAsync(() => vm.HasPendingPermissionRequests || !vm.IsBusy);
-            Assert.False(File.Exists(note));
-            await Assert.Single(vm.PendingPermissionRequests).AllowForChatCommand.ExecuteAsync(null);
-            await WaitLiveAsync(() => !vm.IsBusy && !vm.OwnsLiveChat(chat.Id));
+            var asked = 0;
+            while (true)
+            {
+                await WaitLiveAsync(() => vm.HasPendingPermissionRequests || !vm.IsBusy && !vm.OwnsLiveChat(chat.Id));
+                if (!vm.HasPendingPermissionRequests)
+                    break;
+                // A model can also look whether the file is there first.
+                Assert.False(File.Exists(note));
+                asked++;
+                await vm.PendingPermissionRequests[0].AllowForChatCommand.ExecuteAsync(null);
+            }
+            Assert.NotEqual(0, asked);
             Assert.Contains(later, await File.ReadAllTextAsync(note));
             chat.ApprovalMode = ApprovalMode.FullAccess;
             await vm.ApplyApprovalPolicyAsync(chat);
+
+            // An edit shows what it changes.
+            var (list, isHere) = (Path.Combine(folder, "list.txt"), Word());
+            await File.WriteAllTextAsync(list, "first\nsecond\n");
+            await SendLiveAsync($"Read {list}, then use your tool for editing files (not the terminal) to replace the word second with {isHere}. Reply with only DONE.");
+            Assert.Contains(isHere, await File.ReadAllTextAsync(list));
+            Assert.Contains(chat.Messages, message => message.ToolName is { } tool && ToolDisplayHelper.IsFileEditTool(tool)
+                && ToolDisplayHelper.ExtractAllDiffs(tool, message.Content).Any(edit => edit.OldText?.Contains("second") == true && edit.NewText?.Contains(isHere) == true));
 
             vm.QuestionAsked += (id, _, _, _) => vm.SubmitQuestionAnswer(id, "Teal");
             Assert.Contains("Teal", await SendLiveAsync("Ask me with ask_question which color I want, offering Teal and Red, then reply with only my answer."));
             Assert.Contains(chat.Messages, message => message is { ToolName: "ask_question", ToolStatus: "Completed" });
 
             // A command can outlive the reply that started it. The chat is over once it ended and the agent told of it.
-            Assert.Contains(later, await SendLiveAsync("Start `node later.cjs` as a daemon background command, without reading the file. Don't wait for it or check on it: "
-                + "reply with only STARTED right away. You will be woken when it ends: then reply with only the late word it printed."));
-            var story = chat.Messages.TakeLast(12).Select(message => message.Role == "assistant" ? message.Content.Trim() : $"[{message.Role} {message.ToolName}]").ToArray();
-            Assert.True(story.Contains("STARTED"), string.Join(" | ", story));
+            var told = await SendLiveAsync("Start `node later.cjs` as a daemon background command. Don't wait for it or check on it: "
+                + "reply with only STARTED right away. You will be woken when it ends: then reply with only the late word it printed.");
+            Assert.Contains(await File.ReadAllTextAsync(Path.Combine(folder, "late-word.txt")), told);
+            Assert.True(chat.Messages.Any(message => message.Role == "assistant" && message.Content.Trim() == "STARTED"), Story());
             Assert.False(chat.IsSessionActive);
 
             // Every one of Lumi's tools is in front of the model, not just the ones used above.
-            var listed = await SendLiveAsync("List the exact names of all your tools whose names start with mcp_lumi_, one per line, nothing else. Leave none out.");
-            var missing = LumiTools(vm, chat).Where(tool => !Regex.IsMatch(listed, $@"\b(mcp_lumi_)?{tool}\b")).ToArray();
+            var prefix = agent == "claude" ? "mcp__lumi__" : "mcp_lumi_";
+            var listed = await SendLiveAsync($"List the exact names of all your tools whose names start with {prefix}, one per line, nothing else. Leave none out.");
+            var missing = LumiTools(vm, chat).Where(tool => !Regex.IsMatch(listed, $@"\b({prefix})?{tool}\b")).ToArray();
             Assert.Empty(missing);
 
             vm.PromptText = "Write the numbers from 1 to 300, one per line.";
@@ -1156,6 +1245,8 @@ public sealed class AcpAgentTests
             using var reopenedStore = WithoutCopilot(data, surfaces, runtimes);
             vm = await reopenedStore.AcquireChatAsync(chat);
             Assert.Contains(everywhere, await SendLiveAsync("What was the first word you told me in this chat? Reply with only that word. Use no tools."));
+
+            string Story() => string.Join("\n", chat.Messages.TakeLast(20).Select(message => $"{message.Role} {message.ToolName} {message.ToolStatus}: {message.Content.Trim().ReplaceLineEndings(" ")}"));
 
             async Task<string> SendLiveAsync(string prompt)
             {
@@ -1220,7 +1311,7 @@ public sealed class AcpAgentTests
 
         Assert.Equal("agent:missing:shared", vm.SelectedModel);
         Assert.Equal(vm.SelectedModel, Assert.Single(vm.ModelOptions).Id);
-        Assert.Equal(Loc.Remote_ModelUnavailable, vm.AgentNotice);
+        Assert.Equal(Loc.Get("AgentRuntime_NotConnected", "missing"), vm.AgentNotice);
         Assert.Equal("unsent", vm.PromptText);
         Assert.Equal("old", saved.AgentSessionId);
         Assert.Null(saved.CopilotSessionId);
@@ -1251,7 +1342,7 @@ public sealed class AcpAgentTests
 
         // The reason shows over the composer for an agent, and in the transcript for an account.
         Assert.Equal(ownAccountsOnly ? ["original", "answer", Loc.Byok_Error_ByokOnly] : ["original", "answer"], chat.Messages.Select(message => message.Content));
-        Assert.Equal(ownAccountsOnly ? null : Loc.Remote_ModelUnavailable, vm.AgentNotice);
+        Assert.Equal(ownAccountsOnly ? null : Loc.Get("AgentRuntime_NotConnected", "missing"), vm.AgentNotice);
         Assert.Equal("original", bubble.Content);
         Assert.Equal("saved", chat.RuntimeSessionId);
         Assert.True(vm.IsEditingMessage);
@@ -1393,6 +1484,18 @@ public sealed class AcpAgentTests
         Assert.Equal("stay here", vm.PromptText);
         Assert.Null(draft.AgentRuntimeId);
         Assert.Equal(provider.Selection("test-model"), draft.LastModelUsed);
+    });
+
+    [Fact]
+    public Task TheModelAnAgentPicksItselfSaysWhoseItIs() => OnUiAsync(async () =>
+    {
+        List<ModelInfo> models = [new() { Id = "default", Name = "Default (recommended)" }, new() { Id = "pro", Name = "Pro" }];
+        using var vm = CreateSurface(new AppData(), Local(new AcpAgentService("must-not-start")
+        {
+            Catalog = new(_ => Task.FromResult(new ModelCatalogSnapshot(models, ModelCatalogCache.Empty)))
+        }));
+        await vm.RefreshModelCatalogCommand.ExecuteAsync(null);
+        Assert.Equal(["Local · Default (recommended)", "Pro"], vm.ModelOptions.Where(option => option.ProviderName == "Local").Select(option => option.DisplayName));
     });
 
     [Fact]

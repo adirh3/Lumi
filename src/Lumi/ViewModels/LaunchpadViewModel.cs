@@ -780,7 +780,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
             return;
 
         _setupsStale = true;
-        _defaultModelAtOpen = _dataStore.Data.Settings.PreferredModel;
+        _defaultModelAtOpen = _dataStore.Data.Settings.NewChatModel;
         // A new chat starts on For you.
         SelectedCategory = null;
         _chatEvents.EventPublished += OnChatEventPublished;
@@ -1484,7 +1484,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
     private static LaunchpadSetupSpec PlainSetup(DataStore dataStore, Func<string?, string?, (string? Model, string? Effort)> resolve)
     {
         var settings = dataStore.Data.Settings;
-        var (model, effort) = resolve(settings.PreferredModel, settings.ReasoningEffort);
+        var (model, effort) = resolve(settings.NewChatModel, settings.DefaultAgentModel is null ? settings.ReasoningEffort : null);
         return new LaunchpadSetupSpec(null, null, false, model, effort);
     }
 

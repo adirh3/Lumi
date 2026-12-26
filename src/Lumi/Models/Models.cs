@@ -728,6 +728,13 @@ public sealed class ByokAccount
 
 public sealed record FoundryIdentity(string TenantId, string UserId, string? ClientId = null, string? BrowserAccount = null);
 
+/// <summary>An agent the user connected that speaks the Agent Client Protocol, such as Claude Code or Antigravity.</summary>
+/// <param name="Id">Names it in the chats that run on it, so it never changes.</param>
+/// <param name="Command">What starts it: a file, or the name of a program on the PATH.</param>
+/// <param name="Version">The version Lumi downloaded; null for one the user has installed.</param>
+public sealed record AgentConnection(
+    string Id, string Name, string Command, IReadOnlyList<string> Arguments, string? Version = null, IReadOnlyDictionary<string, string>? Environment = null);
+
 /// <summary>
 /// BYOK endpoint: a reusable connection configuration (URL, provider type, auth) shared by one
 /// or more <see cref="ByokModel"/> entries. The <see cref="Id"/> is the stable identity that
@@ -2597,6 +2604,19 @@ public class UserSettings
     public ResponseDetailLevel ResponseDetail { get; set; } = ResponseDetailLevel.Balanced;
     public string ContextWindowTier { get; set; } = ModelContextWindowTiers.Default;
     public string GlobalCustomInstructions { get; set; } = "";
+
+    // ── Agents that chats run on with an account of their own ──
+    public List<AgentConnection> Agents { get; set; } = [];
+
+    /// <summary>
+    /// The agent's model new chats start on, or null for <see cref="PreferredModel"/>, which Lumi's own AI features still use.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultAgentModel { get; set; }
+
+    /// <summary>The model a new chat starts on.</summary>
+    [JsonIgnore]
+    public string NewChatModel => DefaultAgentModel ?? PreferredModel;
 
     // ── BYOK (Bring Your Own Key) ──
     public List<ByokEndpoint> ByokEndpoints { get; set; } = [];

@@ -194,6 +194,27 @@ public sealed class AcpSessionTests
         Assert.Equal(["assistant.turn_end", "assistant.idle", "session.idle"], chat.Events<SessionEvent>().TakeLast(3).Select(evt => evt.Type));
     }
 
+    [SkippableFact]
+    public async Task ACallIsToldOnceItsArgumentsAreComplete()
+    {
+        // As OpenCode announces a command and a new file, for which it sends no diff.
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service());
+        await chat.RunAsync("""
+            const tell = (sessionUpdate, status, fields) => update({sessionUpdate,status,...fields}), sh = {toolCallId:'a',kind:'execute'}, file = {toolCallId:'b',kind:'edit',title:'write'};
+            tell('tool_call','pending',{...sh,title:'shell',rawInput:{cwd:'/work'}});
+            tell('tool_call_update','in_progress',{...sh,title:'echo hi',rawInput:{command:'echo hi',workdir:'/work'}});
+            tell('tool_call_update','completed',sh);
+            tell('tool_call','pending',{...file,locations:[],rawInput:{}});
+            tell('tool_call_update','in_progress',{...file,rawInput:{filePath:'/work/a.txt',content:'x'}});
+            tell('tool_call_update','completed',file);
+            tell('tool_call','pending',{...file,toolCallId:'c',rawInput:{file_path:'/work/a.txt',old_string:'x',new_string:'y'}});
+            tell('tool_call_update','completed',{...file,toolCallId:'c'});
+            """);
+        Assert.Equal(
+            [(AcpToolCall.Shell, """{"command":"echo hi"}"""), ("create", """{"path":"/work/a.txt","file_text":"x"}"""), ("edit", """{"path":"/work/a.txt","old_str":"x","new_str":"y"}""")],
+            chat.Events<ToolExecutionStartEvent>().Select(tool => (tool.Data.ToolName, tool.Data.Arguments!.Value.GetRawText())));
+    }
+
     [SkippableTheory]
     // An agent finishes what it is saying, or about to say, before it takes the message in.
     [InlineData("say('Working'); const steer = await next(); conclude(' on it.'); say('Now ' + steer)", "Working on it.|user|Now blue")]
@@ -418,6 +439,69 @@ public sealed class AcpSessionTests
         Assert.Equal("over quota", Assert.Single(chat.Events<SessionErrorEvent>()).Data.Message);
         Assert.Single(chat.Session.KeptCommandIds);
         Assert.Equal("still running", await chat.RunAsync("say(end('') ? 'still running' : 'over')"));
+    }
+
+    [SkippableTheory]
+    [InlineData("const steer = await steered(true); say('Now ' + steer)", 0)]
+    // It was done just as the message came, which makes that a prompt like any other.
+    [InlineData("say('Done.'); await steered(false)", 1)]
+    public async Task AnAgentWithARequestForSteeringIsSteeredByIt(string script, int prompts)
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service("tells", steers: false));
+        Assert.True(chat.Session.Capabilities.CanSteer);
+        await chat.Session.SendAsync(new() { Prompt = $"js{{{script}}}js" });
+        await Task.Delay(100);
+        await chat.Session.SendAsync(new() { Prompt = "blue" });
+        await chat.NextAsync<SessionIdleEvent>();
+        Assert.Equal(prompts == 0 ? ["Now blue"] : ["Done.", "blue"], chat.Events<AssistantMessageEvent>().Select(message => message.Data.Content));
+        Assert.Equal((2, 1 + prompts), (chat.Events<UserMessageEvent>().Length, chat.Events<AssistantUsageEvent>().Length));
+        Assert.Single(chat.Events<SessionIdleEvent>());
+    }
+
+    [Theory]
+    [InlineData("```console\nv18.17.0\n```", true, "v18.17.0")]
+    [InlineData("```console\n```", true, "")]
+    [InlineData("```js\nx\n```", false, "```js\nx\n```")]
+    [InlineData("plain", true, "plain")]
+    public void ACommandsOutputComesOutOfItsCodeBlock(string text, bool isCommand, string output) => Assert.Equal(output, AcpTurn.Output(new()
+    {
+        ["content"] = new JsonArray(new JsonObject { ["type"] = "content", ["content"] = new JsonObject { ["type"] = "text", ["text"] = text } })
+    }, isCommand));
+
+    [SkippableFact]
+    public async Task AnAgentThatTellsOfItsTasksIsTakenAtItsWord()
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service("tells"));
+        await chat.RunAsync("""
+            const end = task('npm run dev'); say('Started.');
+            setTimeout(() => { end('It crashed'); alone(async () => { conclude('Looking.'); await sleep(500); say('Fixed.'); }); }, 100);
+            """);
+        var call = Assert.Single(chat.Events<ToolExecutionStartEvent>()).Data.ToolCallId;
+        Assert.Equal([call], chat.Session.KeptCommandIds);
+        // Its work goes on through a silence that would tell another agent's is over.
+        await chat.NextAsync<SessionIdleEvent>(2);
+        Assert.Equal(["Started.", "Looking.", "Fixed."], chat.Events<AssistantMessageEvent>().Select(message => message.Data.Content));
+        Assert.Equal((call, "It crashed"), chat.Events<ToolExecutionProgressEvent>().Select(output => (output.Data.ToolCallId, output.Data.ProgressMessage)).Single());
+        Assert.Empty(chat.Session.KeptCommandIds);
+
+        // Its cancel ends only a turn, so a stop ends each command.
+        await chat.RunAsync("task('npm test'); task('npm run dev')");
+        Assert.Equal(2, chat.Session.KeptCommandIds.Count);
+        await chat.Session.AbortAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Empty(chat.Session.KeptCommandIds);
+        Assert.Equal("session/new", await chat.RunAsync("say(setup.method)"));
+    }
+
+    [SkippableFact]
+    public async Task AConversationNobodySaidAnythingInStartsAnew()
+    {
+        // An agent keeps none of those, so there is nothing to resume when its process ends before the first message.
+        var strict = 0;
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service("tells", strict: () => strict++), options => options.Permissions.OnRequest = AskAPerson);
+        await chat.ApplyAsync(PermissionMode.Manual);
+        await chat.ApplyAsync(PermissionMode.AllowAll, new PermissionRule { Kind = "read" });
+        Assert.Equal("LUMI_PROMPT session/new", (await chat.RunAsync("say(setup.systemPrompt.content[0].text.slice(0, 11) + ' ' + setup.method)")));
+        Assert.NotEqual(0, strict);
     }
 
     [SkippableFact]
@@ -738,12 +822,14 @@ public sealed class AcpSessionTests
     {
         var service = AcpPeer.Service("lost", strict: static () => { });
         await using var chat = await Conversation.OpenAsync(service, PermissionMode.Assisted);
+        await chat.RunAsync("say('Hi')");
+        var told = chat.Events<SessionEvent>().Length;
         await chat.ApplyAsync(PermissionMode.Manual);
         var closed = await Assert.ThrowsAsync<AcpClosedException>(() => chat.Session.ApplyTurnOptionsAsync(default));
         // The message never reached the agent, so the chat can send it again in a session it opens for it.
         Assert.Equal((SendRecovery.Resume, false), (service.GetSendRecovery(closed), chat.Session.IsConnected));
         await Assert.ThrowsAsync<AcpClosedException>(() => chat.Session.SendAsync(new() { Prompt = "Go on" }));
-        Assert.Empty(chat.Events<SessionEvent>());
+        Assert.Equal(told, chat.Events<SessionEvent>().Length);
         await chat.ApplyAsync(PermissionMode.Assisted);
     }
 
@@ -751,9 +837,10 @@ public sealed class AcpSessionTests
     public async Task AStopWhileTheProcessStartsAgainEndsOnlyThat()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service("slow", strict: static () => { }), PermissionMode.Assisted);
+        await chat.RunAsync("say('Hi')");
         await chat.ApplyAsync(PermissionMode.Manual);
         var sending = chat.Session.SendAsync(new() { Prompt = "Never mind" });
-        await chat.NextAsync<AssistantTurnStartEvent>();
+        await chat.NextAsync<AssistantTurnStartEvent>(2);
         await chat.Session.AbortAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sending);
         Assert.Equal("session/resume,true", await chat.RunAsync("say([setup.method, setup.strict].join())"));
@@ -795,6 +882,10 @@ public sealed class AcpSessionTests
         // A chat goes to Nova from the model the agent starts on, and keeps that one's effort, not that of the model listed before it.
         Assert.Equal(["Flash: low high xhigh, low", "Pro: medium xhigh, medium", "Nova: low medium, low"], await ModelsAsync());
     }
+
+    [SkippableFact]
+    public async Task AModelTheAgentListsButDoesNotTakeIsLeftOut() =>
+        Assert.Equal(["Flash", "Pro"], (await AcpPeer.Service("picky").GetModelsAsync()).Select(model => model.Name));
 
     [SkippableFact]
     public async Task AModelChangeStandsWhateverTheAgentRepeatsAfterIt()
@@ -895,7 +986,7 @@ public sealed class AcpSessionTests
     {
         await using var chat = await Conversation.OpenAsync(new AcpAgentService(AcpPeer.Node, "-e", AcpPeer.Script)
         {
-            Name = "Local", ReadTool = AntigravityCli.ReadTool, DescribeSession = static (_, _) => []
+            Name = "Local", ReadTool = AntigravityCli.ReadTool, DescribeSession = static (_, _, _) => []
         });
         Assert.Equal("Done.", await chat.RunAsync("""
             say('I need help.'); const c = {toolCallId:'c1',name:'invoke_subagent',title:'Run invoke_subagent',rawInput:{Role:'Tester'}};
@@ -1013,5 +1104,73 @@ public sealed class AcpSessionTests
             ["lumi", "lumi-mcp", "notes"], AntigravityCli.ReadTool);
         Assert.Equal((expected == "SHELL" ? AcpToolCall.Shell : expected, title), (call.Name, call.Title));
         Assert.Equal(arguments, call.Arguments.ToJsonString(new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+    }
+
+    [Theory]
+    [InlineData("Bash", """{"command":"npm test","description":"Run the tests"}""", "SHELL", """{"command":"npm test","description":"Run the tests"}""")]
+    [InlineData("PowerShell", """{"command":"npm run dev","run_in_background":true}""", "SHELL", """{"command":"npm run dev","description":null,"mode":"async"}""")]
+    [InlineData("Read", """{"file_path":"C:\\a.txt","limit":9}""", "view", """{"path":"C:\\a.txt"}""")]
+    // Claude sends the text of these only as a diff.
+    [InlineData("Write", """{"file_path":"a"}""", "create", """{"path":"a","file_text":"x"}""", """[{"type":"diff","path":"a","oldText":null,"newText":"x"}]""")]
+    [InlineData("Edit", """{"file_path":"a"}""", "edit", """{"path":"a","old_str":"x","new_str":"y"}""", """[{"type":"diff","path":"a","oldText":"x","newText":"y"}]""")]
+    [InlineData("NotebookEdit", """{"notebook_path":"a.ipynb","new_source":"x"}""", "edit", """{"path":"a.ipynb","old_str":null,"new_str":"x"}""")]
+    [InlineData("Grep", """{"pattern":"x","path":"src"}""", "grep", """{"pattern":"x","path":"src"}""")]
+    [InlineData("mcp__lumi__react", """{"reaction":"x"}""", "react", """{"reaction":"x"}""")]
+    public void ClaudesToolsReadLikeCopilots(string name, string input, string expected, string arguments, string content = "[]")
+    {
+        var call = AcpToolCall.Read(new()
+        {
+            ["name"] = name, ["title"] = "Title", ["kind"] = content == "[]" ? "other" : "edit", ["rawInput"] = JsonNode.Parse(input), ["content"] = JsonNode.Parse(content)
+        }, ["lumi"], ClaudeCode.ReadTool);
+        Assert.Equal((expected == "SHELL" ? AcpToolCall.Shell : expected, arguments), (call.Name, call.Arguments.ToJsonString()));
+    }
+
+    [SkippableFact]
+    public async Task ACallIsJudgedByAllTheAgentSaysOfItAndByAPersonWhenThatIsNotEnough()
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service());
+        await chat.Session.SetPermissionModeAsync(PermissionMode.AllowAll, default);
+        await chat.Session.ConfigurePermissionsAsync(true, true, new()
+        {
+            Approved = [], Denied = [new() { Kind = "shell", Argument = "git push:*" }, new() { Kind = "write", Argument = "secret.txt" }]
+        }, default);
+        chat.Session.On<PermissionRequestedEvent>(request => _ = chat.DecideAsync(request, PermissionDecision.Reject("Not now")));
+        const string say = "const text = text => [{type:'content',content:{type:'text',text}}]; ";
+        // Kimi writes the arguments as text while they come in, and says no kind. Others only give them when they ask.
+        Assert.Equal("no,ok,no,no", await chat.RunAsync(say + """
+            const run = (toolCallId, command) => { const all = JSON.stringify({command});
+              for (const part of ['', all.slice(0, 14), all])
+                update({sessionUpdate:'tool_call_update',toolCallId,status:'in_progress',title:'Shell',content:text(part)});
+              return ask({toolCallId,status:undefined,title:'Shell',content:text('Requesting approval')}); };
+            update({sessionUpdate:'tool_call',toolCallId:'late',status:'in_progress',kind:'execute',title:'Bash'});
+            say([await run('a','git push'), await run('b','npm test'), await ask({toolCallId:'late',kind:'execute',title:'Bash',rawInput:{command:'git push'}}),
+              await ask({title:'StrReplaceFile',content:[{type:'diff',path:'/work/secret.txt',oldText:'a',newText:'b'}]})].join())
+            """));
+        Assert.Empty(chat.Events<PermissionRequestedEvent>());
+        Assert.Equal("""{"command":"git push"}""", chat.Events<ToolExecutionStartEvent>().First(tool => tool.Data.ToolTitle == "Shell").Data.Arguments!.Value.GetRawText());
+
+        // The rules can't tell whether this is one of those, and allowing it once can't allow the next.
+        Assert.Equal("no,no", await chat.RunAsync(say +
+            "say([await ask({kind:'execute',title:'Bash',content:text('It pushes.')}), await ask({title:'Publish',content:text('It pushes.')})].join())"));
+        Assert.Collection(chat.Events<PermissionRequestedEvent>().Select(static request => request.Data.PromptRequest),
+            prompt => Assert.True(prompt is PermissionPromptRequestCommands { FullCommandText: "Bash", Intention: "It pushes.", CanOfferSessionApproval: false }),
+            prompt => Assert.Equal(("Publish", """{"details":"It pushes."}"""), prompt is PermissionPromptRequestMcp tool ? (tool.ToolName, tool.Args?.ToString()) : default));
+    }
+
+    [SkippableFact]
+    public async Task ARuleForAFileHoldsForEachFileOfAPatchAndForOneThatIsDeleted()
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service());
+        await chat.Session.SetPermissionModeAsync(PermissionMode.AllowAll, default);
+        await chat.Session.ConfigurePermissionsAsync(true, true, new() { Approved = [], Denied = [new() { Kind = "write", Argument = "secret.txt" }] }, default);
+        // Codex sends a patch as one call with a diff for each part.
+        Assert.Equal("ok,no,ok,no", await chat.RunAsync("""
+            const diff = (path, oldText) => ({type:'diff',path,oldText,newText:'b'}), patch = (...content) => ask({kind:'edit',title:'Patch',content});
+            const remove = path => ask({kind:'delete',title:'Delete',locations:[{path}]});
+            say([await patch(diff('/work/a.txt','a'),diff('/work/b.txt',null)), await patch(diff('/work/a.txt','a'),diff('/work/secret.txt','a')),
+              await remove('/work/a.txt'), await remove('/work/secret.txt')].join())
+            """));
+        Assert.Equal("""{"replacements":[{"path":"/work/a.txt","oldString":"a","newString":"b"},{"path":"/work/b.txt","oldString":null,"newString":"b"}]}""",
+            chat.Events<ToolExecutionStartEvent>()[0].Data.Arguments!.Value.GetRawText());
     }
 }

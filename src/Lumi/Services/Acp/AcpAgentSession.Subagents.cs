@@ -90,8 +90,9 @@ internal sealed partial class AcpAgentSession
             if (isBackground)
             {
                 _ = ReportAsync(subagent, work);
+                // Some CLIs take a turn without a word for a mistake, and have their model try again.
                 return "It is at work. Lumi sends you its report as a message as soon as there is one, so don't wait for it or ask about it. "
-                    + "If nothing else is left to do, end your turn.";
+                    + "If nothing else is left to do, tell the user in a few words what is under way, and end your turn.";
             }
             try
             {
@@ -115,12 +116,13 @@ internal sealed partial class AcpAgentSession
     private CreateSessionOptions SubagentOptions(CustomAgentConfig? persona, string? model)
     {
         var models = _model?.Choices ?? [];
-        // Lumi writes a model's id as its picker does. A CLI can tell its model only what it is called: "Gemini 4 Hydrogen (Low)".
+        // Lumi writes a model's id as its picker does. A CLI can tell its model only what it is called, as "Gemini 4 Hydrogen (Low)",
+        // or the maker's own id for it: "claude-haiku-5-5", which is Haiku 5.5 here.
         model = AgentRuntimeRegistry.ModelId(model);
         if (model is not null && !models.ContainsKey(model))
         {
-            var name = Regex.Replace(model, @"\s*\([^()]*\)$", "");
-            model = models.FirstOrDefault(choice => string.Equals(choice.Value, name, StringComparison.OrdinalIgnoreCase)).Key
+            var name = "-" + CapabilitySnapshot.Slugify(Regex.Replace(model, @"\s*\([^()]*\)$", ""));
+            model = models.FirstOrDefault(choice => name.EndsWith("-" + CapabilitySnapshot.Slugify(choice.Value), StringComparison.Ordinal)).Key
                 ?? throw new ArgumentException($"There is no model called \"{model}\". Leave it out to use yours, or take one of these: {string.Join(", ", models.Keys)}.");
         }
         // One an agent was written for may be Copilot's alone.
@@ -209,7 +211,7 @@ internal sealed partial class AcpAgentSession
         if (turn is not null)
             await TellAsync(turn, $"[Lumi] The agent you started for \"{info.Description}\" "
                 + (info.Error is { } error ? $"failed: {error}" : $"is done. Its report:\n\n{work.Result}")
-                + (more == 0 ? "" : $"\n\nYour agents still at work: {more}. If you need their reports too, end your turn now without telling the user anything."))
+                + (more == 0 ? "" : $"\n\nYour agents still at work: {more}. If you need their reports too, only say in a few words that you are waiting for them, and end your turn."))
                 .ConfigureAwait(false);
     }
 

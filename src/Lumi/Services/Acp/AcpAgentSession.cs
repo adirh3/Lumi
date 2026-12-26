@@ -25,7 +25,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private readonly AcpConnectors _connectors;
     private readonly HashSet<string> _modes = [];
     private HashSet<string> _ownTools = [];
-    // Commands that went on after their turn, by the agent's own call ids.
+    // Commands that go on by themselves, by the agent's own ids for their calls or for them.
     private readonly Dictionary<string, TaskInfoShell> _commands = [];
     // Keeps events in order and the turn whole: they come from the agent, from Lumi's tools and from approvals.
     private readonly Lock _gate;
@@ -43,6 +43,12 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private volatile bool _unsureOfModel;
     private string? _mode;
     private string? _unsentInstructions;
+    // Something was said in it. An agent may not keep a session before that, so until then there is none to go on with.
+    private bool _hasConversation;
+    // The agent takes a message into its work through a request made for that. To another, a prompt during a prompt does it.
+    private bool _steersByRequest;
+    // The agent says when a command in the background ends, and when it starts and ends work by itself.
+    private bool _tellsOfTasks;
     private bool _reviews;
     private bool _asksAboutEverything;
     private bool _stopped;
@@ -107,6 +113,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
 
     public async Task OpenAsync(string? id, CancellationToken ct)
     {
+        _hasConversation = id is not null;
         List<AIFunction> tools = [.. (_options.Tools?.Definitions ?? []).OfType<AIFunction>()];
         if (_options.Skills?.Enabled == true)
         {
@@ -141,7 +148,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
         _connection = new(_owner.Start(_options.WorkingDirectory, _asksAboutEverything = ShouldAskAboutEverything), OnNotified, OnRequestedAsync, OnExited);
         var agent = await RequestAsync("initialize", new()
         {
-            ["protocolVersion"] = 1, ["clientCapabilities"] = new JsonObject(),
+            ["protocolVersion"] = 1, ["clientCapabilities"] = _owner.ClientCapabilities(),
             ["clientInfo"] = new JsonObject { ["name"] = "lumi", ["version"] = "1" }
         }, ct).ConfigureAwait(false);
         var supports = agent["agentCapabilities"];
@@ -150,8 +157,11 @@ internal sealed partial class AcpAgentSession : IAgentSession
             throw new InvalidDataException(Loc.Get("AgentRuntime_Incompatible"));
         var resumes = supports["sessionCapabilities"]?["resume"] is JsonObject;
         var loads = (bool?)supports["loadSession"] == true;
+        _steersByRequest = (bool?)agent["_meta"]?["steering"]?["supported"] == true;
+        _tellsOfTasks = (agent["_meta"]?["jetbrains"]?["air"]?["capabilities"] as JsonArray)?.Any(static name => (string?)name == "asyncTasks") == true;
         Capabilities = _owner.Capabilities with
         {
+            CanSteer = _owner.Capabilities.CanSteer || _steersByRequest,
             CanResume = resumes || loads, HasBackgroundTasks = true,
             SupportsImages = (bool?)supports["promptCapabilities"]?["image"] == true
         };
@@ -161,9 +171,12 @@ internal sealed partial class AcpAgentSession : IAgentSession
         var setup = new JsonObject { ["cwd"] = _options.WorkingDirectory, ["mcpServers"] = await LendAsync(ct).ConfigureAwait(false) };
         if (id is not null)
             setup["sessionId"] = id;
-        if (_owner.DescribeSession?.Invoke(supports, _instructions) is { } meta)
+        var takesInstructions = supports["sessionCapabilities"]?["systemPrompt"] is JsonObject;
+        if (takesInstructions)
+            setup["systemPrompt"] = new JsonObject { ["mode"] = "append", ["content"] = new JsonArray(Text(_instructions)) };
+        if (_owner.DescribeSession?.Invoke(supports, _instructions, _asksAboutEverything) is { } meta)
             setup["_meta"] = meta;
-        else if (!_isResting)
+        else if (!takesInstructions && !_isResting)
             _unsentInstructions = _instructions; // One that rested has them in its conversation.
 
         JsonNode opened;
@@ -220,7 +233,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
                 // A conversation is open in one process at a time.
                 await _connection!.DisposeAsync().ConfigureAwait(false);
                 ObjectDisposedException.ThrowIf(_unusable, this);
-                await StartAsync(SessionId, limit.Token).ConfigureAwait(false);
+                await StartAsync(_hasConversation ? SessionId : null, limit.Token).ConfigureAwait(false);
                 await ChooseModelAsync(model, new() { ReasoningEffort = effort }, limit.Token).ConfigureAwait(false);
                 // The user can pick other approvals while it starts.
                 lock (_gate)
@@ -257,7 +270,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
 
     private Exception Explain(Exception error) => error switch
     {
-        AcpException { Code: AcpException.SignInRequired } when _owner.SignInMessage is { } signIn => new InvalidOperationException(signIn(), error),
+        AcpException { Code: AcpException.SignInRequired } => new InvalidOperationException(Loc.Get("AgentRuntime_SignIn", _owner.Name), error),
         IOException => Closed(error),
         _ => error
     };

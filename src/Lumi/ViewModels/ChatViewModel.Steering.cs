@@ -477,8 +477,8 @@ public partial class ChatViewModel
         var selectedModel = ResolveSelectedModelForChat(chat);
         if (_runtimeStates.TryGetValue(chatId, out var runtime))
         {
-            if ((runtime.ProviderSettingsVersion is { } version && version != _providerSettingsVersion)
-                || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
+            if (runtime.ProviderSettingsVersion is { } version && (version != _providerSettingsVersion
+                || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly))
                 return false;
 
             if (runtime.RegisteredByokModelIds is { } registered

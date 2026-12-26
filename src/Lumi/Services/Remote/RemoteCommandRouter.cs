@@ -117,8 +117,10 @@ internal sealed partial class RemoteCommandRouter
             case RemoteProtocol.ChatDefaults.Model:
                 if (value is null || !settings.AvailableModels.Contains(value, StringComparer.Ordinal))
                     return Fail(Loc.Remote_ModelUnavailable);
-                settings.PreferredModel = value;
+                settings.DefaultModel = value;
                 break;
+            case RemoteProtocol.ChatDefaults.Quality when AgentRuntimeRegistry.IsAgentModel(settings.DefaultModel):
+                return Fail(Loc.Get("AgentRuntime_Incompatible"));
             case RemoteProtocol.ChatDefaults.Quality:
                 if (command.Get("model") != settings.PreferredModel)
                     return Fail(Loc.Get("Remote_DefaultModelChanged"));
@@ -340,7 +342,7 @@ internal sealed partial class RemoteCommandRouter
         if (!TryResolveAgentSelection(command, out var agentSelection, out var agentError))
             return Fail(agentError);
 
-        var model = command.Get("model") ?? settings.PreferredModel;
+        var model = command.Get("model") ?? settings.NewChatModel;
         model = _main.ChatVM.ResolveModelQualitySelection(
             model, command.Get("quality") ?? command.Get("reasoningEffort"));
 

@@ -2,6 +2,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Lumi.ViewModels"
+             xmlns:ctrl="using:Lumi.Views.Controls"
              xmlns:loc="using:Lumi.Localization"
              x:Class="Lumi.Views.Controls.EasyConnectDialogFooter"
              x:DataType="vm:EasyConnectViewModel"
@@ -30,7 +31,8 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid RowDefinitions="Auto,*" MinHeight="34">
+  <!-- As wide as the dialog's content, so that a long question wraps instead of widening it. -->
+  <Grid RowDefinitions="Auto,*" MinHeight="34" MaxWidth="620">
     <StackPanel Spacing="2" Margin="0,0,0,8" IsVisible="{Binding ShowInsecureHttpConsent}">
       <CheckBox x:Name="AllowInsecureHttpToggle" Content="{loc:Str EasyConnect_AllowInsecureHttp}"
                 IsChecked="{Binding AllowInsecureHttp}" IsEnabled="{Binding !IsWorking}" />
@@ -43,6 +45,38 @@
                 Foreground="{DynamicResource Brush.TextTertiary}" />
       <TextBlock Classes="ec-footnote" Text="{loc:Str EasyConnect_ProviderPrivacy}" />
     </StackPanel>
+
+    <!-- An agent -->
+    <Panel Grid.Row="1" IsVisible="{Binding IsAgentStage}">
+      <Panel DataContext="{Binding Agents}">
+        <DockPanel IsVisible="{Binding !IsConfirmingRemove}">
+          <StackPanel DockPanel.Dock="Right" Classes="ec-actions">
+            <Button Classes="mg-button" IsVisible="{Binding CanGoBack}" Content="{loc:Str EasyConnect_Back}"
+                    Command="{Binding $parent[ctrl:EasyConnectDialogFooter].((vm:EasyConnectViewModel)DataContext).BackToGalleryCommand}" />
+            <Button Classes="mg-button" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" Content="{loc:Str EasyConnect_Cancel}" />
+            <Button x:Name="ConnectAgentButton" Classes="accent mg-button" Command="{Binding ConnectCommand}" IsVisible="{Binding IsOffer}"
+                    IsEnabled="{Binding CanConnect}" Content="{loc:Str AgentConnect_Connect}" />
+            <Button x:Name="ConnectOwnAgentButton" Classes="accent mg-button" Command="{Binding ConnectCommand}" IsVisible="{Binding IsCommand}"
+                    IsEnabled="{Binding CanConnect}" Content="{loc:Str AgentConnect_Connect}" />
+            <Button x:Name="AgentDoneButton" Classes="accent mg-button" IsVisible="{Binding IsReady}" Content="{loc:Str EasyConnect_Done}"
+                    Command="{Binding $parent[ctrl:EasyConnectDialogFooter].((vm:EasyConnectViewModel)DataContext).DoneCommand}" />
+          </StackPanel>
+          <Panel>
+            <Button x:Name="RemoveAgentButton" Classes="subtle mg-button" Command="{Binding RequestRemoveCommand}" HorizontalAlignment="Left"
+                    IsVisible="{Binding CanRemove}" IsEnabled="{Binding IsIdle}">
+              <TextBlock Text="{loc:Str EasyConnect_Disconnect}" Foreground="{DynamicResource Brush.DangerDefault}" />
+            </Button>
+          </Panel>
+        </DockPanel>
+        <DockPanel IsVisible="{Binding IsConfirmingRemove}">
+          <StackPanel DockPanel.Dock="Right" Classes="ec-actions">
+            <Button Classes="mg-button" Command="{Binding CancelRemoveCommand}" Content="{loc:Str EasyConnect_Cancel}" />
+            <Button x:Name="ConfirmRemoveAgentButton" Classes="danger mg-button" Command="{Binding RemoveCommand}" Content="{loc:Str EasyConnect_Disconnect}" />
+          </StackPanel>
+          <TextBlock Classes="ec-footnote" Text="{Binding RemovePrompt}" Foreground="{DynamicResource Brush.TextSecondary}" />
+        </DockPanel>
+      </Panel>
+    </Panel>
 
     <!-- Account -->
     <DockPanel Grid.Row="1" IsVisible="{Binding IsAccountStage}">

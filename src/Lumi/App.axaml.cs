@@ -347,11 +347,9 @@ public partial class App : Application
                 () => dataStore.Data.Settings, Lumi.Services.Byok.SecureKeyStoreFactory.Instance);
             _copilotService = copilotService;
 #if DEBUG
-            if (Program.AntigravityCopilotModel is { } antigravityModel)
-            {
-                var antigravityEndpoint = new Qa.CopilotGeminiEndpoint(copilotService, antigravityModel);
-                desktop.Exit += (_, _) => antigravityEndpoint.Dispose();
-            }
+            if (Program.AgentsCopilotModel is { } agentsModel)
+                foreach (var endpoint in new Qa.CopilotModelEndpoint[] { new Qa.CopilotClaudeEndpoint(copilotService, agentsModel), new Qa.CopilotGeminiEndpoint(copilotService, agentsModel) })
+                    desktop.Exit += (_, _) => endpoint.Dispose();
 #endif
 
             // Warm the login-shell PATH probe off the UI thread so GUI-launched macOS/Linux builds
@@ -361,6 +359,8 @@ public partial class App : Application
             _updateService = updateService;
             var updateShutdownCoordinator = new UpdateShutdownCoordinator();
             updateService.Initialize();
+            var connectedAgents = dataStore.Data.Settings.Agents.ToArray();
+            _ = Task.Run(() => Lumi.Services.Acp.AgentCatalog.DeleteUnused(connectedAgents));
             _chatSurfaceRegistry = new ChatSurfaceRegistry();
             _globalSearchService = new GlobalSearchService(() => dataStore.Data, dataStore);
             _chatSessionStore = new ChatSessionStore(dataStore, copilotService, _chatSurfaceRegistry, _globalSearchService, Lumi.Services.Byok.SecureKeyStoreFactory.Instance);

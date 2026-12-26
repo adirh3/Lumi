@@ -24,7 +24,8 @@ internal static class AcpPeer
     /// <c>load-only</c> resumes with session/load, which repeats what was said, <c>stale</c> can only load a session it can also resume, <c>lost</c> has
     /// none, <c>reject-open</c> and <c>reject-effort</c> refuse with a sign-in error, <c>deaf</c> ignores a stop,
     /// <c>slow</c> takes a while to open one, <c>unreviewed</c> has no reviewer, <c>grows</c> has another model in a session it opens again,
-    /// <c>lags</c> repeats each change of its options only behind the answer to the next one, as Antigravity can.
+    /// <c>lags</c> repeats each change of its options only behind the answer to the next one, as Antigravity can, <c>tells</c> has a request for
+    /// steering it, tells of work that goes on by itself and takes instructions in ACP's own field, as Claude Code does.
     /// </param>
     /// <param name="strict">It has a setting, fixed when it starts, to ask about everything. This is called for each start with it.</param>
     public static AcpAgentService Service(string? behavior = null, TimeSpan? patience = null, bool steers = true, string? askMode = "ask",
@@ -36,7 +37,8 @@ internal static class AcpPeer
             ReadTool = static (name, input) => name != "sh" ? null
                 : new(AcpToolCall.Shell, new() { ["command"] = AcpToolCall.Text(input["command"]), ["mode"] = "async" }),
             ToolPatience = patience ?? TimeSpan.FromSeconds(30), Quiet = TimeSpan.FromMilliseconds(100), AgentsFileLimit = agentsFileLimit, NoteArgument = "note",
-            DescribeSession = static (_, instructions) => new JsonObject { ["instructions"] = instructions }
+            ClientCapabilities = static () => new() { ["tasks"] = true },
+            DescribeSession = static (_, instructions, _) => new JsonObject { ["instructions"] = instructions }
         };
 
     public const string Script = """
@@ -45,7 +47,7 @@ internal static class AcpPeer
         let setup, active, waiting, cancel, repeat, count = 0, step = 0;
         const levels = () => ({flash:['low','high','xhigh'],pro:['medium','xhigh'],nova:['low','medium']})[state.model];
         const configOptions = () => [
-          {id:'model',category:'model',type:'select',currentValue:state.model,options:['Flash','Pro',...(behavior==='grows'&&setup.method==='session/resume'?['Nova']:[])]
+          {id:'model',category:'model',type:'select',currentValue:state.model,options:['Flash',...(behavior==='picky'?['Gone']:[]),'Pro',...(behavior==='grows'&&setup.method==='session/resume'?['Nova']:[])]
             .map(name=>({value:name.toLowerCase(),name}))},
           {id:'budget',category:'thought_level',type:'select',currentValue:state.effort,options:levels().map(value=>({value,name:value==='xhigh'?'Extra':value}))}];
         const update = update => out({method:'session/update',params:{sessionId:'original',update}});
@@ -59,6 +61,20 @@ internal static class AcpPeer
           const end = (text, status='completed') => { const ran = ends.delete(end);
             if(ran) update({sessionUpdate:'tool_call_update',toolCallId,status,content:[{type:'content',content:{type:'text',text}}]}); return ran; };
           ends.add(end); return end; };
+        // The same, from an agent that tells of its tasks: the call is over at once.
+        const task = command => { const toolCallId='t'+count++, asyncTaskId='bg-'+toolCallId;
+          update({sessionUpdate:'tool_call',status:'pending',toolCallId,name:'sh',kind:'execute',title:command,rawInput:{command}});
+          update({sessionUpdate:'async_task_spawned',asyncTaskId,taskType:'shell',toolCallId});
+          update({sessionUpdate:'tool_call_update',toolCallId,status:'completed',content:[]});
+          const end = (summary, state='completed') => { if(tasks.delete(asyncTaskId)) update({sessionUpdate:'async_task_state_update',asyncTaskId,state,summary}); };
+          tasks.set(asyncTaskId,end); return end; };
+        // Work it starts by itself.
+        const alone = async work => { const asyncTaskId='autonomous-turn-'+count++;
+          update({sessionUpdate:'async_task_spawned',asyncTaskId,taskType:'turn'}); await work();
+          update({sessionUpdate:'async_task_state_update',asyncTaskId,state:'completed'}); };
+        const tasks = new Map(), steers = [];
+        // Waits for a steering request, and takes it in or is done just then.
+        const steered = takes => new Promise(done => steers.push(({id,text}) => { done(text); setTimeout(() => out({id,result:{outcome:takes?'injected':'promptRequired'}}), takes?0:50); }));
         const sleep = ms => new Promise(done => setTimeout(done, ms));
         // Asks permission for a call: 'ok', 'no' or 'cancelled'.
         const ask = toolCall => new Promise(done => { const id='q'+count++; asked.set(id,done);
@@ -83,17 +99,21 @@ internal static class AcpPeer
         async function run(p) {
           active=p.id; let result={stopReason:'end_turn',usage:{inputTokens:10,outputTokens:5,cachedReadTokens:2}}, error;
           const code=/js\{([\s\S]*)\}js/.exec(p.text)?.[1];
-          const work = code ? new (async()=>{}).constructor('say','think','sleep','ask','call','next','tools','mcp','update','setup','state','conclude','daemon','configOptions','offered',code)
-            (say,think,sleep,ask,call,next,tools,mcp,update,setup,state,conclude,daemon,configOptions,offered) : say(p.text);
+          const work = code ? new (async()=>{}).constructor('say','think','sleep','ask','call','next','tools','mcp','update','setup','state','conclude','daemon','configOptions','offered','task','alone','steered',code)
+            (say,think,sleep,ask,call,next,tools,mcp,update,setup,state,conclude,daemon,configOptions,offered,task,alone,steered) : say(p.text);
           try { result = await Promise.race([work,new Promise((_,no)=>cancel=()=>no('stop'))]) ?? result; }
           catch(e) { e==='stop' ? result={stopReason:'cancelled'} : error={code:-32603,message:e.message}; }
           out(error?{id:active,error}:{id:active,result}); active=undefined; if(queue.length) run(queue.shift());
         }
         require('node:readline').createInterface({input:process.stdin}).on('line', async line => {
           const {id,method,params:p,result}=JSON.parse(line);
-          if(method==='initialize') out({id,result:{protocolVersion:1,agentCapabilities:{mcpCapabilities:{http:true},
+          if(method==='initialize') out({id,result:{protocolVersion:1,
+            ...(behavior==='tells'?{_meta:{steering:{supported:true},jetbrains:{air:{capabilities:p.clientCapabilities.tasks?['asyncTasks']:[]}}}}:{}),
+            agentCapabilities:{mcpCapabilities:{http:true},
             ...(behavior==='load-only'?{loadSession:true,promptCapabilities:{image:true}}
-              :{sessionCapabilities:{resume:{}},loadSession:/^(stale|lost)$/.test(behavior)})}}});
+              :{sessionCapabilities:{resume:{},...(behavior==='tells'?{systemPrompt:{}}:{})},loadSession:/^(stale|lost)$/.test(behavior)})}}});
+          if(method==='_session/steering') steers.shift()({id,text:p.prompt[0].text});
+          if(method==='_session/async_task/stop') { tasks.get(p.asyncTaskId)(undefined,'stopped'); out({id,result:{}}); }
           if(method==='session/resume'&&/^(stale|lost)$/.test(behavior)) return out({id,error:{code:-32603,message:'cannot read the session'}});
           if(method==='session/load'&&behavior==='lost') return out({id,error:{code:-32002,message:'session not found'}});
           if(/^session\/(new|resume|load)$/.test(method)) {
@@ -107,6 +127,7 @@ internal static class AcpPeer
           if(method==='session/set_mode') { state.mode=p.modeId; out({id,result:{}}); }
           if(method==='session/set_config_option') {
             if(behavior==='reject-effort'&&p.configId==='budget') return out({id,error:{code:-32000,message:'sign in again'}});
+            if(p.value==='gone') return out({id,error:{code:-32602,message:'no such model'}});
             // The next model keeps the effort where it has it.
             if(p.configId==='model') { state.model=p.value; if(!levels().includes(state.effort)) state.effort=levels()[0]; }
             if(p.configId==='budget'&&levels().includes(p.value)) state.effort=p.value;

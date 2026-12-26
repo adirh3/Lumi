@@ -243,7 +243,7 @@ public partial class ChatViewModel : IApprovalsWaiting
     /// out, or the agent's own, which may not know the chat's rules.
     /// </summary>
     private PermissionMode NativeApprovalMode(Chat chat, AgentCapabilities capabilities) => ApprovalPolicy.ToNativeMode(
-        ResolveApprovalMode(chat).Mode, withoutReviewer: _dataStore.Data.Settings.UseBYOKOnly
+        ResolveApprovalMode(chat).Mode, withoutReviewer: capabilities.AcceptsAccountModels && _dataStore.Data.Settings.UseBYOKOnly
             || !capabilities.ReviewerFollowsRules && EffectiveApprovalRules(chat).Any(static rule => rule.Action != ApprovalRuleAction.Allow));
 
     /// <summary>Always-ask rules are fixed for a session's life, so it can have others than the chat has by now.</summary>
