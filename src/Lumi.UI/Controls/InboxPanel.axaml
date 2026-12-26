@@ -91,7 +91,7 @@
             IsVisible="{Binding HasUnreadChats}" Command="{Binding MarkAllChatsReadCommand}"
             Padding="8,5" MinHeight="{DynamicResource Size.InboxAction}" MinWidth="0" BorderThickness="0" CornerRadius="8"
             Foreground="{DynamicResource Brush.AccentDefault}" AutomationProperties.Name="{ui:Str Unread_MarkAllRead}">
-      <TextBlock Text="{ui:Str Unread_MarkAllRead}" TextWrapping="Wrap" MaxWidth="144" FontSize="{DynamicResource Font.SizeCardChip}" />
+      <TextBlock Text="{ui:Str Unread_MarkAllRead}" TextWrapping="Wrap" MaxWidth="144" FontSize="{DynamicResource Font.SizeInboxAction}" />
     </Button>
   </Grid>
   <UniformGrid x:Name="NotificationChatActions" Grid.Row="3" Rows="1" ColumnSpacing="6"
@@ -103,7 +103,7 @@
       <Grid ColumnDefinitions="Auto,*,Auto">
         <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" Width="16" Height="16"
                            StrokeThickness="2.3" Opacity="0.9" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="1" Text="{ui:Str Chat_PauseAll}" FontSize="{DynamicResource Font.SizeCardChip}" TextWrapping="Wrap"
+        <TextBlock Grid.Column="1" Text="{ui:Str Chat_PauseAll}" FontSize="{DynamicResource Font.SizeInboxAction}" TextWrapping="Wrap"
                    Margin="2,0,7,0" VerticalAlignment="Center" />
         <Border Grid.Column="2" MinWidth="17" Height="17" Padding="5,0" CornerRadius="9"
                 VerticalAlignment="Center" Background="{DynamicResource Brush.SubtleHover}">
@@ -119,7 +119,7 @@
       <Grid ColumnDefinitions="Auto,*,Auto">
         <sc:StrataLineIcon Data="{StaticResource Icon.Play}" Width="16" Height="16" FlowDirection="LeftToRight"
                            StrokeThickness="2" Opacity="0.9" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="1" Text="{ui:Str Chat_ResumeAll}" FontSize="{DynamicResource Font.SizeCardChip}" TextWrapping="Wrap"
+        <TextBlock Grid.Column="1" Text="{ui:Str Chat_ResumeAll}" FontSize="{DynamicResource Font.SizeInboxAction}" TextWrapping="Wrap"
                    Margin="2,0,7,0" VerticalAlignment="Center" />
         <Border Grid.Column="2" MinWidth="17" Height="17" Padding="5,0" CornerRadius="9"
                 VerticalAlignment="Center" Background="{DynamicResource Brush.SubtleHover}">
@@ -131,5 +131,5 @@
   </UniformGrid>
   <TextBlock Grid.Row="4" Text="{Binding BulkChatPauseError}" TextWrapping="Wrap" MaxLines="3"
              IsVisible="{Binding BulkChatPauseError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-             Foreground="{DynamicResource Brush.DangerDefault}" FontSize="{DynamicResource Font.SizeCardChip}" Margin="8,4" />
+             Foreground="{DynamicResource Brush.DangerDefault}" FontSize="{DynamicResource Font.SizeInboxAction}" Margin="8,4" />
 </Grid>

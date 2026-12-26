@@ -1096,8 +1096,8 @@ would be styled and bound in every row.
 | Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes | `MessageContracts` | `MessageTemplates` |
 | My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |
 | Chat rows and their state | `IChatRow`, `ChatStates` | `ChatRowContent`, `ChatStateMark` |
-| The list of chats: its mark, presses, keys, folds and motion. A phone has a list of its own, for a finger | `IChatGroup`, `IChatListHost` | `ChatGroups`, `ChatList` |
-| The cards beside that list: what waits for the user, and what narrows the list. A phone has sheets | `IChatInbox`, `IChatFilter` | `SidebarCard`, `InboxPanel`, `ChatFilterShelf` |
+| The list of chats: its mark, folds and motion, and what a mouse, a finger and the keys do | `IChatGroup`, `IChatListHost` | `ChatGroups`, `ChatList` |
+| What waits for the user, and what narrows that list: in cards beside it (`SidebarCard`), or in a phone's sheets | `IChatInbox`, `IChatFilter` | `InboxPanel`, `ChatFilterPanel`; `ChatFilterShelf` |
 | The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
 | The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
 | A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |
@@ -1107,7 +1107,11 @@ To change how a piece looks, edit it there; to change what Lumi's work says, gro
 `TranscriptBuilder`. Every app follows either. Where a card opens is the app's: a flyout on the desktop,
 a sheet on a phone. A size a finger needs different is a token that `Density.Touch.axaml` restates:
 Strata's `*.Work*` for its cards, `Styles/Sizes.axaml` for what Lumi draws itself
-(`EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize`). Moving in another piece takes three steps, each checked on its own:
+(`EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize`). What a finger does differently is inside the piece
+too, under the class `touch`.
+
+Share the largest part that should behave the same, not its rows with a list of each app's own around them: what
+is left outside is what the other app never gets. Moving in another piece takes three steps, each checked on its own:
 
 1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
    they were, at 125% and 150% scale too, where a margin split in two rounds differently.

@@ -52,6 +52,7 @@ public static class MobileTypeScale
         "Font.SizeMessageFileMeta",
         "Font.SizeInbox",
         "Font.SizeInboxTitle",
+        "Font.SizeInboxAction",
         "Font.SizeFilterSearch",
         "Font.SizeFilterHeading",
         "Font.SizeFilterAction",

@@ -94,6 +94,7 @@
        The bell's card. Its rows are worded like a chat's header cards. -->
   <Thickness x:Key="Margin.InboxHeader">8,0,0,5</Thickness>
   <x:Double x:Key="Font.SizeInboxTitle">14</x:Double>
+  <x:Double x:Key="Font.SizeInboxAction">12</x:Double>
   <x:Double x:Key="Size.InboxAction">0</x:Double>
   <Thickness x:Key="Padding.InboxRow">10,6</Thickness>
   <CornerRadius x:Key="Radius.InboxRow">9</CornerRadius>

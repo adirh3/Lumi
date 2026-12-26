@@ -692,13 +692,14 @@
       </sc:StrataBottomSheet>
     </Panel>
 
-    <!-- What waits, in the desktop's card, over either the list or a new chat. -->
+    <!-- What waits, in the desktop's card, over either the list or a new chat. The card has the title, with Mark all as
+         read beside it, so it starts where the sheet's own would. -->
     <sc:StrataBottomSheet x:Name="LaunchpadNeedsYouSheet" Classes="safe-area"
                           Classes.beside-list="{Binding IsDrawerDocked}"
                           IsVisible="{Binding $self.IsPresented}"
                           IsOpen="{Binding IsNeedsYouSheetOpen, Mode=TwoWay}"
-                          SheetMargin="{Binding ProjectPickerSheetMargin}">
-      <lc:InboxPanel x:Name="InboxPanel" Title="{Binding NotificationSheetTitle}" Margin="8,0" />
+                          SheetMargin="{Binding ProjectPickerSheetMargin}" ShowCloseButton="False">
+      <lc:InboxPanel x:Name="InboxPanel" Title="{Binding NotificationSheetTitle}" Margin="8,-20,8,0" />
     </sc:StrataBottomSheet>
     <!-- What narrows the list, in the desktop's panel. The choices apply together: the PC is asked once. -->
     <sc:StrataBottomSheet x:Name="ProjectPickerSheet"

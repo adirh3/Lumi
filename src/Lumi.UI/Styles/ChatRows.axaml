@@ -92,6 +92,10 @@
     <Setter Property="Padding" Value="0" />
     <Setter Property="Margin" Value="0" />
   </Style>
+  <!-- The row that has the focus says so, not everything under its heading. -->
+  <Style Selector="ListBox.chat-list /template/ Border">
+    <Setter Property="BoxShadow" Value="none" />
+  </Style>
   <Style Selector="ListBox.chat-list ListBoxItem">
     <Setter Property="Padding" Value="{DynamicResource Padding.ChatRow}" />
     <Setter Property="Margin" Value="{DynamicResource Margin.ChatRow}" />
