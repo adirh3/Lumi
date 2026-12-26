@@ -2400,6 +2400,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public void Reset(Guid chatId, string title, string? model = null, bool isLoading = false,
         bool restoreBlankDraft = false)
     {
+        IsReadBack = false;
         StatusDetailsVersion = null;
         ResetMessageActions();
         CloseGitChanges();
@@ -2569,6 +2570,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 : draft.Configuration.TryGetScalar("runOptions", out var options) && options.Length > 0);
     }
 
+    /// <summary>The user has scrolled back from the end of the chat.</summary>
+    internal bool IsReadBack { get; set; }
+
     public void ApplyTranscript(RemoteTranscript transcript, long? statusVersionAtRequest = null,
         long? copilotUsageVersionAtRequest = null) =>
         ApplyTranscript(transcript, statusVersionAtRequest, copilotUsageVersionAtRequest, preview: false);
@@ -2736,7 +2740,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
             if (i < Turns.Count && Turns[i].Id == incoming.Id)
             {
-                Turns[i].Apply(incoming);
+                Turns[i].Apply(incoming, IsReadBack);
                 continue;
             }
 

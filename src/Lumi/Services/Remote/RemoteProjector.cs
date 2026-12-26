@@ -30,14 +30,21 @@ internal sealed record TranscriptMessageWindow(
     public bool IsLatestWindow => EndMessageIndex == TotalMessageCount;
 
     /// <summary>
-    /// Exchanges inside the window that show nothing on the page (quiet job runs), oldest first. They are
-    /// not in <see cref="Messages"/>, and the pager stepped over them without reading their messages.
+    /// Exchanges inside the window whose messages the pager stepped over without reading them, oldest first. Quiet job runs
+    /// show nothing on the page and are not in <see cref="Messages"/>; of one whose turn is known, only the wake is.
     /// </summary>
     public IReadOnlyList<HiddenExchange> HiddenExchanges { get; init; } = [];
+
+    /// <summary>The exchanges the pager read whole, less quiet job runs and the chat's newest.</summary>
+    public IReadOnlyList<WindowExchange> Exchanges { get; init; } = [];
 }
 
 /// <summary>An exchange a page steps over: positions [Start, End), and its wake (the user message at Start).</summary>
-internal sealed record HiddenExchange(int Start, int End, ChatMessage Wake);
+/// <param name="Turn">What the page shows of it, when an earlier read worked that out.</param>
+internal sealed record HiddenExchange(int Start, int End, ChatMessage Wake, FinishedTurn? Turn = null);
+
+/// <summary>An exchange a page holds: positions [Start, End), and what it counted for.</summary>
+internal sealed record WindowExchange(int Start, int End, int VisibleItems, long TextCharacters);
 
 /// <summary>
 /// Maps Lumi's in-process domain and view-model state onto the wire contract in
@@ -1154,7 +1161,8 @@ internal static class RemoteProjector
         IReadOnlySet<string>? authorizedImagePaths = null,
         IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
         bool startsInQuietJobRun = false,
-        RemoteWorkCards? workCards = null)
+        RemoteWorkCards? workCards = null,
+        RemoteFinishedTurns.Reading? finished = null)
     {
         var transcript = new RemoteTranscript
         {
@@ -1338,15 +1346,25 @@ internal static class RemoteProjector
             ProjectCompletedWork(transcript, compactSource, runningBackgroundToolCallIds);
         if (compact && workCards is not null)
             workCards.Apply(transcript, compactSource, workingDirectory, runningBackgroundToolCallIds);
+        foreach (var exchange in window.HiddenExchanges)
+        {
+            var wakeId = exchange.Wake.Id.ToString("N");
+            if (exchange.Turn is { } known && transcript.Turns.FindIndex(shown => shown.Items is [var first, ..] && first.Id == wakeId) is >= 0 and var place)
+            {
+                var worked = known.ToTurn();
+                worked.Id = transcript.Turns[place].Id;
+                transcript.Turns[place] = worked;
+            }
+        }
 
         // The plan is chat-level state, not a transcript row. Appending it to the last turn pinned a
         // full-size card to the bottom of every refresh, which pushed the actual conversation up and
         // re-rendered the whole plan on every token. It travels on RemoteChatStatus.PlanContent
         // instead, where the phone can show it on demand.
 
-        return EnforceTranscriptWireLimit(
-            BoundTranscript(transcript),
-            compact ? compactSource : null);
+        BoundTranscript(transcript);
+        finished?.Keep(window, transcript);
+        return EnforceTranscriptWireLimit(transcript, compact ? compactSource : null);
     }
 
     /// <summary>
@@ -1363,7 +1381,7 @@ internal static class RemoteProjector
         return (start, messages[start]);
     }
 
-    // The window's messages: [start, end) less the hidden exchanges, which are given newest first.
+    // The window's messages: [start, end) less the hidden exchanges, which are given newest first. One that shows is there with its wake.
     private static TranscriptMessageWindow WindowExcept(
         IReadOnlyList<ChatMessage> messages,
         int start,
@@ -1378,6 +1396,8 @@ internal static class RemoteProjector
         {
             if (next < hidden.Count && hidden[next].Start == index)
             {
+                if (hidden[next].Turn is not null)
+                    selected.Add(hidden[next].Wake);
                 index = hidden[next++].End - 1;
                 continue;
             }
@@ -2015,7 +2035,8 @@ internal static class RemoteProjector
         int textBudgetCharacters = RemoteProtocol.CompactTranscriptWindowTextBudgetCharacters,
         RemoteChatStatus? latestStatus = null,
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
-        IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null)
+        IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
+        RemoteFinishedTurns.Reading? finished = null)
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxVisibleItems, 1);
@@ -2032,12 +2053,16 @@ internal static class RemoteProjector
         var visibleItemCount = 0;
         long visibleTextCharacters = 0;
         var hidden = new List<HiddenExchange>();
+        var exchanges = new List<WindowExchange>();
+        var knowsAny = finished?.HasAny == true;
         var admitted = false;
 
         while (start > 0)
         {
-            // A long silent watch is stepped over unread, through the source's exchange index once one shows up.
-            var (turnStart, wake) = PreviousExchange(messages, start, hidden.Count > 0);
+            // A long silent watch is stepped over unread, through the source's exchange index once one shows up. So is an
+            // exchange an earlier read worked out.
+            var (turnStart, wake) = PreviousExchange(messages, start, hidden.Count > 0 || knowsAny);
+            FinishedTurn? known = null;
             var remainingTextBudget = Math.Max(
                 0,
                 textBudgetCharacters - visibleTextCharacters);
@@ -2050,6 +2075,11 @@ internal static class RemoteProjector
                 turnCost = jobRunRows is null || jobRunRows.ContainsKey(wake.Id)
                     ? (1, wake.JobRun?.Status?.Length ?? 0)
                     : (0, 0);
+            }
+            else if (knowsAny && start < total && finished!.Find(wake.Id, start - turnStart) is { } found)
+            {
+                known = found;
+                turnCost = (found.VisibleItems, found.TextCharacters);
             }
             else
             {
@@ -2082,6 +2112,11 @@ internal static class RemoteProjector
                 hidden.Add(new HiddenExchange(turnStart, start, wake));
             else
                 admitted = true;
+            if (known is not null)
+                hidden.Add(new HiddenExchange(turnStart, start, known.ToWake(wake.Id), known));
+            // Text past the budget wasn't counted to its end.
+            else if (!quiet && start < total && turnCost.TextCharacters <= remainingTextBudget)
+                exchanges.Add(new WindowExchange(turnStart, start, turnCost.VisibleItems, turnCost.TextCharacters));
             start = turnStart;
             visibleItemCount += turnCost.VisibleItems;
             visibleTextCharacters += turnCost.TextCharacters;
@@ -2106,7 +2141,7 @@ internal static class RemoteProjector
 
             hasActivityAnchor = false;
             return true;
-        });
+        }) with { Exchanges = exchanges };
     }
 
     private static int FindCompactTurnStart(

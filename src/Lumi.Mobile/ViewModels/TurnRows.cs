@@ -7,7 +7,7 @@ namespace Lumi.Mobile.ViewModels;
 
 /// <summary>A turn as the phone lists it: each card a row of its own, and the files it changed.</summary>
 /// <param name="FilesId">What the PC finds the files by (<see cref="RemoteTranscriptTurn.FileChangesId"/>).</param>
-/// <param name="Fold">What the phone itself folded, for a PC without cards.</param>
+/// <param name="Fold">What the phone itself folded: for a PC without cards, or of a long reply.</param>
 internal sealed record TurnRows(
     IReadOnlyList<RemoteTranscriptItem> Rows,
     IReadOnlyList<RemoteFileChange> FileChanges,
@@ -18,6 +18,42 @@ internal sealed record TurnRows(
     public static TurnRows Of(RemoteTranscriptTurn turn) => turn.HasWorkCards
         ? new(turn.Items.SelectMany(RowsOf).ToList(), turn.FileChanges ?? [], turn.FileChangeCount, turn.FileChangesId)
         : WorkWithoutCards.RowsOf(turn);
+
+    /// <summary>
+    /// Folds the work before the latest rows of a reply Lumi has been at for long, as the PC folds it once it ends. Such a
+    /// reply has a thousand rows, and a phone takes some ten milliseconds to lay out each: opening its chat would leave
+    /// the last thing shown on screen for many seconds.
+    /// </summary>
+    /// <param name="latest">How many rows stay in view at least. Twice as many can, so that not every step moves one.</param>
+    /// <param name="through">The last row that folded so far, and by now.</param>
+    /// <param name="isReadBack">The user reads what came before, so nothing more folds away under them.</param>
+    public TurnRows WithEarlierFolded(int latest, ref string? through, bool isReadBack)
+    {
+        var last = through;
+        var end = last is null || Fold is not null ? 0 : Rows.ToList().FindIndex(row => row.Id == last) + 1;
+        if (Fold is null && !isReadBack && Rows.Count - end >= 2 * latest)
+            end = Rows.Count - latest;
+        through = end > 0 ? Rows[end - 1].Id : null;
+
+        var folded = Rows.Take(end).Where(CanFold).ToList();
+        if (folded.Count < 2)
+            return this;
+        var line = RowOf(new RemoteWorkCard
+        {
+            Id = $"earlier-{Rows[0].Id}",
+            Kind = RemoteProtocol.WorkCardKinds.Fold,
+            Label = Strings.Get("EarlierSteps"),
+            HasFailures = folded.Exists(static row => row.Cards is [{ HasFailures: true }]),
+            DetailVersion = folded.Count
+        });
+        var shown = Rows.Where((row, index) => index >= end || !CanFold(row)).ToList();
+        shown.Insert(Rows.TakeWhile(row => !CanFold(row)).Count(), line);
+        return this with { Rows = shown, Fold = new TurnFold(line.Cards![0].Id, folded) };
+
+        // Questions, errors, files, parts of the answer and work still going on stay in view.
+        static bool CanFold(RemoteTranscriptItem row) => row is { Cards: [{ IsActive: false }] }
+            or { Kind: RemoteProtocol.ItemKinds.Assistant, IsProgress: not false, IsStreaming: false };
+    }
 
     public static RemoteTranscriptItem RowOf(RemoteWorkCard card) =>
         new() { Id = card.Id, Kind = RemoteProtocol.ItemKinds.Activity, Cards = [card] };
@@ -59,6 +95,9 @@ internal static class WorkWithoutCards
     {
         if (details.Steps is null && details.Text is null)
         {
+            // It tells the steps alone, so a stretch without any is thinking it keeps to itself.
+            if (details.Tools.Count == 0)
+                details.Text = Strings.Get("ThinkingNeedsUpdate");
             details.Steps = details.Tools.Select(static tool => new RemoteWorkStep
             {
                 Id = tool.Id,
@@ -77,6 +116,18 @@ internal static class WorkWithoutCards
     private static RemoteWorkCard CardOf(RemoteTranscriptItem item)
     {
         var isActive = item.Status == "InProgress";
+        // Work without steps is the model thinking.
+        if (item is { ActionCount: null or <= 0, FileChanges: null or { Count: 0 }, Status: not ("Failed" or "Stopped") })
+        {
+            return new RemoteWorkCard
+            {
+                Id = item.ActivityId ?? item.Id,
+                Kind = RemoteProtocol.WorkCardKinds.Reasoning,
+                IsActive = isActive,
+                DetailVersion = item.DetailVersion ?? 0
+            };
+        }
+
         var duration = FormatDuration(item.DurationMs);
         var outcome = item.Status switch
         {
@@ -88,8 +139,6 @@ internal static class WorkWithoutCards
         {
             Id = item.ActivityId ?? item.Id,
             Label = isActive ? item.Label ?? Strings.Get("WorkingDots")
-                // Work without steps is the model thinking, which the PC names.
-                : item.ActionCount is null or <= 0 && !string.IsNullOrWhiteSpace(item.Label) ? item.Label
                 : duration.Length > 0 ? Strings.Get("WorkForDuration", outcome, duration)
                 : outcome,
             Meta = ActionsOf(item.ActionCount ?? 0),

@@ -1225,4 +1225,7 @@
   <data name="Subagent_ShowFullTask" xml:space="preserve"><value>Afficher toute la tâche</value></data>
   <data name="Workspace_PlanProgress" xml:space="preserve"><value>{0} sur {1} terminées</value></data>
   <data name="Workspace_Agents" xml:space="preserve"><value>Agents</value></data>
+  <data name="UpdatingChat" xml:space="preserve"><value>Mise à jour de cette conversation...</value></data>
+  <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>Mettez Lumi à jour sur votre ordinateur pour lire ses réflexions.</value></data>
+  <data name="EarlierSteps" xml:space="preserve"><value>Étapes précédentes</value></data>
 </root>

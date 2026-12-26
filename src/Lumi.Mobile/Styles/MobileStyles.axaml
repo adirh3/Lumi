@@ -295,6 +295,10 @@
     <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Hidden" />
   </Style>
 
+  <Style Selector="sc|StrataChatShell.mobile.opening /template/ Panel#PART_ScrollToBottomHost">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
   <Style Selector="sc|StrataChatShell.mobile /template/ Border#PART_ComposerHost">
     <Setter Property="Padding" Value="{DynamicResource Mobile.Chat.ComposerHostPadding}" />
   </Style>

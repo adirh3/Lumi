@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Remote;
+using Lumi.Remote.Protocol;
 using Lumi.Services.EmbeddedApps;
 using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
@@ -913,8 +915,77 @@ public sealed class ChatStorageTests : IDisposable
         }
     }
 
-    // A chat with olderExchanges question-and-answer exchanges, then the exchange that starts a silent watch
-    // and 350 of its quiet checks, reopened; and the latest compact and My Lumi pages of it.
+    /// <summary>
+    /// A phone reads a chat's window again with every step of the newest reply. The long exchange before it is read and
+    /// folded once, and again only when one of its own messages changed.
+    /// </summary>
+    [Fact]
+    public async Task AFinishedExchangeIsWorkedOutForPhonesOnceUntilItChanges()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 300);
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        await reopened.LoadChatMessagesAsync(stored);
+        using var finished = new RemoteFinishedTurns(reopened);
+        var cards = new RemoteWorkCards(reopened);
+
+        var whole = await ReadAsync(null);
+        Assert.Contains("answer 1", whole.Shown);
+        Assert.True(whole.MessagesRead >= 604);
+        Assert.Equal(whole.Shown, (await ReadAsync(finished)).Shown);
+        Assert.Equal((whole.Shown, 0), await ReadAsync(finished));
+
+        // The newest reply goes on.
+        stored.Messages.Add(new ChatMessage { Role = "assistant", Content = "One more thing." });
+        await reopened.SaveChatAsync(stored);
+        var later = await ReadAsync(finished);
+        Assert.Equal(0, later.MessagesRead);
+        Assert.Contains("One more thing.", later.Shown);
+        Assert.Equal((await ReadAsync(null)).Shown, later.Shown);
+
+        var answer = Assert.Single(reopened.ReadStoredMessagesByIndex(stored.Id, 603, 1));
+        reopened.AttachHistoryMessages(stored, [answer]);
+        await ChangeAnswerAsync("A better answer");
+        var changed = await ReadAsync(finished);
+        Assert.Contains("A better answer", changed.Shown);
+        Assert.Equal((await ReadAsync(null)).Shown, changed.Shown);
+
+        // Read before it changed again, so it isn't kept as it was.
+        await ChangeAnswerAsync("A worse answer");
+        Assert.Contains("A worse answer", (await ReadAsync(finished, () => ChangeAnswerAsync("The best answer"))).Shown);
+        Assert.Contains("The best answer", (await ReadAsync(finished)).Shown);
+
+        async Task ChangeAnswerAsync(string text)
+        {
+            answer.Content = text;
+            await reopened.SaveChatAsync(stored);
+        }
+
+        async Task<(string Shown, int MessagesRead)> ReadAsync(RemoteFinishedTurns? kept, Func<Task>? meanwhile = null)
+        {
+            var history = reopened.GetTranscriptWindow(stored);
+            var source = new RemoteMessageSource(
+                (start, count) => reopened.ReadStoredMessagesByIndex(stored.Id, start, count),
+                history.HistoryCount,
+                [.. stored.Messages],
+                (end, endSeq, max) => reopened.ReadStoredExchangeStartsBefore(stored.Id, end, endSeq, max));
+            using var reading = kept?.Read(stored.Id, source, "", new HashSet<string>(), null);
+            var window = RemoteProjector.SelectCompactTranscriptWindow(source, null, 48, finished: reading);
+            Assert.Equal(0, window.StartMessageIndex);
+            var messages = source.SliceExcept(0, window.EndMessageIndex, window.HiddenExchanges);
+            if (meanwhile is not null)
+                await meanwhile();
+            var transcript = RemoteProjector.BuildTranscript(
+                stored, window, new RemoteChatStatus { ChatId = stored.Id }, true, true, 0,
+                compact: true, activitySourceMessages: messages, workCards: cards, finished: reading);
+            return (JsonSerializer.Serialize(transcript, RemoteJsonContext.Default.RemoteTranscript), source.ReadMessageCount);
+        }
+    }
+
+    // A chat with olderExchanges question-and-answer exchanges, then the exchange that starts a silent watch    // and 350 of its quiet checks, reopened; and the latest compact and My Lumi pages of it.
     private async Task<List<(Lumi.Services.Remote.RemoteMessageSource Source, Lumi.Services.Remote.TranscriptMessageWindow Window)>>
         ReadLatestPhonePagesAfterSilentWatchAsync(int olderExchanges)
     {

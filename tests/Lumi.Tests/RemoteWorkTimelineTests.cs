@@ -491,10 +491,8 @@ public sealed class RemoteWorkTimelineTests
         Assert.Equal(2, window.StartMessageIndex);
         var turn = Assert.Single(transcript.Turns);
         Assert.Null(turn.FinalAnswerId);
-        using var displayed = new TranscriptTurnViewModel(turn.Id);
-        displayed.Apply(turn);
-        Assert.Equal(62, displayed.DisplayItems.Count);
-        Assert.DoesNotContain(displayed.DisplayItems, item => item is WorkSummaryItemViewModel);
+        Assert.Null(turn.IsSettled);
+        Assert.Equal(62, turn.Items.Count);
     }
 
     [Fact]

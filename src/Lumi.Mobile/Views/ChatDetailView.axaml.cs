@@ -190,7 +190,7 @@ public partial class ChatDetailView : UserControl
         _workingEntrance = null;
         _followUpEntrance?.Dispose();
         _followUpEntrance = null;
-        _awaitingChatEntrance = false;
+        SetAwaitingChatEntrance(false);
         _chatEntranceQueued = false;
         _transcriptContentChanged = false;
         ResetRealizations();
@@ -1508,7 +1508,7 @@ public partial class ChatDetailView : UserControl
         _loadingDelay?.Dispose();
         _loadingDelay = null;
         _chatEntranceVersion++;
-        _awaitingChatEntrance = false;
+        SetAwaitingChatEntrance(false);
         _chatEntranceQueued = false;
         _transcriptContentChanged = false;
         _transcriptEntrance?.Dispose();
@@ -1716,6 +1716,8 @@ public partial class ChatDetailView : UserControl
             return;
 
         _lastTranscriptOffset = shell.VerticalOffset;
+        if (_shell is { Chat: var chat })
+            chat.IsReadBack = !shell.IsFollowingTail;
         RememberReadingPlace(shell);
         // Reflow and anchor compensation can move the offset without a gesture.
         var layout = e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0;
@@ -1812,7 +1814,7 @@ public partial class ChatDetailView : UserControl
         StrataTextSelection.ClearTouchSelection(this);
         ReleaseComposerFocus();
         var version = ++_chatEntranceVersion;
-        _awaitingChatEntrance = true;
+        SetAwaitingChatEntrance(true);
         _chatEntranceQueued = false;
         _loadingDelay?.Dispose();
         if (this.FindControl<Border>("ChatTranscriptSideInset") is { } transcript)
@@ -1831,6 +1833,13 @@ public partial class ChatDetailView : UserControl
             }, TimeSpan.FromMilliseconds(100));
         }
         QueueChatEntrance();
+    }
+
+    private void SetAwaitingChatEntrance(bool value)
+    {
+        _awaitingChatEntrance = value;
+        // Until the chat shows, there is no end of it to jump to.
+        Shell?.Classes.Set("opening", value);
     }
 
     private void OnTranscriptApplied()
@@ -1884,7 +1893,7 @@ public partial class ChatDetailView : UserControl
                 return;
 
             RestoreTranscriptViewport();
-            _awaitingChatEntrance = false;
+            SetAwaitingChatEntrance(false);
             _loadingDelay?.Dispose();
             _loadingDelay = null;
             if (this.FindControl<Border>("ChatLoadingOverlay") is { } loading)

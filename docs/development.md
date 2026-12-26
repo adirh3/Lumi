@@ -1149,6 +1149,13 @@ a field they don't know would have them read the whole window at every refresh. 
 therefore cleared for them in `LumiRemoteServer.KeepToOlderRows`
 (`AnOlderPhonesRowsSayOnlyWhatItKnows`). Newer phones take the PC's name for a row as it comes.
 
+**Long replies.** A phone reads a chat's window again with every step of a reply, and a window holds whole exchanges.
+So the PC works out a finished exchange of 100 messages or more once (`RemoteFinishedTurns`) and keeps it until one
+of its messages is written. The phone lays out only the latest rows of a reply that goes on, because each costs it
+about ten milliseconds, and puts the earlier ones behind a line (`TurnRows.WithEarlierFolded`); nothing folds away
+while the user reads back. When the PC still takes longer than a second, the chat says that it is updating
+(`IsChatBehind`), as an older state must not pass for how the chat stands now.
+
 **Motion.** `NewChatMotion` says how a new chat gives way to the conversation, and both apps follow it. The
 desktop's is style rules; the phone, busy with the message at that moment, plays it on the render thread
 (`ChatDetailView.UpdateWelcome`). A shared piece moves unless `UIMotion.IsOff`, which is inherited: a desktop

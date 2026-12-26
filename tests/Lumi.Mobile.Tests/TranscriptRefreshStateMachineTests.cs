@@ -1742,7 +1742,8 @@ public sealed class TranscriptRefreshStateMachineTests
 [Collection("Headless mobile UI")]
 public sealed class BoundedTranscriptRenderRegressionTests
 {
-    private const int RunLength = 80;
+    private const int RunLength = 800;
+    private const int LatestSteps = 24;
 
     [Fact]
     public async Task ReplacingALongRunOfWork_UpdatesItInPlace()
@@ -1779,13 +1780,14 @@ public sealed class BoundedTranscriptRenderRegressionTests
                 Pump(window);
 
                 var turn = Assert.Single(shell.Chat.Turns);
-                Assert.Equal(RunLength, turn.Items.OfType<StepCardViewModel>().Count());
+                Assert.Equal(LatestSteps, turn.Items.OfType<StepCardViewModel>().Count());
+                Assert.Single(turn.Items.OfType<WorkSummaryItemViewModel>());
 
                 var cards = window.GetVisualDescendants().OfType<StrataThink>().ToList();
-                Assert.Equal(RunLength, cards.Count);
+                Assert.Equal(LatestSteps, cards.Count);
 
                 var totalControls = window.GetVisualDescendants().OfType<Control>().Count() + 1;
-                var maximumExpectedControls = RunLength * 25 + 500;
+                var maximumExpectedControls = LatestSteps * 25 + 500;
                 Assert.True(
                     totalControls <= maximumExpectedControls,
                     $"A run of {RunLength} steps materialized {totalControls:N0} controls.");

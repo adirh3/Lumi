@@ -251,7 +251,7 @@ internal sealed partial class ChatStore : IDisposable
         }).ContinueWith(task =>
         {
             if (task.IsCompletedSuccessfully && batch.HasMessageChanges)
-                ChatContentCommitted?.Invoke(new ChatContentChange(batch.ChatId, batch.Revision));
+                ChatContentCommitted?.Invoke(new ChatContentChange(batch.ChatId, batch.Revision, batch.FromSeq));
             if (task.IsCompletedSuccessfully && batch.DeleteFromSeq is not null)
                 _ = ReclaimFreeSpace();
             return task;

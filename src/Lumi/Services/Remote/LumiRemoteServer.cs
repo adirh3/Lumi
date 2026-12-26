@@ -48,6 +48,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
     private readonly DataStore _dataStore;
     private readonly RemoteWorkCards _workCards;
+    private readonly RemoteFinishedTurns _finishedTurns;
     private readonly MainViewModel _main;
     private readonly RemoteCommandRouter _router;
     private readonly RemoteHttpListener _listener;
@@ -130,6 +131,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     {
         _dataStore = dataStore;
         _workCards = new RemoteWorkCards(dataStore);
+        _finishedTurns = new RemoteFinishedTurns(dataStore);
         _main = main;
         _tailscaleAddressProvider = tailscaleAddressProvider;
         _tailscaleServe = tailscaleServe ?? new RemoteTailscaleServe();
@@ -2274,6 +2276,18 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 cancellationToken)
             .ConfigureAwait(false);
 
+        // Older history is read a page at a time, and the whole chat says which local images it showed.
+        var paged = messages as RemoteMessageSource;
+        var imagePaths = paged is null ? null
+            : await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken).ConfigureAwait(false);
+        using var finished = workCards is null || paged is null ? null
+            : _finishedTurns.Read(
+                capture.Chat.Id,
+                paged,
+                $"{Loc.Culture.Name}|{capture.ShowReasoning}|{capture.ShowToolCalls}|{capture.WorkingDirectory}",
+                imagePaths!,
+                capture.RunningBackgroundToolCallIds);
+
         // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
         // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
         var window = capture.Chat.IsCompanion
@@ -2285,19 +2299,18 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     maxMessages,
                     latestStatus: capture.Status,
                     runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds,
-                    jobRunRows: jobRunRows)
+                    jobRunRows: jobRunRows,
+                    finished: finished)
                 : RemoteProjector.SelectTranscriptWindow(
                     messages,
                     beforeMessageIndex,
                     maxMessages);
-        // Older history is read a page at a time; the window's whole turns are what its activity
-        // rows and folded work are read from, and the whole chat says which local images it showed.
+        // The window's whole turns are what its activity rows and folded work are read from.
         IReadOnlyList<ChatMessage> activitySource = messages;
-        IReadOnlySet<string>? imagePaths = null;
         // A window that opens on a hidden exchange opens on its wake: nothing before it needs reading.
         var startsHidden = window.HiddenExchanges is [var firstHidden, ..]
                            && firstHidden.Start == window.StartMessageIndex;
-        if (messages is RemoteMessageSource paged)
+        if (paged is not null)
         {
             activitySource = window.TotalMessageCount == 0
                 ? []
@@ -2305,8 +2318,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     startsHidden ? window.StartMessageIndex : paged.FindTurnStart(window.StartMessageIndex),
                     window.EndMessageIndex,
                     window.HiddenExchanges);
-            imagePaths = await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
-                .ConfigureAwait(false);
         }
 
         var startsInQuietJobRun = window.TotalMessageCount > 0
@@ -2327,7 +2338,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             imagePaths,
             jobRunRows,
             startsInQuietJobRun,
-            workCards);
+            workCards,
+            finished);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
         if (workCards is null)
@@ -4214,6 +4226,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         Stop();
         _phoneNotifications.ListenersChanged -= OnPhoneNotificationListenersChanged;
         _phoneNotifications.Dispose();
+        _finishedTurns.Dispose();
         _voice.Dispose();
         _listener.Dispose();
         _devTunnel.StateChanged -= OnDevTunnelStateChanged;

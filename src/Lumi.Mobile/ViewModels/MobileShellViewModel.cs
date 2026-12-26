@@ -469,6 +469,8 @@ public sealed partial class MobileShellViewModel :
                 or nameof(MobileChatViewModel.ChatId)
                 or nameof(MobileChatViewModel.PromptText))
                 SendFromNotificationWhenReady();
+            if (e.PropertyName is nameof(MobileChatViewModel.IsConfirmingTranscript))
+                _ = FollowConfirmationAsync();
             // The names follow their ids (a project picked in the composer gets its name second), and the draft's chip shows them.
             if (e.PropertyName is nameof(MobileChatViewModel.ProjectValue)
                 or nameof(MobileChatViewModel.ProjectName)
@@ -1571,8 +1573,8 @@ public sealed partial class MobileShellViewModel :
     /// A paired phone must never fail silently. The chat remains readable while reconnecting, but a
     /// compact banner makes it clear why sending or fresh data is unavailable.
     /// </summary>
-    public bool ShowConnectionBanner => IsPaired && !IsLive
-        && (IsConnectionSlow || IsConnectionOffline || IsGatewaySignInRequired || ChatList.TotalChats == 0);
+    public bool ShowConnectionBanner => IsPaired && (IsLive ? IsChatBehind
+        : IsConnectionSlow || IsConnectionOffline || IsGatewaySignInRequired || ChatList.TotalChats == 0);
 
     public string ConnectionBannerText
     {
@@ -1594,6 +1596,9 @@ public sealed partial class MobileShellViewModel :
                     ? Strings.Get("ReconnectingToHost", host)
                     : Strings.Get("ReconnectingToHostReason", host, ConnectionMessage);
             }
+
+            if (IsLive && IsChatBehind)
+                return Strings.Get("UpdatingChat");
 
             return string.IsNullOrWhiteSpace(ConnectionMessage)
                 ? Strings.Get("LumiGettingReady")

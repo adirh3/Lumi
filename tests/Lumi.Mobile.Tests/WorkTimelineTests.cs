@@ -133,7 +133,6 @@ public sealed class WorkTimelineTests
             [
                 new() { Id = "w1", Kind = "activity", Status = "Completed", ActionCount = 3, DurationMs = 72_000, Icon = "edit" },
                 new() { Id = "w2", Kind = "activity", Status = "Failed", ActionCount = 1, DurationMs = 3_000 },
-                new() { Id = "w3", Kind = "activity", Status = "Completed", Label = "Thought through the response" },
                 new() { Id = "w4", Kind = "activity", Status = "InProgress", ActionCount = 2, Label = "Running device tests...", Icon = "terminal", DetailVersion = 7 }
             ]
         });
@@ -141,7 +140,6 @@ public sealed class WorkTimelineTests
         {
             ("Worked for 1m 12s", "3 actions", "edit", false, false),
             ("Finished with an issue for 3s", "1 action", "mixed", false, true),
-            ("Thought through the response", null, "mixed", false, false),
             ("Running device tests...", "2 actions", "terminal", true, false)
         }, turn.Items.Cast<WorkGroupViewModel>().Select(card => (card.Label, card.Meta, card.IconKey, card.IsActive, card.HasFailures)));
 
@@ -159,6 +157,77 @@ public sealed class WorkTimelineTests
             steps.Select(step => (step.Id, step.Name!, step.Status)));
         Assert.Contains("App.cs", steps[0].Parameters);
         Assert.Equal("No match", steps[1].Result);
+    }
+
+    /// <summary>Such a PC says that Lumi thought, never what. The card says why it can't be read rather than open onto nothing.</summary>
+    [Theory]
+    [InlineData("Completed", 0)]
+    [InlineData("InProgress", null)]
+    public async Task ThinkingAnOlderPcKeepsToItselfOpensOntoWhatWouldShowIt(string status, int? steps)
+    {
+        using var turn = new TranscriptTurnViewModel("turn", work: new WorkSource((_, _) =>
+            Task.FromResult<RemoteActivityDetails?>(WorkWithoutCards.WithSteps(new RemoteActivityDetails()))));
+        turn.Apply(new RemoteTranscriptTurn
+        {
+            Id = "turn",
+            Items = [new() { Id = "thought", Kind = "activity", Status = status, ActionCount = steps, Label = "Thought through the response" }]
+        });
+
+        var thought = Assert.IsType<ReasoningCardViewModel>(Assert.Single(turn.Items));
+        Assert.Equal(status == "InProgress", thought.IsActive);
+        Assert.Null(thought.Summary);
+        thought.IsExpanded = true;
+        await Task.Yield();
+        Assert.Equal("Update Lumi on your computer to read what it thought.", thought.Content);
+    }
+
+    /// <summary>
+    /// Laying out every step of a reply Lumi has been at for hours holds a phone's screen for many seconds. So the latest
+    /// steps show, and the others wait behind a line, whether the PC sends cards or not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALongReplyShowsItsLatestStepsWhileLumiWorks(bool sendsCards)
+    {
+        using var turn = new TranscriptTurnViewModel("turn", work: new WorkSource((_, _) => Task.FromResult<RemoteActivityDetails?>(null)));
+        turn.Apply(Reply(100));
+
+        // What needs the user, and what still runs, stays in view.
+        Assert.Equal(["user", "earlier-user", "question", "running", .. Steps(76, 100)], Shown());
+        var line = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
+        Assert.Equal("Earlier steps", line.Label);
+
+        // Not every step moves one out of view, and none does while the user reads back.
+        turn.Apply(Reply(123));
+        Assert.Equal(Steps(76, 123), Shown().Skip(4));
+        turn.Apply(Reply(130), isReadBack: true);
+        Assert.Equal(Steps(76, 130), Shown().Skip(4));
+        turn.Apply(Reply(130));
+        Assert.Equal(Steps(106, 130), Shown().Skip(4));
+
+        // A step the user has open stays, and the line lists the others.
+        Assert.IsAssignableFrom<WorkCardViewModel>(turn.DisplayItems.Single(item => item.Id == "step-107")).IsExpanded = true;
+        turn.Apply(Reply(160));
+        Assert.Equal(["user", "earlier-user", "question", "running", "step-107", .. Steps(136, 160)], Shown());
+        line.IsExpanded = true;
+        await Task.Yield();
+        Assert.Equal(Steps(0, 136), line.InnerItems.Select(item => item.Id));
+        Assert.Equal(["user", "earlier-user", "question", "running", .. Steps(136, 160)], Shown());
+
+        List<string> Shown() => turn.DisplayItems.Select(item => item.Id).ToList();
+        static IEnumerable<string> Steps(int from, int to) => Enumerable.Range(from, to - from).Select(step => $"step-{step}");
+        RemoteTranscriptTurn Reply(int steps)
+        {
+            var rows = Enumerable.Range(0, steps).Select(step => Work($"step-{step}")).ToList();
+            rows.Insert(0, new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Go on until it's done" });
+            rows.Insert(11, new() { Id = "question", Kind = RemoteProtocol.ItemKinds.Question, Question = new RemoteQuestion { QuestionId = "q", Text = "Which one?" } });
+            rows.Insert(21, Work("running", isActive: true));
+            return new RemoteTranscriptTurn { Id = "turn", HasWorkCards = sendsCards, Items = rows };
+        }
+        RemoteTranscriptItem Work(string id, bool isActive = false) => sendsCards
+            ? new() { Id = $"activity-{id}", Kind = RemoteProtocol.ItemKinds.Activity, Cards = [new RemoteWorkCard { Id = id, Label = id, IsActive = isActive }] }
+            : new() { Id = id, Kind = RemoteProtocol.ItemKinds.Activity, Status = isActive ? "InProgress" : "Completed", ActionCount = 1, Label = id };
     }
 
     [Fact]

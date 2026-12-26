@@ -830,8 +830,11 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
         CancellationToken,
         Task<string>>? _resolveInlineImages;
     private readonly Action<string, IReadOnlyList<RemoteInlineImage>>? _releaseInlineImages;
-    // What the phone itself folds, in a turn of a PC without cards.
+    // What the phone itself folds: in a turn of a PC without cards, or of a long reply up to one of its rows.
     private TurnFold? _foldedHere;
+    private string? _foldedThrough;
+    private const int LatestRowsOnPhone = 24;
+    private const int LatestRowsInWindow = 96;
     private FileChangesItemViewModel? _fileChanges;
     // Set for My Lumi, whose rows are bubbles.
     private readonly CompanionBubbleContext? _companion;
@@ -909,10 +912,13 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
     public ObservableCollection<TranscriptItemViewModel> DisplayItems { get; } = [];
     private bool _applying;
 
-    public void Apply(RemoteTranscriptTurn turn)
+    /// <param name="isReadBack">The user has scrolled back from the end.</param>
+    public void Apply(RemoteTranscriptTurn turn, bool isReadBack = false)
     {
         _applying = true;
         var rows = TurnRows.Of(turn);
+        if (_companion is null)
+            rows = rows.WithEarlierFolded(_work.OpensLikePc ? LatestRowsInWindow : LatestRowsOnPhone, ref _foldedThrough, isReadBack);
         _foldedHere = rows.Fold;
         var items = Merge(Items, rows.Rows);
         var gone = KeepOpen(Items, items, isAtWork: turn is { FinalAnswerId: null, IsSettled: not true });
@@ -1039,7 +1045,7 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
     /// line it folds behind is open too. The end of the turn folds it as well, and the line opens around it.
     /// </summary>
     /// <returns>The rows that are no longer shown.</returns>
-    private static List<TranscriptItemViewModel> KeepOpen(
+    private List<TranscriptItemViewModel> KeepOpen(
         IReadOnlyList<TranscriptItemViewModel> shown, List<TranscriptItemViewModel> items, bool isAtWork)
     {
         var gone = new List<TranscriptItemViewModel>();
@@ -1058,10 +1064,19 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
                 continue;
             }
 
-            // It folded behind the line before it, which grew, or behind the one that now stands in its place.
+            if (item is not WorkCardViewModel { IsOpen: true })
+            {
+                gone.Add(item);
+                continue;
+            }
+
+            // It folded behind the line before it, which grew, or behind the one that now stands in its place. A question can
+            // stand between it and the phone's own line.
+            if (_foldedHere?.Rows.Exists(row => row.Id == item.Id) == true)
+                fold = items.OfType<WorkSummaryItemViewModel>().First(line => line.Id == _foldedHere.Id);
             fold ??= items.ElementAtOrDefault(next - 1) as WorkSummaryItemViewModel
                      ?? items.ElementAtOrDefault(next) as WorkSummaryItemViewModel;
-            if (fold is null || item is not WorkCardViewModel { IsOpen: true })
+            if (fold is null)
             {
                 gone.Add(item);
             }
