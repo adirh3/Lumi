@@ -130,6 +130,7 @@ public interface IChipRow
 public interface IAnswerSource
 {
     string Title { get; }
+    string? Snippet => null;
     string Domain { get; }
     string Url { get; }
 

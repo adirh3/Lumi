@@ -135,6 +135,26 @@ public sealed class PhoneCopyTests
     }
 
     [Fact]
+    public async Task ApprovalsAreNeverRestoredFromTheLatestWindowOrAnEarlierPage()
+    {
+        using var temp = new TempFolder();
+        var id = Guid.NewGuid();
+        var copy = new PhoneCopy(new FilePhoneCopyStore(temp.Path));
+        await copy.KeepAsync(Scope);
+        var latest = Window(id, "t1", 20, 40);
+        var page = Window(id, null, 0, 20);
+        latest.Status.Approvals = page.Status.Approvals = [new() { Id = "pending", Subject = "A private command" }];
+        copy.Store(latest, "1");
+        copy.StorePage(page, 20);
+        await copy.FlushAsync();
+
+        var restarted = new PhoneCopy(new FilePhoneCopyStore(temp.Path));
+        await restarted.KeepAsync(Scope);
+        Assert.Null((await restarted.ReadLatestAsync(id))!.Status.Approvals);
+        Assert.Null((await restarted.ReadPageAsync(id, 20))!.Status.Approvals);
+    }
+
+    [Fact]
     public async Task EarlierPagesStayOnlyWhileTheyLeadBackFromTheLatestWindow()
     {
         using var temp = new TempFolder();

@@ -21,6 +21,9 @@ public sealed partial class MobileChatViewModel
         Retry = error => _ = TryAgainAsync(error),
         SendNow = message => SendSteeredNowCommand.Execute(message),
         OpenPage = url => PageRequested?.Invoke(url),
+        ReadSourcesAsync = _sink is IRemoteActivityDetailSink sink
+            ? (messageId, token) => sink.GetSourcesAsync(ChatId, messageId, token)
+            : null,
         OpenChat = (chatId, title) => LinkedChatOpenRequested?.Invoke(chatId, title),
         ShowMessage = messageId => MessageRequested?.Invoke(messageId),
         OpenJob = name => JobRequested?.Invoke(name),

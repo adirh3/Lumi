@@ -39,6 +39,30 @@ public sealed class CompactTranscriptTests
         Assert.Equal("docs.example.net", updated.Domains);
     }
 
+    [Fact]
+    public void OpeningSourcesRestoresLinksClippedByAnOlderPc()
+    {
+        const string url = "https://example.test/guide/full-page";
+        string? opened = null;
+        using var answer = new AssistantItemViewModel(new RemoteTranscriptItem
+        {
+            Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.Assistant,
+            SourceDetailsVersion = "v1",
+            Sources = [new() { Title = "Guide", Url = "https://example.test/" + RemoteProtocol.MobileTruncationMarker }]
+        }, new MessageSource
+        {
+            OpenPage = page => opened = page,
+            ReadSourcesAsync = (_, _) => Task.FromResult<List<RemoteSource>?>(
+                [new() { Title = "Guide", Url = url, Snippet = "The excerpt." }])
+        });
+        answer.Sources!.IsExpanded = true;
+        Assert.True(answer.Sources.IsExpanded);
+        var page = Assert.Single(answer.Sources.Sources);
+        Assert.Equal("The excerpt.", page.Snippet);
+        page.OpenCommand.Execute(null);
+        Assert.Equal(url, opened);
+    }
+
     private static RemoteTranscript SourceTranscript(
         Guid chatId,
         long revision,

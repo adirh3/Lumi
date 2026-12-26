@@ -2458,9 +2458,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
-        await context.WriteJsonAsync(
-            JsonSerializer.Serialize(sources, RemoteJsonContext.Default.ListRemoteSource), cancellationToken)
-            .ConfigureAwait(false);
+        await context.WriteJsonAsync(RemoteProjector.SerializeSourceDetails(sources), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task HandleActivityAsync(RemoteHttpContext context, CancellationToken cancellationToken)

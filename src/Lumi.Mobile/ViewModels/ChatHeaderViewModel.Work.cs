@@ -172,7 +172,8 @@ public sealed partial class ChatHeaderViewModel
     /// </summary>
     internal void FollowCheckout()
     {
-        if (_followsCheckout || !_chat.ShowsLikePc || !_chat.IsConnected || !CanAsk || !_chat.WorksInRepository)
+        if (_followsCheckout || !_chat.ShowsLikePc || !_chat.IsConnected || !CanAsk
+            || _chat.HasPendingProjectSelection || !_chat.WorksInRepository)
             return;
         _followsCheckout = true;
         _ = RefreshGitStatusAsync();

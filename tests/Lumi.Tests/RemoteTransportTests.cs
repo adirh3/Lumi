@@ -550,6 +550,17 @@ public sealed class RemoteTransportTests
     }
 
     [Fact]
+    public void LearningThatThePcSupportsWorkCardsChangesTheSubscriptionEvenWithNothingOpen()
+    {
+        var first = new RemoteEventSubscription { ChatId = Guid.NewGuid(), IsForeground = true };
+        var next = first.Copy();
+        next.OpenWork = [];
+        Assert.False(first.HasSameScope(next));
+        Assert.False(next.HasSameScope(first));
+        Assert.True(next.HasSameScope(new RemoteEventSubscription { ChatId = first.ChatId, IsForeground = true, OpenWork = [] }));
+    }
+
+    [Fact]
     public void AChatBehindThePhonesChatListIsKeptCurrentButNotShown()
     {
         var chatId = Guid.NewGuid();

@@ -97,7 +97,7 @@ public partial class GitChangesView : UserControl
     private void PlayPage(string name, bool back)
     {
         if (!UIMotion.GetIsOff(this) && this.FindControl<Control>(name) is { } page)
-            SlideFadeEntrance.PlayComposited(page, offsetY: 0, WorkspaceMotion.PageDuration,
+            SlideFadeEntrance.PlayCompositedFrom(page, offsetY: 0, WorkspaceMotion.PageDuration,
                 offsetX: back ? -WorkspaceMotion.PageOffset : WorkspaceMotion.PageOffset);
     }
 

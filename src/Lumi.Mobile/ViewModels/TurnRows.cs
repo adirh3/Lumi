@@ -98,13 +98,14 @@ internal static class WorkWithoutCards
             // It tells the steps alone, so a stretch without any is thinking it keeps to itself.
             if (details.Tools.Count == 0)
                 details.Text = Strings.Get("ThinkingNeedsUpdate");
-            details.Steps = details.Tools.Select(static tool => new RemoteWorkStep
+            details.Steps = details.Tools.Select(tool => new RemoteWorkStep
             {
                 Id = tool.Id,
                 Name = string.IsNullOrWhiteSpace(tool.DisplayName) ? tool.Name : tool.DisplayName,
                 Icon = tool.Icon,
                 Status = tool.Status == "Completed" ? null : tool.Status,
                 DurationMs = tool.DurationMs,
+                HasMore = details.TechnicalDetailsDeferred && tool.Name != "omitted",
                 Parameters = string.IsNullOrWhiteSpace(tool.Input) ? null : $"```\n{tool.Input}\n```",
                 Result = string.IsNullOrWhiteSpace(tool.Output) ? null : tool.Output
             }).ToList();

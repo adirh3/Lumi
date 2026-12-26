@@ -69,9 +69,9 @@ public sealed partial class ApprovalItemViewModel : TranscriptItemViewModel, IAp
     public string? ReceiptText => _approval.Receipt;
     [ObservableProperty] private string? _error;
 
-    /// <summary>The PC has something to read, or the subject may run past the lines that a phone's card shows of it.</summary>
+    /// <summary>The PC has something to read, or the subject may wrap past the card's visible lines.</summary>
     public bool HasAnyDetail => _approval.Details != RemoteApprovalDetails.None
-        || !_owner.ShowsLikePc && Subject is { } subject && (subject.Length > 120 || subject.AsSpan().Count('\n') > 3);
+        || Subject is { } subject && (subject.Length > 120 || subject.AsSpan().Count('\n') > 3);
     [ObservableProperty] private bool _areDetailsOpen;
     public bool HasDiff => _details is not null && _approval.Details == RemoteApprovalDetails.Diff;
     public string? Diff => HasDiff ? _details : null;

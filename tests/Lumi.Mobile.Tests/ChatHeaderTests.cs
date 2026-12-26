@@ -120,6 +120,38 @@ public sealed class ChatHeaderTests : IDisposable
     }
 
     [Fact]
+    public async Task MovingAnOpenChatReplacesItsCheckoutAndIgnoresTheOldRead()
+    {
+        var first = new RemoteProject { Id = Guid.NewGuid(), Name = "First", IsCodingProject = true };
+        var second = new RemoteProject { Id = Guid.NewGuid(), Name = "Second", IsCodingProject = true };
+        var pc = new Pc { ShowsLikePc = true };
+        var chat = new MobileChatViewModel(pc) { IsConnected = true };
+        chat.ApplyLibraryCatalogs(new RemoteLibrary { Projects = [first, second] });
+        chat.Reset(Guid.NewGuid(), "Chat");
+        Tell(first);
+        Assert.Equal("main", chat.Header.GitBranchLabel);
+        var late = pc.Late = new TaskCompletionSource();
+        var oldRead = chat.Header.RefreshGitStatusAsync();
+        pc.Late = null;
+        pc.Branch = "feature";
+        Tell(second);
+        Tell(second);
+        late.SetResult();
+        await oldRead;
+        Assert.Equal("feature", chat.Header.GitBranchLabel);
+        Assert.Equal(3, pc.Asked.Count);
+
+        Tell(null);
+        Assert.False(chat.Header.ShowHeaderCheckout);
+        Assert.Equal(3, pc.Asked.Count);
+
+        void Tell(RemoteProject? project) => chat.ApplyStatus(new RemoteChatStatus
+        {
+            ChatId = chat.ChatId, ProjectId = project?.Id, ProjectName = project?.Name
+        });
+    }
+
+    [Fact]
     public async Task TheContextIsAskedForAgainOnlyWhileThePcIsStillReadingIt()
     {
         var pc = new Pc { Context = new() { IsBusy = true } };
@@ -209,6 +241,7 @@ public sealed class ChatHeaderTests : IDisposable
         /// <summary>What the next read ends with.</summary>
         public Exception? Failure { get; set; }
         public bool ShowsLikePc { get; init; }
+        public string Branch { get; set; } = "main";
         public bool SupportsChatHeader => true;
 
         public async Task<RemoteChatDetails?> GetChatDetailsAsync(
@@ -220,6 +253,7 @@ public sealed class ChatHeaderTests : IDisposable
                 Failure = null;
                 throw failure;
             }
+            var branch = Branch;
             if (Late is { } late)
             {
                 IsHeld = true;
@@ -229,7 +263,7 @@ public sealed class ChatHeaderTests : IDisposable
             {
                 ChatId = chatId,
                 Context = Context,
-                Checkout = part == RemoteChatDetails.CheckoutPart ? new() { Branch = "main" } : null,
+                Checkout = part == RemoteChatDetails.CheckoutPart ? new() { Branch = branch } : null,
                 Running =
                 [
                     new()

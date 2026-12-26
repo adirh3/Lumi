@@ -5061,6 +5061,13 @@ public sealed partial class MobileShellViewModel :
 
     bool IRemoteActivityDetailSink.ShowsLikePc => Client.IsDesktop;
 
+    public async Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken)
+    {
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        return await Client.GetSourcesAsync(chatId, messageId, linked.Token);
+    }
+
     public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
     {
 #if DEBUG

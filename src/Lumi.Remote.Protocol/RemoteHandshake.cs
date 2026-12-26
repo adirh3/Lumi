@@ -105,7 +105,7 @@ public sealed class RemoteEventSubscription
         && ScopedPayloads == other.ScopedPayloads
         && LoadUnfilteredChatList == other.LoadUnfilteredChatList
         && IncludeLaunchpad == other.IncludeLaunchpad
-        && (OpenWork ?? []).SequenceEqual(other.OpenWork ?? []);
+        && (OpenWork is null ? other.OpenWork is null : other.OpenWork is not null && OpenWork.SequenceEqual(other.OpenWork));
 
     public RemoteEventSubscription Copy() => new()
     {

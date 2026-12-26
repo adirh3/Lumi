@@ -783,7 +783,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal("2", Required<TextBlock>(bell, "NotificationActivityCount").Text);
             Assert.Contains("2 active · 1 paused", AutomationProperties.GetName(bell));
             TouchTap(window, HitPoint(window, bell, null));
-            await Task.Delay(280);
+            // The first rendered frame starts the slide. Hit-test once the handle has reached its resting place.
+            PumpFrame(window);
+            await Task.Delay(StrataBottomSheet.OpenDuration + TimeSpan.FromMilliseconds(40));
             PumpFrame(window);
             var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
             Assert.False(Required<TextBlock>(sheet, "NotificationEmpty").IsEffectivelyVisible);
@@ -1843,11 +1845,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 // A panel beside the chat shares its islands' curve; a sheet keeps its own.
                 Assert.Equal(new CornerRadius(sheet.Classes.Contains("side-panel") ? 24 : 28), surface.CornerRadius);
                 Assert.Equal(new Thickness(1), surface.BorderThickness);
-                Assert.True(Required<Border>(sheet, "PART_Handle").Bounds.Height >= 48);
+                var handle = Required<Border>(sheet, "PART_Handle");
+                Assert.True(handle.Bounds.Height >= 48, $"{sheet.Name} handle: {handle.Bounds}, sheet open: {sheet.IsOpen}");
                 Assert.Equal(sheet.Bounds.Size, scrim.Bounds.Size);
                 var close = Required<Button>(sheet, "PART_CloseButton");
-                Assert.True(close.IsEffectivelyVisible);
-                Assert.True(close.Bounds.Width >= 48 && close.Bounds.Height >= 48);
+                Assert.True(close.IsEffectivelyVisible, $"{sheet.Name} close button is hidden, sheet open: {sheet.IsOpen}");
+                Assert.True(close.Bounds.Width >= 48 && close.Bounds.Height >= 48, $"{sheet.Name} close: {close.Bounds}");
                 Assert.Equal("Close", AutomationProperties.GetName(close));
                 // Glass belongs to the popup only: the frost matches the sheet, not the screen.
                 var backdrop = Required<StrataBackdropBlur>(sheet, "PART_Backdrop");

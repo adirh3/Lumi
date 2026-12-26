@@ -634,14 +634,12 @@
 
     <!-- ── Assistant message ────────────────────────── -->
     <DataTemplate DataType="vm:AssistantMessageItem">
-      <sc:StrataChatMessage Role="Assistant" Theme="{StaticResource StrataChatMessage.Answer}"
+      <sc:StrataChatMessage Role="Assistant" Theme="{StaticResource StrataChatMessage.ReadOnlyAnswer}"
                             HorizontalAlignment="Left"
                             MaxWidth="900"
                             Author="{Binding HeaderLabel}"
                             Timestamp="{Binding TimestampText}"
                             TimestampToolTip="{Binding TimestampToolTip}"
-                            IsEditable="False"
-                            CanRegenerate="False"
                             CanFork="True"
                             ForkMenuHeader="{loc:Str Menu_ForkFromHere}"
                             CanReply="{Binding CanReply}"

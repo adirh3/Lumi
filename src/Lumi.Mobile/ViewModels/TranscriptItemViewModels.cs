@@ -479,7 +479,7 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
         OnPropertyChanged(nameof(HeaderLabel));
         Skills = UserTurnItemViewModel.Keep(Skills, item.Skills ?? [],
             static skill => new SkillChipViewModel(skill.Name, skill.Description), static part => part.Name);
-        ShowSources(item.Sources ?? []);
+        ShowSources(item);
         InteractionLanguage = item.InteractionLanguage ?? Strings.Language;
         var states = item.InteractionStates is null ? new Dictionary<string, string>()
             : new Dictionary<string, string>(item.InteractionStates);
@@ -496,14 +496,59 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
         StartInlineImagesIfNeeded();
     }
 
-    private void ShowSources(IReadOnlyList<RemoteSource> sources)
+    private string? _sourceDetailsVersion;
+    private bool _requestedExcerpts;
+
+    private void ShowSources(RemoteTranscriptItem item)
     {
+        // The version covers the whole list, including the excerpts a scoped transcript leaves on the PC.
+        if (item.SourceDetailsVersion is not null && item.SourceDetailsVersion == _sourceDetailsVersion)
+            return;
+
         var shown = Sources?.Sources ?? [];
-        var pages = UserTurnItemViewModel.Keep(shown, sources,
-            source => (IAnswerSource)new AnswerSourceViewModel(source, _source.OpenPage), static page => (page.Url, page.Title));
-        // The same pages keep their list, which may be open.
-        if (!ReferenceEquals(pages, shown))
-            Sources = pages.Count == 0 ? null : new AnswerSources(pages);
+        var pages = UserTurnItemViewModel.Keep(shown, item.Sources ?? [],
+            source => (IAnswerSource)new AnswerSourceViewModel(source, _source.OpenPage), static page => (page.Url, page.Title, page.Snippet));
+        if (ReferenceEquals(pages, shown) && item.SourceDetailsVersion == _sourceDetailsVersion)
+            return;
+
+        _sourceDetailsVersion = item.SourceDetailsVersion;
+        _requestedExcerpts = false;
+        var wasOpen = Sources?.IsExpanded == true;
+        Sources = pages.Count == 0 ? null : new AnswerSources(pages) { Opened = () => _ = ReadExcerptsAsync() };
+        if (wasOpen && Sources is not null)
+            Sources.IsExpanded = true;
+    }
+
+    private async Task ReadExcerptsAsync()
+    {
+        if (_requestedExcerpts || _sourceDetailsVersion is null || Sources is not { IsExpanded: true } list
+            || _source.ReadSourcesAsync is not { } read || !Guid.TryParse(Id, out var messageId) || Lifetime.IsCancellationRequested)
+            return;
+
+        _requestedExcerpts = true;
+        try
+        {
+            var details = await read(messageId, Lifetime);
+            if (Lifetime.IsCancellationRequested || !ReferenceEquals(list, Sources))
+                return;
+            if (details is not null)
+            {
+                // An older PC may have shortened even the links to fit the transcript. The separate
+                // read has its own budget, so take the complete pages, not just their excerpts.
+                Sources = details.Count == 0 ? null : new AnswerSources(
+                    [.. details.Select(source => new AnswerSourceViewModel(source, _source.OpenPage))])
+                {
+                    IsExpanded = list.IsExpanded
+                };
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A connection change can interrupt a read. Opening the list again can retry it.
+        }
+        if (ReferenceEquals(list, Sources))
+            _requestedExcerpts = false;
     }
 
     internal void ShowFiles(IEnumerable<FileChipViewModel> files) =>

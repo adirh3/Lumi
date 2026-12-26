@@ -108,9 +108,18 @@ public sealed class WorkCardTouchTests
         await SettleAsync(window);
         var chat = Single<StrataChatShell>(window, "ChatShell");
         var step = window.GetVisualDescendants().OfType<StrataAiToolCall>().Single(control => control.IsEffectivelyVisible);
-        Tap(window, Single<Border>(step, "PART_Header"));
+        var header = Single<Border>(step, "PART_Header");
+        Tap(window, header);
         await SettleAsync(window);
         Assert.True(chat.IsFollowingTail);
+
+        // The open row can still get a long result from the PC after the tap.
+        var row = Assert.IsType<ToolStepViewModel>(step.DataContext);
+        row.ResultText = string.Join("\n\n", Enumerable.Range(1, 50).Select(line => $"Line {line} of the result."));
+        await SettleAsync(window);
+        Assert.True(step.Bounds.Height > window.Height);
+        Assert.False(chat.IsFollowingTail);
+        Assert.InRange(header.TranslatePoint(default, window)!.Value.Y, chat.ReadingLineInset - 1, chat.ReadingLineInset + 60);
     });
 
     [Fact]

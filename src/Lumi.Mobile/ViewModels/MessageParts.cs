@@ -27,6 +27,7 @@ public sealed record MessageSource
     public Action<ErrorItemViewModel>? Retry { get; init; }
     public Action<UserTurnItemViewModel>? SendNow { get; init; }
     public Action<string>? OpenPage { get; init; }
+    public Func<Guid, CancellationToken, Task<List<RemoteSource>?>>? ReadSourcesAsync { get; init; }
     /// <summary>Opens a chat, by its id and the title it goes by.</summary>
     public Action<Guid, string>? OpenChat { get; init; }
     /// <summary>Opens a job, by the name its wake gives it.</summary>
@@ -118,12 +119,15 @@ public sealed class AnswerSourceViewModel : IAnswerSource
         Url = source.Url ?? "";
         Domain = WebSite.DomainOf(Url);
         Title = string.IsNullOrWhiteSpace(source.Title) ? Domain : source.Title.Trim();
+        Snippet = Strings.LocalizeMobileTruncation(source.Snippet);
         InitialLetter = WebSite.InitialOf(Domain, Title);
         AccentBrush = WebSite.AccentOf(Domain);
-        OpenCommand = MessageSource.CommandFor(open, Url) ?? NoCommand.Instance;
+        OpenCommand = Url.Length == 0 || Url.EndsWith(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
+            ? NoCommand.Instance : MessageSource.CommandFor(open, Url) ?? NoCommand.Instance;
     }
 
     public string Title { get; }
+    public string? Snippet { get; }
     public string Domain { get; }
     public string Url { get; }
     public string InitialLetter { get; }

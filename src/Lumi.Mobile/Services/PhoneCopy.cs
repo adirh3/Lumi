@@ -549,6 +549,7 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
             if (_scope is null || page.WindowStartMessageIndex >= beforeMessageIndex
                 || !_conversations.TryGetValue(page.ChatId, out var held))
                 return;
+            page.Status.Approvals = null;
             held.Pages[beforeMessageIndex] = page.WindowStartMessageIndex;
             QueueLocked(NameOf(page.ChatId, beforeMessageIndex), page.WindowStartMessageIndex.ToString(CultureInfo.InvariantCulture),
                 () => Serialize(page), StoreSettledAfter);

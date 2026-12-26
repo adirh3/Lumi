@@ -730,6 +730,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         }
     }
 
+    public Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken) =>
+        GetAsync($"{RemoteProtocol.Routes.Sources}?chatId={chatId}&messageId={messageId}",
+            RemoteJsonContext.Default.ListRemoteSource, cancellationToken, isSideRequest: true);
+
     /// <summary>What a card of Lumi's work holds, or one of its steps whole.</summary>
     public Task<RemoteActivityDetails?> GetActivityDetailsAsync(
         Guid chatId,
@@ -760,6 +764,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         var route = $"{RemoteProtocol.Routes.Activity}?chatId={chatId}&activityId={Uri.EscapeDataString(cardId)}";
         if (SupportsWorkCards)
             route += "&work=cards";
+        else if (SupportsScopedPayloads && stepId is null)
+            route += "&summary=true";
         if (SupportsWorkCards && stepId is not null)
             route += $"&step={Uri.EscapeDataString(stepId)}";
         return route;
@@ -2424,14 +2430,14 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     }
 
     private async Task<T?> GetAsync<T>(
-        string route, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken, Action? notFound = null)
+        string route, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken, Action? notFound = null, bool isSideRequest = false)
     {
         if (BaseUrl is not { Length: > 0 })
             return default;
 
         using var request = new HttpRequestMessage(HttpMethod.Get, BaseUrl + route);
         ApplyAuth(request);
-        return await SendJsonAsync(request, typeInfo, cancellationToken, notFound: notFound).ConfigureAwait(false);
+        return await SendJsonAsync(request, typeInfo, cancellationToken, notFound: notFound, isSideRequest: isSideRequest).ConfigureAwait(false);
     }
 
     // After sleep a request can sit on a dead path even though a new connection would work.
@@ -2586,6 +2592,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         RemoteProtocol.Routes.FileSuggestions => RemoteProtocol.MaxFileSuggestionsJsonBytes,
         RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
         RemoteProtocol.Routes.GitChanges or RemoteProtocol.Routes.GitDiff => RemoteProtocol.MaxGitJsonBytes,
+        RemoteProtocol.Routes.Sources => RemoteProtocol.MobileTranscriptJsonByteLimit,
         // An opened fold holds as much of a turn as a transcript can.
         RemoteProtocol.Routes.Transcript or RemoteProtocol.Routes.Activity => RemoteProtocol.MobileTranscriptJsonByteLimit + 64 * 1024,
         _ => RemoteProtocol.MaxCommandResponseJsonBytes

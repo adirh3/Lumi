@@ -83,10 +83,12 @@
              FontSize="{DynamicResource Font.SizeCardDetail}" HorizontalAlignment="Center" Margin="0,5,0,1"
              Foreground="{DynamicResource Brush.TextSecondary}" />
   <!-- Keep the bulk action after the conversations in keyboard order. -->
-  <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="{DynamicResource Margin.InboxHeader}" MinHeight="30">
-    <TextBlock x:Name="NotificationTitle" Text="{Binding $parent[lc:InboxPanel].Title}"
-               FontWeight="SemiBold" FontSize="{DynamicResource Font.SizeInboxTitle}" VerticalAlignment="Center"
-               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}" />
+  <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="{DynamicResource Margin.InboxHeader}">
+    <Grid Classes="header-card-heading" MinHeight="30">
+      <TextBlock x:Name="NotificationTitle" Text="{Binding $parent[lc:InboxPanel].Title}"
+                 FontWeight="SemiBold" FontSize="{DynamicResource Font.SizeInboxTitle}" VerticalAlignment="Center"
+                 TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}" />
+    </Grid>
     <Button x:Name="MarkAllReadButton" Grid.Column="1" Classes="subtle"
             IsVisible="{Binding HasUnreadChats}" Command="{Binding MarkAllChatsReadCommand}"
             Padding="8,5" MinHeight="{DynamicResource Size.InboxAction}" MinWidth="0" BorderThickness="0" CornerRadius="8"

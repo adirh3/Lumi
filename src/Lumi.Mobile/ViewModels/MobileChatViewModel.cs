@@ -2383,6 +2383,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 _pendingConfiguration.RemoveApplied(pending);
                 // A transcript fetched during the write may still carry the old configuration.
                 Interlocked.Increment(ref _statusVersion);
+                if (pending.TryGetScalar("projectId", out _) || pending.TryGetScalar("project", out _))
+                    Header.FollowCheckout();
                 return;
             }
 
@@ -5189,6 +5191,10 @@ public interface IRemoteCatalogRefreshSink
 
 public interface IRemoteActivityDetailSink
 {
+    /// <summary>The excerpts of an answer's sources. Only read when its list opens.</summary>
+    Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken) =>
+        Task.FromResult<List<RemoteSource>?>(null);
+
     /// <summary>What a work card holds, or one of its steps whole. Null when it can't be read.</summary>
     Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId);
 

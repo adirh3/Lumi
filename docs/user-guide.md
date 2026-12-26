@@ -1830,8 +1830,9 @@ window, another computer's chat also opens by itself a thought while it is being
 left running, as that computer's Lumi does. The files a turn
 changed are listed under it, with the lines each gained and lost. With a PC that hasn't been updated yet,
 the phone shows the same cards from what that PC sends. An agent's line opens onto what it was asked and what
-it answered; its own steps stay on the PC. An answer ends with its sources as one chip, the files
-it made as file chips, the chat's plan as a chip after the last answer, and its model and time beside copy and share, whose glyphs sit a short
+it answered; its own steps stay on the PC. Open an answer's sources chip to see the pages and their
+excerpts. The phone asks for the excerpts only when you open the list. Files appear as chips too,
+with the chat's plan after the last answer and its model and time beside copy and share, whose glyphs sit a short
 step apart as the desktop's do while each keeps a full touch target. A question Lumi asks is the
 desktop's question card in touch mode: each option, the reply field and its send button are full
 touch targets at the body size. Your messages carry their

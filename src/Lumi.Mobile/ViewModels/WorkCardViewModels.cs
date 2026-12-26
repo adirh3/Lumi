@@ -167,8 +167,20 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     {
     }
 
-    internal async Task<RemoteWorkStep?> ReadStepAsync(string stepId) =>
-        Source is not null && !_isDisposed && await Source.ReadAsync(Id, stepId) is { Steps: [var step, ..] } ? step : null;
+    internal async Task<RemoteWorkStep?> ReadStepAsync(string stepId)
+    {
+        if (Source is null || _isDisposed)
+            return null;
+        var version = _version;
+        var details = await Source.ReadAsync(Id, stepId);
+        if (_isDisposed || details?.Steps is not { } steps)
+            return null;
+
+        // An older PC sends every step together. Use the whole answer so opening the next step costs nothing.
+        if (details.Tools.Count > 0 && version == _version)
+            ShowHeld(details);
+        return steps.FirstOrDefault(step => step.Id == stepId);
+    }
 
     private protected virtual void OnOpenChanged()
     {
@@ -677,6 +689,8 @@ public abstract partial class WorkStepViewModel : ObservableObject
 
         if (whole is not null)
             ShowWhole(whole, asked);
+        else if (ReferenceEquals(asked, _listed) && this is ToolStepViewModel tool && asked is { HasMore: true, Parameters: null, Result: null })
+            tool.ResultText = Strings.Get("ActivityDetailsFailed");
     }
 }
 
@@ -716,7 +730,8 @@ public sealed partial class ToolStepViewModel : WorkStepViewModel, IToolCall
     private protected override void ShowDetails(RemoteWorkStep step)
     {
         InputParameters = Strings.LocalizeMobileTruncation(step.Parameters);
-        ResultText = Strings.LocalizeMobileTruncation(step.Result);
+        ResultText = step is { HasMore: true, Parameters: null, Result: null }
+            ? Strings.Get("LoadingDetails") : Strings.LocalizeMobileTruncation(step.Result);
     }
 }
 

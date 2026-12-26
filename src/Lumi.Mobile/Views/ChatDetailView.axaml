@@ -1739,12 +1739,10 @@
     <!-- An answer: the desktop's, plain text on the page with what came with it. Its words are the phone's own text
          control, which builds a long answer in parts ahead of the reader and selects at a long press. -->
     <DataTemplate DataType="vm:AssistantItemViewModel">
-      <sc:StrataChatMessage Classes="answer" Role="Assistant" Theme="{StaticResource StrataChatMessage.Answer}"
+      <sc:StrataChatMessage Classes="answer" Role="Assistant" Theme="{StaticResource StrataChatMessage.ReadOnlyAnswer}"
                             Author="{Binding HeaderLabel}"
                             Timestamp="{Binding TimestampText}"
                             TimestampToolTip="{Binding TimestampToolTip}"
-                            IsEditable="False"
-                            CanRegenerate="False"
                             CanReply="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanReplyToAnswers}"
                             CanShare="{Binding CanShare}"
                             ShareLabel="{loc:Str ShareAnswer}"

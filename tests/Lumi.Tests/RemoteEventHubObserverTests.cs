@@ -1394,6 +1394,11 @@ public sealed class RemoteEventHubObserverTests
                     });
                 cancellation = new CancellationTokenSource();
                 writer = client.RunAsync(cancellation.Token);
+                // A phone that needs every update must not make its neighbour read the whole chat on every line.
+                using var older = hasCards ? hub.AddClient(Stream.Null, "older", subscription: new RemoteEventSubscription
+                {
+                    ChatId = chat.Id, CompactTranscript = true, IsForeground = true
+                }) : null;
                 typeof(RemoteEventHub)
                     .GetMethod(
                         "ReconcileMessageObservers",

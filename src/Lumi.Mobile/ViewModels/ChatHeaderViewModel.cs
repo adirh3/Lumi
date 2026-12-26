@@ -88,6 +88,8 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
                 OnPropertyChanged(nameof(CurrentChatTitle));
                 break;
             case nameof(MobileChatViewModel.ProjectName) or nameof(MobileChatViewModel.ProjectValue):
+                if (e.PropertyName == nameof(MobileChatViewModel.ProjectValue) && _chat.HasChat)
+                    ResetCheckout();
                 OnPropertyChanged(nameof(ProjectBadgeText));
                 OnPropertyChanged(nameof(HeaderMark));
                 break;
@@ -354,7 +356,8 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
         {
             if (!askFirst)
                 await Task.Delay(ChatHeaderViewModel.AskAgainAfter, open.Token);
-            while (await TryReadAsync(open.Token))
+            // The delay may already have completed when the card closes, before its continuation runs.
+            while (!open.IsCancellationRequested && await TryReadAsync(open.Token))
                 await Task.Delay(ChatHeaderViewModel.AskAgainAfter, open.Token);
         }
         catch (OperationCanceledException)

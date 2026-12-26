@@ -3446,20 +3446,7 @@ internal static class RemoteProjector
                 }
 
                 if (item.Sources is { } sources)
-                {
-                    foreach (var source in sources)
-                    {
-                        source.Title = CompactRequired(
-                            source.Title,
-                            minimumLength,
-                            ref changed);
-                        source.Snippet = CompactOptional(
-                            source.Snippet,
-                            minimumLength,
-                            ref changed);
-                        source.Url = CompactOptional(source.Url, minimumLength, ref changed);
-                    }
-                }
+                    CompactSources(sources, minimumLength, ref changed);
 
                 if (item.Question is { } question)
                 {
@@ -3900,6 +3887,36 @@ internal static class RemoteProjector
             bounded.Add(OmittedSource(sources.Count - retainedCount));
 
         return bounded;
+    }
+
+    /// <summary>An opened list gets the same byte budget as a transcript, including JSON escaping.</summary>
+    internal static string SerializeSourceDetails(List<RemoteSource> sources)
+    {
+        var json = JsonSerializer.Serialize(sources, RemoteJsonContext.Default.ListRemoteSource);
+        while (Encoding.UTF8.GetByteCount(json) > RemoteProtocol.MobileTranscriptJsonByteLimit)
+        {
+            var changed = false;
+            CompactSources(sources, RemoteProtocol.MobileTruncationMarker.Length + 1, ref changed);
+            if (!changed)
+                throw new InvalidDataException("Source details exceeded the transcript byte limit.");
+            json = JsonSerializer.Serialize(sources, RemoteJsonContext.Default.ListRemoteSource);
+        }
+        return json;
+    }
+
+    private static void CompactSources(List<RemoteSource> sources, int minimumLength, ref bool changed)
+    {
+        // Shortening a link breaks its destination. Spend the space on links before excerpts.
+        var shortened = false;
+        foreach (var source in sources)
+        {
+            source.Title = CompactRequired(source.Title, minimumLength, ref shortened);
+            source.Snippet = CompactOptional(source.Snippet, minimumLength, ref shortened);
+        }
+        if (!shortened)
+            foreach (var source in sources)
+                source.Url = CompactOptional(source.Url, minimumLength, ref shortened);
+        changed |= shortened;
     }
 
     private static List<RemoteSource>? BoundSources(IReadOnlyList<RemoteSource>? sources)

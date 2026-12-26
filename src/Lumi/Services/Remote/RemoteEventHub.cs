@@ -55,6 +55,7 @@ internal sealed class RemoteEventHub : IDisposable
     private readonly HashSet<Guid> _statusDirtyChatIds = [];
     private readonly HashSet<Guid> _transcriptDirtyChatIds = [];
     private readonly HashSet<Guid> _agentWorkChatIds = [];
+    private readonly HashSet<Guid> _legacyWorkChatIds = [];
     private readonly Dictionary<Guid, int> _agentRows = [];
     private readonly Dictionary<Guid, long> _toldRevisions = [];
     /// <summary>Chats where Lumi started or stopped working since phones were last told. A step can do both.</summary>
@@ -886,8 +887,8 @@ internal sealed class RemoteEventHub : IDisposable
 
     /// <summary>
     /// What a command at work prints goes to the phones that have its console open. To the others only its first words
-    /// matter, which make it something to open. False when a phone still has to refresh: for those words, for one without
-    /// cards, and once the command is no longer at work, which one left running says the same way.
+    /// matter, which make it something to open. False when every phone has to refresh: for those words and when
+    /// the command stops. A phone without cards still needs to read each change.
     /// </summary>
     private bool StreamConsole(SurfaceObserver observer, ChatMessageViewModel command, Guid chatId)
     {
@@ -901,8 +902,11 @@ internal sealed class RemoteEventHub : IDisposable
         }
 
         StreamOpenWork(observer, command, chatId);
-        return !observer.Printing.Add(message.Id)
-               && !_clients.Values.Any(client => client.WantsChat(chatId) && !client.HasWorkCards);
+        if (observer.Printing.Add(message.Id))
+            return false;
+        if (_clients.Values.Any(client => !client.HasWorkCards && client.WantsChat(chatId)))
+            MarkTranscriptDirty(chatId, legacyOnly: true);
+        return true;
     }
 
     /// <summary>Sends what a thought or a command says by now to the phones that have it open, or to <paramref name="only"/> one.</summary>
@@ -1107,7 +1111,7 @@ internal sealed class RemoteEventHub : IDisposable
             _statusDirtyChatIds.Add(id);
     }
 
-    private void MarkTranscriptDirty(Guid? chatId)
+    private void MarkTranscriptDirty(Guid? chatId, bool legacyOnly = false)
     {
         Interlocked.Increment(ref _revision);
         if (chatId is not { } id)
@@ -1115,7 +1119,7 @@ internal sealed class RemoteEventHub : IDisposable
 
         _chatVersions.AddOrUpdate(id, 1, static (_, version) => version + 1);
         if (HasChatSubscriber(id))
-            _transcriptDirtyChatIds.Add(id);
+            (legacyOnly ? _legacyWorkChatIds : _transcriptDirtyChatIds).Add(id);
     }
 
     /// <summary>
@@ -1146,9 +1150,8 @@ internal sealed class RemoteEventHub : IDisposable
 
             if (NoteAgentRows(chatId))
                 _transcriptDirtyChatIds.Add(chatId);
-            else if (!_transcriptDirtyChatIds.Contains(chatId))
-                foreach (var client in _clients.Values.Where(static client => !client.HasWorkCards))
-                    EnqueueTranscriptChange(client, chatId);
+            else
+                _legacyWorkChatIds.Add(chatId);
         }
         _agentWorkChatIds.Clear();
 
@@ -1182,6 +1185,7 @@ internal sealed class RemoteEventHub : IDisposable
             _statusDirtyChatIds.Clear();
             _transcriptDirtyChatIds.Clear();
             _agentWorkChatIds.Clear();
+            _legacyWorkChatIds.Clear();
             _workMovedChatIds.Clear();
             _deletedChatIds.Clear();
             _chatStateDirtyIds.Clear();
@@ -1308,6 +1312,15 @@ internal sealed class RemoteEventHub : IDisposable
         }
 
         TellOfAgentWork();
+        foreach (var chatId in _legacyWorkChatIds)
+        {
+            if (_transcriptDirtyChatIds.Contains(chatId))
+                continue;
+            foreach (var client in _clients.Values)
+                if (!client.HasWorkCards && client.WantsChat(chatId))
+                    EnqueueTranscriptChange(client, chatId);
+        }
+        _legacyWorkChatIds.Clear();
         if (_transcriptDirtyChatIds.Count > 0)
         {
             var dirtyChatIds = _transcriptDirtyChatIds.ToArray();

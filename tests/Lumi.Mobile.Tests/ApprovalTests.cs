@@ -106,6 +106,19 @@ public sealed class ApprovalTests
     }
 
     [Fact]
+    public void ALongCommandCanBeReadInFullInADevicesWindowWithoutAnotherRequest()
+    {
+        _pc.ShowsLikePc = true;
+        var command = "dotnet test " + string.Join(' ', Enumerable.Repeat("--filter Category=Unit", 12));
+        Say(Waiting("one") with { Subject = command });
+        var card = Assert.IsType<ApprovalItemViewModel>(Rows[^1]);
+        Assert.True(card.HasAnyDetail);
+        card.AreDetailsOpen = true;
+        Assert.Equal(command, card.Detail);
+        Assert.Empty(_pc.Commands);
+    }
+
+    [Fact]
     public async Task DetailsAreReadOnceOpened()
     {
         Say(Waiting("one") with { Details = RemoteApprovalDetails.Diff });
@@ -199,8 +212,12 @@ public sealed class ApprovalTests
         ]
     });
 
-    private sealed class Pc : IRemoteCommandSink
+    private sealed class Pc : IRemoteCommandSink, IRemoteActivityDetailSink
     {
+        public bool ShowsLikePc { get; set; }
+        public Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId) =>
+            throw new NotSupportedException();
+
         public List<RemoteCommand> Commands { get; } = [];
         public Func<RemoteCommand, Task<RemoteCommandResult>>? Reply { get; set; }
 

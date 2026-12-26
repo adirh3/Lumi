@@ -283,6 +283,7 @@
     <!-- ── Where an answer came from: a line naming the sites, opening onto the pages ── -->
     <DataTemplate DataType="ui:AnswerSources">
       <sc:StrataThink Label="{Binding Label}"
+                      IsExpanded="{Binding IsExpanded}"
                       Icon="{x:Static sc:StrataIcons.Globe}"
                       Meta="{Binding Domains}">
         <sc:StrataThink.Content>
@@ -294,15 +295,20 @@
       <Button Name="TranscriptRow" Classes="transcript-row"
               Command="{Binding OpenCommand}"
               ToolTip.Tip="{Binding Url}">
-        <DockPanel>
-          <Border x:Name="SourceInitial" DockPanel.Dock="Left" Classes="source-initial"
-                  Background="{Binding AccentBrush}">
-            <TextBlock Text="{Binding InitialLetter}" />
-          </Border>
-          <TextBlock DockPanel.Dock="Right" Classes="row-detail"
-                     Margin="12,0,0,0" Text="{Binding Domain}" />
-          <TextBlock Classes="row-title" Text="{Binding Title}" />
-        </DockPanel>
+        <StackPanel Spacing="3">
+          <DockPanel>
+            <Border x:Name="SourceInitial" DockPanel.Dock="Left" Classes="source-initial"
+                    Background="{Binding AccentBrush}">
+              <TextBlock Text="{Binding InitialLetter}" />
+            </Border>
+            <TextBlock DockPanel.Dock="Right" Classes="row-detail"
+                       Margin="12,0,0,0" Text="{Binding Domain}" />
+            <TextBlock Classes="row-title" Text="{Binding Title}" />
+          </DockPanel>
+          <TextBlock Classes="row-detail" Text="{Binding Snippet}"
+                     IsVisible="{Binding Snippet, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     TextWrapping="Wrap" MaxLines="2" />
+        </StackPanel>
       </Button>
     </DataTemplate>
 

@@ -945,10 +945,16 @@ public sealed class RemoteEndToEndTests
             var remote = window.FindControl<Panel>("RemoteExperience")!;
             var localPane = PlaceOf(ChatPaneIn(local));
             var localComposer = PlaceOf(ComposerIn(local));
+            var localInput = ComposerIn(local).GetVisualDescendants().OfType<TextBox>().First(box => box.IsEffectivelyVisible);
+            localInput.Focus();
+            Assert.True(localInput.IsFocused);
 
             await OpenComputerAsync(hub, host);
             Assert.False(hub.IsOpen);
-            Assert.True(local.IsVisible && local.IsHitTestVisible);
+            Assert.True(local.IsVisible);
+            Assert.False(local.IsHitTestVisible);
+            Assert.False(local.IsKeyboardFocusWithin);
+            Assert.False(localInput.Focus());
             await WaitAsync(() => remote.Children is [{ IsHitTestVisible: true }], "the other computer to show");
             var view = Assert.Single(remote.Children);
             Assert.NotNull(hub.Session!.ChatList.Groups.SelectMany(group => group.Chats).SingleOrDefault(c => c.Title == "Over there"));
@@ -975,6 +981,7 @@ public sealed class RemoteEndToEndTests
             await hub.LocalCommand.ExecuteAsync(null);
             await WaitAsync(() => remote.Children.Count == 0, "the unseen view to be gone");
             Assert.True(local.IsVisible && local.IsHitTestVisible);
+            Assert.True(localInput.Focus());
 
             // From one other computer to the next: the first one's session is over, so it only stays to be looked at.
             await using (var next = CreateRig(data => data.Chats.Add(new Chat { Title = "Further away" }), null))
@@ -3531,7 +3538,7 @@ public sealed class RemoteEndToEndTests
         }, seed: SeedUnreadChat, chatStore: store);
     }
 
-    /// <summary>An answer lists its sources as the PC does. Their excerpts are for older phones, which ask for them.</summary>
+    /// <summary>The list opens in place, asking the PC for the excerpts once per version.</summary>
     [Fact]
     public Task AnAnswersSourcesComeWithItAndTheirExcerptsOnlyWhenAsked() => RunAsync(async rig =>
     {
@@ -3545,13 +3552,24 @@ public sealed class RemoteEndToEndTests
         var answer = FindAnswer()!;
         Assert.Equal(("The source", "https://example.test"), (Assert.Single(answer.Sources!.Sources).Title, answer.Sources.Sources[0].Url));
 
-        var read = await rig.Client.GetTranscriptAsync(chat.Id, null, 40, knownVersion: null, CancellationToken.None, scoped: true);
-        Assert.Null(Assert.Single(Assert.Single(read!.Turns.SelectMany(turn => turn.Items)).Sources!).Snippet);
+        Assert.Null(answer.Sources.Sources[0].Snippet);
+        Assert.Equal(0, Reads());
+        answer.Sources.IsExpanded = true;
+        await WaitAsync(() => answer.Sources.Sources[0].Snippet == "The excerpt.", "the excerpt to arrive");
+        answer.Sources.IsExpanded = false;
+        answer.Sources.IsExpanded = true;
+        Assert.Equal(1, Reads());
 
-        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
-        http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
-        var sources = await http.GetStringAsync($"{rig.BaseUrl}{RemoteProtocol.Routes.Sources}?chatId={chat.Id}&messageId={chat.Messages[0].Id}");
-        Assert.Contains("The excerpt.", sources, StringComparison.Ordinal);
+        Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
+        var desktopAnswer = rig.Main.ChatVM.Messages.Single(message => message.Role == "assistant");
+        desktopAnswer.Message.Sources[0].Snippet = "The revised excerpt.";
+        desktopAnswer.Message.Content = "Here is the revised result.";
+        desktopAnswer.NotifyContentChanged();
+        await WaitAsync(() => FindAnswer()?.Sources is { IsExpanded: true } list && list.Sources[0].Snippet == "The revised excerpt.",
+            "the open list to show the revised excerpt");
+        Assert.Equal(2, Reads());
+
+        int Reads() => rig.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Sources);
     }, seed: data =>
     {
         var chat = new Chat { Title = "Sources on demand" };
@@ -3559,6 +3577,36 @@ public sealed class RemoteEndToEndTests
         {
             Role = "assistant", Content = "Here is the result.",
             Sources = [new SearchSource { Title = "The source", Url = "https://example.test", Snippet = "The excerpt." }]
+        });
+        data.Chats.Add(chat);
+    });
+
+    [Fact]
+    public Task CitationHeavyAnswersKeepTheirExcerptsWithinThePhonesWireBudget() => RunAsync(async rig =>
+    {
+        await PairAsync(rig);
+        var chat = Assert.Single(rig.DataStore.Data.Chats);
+        var sources = await rig.Client.GetSourcesAsync(chat.Id, chat.Messages[0].Id, CancellationToken.None);
+        Assert.NotNull(sources);
+        Assert.Equal(RemoteProtocol.MobileSourceCountLimit, sources.Count);
+        Assert.All(sources, source =>
+        {
+            Assert.StartsWith("Excerpt", source.Snippet);
+            Assert.EndsWith("/full-page", source.Url);
+        });
+        Assert.InRange(JsonSerializer.SerializeToUtf8Bytes(sources, RemoteJsonContext.Default.ListRemoteSource).Length,
+            RemoteProtocol.MaxCommandResponseJsonBytes + 1, RemoteProtocol.MobileTranscriptJsonByteLimit);
+    }, seed: data =>
+    {
+        var chat = new Chat { Title = "Many sources" };
+        chat.Messages.Add(new ChatMessage
+        {
+            Role = "assistant", Content = "Results",
+            Sources = [.. Enumerable.Range(1, RemoteProtocol.MobileSourceCountLimit).Select(i => new SearchSource
+            {
+                Title = $"Result {i}", Url = $"https://example.test/{i}/a-document-longer-than-the-truncation-marker/full-page",
+                Snippet = "Excerpt " + new string('א', 4080)
+            })]
         });
         data.Chats.Add(chat);
     });

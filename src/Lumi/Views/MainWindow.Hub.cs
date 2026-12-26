@@ -22,19 +22,19 @@ public partial class MainWindow
     {
         DismissChatHoverPreview();
         SetProjectSwitcherOpen(false);
+        // The title already names the destination. The outgoing chat can still be drawn, but must
+        // neither take a click nor get the keyboard back while the next computer connects.
+        var outgoing = _shownExperience ?? LocalExperience;
+        outgoing.IsHitTestVisible = outgoing.IsEnabled = false;
+        if (outgoing.IsKeyboardFocusWithin)
+            FocusManager?.Focus(null);
+
         if (session is null)
         {
             ShowExperience(LocalExperience);
             if (DataContext is MainViewModel { SelectedNavIndex: 0 })
                 _chatWorkspace?.RestoreDesktopPanel();
             return;
-        }
-
-        // Another computer's session has ended, so its chats only stay to be looked at.
-        if (_shownExperience is RemoteChatHost { IsHitTestVisible: true } ended)
-        {
-            ended.IsHitTestVisible = false;
-            FocusManager?.Focus(null);
         }
 
         session.PreferredDrawerWidth = _expandedSidebarWidth;
@@ -58,7 +58,7 @@ public partial class MainWindow
         if (!IsCurrent())
             return;
         // A shell's view belongs to its session, so another session gets a view of its own.
-        var host = new RemoteChatHost { DataContext = session, Opacity = 0, IsHitTestVisible = false };
+        var host = new RemoteChatHost { DataContext = session, Opacity = 0, IsHitTestVisible = false, IsEnabled = false };
         UIMotion.SetIsOff(host, !MovesBetweenComputers);
         RemoteExperience.Children.Add(host);
         await host.WaitForChatsAsync(ComputerSwitchPatience);
@@ -79,22 +79,21 @@ public partial class MainWindow
     private void ShowExperience(Control arriving)
     {
         var leaving = _shownExperience ?? LocalExperience;
-        if (arriving == leaving)
-            return;
         _shownExperience = arriving;
-        arriving.IsVisible = arriving.IsHitTestVisible = true;
+        arriving.IsVisible = arriving.IsHitTestVisible = arriving.IsEnabled = true;
         arriving.Opacity = 1;
-        leaving.IsHitTestVisible = false;
         // Once laid out it is ready to be typed in, as any chat that opens.
         Dispatcher.UIThread.Post(() =>
         {
-            if (arriving != _shownExperience)
+            if (arriving != _shownExperience || !arriving.IsEnabled)
                 return;
             if (arriving is RemoteChatHost other)
                 other.FocusComposer();
             else if (DataContext is MainViewModel { SelectedNavIndex: 0 })
                 _chatView?.FocusComposer();
         }, DispatcherPriority.Input);
+        if (arriving == leaving)
+            return;
         if (!MovesBetweenComputers)
         {
             Left();
@@ -129,7 +128,8 @@ public partial class MainWindow
         if (!vm.Hub.IsOpen)
         {
             // Its shortcuts work wherever the focus is, as this computer's do.
-            (_shownExperience as RemoteChatHost)?.TakeShortcut(e);
+            if (_shownExperience is RemoteChatHost { IsEnabled: true } active)
+                active.TakeShortcut(e);
             return vm.Hub.IsRemote;
         }
         if (e.Key == Key.Escape)

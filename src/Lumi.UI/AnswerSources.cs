@@ -1,9 +1,20 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+
 namespace Lumi.UI;
 
 /// <summary>Where an answer came from: a line naming the sites, opening onto the pages.</summary>
-public sealed class AnswerSources(IReadOnlyList<IAnswerSource> sources)
+public sealed partial class AnswerSources(IReadOnlyList<IAnswerSource> sources) : ObservableObject
 {
     public IReadOnlyList<IAnswerSource> Sources { get; } = sources;
+
+    [ObservableProperty] private bool _isExpanded;
+    public Action? Opened { get; init; }
+
+    partial void OnIsExpandedChanged(bool value)
+    {
+        if (value)
+            Opened?.Invoke();
+    }
 
     /// <summary>"3 sources".</summary>
     public string Label { get; } = sources.Count == 1

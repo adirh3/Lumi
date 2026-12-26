@@ -866,6 +866,8 @@ public sealed class PopulatedTemplateRenderTests
                 sources.IsExpanded = true;
                 Dispatcher.UIThread.RunJobs();
                 Assert.Single(sources.GetVisualDescendants().OfType<Button>(), row => row.Classes.Contains("transcript-row"));
+                Assert.True(Assert.IsType<Lumi.UI.AnswerSources>(sources.DataContext).IsExpanded);
+                Assert.Contains(sources.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "Verified source");
 
                 shell.Chat.OpenRunSettingsSheetCommand.Execute(null);
                 window.InvalidateMeasure();
