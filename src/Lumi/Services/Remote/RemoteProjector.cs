@@ -281,6 +281,7 @@ internal static class RemoteProjector
                     Meta = BoundRequired(entry.NeedsInput ? entry.AskHint : entry.ProjectName ?? Loc.Unread_NoProject,
                         RemoteProtocol.MobileMetadataTextLimit),
                     TimeLabel = entry.TimeLabel,
+                    At = ToTheMinute(entry.PendingRequest?.RequestedAt ?? chat.UpdatedAt),
                     // Keep step activity and previews out: they would resend the inbox on every tool call.
                     Summary = new RemoteChat
                     {
@@ -302,6 +303,9 @@ internal static class RemoteProjector
             PausedCount = main.PausedChatCount
         };
     }
+
+    private static DateTimeOffset ToTheMinute(DateTimeOffset moment) =>
+        moment.AddTicks(-(moment.Ticks % TimeSpan.TicksPerMinute));
 
     private static bool MatchesQuery(Chat chat, string query, ChatProjectionContext context)
     {
@@ -938,7 +942,8 @@ internal static class RemoteProjector
                     StateLabel = state == LaunchpadChatState.Waiting ? Loc.Launchpad_StateWaiting : Loc.Launchpad_StateReply,
                     Meta = BoundRequired(projectName.Length > 0 && preview.Length > 0 ? projectName + " · " + preview : projectName + preview,
                         RemoteProtocol.MobileMetadataTextLimit),
-                    TimeLabel = LibraryViewModel.FormatRelativeTime(chat.UpdatedAt)
+                    TimeLabel = LibraryViewModel.FormatRelativeTime(chat.UpdatedAt),
+                    At = ToTheMinute(chat.UpdatedAt)
                 };
             }).ToList()
         };

@@ -342,6 +342,13 @@ public sealed class RemoteLaunchpadChat
 
     /// <summary>When it last changed ("5m ago").</summary>
     public string TimeLabel { get; set; } = "";
+
+    /// <summary>
+    /// The moment <see cref="TimeLabel"/> tells, to the minute, so that whoever shows it can keep telling it. A chat at
+    /// work would otherwise be news at every step.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? At { get; set; }
 }
 
 /// <summary>The launchpad's words, as the PC's launchpad says them.</summary>

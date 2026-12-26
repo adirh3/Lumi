@@ -147,6 +147,7 @@ public sealed partial class MobileShellViewModel
         if (Launchpad.HasNeedsYou)
         {
             ShowDrawerInbox = false;
+            RefreshNotificationTimes();
             IsNeedsYouSheetOpen = true;
         }
     }
@@ -158,10 +159,17 @@ public sealed partial class MobileShellViewModel
             return;
         BulkChatPauseError = null;
         ShowDrawerInbox = true;
+        RefreshNotificationTimes();
         if (IsDesktopHub)
             IsDrawerInboxOpen = !IsDrawerInboxOpen;
         else
             IsNeedsYouSheetOpen = true;
+    }
+
+    private void RefreshNotificationTimes()
+    {
+        foreach (var chat in DisplayedNotifications)
+            chat.RefreshTime();
     }
 
     [RelayCommand]

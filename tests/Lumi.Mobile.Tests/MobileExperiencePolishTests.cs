@@ -617,6 +617,26 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             }
         });
 
+    /// <summary>The PC says how long ago a chat was only when something about it changes, which can be hours before the bell opens.</summary>
+    [Fact]
+    public Task AWaitingChatsTimeGoesOnWithoutThePc() => RunUiAsync(320, (shell, _, _) =>
+    {
+        shell.ChatList.Apply(new RemoteChatPage
+        {
+            Inbox = new(0, 2,
+            [
+                new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), TimeLabel = "just now", At = DateTimeOffset.Now.AddHours(-2) },
+                new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), TimeLabel = "from an older PC" }
+            ])
+        });
+        var refreshed = 0;
+        shell.DrawerInbox!.Chats[0].PropertyChanged += (_, e) => refreshed += e.PropertyName == nameof(LaunchpadChatItem.TimeLabel) ? 1 : 0;
+        shell.OpenDrawerInboxCommand.Execute(null);
+        Assert.Equal(["2h ago", "from an older PC"], shell.DrawerInbox.Chats.Select(chat => chat.TimeLabel));
+        Assert.Equal(1, refreshed);
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(320)]
     [InlineData(984)]

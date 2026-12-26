@@ -723,8 +723,11 @@ public sealed class LaunchpadChatItem : ObservableObject, ILaunchpadChat, IInbox
     public string StateLabel => _chat.StateLabel;
     public string Meta => _chat.Meta;
     public bool HasMeta => _chat.Meta.Length > 0;
-    public string TimeLabel => _chat.TimeLabel;
+    public string TimeLabel => _chat.At is { } moment ? UIText.Ago(moment) : _chat.TimeLabel;
     public ICommand OpenCommand { get; }
+
+    /// <summary>Its list shows again, maybe minutes after the PC last said anything.</summary>
+    internal void RefreshTime() => OnPropertyChanged(nameof(TimeLabel));
 
     public bool StartsUnreadSection { get; init; }
     bool IInboxChat.NeedsInput => IsWaiting;
