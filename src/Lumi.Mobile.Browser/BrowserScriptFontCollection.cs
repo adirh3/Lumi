@@ -10,12 +10,13 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using StrataTheme.Controls;
 
 namespace Lumi.Mobile.Browser;
 
 /// <summary>
-/// Loads large non-Latin browser fallback fonts (CJK, Arabic) on demand instead of embedding
-/// ~17.5 MB of font data inside <c>Lumi.Mobile.Browser.wasm</c> on every cold launch.
+/// Loads large non-Latin and mathematical browser fallback fonts (CJK, Arabic, Math) on demand instead of
+/// embedding ~18.5 MB of font data inside <c>Lumi.Mobile.Browser.wasm</c> on every cold launch.
 /// </summary>
 internal sealed class BrowserScriptFontCollection : FontCollectionBase
 {
@@ -25,6 +26,7 @@ internal sealed class BrowserScriptFontCollection : FontCollectionBase
     private const string KanaRanges = "U+3040-30FF, U+31F0-31FF, U+FF66-FF9F";
     private const string HangulRanges = "U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7FF";
     private const string HanRanges = "U+2E80-303F, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+FF00-FF65, U+20000-2FA1F";
+    private const string MathRanges = "U+20D0-20FF, U+2100-214F, U+2190-21FF, U+2200-22FF, U+2300-23FF, U+27C0-27FF, U+2900-2AFF, U+1D400-1D7FF";
 
     private static readonly long[] RetryBackoffMs = [5_000, 15_000, 60_000];
 
@@ -35,6 +37,7 @@ internal sealed class BrowserScriptFontCollection : FontCollectionBase
             ["Noto Sans SC"] = "fonts/scripts/NotoSansSC-Regular.otf",
             ["Noto Sans JP"] = "fonts/scripts/NotoSansJP-Regular.otf",
             ["Noto Sans KR"] = "fonts/scripts/NotoSansKR-Regular.otf",
+            ["Noto Sans Math"] = "fonts/scripts/NotoSansMath-Regular.ttf",
         };
 
     private readonly Func<string, Task<byte[]?>> _fetchAsset;
@@ -81,6 +84,11 @@ internal sealed class BrowserScriptFontCollection : FontCollectionBase
             {
                 FontFamily = new FontFamily("fonts:LumiScripts#Noto Sans KR"),
                 UnicodeRange = UnicodeRange.Parse(language == "ko" ? $"{HangulRanges}, {HanRanges}" : HangulRanges)
+            },
+            new()
+            {
+                FontFamily = new FontFamily("fonts:LumiScripts#Noto Sans Math"),
+                UnicodeRange = UnicodeRange.Parse(MathRanges)
             }
         };
 
@@ -144,6 +152,18 @@ internal sealed class BrowserScriptFontCollection : FontCollectionBase
                 "ko" => "Noto Sans KR",
                 _ => "Noto Sans SC"
             };
+        }
+
+        if (codepoint is (>= 0x20D0 and <= 0x20FF)
+            or (>= 0x2100 and <= 0x214F)
+            or (>= 0x2190 and <= 0x21FF)
+            or (>= 0x2200 and <= 0x22FF)
+            or (>= 0x2300 and <= 0x23FF)
+            or (>= 0x27C0 and <= 0x27FF)
+            or (>= 0x2900 and <= 0x2AFF)
+            or (>= 0x1D400 and <= 0x1D7FF))
+        {
+            return "Noto Sans Math";
         }
 
         return null;
@@ -280,6 +300,9 @@ internal sealed class BrowserScriptFontCollection : FontCollectionBase
     {
         foreach (var visual in root.GetSelfAndVisualDescendants())
         {
+            if (StrataMath.TryInvalidateMathVisual(visual))
+                continue;
+
             if (visual is TextBlock textBlock)
             {
                 var spacing = textBlock.LetterSpacing;

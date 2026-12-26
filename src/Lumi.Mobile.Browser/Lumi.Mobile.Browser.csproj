@@ -53,6 +53,12 @@
     <Content Include="Assets\Fonts\NotoSansArabic-OFL.txt"
              Link="wwwroot\fonts\scripts\NotoSansArabic-OFL.txt" TargetPath="wwwroot\fonts\scripts\NotoSansArabic-OFL.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\NotoSansMath-Regular.ttf"
+             Link="wwwroot\fonts\scripts\NotoSansMath-Regular.ttf" TargetPath="wwwroot\fonts\scripts\NotoSansMath-Regular.ttf"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\NotoSansMath-OFL.txt"
+             Link="wwwroot\fonts\scripts\NotoSansMath-OFL.txt" TargetPath="wwwroot\fonts\scripts\NotoSansMath-OFL.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

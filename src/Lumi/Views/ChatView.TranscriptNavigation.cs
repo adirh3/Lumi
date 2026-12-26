@@ -221,7 +221,7 @@ public partial class ChatView
         var message = MessageIn(view) ?? view;
         var selected = quote is not null ? SelectReplyQuote(message, quote) : null;
         if (await jump.LandAsync(selected ?? message, context: quote is not null)) FlashMessage(message);
-        else if (selected is not null && _replyHighlightedTextBlock == selected) ClearReplyQuoteHighlight();
+        else if (selected is not null && _replyHighlights.FirstOrDefault() == selected) ClearReplyQuoteHighlight();
     }
 
     private static Control? MessageIn(Control root) => root is StrataChatMessage or StrataChatBubble ? root

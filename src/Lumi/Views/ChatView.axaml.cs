@@ -77,7 +77,7 @@ public partial class ChatView : UserControl
     private int SearchCount => _searchHits.Count == 0 ? 0 : _searchHits[^1].End;
 
     // ── Reply jump state ──
-    private SelectableTextBlock? _replyHighlightedTextBlock;
+    private readonly List<SelectableTextBlock> _replyHighlights = [];
     private Control? _replyFlashMessage;
     private DispatcherTimer? _replyFlashTimer;
 
@@ -1275,23 +1275,34 @@ public partial class ChatView : UserControl
     private async void OnReplySourceJumpRequested(MessageReply reply)
         => await JumpToMessageAsync(reply.MessageId, reply.IsSelection ? reply.Quote : null);
 
+    /// <summary>Selects the quoted words, on both sides of any display formula among them, and returns the text they start in.</summary>
     private SelectableTextBlock? SelectReplyQuote(Control message, string quote)
     {
-        var needle = quote.EndsWith('…') ? quote[..^1].TrimEnd() : quote;
         ClearReplyQuoteHighlight();
-        return _replyHighlightedTextBlock = SelectOccurrence(message, needle, 0, StringComparison.Ordinal);
+        foreach (var (textBlock, start, end) in StrataExcerptLocator.Locate(StrataTextSelection.TextAndFormulasIn(message), quote))
+        {
+            textBlock.SelectionStart = start;
+            textBlock.SelectionEnd = end;
+            _replyHighlights.Add(textBlock);
+        }
+
+        return _replyHighlights.FirstOrDefault();
     }
 
     private void ClearReplyQuoteHighlight()
     {
-        // Once the user clicks into that text, its selection is theirs rather than the jump's.
-        if (_replyHighlightedTextBlock is { IsFocused: false } textBlock)
+        foreach (var textBlock in _replyHighlights)
         {
+            // Once the user clicks into that text, its selection is theirs rather than the jump's.
+            if (textBlock.IsFocused)
+                continue;
             textBlock.SelectionStart = 0;
             textBlock.SelectionEnd = 0;
+            // So is what they have selected across several texts, before the jump or since.
+            StrataTextSelection.PreserveSelection(textBlock);
         }
 
-        _replyHighlightedTextBlock = null;
+        _replyHighlights.Clear();
     }
 
     /// <summary>
@@ -1727,24 +1738,27 @@ public partial class ChatView : UserControl
         async Task ShowHitAsync(TranscriptTurn turn, TranscriptItem item)
         {
             if (await jump.RealizeAsync(turn, item) is not { } view) return;
-            var text = SelectOccurrence(view, query, ordinal, StringComparison.OrdinalIgnoreCase);
-            if (text is not null)
+            var target = SelectOccurrence(view, query, ordinal);
+            if (target is SelectableTextBlock text)
             {
                 _highlightedStb = text;
                 text.DetachedFromVisualTree += OnSearchHighlightDetached;
             }
-            await jump.LandAsync(text ?? view, context: true);
+            await jump.LandAsync(target ?? view, context: true);
         }
     }
 
-    // Search and quotes use the same rendered words and UTF-16 positions, including
-    // inline code and task markers. Only allocate a position map for decorated text.
-    private static SelectableTextBlock? SelectOccurrence(Control root, string query, int ordinal, StringComparison comparison)
+    // Search uses the rendered words and UTF-16 positions, including inline code and task
+    // markers. A formula reads as its LaTeX, as in the message that was searched: within text
+    // it is a single character, and on its own it has no text to select, only a place to land.
+    // Only allocate a position map for decorated text.
+    private static Control? SelectOccurrence(Control root, string query, int ordinal)
     {
         if (query.Length == 0) return null;
-        foreach (var block in StrataTextSelection.TextBlocksIn(root))
+        foreach (var part in StrataTextSelection.TextAndFormulasIn(root))
         {
-            var text = StrataTextSelection.GetSelectableText(block);
+            var block = part as SelectableTextBlock;
+            var text = block is null ? ((StrataMath)part).SourceMarkdown : StrataTextSelection.GetSelectableText(block);
             List<int>? positions = null;
             if (text.Any(MessageReplyFormatter.IsRenderingArtifact))
             {
@@ -1752,6 +1766,12 @@ public partial class ChatView : UserControl
                 positions = new List<int>(text.Length);
                 for (var i = 0; i < text.Length; i++)
                 {
+                    if (text[i] == '\uFFFC' && block?.Inlines is { } inlines)
+                    {
+                        var latex = StrataMarkdown.GetSelectedInlineText(inlines, i, i + 1);
+                        positions.AddRange(Enumerable.Repeat(i, latex.Length));
+                        words.Append(latex);
+                    }
                     if (MessageReplyFormatter.IsRenderingArtifact(text[i])) continue;
                     positions.Add(i);
                     words.Append(text[i]);
@@ -1759,12 +1779,16 @@ public partial class ChatView : UserControl
                 text = words.ToString();
             }
 
-            for (var at = text.IndexOf(query, comparison); at >= 0; at = text.IndexOf(query, at + query.Length, comparison))
+            for (var at = text.IndexOf(query, StringComparison.OrdinalIgnoreCase); at >= 0;
+                 at = text.IndexOf(query, at + query.Length, StringComparison.OrdinalIgnoreCase))
             {
                 if (ordinal-- > 0) continue;
-                block.SelectionStart = positions?[at] ?? at;
-                block.SelectionEnd = positions is null ? at + query.Length : positions[at + query.Length - 1] + 1;
-                return block;
+                if (block is not null)
+                {
+                    block.SelectionStart = positions?[at] ?? at;
+                    block.SelectionEnd = positions is null ? at + query.Length : positions[at + query.Length - 1] + 1;
+                }
+                return part;
             }
         }
 

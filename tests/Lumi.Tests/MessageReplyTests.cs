@@ -1335,6 +1335,107 @@ public sealed class ChatViewReplyWiringTests
     }
 
     [Fact]
+    public async Task JumpToReplySource_ReselectsAQuoteWithFormulasInIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        answer.Content = "The spread $x^2$ adds up:\n\n$$\ny = 1\n$$\n\nso the total grows.\n\n$$\nz = 2\n$$\n\nThen it stops.";
+
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, _) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                vm.BeginReply(answer.Id, "spread $x^2$ adds up:\n\n$$y = 1$$\n\nso the total grows.\n\n$$z = 2$$\n\nThen it", isSelection: true, author: "Lumi");
+                vm.JumpToPendingReplySourceCommand.Execute(null);
+                for (var i = 0; i < 10; i++)
+                    await PumpAsync();
+
+                // The formula among the words is one character of theirs; the one on its own has no text to select.
+                Assert.Equal(["spread \uFFFC adds up:", "so the total grows.", "Then it"], SelectedTexts(message));
+            });
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("before the jump", new[] { "First" })]
+    [InlineData("across its texts", new[] { "rst words.", "Second words.", "The s" })]
+    [InlineData("within one of them", new[] { "Second" })]
+    public async Task JumpToReplySource_HighlightGoesWithTheGlow_ButNotWhatTheUserSelected(string selection, string[] kept)
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+        answer.Content = "First words.\n\n$$\ny = 1\n$$\n\nSecond words.\n\n$$\nz = 2\n$$\n\nThe **sum** is $x_1 + x_2";
+
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, window) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                await WaitForScrollToSettleAsync(message.GetVisualAncestors().OfType<ScrollViewer>().Last());
+                var texts = StrataTextSelection.TextBlocksIn(message);
+                if (selection == "before the jump")
+                    DragSelect(window, view.GetVisualDescendants().OfType<SelectableTextBlock>().First(text => text.Text == "How do I keep code clean?"), 7, texts[0], 5);
+
+                vm.BeginReply(answer.Id, "words.\n\n$$y = 1$$\n\nSecond words.\n\n$$z = 2$$\n\nThe sum is $x_1", isSelection: true, author: "Lumi");
+                vm.JumpToPendingReplySourceCommand.Execute(null);
+                for (var i = 0; i < 10; i++)
+                    await PumpAsync();
+                Assert.Equal(["words.", "Second words.", "The sum is $x_1"], SelectedTexts(message));
+
+                // The answer goes on: the words highlighted last turn into a formula, one character of the text.
+                ((AssistantMessageItem)message.DataContext!).Content = $"{answer.Content}$";
+                await PumpAsync();
+                texts = StrataTextSelection.TextBlocksIn(message);
+                Assert.Equal("The sum is \uFFFC", StrataTextSelection.GetSelectableText(texts[2]));
+                if (selection == "across its texts")
+                    DragSelect(window, texts[0], 2, texts[2], 5);
+                else if (selection == "within one of them")
+                    DragSelect(window, texts[1], 0, 6);
+
+                await Task.Delay(TimeSpan.FromSeconds(2.4));
+                await PumpAsync();
+                Assert.DoesNotContain("reply-flash", message.Classes);
+                Assert.Equal(kept, SelectedTexts(message));
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task JumpToReplySource_LeavesNothingSelectedWhenInterrupted()
+    {
+        using var session = HeadlessTestSession.Start();
+        var (chat, answer, data) = CreateMarkdownChat(fillerTurns: 0);
+
+        await session.Dispatch(async () =>
+        {
+            await WithChatViewAsync(data, chat, async (vm, view, _) =>
+            {
+                var message = await WaitForAnswerAsync(view, answer.Id);
+                var text = StrataTextSelection.TextBlocksIn(message)
+                    .First(block => StrataTextSelection.GetSelectableText(block).Contains("small and focused", StringComparison.Ordinal));
+                // Go to latest after the quote is highlighted, but before the jump can land on it.
+                var interrupted = false;
+                text.PropertyChanged += (_, change) =>
+                {
+                    if (interrupted || change.Property != SelectableTextBlock.SelectionEndProperty) return;
+                    interrupted = true;
+                    view.FindControl<StrataChatShell>("ChatShell")!.JumpToLatest();
+                };
+
+                vm.BeginReply(answer.Id, "small and focused", isSelection: true, author: "Lumi");
+                vm.JumpToPendingReplySourceCommand.Execute(null);
+                for (var i = 0; i < 10; i++)
+                    await PumpAsync();
+
+                Assert.True(interrupted);
+                Assert.DoesNotContain("reply-flash", message.Classes);
+                Assert.Empty(SelectedTexts(message));
+            });
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SelectionPill_InACodeBlock_ClosesOnTranscriptScroll_AndIgnoresAnOlderHighlight()
     {
         using var session = HeadlessTestSession.Start();
@@ -2069,6 +2170,11 @@ public sealed class ChatViewReplyWiringTests
         for (var i = 0; i < 5; i++)
             await PumpAsync();
     }
+
+    /// <summary>What is selected in each text of <paramref name="message"/>; a formula among words is one character.</summary>
+    private static IEnumerable<string> SelectedTexts(StrataChatMessage message) =>
+        StrataTextSelection.TextBlocksIn(message).Where(text => text.SelectionStart != text.SelectionEnd)
+            .Select(text => StrataTextSelection.GetSelectableText(text)[text.SelectionStart..text.SelectionEnd]);
 
     private static Popup? SelectionReplyPopup(StrataChatMessage message)
         => typeof(StrataChatMessage)

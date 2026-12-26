@@ -1,6 +1,7 @@
 using System;
 using System.Buffers;
 using System.Text.RegularExpressions;
+using StrataTheme.Controls;
 
 namespace Lumi.Services;
 
@@ -10,8 +11,9 @@ namespace Lumi.Services;
 /// </summary>
 internal static class TranscriptMarkdown
 {
-    // Text without any of these has no markdown in it; lists ("- ", "1. ") and rules ("---") need theirs too.
-    private static readonly SearchValues<char> Markers = SearchValues.Create("`#*_[|>~-0123456789");
+    // Text without any of these has no markdown in it; lists ("- ", "1. "), rules ("---") and formulas ("$x$", "\(x\)")
+    // need theirs too.
+    private static readonly SearchValues<char> Markers = SearchValues.Create("`#*_[|>~-0123456789$\\");
 
     private static readonly Regex BlockPattern = new(
         @"(^|\n)\s{0,3}(#{1,6}\s+|[-*+]\s+|\d+\.\s+|>(?=[^\r\n])|```|~~~)",
@@ -40,6 +42,7 @@ internal static class TranscriptMarkdown
         return BlockPattern.IsMatch(text)
             || InlinePattern.IsMatch(text)
             || TablePattern.IsMatch(text)
-            || RulePattern.IsMatch(text);
+            || RulePattern.IsMatch(text)
+            || MathDelimiterParser.ContainsMath(text);
     }
 }

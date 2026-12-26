@@ -4,16 +4,16 @@ namespace Lumi.Mobile.Services;
 
 /// <summary>
 /// A long file's text in sections, so its pane builds only the part on screen. Markdown is cut where its
-/// text meets a table, code, quote or rule, and long text between two paragraphs, never inside code or a
-/// list; text between lines; code at blank lines outside comments and strings that span lines, so each
-/// section highlights as it does within the whole file. Shown one after another, spaced as each section's
-/// <c>JoinsNext</c> asks, the sections read exactly as the file does.
+/// text meets a table, code, formula, quote or rule, and long text between two paragraphs, never inside
+/// code, a formula or a list; text between lines; code at blank lines outside comments and strings that span
+/// lines, so each section highlights as it does within the whole file. Shown one after another, spaced as
+/// each section's <c>JoinsNext</c> asks, the sections read exactly as the file does.
 /// </summary>
 public static class FilePreviewSections
 {
     /// <summary>
-    /// A markdown section grows to this much before it can end where its text meets a table, code, quote or
-    /// rule, so a report comes in about one block a frame: its text, then a table, then its code.
+    /// A markdown section grows to this much before it can end where its text meets a table, code, formula,
+    /// quote or rule, so a report comes in about one block a frame: its text, then a table, then its code.
     /// </summary>
     public const int MarkdownCharacters = 400;
 
@@ -39,11 +39,11 @@ public static class FilePreviewSections
     };
 
     /// <summary>
-    /// Cuts only where <see cref="StrataMarkdown"/> would part the text anyway, by its own rules: code opens and
-    /// closes at any line that starts with three backticks; paragraphs, headings and list items that follow
-    /// one another merge into one text, a blank line apart, while their writing direction agrees; tables,
-    /// code, quotes and rules are blocks of their own. A section leaves out the blank lines after it, which
-    /// the space below it stands for: plain text would otherwise draw them.
+    /// Cuts only where <see cref="StrataMarkdown"/> would part the text anyway, between the blocks its parser
+    /// finds: paragraphs, headings and list items that follow one another merge into one text, a blank line
+    /// apart, while their writing direction agrees; tables, code, display formulas, quotes and rules are
+    /// blocks of their own. A section leaves out the blank lines after it, which the space below it stands
+    /// for: plain text would otherwise draw them.
     /// </summary>
     private static IReadOnlyList<(string Text, bool JoinsNext)> SplitMarkdown(string text)
     {
@@ -52,48 +52,30 @@ public static class FilePreviewSections
 
         var cuts = new List<(int At, bool Joins)>();
         var sectionStart = 0;
-        var inCode = false;
-        var previousBlank = false;
-        var previousJoins = false;
-        // Whether the lines so far end in a plain paragraph that began with a letter, and that letter's direction.
-        bool? paragraphIsRtl = null;
-        foreach (var (start, line) in Lines(text))
+        var blocks = MarkdownParser.Parse(text);
+        var sinceBlankLine = 0;
+        for (var index = 1; index < blocks.Count; index++)
         {
-            var trimmed = line.AsSpan().TrimStart();
-            var isBlank = trimmed.IsEmpty;
-            var isFence = trimmed.StartsWith("```");
-            var joins = !isBlank && !inCode && !isFence && JoinsText(trimmed);
-            if (!inCode && previousBlank && StartsTopLevelBlock(line))
+            var (previous, block) = (blocks[index - 1], blocks[index]);
+            var start = block.SourceStart;
+            if (!FollowsBlankLine(text, start))
+                continue;
+
+            // Where the text meets a block, the sections stack exactly as the blocks do. Long text with no
+            // block in reach parts between two paragraphs that begin with letters of one direction: markdown
+            // keeps them in one text, and each section's text takes that direction.
+            var joins = JoinsText(previous) && JoinsText(block);
+            var isDue = joins
+                ? start - sectionStart >= MarkdownTextCharacters && LeadingIsRtl(previous) is { } isRtl && LeadingIsRtl(block) == isRtl
+                : start - sectionStart >= MarkdownCharacters;
+            if (isDue && !IsListItem(block) && !char.IsWhiteSpace(text[start]) &&
+                ReadsAlone(text[blocks[sinceBlankLine].SourceStart..start], blocks[sinceBlankLine..index]))
             {
-                var length = start - sectionStart;
-                // Where the text meets a block, the sections stack exactly as the blocks do.
-                if (length >= MarkdownCharacters && !(joins && previousJoins))
-                {
-                    cuts.Add((start, false));
-                    sectionStart = start;
-                }
-                // Long text with no block in reach parts between two paragraphs that begin with letters of one
-                // direction: markdown keeps them in one text, and each section's text takes that direction.
-                else if (length >= MarkdownTextCharacters && paragraphIsRtl is { } before && LeadingIsRtl(trimmed) == before)
-                {
-                    cuts.Add((start, true));
-                    sectionStart = start;
-                }
+                cuts.Add((start, joins));
+                sectionStart = start;
             }
 
-            if (isFence)
-                inCode = !inCode;
-            if (!isBlank)
-            {
-                previousJoins = joins;
-                // A plain paragraph begins at the margin after a blank line and goes on in plain lines.
-                if (!joins || char.IsWhiteSpace(line[0]) || !IsPlainText(trimmed))
-                    paragraphIsRtl = null;
-                else if (previousBlank)
-                    paragraphIsRtl = LeadingIsRtl(trimmed);
-            }
-
-            previousBlank = !inCode && isBlank;
+            sinceBlankLine = index;
         }
 
         return [.. Cut(text, cuts).Select(section => (section.Text.TrimEnd(), section.JoinsNext))];
@@ -181,64 +163,38 @@ public static class FilePreviewSections
         }
     }
 
-    private static bool StartsTopLevelBlock(ReadOnlySpan<char> line) =>
-        line.Length > 0 && !char.IsWhiteSpace(line[0]) && !IsListItem(line);
-
-    /// <summary>A line of a paragraph: text that is no heading, list item or image, nor a block of its own.</summary>
-    private static bool IsPlainText(ReadOnlySpan<char> trimmed) =>
-        JoinsText(trimmed) && trimmed[0] != '#' && !trimmed.StartsWith("![") && !IsListItem(trimmed);
+    private static bool FollowsBlankLine(string text, int start)
+    {
+        var before = text.AsSpan(0, start);
+        return before[before.TrimEnd().Length..].Count('\n') > 1;
+    }
 
     /// <summary>
-    /// Whether a paragraph that begins with this line reads right to left. Markdown takes a text's direction
-    /// from its first strong letter, so a paragraph that begins with a letter has that letter's; one that
-    /// begins otherwise (a link, code, a number) is left uncut, since its direction is decided further in.
+    /// Whether the last blocks before a cut read the same without the text after it: a <c>$$</c> on a line of
+    /// its own that nothing closes would pass for a formula still being written.
     /// </summary>
-    private static bool? LeadingIsRtl(ReadOnlySpan<char> trimmed) =>
-        char.IsLetter(trimmed[0]) ? StrataTextDirectionDetector.IsStrongRtl(trimmed[0]) : null;
+    private static bool ReadsAlone(string source, List<MdBlock> blocks) =>
+        MarkdownParser.Parse(source.TrimEnd()).SequenceEqual(blocks);
 
     /// <summary>
-    /// Whether a line belongs to the text that paragraphs, headings and list items share, rather than to a
-    /// table, quote or rule, which markdown lays out as blocks of their own.
+    /// Whether a paragraph that begins with a letter reads right to left. Markdown takes a text's direction
+    /// from its first strong letter; a paragraph that begins otherwise (a link, code, a number) is left uncut,
+    /// since its direction is decided further in.
     /// </summary>
-    private static bool JoinsText(ReadOnlySpan<char> trimmed)
-    {
-        if (trimmed[0] == '>')
-            return false;
-        if (trimmed[0] == '|' && trimmed.Length > 1 && trimmed[1..].Contains('|'))
-            return false;
-        return !IsRule(trimmed);
-    }
+    private static bool? LeadingIsRtl(MdBlock block) =>
+        block is { Kind: MdBlockKind.Paragraph, Content: [var letter, ..] } && char.IsLetter(letter)
+            ? StrataTextDirectionDetector.IsStrongRtl(letter)
+            : null;
 
-    private static bool IsRule(ReadOnlySpan<char> trimmed)
-    {
-        var marker = trimmed[0];
-        if (marker is not ('-' or '*' or '_'))
-            return false;
+    /// <summary>
+    /// Whether a block belongs to the text that paragraphs, headings and list items share, rather than being
+    /// laid out on its own. Images and footnotes stay with the text around them.
+    /// </summary>
+    private static bool JoinsText(MdBlock block) =>
+        IsListItem(block) || block.Kind is MdBlockKind.Paragraph or MdBlockKind.Heading or MdBlockKind.Image or MdBlockKind.Footnote;
 
-        var count = 0;
-        foreach (var character in trimmed)
-        {
-            if (character == marker)
-                count++;
-            else if (!char.IsWhiteSpace(character))
-                return false;
-        }
-
-        return count >= 3;
-    }
-
-    /// <summary>A bullet or numbered item, which may belong to a list that continues past a blank line.</summary>
-    private static bool IsListItem(ReadOnlySpan<char> line)
-    {
-        if (line[0] is '-' or '*' or '+')
-            return line.Length == 1 || line[1] is ' ' or '\t';
-
-        var digits = 0;
-        while (digits < line.Length && digits < 10 && char.IsAsciiDigit(line[digits]))
-            digits++;
-        return digits is > 0 and < 10 && digits < line.Length && line[digits] is '.' or ')'
-               && (digits + 1 == line.Length || line[digits + 1] is ' ' or '\t');
-    }
+    private static bool IsListItem(MdBlock block) =>
+        block.Kind is MdBlockKind.Bullet or MdBlockKind.NumberedItem or MdBlockKind.TaskItem;
 
     private enum CodeState { None, BlockComment, MarkupComment, TripleDouble, TripleSingle, Backtick, Verbatim }
 

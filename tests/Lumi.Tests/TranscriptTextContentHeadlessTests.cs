@@ -547,4 +547,74 @@ public sealed class TranscriptTextContentHeadlessTests
             window.Close();
         }, CancellationToken.None);
     }
+
+    [Theory]
+    [InlineData(@"Tes chiffres mesurent l'IC total de généralisation ($\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$). Le plancher de ±3,0 pts vient de la taille finie du benchmark (349 questions), pas d'un plafonnement de la consistance des runs.", true)]
+    [InlineData(@"Inline parenthesis math \(E = mc^2\) in prose.", true)]
+    [InlineData("Display equation:\n\n$$\n\\sum_{i=1}^{n} x_i\n$$", true)]
+    [InlineData(@"Bracket equation: \[\int_0^1 x^2\,dx = \frac{1}{3}\]", true)]
+    [InlineData("What is $x$?", true)]
+    [InlineData(@"What is \(x\)?", true)]
+    [InlineData("The ticket costs $5 to $10 per seat.", false)]
+    [InlineData(@"Look in C:\Users\jesama\source\repos for logs.", false)]
+    [InlineData(@"Copy \\srv1\c$\temp\a.txt to \\srv2\c$\temp\a.txt.", false)]
+    [InlineData("Plain sentence without markdown or math.", false)]
+    [InlineData("- first\n- second", true)]
+    [InlineData("1. first\n2. second", true)]
+    public void TranscriptMarkdown_DetectsListsAndMathWithoutCurrencyOrPathFalsePositives(string text, bool expected)
+    {
+        Assert.Equal(expected, Lumi.Services.TranscriptMarkdown.ShouldRender(text));
+    }
+
+    [Fact]
+    public async Task TranscriptTextContent_RendersInlineAndDisplayLatexMathAsStrataMarkdown()
+    {
+        using var session = HeadlessTestSession.Start();
+
+        await session.Dispatch(async () =>
+        {
+            const string inlineFormulaPrompt =
+                @"Tes chiffres mesurent l'IC total de généralisation ($\sqrt{\sigma^2_Q/N + \sigma^2_E/(N\cdot k)}$). Le plancher de ±3,0 pts vient de la taille finie du benchmark (349 questions), pas d'un plafonnement de la consistance des runs.";
+
+            var inlineHost = new TranscriptTextContent
+            {
+                Text = inlineFormulaPrompt
+            };
+            var displayHost = new TranscriptTextContent
+            {
+                Text = "Résultat :\n\n$$\n\\sigma = \\sqrt{\\frac{\\sigma_Q^2}{N} + \\frac{\\sigma_E^2}{N \\cdot k}}\n$$",
+                PreferPlainText = true,
+                RenderMarkdownWhileStreaming = true
+            };
+
+            var window = new Window
+            {
+                Width = 680,
+                Height = 480,
+                Content = new StackPanel { Children = { inlineHost, displayHost } }
+            };
+
+            window.Show();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            window.UpdateLayout();
+
+            try
+            {
+                var inlineMd = Assert.IsType<StrataMarkdown>(inlineHost.Content);
+                var inlineTextBlock = Assert.Single(inlineMd.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.NotNull(inlineTextBlock.Inlines);
+                Assert.Contains(inlineTextBlock.Inlines!, inline => inline is InlineUIContainer);
+                Assert.DoesNotContain(@"\sqrt", inlineTextBlock.Inlines!.Text ?? string.Empty);
+
+                var displayMd = Assert.IsType<StrataMarkdown>(displayHost.Content);
+                var displayMath = Assert.Single(displayMd.GetVisualDescendants().OfType<StrataMath>());
+                Assert.True(displayMath.DisplayMode);
+                Assert.Contains(@"\sqrt", displayMath.Latex);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
 }

@@ -1,5 +1,6 @@
 using System.Text;
 using Lumi.Mobile.Services;
+using StrataTheme.Controls;
 using Xunit;
 
 namespace Lumi.Mobile.Tests;
@@ -47,18 +48,106 @@ public sealed class FilePreviewSectionsTests
         var short_ = "# Fold report\n\nAll **ten** postures pass.\n\n| Device | Result |\n| --- | --- |\n| Fold7 | Pass |\n";
         Assert.Equal([(short_.TrimEnd(), false)], FilePreviewSections.Split(FilePreviewKind.Markdown, short_));
 
-        // Markdown opens and closes code at any line that begins with three backticks, whatever follows them.
-        var code = new StringBuilder("# Generated\n\n````csharp\n");
-        for (var line = 0; line < 60; line++)
-            code.Append("var value").Append(line).Append(" = ").Append(line).Append(";\n\n| not | a table |\n\n# not a heading\n\n");
-        code.Append("```\n\nThe code above is closed by the three backticks, as markdown reads it.\n\n");
-        var text = code + Report(sections: 3);
+        // Markdown closes code only at a line that begins with as many backticks or tildes as opened it.
+        foreach (var fence in new[] { "```", "````", "~~~" })
+        {
+            var code = new StringBuilder("# Generated\n\n").Append(fence).Append("csharp\n");
+            for (var line = 0; line < 60; line++)
+                code.Append("var value").Append(line).Append(" = ").Append(line).Append(";\n\n| not | a table |\n\n# not a heading\n\n$$\n\n")
+                    .Append(fence == "```" ? "" : "```\n\nnot the end\n\n```\n\n");
+            code.Append(fence).Append("\n\nThe code above is closed by the line before this one, as markdown reads it.\n\n");
+            var text = code + Report(sections: 3);
+            var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, text);
+
+            Assert.True(sections.Count > 1);
+            AssertMarkdownRejoins(text, sections);
+            AssertMarkdownSeams(sections);
+            Assert.EndsWith($"\n\n{fence}", sections[0].Text);
+        }
+    }
+
+    [Fact]
+    public void DisplayMathBlocksAreNeverCutInsideAndFormBlockSeams()
+    {
+        // Their lines would read as a table's and as paragraphs, where a section may end.
+        var math = new StringBuilder("# Benchmark variance\n\n");
+        math.Append("$$\n");
+        for (var i = 0; i < 30; i++)
+            math.Append("|x_{").Append(i).Append("} - \\bar{x}|^2 = \\frac{1}{N} \\sum_{j=1}^{N} (x_{ij} - \\bar{x}_i)^2 \\\\\n\n");
+        math.Append("$$\n\n");
+        math.Append("\\[\n");
+        for (var i = 0; i < 30; i++)
+            math.Append("c_{").Append(i).Append("} = \\sqrt{\\frac{\\sigma_Q^2}{N} + \\frac{\\sigma_E^2}{N \\cdot k}} \\\\\n\n");
+        math.Append("\\]\n\n");
+        math.Append(Report(sections: 2));
+
+        var text = math.ToString();
         var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, text);
 
-        Assert.True(sections.Count > 1);
+        Assert.True(sections.Count > 2, $"{sections.Count} sections");
         AssertMarkdownRejoins(text, sections);
         AssertMarkdownSeams(sections);
-        Assert.EndsWith("```", sections[0].Text);
+        foreach (var (section, _) in sections)
+        {
+            Assert.Equal(0, section.Split('\n').Count(line => line.Trim() == "$$") % 2);
+            Assert.Equal(
+                section.Split('\n').Count(line => line.Trim() == @"\["),
+                section.Split('\n').Count(line => line.Trim() == @"\]"));
+        }
+    }
+
+    [Fact]
+    public void AFileOfFormulasIsCutBetweenThem()
+    {
+        var text = string.Concat(Enumerable.Range(1, 60).Select(index => $"$$\nx_{{{index}}} = \\frac{{{index}}}{{2}}\n\n+ {index}\n$$\n\n\\[ y^{index} \\]\n\n"));
+        var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, text);
+
+        Assert.True(sections.Count > 5, $"{sections.Count} sections");
+        AssertMarkdownRejoins(text, sections);
+        AssertMarkdownSeams(sections);
+    }
+
+    [Fact]
+    public void AFormulaInsideAParagraphDoesNotOpenOneBelowIt()
+    {
+        // The paragraph's last line would open a formula that ends where the next one begins.
+        var rows = string.Concat(Enumerable.Range(1, 60).Select(row => $"| y_{{{row}}} | = 2 \\\\\n\n"));
+        var text = $"We have $$\nx = 1\n$$\n\ny = 2\n\n$$\n{rows}$$\n\n{Report(sections: 2)}";
+        var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, text);
+
+        Assert.True(sections.Count > 2, $"{sections.Count} sections");
+        AssertMarkdownRejoins(text, sections);
+    }
+
+    [Theory]
+    [InlineData("\\[\nx = 1")]
+    [InlineData("$$\n---")]
+    [InlineData("$$\n| a | b |\n| - | - |\n| 1 | 2 |")]
+    public void ASectionNeverEndsWhereAFormulaWouldSeemToBeStillWritten(string unclosed)
+    {
+        var text = $"{new string('a', FilePreviewSections.MarkdownCharacters)}\n\n{unclosed}\n\n> It never closes.\n\n{Report(sections: 2)}";
+        var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, text);
+
+        Assert.True(sections.Count > 2, $"{sections.Count} sections");
+        AssertMarkdownRejoins(text, sections);
+    }
+
+    [Fact]
+    public void UnclosedCurrencyOrEscapedBracketOpenersDoNotPreventMarkdownSplitting()
+    {
+        var text = new StringBuilder("# Notes\n\n");
+        text.Append("\\[1] First reference note.\n\n");
+        text.Append("$$100 budget target for Q1.\n\n");
+        text.Append("$$\n\n");
+        text.Append('a', FilePreviewSections.MarkdownCharacters).Append("\n\n\\[\nx = 1\n\n> It never closes.\n\n");
+        text.Append(Report(sections: 4));
+
+        var full = text.ToString();
+        var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, full);
+
+        Assert.True(sections.Count > 3, $"Expected normal section splitting, got {sections.Count}");
+        AssertMarkdownRejoins(full, sections);
+        AssertMarkdownSeams(sections);
     }
 
     [Fact]
@@ -88,6 +177,23 @@ public sealed class FilePreviewSectionsTests
         }
 
         Assert.Single(FilePreviewSections.Split(FilePreviewKind.Markdown, mixed.ToString()));
+
+        var alternating = string.Concat(Enumerable.Range(0, 40).Select(paragraph => paragraph % 2 == 0
+            ? "The release candidate was installed on a clean profile and walked end to end.\n\n"
+            : "הגרסה הותקנה על פרופיל נקי ונבדקה מקצה לקצה, וכל המסלולים עברו.\n\n"));
+        Assert.Single(FilePreviewSections.Split(FilePreviewKind.Markdown, alternating));
+    }
+
+    [Fact]
+    public void AListIsNotCutWhereItsItemsHoldBlocks()
+    {
+        var list = string.Concat(Enumerable.Range(1, 40).Select(step => $"- Run this step, then read what it printed:\n\n  ```\n  step {step}\n  ```\n\n"));
+        var text = $"{Report(sections: 1)}{list}{Report(sections: 1)}";
+        var sections = FilePreviewSections.Split(FilePreviewKind.Markdown, text);
+
+        AssertMarkdownRejoins(text, sections);
+        AssertMarkdownSeams(sections);
+        Assert.Contains(sections, section => section.Text.Contains(list.TrimEnd()));
     }
 
     [Fact]
@@ -145,16 +251,20 @@ public sealed class FilePreviewSectionsTests
     private static void AssertRejoins(string text, IReadOnlyList<(string Text, bool JoinsNext)> sections, string lineBreak) =>
         Assert.Equal(text, string.Join(lineBreak, sections.Select(section => section.Text)));
 
-    /// <summary>Markdown sections are the file a blank line apart, each without the blank lines after it.</summary>
+    /// <summary>
+    /// Markdown sections are the file a blank line apart, each without the blank lines after it, and give the
+    /// blocks that the file gives.
+    /// </summary>
     private static void AssertMarkdownRejoins(string text, IReadOnlyList<(string Text, bool JoinsNext)> sections)
     {
         Assert.All(sections, section => Assert.Equal(section.Text.TrimEnd(), section.Text));
         Assert.Equal(text.TrimEnd(), string.Join("\n\n", sections.Select(section => section.Text)));
+        Assert.Equal(MarkdownParser.Parse(text), sections.SelectMany(section => MarkdownParser.Parse(section.Text)));
     }
 
     /// <summary>
     /// Every seam lies outside code, at the margin and not in a list; one that joins parts two plain
-    /// paragraphs, and any other has a table, code, quote or rule on one side.
+    /// paragraphs, and any other has a table, code, formula, quote or rule on one side.
     /// </summary>
     private static void AssertMarkdownSeams(IReadOnlyList<(string Text, bool JoinsNext)> sections)
     {
@@ -180,7 +290,9 @@ public sealed class FilePreviewSectionsTests
         }
 
         static bool IsBlock(string line) =>
-            line.StartsWith('|') || line.StartsWith("```") || line.StartsWith('>') || line.Trim() == "---";
+            line.StartsWith('|') || line.StartsWith("```") || line.StartsWith("~~~") || line.StartsWith('>') || line.Trim() == "---"
+            || line.StartsWith("$$") || line.EndsWith("$$")
+            || line.StartsWith(@"\[") || line.EndsWith(@"\]");
 
         static bool IsPlain(string line) =>
             !IsBlock(line) && !line.StartsWith('#') && !line.StartsWith("- ") && !char.IsAsciiDigit(line[0]);
