@@ -102,7 +102,6 @@ public partial class MainWindow : DpiAwareWindow
     private TextBlock?[] _navLabels = [];
     private CancellationTokenSource? _sidebarAnimCts;
     private CancellationTokenSource? _navHoverIntentCts;
-    private bool _isProjectSwitcherOpen;
     private int _currentShellIndex = -1;
     private int _currentSidebarIndex = -1;
     private int _activeNavIndex = -1;
@@ -369,11 +368,7 @@ public partial class MainWindow : DpiAwareWindow
         UnreadRevealHost.Dismissed += CloseUnreadPanel;
         _mainPanel!.SizeChanged += OnInboxAnchorChanged;
         _sidebarBorder!.SizeChanged += OnInboxAnchorChanged;
-        AddHandler(GotFocusEvent, (_, e) =>
-        {
-            if (_isProjectSwitcherOpen && _shelfPointer is null && !IsWithinProjectSwitcher(e.Source))
-                SetProjectSwitcherOpen(false);
-        }, RoutingStrategies.Bubble, handledEventsToo: true);
+
 
         _chatListScroller = this.FindControl<ScrollViewer>("ChatListScroller")!;
         _chatListScroller.ScrollChanged += OnChatListScrollChanged;
@@ -865,13 +860,8 @@ public partial class MainWindow : DpiAwareWindow
             return;
         }
 
-        if (_isProjectSwitcherOpen && e.Key == Key.Escape && noMods)
-        {
-            SetProjectSwitcherOpen(false);
-            ProjectSwitchButton.Focus(NavigationMethod.Tab);
-            e.Handled = true;
+        if (ProjectSwitchRevealHost.TryDismiss(e))
             return;
-        }
 
         if (vm.IsUnreadPanelOpen && (UnreadRevealHost.TryDismiss(e) || UnreadPanel.TryMoveFocus(e)))
             return;
@@ -888,7 +878,7 @@ public partial class MainWindow : DpiAwareWindow
                 return;
             }
 
-            if (!_isProjectSwitcherOpen && ChatView.IsFocusCycleGesture(e)
+            if (!ProjectSwitchRevealHost.IsOpen && ChatView.IsFocusCycleGesture(e)
                 && MoveChatFocus(vm, e.Source, backwards: shift))
             {
                 e.Handled = true;
@@ -1052,9 +1042,6 @@ public partial class MainWindow : DpiAwareWindow
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_isProjectSwitcherOpen && !IsWithinProjectSwitcher(e.Source))
-            SetProjectSwitcherOpen(false);
-
         if (e.Handled || DataContext is not MainViewModel vm || vm.Hub.IsRemote || vm.Hub.IsOpen
             || !CanHandleHistoryNavigationInput(vm, e.Source))
             return;
@@ -1137,7 +1124,7 @@ public partial class MainWindow : DpiAwareWindow
             Dispatcher.UIThread.Post(() =>
             {
                 _chatList.Sync();
-                RefreshProjectSwitcher(vm);
+                UpdateProjectSwitcherSummary(vm);
                 if (vm.IsOnboarded && vm.SelectedNavIndex == 0)
                 {
                     // Keep the startup focus animation, but don't take back focus the user moved.
@@ -1286,8 +1273,8 @@ public partial class MainWindow : DpiAwareWindow
             vm.Projects.CollectionChanged += (_, _) => QueueProjectSwitcherRefresh(vm);
 
             // Update marks in place so activity cannot move a target during a gesture.
-            vm.ChatFilterCountsChanged += () => QueueShelfCounts(vm);
-            vm.ProjectRunningStateChanged += () => QueueShelfCounts(vm);
+            vm.ChatFilterCountsChanged += OnShelfCountsChanged;
+            vm.ProjectRunningStateChanged += OnShelfCountsChanged;
 
             vm.ChatGroups.CollectionChanged += (_, _) => _chatList.OnGroupsChanged();
             vm.ArchivedChatGroups.CollectionChanged += (_, _) => _chatList.QueueSync();
@@ -2170,21 +2157,16 @@ public partial class MainWindow : DpiAwareWindow
     private void PositionSidebarCard(SidebarCard host, Control trigger, double maxWidth) =>
         host.Place(_mainPanel!, _sidebarBorder!.Bounds.Width, BaseTitleBarHeight, trigger, maxWidth);
 
-    private void SetSidebarCardVisible(SidebarCard host, bool visible)
+    // Native pages draw over Avalonia. Only make them yield where the open card actually overlaps.
+    private void KeepClearOfNativePage(SidebarCard card, bool isOpen)
     {
-        if (!visible)
-        {
-            host.LayoutUpdated -= OnSidebarCardLayoutUpdated;
-            host.Close();
+        card.LayoutUpdated -= OnSidebarCardLayoutUpdated;
+        if (isOpen)
+            card.LayoutUpdated += OnSidebarCardLayoutUpdated;
+        else
             _chatWorkspace!.IsPageContentVisible = true;
-            return;
-        }
-
-        host.LayoutUpdated += OnSidebarCardLayoutUpdated;
-        host.Open(DataContext is MainViewModel { SettingsVM.ShowAnimations: true });
     }
 
-    // Native pages draw over Avalonia. Only make them yield where the open card actually overlaps.
     private void OnSidebarCardLayoutUpdated(object? sender, EventArgs e)
     {
         if (sender is Border card && _chatWorkspace is { } workspace)
@@ -2193,14 +2175,19 @@ public partial class MainWindow : DpiAwareWindow
 
     private void SetUnreadPanelOpen(bool isOpen)
     {
-        if (isOpen)
+        if (!isOpen)
         {
-            DismissChatHoverPreview();
-            SetProjectSwitcherOpen(false);
-            UnreadPanel.ScrollToTop();
-            PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
+            UnreadRevealHost.Close();
+            KeepClearOfNativePage(UnreadRevealHost, isOpen: false);
+            return;
         }
-        SetSidebarCardVisible(UnreadRevealHost, isOpen);
+
+        DismissChatHoverPreview();
+        SetProjectSwitcherOpen(false);
+        UnreadPanel.ScrollToTop();
+        PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
+        KeepClearOfNativePage(UnreadRevealHost, isOpen: true);
+        UnreadRevealHost.Open(DataContext is MainViewModel { SettingsVM.ShowAnimations: true });
     }
 
     private void OnInboxAnchorChanged(object? sender, SizeChangedEventArgs e)
@@ -2215,11 +2202,6 @@ public partial class MainWindow : DpiAwareWindow
             vm.CloseUnreadPanelCommand.Execute(null);
     }
 
-    private static bool IsVisualOrDescendantOf(Visual visual, Visual ancestor)
-    {
-        return ReferenceEquals(visual, ancestor)
-            || visual.GetVisualAncestors().Any(candidate => ReferenceEquals(candidate, ancestor));
-    }
 
     private Geometry? GetIconGeometry(string resourceKey)
     {

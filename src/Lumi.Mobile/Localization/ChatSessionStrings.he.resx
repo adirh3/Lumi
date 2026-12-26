@@ -1237,4 +1237,29 @@
   <data name="Unread_MarkAllRead" xml:space="preserve"><value>סמן הכול כנקרא</value></data>
   <data name="Unread_NoProject" xml:space="preserve"><value>ללא פרויקט</value></data>
   <data name="Unread_MoreChats" xml:space="preserve"><value>עוד {0} שלא נקראו</value></data>
+  <data name="ChatFilter_Search" xml:space="preserve"><value>חיפוש פרויקטים ותגיות…</value></data>
+  <data name="Library_ClearFilters" xml:space="preserve"><value>ניקוי סינון</value></data>
+  <data name="Projects_New" xml:space="preserve"><value>פרויקט חדש</value></data>
+  <data name="ProjectSwitcher_Manage" xml:space="preserve"><value>ניהול פרויקטים</value></data>
+  <data name="ChatTags_ListTitle" xml:space="preserve"><value>תגיות</value></data>
+  <data name="ChatTags_Manage" xml:space="preserve"><value>ניהול תגיות…</value></data>
+  <data name="Library_Field_Status" xml:space="preserve"><value>מצב</value></data>
+  <data name="ChatFilter_GroupByStatus" xml:space="preserve"><value>קיבוץ לפי מצב</value></data>
+  <data name="ProjectSwitcher_SearchPlaceholder" xml:space="preserve"><value>חיפוש פרויקטים…</value></data>
+  <data name="Sidebar_Search_Short" xml:space="preserve"><value>חיפוש…</value></data>
+  <data name="Customize_Projects" xml:space="preserve"><value>פרויקטים</value></data>
+  <data name="ProjectSwitcher_CountOne" xml:space="preserve"><value>פרויקט אחד</value></data>
+  <data name="ProjectSwitcher_CountMany" xml:space="preserve"><value>{0} פרויקטים</value></data>
+  <data name="ProjectSwitcher_NoProjects" xml:space="preserve"><value>אין פרויקטים עדיין</value></data>
+  <data name="ChatFilter_NoMatches" xml:space="preserve"><value>לא נמצאו פרויקטים או תגיות מתאימים</value></data>
+  <data name="ProjectSwitcher_NoMatches" xml:space="preserve"><value>לא נמצאו פרויקטים</value></data>
+  <data name="ProjectSwitcher_NoChats" xml:space="preserve"><value>אין צ׳אטים עדיין</value></data>
+  <data name="Project_ChatCount" xml:space="preserve"><value>צ׳אט {0}</value></data>
+  <data name="Project_ChatCounts" xml:space="preserve"><value>{0} צ׳אטים</value></data>
+  <data name="Unread_ProjectTooltip" xml:space="preserve"><value>{0} שלא נקראו בפרויקט הזה</value></data>
+  <data name="ChatFilter_WorkingHint" xml:space="preserve"><value>כולל צ׳אטים מושהים וצ׳אטים עם פעילות ברקע.</value></data>
+  <data name="ProjectSwitcher_EditTooltip" xml:space="preserve"><value>עריכת הפרויקט</value></data>
+  <data name="NeedsYou_Title" xml:space="preserve"><value>צריך אותך</value></data>
+  <data name="ChatFilter_Unread" xml:space="preserve"><value>לא נקראו</value></data>
+  <data name="ChatFilter_Read" xml:space="preserve"><value>נקראו</value></data>
 </root>

@@ -193,5 +193,6 @@
         <lc:InboxPanel x:Name="RemoteInbox" Margin="10,10,10,11" />
       </Panel>
     </lc:SidebarCard>
+    <lc:ChatFilterShelf x:Name="RemoteFilterShelf" />
   </Panel>
 </UserControl>

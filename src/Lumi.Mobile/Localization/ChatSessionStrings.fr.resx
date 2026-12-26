@@ -1237,4 +1237,29 @@
   <data name="Unread_MarkAllRead" xml:space="preserve"><value>Tout marquer comme lu</value></data>
   <data name="Unread_NoProject" xml:space="preserve"><value>Sans projet</value></data>
   <data name="Unread_MoreChats" xml:space="preserve"><value>{0} non lues de plus</value></data>
+  <data name="ChatFilter_Search" xml:space="preserve"><value>Rechercher des projets et des étiquettes…</value></data>
+  <data name="Library_ClearFilters" xml:space="preserve"><value>Effacer les filtres</value></data>
+  <data name="Projects_New" xml:space="preserve"><value>Nouveau projet</value></data>
+  <data name="ProjectSwitcher_Manage" xml:space="preserve"><value>Gérer les projets</value></data>
+  <data name="ChatTags_ListTitle" xml:space="preserve"><value>Étiquettes</value></data>
+  <data name="ChatTags_Manage" xml:space="preserve"><value>Gérer les étiquettes…</value></data>
+  <data name="Library_Field_Status" xml:space="preserve"><value>État</value></data>
+  <data name="ChatFilter_GroupByStatus" xml:space="preserve"><value>Grouper par état</value></data>
+  <data name="ProjectSwitcher_SearchPlaceholder" xml:space="preserve"><value>Rechercher des projets…</value></data>
+  <data name="Sidebar_Search_Short" xml:space="preserve"><value>Rechercher…</value></data>
+  <data name="Customize_Projects" xml:space="preserve"><value>Projets</value></data>
+  <data name="ProjectSwitcher_CountOne" xml:space="preserve"><value>1 projet</value></data>
+  <data name="ProjectSwitcher_CountMany" xml:space="preserve"><value>{0} projets</value></data>
+  <data name="ProjectSwitcher_NoProjects" xml:space="preserve"><value>Aucun projet pour le moment</value></data>
+  <data name="ChatFilter_NoMatches" xml:space="preserve"><value>Aucun projet ni aucune étiquette ne correspond</value></data>
+  <data name="ProjectSwitcher_NoMatches" xml:space="preserve"><value>Aucun projet correspondant</value></data>
+  <data name="ProjectSwitcher_NoChats" xml:space="preserve"><value>Aucune conversation pour le moment</value></data>
+  <data name="Project_ChatCount" xml:space="preserve"><value>{0} conversation</value></data>
+  <data name="Project_ChatCounts" xml:space="preserve"><value>{0} conversations</value></data>
+  <data name="Unread_ProjectTooltip" xml:space="preserve"><value>{0} non lues dans ce projet</value></data>
+  <data name="ChatFilter_WorkingHint" xml:space="preserve"><value>Inclut les conversations en pause et celles avec des tâches en arrière-plan.</value></data>
+  <data name="ProjectSwitcher_EditTooltip" xml:space="preserve"><value>Modifier ce projet</value></data>
+  <data name="NeedsYou_Title" xml:space="preserve"><value>Besoin de vous</value></data>
+  <data name="ChatFilter_Unread" xml:space="preserve"><value>Non lues</value></data>
+  <data name="ChatFilter_Read" xml:space="preserve"><value>Lues</value></data>
 </root>

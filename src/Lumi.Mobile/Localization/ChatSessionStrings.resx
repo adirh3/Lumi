@@ -1237,4 +1237,29 @@
   <data name="Unread_MarkAllRead" xml:space="preserve"><value>Mark all as read</value></data>
   <data name="Unread_NoProject" xml:space="preserve"><value>No project</value></data>
   <data name="Unread_MoreChats" xml:space="preserve"><value>{0} more unread</value></data>
+  <data name="ChatFilter_Search" xml:space="preserve"><value>Search projects and tags…</value></data>
+  <data name="Library_ClearFilters" xml:space="preserve"><value>Clear filters</value></data>
+  <data name="Projects_New" xml:space="preserve"><value>New project</value></data>
+  <data name="ProjectSwitcher_Manage" xml:space="preserve"><value>Manage projects</value></data>
+  <data name="ChatTags_ListTitle" xml:space="preserve"><value>Tags</value></data>
+  <data name="ChatTags_Manage" xml:space="preserve"><value>Manage tags…</value></data>
+  <data name="Library_Field_Status" xml:space="preserve"><value>Status</value></data>
+  <data name="ChatFilter_GroupByStatus" xml:space="preserve"><value>Group by status</value></data>
+  <data name="ProjectSwitcher_SearchPlaceholder" xml:space="preserve"><value>Search projects…</value></data>
+  <data name="Sidebar_Search_Short" xml:space="preserve"><value>Search…</value></data>
+  <data name="Customize_Projects" xml:space="preserve"><value>Projects</value></data>
+  <data name="ProjectSwitcher_CountOne" xml:space="preserve"><value>1 project</value></data>
+  <data name="ProjectSwitcher_CountMany" xml:space="preserve"><value>{0} projects</value></data>
+  <data name="ProjectSwitcher_NoProjects" xml:space="preserve"><value>No projects yet</value></data>
+  <data name="ChatFilter_NoMatches" xml:space="preserve"><value>No matching projects or tags</value></data>
+  <data name="ProjectSwitcher_NoMatches" xml:space="preserve"><value>No matching projects</value></data>
+  <data name="ProjectSwitcher_NoChats" xml:space="preserve"><value>No chats yet</value></data>
+  <data name="Project_ChatCount" xml:space="preserve"><value>{0} chat</value></data>
+  <data name="Project_ChatCounts" xml:space="preserve"><value>{0} chats</value></data>
+  <data name="Unread_ProjectTooltip" xml:space="preserve"><value>{0} unread in this project</value></data>
+  <data name="ChatFilter_WorkingHint" xml:space="preserve"><value>Includes paused chats and chats with work running in the background.</value></data>
+  <data name="ProjectSwitcher_EditTooltip" xml:space="preserve"><value>Edit this project</value></data>
+  <data name="NeedsYou_Title" xml:space="preserve"><value>Needs you</value></data>
+  <data name="ChatFilter_Unread" xml:space="preserve"><value>Unread</value></data>
+  <data name="ChatFilter_Read" xml:space="preserve"><value>Read</value></data>
 </root>

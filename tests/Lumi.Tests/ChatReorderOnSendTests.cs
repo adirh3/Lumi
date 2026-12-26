@@ -5,6 +5,8 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Views.Controls;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -529,8 +531,8 @@ public class ChatReorderOnSendTests
                 Assert.Same(notification, vm.ChatVM.CurrentChat);
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await DrainSidebarAsync(window);
-                var button = window.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
-                    .OfType<Button>().Single(b => b.Tag is ProjectShelfEntry entry && entry.Project == work);
+                var button = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
+                    .OfType<Button>().Single(b => b.Tag is ChatFilterOption entry && entry.Id == work.Id);
                 new ButtonAutomationPeer(button).Invoke();
                 await DrainSidebarAsync(window);
 
@@ -565,7 +567,7 @@ public class ChatReorderOnSendTests
                 await DrainSidebarAsync(window);
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await DrainSidebarAsync(window);
-                var results = window.FindControl<ItemsControl>("ProjectFilterResults")!;
+                var results = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!;
 
                 vm.SelectedProjectFilter = home.Id;
                 await DrainSidebarAsync(window);

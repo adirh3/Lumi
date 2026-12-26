@@ -104,9 +104,11 @@ internal static class RemoteProjector
     private static RemoteChatTag ProjectTag(ChatTag tag) =>
         new(tag.Id, BoundRequired(tag.Name, RemoteProtocol.MobileMetadataTextLimit), tag.Color);
 
-    public static RemoteChatFilterOptions BuildChatFilterOptions(DataStore store, Guid? projectId)
+    /// <param name="projectsFor">Counts each project's chats too, those that match this filter.</param>
+    public static RemoteChatFilterOptions BuildChatFilterOptions(DataStore store, Guid? projectId, ChatListFilter? projectsFor = null)
     {
         var options = new RemoteChatFilterOptions();
+        var projects = new Dictionary<Guid, (int Chats, int Shown)>();
         var tags = store.Data.ChatTags.ToDictionary(tag => tag.Id,
             tag => new RemoteChatTagCounts(ProjectTag(tag), []));
         var recent = new Dictionary<Guid, DateTimeOffset>();
@@ -114,8 +116,17 @@ internal static class RemoteProjector
         {
             if (chat.IsCompanion)
                 continue;
-            if (chat.ProjectId is { } id && recent.GetValueOrDefault(id) < chat.UpdatedAt)
-                recent[id] = chat.UpdatedAt;
+            if (chat.ProjectId is { } id)
+            {
+                if (recent.GetValueOrDefault(id) < chat.UpdatedAt)
+                    recent[id] = chat.UpdatedAt;
+                if (projectsFor is { } filter)
+                {
+                    var isShown = !chat.IsArchived && (filter == default ? chat.HasUnreadMessages : filter.Matches(chat));
+                    var counts = projects.GetValueOrDefault(id);
+                    projects[id] = (counts.Chats + 1, counts.Shown + (isShown ? 1 : 0));
+                }
+            }
             if (chat.IsArchived || projectId.HasValue && chat.ProjectId != projectId)
                 continue;
 
@@ -127,6 +138,14 @@ internal static class RemoteProjector
         options.Tags = [.. tags.Values.OrderBy(t => t.Tag.Name, StringComparer.CurrentCultureIgnoreCase)];
         options.RecentProjects = [.. store.Data.Projects.OrderByDescending(p => recent.GetValueOrDefault(p.Id, p.CreatedAt))
             .Take(8).Select(p => p.Id)];
+        if (projectsFor is not null)
+        {
+            options.Projects = store.Data.Projects.ToDictionary(p => p.Id, p =>
+            {
+                var (chats, shown) = projects.GetValueOrDefault(p.Id);
+                return new RemoteProjectCounts(chats, shown, p.IsRunning);
+            });
+        }
         return options;
     }
 

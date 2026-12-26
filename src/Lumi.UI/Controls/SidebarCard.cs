@@ -31,6 +31,9 @@ public class SidebarCard : Border
     /// <summary>What opens the card, and closes it when pressed again. Turning to it leaves the card open.</summary>
     public Control? Trigger { get; set; }
 
+    /// <summary>Takes the focus back when Escape closes the card.</summary>
+    protected virtual Control? ReturnsFocusTo => Trigger;
+
     /// <summary>A press or the focus went elsewhere, or another window came forward.</summary>
     public event Action? Dismissed;
 
@@ -70,7 +73,7 @@ public class SidebarCard : Border
         if (!IsVisible || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None)
             return false;
         if (IsWithin(e.Source))
-            Trigger?.Focus(NavigationMethod.Tab);
+            ReturnsFocusTo?.Focus(NavigationMethod.Tab);
         Dismissed?.Invoke();
         return e.Handled = true;
     }

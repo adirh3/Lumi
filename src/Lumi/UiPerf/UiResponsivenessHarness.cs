@@ -13,6 +13,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using Lumi.MemoryDiagnostics;
 using Lumi.Models;
 using Lumi.Services;
@@ -601,12 +602,12 @@ internal sealed class UiResponsivenessHarness
     {
         var title = await OnUiAsync(() => _mainVm.Projects.Single(project => project.Id == projectId).Name);
         Button? FindProject(MainWindow window) =>
-            window.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants().OfType<Button>()
-                .SingleOrDefault(button => button.Tag is ProjectShelfEntry entry && entry.Project.Id == projectId);
+            window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(button => button.Tag is ChatFilterOption entry && entry.Id == projectId);
 
         if (!await OnUiAsync(() => FindProject(GetWindow()) is not null))
         {
-            await OnUiAsync(() => GetWindow().FindControl<TextBox>("ProjectFilterSearchBox")!.Text = title);
+            await OnUiAsync(() => GetWindow().FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<TextBox>("ProjectFilterSearchBox")!.Text = title);
             await WaitForUiAsync(() => FindProject(GetWindow()) is not null, "the requested shelf result to appear");
         }
         await ClickButtonAsync(FindProject);

@@ -1237,4 +1237,29 @@
   <data name="Unread_MarkAllRead" xml:space="preserve"><value>Пометить все как прочитанные</value></data>
   <data name="Unread_NoProject" xml:space="preserve"><value>Нет проекта</value></data>
   <data name="Unread_MoreChats" xml:space="preserve"><value>{0} ещё непрочитанных</value></data>
+  <data name="ChatFilter_Search" xml:space="preserve"><value>Поиск проектов и меток…</value></data>
+  <data name="Library_ClearFilters" xml:space="preserve"><value>Сбросить фильтры</value></data>
+  <data name="Projects_New" xml:space="preserve"><value>Новый проект</value></data>
+  <data name="ProjectSwitcher_Manage" xml:space="preserve"><value>Управление проектами</value></data>
+  <data name="ChatTags_ListTitle" xml:space="preserve"><value>Метки</value></data>
+  <data name="ChatTags_Manage" xml:space="preserve"><value>Управление метками…</value></data>
+  <data name="Library_Field_Status" xml:space="preserve"><value>Статус</value></data>
+  <data name="ChatFilter_GroupByStatus" xml:space="preserve"><value>Группировать по статусу</value></data>
+  <data name="ProjectSwitcher_SearchPlaceholder" xml:space="preserve"><value>Поиск проектов…</value></data>
+  <data name="Sidebar_Search_Short" xml:space="preserve"><value>Поиск…</value></data>
+  <data name="Customize_Projects" xml:space="preserve"><value>Проекты</value></data>
+  <data name="ProjectSwitcher_CountOne" xml:space="preserve"><value>1 проект</value></data>
+  <data name="ProjectSwitcher_CountMany" xml:space="preserve"><value>{0} проектов</value></data>
+  <data name="ProjectSwitcher_NoProjects" xml:space="preserve"><value>Нет проектов пока</value></data>
+  <data name="ChatFilter_NoMatches" xml:space="preserve"><value>Нет подходящих проектов или меток</value></data>
+  <data name="ProjectSwitcher_NoMatches" xml:space="preserve"><value>Нет подходящих проектов</value></data>
+  <data name="ProjectSwitcher_NoChats" xml:space="preserve"><value>Нет чатов пока</value></data>
+  <data name="Project_ChatCount" xml:space="preserve"><value>{0} чат</value></data>
+  <data name="Project_ChatCounts" xml:space="preserve"><value>{0} чата</value></data>
+  <data name="Unread_ProjectTooltip" xml:space="preserve"><value>{0} непрочитанных в этом проекте</value></data>
+  <data name="ChatFilter_WorkingHint" xml:space="preserve"><value>Включая приостановленные чаты и чаты с фоновыми задачами.</value></data>
+  <data name="ProjectSwitcher_EditTooltip" xml:space="preserve"><value>Редактировать этот проект</value></data>
+  <data name="NeedsYou_Title" xml:space="preserve"><value>Нужно ваше участие</value></data>
+  <data name="ChatFilter_Unread" xml:space="preserve"><value>Непрочитанные</value></data>
+  <data name="ChatFilter_Read" xml:space="preserve"><value>Прочитанные</value></data>
 </root>

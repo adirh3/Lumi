@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -250,8 +251,8 @@ public sealed class MainWindowProjectBadgeTests
                 Assert.True(offset.Y > 0);
                 new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
                 await Settle();
-                var project = window.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
-                    .OfType<Button>().Single(b => b.Tag is ProjectShelfEntry entry && entry.Project == work);
+                var project = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants()
+                    .OfType<Button>().Single(b => b.Tag is ChatFilterOption entry && entry.Id == work.Id);
                 new ButtonAutomationPeer(project).Invoke();
                 await Settle();
                 Assert.Equal(work.Id, vm.SelectedProjectFilter);

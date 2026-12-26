@@ -2437,4 +2437,29 @@
   <data name="Unread_MarkAllRead" xml:space="preserve"><value>وضع علامة مقروء على الكل</value></data>
   <data name="Unread_NoProject" xml:space="preserve"><value>بلا مشروع</value></data>
   <data name="Unread_MoreChats" xml:space="preserve"><value>{0} إضافية غير مقروءة</value></data>
+  <data name="ChatFilter_Search" xml:space="preserve"><value>البحث في المشاريع والوسوم…</value></data>
+  <data name="Library_ClearFilters" xml:space="preserve"><value>مسح عوامل التصفية</value></data>
+  <data name="Projects_New" xml:space="preserve"><value>مشروع جديد</value></data>
+  <data name="ProjectSwitcher_Manage" xml:space="preserve"><value>إدارة المشاريع</value></data>
+  <data name="ChatTags_ListTitle" xml:space="preserve"><value>الوسوم</value></data>
+  <data name="ChatTags_Manage" xml:space="preserve"><value>إدارة الوسوم…</value></data>
+  <data name="Library_Field_Status" xml:space="preserve"><value>الحالة</value></data>
+  <data name="ChatFilter_GroupByStatus" xml:space="preserve"><value>تجميع حسب الحالة</value></data>
+  <data name="ProjectSwitcher_SearchPlaceholder" xml:space="preserve"><value>البحث عن مشاريع…</value></data>
+  <data name="Sidebar_Search_Short" xml:space="preserve"><value>بحث…</value></data>
+  <data name="Customize_Projects" xml:space="preserve"><value>المشاريع</value></data>
+  <data name="ProjectSwitcher_CountOne" xml:space="preserve"><value>مشروع 1</value></data>
+  <data name="ProjectSwitcher_CountMany" xml:space="preserve"><value>{0} من المشاريع</value></data>
+  <data name="ProjectSwitcher_NoProjects" xml:space="preserve"><value>لا مشاريع بعد</value></data>
+  <data name="ChatFilter_NoMatches" xml:space="preserve"><value>لا توجد مشاريع أو وسوم مطابقة</value></data>
+  <data name="ProjectSwitcher_NoMatches" xml:space="preserve"><value>لا مشاريع مطابقة</value></data>
+  <data name="ProjectSwitcher_NoChats" xml:space="preserve"><value>لا محادثات بعد</value></data>
+  <data name="Project_ChatCount" xml:space="preserve"><value>{0} محادثة</value></data>
+  <data name="Project_ChatCounts" xml:space="preserve"><value>{0} من المحادثات</value></data>
+  <data name="Unread_ProjectTooltip" xml:space="preserve"><value>{0} غير مقروءة في هذا المشروع</value></data>
+  <data name="ChatFilter_WorkingHint" xml:space="preserve"><value>يشمل المحادثات المتوقفة مؤقتًا والمحادثات التي تتضمن نشاطًا في الخلفية.</value></data>
+  <data name="ProjectSwitcher_EditTooltip" xml:space="preserve"><value>تحرير هذا المشروع</value></data>
+  <data name="NeedsYou_Title" xml:space="preserve"><value>بانتظارك</value></data>
+  <data name="ChatFilter_Unread" xml:space="preserve"><value>غير مقروءة</value></data>
+  <data name="ChatFilter_Read" xml:space="preserve"><value>مقروءة</value></data>
 </root>

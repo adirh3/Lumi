@@ -1315,15 +1315,6 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         var projectId = Guid.TryParse(context.Request.QueryValue("projectId"), out var parsedProjectId)
             ? parsedProjectId
             : (Guid?)null;
-        if (context.Request.QueryValue("filters") == "true")
-        {
-            var choices = await Dispatcher.UIThread.InvokeAsync(() =>
-                RemoteProjector.BuildChatFilterOptions(_dataStore, projectId));
-            await context.WriteJsonAsync(JsonSerializer.Serialize(choices, RemoteJsonContext.Default.RemoteChatFilterOptions),
-                cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
         var tags = new List<Guid>();
         if (context.Request.QueryValue("tagIds") is { Length: > 0 } ids)
         {
@@ -1350,6 +1341,16 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             status = parsed;
         }
         var filter = new ChatListFilter([.. tags], status);
+        if (context.Request.QueryValue("filters") == "true")
+        {
+            var countsProjects = context.Request.QueryValue("projects") == "true";
+            var choices = await Dispatcher.UIThread.InvokeAsync(() =>
+                RemoteProjector.BuildChatFilterOptions(_dataStore, projectId, countsProjects ? filter : null));
+            await context.WriteJsonAsync(JsonSerializer.Serialize(choices, RemoteJsonContext.Default.RemoteChatFilterOptions),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var groupByStatus = context.Request.QueryValue("groupBy") == "status";
         Guid? retained = status is ChatFilterStatus.Unread or ChatFilterStatus.NeedsYou
             && Guid.TryParse(context.Request.QueryValue("retain"), out var opened) ? opened : null;

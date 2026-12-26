@@ -25,7 +25,14 @@ public sealed class RemoteChatFilterOptions
     public List<Guid> RecentProjects { get; set; } = [];
     public List<RemoteChatTagCounts> Tags { get; set; } = [];
     public Dictionary<ChatFilterStatus, int> Statuses { get; set; } = [];
+
+    /// <summary>For the card of a desktop window that shows this PC. Phones don't ask for it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<Guid, RemoteProjectCounts>? Projects { get; set; }
 }
+
+/// <param name="Shown">Its chats that match the filter. Without one, its unread ones.</param>
+public sealed record RemoteProjectCounts(int Chats, int Shown, bool IsWorking);
 
 public sealed class RemoteChat
 {

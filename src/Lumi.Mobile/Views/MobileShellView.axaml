@@ -779,7 +779,7 @@
                           Classes="safe-area"
                           Classes.beside-list="{Binding IsDrawerDocked}"
                           SheetMargin="{Binding ProjectPickerSheetMargin}"
-                          IsOpen="{Binding IsProjectPickerOpen, Mode=TwoWay}"
+                          IsOpen="{Binding IsProjectSheetOpen, Mode=TwoWay}"
                           Title="{Binding FilterSheetTitle}">
       <sc:StrataBottomSheet.Styles>
         <Style Selector="TextBox#ChatFilterSearch /template/ Border#PART_Border">

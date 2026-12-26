@@ -312,6 +312,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
     [NotifyPropertyChangedFor(nameof(CanDragDrawer))]
     [NotifyPropertyChangedFor(nameof(CanApplyWebAppUpdate))]
+    [NotifyPropertyChangedFor(nameof(IsProjectSheetOpen))]
     [NotifyCanExecuteChangedFor(nameof(ApplyWebAppUpdateCommand))]
     private bool _isProjectPickerOpen;
 

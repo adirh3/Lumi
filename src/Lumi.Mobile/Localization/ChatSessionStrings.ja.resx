@@ -2437,4 +2437,29 @@
   <data name="Unread_MarkAllRead" xml:space="preserve"><value>すべて既読にする</value></data>
   <data name="Unread_NoProject" xml:space="preserve"><value>プロジェクトなし</value></data>
   <data name="Unread_MoreChats" xml:space="preserve"><value>ほかに未読 {0} 件</value></data>
+  <data name="ChatFilter_Search" xml:space="preserve"><value>プロジェクトとタグを検索…</value></data>
+  <data name="Library_ClearFilters" xml:space="preserve"><value>フィルターを解除</value></data>
+  <data name="Projects_New" xml:space="preserve"><value>新しいプロジェクト</value></data>
+  <data name="ProjectSwitcher_Manage" xml:space="preserve"><value>プロジェクトを管理</value></data>
+  <data name="ChatTags_ListTitle" xml:space="preserve"><value>タグ</value></data>
+  <data name="ChatTags_Manage" xml:space="preserve"><value>タグを管理…</value></data>
+  <data name="Library_Field_Status" xml:space="preserve"><value>状態</value></data>
+  <data name="ChatFilter_GroupByStatus" xml:space="preserve"><value>状態別にグループ化</value></data>
+  <data name="ProjectSwitcher_SearchPlaceholder" xml:space="preserve"><value>プロジェクトを検索…</value></data>
+  <data name="Sidebar_Search_Short" xml:space="preserve"><value>検索…</value></data>
+  <data name="Customize_Projects" xml:space="preserve"><value>プロジェクト</value></data>
+  <data name="ProjectSwitcher_CountOne" xml:space="preserve"><value>プロジェクト 1 件</value></data>
+  <data name="ProjectSwitcher_CountMany" xml:space="preserve"><value>プロジェクト {0} 件</value></data>
+  <data name="ProjectSwitcher_NoProjects" xml:space="preserve"><value>まだプロジェクトはありません</value></data>
+  <data name="ChatFilter_NoMatches" xml:space="preserve"><value>一致するプロジェクトやタグがありません</value></data>
+  <data name="ProjectSwitcher_NoMatches" xml:space="preserve"><value>一致するプロジェクトはありません</value></data>
+  <data name="ProjectSwitcher_NoChats" xml:space="preserve"><value>まだチャットはありません</value></data>
+  <data name="Project_ChatCount" xml:space="preserve"><value>チャット {0} 件</value></data>
+  <data name="Project_ChatCounts" xml:space="preserve"><value>チャット {0} 件</value></data>
+  <data name="Unread_ProjectTooltip" xml:space="preserve"><value>このプロジェクトに未読 {0} 件</value></data>
+  <data name="ChatFilter_WorkingHint" xml:space="preserve"><value>一時停止中のチャットやバックグラウンドで作業中のチャットも含みます。</value></data>
+  <data name="ProjectSwitcher_EditTooltip" xml:space="preserve"><value>このプロジェクトを編集</value></data>
+  <data name="NeedsYou_Title" xml:space="preserve"><value>回答待ち</value></data>
+  <data name="ChatFilter_Unread" xml:space="preserve"><value>未読</value></data>
+  <data name="ChatFilter_Read" xml:space="preserve"><value>既読</value></data>
 </root>

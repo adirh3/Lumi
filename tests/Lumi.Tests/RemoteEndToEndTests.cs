@@ -1460,7 +1460,14 @@ public sealed class RemoteEndToEndTests
         }
 
         void Pick(string word) => Click(Middle(Items().Single(item => Equals(item.Header, word))), MouseButton.Left);
-        Point Middle(Control control) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+        // Where it is drawn: a row may just have moved.
+        Point Middle(Control control)
+        {
+            window.UpdateLayout();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            return control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+        }
 
         void Click(Point at, MouseButton button)
         {
@@ -1529,6 +1536,94 @@ public sealed class RemoteEndToEndTests
         {
             Dispatcher.UIThread.RunJobs();
             var at = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+    });
+
+    /// <summary>
+    /// In a window, another computer's chats are narrowed in the card this one's are: a tag applies at once, and a press
+    /// that slides onto a project chooses it.
+    /// </summary>
+    [Fact]
+    public Task AnotherComputersChatsAreNarrowedInTheWindowsOwnCard() => RunAsync(async viewer =>
+    {
+        var work = new Project { Name = "Work" };
+        var home = new Project { Name = "Home" };
+        var review = new ChatTag { Name = "Review" };
+        Chat Made(string title, Project project, Guid? tag = null, bool unread = false) => new()
+        {
+            Title = title, ProjectId = project.Id, TagId = tag, HasUnreadMessages = unread, UpdatedAt = DateTimeOffset.Now,
+            MessageCount = 1, Messages = { new ChatMessage { Role = "assistant", Content = title } }
+        };
+        await using var host = CreateRig(data =>
+        {
+            data.Projects.AddRange([work, home]);
+            data.ChatTags.Add(review);
+            data.Chats.AddRange([Made("Draft", work, review.Id, unread: true), Made("Plan", work, unread: true), Made("Garden", home, review.Id)]);
+        }, null);
+        var hub = viewer.Main.Hub;
+        await OpenComputerAsync(hub, host);
+        var shell = hub.Session!;
+        var window = new Window { Width = 1100, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => Listed() is ["Draft", "Garden", "Plan"], "every chat");
+            var heading = Named<Button>("DrawerProjectButton");
+            var shelf = window.GetVisualDescendants().OfType<ChatFilterShelf>().Single();
+            Click(heading);
+            Assert.Equal((true, true, false), (shelf.IsVisible, shell.IsProjectPickerOpen, shell.IsProjectSheetOpen));
+            // Projects are set up on the computer they are on.
+            Assert.False(shelf.GetControl<Button>("ProjectSwitcherNewButton").IsVisible);
+            await WaitAsync(() => CountOf(work) == "2" && CountOf(home) == "", "each project's unread chats");
+
+            Click(Choice(review.Id));
+            await WaitAsync(() => Listed() is ["Draft", "Garden"], "the tag's chats");
+            Assert.True(shelf.IsVisible);
+            await WaitAsync(() => CountOf(work) == "1" && CountOf(home) == "1", "each project's chats with the tag");
+
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Equal((false, false), (shelf.IsVisible, shell.IsProjectPickerOpen));
+            Assert.Same(heading, window.FocusManager?.GetFocusedElement());
+
+            // One stroke: press the heading, slide onto a project, let go.
+            window.MouseMove(Middle(heading));
+            window.MouseDown(Middle(heading), MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shelf.IsVisible);
+            var target = Middle(Choice(work.Id));
+            window.MouseMove(target);
+            Assert.Contains("hot", Choice(work.Id).Classes);
+            window.MouseUp(target, MouseButton.Left);
+            Assert.Equal((work.Id, false), (shell.ActiveProjectId, shelf.IsVisible));
+            await WaitAsync(() => Listed() is ["Draft"], "the project's chats with the tag");
+
+            Click(heading);
+            Click(shelf.GetControl<Button>("ShelfClearAllButton"));
+            await WaitAsync(() => Listed() is ["Draft", "Garden", "Plan"], "every chat again");
+            Assert.False(shell.HasChatScope);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        T Named<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        string[] Listed() => window.GetVisualDescendants().OfType<ListBoxItem>()
+            .Where(row => row is { IsEffectivelyVisible: true, DataContext: ChatListItemViewModel })
+            .Select(row => ((ChatListItemViewModel)row.DataContext!).Title).Order().ToArray();
+        Button Choice(Guid id) => window.GetVisualDescendants().OfType<Button>().Single(button => button.Tag is ChatFilterOption option && option.Id == id);
+        string? CountOf(Project project) => Choice(project.Id).GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => text.Classes.Contains("shelf-unread")).Text;
+        Point Middle(Control control) => control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+        void Click(Control control)
+        {
+            Dispatcher.UIThread.RunJobs();
+            var at = Middle(control);
             window.MouseMove(at);
             window.MouseDown(at, MouseButton.Left);
             window.MouseUp(at, MouseButton.Left);

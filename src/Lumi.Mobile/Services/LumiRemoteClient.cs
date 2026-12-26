@@ -494,11 +494,15 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         CancellationToken cancellationToken) =>
         GetChatsAsync(offset, limit, query, projectId, default, cancellationToken);
 
-    internal Task<RemoteChatFilterOptions?> GetChatFilterOptionsAsync(Guid? projectId, CancellationToken cancellationToken)
+    /// <param name="projectsFor">Asks how many chats of each project match this filter, too.</param>
+    internal Task<RemoteChatFilterOptions?> GetChatFilterOptionsAsync(
+        Guid? projectId, RemoteChatFilter? projectsFor, CancellationToken cancellationToken)
     {
         var route = $"{RemoteProtocol.Routes.Chats}?filters=true";
         if (projectId is { } id)
             route += $"&projectId={id}";
+        if (projectsFor is { } filter)
+            route += "&projects=true" + TagsAndStatus(filter);
         return GetAsync(route, RemoteJsonContext.Default.RemoteChatFilterOptions, cancellationToken);
     }
 
@@ -514,10 +518,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             route += $"&projectId={id}";
         if (SupportsChatFilters)
         {
-            if (filter.TagIds is { Count: > 0 } tags)
-                route += $"&tagIds={string.Join(",", tags)}";
-            if (filter.Status is { } status)
-                route += $"&status={status}";
+            route += TagsAndStatus(filter);
             if (filter.GroupByStatus)
                 route += "&groupBy=status";
             if (filter.Retain is { } retained)
@@ -526,6 +527,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
         return GetAsync(route, RemoteJsonContext.Default.RemoteChatPage, cancellationToken);
     }
+
+    private static string TagsAndStatus(RemoteChatFilter filter) =>
+        (filter.TagIds is { Count: > 0 } tags ? $"&tagIds={string.Join(",", tags)}" : "")
+        + (filter.Status is { } status ? $"&status={status}" : "");
 
     public Task<RemoteLibraryItem?> GetLibraryItemAsync(
         string resource,

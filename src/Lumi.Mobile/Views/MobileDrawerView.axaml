@@ -48,6 +48,7 @@
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeBodyStrong}" />
     </Style>
     <Style Selector="sc|StrataLineIcon#DrawerProjectChevron">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="Width" Value="20" />
       <Setter Property="Height" Value="20" />
       <Setter Property="Margin" Value="4,0,0,0" />
@@ -62,8 +63,11 @@
       <Setter Property="Height" Value="30" />
       <Setter Property="CornerRadius" Value="8" />
     </Style>
-    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerInboxButton:pointerover">
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerInboxButton:pointerover, Button#DrawerInboxButton.open">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Button#DrawerInboxButton.open /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     </Style>
     <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerProjectButton">
       <Setter Property="Height" Value="34" />
@@ -77,6 +81,22 @@
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
       <Setter Property="Margin" Value="2,0,0,0" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop[(ui|UIMotion.IsOff)=False] sc|StrataLineIcon#DrawerProjectChevron">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <!-- Open, the heading points at the card beside it, as the window's own does. -->
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerProjectButton.open TextBlock.project-switcher-title">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerProjectButton.open sc|StrataLineIcon#DrawerProjectChevron">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="RenderTransform" Value="rotate(-90deg)" />
     </Style>
     <Style Selector="Grid#DrawerBrandHeader.desktop Button.chat-header-action">
       <Setter Property="Width" Value="32" />
@@ -147,7 +167,7 @@
                 <sc:StrataLineIcon Grid.Column="1" Data="{x:Static sc:StrataIcons.ChevronDown}" Width="15" Height="15" />
               </Grid>
             </Button>
-            <Button x:Name="DrawerInboxButton" Grid.Column="1" Classes="subtle touch"
+            <Button x:Name="DrawerInboxButton" Grid.Column="1" Classes="subtle touch" Classes.open="{Binding IsDrawerInboxOpen}"
                     Margin="0,0,-10,0" HorizontalAlignment="Right"
                     Content="{Binding DrawerInbox}" Command="{Binding OpenDrawerInboxCommand}"
                     ToolTip.Tip="{Binding DrawerInboxName}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
@@ -230,12 +250,13 @@
                                    Foreground="{DynamicResource Brush.TextSecondary}" />
               </Button>
               <Button x:Name="DrawerProjectButton" Classes="project-switcher subtle" Classes.scoped="{Binding HasChatScope}"
+                      Classes.open="{Binding IsProjectPickerOpen}"
                       AutomationProperties.Name="{Binding ChatScopeDescription, StringFormat={loc:Str FilterChatsNamed}}"
                       Command="{Binding OpenProjectPickerCommand}">
                 <DockPanel>
                   <sc:StrataLineIcon x:Name="DrawerProjectChevron" DockPanel.Dock="Right"
                                      Data="{x:Static sc:StrataIcons.ChevronDown}" StrokeThickness="2"
-                                     VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+                                     VerticalAlignment="Center" />
                   <TextBlock x:Name="DrawerProjectMeta" DockPanel.Dock="Right" Text="{Binding ProjectSwitcherMeta}"
                              IsVisible="{Binding ProjectSwitcherMeta, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                              FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.AccentText}"
