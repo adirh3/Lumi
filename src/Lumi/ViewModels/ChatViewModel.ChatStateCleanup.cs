@@ -432,12 +432,15 @@ public partial class ChatViewModel
             return null;
 
         var chatId = chat.Id;
+        var keepPick = AgentRuntimeRegistry.IsAgentModel(SelectedModel) || chat.IsCompanion;
         var message = new ChatMessage
         {
             Role = "user",
             Content = prompt,
             Author = authorOverride ?? _dataStore.Data.Settings.UserName ?? Loc.Author_You,
             Model = SelectedModel,
+            ReasoningEffort = keepPick ? GetSelectedReasoningEffort() : null,
+            ContextWindowTier = keepPick ? GetSelectedContextWindowTier() : null,
             AgentId = ActiveAgent?.Id,
             SdkAgentName = SelectedSdkAgentName,
             HasAgentSelection = true,
@@ -527,8 +530,8 @@ public partial class ChatViewModel
         if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
             return false;
 
-        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault();
-        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current, AcceptedAgentModel(next)))
+        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault() ?? current.WaitingSends.FirstOrDefault();
+        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current, AcceptedTurnModel(current, next)))
             return false;
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.

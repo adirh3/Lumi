@@ -9,6 +9,7 @@ using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.UI;
+using ChatMessage = Lumi.Models.ChatMessage;
 
 namespace Lumi.ViewModels;
 
@@ -137,8 +138,19 @@ public partial class ChatViewModel : IModelSwitchNotice
 
     private readonly record struct TurnModelSelection(string? Model, string? Effort, string? Tier);
 
-    private TurnModelSelection ReadTurnModelSelection(Chat chat, bool useStoredModelOptions = false)
+    // Copilot can follow a live pick within its own runtime. An ACP pick, or a message My Lumi
+    // accepted before moving away from Copilot, stays on the message even across a saved queue.
+    private static string? AcceptedTurnModel(Chat? chat, ChatMessage? message) =>
+        message?.Model is { } model && (AgentRuntimeRegistry.IsAgentModel(model)
+            || chat is { IsCompanion: true } && AgentRuntimeRegistry.IsAgentModel(chat.LastModelUsed))
+            ? model : null;
+
+    private TurnModelSelection ReadTurnModelSelection(Chat chat, bool useStoredModelOptions = false, ChatMessage? startingMessage = null)
     {
+        if (startingMessage is not null && AcceptedTurnModel(chat, startingMessage) is { } accepted)
+            return new(accepted, ResolveReasoningEffortForModel(startingMessage.ReasoningEffort, accepted),
+                ResolveContextWindowTierForModel(startingMessage.ContextWindowTier, accepted));
+
         var model = ResolveSelectedModelForChat(chat);
         return new(
             model,
@@ -168,7 +180,7 @@ public partial class ChatViewModel : IModelSwitchNotice
 
             try
             {
-                if (!IsCachedSessionReadyForUse(chat.Id))
+                if (!IsCachedSessionReadyForUse(chat.Id, selection.Model))
                     throw new InvalidOperationException("The session must be refreshed before using this model.");
 
                 if (!route.IsByok)
@@ -210,7 +222,7 @@ public partial class ChatViewModel : IModelSwitchNotice
 
                 var isLive = await IsSelectedModelLiveAsync();
                 // The switch gate serializes RPCs, not picker changes while the live model is being read.
-                if (waitForDeferred && selection.Model != ResolveSelectedModelForChat(chat))
+                if (waitForDeferred && !AgentRuntimeRegistry.Moves(chat) && selection.Model != ResolveSelectedModelForChat(chat))
                     return false;
 
                 if (isLive)

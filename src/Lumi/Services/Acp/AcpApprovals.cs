@@ -13,10 +13,13 @@ internal sealed class AcpApprovals(ManagedSettings? managed, string? folder)
 {
     public enum Verdict { Host, Allow, Deny, Person }
 
-    private readonly PermissionRule[] _alwaysAsk = [.. (managed?.Permissions?.Ask ?? []).Select(ReadPattern)];
+    private PermissionRule[] _alwaysAsk = AskRules(managed);
     private readonly List<PermissionRule> _forSession = [];
     private PermissionRulesSet _rules = new() { Approved = [], Denied = [] };
     private bool _allowReads = true;
+
+    private static PermissionRule[] AskRules(ManagedSettings? layer) => [.. (layer?.Permissions?.Ask ?? []).Select(ReadPattern)];
+    public void SetAskLayer(ManagedSettings? layer) => _alwaysAsk = AskRules(layer);
 
     /// <summary>A rule says never or always ask, so nothing but these rules may settle a request first.</summary>
     public bool Restricts => _alwaysAsk.Length > 0 || _rules.Denied.Count > 0;

@@ -741,6 +741,26 @@ public sealed class CopilotAccountsIntegrationTests
         }, ct);
     }
 
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MyLumiKeepsAnAcceptedCopilotSendWhenTheNextAgentChanges(bool reopen)
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, _, ct) =>
+        {
+            if (reopen)
+                vm.RefreshCompanionProfile(chat);
+            var account = CopilotAccountSelection.AccountOf(chat.LastModelUsed);
+            await vm.SendExternalMessageAsync(chat, "First", "Phone", ct, onAccepted: () =>
+            {
+                chat.LastModelUsed = "agent:local:flash";
+                vm.ApplyCompanionModel(chat);
+            });
+            Assert.Equal((account, AccountRuntime.SharedModel), Assert.Single(runtime.Sent).Value);
+            Assert.Null(chat.AgentRuntimeId);
+            Assert.Equal("agent:local:flash", chat.LastModelUsed);
+            Assert.Equal("agent:local:flash", vm.SelectedModel);
+        }, new("local", "Local", AcpPeer.Service()));
+
     [SkippableFact]
     public Task MyLumiLeavesCopilotAccountSettingsBehindWhenItMovesToAnAgent()
         => WithSavedAccountChatAsync(async (vm, chat, _, _, ct) =>

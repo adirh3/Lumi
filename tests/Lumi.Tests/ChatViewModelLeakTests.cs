@@ -3856,7 +3856,7 @@ public sealed class ChatViewModelLeakTests
         var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
         vm.SetActiveAgent(activeAgent);
 
-        var configs = InvokePrivate<List<CustomAgentConfig>>(vm, "BuildCustomAgents", new object[] { null! });
+        var configs = vm.BuildCustomAgents();
 
         Assert.Contains(configs, cfg => cfg.Name == activeAgent.Name);
         Assert.Contains(configs, cfg => cfg.Name == otherAgent.Name);
@@ -3892,7 +3892,7 @@ public sealed class ChatViewModelLeakTests
             ],
             isComplete: true);
 
-        var configs = InvokePrivate<List<CustomAgentConfig>>(vm, "BuildCustomAgents", new object[] { catalog });
+        var configs = vm.BuildCustomAgents(catalog);
 
         // A Copilot-discovered agent becomes a delegatable subagent using its prompt body.
         var webReviewer = configs.Single(cfg => cfg.Name == "WebReviewer");

@@ -34,9 +34,11 @@ public partial class ChatViewModel
     /// from the chat, and its model would silently override the one the user picked. Those settings
     /// still apply when the same agent is delegated to as a subagent.
     /// </param>
-    private List<CustomAgentConfig> BuildCustomAgents(
+    /// <param name="nativeSubagents">Lumi's own delegation tool needs to know which personas require tool restrictions.</param>
+    internal List<CustomAgentConfig> BuildCustomAgents(
         CapabilitySnapshot? capabilities = null,
-        string? activeAgentName = null)
+        string? activeAgentName = null,
+        bool nativeSubagents = true)
     {
         var agents = new List<CustomAgentConfig>();
         var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -47,15 +49,15 @@ public partial class ChatViewModel
             : new Dictionary<Guid, string>();
         foreach (var agent in _dataStore.Data.Agents)
         {
-            // CustomAgentConfig.Tools is an SDK-wide allowlist when the agent is active, so setting
-            // it would also remove Copilot built-ins such as apply_patch. Lumi tool selection is
-            // applied only to the custom AIFunctions injected into the session below.
+            // A Lumi tool selection isn't an allowlist for Copilot's built-ins. An adapter that
+            // handles delegation itself needs the list, including an explicitly empty one.
             agents.Add(new CustomAgentConfig
             {
                 Name = agent.Name,
                 DisplayName = agent.Name,
                 Description = agent.Description,
                 Prompt = agent.SystemPrompt,
+                Tools = !nativeSubagents && agent.HasToolRestrictions ? [.. agent.ToolNames] : null,
                 Skills = !string.Equals(agent.Name, activeAgentName, StringComparison.OrdinalIgnoreCase)
                     && agent.SkillIds.Count > 0
                     ? agent.SkillIds.Where(skillNames.ContainsKey).Select(id => skillNames[id]).ToList()
@@ -102,7 +104,7 @@ public partial class ChatViewModel
                         activeAgentName,
                         StringComparison.OrdinalIgnoreCase);
 
-                    if (!isActivePersona && behavior.Tools is { } tools)
+                    if ((!isActivePersona || !nativeSubagents) && behavior.Tools is { } tools)
                         config.Tools = tools.ToList();
                     if (!isActivePersona && !string.IsNullOrWhiteSpace(behavior.Model))
                         config.Model = behavior.Model;

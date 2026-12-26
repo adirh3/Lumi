@@ -1120,7 +1120,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var prompt = previous.PromptText is { Length: > 0 } text ? text : null;
             var projectId = previous.ActiveProjectFilterId is null ? previous.GetCurrentProject()?.Id : null;
             var runOptions = previous.DraftRunOptions;
-            // An account's model is the default by now. An agent's never is, so it goes with the draft.
+            // Picking an agent for this one draft doesn't change the account default.
             var agent = previous.DraftAgentPick;
             var hasDraft = prompt is not null || projectId.HasValue || runOptions != ChatRunOptions.None || agent is not null
                 || previous.PendingAttachments.Count > 0 || previous.ReferencedChatChips.Count > 0;

@@ -115,7 +115,7 @@ internal sealed partial class RemoteCommandRouter
         switch (command.Get("setting"))
         {
             case RemoteProtocol.ChatDefaults.Model:
-                if (value is null || !settings.AvailableModels.Contains(value, StringComparer.Ordinal))
+                if (value is null || !settings.AvailableDefaultModels.Contains(value, StringComparer.Ordinal))
                     return Fail(Loc.Remote_ModelUnavailable);
                 settings.DefaultModel = value;
                 break;

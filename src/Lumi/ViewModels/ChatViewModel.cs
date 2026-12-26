@@ -2221,13 +2221,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// see zero behavioral change. Surfaces a localized "rate limited / waiting" status while
     /// blocked so the user understands why a send appears paused instead of silently hanging.
     /// </summary>
-    private async Task AcquireByokRateSlotAsync(Chat chat, CancellationToken ct)
+    private async Task AcquireByokRateSlotAsync(Chat chat, CancellationToken ct, ChatMessage? startingMessage = null)
     {
         // Resolve the selected model token the same way the send path does, then look up the
         // matching ByokModel to read its RPM limit. We don't pass the wire model id to the
         // limiter because two different wire ids could share an endpoint+key — the stable
         // ByokModel.Id is the correct per-model key.
-        var modelToken = ResolveSelectedModelForChat(chat);
+        var modelToken = AcceptedTurnModel(chat, startingMessage) ?? ResolveSelectedModelForChat(chat);
         if (!ByokConfigHelper.IsByokModel(modelToken))
             return; // Non-BYOK: GitHub's backend manages its own rate limits.
 
@@ -2332,8 +2332,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         ChatMessage? startingMessage = null)
     {
         var owner = _agentRuntimes.ForChat(chat);
-        var messageModel = owner.Capabilities.HasModelQueue ? null : startingMessage?.Model;
-        var selection = messageModel ?? ResolveSelectedModelForChat(chat);
+        var selection = AcceptedTurnModel(chat, startingMessage) ?? ResolveSelectedModelForChat(chat);
         if (owner.Id != AgentRuntimeRegistry.RuntimeId(selection))
             throw new InvalidOperationException(Loc.Get("AgentRuntime_Locked"));
         if (RuntimeBlockReason(chat, selection, ChatRunOptions.None) is { } reason)
@@ -2412,7 +2411,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             activeAgent,
             ResolveRoutedAgentName(capabilities, sdkAgentName));
 
-        var customAgents = localApi ? [] : BuildCustomAgents(capabilities, agentName);
+        var customAgents = localApi ? [] : BuildCustomAgents(capabilities, agentName, features.HasNativeSubagents);
         var skillProvider = localApi ? null : BuildLumiSkillProvider(activeAgent, capabilities);
         var customTools = localApi ? [] : BuildCustomTools(chat.Id, workDir, activeAgent, skillProvider);
         if (chat.IsCompanion)
@@ -2428,12 +2427,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // Explicitly selected Lumi skills remain preloaded in the prompt.
         var skillRoots = capabilities.SessionSkillRoots.ToList();
 
-        var selectedModel = messageModel ?? ResolveSelectedModelForChat(chat);
         // Session-discovered models negotiate their effort after open. They must not inherit
         // the default account's effort or context tier during startup.
-        var effort = features.AcceptsAccountModels ? ResolvePersistedReasoningEffortForChat(chat, selectedModel) : null;
-        var contextTier = features.AcceptsAccountModels ? ResolveSelectedContextWindowTierForChat(chat, selectedModel) : null;
-        ApplyResolvedModelSelectionToChat(chat, effort, contextWindowTier: null);
+        var (selectedModel, effort, contextTier) = features.AcceptsAccountModels
+            ? ReadTurnModelSelection(chat, startingMessage: startingMessage)
+            : new TurnModelSelection(selection, null, null);
+        if (!AgentRuntimeRegistry.Moves(chat))
+            ApplyResolvedModelSelectionToChat(chat, effort, contextWindowTier: null);
 
         // Native user input handler — wired to the existing question card UI.
         // Capture chat.Id in the closure so questions always target the owning chat,
@@ -2488,7 +2488,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         selectedModel = modelRoute.WireModelId;
-        if (modelRoute.IsByok
+        if (modelRoute.IsByok && !AgentRuntimeRegistry.Moves(chat)
             && !string.Equals(chat.LastModelUsed, modelRoute.SelectionToken, StringComparison.Ordinal))
         {
             chat.LastModelUsed = modelRoute.SelectionToken;
@@ -3924,9 +3924,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             MarkTurnAttended(targetChat.Id);
         // As in SendMessage: the saved suggestions answered the reply this message moves past.
         ClearPersistedSuggestions(targetChat);
-        // An immediate-switch agent must take the accepted pick, not one made for the next
-        // message while the first session is opening. Copilot follows its live model queue.
-        var captureModel = !service.Capabilities.HasModelQueue || hasModelOverride || hasEffortOverride;
+        // My Lumi can move to a different runtime while the session opens.
+        var captureModel = !service.Capabilities.HasModelQueue || targetChat.IsCompanion || hasModelOverride || hasEffortOverride;
         var userMsg = new ChatMessage
         {
             Role = "user",
@@ -3938,12 +3937,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ReferencedChats = WithParentOnFirstMessage(targetChat, referencedChats),
             ReplyTo = replyTo,
             Comments = comments is { Count: > 0 } ? comments : null,
-            HasExternalModelSelection = captureModel,
+            HasExternalModelSelection = hasModelOverride || hasEffortOverride,
             Model = captureModel ? modelRoute.SelectionToken : null,
             ReasoningEffort = captureModel
                 ? ResolveReasoningEffortForModel(targetChat.LastReasoningEffortUsed, modelRoute.SelectionToken)
                 : null,
-            ContextWindowTier = hasModelOverride || hasEffortOverride
+            ContextWindowTier = captureModel
                 ? ResolveSelectedContextWindowTierForChat(targetChat, modelRoute.SelectionToken)
                 : null,
             ActiveSkills = BuildSkillReferences(targetChat.ActiveSkillIds, targetChat.ActiveExternalSkillNames),
@@ -4058,7 +4057,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             _ctsSources.Remove(chatId);
 
             var runtime = GetOrCreateRuntimeState(chatId);
-            var acceptedModel = AcceptedAgentModel(userMsg);
+            var acceptedModel = AcceptedTurnModel(targetChat, userMsg);
             var needsSessionSetup = NeedsSessionSetup(targetChat, acceptedModel);
             ScheduleStoredSessionRecovery(targetChat, retainedContext);
             if (ConsumePendingSessionInvalidation(targetChat, acceptedModel))
@@ -4115,7 +4114,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             RestoreDisplayedSessionFromCache();
 
             // Setup may have normalized the saved effort against an older composer selection.
-            if (hasEffortOverride && service.Capabilities.HasModelQueue)
+            if (hasEffortOverride && service.Capabilities.HasModelQueue && !AgentRuntimeRegistry.Moves(targetChat))
                 targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
 
             modelPrompt += await BuildReferencedChatsContextAsync(userMsg, cts.Token);
@@ -4137,7 +4136,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
 
             await PrepareTurnTrackingAsync(targetChat, agent, localUserMessageCount, localAssistantMessageCount,
-                verifyWithLiveEvents: false, cts.Token);
+                verifyWithLiveEvents: false, cts.Token, startingMessage: userMsg);
             await SendPauseAwareAsync(targetChat, agent, sendOptions, cts.Token,
                 useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
                 runOptions: runOptions, startingMessage: userMsg);
@@ -4168,7 +4167,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 }
                 await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
                     verifyWithLiveEvents: true, cts.Token, retry: true);
-                if (hasEffortOverride && service.Capabilities.HasModelQueue)
+                if (hasEffortOverride && service.Capabilities.HasModelQueue && !AgentRuntimeRegistry.Moves(targetChat))
                     targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
                 await SendPauseAwareAsync(targetChat, recovered, sendOptions, cts.Token,
                     useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
@@ -4194,7 +4193,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         catch (Exception ex) when (sendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Reconnect)
         {
             var recovery = await TryRecoverTransportSendAsync(
-                targetChat, sendOptions, useStoredModelOptions: hasModelOverride || hasEffortOverride,
+                targetChat, sendOptions, userMsg, useStoredModelOptions: hasModelOverride || hasEffortOverride,
                 validateBeforeSubmit: validateBeforeSend, runOptions: runOptions);
             RestoreDisplayedSessionFromCache();
             if (recovery.Recovered)
@@ -5027,7 +5026,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         var prompt = promptText?.Trim() ?? "";
         var guardChat = CurrentChat;
-        var acceptedModel = AcceptedAgentModel(queuedMessage);
+        var acceptedModel = AcceptedTurnModel(guardChat, queuedMessage);
         var requestedModel = acceptedModel ?? (guardChat is null ? SelectedModel : ResolveSelectedModelForChat(guardChat));
         var runOptions = queuedMessage?.RunOptions
             ?? (consumeComposerPrompt ? DraftRunOptions : ChatRunOptions.None);
@@ -5454,7 +5453,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
             await PrepareTurnTrackingAsync(targetChat, agent, localUserMessageCount, localAssistantMessageCount,
-                abortedPreviousTurn, turnToken);
+                abortedPreviousTurn, turnToken, startingMessage: userMsg);
             // Don't mistake the SDK's turn-start echo for a steer being consumed.
             runtime.ExpectTurnStartUserEcho = true;
             await SendPauseAwareAsync(targetChat, agent, sendOptions, turnToken, runOptions: runOptions, startingMessage: userMsg);
@@ -5503,7 +5502,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             {
                 if (service.GetSendRecovery(retryEx) == SendRecovery.Reconnect)
                 {
-                    var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
+                    var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, userMsg, runOptions: runOptions);
                     RestoreDisplayedSessionFromCache();
                     if (recovery.Recovered)
                         return;
@@ -5519,7 +5518,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
         catch (Exception ex) when (sendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Reconnect)
         {
-            var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
+            var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, userMsg, runOptions: runOptions);
             RestoreDisplayedSessionFromCache();
             if (recovery.Recovered)
                     return;
@@ -5620,7 +5619,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
     }
 
-    private async Task<(CancellationTokenSource? TurnCts, string? FailureMessage)> TryRecoverTransportConnectionAsync(Chat chat)
+    private async Task<(CancellationTokenSource? TurnCts, string? FailureMessage)> TryRecoverTransportConnectionAsync(
+        Chat chat, ChatMessage? startingMessage)
     {
         try
         {
@@ -5633,7 +5633,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             if (!await TryReconnectAsync(_agentRuntimes.ForChat(chat).RequireService(), reconnectCts.Token))
                 return (null, Loc.Status_ConnectionRecoveryFailed);
 
-            if (!await EnsureSessionAsync(chat, reconnectCts.Token, allowCreateFallback: false))
+            if (!await EnsureSessionAsync(chat, reconnectCts.Token, allowCreateFallback: false, startingMessage: startingMessage))
                 return (null, Loc.Status_OriginalSessionUnavailable);
 
             var recoveredTurnCts = new CancellationTokenSource();
@@ -5649,6 +5649,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     private async Task<(bool Recovered, string? FailureMessage)> TryRecoverTransportSendAsync(
         Chat chat,
         MessageOptions sendOptions,
+        ChatMessage? startingMessage,
         bool useStoredModelOptions = false,
         Action? validateBeforeSubmit = null,
         ChatRunOptions runOptions = ChatRunOptions.None)
@@ -5662,7 +5663,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             pendingAssistantCount = pendingRuntime.PendingAssistantMessageCount;
         }
 
-        var (recoveredTurnCts, failureMessage) = await TryRecoverTransportConnectionAsync(chat);
+        var (recoveredTurnCts, failureMessage) = await TryRecoverTransportConnectionAsync(chat, startingMessage);
         // Use the session from cache — _activeSession may have been restored to the displayed chat
         if (recoveredTurnCts is null || CachedSession(chat.Id) is not { } recoveredSession)
             return (false, failureMessage ?? Loc.Status_ConnectionRecoveryFailed);
@@ -5684,7 +5685,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 return (false, Loc.Status_ConnectionRecoveryFailed);
             SetPendingSessionUserMessageCount(chat.Id, expected.Value);
             await SendPauseAwareAsync(chat, recoveredSession, sendOptions.Clone(), recoveredTurnCts.Token,
-                useStoredModelOptions: useStoredModelOptions, validateBeforeSubmit: validateBeforeSubmit, runOptions: runOptions);
+                useStoredModelOptions: useStoredModelOptions, validateBeforeSubmit: validateBeforeSubmit,
+                runOptions: runOptions, startingMessage: startingMessage);
             return (true, null);
         }
 
@@ -5748,12 +5750,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         => chatId.HasValue && _ctsSources.GetValueOrDefault(chatId.Value)?.IsCancellationRequested == true;
 
     private async Task PrepareTurnTrackingAsync(Chat chat, IAgentSession session, int userCount,
-        int assistantCount, bool verifyWithLiveEvents, CancellationToken ct, bool retry = false)
+        int assistantCount, bool verifyWithLiveEvents, CancellationToken ct, bool retry = false, ChatMessage? startingMessage = null)
     {
         var expected = await session.GetExpectedUserMessageCountAsync(userCount, verifyWithLiveEvents, ct);
         // Take a BYOK rate slot only on the initial send. Transport retries reuse it.
         if (!retry && session.Capabilities.AcceptsAccountModels)
-            await AcquireByokRateSlotAsync(chat, ct);
+            await AcquireByokRateSlotAsync(chat, ct, startingMessage);
         PreparePendingTurnTracking(chat, expected ?? 0, assistantCount);
     }
 
@@ -7826,7 +7828,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             localUserMessageCount = _dataStore.CountUserMessages(resendChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(resendChat);
             await PrepareTurnTrackingAsync(resendChat, agent, localUserMessageCount,
-                localAssistantMessageCount, abortedPreviousTurn, cts.Token);
+                localAssistantMessageCount, abortedPreviousTurn, cts.Token, startingMessage: newUserMsg);
             await SendPauseAwareAsync(resendChat, agent, resendOptions, cts.Token,
                 runOptions: newUserMsg.RunOptions, startingMessage: newUserMsg);
             ClearPendingExternalSkillInjections();
@@ -7886,7 +7888,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             {
                 if (resendOptions is not null && service.GetSendRecovery(retryEx) == SendRecovery.Reconnect)
                 {
-                    var recovery = await TryRecoverTransportSendAsync(targetChat, resendOptions,
+                    var recovery = await TryRecoverTransportSendAsync(targetChat, resendOptions, newUserMsg,
                         runOptions: newUserMsg.RunOptions);
                     if (recovery.Recovered)
                         return;
@@ -7900,7 +7902,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
         catch (Exception ex) when (resendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Reconnect)
         {
-            var recovery = await TryRecoverTransportSendAsync(targetChat, resendOptions,
+            var recovery = await TryRecoverTransportSendAsync(targetChat, resendOptions, newUserMsg,
                 runOptions: newUserMsg.RunOptions);
             if (recovery.Recovered)
                 return;

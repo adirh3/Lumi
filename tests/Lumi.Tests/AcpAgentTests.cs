@@ -429,19 +429,35 @@ public sealed class AcpAgentTests
             Assert.Contains(Loc.Get("AgentRuntime_EndedForApprovals", "Local"), chat.Messages.Last(message => message.ToolName is not null).ToolOutput);
             Assert.Equal("session/resume,true,ask", await SendAsync(vm, state));
             Assert.Equal("session/resume,false,review", await SendInAsync(ApprovalMode.AutoReview));
-
-            // A reply in Auto-review can't be kept from reading, so a rule about that ends it. The next one follows the rule.
-            vm.PromptText = "js{say('Half'); await sleep(60000)}js";
-            await vm.SendMessageCommand.ExecuteAsync(null);
-            await WaitFor(() => vm.Messages.Any(message => message.IsStreaming));
-            vm.CurrentChat.ApprovalRules.Add(new() { Action = ApprovalRuleAction.Never, Kind = ApprovalRuleKind.ReadFiles, Target = "secrets" });
-            await vm.ApplyApprovalPolicyAsync(vm.CurrentChat);
-            await WaitFor(() => vm.CurrentChat.Messages.Last().Content == Loc.Get("AgentRuntime_EndedForApprovals", "Local"));
-            Assert.True(vm.CurrentChat.Messages[^2] is { Content: "Half", IsInterrupted: true });
-            Assert.Equal("no,ok", await SendAsync(vm, "js{const read = path => ask({kind:'read',locations:[{path}]}); say([await read('/repo/secrets/key'), await read('/repo/a.cs')].join())}js"));
-            Assert.Single(vm.CurrentChat.Messages, message => message.Role == "error");
         }, AcpPeer.Service(strict: () => strict++));
     }
+
+    [SkippableTheory]
+    [InlineData(ApprovalRuleAction.Never)]
+    [InlineData(ApprovalRuleAction.Ask)]
+    public Task ANewReadRuleStopsAnAgentThatCannotEnforceItUntilRestart(ApprovalRuleAction action) => WithPeerAsync(async (vm, data) =>
+    {
+        data.Settings.DefaultApprovalMode = ApprovalMode.AutoReview;
+        vm.PromptText = "js{say('Half'); await sleep(60000)}js";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        await WaitFor(() => vm.Messages.Any(message => message.IsStreaming));
+        var chat = vm.CurrentChat!;
+        chat.ApprovalRules.Add(new() { Action = action, Kind = ApprovalRuleKind.ReadFiles, Target = "secrets" });
+        await vm.ApplyApprovalPolicyAsync(chat);
+        Assert.Null(vm.CachedSession(chat.Id));
+        await WaitFor(() => chat.Messages.Last().Content == Loc.Get("AgentRuntime_EndedForApprovals", "Local"));
+        Assert.True(chat.Messages[^2] is { Content: "Half", IsInterrupted: true });
+        vm.PromptText = "js{const read = path => ask({kind:'read',locations:[{path}]}); say([await read('/repo/secrets/key'), await read('/repo/a.cs')].join())}js";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        if (action == ApprovalRuleAction.Ask)
+        {
+            await WaitFor(() => vm.HasPendingPermissionRequests);
+            await Assert.Single(vm.PendingPermissionRequests).DenyCommand.ExecuteAsync(null);
+        }
+        await SettleAsync(vm);
+        Assert.Equal("no,ok", chat.Messages.Last().Content);
+        Assert.Single(chat.Messages, message => message.Role == "error");
+    }, AcpPeer.Service(strict: static () => { }));
 
     [SkippableTheory]
     [InlineData(ApprovalMode.AutoReview, "session/new,true,ask", ApprovalMode.AskFirst)]
@@ -800,6 +816,54 @@ public sealed class AcpAgentTests
         Assert.Equal("xhigh", chat.LastReasoningEffortUsed);
     }, AcpPeer.Service());
 
+    [Fact]
+    public Task ThePhoneCanChooseAnAvailableAgentAsTheDefaultWithoutChangingTheAccountModel() =>
+        WithMainAsync(new(), async (main, store) =>
+        {
+            main.SettingsVM.UpdateAvailableModels(["gpt-6-luna"]);
+            main.SettingsVM.DefaultModel = "gpt-6-luna";
+            var router = new RemoteCommandRouter(store, main);
+            Task<RemoteCommandResult> SetAsync(string model) => router.ExecuteAsync(
+                new RemoteCommand(RemoteProtocol.Actions.SetChatDefault).With("setting", "model").With("value", model), CancellationToken.None);
+            var settings = RemoteProjector.BuildSnapshot(store, main, main.ChatVM.NewChatModels, scoped: true).Settings;
+            Assert.Contains("agent:local:pro", settings.DefaultModelChoices);
+            Assert.False((await SetAsync("agent:local:retired")).Ok);
+            Assert.True((await SetAsync("agent:local:pro")).Ok);
+            Assert.Equal(("agent:local:pro", "gpt-6-luna"), (main.SettingsVM.DefaultModel, main.SettingsVM.PreferredModel));
+            Assert.True((await SetAsync("gpt-6-luna")).Ok);
+            Assert.Equal("gpt-6-luna", main.SettingsVM.DefaultModel);
+        });
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AQueuedAgentMessageKeepsItsModelAndEffortUntilItRuns(bool phone) => WithPeerAsync(async (vm, _) =>
+    {
+        await vm.RefreshModelCatalogCommand.ExecuteAsync(null);
+        vm.SelectedModel = "agent:local:flash";
+        await SendAsync(vm, "Hello");
+        var chat = vm.CurrentChat!;
+        vm.PromptText = "js{say('Working'); await sleep(1000); say(' done')}js";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        await WaitFor(() => vm.Messages.Any(message => message.IsStreaming));
+        vm.SelectedQuality = Loc.Quality_XHigh;
+        const string report = "js{say(state.model+':'+state.effort)}js";
+        if (phone)
+            Assert.True(vm.QueueExternalMessage(chat, report, "Phone"));
+        else
+        {
+            vm.PromptText = report;
+            await vm.QueueMessageCommand.ExecuteAsync(null);
+        }
+        // A stored queue carries only persisted message fields.
+        chat.WaitingSends = ChatStorageJson.DeserializeChat(ChatStorageJson.SerializeChat(chat)).WaitingSends;
+        vm.SelectedModel = "agent:local:pro";
+        vm.SelectedQuality = Loc.Quality_Medium;
+        await SettleAsync(vm);
+        Assert.Equal("flash:xhigh", chat.Messages.Last().Content);
+        Assert.Equal("pro:medium", await SendAsync(vm, report));
+    });
+
     [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]
@@ -844,6 +908,21 @@ public sealed class AcpAgentTests
             Assert.Equal(("Not sent yet", "agent:local:pro"), (main.ChatVM.PromptText, main.ChatVM.SelectedModel));
             Assert.Equal(Loc.Quality_XHigh, main.ChatVM.SelectedQuality);
             Assert.Equal("gpt-6-luna", data.Settings.PreferredModel);
+        });
+    }
+
+    [Fact]
+    public Task AnUntouchedNewChatFollowsADefaultChangedWhileAnotherChatIsOpen()
+    {
+        var other = new Chat { LastModelUsed = "gpt-6-luna", Messages = [new() { Role = "user", Content = "Existing" }] };
+        var data = new AppData { Settings = new() { PreferredModel = "gpt-6-luna", DefaultAgentModel = "agent:local:pro" }, Chats = [other] };
+        return WithMainAsync(data, async (main, _) =>
+        {
+            Assert.Equal("agent:local:pro", main.ChatVM.SelectedModel);
+            await main.OpenChatByIdAsync(other.Id);
+            main.SettingsVM.DefaultModel = "gpt-6-luna";
+            main.NewChatCommand.Execute(null);
+            Assert.Equal("gpt-6-luna", main.ChatVM.SelectedModel);
         });
     }
 
@@ -1389,6 +1468,22 @@ public sealed class AcpAgentTests
         Assert.Equal(["Hm", "Looking.", "Twelve."], run.RunEntries.Select(entry => entry.Text));
         Assert.Equal(run.ToolCallId, Assert.Single(chat.Messages, message => message.ToolName == AcpToolCall.Shell).ParentToolCallId);
         Assert.False(chat.IsSessionActive);
+    });
+
+    [SkippableFact]
+    public Task AnAgentCannotDelegateToALumiPersonaWhoseToolsItCannotRestrict() => WithPeerAsync(async (vm, data) =>
+    {
+        data.Agents.AddRange([
+            new() { Name = "Planner", Description = "Plans" },
+            new() { Name = "Reader", ToolNames = ["lumi_fetch"] },
+            new() { Name = "Writer", HasExplicitToolSelection = true }
+        ]);
+        var roster = await SendAsync(vm, "js{say((await mcp('tools/list')).tools.find(t=>t.name==='task').description)}js");
+        Assert.Contains("- Planner: Plans", roster);
+        Assert.DoesNotContain("Reader", roster);
+        Assert.DoesNotContain("Writer", roster);
+        Assert.Contains("There is no agent called", await SendAsync(vm,
+            "js{say(await call('task',{agent_type:'Reader',description:'Read',prompt:'Hello'}))}js"));
     });
 
     [SkippableFact]

@@ -104,11 +104,10 @@ public partial class ChatViewModel : IContinuation
             while (true)
             {
                 await runtime.PauseGate.WaitAsync(cancellationToken);
-                // A queued switch follows the live picker. An immediate switch uses the model
-                // and effort of the accepted message, even if the next draft has changed.
+                // A queued switch follows the live picker only within this runtime.
                 TurnModelSelection? selection = session.Capabilities.HasModelQueue
-                    ? ReadTurnModelSelection(chat, useStoredModelOptions) : null;
-                bool PickChanged() => selection.HasValue && selection.Value != ReadTurnModelSelection(chat, useStoredModelOptions);
+                    ? ReadTurnModelSelection(chat, useStoredModelOptions, startingMessage) : null;
+                bool PickChanged() => selection.HasValue && selection.Value != ReadTurnModelSelection(chat, useStoredModelOptions, startingMessage);
                 var ready = true;
                 if (selection is { } pick)
                     ready = await PrepareSessionModelForTurnAsync(chat, session, pick, cancellationToken);
@@ -131,8 +130,7 @@ public partial class ChatViewModel : IContinuation
                     continue;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                var appliedModel = session.Capabilities.HasModelQueue ? null : runtime.ActiveModelId;
-                if (!IsCachedSessionReadyForUse(chat.Id, appliedModel))
+                if (!IsCachedSessionReadyForUse(chat.Id, selection?.Model ?? runtime.ActiveModelId))
                     throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
                 if (selection?.Model is { Length: > 0 } model)
                     runtime.ActiveModelId = model;

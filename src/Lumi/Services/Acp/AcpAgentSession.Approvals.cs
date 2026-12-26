@@ -75,6 +75,13 @@ internal sealed partial class AcpAgentSession
         return Task.CompletedTask;
     }
 
+    public bool TryUpdateAskLayer(ManagedSettings? layer)
+    {
+        lock (_gate)
+            _approvals.SetAskLayer(layer);
+        return true;
+    }
+
     public async Task ConfigurePermissionsAsync(bool fullAccess, bool allowReads, PermissionRulesSet rules, CancellationToken ct)
     {
         lock (_gate)

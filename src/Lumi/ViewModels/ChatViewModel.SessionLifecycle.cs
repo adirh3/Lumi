@@ -1312,7 +1312,7 @@ public partial class ChatViewModel
                         if (startsContinuation)
                             turnModelId = null;
                         runtime.PendingReplyAttention = null;
-                        var appliedModel = agent.Capabilities.HasModelQueue ? null : runtime.ActiveModelId;
+                        var appliedModel = agent.Capabilities.HasModelQueue && !AgentRuntimeRegistry.Moves(chat) ? null : runtime.ActiveModelId;
                         turnModelId = CaptureTurnModelId(turnModelId, appliedModel ?? AccountModel(ResolveSelectedModelForChat(chat)));
                         MarkRuntimeActive(runtime, Loc.Status_Thinking);
                         if (IsAuthoritativeSession() && isTopLevelTurnStart)

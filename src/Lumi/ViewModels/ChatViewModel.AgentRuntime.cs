@@ -130,8 +130,9 @@ public partial class ChatViewModel
     private string? StoredAgentEffort => CurrentChat is { } chat && AgentRuntimeRegistry.IsAgentModel(chat.LastModelUsed)
         ? chat.LastReasoningEffortUsed : _draftAgentEffort;
 
-    /// <summary>The agent's model a new chat would start on, with its effort.</summary>
+    /// <summary>Only a draft-specific pick is parked. An inherited default follows Settings.</summary>
     internal (string Model, string? Effort)? DraftAgentPick => CurrentChat is null && AgentRuntimeRegistry.IsAgentModel(SelectedModel)
+        && (SelectedModel != _dataStore.Data.Settings.DefaultAgentModel || _draftAgentEffort is not null)
         ? (SelectedModel!, SelectedAgentEffort) : null;
 
     private string? SelectedAgentEffort =>

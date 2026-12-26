@@ -194,8 +194,9 @@ option, event and result types.
   `CopilotSessionId`; others use `agent:<runtime>[:<model>]` picker IDs and save
   `AgentRuntimeId` and `AgentSessionId`.
 - My Lumi is one chat for good, so it goes along with its model
-  (`AgentRuntimeRegistry.Moves`). Once its reply is over, its next message lets go of the
-  old session and opens one on the other agent, which is told its latest bubbles
+  (`AgentRuntimeRegistry.Moves`). A message already accepted stays with its runtime,
+  even during setup. Its next message lets go of the old session and opens one
+  on the other agent, which is told its latest bubbles
   (`ReadCompanionHandoverAsync`). Older ones it knows only through its memories.
 - A chat that another program starts (`lumi ask`, `lumi acp`, HTTP) runs on the default
   agent only in a project the user shared, and only if the agent asks before it reads as
@@ -203,13 +204,14 @@ option, event and result types.
   chat has no tools but its own, and an agent's can't be taken away, so it stays on
   `PreferredModel`.
 - Agents' models are offered wherever a new chat picks one: the composer, starters
-  and paired phones (`ChatViewModel.NewChatModels`). They are read when one of those
-  is about to show them (`RefreshAgentModelsAsync`).
+  and paired phones (`ChatViewModel.NewChatModels`). The phone's Chat defaults lists
+  and accepts the same available models as Settings (`SettingsViewModel.AvailableDefaultModels`),
+  not retired picks a chat remembers. The agents' models are read when one of
+  those pickers is about to show them (`RefreshAgentModelsAsync`).
 - An agent without a model queue uses the model and effort of the accepted message,
-  even when a phone's send waits for background work or session setup. A later pick
-  is for the next message. Pause
-  and Steer now follow the running session (`RemoteChatStatus.RuntimeCanPause`,
-  `RemoteQueuedMessage.CanSteerNow`), not the next pick.
+  even after a saved queue is reloaded (`AcceptedTurnModel`). A later pick is for
+  the next message. Pause and Steer now follow the running session
+  (`RemoteChatStatus.RuntimeCanPause`, `RemoteQueuedMessage.CanSteerNow`), not the next pick.
 - New chats can start on an agent too (`UserSettings.DefaultAgentModel`, chosen in
   Settings or when an agent is connected), and My Lumi follows it until it has a model of
   its own (`MyLumiModel`). `PreferredModel` stays Copilot's or a model account's.
@@ -260,8 +262,9 @@ after a window went away.
 
 Claude's `Grep` and `Glob` can read a whole folder. A Never or Always ask rule for
 something inside it applies to the search too, since the CLI cannot exclude that path.
-A relative restriction can match anywhere under the starting folder. If a running
-CLI needs stricter startup settings to honor a new file rule, Lumi stops that turn.
+A relative restriction can match anywhere under the starting folder. ACP applies
+Always ask changes live (`TryUpdateAskLayer`); Copilot still takes them at startup.
+If a running CLI needs stricter startup settings to honor a new file rule, Lumi stops that turn.
 
 Three things about sub-agents differ from Copilot's. An agent written to have only
 some tools isn't offered as one, because nothing keeps a CLI's own tools from it. One

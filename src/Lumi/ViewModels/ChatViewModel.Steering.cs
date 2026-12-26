@@ -15,14 +15,9 @@ public partial class ChatViewModel
     // UI-thread only. Entries remain pending until the agent consumes the steer or the turn terminates.
     private readonly Dictionary<Guid, List<ChatMessageViewModel>> _pendingSteerConfirmations = new();
 
-    // Unlike a Copilot override, an agent pick travels with the turn without moving the picker back.
-    private static string? AcceptedAgentModel(ChatMessage? message) =>
-        message is { HasExternalModelSelection: true } && AgentRuntimeRegistry.IsAgentModel(message.Model)
-            ? message.Model : null;
-
     private void RestoreQueuedExternalModelSelection(Chat chat, ChatMessage? message)
     {
-        if (message is not { HasExternalModelSelection: true } || AcceptedAgentModel(message) is not null
+        if (message is not { HasExternalModelSelection: true } || AcceptedTurnModel(chat, message) is not null
             || !chat.Messages.Contains(message))
             return;
 

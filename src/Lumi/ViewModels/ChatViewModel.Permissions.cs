@@ -246,7 +246,7 @@ public partial class ChatViewModel : IApprovalsWaiting
         ResolveApprovalMode(chat).Mode, withoutReviewer: capabilities.AcceptsAccountModels && _dataStore.Data.Settings.UseBYOKOnly
             || !capabilities.ReviewerFollowsRules && EffectiveApprovalRules(chat).Any(static rule => rule.Action != ApprovalRuleAction.Allow));
 
-    /// <summary>Always-ask rules are fixed for a session's life, so it can have others than the chat has by now.</summary>
+    /// <summary>A session with startup-only Always-ask rules can have others than the chat has by now.</summary>
     private bool HasCurrentAskLayer(Chat chat)
         => !_sessionAskLayers.TryGetValue(chat.Id, out var applied) || applied == ApprovalPolicy.AskLayerSignature(
             _sessionMcpPlans.TryGetValue(chat.Id, out var plan) ? BuildApprovalAskLayer(chat, plan) : null);
@@ -306,6 +306,13 @@ public partial class ChatViewModel : IApprovalsWaiting
             return;
         try
         {
+            // A host enforcing Ask itself needs the new layer before it checks whether the live process can honor it.
+            if (!HasCurrentAskLayer(chat) && _sessionMcpPlans.TryGetValue(chat.Id, out var plan))
+            {
+                var layer = BuildApprovalAskLayer(chat, plan);
+                if (session.TryUpdateAskLayer(layer))
+                    _sessionAskLayers[chat.Id] = ApprovalPolicy.AskLayerSignature(layer);
+            }
             await ApplyNativeApprovalPolicyAsync(session, chat, CancellationToken.None);
         }
         catch (Exception error) when (!_isDisposed)

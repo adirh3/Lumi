@@ -13,6 +13,8 @@ internal sealed record AgentCapabilities
 {
     /// <summary>Finds the project's and the user's Copilot skills, agents and connectors by itself.</summary>
     public bool DiscoversConfiguration { get; init; }
+    /// <summary>Runs the custom-agent roster itself, interpreting Tools as an SDK-wide allowlist.</summary>
+    public bool HasNativeSubagents { get; init; }
     /// <summary>Cuts its own history back to a message, and can put files back with it. Otherwise an edit starts a new session.</summary>
     public bool CanRewind { get; init; }
     public bool CanPause { get; init; }
@@ -41,7 +43,7 @@ internal sealed record AgentCapabilities
     public static readonly AgentCapabilities Unavailable = new();
     public static readonly AgentCapabilities Copilot = new()
     {
-        DiscoversConfiguration = true, CanRewind = true, CanPause = true, CanSteer = true, CanResume = true, CanFork = true,
+        DiscoversConfiguration = true, HasNativeSubagents = true, CanRewind = true, CanPause = true, CanSteer = true, CanResume = true, CanFork = true,
         HasRunOptions = true, HasSandbox = true, AsksBeforeReading = true, PersistsOnCreate = true, AcceptsAccountModels = true, HasModelQueue = true,
         HasBackgroundTasks = true, KeepsWorkOnReopen = true, HasContextManagement = true, ReviewerFollowsRules = true, SupportsImages = true,
         HasIsolatedHelpers = true
@@ -166,6 +168,8 @@ internal interface IAgentSession : IAsyncDisposable
     Task<PermissionsSetModeResult> SetPermissionModeAsync(PermissionMode mode, CancellationToken ct) =>
         throw new NotSupportedException();
     Task ResetApprovalsAsync(CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>False when the runtime can take Always-ask rules only at startup.</summary>
+    bool TryUpdateAskLayer(ManagedSettings? layer) => false;
     Task ConfigurePermissionsAsync(bool fullAccess, bool allowReads, PermissionRulesSet rules, CancellationToken ct) =>
         throw new NotSupportedException();
     Task<PendingPermissionRequestList> PendingPermissionsAsync(CancellationToken ct) => throw new NotSupportedException();

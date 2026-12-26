@@ -196,8 +196,10 @@ same program and arguments. If the agent can't reopen a conversation, Lumi gives
 the earlier messages with your next one.
 
 External agents support **Stop** rather than **Pause**. If an agent can't take a
-message during a reply, the message waits in the queue. Switching a new draft to an
-agent without strategies keeps the draft and clears the strategy.
+message during a reply, the message waits in the queue. Queued messages keep the
+agent model and reasoning effort you chose when you sent them. You can also choose
+an agent as the default for new chats from **Chat defaults** on your phone.
+Switching a new draft to an agent without strategies keeps the draft and clears the strategy.
 
 You can ask a chat to delegate to an enabled model from any of your connected
 accounts. The parent keeps its selected model; the subagent can use another
