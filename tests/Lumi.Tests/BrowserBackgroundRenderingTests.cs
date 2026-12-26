@@ -829,12 +829,6 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             Assert.False(browser.Controller!.IsVisible);
             shell.Chat.OpenLiveBrowserCommand.Execute(null);
             var phone = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
-            await WaitUntilAsync(() => phone.HasError, TimeSpan.FromSeconds(5), "Missing browser consent was not explained.");
-            Assert.Contains("Settings", phone.Error);
-            Assert.False(browser.HasLiveView);
-            var device = Assert.Single(store.SnapshotRemotePairedDevices());
-            Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
-            phone.RetryCommand.Execute(null);
             await WaitUntilAsync(() => phone.HasPicture || phone.HasError, TimeSpan.FromSeconds(15), "No first frame.");
             Assert.True(phone.HasPicture, phone.Error);
             Assert.True(browser.HasLiveView);
@@ -887,8 +881,15 @@ public sealed class BrowserBackgroundRenderingTests(NativeWindowTestSession sess
             using var ended = await http.GetAsync(download, deadline.Token);
             Assert.Equal(HttpStatusCode.NotFound, ended.StatusCode);
 
+            var device = Assert.Single(store.SnapshotRemotePairedDevices());
+            Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, false));
             shell.Chat.OpenLiveBrowserCommand.Execute(null);
             phone = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            await WaitUntilAsync(() => phone.HasError, TimeSpan.FromSeconds(5), "Missing browser consent was not explained.");
+            Assert.Contains("Settings", phone.Error);
+            Assert.False(browser.HasLiveView);
+            Assert.True(await server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
+            phone.RetryCommand.Execute(null);
             await WaitUntilAsync(() => phone.HasPicture, TimeSpan.FromSeconds(10), "No frame on reopen.");
             var open = browser.GetLiveView(Assert.Single(store.SnapshotRemotePairedDevices()));
             Assert.NotNull(open);

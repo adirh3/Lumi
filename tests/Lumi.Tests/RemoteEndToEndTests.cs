@@ -324,7 +324,7 @@ public sealed class RemoteEndToEndTests
 
 #if WINDOWS
     [Fact]
-    public Task LiveBrowserGrantsAreOptInOriginBoundAndSingleUse() => RunAsync(async rig =>
+    public Task LiveBrowserGrantsDefaultOnForPhonesAndAreOriginBoundAndSingleUse() => RunAsync(async rig =>
     {
         var chat = new Chat { Title = "Only this chat", Messages = [new() { Role = "user", Content = "Sample" }] };
         rig.DataStore.Data.Chats.Add(chat);
@@ -337,6 +337,9 @@ public sealed class RemoteEndToEndTests
         await PairAsync(rig);
         http.DefaultRequestHeaders.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
         http.DefaultRequestHeaders.Add("Origin", rig.BaseUrl);
+        var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+        Assert.True(device.AllowLiveBrowser);
+        Assert.True(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, false));
         using var unapproved = await http.PostAsync(url, null);
         Assert.Equal(HttpStatusCode.Forbidden, unapproved.StatusCode);
         using var upload = new HttpRequestMessage(HttpMethod.Post,
@@ -348,7 +351,6 @@ public sealed class RemoteEndToEndTests
         upload.Headers.ExpectContinue = true;
         using var missingField = await http.SendAsync(upload, HttpCompletionOption.ResponseHeadersRead);
         Assert.Equal(HttpStatusCode.Conflict, missingField.StatusCode);
-        var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
         Assert.False(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt.AddSeconds(-1), true));
         Assert.True(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
         rig.DataStore.Data.Settings.RemoteAllowInsecureLan = true;
@@ -383,6 +385,16 @@ public sealed class RemoteEndToEndTests
         await Assert.ThrowsAsync<WebSocketException>(() => duplicate.ConnectAsync(endpoint, deadline.Token));
         Assert.True(await rig.Server.RevokeDeviceAsync(device.DeviceId));
         await WaitAsync(() => !browser.HasLiveView, "the live view to stop when the phone is unpaired");
+    });
+
+    [Fact]
+    public Task LiveBrowserStaysOffWhenTheSamePhonePairsAgainAfterOptingOut() => RunAsync(async rig =>
+    {
+        Assert.True((await rig.Client.PairAsync(rig.BaseUrl, rig.Server.BeginPairing(), default)).Ok);
+        var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
+        Assert.True(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, false));
+        Assert.True((await rig.Client.PairAsync(rig.BaseUrl, rig.Server.BeginPairing(), default)).Ok);
+        Assert.False(Assert.Single(rig.DataStore.SnapshotRemotePairedDevices()).AllowLiveBrowser);
     });
 #endif
 
@@ -1802,6 +1814,7 @@ public sealed class RemoteEndToEndTests
         Assert.True((await client.HelloAsync(rig.BaseUrl, default))!.IsPaired);
         var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
         Assert.True(device.IsComputer);
+        Assert.False(device.AllowLiveBrowser);
         Assert.False(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
         rig.Main.SettingsVM.RefreshRemoteState(DateTimeOffset.UtcNow);
         Assert.False(Assert.Single(rig.Main.SettingsVM.RemoteDevices).ShowLiveBrowser);
@@ -1980,8 +1993,6 @@ public sealed class RemoteEndToEndTests
             var chat = Assert.Single(rig.DataStore.Data.Chats);
             Assert.True(await rig.Main.OpenChatByIdAsync(chat.Id));
             var tab = rig.Main.ChatVM.GetOrCreateBrowserService(chat.Id);
-            var device = Assert.Single(rig.DataStore.SnapshotRemotePairedDevices());
-            Assert.True(await rig.Server.SetBrowserAccessAsync(device.DeviceId, device.PairedAt, true));
             shell.Chat.Reset(chat.Id, chat.Title);
             shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.Id, HasBrowser = true });
             shell.Chat.OpenLiveBrowserCommand.Execute(null);
