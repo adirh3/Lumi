@@ -1402,6 +1402,7 @@ public partial class ChatViewModel
 
     partial void OnCurrentChatChanged(Chat? value)
     {
+        _pickedDraftAgent = false;
         _draftAgentEffort = null;
         if (HasAgentChoices(value) || HasAgentChoices(_currentChatTitleSource))
             RebuildModelOptions();

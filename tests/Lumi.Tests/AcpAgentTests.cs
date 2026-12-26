@@ -828,10 +828,15 @@ public sealed class AcpAgentTests
             var settings = RemoteProjector.BuildSnapshot(store, main, main.ChatVM.NewChatModels, scoped: true).Settings;
             Assert.Contains("agent:local:pro", settings.DefaultModelChoices);
             Assert.False((await SetAsync("agent:local:retired")).Ok);
+            main.ChatVM.SelectedModel = "agent:local:pro";
+            main.ChatVM.SelectedQuality = Loc.Quality_XHigh;
+            main.ChatVM.PromptText = "Keep this on Pro";
             Assert.True((await SetAsync("agent:local:pro")).Ok);
             Assert.Equal(("agent:local:pro", "gpt-6-luna"), (main.SettingsVM.DefaultModel, main.SettingsVM.PreferredModel));
             Assert.True((await SetAsync("gpt-6-luna")).Ok);
             Assert.Equal("gpt-6-luna", main.SettingsVM.DefaultModel);
+            Assert.Equal(("agent:local:pro", Loc.Quality_XHigh, "Keep this on Pro"),
+                (main.ChatVM.SelectedModel, main.ChatVM.SelectedQuality, main.ChatVM.PromptText));
         });
 
     [SkippableTheory]

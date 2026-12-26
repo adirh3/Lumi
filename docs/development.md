@@ -206,8 +206,10 @@ option, event and result types.
 - Agents' models are offered wherever a new chat picks one: the composer, starters
   and paired phones (`ChatViewModel.NewChatModels`). The phone's Chat defaults lists
   and accepts the same available models as Settings (`SettingsViewModel.AvailableDefaultModels`),
-  not retired picks a chat remembers. The agents' models are read when one of
-  those pickers is about to show them (`RefreshAgentModelsAsync`).
+  not retired picks a chat remembers. Its model sheet asks for the agents' models
+  without requesting the launchpad (`refreshAgentModels=true` on the snapshot),
+  and updates as they arrive without clearing the search. A draft that inherits its
+  agent follows a new default; an explicit choice stays with the draft (`DraftAgentPick`).
 - An agent without a model queue uses the model and effort of the accepted message,
   even after a saved queue is reloaded (`AcceptedTurnModel`). A later pick is for
   the next message. Pause and Steer now follow the running session

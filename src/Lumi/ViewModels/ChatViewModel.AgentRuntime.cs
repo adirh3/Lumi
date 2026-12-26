@@ -13,6 +13,7 @@ public partial class ChatViewModel
     private readonly AgentRuntimeRegistry _agentRuntimes;
     private readonly List<IDisposable> _runtimeObservers = [];
     private readonly Dictionary<string, AgentEfforts> _agentEfforts = new(StringComparer.Ordinal);
+    private bool _pickedDraftAgent;
     private string? _draftAgentEffort;
 
     private AgentCapabilities CapabilitiesFor(Chat? chat, string? selection = null)
@@ -79,7 +80,7 @@ public partial class ChatViewModel
     /// <summary>A new chat nobody said anything in starts on the new default.</summary>
     internal void OnDefaultModelChanged()
     {
-        if (CurrentChat is null)
+        if (CurrentChat is null && DraftAgentPick is null)
             RestoreDefaultModelSelection();
     }
 
@@ -132,7 +133,7 @@ public partial class ChatViewModel
 
     /// <summary>Only a draft-specific pick is parked. An inherited default follows Settings.</summary>
     internal (string Model, string? Effort)? DraftAgentPick => CurrentChat is null && AgentRuntimeRegistry.IsAgentModel(SelectedModel)
-        && (SelectedModel != _dataStore.Data.Settings.DefaultAgentModel || _draftAgentEffort is not null)
+        && (_pickedDraftAgent || _draftAgentEffort is not null)
         ? (SelectedModel!, SelectedAgentEffort) : null;
 
     private string? SelectedAgentEffort =>

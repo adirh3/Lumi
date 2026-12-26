@@ -440,12 +440,21 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
     /// Fetches the snapshot. Sections named in <paramref name="known"/> at their current version
     /// come back empty and are listed in <see cref="RemoteSnapshot.UnchangedSections"/>.
     /// </summary>
-    public async Task<RemoteSnapshot?> GetSnapshotAsync(
+    public Task<RemoteSnapshot?> GetSnapshotAsync(
         IReadOnlyDictionary<string, string>? known,
         CancellationToken cancellationToken,
-        RemoteEventSubscription? scope = null)
+        RemoteEventSubscription? scope = null) =>
+        GetSnapshotAsync(known, cancellationToken, scope, refreshAgentModels: false);
+
+    internal async Task<RemoteSnapshot?> GetSnapshotAsync(
+        IReadOnlyDictionary<string, string>? known,
+        CancellationToken cancellationToken,
+        RemoteEventSubscription? scope,
+        bool refreshAgentModels)
     {
         var query = new List<string>();
+        if (refreshAgentModels)
+            query.Add("refreshAgentModels=true");
         if (scope is { ScopedPayloads: true })
         {
             query.Add("scoped=true");

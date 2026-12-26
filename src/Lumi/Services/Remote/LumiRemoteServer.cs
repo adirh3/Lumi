@@ -1282,11 +1282,16 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     {
         var scoped = context.Request.QueryValue("scoped") == "true";
         var snapshot = await Dispatcher.UIThread.InvokeAsync(() =>
-            RemoteProjector.BuildSnapshot(_dataStore, _main, _main.ChatVM.NewChatModels,
+        {
+            // The default model picker requests the models without the launchpad. Changes follow on the stream.
+            if (context.Request.QueryValue("refreshAgentModels") == "true")
+                _ = _main.ChatVM.RefreshAgentModelsAsync();
+            return RemoteProjector.BuildSnapshot(_dataStore, _main, _main.ChatVM.NewChatModels,
                 includeChatList: !scoped || context.Request.QueryValue("chats") == "true",
                 scoped: scoped,
                 includeLaunchpad: context.Request.QueryValue("launchpad") == "true",
-                libraryCatalogOnly: scoped && context.Request.QueryValue("library") != "true"));
+                libraryCatalogOnly: scoped && context.Request.QueryValue("library") != "true");
+        });
         RemoteContentVersions.ApplySectionVersions(
             snapshot,
             RemoteProtocol.SnapshotSections.ParseKnown(context.Request.QueryValue("known")));

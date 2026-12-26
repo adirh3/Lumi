@@ -571,6 +571,9 @@ public partial class ChatViewModel
 
     partial void OnSelectedModelChanged(string? value)
     {
+        // By the time another device changes the default it is too late to compare against the old one.
+        _pickedDraftAgent = CurrentChat is null && AgentRuntimeRegistry.IsAgentModel(value)
+            && (!_suppressModelSelectionSideEffects || value != _dataStore.Data.Settings.DefaultAgentModel);
         if (!_suppressModelSelectionSideEffects && CurrentChat is { } bound && !AgentRuntimeRegistry.CanSelect(bound, value))
         {
             ApplyModelSelection(bound.LastModelUsed, bound.LastReasoningEffortUsed, bound.LastContextWindowTierUsed);

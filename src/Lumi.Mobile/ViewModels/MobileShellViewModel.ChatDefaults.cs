@@ -70,6 +70,11 @@ public sealed partial class MobileShellViewModel
             _chatDefaultChoices = [];
             NotifyChatDefaultChoices();
         }
+        else if (IsChatDefaultSheetOpen && IsChatDefaultModelPicker)
+        {
+            _chatDefaultChoices = DefaultModelChoices(settings);
+            NotifyChatDefaultChoices();
+        }
 
         OnPropertyChanged(nameof(HasChatDefaults));
         if (IsDesktopHub && hadDefaults != HasChatDefaults)
@@ -80,6 +85,18 @@ public sealed partial class MobileShellViewModel
         OnPropertyChanged(nameof(ChatDefaultQuality));
         OnPropertyChanged(nameof(ChatDefaultResponseDetail));
         OnPropertyChanged(nameof(ChatDefaultFollowUps));
+    }
+
+    private ChatDefaultChoice[] DefaultModelChoices(RemoteSettings settings)
+    {
+        var models = settings.ModelOptions.ToDictionary(option => option.Model, StringComparer.OrdinalIgnoreCase);
+        return Chat.PickerModels(settings.DefaultModelChoices).Select(model =>
+        {
+            var option = models.GetValueOrDefault(model);
+            var hint = string.Join(" · ", new[] { option?.ProviderName, option?.Status }.OfType<string>());
+            return new ChatDefaultChoice(Defaults.Model, model, Chat.PickerModelName(model),
+                Chat.IsPickerModel(model, settings.PreferredModel), hint);
+        }).ToArray();
     }
 
     [RelayCommand]
@@ -94,14 +111,7 @@ public sealed partial class MobileShellViewModel
         {
             case Defaults.Model:
                 ChatDefaultPickerTitle = Strings.Get("ChatDefaultsModel");
-                var models = current.ModelOptions.ToDictionary(option => option.Model, StringComparer.OrdinalIgnoreCase);
-                _chatDefaultChoices = Chat.PickerModels(current.DefaultModelChoices).Select(model =>
-                {
-                    var option = models.GetValueOrDefault(model);
-                    var hint = string.Join(" · ", new[] { option?.ProviderName, option?.Status }.OfType<string>());
-                    return new ChatDefaultChoice(Defaults.Model, model, Chat.PickerModelName(model),
-                        Chat.IsPickerModel(model, defaultModel), hint);
-                }).ToArray();
+                _chatDefaultChoices = DefaultModelChoices(current);
                 break;
             case Defaults.Quality:
                 ChatDefaultPickerTitle = Strings.Get("ChatDefaultsModelEffort");
@@ -134,6 +144,8 @@ public sealed partial class MobileShellViewModel
         ChatDefaultError = "";
         NotifyChatDefaultChoices();
         IsChatDefaultSheetOpen = true;
+        if (IsChatDefaultModelPicker && current.DefaultModelChoices.Any(static model => MobileChatViewModel.AgentOf(model) is not null))
+            _ = RefreshSnapshotAsync(catalogsOnly: true, refreshAgentModels: true);
     }
 
     private static string ResponseDetailLabel(string? detail) => detail switch

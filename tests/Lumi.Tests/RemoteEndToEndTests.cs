@@ -6256,6 +6256,33 @@ public sealed class RemoteEndToEndTests
     }, agent: new AgentRuntime("local", "Local", new Lumi.Services.Acp.AcpAgentService("must-not-start") { Catalog = AcpAgentTests.ProCatalog() }));
 
     [Fact]
+    public Task PhoneChatDefaultsDiscoverNamedAgentModelsWithoutOpeningANewChat()
+    {
+        var models = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var service = new Lumi.Services.Acp.AcpAgentService("must-not-start") { Catalog = AcpAgentTests.ProCatalog(models.Task) };
+        return RunAsync(async rig =>
+        {
+            await PairAsync(rig);
+            var phone = rig.Shell;
+            await WaitAsync(() => phone.HasChatDefaultModels, "the default model catalog");
+            phone.SelectPlace(MobilePlace.Settings);
+            phone.OpenSettingsSectionCommand.Execute(nameof(SettingsSection.ChatDefaults));
+            long SnapshotBytes() => rig.Client.Stats.Snapshot().Requests.GetValueOrDefault(RemoteProtocol.Routes.Snapshot).Bytes;
+            var before = SnapshotBytes();
+            phone.OpenChatDefaultPickerCommand.Execute(RemoteProtocol.ChatDefaults.Model);
+            Assert.Contains(phone.ChatDefaultChoices, choice => choice.Value == "agent:local");
+            phone.ChatDefaultSearch = "Pro";
+            // The catalog arrives after the response, just as it does when a CLI has to start.
+            await WaitAsync(() => SnapshotBytes() > before, "the initial snapshot");
+            models.SetResult();
+            await WaitAsync(() => phone.ChatDefaultChoices.Any(choice => choice.Value == "agent:local:pro"), "the open sheet to show the agent's models");
+            Assert.Equal("Pro", phone.ChatDefaultSearch);
+            await phone.PickChatDefaultCommand.ExecuteAsync(Assert.Single(phone.ChatDefaultChoices, choice => choice.Value == "agent:local:pro"));
+            Assert.Equal("agent:local:pro", rig.Main.SettingsVM.DefaultModel);
+        }, agent: new AgentRuntime("local", "Local", service));
+    }
+
+    [Fact]
     public Task IdleWebKitStreamFollowsTheSnapshotWithAPing() => RunAsync(async rig =>
     {
         var pair = await rig.Client.PairAsync(rig.BaseUrl, rig.Server.BeginPairing(), default);
