@@ -325,6 +325,11 @@ internal sealed class AcpTurn(Action<SessionEvent> emit, Func<JsonObject, AcpToo
             if (!IsUntold(call))
                 FinishTool(id, status == "completed", Output(call.Reported, call.Started?.Name == AcpToolCall.Shell));
         }
+        // Copilot's CLI can shorten a qualified name to just the tool when asking. Keep the
+        // server it already named for this call; the bridge checks the arguments at invocation.
+        if (settled && call.Started is { ServerTool: { } tool } hosted
+            && (string?)update["kind"] is null or "other" && ((string?)update["name"] ?? (string?)update["title"]) == tool)
+            return (id, hosted);
         // It can say more when it asks than when it started.
         return (id, settled ? read(call.Reported) : call.Started);
     }

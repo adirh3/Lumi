@@ -60,13 +60,13 @@ public sealed class AcpAgentTests
         await exercise(vm, data);
     });
 
-    /// <summary>The main window's view model, with an agent that lists one model and is never started.</summary>
-    private static Task WithMainAsync(AppData data, Func<MainViewModel, DataStore, Task> exercise) => OnUiAsync(async () =>
+    /// <summary>The main window's view model. By default its agent lists one model and is never started.</summary>
+    private static Task WithMainAsync(AppData data, Func<MainViewModel, DataStore, Task> exercise, AcpAgentService? service = null) => OnUiAsync(async () =>
     {
         data.Settings.AutoSaveChats = data.Settings.AutoGenerateTitles = false;
         var store = new DataStore(data);
         using var surfaces = new ChatSurfaceRegistry();
-        var agent = Local(new AcpAgentService("must-not-start") { Catalog = ProCatalog() });
+        var agent = Local(service ?? new AcpAgentService("must-not-start") { Catalog = ProCatalog() });
         using var sessions = new ChatSessionStore(store, TestCopilot.Shared, surfaces, static (vm, chat) => vm.LoadChatAsync(chat),
             agentRuntimes: new AgentRuntimeRegistry(TestCopilot.Shared, agent));
         using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false,
@@ -128,10 +128,10 @@ public sealed class AcpAgentTests
     }
 
     /// <summary>Lumi's runtime as it holds one connector that wants the user to sign in. It leaves out any other.</summary>
-    private sealed class SignInHost(string connector) : Recorder(AgentCapabilities.Copilot), IAgentService, IAgentSession
+    private sealed class SignInHost(string connector, McpServerStatus? initial = null) : Recorder(AgentCapabilities.Copilot), IAgentService, IAgentSession
     {
         private Action<SessionEvent>? _raised;
-        private McpServerStatus _status = McpServerStatus.NeedsAuth;
+        private McpServerStatus _status = initial ?? McpServerStatus.NeedsAuth;
 
         public void SignIn()
         {
@@ -743,6 +743,20 @@ public sealed class AcpAgentTests
         });
     }
 
+    [SkippableFact]
+    public Task ThePhonesFirstMessageUsesTheEffortChosenInItsPicker() => WithMainAsync(new(), async (main, store) =>
+    {
+        var command = new RemoteCommand(RemoteProtocol.Actions.SendMessage) { KeepHostInBackground = true };
+        var sent = await new RemoteCommandRouter(store, main).ExecuteAsync(command.With("newChat", "true")
+            .With("model", "agent:local:pro").With("quality", Loc.Quality_XHigh).With("reasoningEffort", Loc.Quality_XHigh)
+            .With("message", "js{say(state.model+':'+state.effort)}js"), CancellationToken.None);
+        Assert.True(sent.Ok, sent.Error);
+        var chat = Assert.Single(store.Data.Chats);
+        await WaitFor(() => chat.Messages.Any(message => message.Role is "assistant" or "error") && !chat.IsRunning);
+        Assert.Equal("pro:xhigh", chat.Messages.Last().Content);
+        Assert.Equal("xhigh", chat.LastReasoningEffortUsed);
+    }, AcpPeer.Service());
+
     [Fact]
     public Task ANewChatsDraftKeepsItsAgentWhileAnotherChatIsOpen()
     {
@@ -1128,8 +1142,10 @@ public sealed class AcpAgentTests
         Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
     });
 
-    [SkippableFact]
-    public Task TheFirstMessageWaitsForASignInAndThenHasTheConnector()
+    [SkippableTheory]
+    [InlineData(null)]
+    [InlineData("new-only")]
+    public Task TheFirstMessageWaitsForASignInAndThenHasTheConnector(string? behavior)
     {
         var host = new SignInHost("Notes");
         return WithPeerAsync(async (vm, _) =>
@@ -1147,7 +1163,19 @@ public sealed class AcpAgentTests
             StrataComposerChip Chip(string name) => Assert.Single(vm.ActiveMcpChips.OfType<StrataComposerChip>(), chip => chip.Name == name);
             Assert.False(Chip("Notes").HasError);
             Assert.Contains("Lumi's runtime left it out", Chip("Left out").ErrorMessage);
-        }, AcpPeer.Service(connectorHost: host), new() { Name = "Notes", ServerType = "remote", Url = "https://notes.test/mcp" }, new() { Name = "Left out", Command = "no-such-server" });
+        }, AcpPeer.Service(behavior, connectorHost: host), new() { Name = "Notes", ServerType = "remote", Url = "https://notes.test/mcp" }, new() { Name = "Left out", Command = "no-such-server" });
+    }
+
+    [SkippableFact]
+    public Task AConnectorCanJoinAnEstablishedConversationWithoutResume()
+    {
+        var host = new SignInHost("Notes", McpServerStatus.Failed);
+        return WithPeerAsync(async (vm, _) =>
+        {
+            Assert.Equal("Hello", await SendAsync(vm, "Hello"));
+            host.SignIn();
+            Assert.Equal("session/new find", await SendAsync(vm, "js{say(setup.method+' '+offered.Notes)}js"));
+        }, AcpPeer.Service("new-only", connectorHost: host), new McpServer { Name = "Notes", ServerType = "remote", Url = "https://notes.test/mcp" });
     }
 
     [SkippableFact]

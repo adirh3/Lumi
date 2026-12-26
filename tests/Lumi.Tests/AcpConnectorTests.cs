@@ -4,6 +4,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Xunit;
 using static Lumi.Tests.AcpSessionTests;
 
@@ -76,6 +77,27 @@ public sealed class AcpConnectorTests
         // Whatever the agent knows of it, a tool the user switched off isn't run.
         Assert.StartsWith("failed: ", await SendAsync(chat, "say(await call('draw',{},'limited'))"));
         Assert.Empty(limited.Calls);
+    }
+
+    [SkippableFact]
+    public async Task AConnectorCallNeedsOneDecisionEvenWhenTheAgentDoesNotAsk()
+    {
+        using var notes = new McpTestServer();
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service(connectorHost: TestCopilot.Shared), options =>
+        {
+            options.Mcp = new() { Servers = Notes(notes, false) };
+            options.Permissions.OnRequest = AskAPerson;
+        });
+        await chat.ApplyAsync(PermissionMode.Manual);
+        chat.Session.On<PermissionRequestedEvent>(request => _ = chat.DecideAsync(request, PermissionDecision.ApproveOnce()));
+        const string direct = "const result = await mcp('tools/call',{name:'draw',arguments:{}},'notes'); say(result.isError?'denied':'ran')";
+        Assert.Equal("ran", await SendAsync(chat, direct));
+        Assert.Single(chat.Events<PermissionRequestedEvent>());
+        Assert.Equal("image", await SendAsync(chat, "say(await call('draw',{},'notes'))"));
+        Assert.Equal(2, chat.Events<PermissionRequestedEvent>().Length);
+        await chat.ApplyAsync(PermissionMode.AllowAll, new PermissionRule { Kind = "notes", Argument = "draw" });
+        Assert.Equal("denied", await SendAsync(chat, direct));
+        Assert.Equal(["draw {}", "draw {}"], notes.Calls);
     }
 
     [SkippableFact]

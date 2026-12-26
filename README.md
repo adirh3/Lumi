@@ -3,10 +3,10 @@
 **The open-source agent for your desktop. It works with the AI you already have.**
 
 Work on code, files, documents and the web, and pick up a task from your phone.
-Bring GitHub Copilot, a ChatGPT plan, an API key or a local model. Lumi is a
+Bring GitHub Copilot, a ChatGPT, Claude or Gemini plan, an API key or a local model. Lumi is a
 native desktop application for **Windows, macOS and Linux**, built with C#/.NET
 and [Avalonia](https://avaloniaui.net/), with an Android and mobile web companion.
-The [Microsoft Copilot SDK](https://github.com/microsoft/copilot-sdk), formerly the GitHub Copilot SDK, supplies the agent runtime.
+The [Microsoft Copilot SDK](https://github.com/microsoft/copilot-sdk), formerly the GitHub Copilot SDK, supplies the default agent runtime.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 

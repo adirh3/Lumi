@@ -16,13 +16,22 @@ internal sealed partial class AcpAgentSession
         return AwaitToolAsync(turn, tool.Name, RunToolAsync(turn, tool, arguments));
     }
 
-    private Task<JsonObject> CallConnectorAsync(string server, string tool, JsonObject arguments)
+    private Task<JsonObject> CallConnectorAsync(string server, string tool, JsonObject arguments, JsonNode definition)
     {
-        Turn? turn;
+        Turn turn;
         lock (_gate)
-            turn = _turn;
-        var running = _connectors.CallToolAsync(server, tool, arguments, turn?.Stopping ?? CancellationToken.None);
-        return turn is null ? running : AwaitToolAsync(turn, tool, running);
+            turn = _turn ?? throw new InvalidOperationException("Connector tools only run during a turn.");
+        return AwaitToolAsync(turn, tool, RunAsync());
+
+        async Task<JsonObject> RunAsync()
+        {
+            var call = DescribeConnectorCall(AcpToolCall.Hosted(server, tool, arguments), definition);
+            var decision = await DecideAsync(turn, Guid.NewGuid().ToString("N"), call).ConfigureAwait(false);
+            if (!Allows(decision))
+                return AcpToolServer.Result(Reason(decision), failed: true);
+            turn.Stopping.ThrowIfCancellationRequested();
+            return await _connectors.CallToolAsync(server, tool, arguments, turn.Stopping).ConfigureAwait(false);
+        }
     }
 
     private async Task<JsonObject> AwaitToolAsync(Turn turn, string name, Task<JsonObject> running)

@@ -2679,14 +2679,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 return false;
 
             var runtime = GetOrCreateRuntimeState(chat.Id);
-            if (features.AcceptsAccountModels)
-            {
-                runtime.ProviderSettingsVersion = providerSettingsVersion;
-                runtime.SessionDisableGitHubCapi = disableGitHubCapi;
-                runtime.RegisteredByokModelIds = sessionProviderCatalog.RegisteredModels
+            // My Lumi can keep this runtime state while moving away from Copilot.
+            runtime.ProviderSettingsVersion = features.AcceptsAccountModels ? providerSettingsVersion : null;
+            runtime.SessionDisableGitHubCapi = features.AcceptsAccountModels && disableGitHubCapi;
+            runtime.RegisteredByokModelIds = features.AcceptsAccountModels
+                ? sessionProviderCatalog.RegisteredModels
                     .Select(static model => model.Id)
-                    .ToHashSet(StringComparer.Ordinal);
-            }
+                    .ToHashSet(StringComparer.Ordinal)
+                : null;
             if (features.AcceptsAccountModels && (providerSettingsVersion != _providerSettingsVersion
                 || disableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly))
             {

@@ -224,7 +224,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
     /// </summary>
     private void Rest()
     {
-        _isResting = Capabilities.CanResume;
+        _isResting = !_hasConversation || Capabilities.CanResume;
         _ = _connection!.DisposeAsync().AsTask();
     }
 

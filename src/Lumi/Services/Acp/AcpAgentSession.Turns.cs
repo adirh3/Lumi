@@ -21,6 +21,8 @@ internal sealed partial class AcpAgentSession
         public bool IsUnderWay { get; set; }
         /// <summary>Prompts the agent hasn't answered yet. Between them it is free, and a message isn't a steer.</summary>
         public int Unanswered { get; set; }
+        public HashSet<string>? Autonomous { get; set; }
+        public bool Watching { get; set; }
         public Queue<UserMessageEvent> Steers { get; } = [];
         public List<string> Refusals { get; } = [];
         /// <summary>What the agent was refused before it ended its turn without a word.</summary>
@@ -107,12 +109,7 @@ internal sealed partial class AcpAgentSession
         if (server == AcpToolServer.Name)
             // Lumi settles its own when they reach it. Another server's tool can only look like one of them.
             return _ownTools.Contains(call.ServerTool!) ? call : new("acp:" + call.ServerTool, call.Arguments, call.Title);
-        var tool = _lent.GetValueOrDefault(server).Tools?.FirstOrDefault(tool => (string?)tool!["name"] == call.ServerTool);
-        return call with
-        {
-            // The agent's title only repeats the name.
-            Title = (string?)tool?["title"], IsReadOnly = (bool?)tool?["annotations"]?["readOnlyHint"] == true, Transport = _connectors.TransportOf(server)
-        };
+        return DescribeConnectorCall(call, LentTool(server, call.ServerTool!));
     }
 
     public async Task<string> SendAsync(MessageOptions options, CancellationToken cancellationToken = default) =>
@@ -442,14 +439,25 @@ internal sealed partial class AcpAgentSession
     /// A turn nobody asked for, such as the one that follows when a command the agent left running ends. Trailing words
     /// of work that was stopped or failed are not one.
     /// </summary>
-    private Turn? Wake()
+    private Turn? Wake(string? autonomousId = null)
     {
         if (_stopped || _isResting || !IsConnected)
             return null;
-        var turn = Begin();
-        turn.Open++;
-        turn.Story.Start();
-        _ = HoldOpenAsync(turn, () => WatchAsync(turn));
+        var turn = _turn;
+        if (turn is null)
+        {
+            turn = Begin();
+            turn.Story.Start();
+        }
+        // An autonomous turn can be announced before the preceding prompt's continuation lets go.
+        if (autonomousId is not null)
+            (turn.Autonomous ??= []).Add(autonomousId);
+        if (!turn.Watching)
+        {
+            turn.Watching = true;
+            turn.Open++;
+            _ = HoldOpenAsync(turn, () => WatchAsync(turn));
+        }
         return turn;
     }
 
@@ -465,8 +473,11 @@ internal sealed partial class AcpAgentSession
                 lock (_gate)
                 {
                     // A message sent meanwhile is answered when all of the work is done.
-                    if (turn.Outcome is null ? _tellsOfTasks || !turn.Story.IsOver(_owner.Quiet, turn.Refusals.Count > 0) : turn.Unanswered > 0)
+                    if (turn.Autonomous is { Count: > 0 } || (turn.Outcome is null
+                            ? _tellsOfTasks || !turn.Story.IsOver(_owner.Quiet, turn.Refusals.Count > 0)
+                            : turn.Unanswered > 0))
                         continue;
+                    turn.Watching = false;
                     turn.Outcome ??= "end_turn";
                     NoteRefusals(turn);
                     turn.Refusals.Clear();
@@ -506,10 +517,14 @@ internal sealed partial class AcpAgentSession
         var isOver = (string?)update["state"] is "completed" or "failed" or "stopped";
         if (id.StartsWith("autonomous-turn-", StringComparison.Ordinal))
         {
-            if (!isOver && _turn is null)
-                Wake();
-            else if (isOver && _turn is { Unanswered: 0 } turn)
-                turn.Outcome ??= "end_turn";
+            if (!isOver)
+                Wake(id);
+            else if (_turn is { } turn)
+            {
+                turn.Autonomous?.Remove(id);
+                if (turn.Unanswered == 0)
+                    turn.Outcome ??= "end_turn";
+            }
         }
         else if (!isOver)
         {

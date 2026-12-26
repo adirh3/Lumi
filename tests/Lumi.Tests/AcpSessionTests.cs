@@ -503,6 +503,18 @@ public sealed class AcpSessionTests
     }
 
     [SkippableFact]
+    public async Task AnAutonomousTurnCanStartWhileThePromptIsFinishing()
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service("tells"));
+        await chat.RunAsync("""
+            const end = task('npm test'); conclude('Testing.'); end('One failed.');
+            alone(async () => { await sleep(200); say('Fix the first test.'); });
+            """);
+        Assert.Equal(["Testing.", "Fix the first test."], chat.Events<AssistantMessageEvent>().Select(message => message.Data.Content));
+        Assert.Single(chat.Events<SessionIdleEvent>());
+    }
+
+    [SkippableFact]
     public async Task AConversationNobodySaidAnythingInStartsAnew()
     {
         // An agent keeps none of those, so there is nothing to resume when its process ends before the first message.

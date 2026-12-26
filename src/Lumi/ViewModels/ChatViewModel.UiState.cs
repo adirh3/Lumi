@@ -624,8 +624,10 @@ public partial class ChatViewModel
     internal string? DefaultReasoningEffortFor(string? modelId) => NormalizeReasoningEffortFor(
         modelId, AgentRuntimeRegistry.IsAgentModel(modelId) ? null : _dataStore.Data.Settings.ReasoningEffort);
 
-    private static string? MatchEffort(AgentEfforts efforts, string? effort) => efforts.Available.FirstOrDefault(
-        value => string.Equals(value, effort, StringComparison.OrdinalIgnoreCase));
+    // Phones return the picker's label (for example X-High); agents and stored chats use the id.
+    private static string? MatchEffort(AgentEfforts efforts, string? effort) => effort is null ? null
+        : efforts.Available.FirstOrDefault(value => string.Equals(value, effort, StringComparison.OrdinalIgnoreCase))
+          ?? efforts.Available.FirstOrDefault(value => ModelSelectionHelper.EffortToDisplay(value) == effort);
 
     /// <summary>Context-window tier reconciled against what the model supports (null when unsupported).</summary>
     public string? NormalizeContextWindowTierFor(string? modelId, string? tier) =>
@@ -884,7 +886,7 @@ public partial class ChatViewModel
         if (EffortsFor(selectedModelId) is { } efforts)
         {
             var preferred = preferredEffort ?? StoredAgentEffort;
-            var selected = efforts.Available.Contains(preferred) ? preferred : efforts.Current;
+            var selected = MatchEffort(efforts, preferred) ?? efforts.Current;
             SetSelectedQualityValue(selected is null ? null : ModelSelectionHelper.EffortToDisplay(selected));
             return;
         }

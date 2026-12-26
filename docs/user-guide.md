@@ -14,7 +14,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 
 ## Features
 
-- **AI accounts** — GitHub Copilot is the default. Sign in with your ChatGPT Plus or Pro plan, or add OpenRouter, Poe, other supported plans, API credits, or local models in a few clicks; the Copilot agent runtime stays the same.
+- **AI accounts** — GitHub Copilot is the default. Use its agent with a ChatGPT Plus or Pro plan, OpenRouter, Poe, API credits or local models. Or connect Claude Code, Google Antigravity for Gemini, or another compatible agent to run chats with its own account.
 
 - **Streaming chat** — Real-time streamed responses with tool call visualization, reasoning display, and typing indicators
 - **Separate chat windows** — Open a chat in its own window from its title menu or the sidebar's right-click menu. Separate windows use the main window's glass chat surface and full header: title, context, running work, coding checkout and Workspace controls. An open browser follows the chat into its new window; one you closed stays closed. Rename, pin, tag and move the chat there; renaming and worktree-deletion choices stay in that window. Forking a chat or managing tags opens the main window.

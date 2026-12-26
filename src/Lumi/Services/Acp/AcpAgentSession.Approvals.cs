@@ -129,7 +129,11 @@ internal sealed partial class AcpAgentSession
         {
             try
             {
-                var decision = await DecideAsync(turn, known.Id, call).ConfigureAwait(false);
+                // For tools served by Lumi, decide once, on the arguments that actually reach the bridge.
+                var hosted = call.Server == AcpToolServer.Name
+                    || call.Server is { } server && LentTool(server, call.ServerTool!) is not null;
+                var decision = hosted ? PermissionDecision.ApproveOnce()
+                    : await DecideAsync(turn, known.Id, call).ConfigureAwait(false);
                 var answer = Allows(decision) ? "allow_once" : "reject_once";
                 if (!Allows(decision))
                     lock (_gate)
@@ -154,11 +158,10 @@ internal sealed partial class AcpAgentSession
     private static string Reason(PermissionDecision decision) =>
         decision is PermissionDecisionReject { Feedback: { Length: > 0 } feedback } ? feedback : "The user isn't there to allow it.";
 
-    // Lumi decides about its own tools when they reach it.
     private async Task<PermissionDecision> DecideAsync(Turn turn, string id, AcpToolCall call)
     {
         PermissionDecision decision = PermissionDecision.ApproveOnce();
-        foreach (var request in call.Server == AcpToolServer.Name ? [] : call.ToPermissionRequests(id, _owner.Name))
+        foreach (var request in call.ToPermissionRequests(id, _owner.Name))
             if (!Allows(decision = await DecideAsync(turn, request, call.Unclear is not null).ConfigureAwait(false)))
                 break;
         return decision;

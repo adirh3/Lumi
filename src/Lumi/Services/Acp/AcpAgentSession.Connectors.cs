@@ -17,6 +17,15 @@ internal sealed partial class AcpAgentSession
             Emit(evt);
     }
 
+    private JsonNode? LentTool(string server, string tool) =>
+        _lent.GetValueOrDefault(server).Tools?.FirstOrDefault(known => (string?)known!["name"] == tool);
+
+    private AcpToolCall DescribeConnectorCall(AcpToolCall call, JsonNode? tool) => call with
+    {
+        Title = (string?)tool?["title"], IsReadOnly = (bool?)tool?["annotations"]?["readOnlyHint"] == true,
+        Transport = _connectors.TransportOf(call.Server!)
+    };
+
     /// <summary>A connector as an MCP server of the agent's, whose tools take the note its model adds to a call.</summary>
     private AcpMcpServer Lend(string name) => new(name, _ =>
     {
@@ -27,11 +36,13 @@ internal sealed partial class AcpAgentSession
         return Task.FromResult(tools);
     }, (tool, arguments) =>
     {
+        if (LentTool(name, tool) is not { } definition)
+            return Task.FromResult(AcpToolServer.Result("This connector tool isn't available.", failed: true));
         // Unless the connector has an argument of that name itself, it would refuse the call.
         if (_owner.NoteArgument is { } note
-            && _lent[name].Tools.FirstOrDefault(known => (string?)known!["name"] == tool)?["inputSchema"]?["properties"]?[note] is null)
+            && definition["inputSchema"]?["properties"]?[note] is null)
             arguments.Remove(note);
-        return CallConnectorAsync(name, tool, arguments);
+        return CallConnectorAsync(name, tool, arguments, definition);
     });
 
     /// <summary>
@@ -78,9 +89,17 @@ internal sealed partial class AcpAgentSession
                     isOutdated = true;
             }
         lock (_gate)
-            // The commands the agent left running would end with it. They are worth more, and so is the conversation.
-            if (isOutdated && Capabilities.CanResume && _turn is null && !_isResting && _commands.Count == 0)
-                Rest();
+        {
+            if (!isOutdated || _turn is not null || _isResting || _commands.Count > 0)
+                return;
+            // Replacing the whole session would also stop any sub-agents. Otherwise a chat that
+            // can't resume reopens with its transcript, before this message reaches the CLI.
+            if (!Capabilities.CanResume && _hasConversation && _subagents.Count > 0)
+                return;
+            Rest();
+            if (!_isResting)
+                throw Closed();
+        }
     }
 
     public Task<McpServerList> ListMcpServersAsync(CancellationToken ct) => _connectors.ListAsync(ct);

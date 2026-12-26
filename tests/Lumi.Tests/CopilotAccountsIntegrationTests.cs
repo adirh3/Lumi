@@ -709,7 +709,7 @@ public sealed class CopilotAccountsIntegrationTests
     }
 
     private static async Task WithSavedAccountChatAsync(
-        Func<ChatViewModel, Chat, AccountRuntime, string, CancellationToken, Task> exercise)
+        Func<ChatViewModel, Chat, AccountRuntime, string, CancellationToken, Task> exercise, AgentRuntime? companionAgent = null)
     {
         using var ui = HeadlessTestSession.Start();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -724,19 +724,45 @@ public sealed class CopilotAccountsIntegrationTests
             var ambient = catalog.Accounts.Single(account => !account.IsSaved);
             var personal = CopilotAccountSelection.For(ambient.Id, AccountRuntime.SharedModel);
             var work = CopilotAccountSelection.For(catalog.Accounts.Single(account => account.IsSaved).Id, AccountRuntime.SharedModel);
-            var chat = new Chat { LastModelUsed = work };
+            var chat = new Chat { LastModelUsed = work, IsCompanion = companionAgent is not null };
             var store = new DataStore(new AppData
             {
                 Chats = [chat],
                 Settings = new UserSettings { AutoSaveChats = false, AutoGenerateTitles = false, EnableMemoryAutoSave = false }
             });
+            if (companionAgent is not null)
+                store.Data.Settings.MyLumi = new() { Enabled = true, ChatId = chat.Id };
             using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
-            using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities) { CurrentChat = chat };
+            using var vm = new ChatViewModel(new VoiceInputService(), store, copilot, capabilityCatalog: capabilities,
+                agentRuntimes: companionAgent is null ? null : new AgentRuntimeRegistry(copilot, companionAgent)) { CurrentChat = chat };
             vm.ApplyModelSelection(work, null);
             Assert.True(await vm.EnsureSessionAsync(chat, ct));
             await exercise(vm, chat, runtime, personal, ct);
         }, ct);
     }
+
+    [SkippableFact]
+    public Task MyLumiLeavesCopilotAccountSettingsBehindWhenItMovesToAnAgent()
+        => WithSavedAccountChatAsync(async (vm, chat, _, _, ct) =>
+        {
+            chat.LastModelUsed = "agent:local:flash";
+            vm.ApplyCompanionModel(chat);
+            async Task SendAsync(string prompt)
+            {
+                vm.PromptText = prompt;
+                await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+                while (vm.IsBusy)
+                    await Task.Delay(10, ct);
+                Assert.Equal("assistant", chat.Messages.Last().Role);
+                Assert.EndsWith(prompt, chat.Messages.Last().Content.TrimEnd());
+            }
+            await SendAsync("First");
+            var session = vm.CachedSession(chat.Id);
+            Assert.Equal("local", chat.AgentRuntimeId);
+            vm.OnByokConfigurationChanged();
+            await SendAsync("Second");
+            Assert.Same(session, vm.CachedSession(chat.Id));
+        }, new("local", "Local", AcpPeer.Service()));
 
     [Theory]
     [InlineData(true)]
