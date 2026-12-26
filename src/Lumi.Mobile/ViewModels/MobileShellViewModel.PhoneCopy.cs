@@ -23,6 +23,7 @@ public sealed partial class MobileShellViewModel
     private static readonly TimeSpan ScrollRest = TimeSpan.FromMilliseconds(400);
     private static readonly TimeSpan ChatListStoreDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan QuietReconnect = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan QuietUpdate = TimeSpan.FromSeconds(1);
 
     /// <summary>A browser's storage can take seconds to fail. The PC is asked meanwhile, and the first answer shows.</summary>
     private static readonly TimeSpan CopyAnswerWait = TimeSpan.FromMilliseconds(300);
@@ -305,6 +306,31 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowConnectionBanner))]
     private bool _isConnectionSlow;
+
+    /// <summary>
+    /// The chat on screen is the phone's copy, and the PC takes more than a moment to say what happened since. Unsaid, what
+    /// it shows would pass for how the chat stands now.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowConnectionBanner), nameof(ConnectionBannerText))]
+    private bool _isChatBehind;
+
+    private async Task FollowConfirmationAsync()
+    {
+        IsChatBehind = false;
+        if (!Chat.IsConfirmingTranscript)
+            return;
+        var surface = _transcriptSurfaceGeneration;
+        try
+        {
+            await Task.Delay(QuietUpdate, _connection.Time, _lifetime.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        _post(() => IsChatBehind = surface == _transcriptSurfaceGeneration && Chat.IsConfirmingTranscript);
+    }
 
     private void FollowConnection(bool restart = false)
     {

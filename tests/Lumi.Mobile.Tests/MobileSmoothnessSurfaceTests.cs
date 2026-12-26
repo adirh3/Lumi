@@ -329,7 +329,8 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                         .Single(turn => ReferenceEquals(turn.DataContext, shell.Chat.Turns[index]));
                     Assert.True(host.IsRealized);
                     retained.Add(shell.Chat.Turns[index].Id, Assert.IsAssignableFrom<Control>(host.Child));
-                    var bubble = Assert.Single(host.GetVisualDescendants().OfType<StrataChatMessage>());
+                    var bubble = Assert.Single(host.GetVisualDescendants().OfType<StrataChatMessage>(),
+                        message => message.DataContext is UserTurnItemViewModel);
                     Assert.DoesNotContain(bubble.GetVisualDescendants(), child => child is Button or TextBox);
                 }
                 Assert.True(events.Count(e => e.Phase == "cold") >= 3);
@@ -486,9 +487,8 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 Assert.False(view.FindControl<Control>("SettingsPage")!.IsVisible);
 
                 var lib = view.FindControl<LibraryView>("LibraryPage")!;
-                var sectionPicker = lib.FindControl<ListBox>("SectionPicker")!;
                 Button[] RealizedEntryButtons() => [.. lib.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "LibraryEntryButton")];
-                ListBoxItem[] RealizedSectionItems() => [.. sectionPicker.GetVisualDescendants().OfType<ListBoxItem>()];
+                ListBoxItem[] RealizedSectionItems() => [.. lib.FindControl<ListBox>("SectionPicker")!.GetVisualDescendants().OfType<ListBoxItem>()];
 
                 void SwitchTo(MobilePlace place)
                 {

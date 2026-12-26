@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -7,6 +8,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -32,7 +34,7 @@ public enum ModelSwitchNotice
 /// in its queue. The bar above the composer says when the pick takes over and offers "Switch now", which
 /// interrupts the running step the way Pause does and resumes the same work on the new model.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : IModelSwitchNotice
 {
     private static readonly TimeSpan ModelSwitchAppliedDuration = TimeSpan.FromSeconds(4);
 
@@ -58,6 +60,7 @@ public partial class ChatViewModel
     public bool IsModelSwitchPending => ModelSwitchNotice == ModelSwitchNotice.Pending;
     public bool IsModelSwitchInProgress => ModelSwitchNotice == ModelSwitchNotice.Switching;
     public bool IsModelSwitchApplied => ModelSwitchNotice == ModelSwitchNotice.Applied;
+    ICommand IModelSwitchNotice.SwitchModelNowCommand => SwitchModelNowCommand;
 
     /// <summary>"Switch now" passes through a pause, which the chat on screen shouldn't show as one.</summary>
     private bool IsCurrentChatSwitchingModel

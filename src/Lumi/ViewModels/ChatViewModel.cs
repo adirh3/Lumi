@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -25,6 +26,7 @@ using Lumi.Services.Sources;
 using Lumi.Services.Capabilities;
 using Lumi.Services.EmbeddedApps;
 using Lumi.Services.ImageGeneration;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -32,7 +34,7 @@ using RpcMcpServer = Microsoft.Copilot.Rpc.McpServer;
 
 namespace Lumi.ViewModels;
 
-public partial class ChatViewModel : ObservableObject, IDisposable
+public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 {
     // Agentic turns write many progress updates; 200 messages reach two earlier exchanges in 99% of real turns (40 did in 77%).
     private const int SuggestionEarlierMessagesScanned = 200;
@@ -1080,13 +1082,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _selectedModel;
     [ObservableProperty] private bool _isEditingMessage;
     [ObservableProperty] private string _editingMessageStatusText = "";
-    public string ComposerPlaceholder => IsEditingMessage || IsCompanionEditing
-        ? Loc.Get("Chat_EditPlaceholder")
-        : IsRecording ? Loc.Voice_Placeholder
-        : ShowPauseStatus ? Loc.Get("Chat_PausedPlaceholder")
-        : HasPendingComments && !IsCompanionChat ? Loc.Chat_CommentsPlaceholder
-        : HasPendingReply && !IsCompanionChat ? Loc.Chat_ReplyPlaceholder
-        : IsCompanionChat ? CompanionPlaceholder : Loc.Chat_Placeholder;
+    public string ComposerPlaceholder => IsRecording && !IsEditingMessage && !IsCompanionEditing ? Loc.Voice_Placeholder
+        : IsCompanionChat && !IsCompanionEditing && !ShowPauseStatus ? CompanionPlaceholder
+        : ComposerWords.Placeholder(IsEditingMessage || IsCompanionEditing, ShowPauseStatus, HasPendingComments, HasPendingReply);
 
     partial void OnIsBusyChanging(bool value)
     {
@@ -1124,18 +1122,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     public string ContextTokenLimitSourceDisplay => CurrentChat is not null && _runtimeStates.TryGetValue(CurrentChat.Id, out var runtime)
         ? runtime.ContextTokenLimitSource.ToString()
         : ContextTokenLimitSource.Unknown.ToString();
-    public int ContextUsagePercent
-        => CalculateBoundedContextUsagePercent(ContextCurrentTokens, ContextTokenLimit);
-    /// <summary>The context ring's arc: how much of the model's window the chat fills, in degrees.</summary>
-    public double ContextUsageSweep => HasContextUsage ? Math.Min(ContextUsagePercent, 99.9) * 3.6 : 0;
-    /// <summary>The window is filling up: the ring warms and says how full it is.</summary>
-    public bool IsContextUsageHigh => HasContextUsage && ContextUsagePercent >= 75;
-    public string ContextRingToolTip => HasContextUsage
-        ? string.Format(Loc.Culture, Loc.Chat_ContextWindow_RingToolTip, ContextUsagePercent, ContextUsageDisplay)
-        : Loc.Chat_ContextWindow_Title;
-    public string ContextUsageDisplay => HasContextUsage
-        ? $"{FormatTokenCount(ContextCurrentTokens)} / {FormatTokenCount(ContextTokenLimit)}"
-        : "";
+    public int ContextUsagePercent => ContextWindowWords.Percent(ContextCurrentTokens, ContextTokenLimit);
+    public double ContextUsageSweep => ContextWindowWords.Sweep(ContextCurrentTokens, ContextTokenLimit);
+    public bool IsContextUsageHigh => ContextWindowWords.IsHigh(ContextCurrentTokens, ContextTokenLimit);
+    public string ContextRingToolTip => ContextWindowWords.RingTip(ContextCurrentTokens, ContextTokenLimit);
+    public string ContextUsageDisplay => ContextWindowWords.OfLimit(ContextCurrentTokens, ContextTokenLimit);
 
     partial void OnTotalInputTokensChanged(long value) { NotifyTokenPropertiesChanged(); }
     partial void OnTotalOutputTokensChanged(long value) { NotifyTokenPropertiesChanged(); }
@@ -1153,19 +1144,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasContextUsage));
         OnPropertyChanged(nameof(ContextTokenLimitSourceDisplay));
         OnPropertyChanged(nameof(ContextUsagePercent));
-        OnPropertyChanged(nameof(ContextUsageDisplay));
         OnPropertyChanged(nameof(ContextUsageSweep));
         OnPropertyChanged(nameof(IsContextUsageHigh));
         OnPropertyChanged(nameof(ContextRingToolTip));
+        OnPropertyChanged(nameof(ContextUsageDisplay));
         NotifyContextUsageDerivedPropertiesChanged();
     }
-
-    private static string FormatTokenCount(long tokens) => tokens switch
-    {
-        < 1_000 => $"{tokens}",
-        < 1_000_000 => Loc.Get(nameof(Loc.ModelPicker_CompactThousands), (tokens / 1_000.0).ToString("0.#", Loc.Culture)),
-        _ => Loc.Get(nameof(Loc.ModelPicker_CompactMillions), (tokens / 1_000_000.0).ToString("0.##", Loc.Culture))
-    };
 
     private static long NormalizeTokenCount(double tokens)
     {
@@ -1457,15 +1441,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         return tokenLimit > 0 ? Math.Min(normalized, tokenLimit) : normalized;
     }
 
-    internal static int CalculateBoundedContextUsagePercent(long currentTokens, long tokenLimit)
-    {
-        if (tokenLimit <= 0)
-            return 0;
-
-        var percent = Math.Round(100.0 * Math.Max(currentTokens, 0) / tokenLimit);
-        return (int)Math.Clamp(percent, 0, 100);
-    }
-
     public ObservableCollection<ChatMessageViewModel> Messages { get; } = [];
     /// <summary>Built exchanges, in storage order, followed by the live builder's turns.</summary>
     [ObservableProperty] private ObservableCollection<TranscriptTurn> _transcriptTurns = [];
@@ -1499,6 +1474,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         (!string.IsNullOrWhiteSpace(SuggestionA) ||
          !string.IsNullOrWhiteSpace(SuggestionB) ||
          !string.IsNullOrWhiteSpace(SuggestionC));
+
+    ICommand IFollowUps.SelectSuggestionCommand => SelectSuggestionCommand;
 
     partial void OnSuggestionAChanged(string value) => OnPropertyChanged(nameof(HasSuggestions));
     partial void OnSuggestionBChanged(string value) => OnPropertyChanged(nameof(HasSuggestions));
@@ -7135,6 +7112,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            && MessageCommentFormatter.HasWords(message)
            && (!chat.IsCompanion || Services.MyLumi.CompanionText.ShownText(message) is not null);
 
+    internal bool IsWritingSuggestions(Guid chatId) => _suggestionGenerationInFlightChats.Contains(chatId);
+
     /// <summary>Starts writing suggestions for the chat's latest reply. True while they are being written.</summary>
     private bool QueueSuggestionGenerationForLatestAssistant(Chat chat)
     {
@@ -7539,8 +7518,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private static partial Regex VersionRegex();
 
     /// <summary>
-    /// Formats a model ID into a display name by splitting on hyphens and applying
-    /// known token mappings (e.g. "claude-opus-4.6-1m" → "Claude Opus 4.6 1M").
+    /// Formats a model ID into a display name (<see cref="ModelNames.FromId"/>).
     /// For BYOK tokens (e.g. "byok:abc123") the display is resolved from the
     /// display-name cache maintained by <see cref="MainViewModel"/>.
     /// </summary>
@@ -7562,55 +7540,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return modelId;
         }
 
-        var segments = CopilotAccountSelection.ModelOf(modelId)!.Split('-');
-        var parts = new List<string>(segments.Length);
-
-        foreach (var seg in segments)
-        {
-            var lower = seg.ToLowerInvariant();
-
-            // Context-window indicators like "1m", "2m" → "1M", "2M"
-            if (ContextWindowRegex().IsMatch(lower))
-            {
-                parts.Add(seg.ToUpperInvariant());
-                continue;
-            }
-
-            // Version numbers like "4.6", "5", "5.1" — keep as-is
-            if (VersionSegmentRegex().IsMatch(lower))
-            {
-                parts.Add(seg);
-                continue;
-            }
-
-            // Known tokens → proper casing
-            if (KnownModelTokens.TryGetValue(lower, out var display))
-            {
-                parts.Add(display);
-                continue;
-            }
-
-            // Unknown segment — title-case
-            if (seg.Length > 0)
-                parts.Add(char.ToUpperInvariant(seg[0]) + seg[1..]);
-        }
-
-        return string.Join(" ", parts);
+        return ModelNames.FromId(CopilotAccountSelection.ModelOf(modelId)!);
     }
-
-    private static readonly Dictionary<string, string> KnownModelTokens = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["claude"] = "Claude", ["opus"] = "Opus", ["sonnet"] = "Sonnet", ["haiku"] = "Haiku",
-        ["gpt"] = "GPT", ["gemini"] = "Gemini", ["o1"] = "o1", ["o3"] = "o3", ["o4"] = "o4",
-        ["codex"] = "Codex", ["mini"] = "Mini", ["max"] = "Max",
-        ["pro"] = "Pro", ["preview"] = "Preview", ["turbo"] = "Turbo",
-    };
-
-    [GeneratedRegex(@"^\d+m$", RegexOptions.IgnoreCase)]
-    private static partial Regex ContextWindowRegex();
-
-    [GeneratedRegex(@"^\d+(\.\d+)?$")]
-    private static partial Regex VersionSegmentRegex();
 
     /// <summary>
     /// Removes the user message and its response, then resends.
@@ -8360,7 +8291,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
 }
 
-public partial class ChatMessageViewModel : ObservableObject
+public partial class ChatMessageViewModel : ObservableObject, ISentState
 {
     public ChatMessage Message { get; }
 
@@ -8391,6 +8322,7 @@ public partial class ChatMessageViewModel : ObservableObject
     private FileRewindReceipt? _fileRewind;
 
     public bool HasFileRewind => FileRewind is not null;
+    object? ISentState.FileRewind => FileRewind;
 
     /// <summary>Shows what going back did to the files, kept on the message so it survives transcript rebuilds.</summary>
     public void ShowFileRewind(RewindFilesOutcome outcome)
@@ -8486,6 +8418,8 @@ public partial class ChatMessageViewModel : ObservableObject
     }
 
     public void NotifyGeneratedImagesChanged() => OnPropertyChanged(nameof(ChatMessage.GeneratedImages));
+
+    public void NotifyPlanSnapshotChanged() => OnPropertyChanged(nameof(ChatMessage.PlanSnapshot));
 
     public void NotifyLinkedChatChanged()
     {

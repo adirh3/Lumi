@@ -56,7 +56,7 @@ public partial class MainWindow
 
     private void OnChatListHoverMoved(object? sender, PointerEventArgs e)
     {
-        if (_isProjectSwitcherOpen || UnreadRevealHost.IsVisible
+        if (ProjectSwitchRevealHost.IsOpen || UnreadRevealHost.IsVisible
             || e.Pointer.Type != PointerType.Mouse || e.Source is not Visual source)
             return;
 
@@ -106,7 +106,7 @@ public partial class MainWindow
         // Let BringIntoView finish before starting the same preview a resting pointer gets.
         Dispatcher.UIThread.Post(() =>
         {
-            if (row.IsFocused && row.DataContext == chat && !_isProjectSwitcherOpen && !vm.IsUnreadPanelOpen)
+            if (row.IsFocused && row.DataContext == chat && !ProjectSwitchRevealHost.IsOpen && !vm.IsUnreadPanelOpen)
             {
                 BeginChatHover(vm, row, chat, delay: true);
                 row.LostFocus += OnChatListHoverExited;

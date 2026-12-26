@@ -542,7 +542,10 @@ public partial class ChatViewModel
             toolMsg.PlanSnapshot = snapshot;
             QueueSaveChat(chat, saveIndex: false);
             if (IsDisplayedSession() && Messages.LastOrDefault(m => m.Message.ToolCallId == toolCallId) is { } toolVm)
+            {
                 _transcriptBuilder.ApplyPlanSnapshot(toolVm);
+                toolVm.NotifyPlanSnapshotChanged();
+            }
         }
 
         void TrackStreamingToolCall(AssistantToolCallDeltaData delta)
@@ -2889,12 +2892,12 @@ public partial class ChatViewModel
                         {
                             TotalInputTokens = runtime.TotalInputTokens;
                             TotalOutputTokens = runtime.TotalOutputTokens;
-                            OnPropertyChanged(nameof(CurrentChat));
                         }
                     });
                     break;
 
-                case SessionUsageInfoEvent sessionUsage:
+                // An agent has a context of its own, which says nothing of how full the chat's is.
+                case SessionUsageInfoEvent sessionUsage when IsRootAgentEvent(evt):
                     Dispatcher.UIThread.Post(() =>
                     {
                         var currentTokens = NormalizeTokenCount(sessionUsage.Data.CurrentTokens);
@@ -3517,6 +3520,7 @@ public partial class ChatViewModel
         foreach (var chatId in _permissionRequests.Keys.Select(key => key.ChatId).Distinct().ToList())
             CancelPermissionRequests(chatId);
         _retiredPermissionRequests.Clear();
+        _answeredPermissionRequests.Clear();
         // ChatSessionStore reset the shared catalog before surfaces receive this reconnect event.
         RefreshCapabilities();
 

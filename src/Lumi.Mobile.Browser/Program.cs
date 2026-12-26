@@ -44,6 +44,7 @@ internal static class Program
         MobilePlatformServices.MediaPreviewPlayer = new BrowserMediaPlayer();
         // A long press that selects words ticks where the browser can (Android's, not iOS's).
         MobilePlatformServices.LongPressFeedback = () => BrowserInterop.Vibrate(12);
+        MobilePlatformServices.IsMotionReduced = BrowserInterop.IsMotionReduced;
         MobilePlatformServices.TextInputOverlayPresenter = nativeTextInputOverlayPresenter;
         MobilePlatformServices.Notifications = new BrowserPhoneNotificationPlatform();
         MobilePlatformServices.PhotoCapture = new BrowserPhotoCapture();

@@ -52,7 +52,7 @@ public partial class DataStore : IChatContentSearch
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LUMI_APPDATA_DIR"));
 
     /// <summary>Raised when a chat's persisted content changes (saved or deleted) so views of it can refresh.</summary>
-    public event Action<Guid>? ChatContentChanged;
+    public event Action<Storage.ChatContentChange>? ChatContentChanged;
 
     /// <summary>Raised when all chats are cleared so views of them can refresh.</summary>
     public event Action? ChatsContentReset;

@@ -2,11 +2,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
              xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:lv="using:Lumi.Views"
+             xmlns:ui="using:Lumi.UI"
              xmlns:loc="using:Lumi.Mobile.Localization"
-             xmlns:sa="using:StrataTheme.Animation"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:behaviors="using:Lumi.Mobile.Behaviors"
-             xmlns:input="using:Avalonia.Input"
              x:Class="Lumi.Mobile.Views.MobileDrawerView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
              x:DataType="vm:MobileShellViewModel"
@@ -17,6 +18,11 @@
     <!-- The header shares one veil. The controls are plain until pressed. -->
     <Style Selector="Grid#DrawerBrandHeader Button.subtle /template/ Border#PART_Surface">
       <Setter Property="BoxShadow" Value="none" />
+    </Style>
+    <Style Selector="Button#DrawerInboxButton">
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
     <Style Selector="Button.project-switcher">
       <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
@@ -40,25 +46,79 @@
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentText}" />
       <Setter Property="FontSize" Value="{DynamicResource Font.SizeBodyStrong}" />
     </Style>
-    <Style Selector="Button#DrawerMyLumi.subtle">
-      <Setter Property="MinHeight" Value="66" />
-      <Setter Property="Padding" Value="10" />
-      <Setter Property="CornerRadius" Value="18" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
-      <Setter Property="BorderThickness" Value="0" />
-    </Style>
-    <Style Selector="Button#DrawerMyLumi.selected, Button#DrawerMyLumi:pressed">
-      <Setter Property="Background" Value="{DynamicResource Brush.ChatRowSelected}" />
-    </Style>
-    <Style Selector="Button#DrawerMyLumi TextBlock#DrawerMyLumiPreview">
+    <Style Selector="sc|StrataLineIcon#DrawerProjectChevron">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="Margin" Value="4,0,0,0" />
     </Style>
-    <Style Selector="Button#DrawerMyLumi.unread TextBlock#DrawerMyLumiPreview">
+
+    <!-- In a desktop window the head keeps the measures of the window's own sidebar. -->
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button.subtle">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerInboxButton">
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerInboxButton:pointerover, Button#DrawerInboxButton.open">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button#DrawerInboxButton.open /template/ Border#PART_Surface">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerProjectButton">
+      <Setter Property="Height" Value="34" />
+      <Setter Property="Padding" Value="10,0,6,0" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop TextBlock#DrawerProjectLabel">
+      <Setter Property="FontSize" Value="16.5" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop sc|StrataLineIcon#DrawerProjectChevron">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Margin" Value="2,0,0,0" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop[(ui|UIMotion.IsOff)=False] sc|StrataLineIcon#DrawerProjectChevron">
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <!-- Open, the heading points at the card beside it, as the window's own does. -->
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerProjectButton.open TextBlock.project-switcher-title">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerProjectButton.open sc|StrataLineIcon#DrawerProjectChevron">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="RenderTransform" Value="rotate(-90deg)" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button.chat-header-action">
+      <Setter Property="Width" Value="32" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button#DrawerCollapseButton.chat-header-action">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="34" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button.chat-header-action sc|StrataLineIcon.header-glyph">
+      <Setter Property="Width" Value="19" />
+      <Setter Property="Height" Value="19" />
+      <Setter Property="StrokeThickness" Value="1.8" />
+    </Style>
+    <Style Selector="Grid#DrawerBrandHeader.desktop Button.chat-header-action:pointerover sc|StrataLineIcon.header-glyph">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+
+    <Style Selector="lc|CompanionRow Panel.companion-face, lc|CompanionRow Panel.companion-face sc|StrataAvatar">
+      <Setter Property="Width" Value="{DynamicResource Size.CompanionFace}" />
+      <Setter Property="Height" Value="{DynamicResource Size.CompanionFace}" />
     </Style>
   </UserControl.Styles>
 
@@ -82,13 +142,14 @@
     </Panel>
     <Border x:Name="DrawerTopInset" Padding="{Binding CanvasHeaderInset}">
       <Border x:Name="DrawerHeaderSideInset" Padding="{Binding SafeAreaSides}">
-        <Grid x:Name="DrawerBrandHeader" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+        <Grid x:Name="DrawerBrandHeader" Classes.desktop="{Binding IsDesktopHub}" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
               Margin="{DynamicResource Mobile.Drawer.HeaderMargin}">
-          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinHeight="{DynamicResource Touch.MinTarget}">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MinHeight="{DynamicResource Mobile.Drawer.HeaderRowHeight}">
             <TextBlock x:Name="DrawerTitle" Text="Lumi" Classes="place-title" IsVisible="{Binding ShowDrawerTitle}" />
             <!-- In a desktop window: the glyph of the button that hides the window's own sidebar. -->
             <Button x:Name="DrawerCollapseButton" Classes="chat-header-action subtle" HorizontalAlignment="Left"
                     Margin="-10,0,0,0" IsVisible="{Binding HasDesktopSidebar}" Command="{Binding ToggleDrawerCommand}"
+                    ToolTip.Tip="{Binding NavigationToggleLabel}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     AutomationProperties.Name="{Binding NavigationToggleLabel}">
               <Panel Width="18" Height="15">
                 <Border BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="1.4" CornerRadius="4" />
@@ -105,9 +166,10 @@
                 <sc:StrataLineIcon Grid.Column="1" Data="{x:Static sc:StrataIcons.ChevronDown}" Width="15" Height="15" />
               </Grid>
             </Button>
-            <Button x:Name="DrawerInboxButton" Grid.Column="1" Classes="subtle touch"
-                    Padding="10,0" Margin="0,0,-10,0" CornerRadius="14" BorderThickness="0" HorizontalAlignment="Right"
+            <Button x:Name="DrawerInboxButton" Grid.Column="1" Classes="subtle touch" Classes.open="{Binding IsDrawerInboxOpen}"
+                    Margin="0,0,-10,0" HorizontalAlignment="Right"
                     Content="{Binding DrawerInbox}" Command="{Binding OpenDrawerInboxCommand}"
+                    ToolTip.Tip="{Binding DrawerInboxName}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     AutomationProperties.Name="{Binding DrawerInboxName}">
               <Button.IsVisible>
                 <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -117,29 +179,8 @@
               </Button.IsVisible>
               <Button.ContentTemplate>
                 <DataTemplate x:DataType="vm:ChatInbox">
-                  <Grid ColumnDefinitions="Auto,Auto,*">
-                    <StackPanel x:Name="DrawerInboxActivity" Orientation="Horizontal" Spacing="3" Margin="0,0,12,0"
-                                IsVisible="{Binding !!ActivityCount}" VerticalAlignment="Center">
-                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Wave}" IsVisible="{Binding HasRunning}"
-                                         Width="19" Height="19" StrokeThickness="2" Foreground="{DynamicResource Brush.AccentText}" />
-                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" IsVisible="{Binding !HasRunning}"
-                                         Width="19" Height="19" StrokeThickness="2.3" Foreground="{DynamicResource Brush.TextSecondary}" />
-                      <TextBlock x:Name="DrawerInboxActivityCount" Text="{Binding ActivityCount}"
-                                 FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.TextSecondary}"
-                                 VerticalAlignment="Center" />
-                    </StackPanel>
-                    <Panel Grid.Column="1" Width="22" Height="22" VerticalAlignment="Center" Margin="0,0,8,0">
-                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Bell}" StrokeThickness="1.8"
-                                         Foreground="{DynamicResource Brush.TextSecondary}" />
-                      <Border x:Name="DrawerInboxDot" Classes="chat-row-dot" Classes.needs-you="{Binding HasWaiting}"
-                              IsVisible="{Binding HasChats}" Width="10" Height="10" CornerRadius="5"
-                              BorderBrush="{DynamicResource Brush.Surface0}" BorderThickness="1.5"
-                              Margin="0,-1,-1,0" HorizontalAlignment="Right" VerticalAlignment="Top" />
-                    </Panel>
-                    <TextBlock x:Name="DrawerInboxLabel" Grid.Column="2" Text="{Binding Label}" TextTrimming="CharacterEllipsis"
-                               FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.TextSecondary}"
-                               VerticalAlignment="Center" />
-                  </Grid>
+                  <lc:InboxSummary ActivityCount="{Binding ActivityCount}" IsWorking="{Binding HasRunning}"
+                                   HasItems="{Binding HasChats}" HasWaiting="{Binding HasWaiting}" Label="{Binding Label}" />
                 </DataTemplate>
               </Button.ContentTemplate>
             </Button>
@@ -155,83 +196,40 @@
             </ContentControl.IsVisible>
             <ContentControl.ContentTemplate>
               <DataTemplate x:DataType="vm:ChatListItemViewModel">
-                <Border CornerRadius="18">
-                  <Border.Background>
-                    <RadialGradientBrush Center="12%,50%" GradientOrigin="12%,50%" RadiusX="52%" RadiusY="130%" Opacity="0.2">
-                      <GradientStop Color="{DynamicResource Color.AccentDefault}" Offset="0" />
-                      <GradientStop Color="Transparent" Offset="1" />
-                    </RadialGradientBrush>
-                  </Border.Background>
-                <Button x:Name="DrawerMyLumi" Classes="subtle"
-                        Classes.selected="{Binding IsSelected}" Classes.unread="{Binding HasUnreadMessages}"
-                        AutomationProperties.Name="{Binding AccessibilityName}"
-                        AutomationProperties.HelpText="{Binding CompanionPreview}"
-                        input:InputElement.IsHoldingEnabled="True"
-                        input:InputElement.IsHoldWithMouseEnabled="True"
-                        Holding="OnChatRowHolding" ContextRequested="OnChatRowContextRequested"
-                        KeyDown="OnChatRowKeyDown"
-                        Command="{Binding $parent[views:MobileDrawerView].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
-                        CommandParameter="{Binding}">
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                    <Border Classes="row-marker chat-pipe" Margin="-10,0,0,0" IsVisible="{Binding IsSelected}" />
-                    <Panel Width="46" Height="46" VerticalAlignment="Center" IsHitTestVisible="False">
-                      <sc:StrataAvatar Width="44" Height="44" HorizontalAlignment="Left" Background="{Binding CompanionFace.Background}"
-                                       Glyph="{Binding CompanionFace.Glyph}" IsVisible="{Binding CompanionFace.UsesGlyph}"
-                                       Presence="{Binding CompanionPresence}" />
-                      <sc:StrataAvatar Width="44" Height="44" HorizontalAlignment="Left"
-                                       Source="{Binding $parent[views:MobileDrawerView].((vm:MobileShellViewModel)DataContext).MyLumiMarkOrPhoto}"
-                                       IsVisible="{Binding CompanionFace.UsesMark}" Presence="{Binding CompanionPresence}" />
-                    </Panel>
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <TextBlock Text="{Binding CompanionFace.Name}" FontWeight="SemiBold"
-                                   FontSize="{DynamicResource Font.SizeBodyStrong}"
-                                   Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="1" Text="{Binding CompanionTime}" FontSize="{DynamicResource Font.SizeCaption}"
-                                   Foreground="{DynamicResource Brush.TextSecondary}" VerticalAlignment="Center"
-                                   IsVisible="{Binding CompanionTime, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                      </Grid>
-                      <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock x:Name="DrawerMyLumiPreview" Text="{Binding CompanionPreview}"
-                                   FontSize="{DynamicResource Font.SizeMeta}" TextTrimming="CharacterEllipsis" />
-                        <Panel Grid.Column="1" Classes="chat-row-state">
-                          <Border Classes="chat-row-dot" Classes.needs-you="{Binding StateDotNeedsYou}"
-                                  IsVisible="{Binding ShowsStateDot}"
-                                  sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
-                        </Panel>
-                      </Grid>
-                    </StackPanel>
-                  </Grid>
-                </Button>
-                </Border>
+                <lc:CompanionRow x:Name="DrawerMyLumi" behaviors:TouchScrollClickGuard.IsEnabled="True"
+                                 IsActive="{Binding IsSelected}"
+                                 DisplayName="{Binding CompanionFace.Name}"
+                                 Time="{Binding CompanionTime}"
+                                 Preview="{Binding CompanionPreview}"
+                                 HasUnread="{Binding HasUnreadMessages}"
+                                 NeedsYou="{Binding ListState, Converter={x:Static ui:ChatStates.Waits}}"
+                                 AutomationProperties.Name="{Binding AccessibilityName}"
+                                 AutomationProperties.HelpText="{Binding CompanionPreview}"
+                                 ContextRequested="OnChatRowContextRequested"
+                                 Command="{Binding $parent[views:MobileDrawerView].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
+                                 CommandParameter="{Binding}">
+                  <lc:CompanionRow.Face>
+                  <Panel Classes="companion-face" IsHitTestVisible="False">
+                    <sc:StrataAvatar Background="{Binding CompanionFace.Background}"
+                                     Glyph="{Binding CompanionFace.Glyph}" IsVisible="{Binding CompanionFace.UsesGlyph}"
+                                     Presence="{Binding CompanionPresence}" />
+                    <sc:StrataAvatar Source="{Binding $parent[views:MobileDrawerView].((vm:MobileShellViewModel)DataContext).MyLumiMarkOrPhoto}"
+                                     IsVisible="{Binding CompanionFace.UsesMark}" Presence="{Binding CompanionPresence}" />
+                  </Panel>
+                  </lc:CompanionRow.Face>
+                </lc:CompanionRow>
               </DataTemplate>
             </ContentControl.ContentTemplate>
           </ContentControl>
 
           <StackPanel Grid.Row="1" Margin="-10,6,-10,0" Spacing="6" IsVisible="{Binding ShowMyLumiInvite}">
-            <Border CornerRadius="18" Background="{DynamicResource Brush.NavigationSelected}">
-              <Grid ColumnDefinitions="*,Auto">
-                <Button x:Name="DrawerMeetMyLumi" Classes="subtle touch" Padding="10"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                        IsEnabled="{Binding CanEditMyLumi}" Command="{Binding OpenMyLumiSetupCommand}"
-                        AutomationProperties.Name="{loc:Str CompanionMeet}">
-                  <Grid ColumnDefinitions="44,*" ColumnSpacing="11">
-                    <sc:StrataAvatar Width="44" Height="44" Source="{Binding MyLumiMarkOrPhoto}"
-                                     VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                      <TextBlock Text="{loc:Str CompanionMeet}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                      <TextBlock Text="{loc:Str CompanionInviteBody}" Classes="supporting" TextWrapping="Wrap" />
-                    </StackPanel>
-                  </Grid>
-                </Button>
-                <Button x:Name="DrawerDismissMyLumiInvite" Grid.Column="1" Classes="subtle touch"
-                        Width="{DynamicResource Touch.MinTarget}" Padding="0"
-                        VerticalAlignment="Center" IsEnabled="{Binding CanEditMyLumi}"
-                        Command="{Binding DismissMyLumiInviteCommand}" AutomationProperties.Name="{loc:Str CompanionNotNow}">
-                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="13" Height="13" />
-                </Button>
-              </Grid>
-            </Border>
+            <lc:CompanionInvite x:Name="DrawerMyLumiInvite" IsEnabled="{Binding CanEditMyLumi}"
+                                MeetCommand="{Binding OpenMyLumiSetupCommand}" DismissCommand="{Binding DismissMyLumiInviteCommand}">
+              <lc:CompanionInvite.Face>
+                <sc:StrataAvatar Width="{DynamicResource Size.CompanionInviteFace}" Height="{DynamicResource Size.CompanionInviteFace}"
+                                 Source="{Binding MyLumiMarkOrPhoto}" />
+              </lc:CompanionInvite.Face>
+            </lc:CompanionInvite>
             <TextBlock Text="{Binding MyLumiError}" Classes="supporting" TextWrapping="Wrap"
                        IsVisible="{Binding MyLumiError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           </StackPanel>
@@ -242,17 +240,19 @@
             <DockPanel HorizontalAlignment="Left">
               <Button x:Name="DrawerClearScopeButton" DockPanel.Dock="Right" Classes="chat-header-action subtle"
                       IsVisible="{Binding HasChatScope}" Command="{Binding ClearChatFiltersCommand}"
+                      ToolTip.Tip="{loc:Str ClearChatFilters}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                       AutomationProperties.Name="{loc:Str ClearChatFilters}">
                 <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="18" Height="18"
                                    Foreground="{DynamicResource Brush.TextSecondary}" />
               </Button>
               <Button x:Name="DrawerProjectButton" Classes="project-switcher subtle" Classes.scoped="{Binding HasChatScope}"
+                      Classes.open="{Binding IsProjectPickerOpen}"
                       AutomationProperties.Name="{Binding ChatScopeDescription, StringFormat={loc:Str FilterChatsNamed}}"
                       Command="{Binding OpenProjectPickerCommand}">
                 <DockPanel>
-                  <sc:StrataLineIcon x:Name="DrawerProjectChevron" DockPanel.Dock="Right" Width="20" Height="20"
-                                     Data="{x:Static sc:StrataIcons.ChevronDown}" StrokeThickness="2" Margin="4,0,0,0"
-                                     VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+                  <sc:StrataLineIcon x:Name="DrawerProjectChevron" DockPanel.Dock="Right"
+                                     Data="{x:Static sc:StrataIcons.ChevronDown}" StrokeThickness="2"
+                                     VerticalAlignment="Center" />
                   <TextBlock x:Name="DrawerProjectMeta" DockPanel.Dock="Right" Text="{Binding ProjectSwitcherMeta}"
                              IsVisible="{Binding ProjectSwitcherMeta, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                              FontSize="{DynamicResource Font.SizeMeta}" Foreground="{DynamicResource Brush.AccentText}"
@@ -262,13 +262,15 @@
               </Button>
             </DockPanel>
             <Button x:Name="DrawerSearchButton" Grid.Column="1" Classes="chat-header-action subtle"
+                    ToolTip.Tip="{loc:Str SearchChats}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     AutomationProperties.Name="{loc:Str SearchChats}" Command="{Binding OpenSearchCommand}">
               <sc:StrataLineIcon Classes="header-glyph" Data="{x:Static sc:StrataIcons.Search}" />
             </Button>
             <Button x:Name="DrawerNewChatButton" Grid.Column="2" Classes="chat-header-action subtle"
                     IsVisible="{Binding ShowListNewChat}" AutomationProperties.Name="{loc:Str StartNewChat}"
+                    ToolTip.Tip="{loc:Str StartNewChat}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
                     Command="{Binding NewListedChatCommand}">
-              <sc:StrataLineIcon Classes="header-glyph" Data="{x:Static sc:StrataIcons.Pencil}" />
+              <sc:StrataLineIcon Classes="header-glyph" Data="{StaticResource Icon.NewChatLine}" />
             </Button>
           </Grid>
 
@@ -346,92 +348,16 @@
                   HorizontalAlignment="Center" />
         </StackPanel>
 
-        <!-- One virtualizing list of headers and rows, so row controls are recycled across date groups. -->
-        <ItemsControl x:Name="DrawerChatGroups" ItemsSource="{Binding ChatList.Rows}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <VirtualizingStackPanel />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.DataTemplates>
-            <DataTemplate x:DataType="vm:ChatGroupViewModel">
-              <TextBlock Text="{Binding Label}" IsVisible="{Binding !IsPinnedGroup}" Classes="group-label drawer-group-label" />
-            </DataTemplate>
+        <!-- The desktop's list. A finger's sizes, and what a phone leaves out of a row, are in ConversationListStyles. -->
+        <lc:ChatGroups x:Name="DrawerChatGroups" Classes.touch="{Binding !IsDesktopHub}" ItemsSource="{Binding ChatList.Groups}"
+                       Margin="{DynamicResource Margin.ChatGroups}" ContextRequested="OnChatRowContextRequested">
+          <lc:ChatGroups.RowTemplate>
             <DataTemplate x:DataType="vm:ChatListItemViewModel">
-              <!-- A sub-chat sits in a lane indented under its parent, on a branch drawn in the indent: down from the
-                   row above, then round into this one, running on to the next sibling unless this is the last. Each
-                   branch spans its row's margins, so the trunk reads as one line. -->
-              <Panel x:Name="ChatRowFamily">
-                <Grid x:Name="SubChatBranch" Classes="drawer-subchat-branch" RowDefinitions="*,*"
-                      Classes.selected="{Binding IsSelected}"
-                      IsHitTestVisible="False" IsVisible="{Binding IsNested}">
-                  <Border Grid.RowSpan="2" Classes="drawer-subchat-trunk" IsVisible="{Binding !IsLastSubChat}" />
-                  <Border Classes="drawer-subchat-elbow" />
-                </Grid>
-                <Button Classes="drawer-chat drawer-conversation" Classes.selected="{Binding IsSelected}"
-                        Classes.unread="{Binding HasUnreadMessages}" Classes.running="{Binding IsRunning}"
-                        Classes.sub-chat="{Binding IsNested}"
-                        AutomationProperties.Name="{Binding AccessibilityName}"
-                        AutomationProperties.HelpText="{loc:Str LongPressChatActions}"
-                        input:InputElement.IsHoldingEnabled="True"
-                        input:InputElement.IsHoldWithMouseEnabled="True"
-                        Holding="OnChatRowHolding"
-                        ContextRequested="OnChatRowContextRequested"
-                        KeyDown="OnChatRowKeyDown"
-                        Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
-                        CommandParameter="{Binding}">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <!-- The open chat: the desktop's slim accent pipe at the row's leading edge. -->
-                    <Border x:Name="ChatRowMarker" Grid.ColumnSpan="2" Classes="row-marker chat-pipe" Margin="-10,0,0,0"
-                            IsVisible="{Binding IsSelected}" />
-                    <TextBlock x:Name="ChatRowTitle" Text="{Binding Title}" Classes="conversation-title"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <StackPanel x:Name="ChatRowState" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                      <PathIcon x:Name="ChatRowPin" Classes="chat-row-pin"
-                                Margin="8,0,0,0"
-                                IsVisible="{Binding IsPinned}"
-                                Data="{DynamicResource Mobile.Icon.Pin}" />
-                      <!-- A parent's pill, as on the PC: how many sub-chats it has, and a tap folds them away or brings
-                           them back. Folded, it wears their most urgent dot, and is tinted while one of them is open. -->
-                      <Button x:Name="ChatRowSubChatsToggle" Classes="drawer-subchat-pill"
-                              Classes.folded="{Binding AreSubChatsFolded}"
-                              Classes.holds-selected="{Binding HoldsSelectedSubChat}"
-                              IsVisible="{Binding HasNestedSubChats}"
-                              AutomationProperties.Name="{Binding SubChatsToggleName}"
-                              Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).ChatList.ToggleSubChatsCommand}"
-                              CommandParameter="{Binding}">
-                        <Border Classes="drawer-subchat-pill-surface">
-                          <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                            <Panel Width="12" Height="12" VerticalAlignment="Center">
-                              <PathIcon Classes="drawer-subchat-glyph" Data="{DynamicResource Mobile.Icon.SubChat}"
-                                        IsVisible="{Binding !FoldedShowsState}" />
-                              <Border Classes="drawer-subchat-dot" Classes.needs-you="{Binding FoldedNeedsYou}"
-                                      IsVisible="{Binding FoldedShowsState}"
-                                      sa:LifecycleOpacityPulse.IsActive="{Binding FoldedPulses}" />
-                            </Panel>
-                            <TextBlock Classes="drawer-subchat-count" Text="{Binding NestedSubChatCount}" />
-                            <PathIcon Classes="drawer-subchat-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
-                          </StackPanel>
-                        </Border>
-                      </Button>
-                      <Panel Classes="chat-row-state">
-                        <Border x:Name="ChatRowDot" Classes="chat-row-dot"
-                                Classes.needs-you="{Binding StateDotNeedsYou}"
-                                IsVisible="{Binding ShowsStateDot}"
-                                sa:LifecycleOpacityPulse.IsActive="{Binding StateDotPulses}" />
-                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" IsVisible="{Binding ShowsPause}" />
-                        <Border x:Name="BackgroundActivityIndicator" Classes="chat-row-background"
-                                IsVisible="{Binding ShowsBackgroundActivity}"
-                                AutomationProperties.Name="{x:Static loc:ChatSessionStrings.ReadyWithBackgroundActivity}" />
-                      </Panel>
-                    </StackPanel>
-                  </Grid>
-                </Button>
-              </Panel>
+              <lc:ChatRowContent PinCommand="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).TogglePinCommand}"
+                                 ToggleSubChatsCommand="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).ChatList.ToggleSubChatsCommand}" />
             </DataTemplate>
-          </ItemsControl.DataTemplates>
-        </ItemsControl>
-
+          </lc:ChatGroups.RowTemplate>
+        </lc:ChatGroups>
         <Button x:Name="DrawerLoadMoreButton" Classes="drawer-row"
                 Margin="6,8,6,10"
                 IsVisible="{Binding ChatList.HasMoreChats}"

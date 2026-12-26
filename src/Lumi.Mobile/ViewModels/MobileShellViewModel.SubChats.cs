@@ -54,11 +54,13 @@ public sealed partial class MobileShellViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOpenChatSubChat))]
     [NotifyPropertyChangedFor(nameof(CanPromoteOpenChat))]
+    [NotifyPropertyChangedFor(nameof(SubChatOrigin))]
     private Guid? _openChatParentId;
 
     /// <summary>The open chat's parent when it is a sub-chat: the header names it, and the chat's details open it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(OpenChatParentLabel))]
+    [NotifyPropertyChangedFor(nameof(SubChatOrigin))]
     private string? _openChatParentTitle;
 
     public bool IsOpenChatSubChat => OpenChatParentId is not null;
@@ -96,14 +98,23 @@ public sealed partial class MobileShellViewModel
             return;
 
         Chat.IsRunSettingsSheetOpen = false;
+        await StartSubChatAsync(chat);
+    }
+
+    [RelayCommand]
+    private async Task StartSubChatAsync(ChatListItemViewModel? chat)
+    {
+        if (chat is null || !IsConnected)
+            return;
+
         var surface = _transcriptSurfaceGeneration;
         var connection = Volatile.Read(ref _connectionGeneration);
         var result = await SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.CreateSubChat)
             .With("chatId", chat.Id.ToString()));
-        // Leaving the chat meanwhile (for another chat, the list or another PC) keeps the phone there; the sub-chat
-        // waits in the list.
+        // Leaving the open chat meanwhile (for another chat, the list or another PC) keeps the phone there; the
+        // sub-chat waits in the list.
         if (connection != Volatile.Read(ref _connectionGeneration) || surface != _transcriptSurfaceGeneration
-            || Chat.ChatId != chat.Id || Page != MobilePage.Chat || IsTranscriptCovered)
+            || Page != MobilePage.Chat || IsTranscriptCovered)
             return;
 
         if (result is { Ok: true, ChatId: { } subChatId })
@@ -118,13 +129,22 @@ public sealed partial class MobileShellViewModel
         if (!CanPromoteOpenChat)
             return;
 
-        var chatId = Chat.ChatId;
         Chat.IsRunSettingsSheetOpen = false;
+        await PromoteAsync(Chat.ChatId);
+    }
+
+    [RelayCommand]
+    private Task PromoteChatAsync(ChatListItemViewModel? chat) =>
+        chat is null || !IsConnected ? Task.CompletedTask : PromoteAsync(chat.Id);
+
+    private async Task PromoteAsync(Guid chatId)
+    {
+        var open = Chat.ChatId;
         var result = await SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.PromoteSubChat)
             .With("chatId", chatId.ToString()));
         if (result.Ok)
             MoveToTopLevel(chatId);
-        else if (Chat.ChatId == chatId)
+        else if (Chat.ChatId == open)
             Chat.ErrorText = result.Error ?? Strings.Get("ActionIncomplete");
     }
 

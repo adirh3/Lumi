@@ -21,8 +21,11 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Behaviors;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.Localization;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.Views;
+using Lumi.UI;
+using Lumi.Views.Controls;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
@@ -1079,12 +1082,12 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task BrowserSettingsContentIsBuiltOnTheFirstVisitNotDuringChatStartup()
+    public async Task SettingsContentIsBuiltOnTheFirstVisitNotDuringChatStartup()
     {
         await Run((shell, window) =>
         {
             Pair(shell);
-            var settings = new MobileSettingsView(deferContent: true) { DataContext = shell, IsVisible = false };
+            var settings = new MobileSettingsView { DataContext = shell, IsVisible = false };
             window.Content = settings;
             Pump(window);
             Assert.Null(settings.Content);
@@ -1105,13 +1108,13 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task BrowserHiddenPagesBuildContentLazilyOnFirstUse()
+    public async Task HiddenPagesBuildContentLazilyOnFirstUse()
     {
         await Run((shell, window) =>
         {
             Pair(shell);
 
-            var search = new MobileSearchView(deferContent: true) { DataContext = shell, IsVisible = false };
+            var search = new MobileSearchView { DataContext = shell, IsVisible = false };
             window.Content = search;
             Pump(window);
             Assert.Null(search.Content);
@@ -1119,7 +1122,7 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(search.FindControl<TextBox>("SearchField"));
 
-            var library = new LibraryView(deferContent: true) { DataContext = shell.Library, IsVisible = false };
+            var library = new LibraryView { DataContext = shell.Library, IsVisible = false };
             window.Content = library;
             Pump(window);
             Assert.Null(library.Content);
@@ -1127,7 +1130,7 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(library.FindControl<StackPanel>("LibraryListContent"));
 
-            var preview = new FilePreviewView(deferContent: true) { DataContext = null };
+            var preview = new FilePreviewView { DataContext = null };
             window.Content = preview;
             Pump(window);
             Assert.Null(preview.Content);
@@ -1138,15 +1141,15 @@ public sealed class MobileShellViewTests
             Pump(window);
             Assert.NotNull(preview.FindControl<Button>("PreviewBackButton"));
 
-            var git = new GitChangesView(deferContent: true) { DataContext = shell.Chat };
+            var git = new GitChangesView { DataContext = null };
             window.Content = git;
             Pump(window);
             Assert.Null(git.Content);
-            shell.Chat.IsGitChangesOpen = true;
+            git.DataContext = new GitReviewViewModel(Guid.NewGuid(), null, null, () => { });
             Pump(window);
             Assert.NotNull(git.FindControl<Grid>("GitPanes"));
 
-            var connect = new ConnectView(deferContent: true) { DataContext = shell.Connect, IsVisible = false };
+            var connect = new ConnectView { DataContext = shell.Connect, IsVisible = false };
             window.Content = connect;
             Pump(window);
             Assert.Null(connect.Content);
@@ -1188,7 +1191,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task ReadyBackgroundSessionHasAQuietIndicatorAndAnExplicitStopAction()
+    public async Task WorkLeftRunningHasAPillThatOpensItAndCanStopIt()
     {
         await Run((shell, window) =>
         {
@@ -1211,16 +1214,42 @@ public sealed class MobileShellViewTests
             });
             Layout(window, shell, 1200, 900);
 
-            var indicator = Named(window, "BackgroundSessionStatus");
+            var indicator = Named(window, "HeaderRunningButton");
             Assert.True(indicator.IsEffectivelyVisible);
-            var stop = Assert.IsType<Button>(Named(window, "StopSessionButton"));
-            Assert.Equal(ChatSessionStrings.StopSession, stop.Content);
+            Tap(window, indicator);
+            Pump(window);
+            Assert.True(shell.Chat.IsRunningSheetOpen);
+            var stop = Assert.IsType<Button>(Named(window, "StopBackgroundSession"));
+            Assert.True(stop.IsEffectivelyVisible && stop.IsEnabled);
+            Assert.True(stop.Bounds.Height >= 48, "a finger has to find it");
             Assert.Same(shell.Chat.StopCommand, stop.Command);
-            Assert.True(stop.IsEnabled);
+
+            // However much runs, the sheet scrolls as one, down to Stop.
+            for (var index = 0; index < 20; index++)
+                shell.Chat.Header.RunningSessionActivities.Add(new RunningTaskViewModel(shell.Chat.Header, new RemoteRunningTask
+                {
+                    Id = $"{index}", Title = $"Command {index}", Owner = "PowerShell", StartedAt = DateTimeOffset.UtcNow
+                }));
+            typeof(ObservableObject).GetMethod("OnPropertyChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, [typeof(string)])!
+                .Invoke(shell.Chat.Header, [nameof(ChatHeaderViewModel.HasRunningSessionActivities)]);
+            Layout(window, shell, 390, 700);
+            Pump(window);
+            Assert.False(IsWithin(stop));
+            Assert.Single(stop.GetVisualAncestors().OfType<ScrollViewer>()).ScrollToEnd();
+            Pump(window);
+            Assert.True(IsWithin(stop));
+            shell.Chat.Header.RunningSessionActivities.Clear();
+            Layout(window, shell, 1200, 900);
+
+            bool IsWithin(Control control) =>
+                control.TranslatePoint(new Point(0, control.Bounds.Height), window) is { Y: var bottom } && bottom <= window.Height;
+
+            shell.Chat.IsRunningSheetOpen = false;
+            Pump(window);
             Assert.False(Assert.IsType<StrataChatComposer>(Named(window, "Composer")).IsBusy);
             Assert.False(Assert.IsType<StrataTypingIndicator>(Named(window, "ChatTyping")).IsActive);
             Assert.Contains(window.GetVisualDescendants().OfType<Control>(), control =>
-                control.Name == "BackgroundActivityIndicator" && control.IsEffectivelyVisible);
+                control.Name == "BackgroundChatIndicator" && control.IsEffectivelyVisible);
             Assert.DoesNotContain(window.GetVisualDescendants().OfType<Control>(), control =>
                 control.Name == "BusyIndicator" && control.IsEffectivelyVisible);
 
@@ -2394,9 +2423,9 @@ public sealed class MobileShellViewTests
     /// instant you started a chat and you were left staring at nothing.</para>
     /// </summary>
     [Fact]
-    public async Task NewChat_OffersStartersUntilTheConversationHasSomethingInIt()
+    public async Task NewChat_OffersStartersUntilThereIsAChat()
     {
-        await Run((shell, window) =>
+        await RunAsync(async (shell, window) =>
         {
             Pair(shell);
             Layout(window, shell, 412, 892);
@@ -2412,31 +2441,149 @@ public sealed class MobileShellViewTests
             buttons[0].Command!.Execute(buttons[0].CommandParameter);
             Assert.Equal(shell.Chat.Starters[0].EffectivePrompt, shell.Chat.PromptText);
 
-            // A freshly created chat still counts as empty — this is the case that regressed.
+            // A chat that exists isn't a new one, even before its first message: the starters leave, as on the desktop.
             OpenChat(shell);
             Pump(window);
-            Assert.True(Named(window, "NoChatPlaceholder").IsVisible);
-
-            // ...and it goes away as soon as the conversation actually has content.
-            shell.Chat.ApplyTranscript(new RemoteTranscript
-            {
-                ChatId = shell.Chat.ChatId,
-                Revision = 1,
-                Turns =
-                [
-                    new RemoteTranscriptTurn
-                    {
-                        Id = "t1",
-                        Items = [new RemoteTranscriptItem { Id = "i1", Kind = RemoteProtocol.ItemKinds.User, Text = "hi" }]
-                    }
-                ]
-            });
-            Pump(window);
-            Assert.DoesNotContain(
-                window.GetVisualDescendants().OfType<Control>(),
-                c => c.Name == "NoChatPlaceholder" && c.IsVisible);
+            Assert.True(shell.Chat.IsEmpty);
+            // On its way out it no longer takes a tap meant for the conversation.
+            Assert.False(Named(window, "WelcomeSideInset").IsHitTestVisible);
+            await WaitUntilAsync(() => !Named(window, "NoChatPlaceholder").IsEffectivelyVisible);
         });
     }
+
+    [Theory]
+    [InlineData("the chat list covers it")]
+    [InlineData("another page covers it")]
+    [InlineData("motion is off")]
+    public async Task NewChatIsSimplyGoneWhereNobodySeesItLeave(string reason)
+    {
+        await Run((shell, window) =>
+        {
+            Pair(shell);
+            Layout(window, shell, 412, 892);
+            switch (reason)
+            {
+                case "the chat list covers it": shell.IsDrawerOpen = true; break;
+                case "another page covers it": shell.SelectPlace(MobilePlace.Settings); break;
+                default: UIMotion.SetIsOff(window, true); break;
+            }
+            Pump(window);
+            Assert.True(Named(window, "WelcomeSideInset").IsVisible);
+
+            OpenChat(shell);
+            Assert.False(Named(window, "WelcomeSideInset").IsVisible);
+        });
+    }
+
+
+    /// <summary>
+    /// Every change of layout announces the new chat again. Its entrance used to replay each time, so it flickered
+    /// all the way through resizing a window.
+    /// </summary>
+    [Fact]
+    public Task ResizingTheWindowDoesNotReplayTheNewChatsEntrance() => RunAsync(async (shell, window) =>
+    {
+        Pair(shell);
+        Layout(window, shell, 412, 892);
+        var hero = Named(window, "WelcomeHero");
+        await WaitUntilAsync(() => hero.Opacity == 1);
+
+        for (var width = 420; width <= 460; width += 10)
+        {
+            Layout(window, shell, width, 892);
+            Assert.Equal(1, hero.Opacity);
+        }
+    });
+
+    /// <summary>A phone given another computer: its chats rise in when they come, and only then.</summary>
+    [Fact]
+    public Task AnotherComputersChatsRiseInOnceTheyAreThere() => RunAsync(async (shell, window) =>
+    {
+        Pair(shell);
+        shell.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats = [new() { Id = Guid.NewGuid(), Title = "On this one" }] }]);
+        Layout(window, shell, 412, 892);
+        shell.IsDrawerOpen = true;
+        var history = Named(window, "DrawerHistory");
+        await WaitUntilAsync(() => history.Opacity == 1);
+
+        await using var other = new MobileShellViewModel(
+            store: new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N"))), post: action => action());
+        Pair(other);
+        other.IsDrawerOpen = true;
+        ((MobileShellView)window.Content!).DataContext = other;
+        Pump(window);
+        Assert.Equal(1, history.Opacity);
+
+        RemoteChatGroup[] chats = [new() { Label = "Today", Chats = [new() { Id = Guid.NewGuid(), Title = "On the other" }] }];
+        other.ChatList.Apply(chats);
+        Assert.Equal(0, history.Opacity);
+        await WaitUntilAsync(() => history.Opacity == 1);
+        other.ChatList.Apply(chats);
+        Assert.Equal(1, history.Opacity);
+    });
+
+    /// <summary>What a desktop window waits for before it shows another computer.</summary>
+    [Theory]
+    [InlineData("its chats came")]
+    [InlineData("the chat open on it came")]
+    [InlineData("it can't be reached")]
+    [InlineData("it takes too long")]
+    public Task ComputerIsReadyToShowWhen(string reason) => RunAsync(async (shell, window) =>
+    {
+        Pair(shell);
+        var view = (MobileShellView)window.Content!;
+        var ready = view.WaitForChatsAsync(reason == "it takes too long" ? TimeSpan.FromMilliseconds(80) : TimeSpan.FromMinutes(1));
+        await Task.Delay(20);
+        Assert.False(ready.IsCompleted);
+        if (reason == "its chats came")
+            shell.ChatList.Apply(new RemoteChatPage());
+        else if (reason == "the chat open on it came")
+        {
+            // Which chat is open there is only known together with its chats.
+            var chatId = Guid.NewGuid();
+            shell.ChatList.Apply(new RemoteChatPage());
+            shell.Chat.Reset(chatId, "Open there", isLoading: true);
+            await Task.Delay(60);
+            Assert.False(ready.IsCompleted);
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = chatId,
+                Turns = [new() { Id = "turn", Items = [new() { Id = "answer", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Hello" }] }],
+            });
+            shell.Chat.IsLoading = false;
+            Pump(window);
+        }
+        else if (reason == "it can't be reached")
+            shell.IsConnectionOffline = true;
+        await ready.WaitAsync(TimeSpan.FromSeconds(10));
+    });
+
+    [Fact]
+    public Task ThePhonesOwnSettingTurnsMotionOffAndBackOn() => Run((_, window) =>
+    {
+        var view = (MobileShellView)window.Content!;
+        var reduced = MobilePlatformServices.IsMotionReduced;
+        try
+        {
+            MobilePlatformServices.IsMotionReduced = () => true;
+            Assert.True(UIMotion.GetIsOff(new MobileShellView()));
+            // It can change while the app is in the background.
+            Assert.False(UIMotion.GetIsOff(view));
+            view.NotifyApplicationActivated();
+            Assert.True(UIMotion.GetIsOff(view));
+
+            // Without it, a desktop window's own setting still reaches the view.
+            MobilePlatformServices.IsMotionReduced = () => false;
+            view.NotifyApplicationActivated();
+            Assert.False(UIMotion.GetIsOff(view));
+            UIMotion.SetIsOff(window, true);
+            Assert.True(UIMotion.GetIsOff(view));
+        }
+        finally
+        {
+            MobilePlatformServices.IsMotionReduced = reduced;
+        }
+    });
 
     /// <summary>
     /// Live progress belongs at the end of the transcript. A status strip docked to the composer
@@ -3022,7 +3169,6 @@ public sealed class MobileShellViewTests
         await RunAsync(async (shell, window) =>
         {
             Pair(shell);
-            OpenChat(shell);
             Layout(window, shell, 412, 892);
             await Task.Delay(320);
             Pump(window);
@@ -3056,7 +3202,6 @@ public sealed class MobileShellViewTests
         await Run((shell, window) =>
         {
             Pair(shell);
-            OpenChat(shell);
             Layout(window, shell, 892, 360);
 
             var input = Named(window, "Composer")
@@ -3630,7 +3775,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task JobWakeIsTouchReachableAndOpensItsDetailsSheet()
+    public async Task JobWakeOpensInPlaceUnderAFinger()
     {
         await RunAsync(async (shell, window) =>
         {
@@ -3655,8 +3800,8 @@ public sealed class MobileShellViewTests
             Pump(window);
             await Task.Delay(250);
             Pump(window);
-            var button = window.GetVisualDescendants().OfType<Button>()
-                .Single(control => control.DataContext is JobWakeItemViewModel);
+            var wake = Assert.IsType<JobWakeItemViewModel>(shell.Chat.Turns[0].Items[0]);
+            var button = window.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "JobWakeHeader");
             Assert.True(button.Bounds.Height >= 48);
             var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
             var hit = window.InputHitTest(center) as Visual;
@@ -3665,14 +3810,16 @@ public sealed class MobileShellViewTests
             window.MouseDown(center, MouseButton.Left);
             window.MouseUp(center, MouseButton.Left);
             Pump(window);
-            var sheet = window.GetVisualDescendants().OfType<StrataBottomSheet>()
-                .Single(control => control.Name == "JobWakeSheet");
-            Assert.True(sheet.IsOpen);
-            Assert.True(shell.Chat.HasOpenSheet);
-            Assert.False(shell.CanDragDrawer);
-            shell.GoBackCommand.Execute(null);
+            await Task.Delay(400);
             Pump(window);
-            Assert.False(sheet.IsOpen);
+            Assert.True(wake.IsExpanded);
+            Assert.False(shell.Chat.HasOpenSheet);
+            var output = window.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Single(text => text.Classes.Contains("job-wake-output"));
+            Assert.Equal("{\"status\":\"passed\"}", output.Text);
+            Assert.True(output.Bounds.Height > 0 && StrataTextSelection.GetIsLongPressSelectionEnabled(output));
+            // What it opens onto grows below it.
+            Assert.Equal(center.Y, button.TranslatePoint(new Point(0, button.Bounds.Height / 2), window)!.Value.Y, 1);
         });
     }
 
@@ -3734,13 +3881,13 @@ public sealed class MobileShellViewTests
             Assert.True(shell.Chat.UseWorktree);
             Assert.Equal("Keep my draft", shell.Chat.PromptText);
             Assert.Equal("notes.txt", Assert.Single(shell.Chat.Attachments).FileName);
-            Assert.True(Assert.Single(shell.StartSetups).IsSelected);
+            Assert.True(Assert.Single(shell.Launchpad.Setups).IsActive);
 
             // A second tap on the applied card puts back the draft it replaced, as on the desktop. The
             // composer now carries the setup's project and agent, so the card has risen with it.
             Pump(window);
             TapCard();
-            Assert.False(Assert.Single(shell.StartSetups).IsSelected);
+            Assert.False(Assert.Single(shell.Launchpad.Setups).IsActive);
             Assert.Null(shell.Chat.ProjectValue);
             Assert.Null(shell.Chat.AgentValue);
             Assert.False(shell.Chat.UseWorktree);
@@ -3782,11 +3929,9 @@ public sealed class MobileShellViewTests
 
             var drawer = window.GetVisualDescendants().OfType<MobileDrawerView>().First();
 
-            var scrollers = drawer.GetVisualDescendants().OfType<ScrollViewer>().ToList();
-            Assert.Single(scrollers);
-
-            // The whole history is the scrolling surface.
-            var scroller = scrollers[0];
+            // The whole history is the scrolling surface. A date group's own list never scrolls.
+            var scroller = Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>(),
+                viewer => viewer.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
             var history = drawer.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "DrawerChatGroups");
             Assert.True(
                 history.GetVisualAncestors().Contains(scroller),
@@ -4084,7 +4229,7 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
-    public async Task CopilotCreditsRenderInChatDetailsAndOnTheCompanionCard()
+    public async Task CopilotCreditsRenderOnTheContextCardAndOnTheCompanionCard()
     {
         await Run((shell, window) =>
         {
@@ -4094,11 +4239,15 @@ public sealed class MobileShellViewTests
             Tap(window, Named(window, "HeaderDetailsButton"));
             Pump(window);
             Assert.True(shell.Chat.IsRunSettingsSheetOpen);
-            var details = Named(window, "RunSettingsCopilotUsage");
-            Assert.False(details.IsVisible);
+            var row = Named(window, "RunSettingsContextButton");
+            Assert.False(row.IsEnabled);
 
             // Even without a context limit, the chat may have reportable Copilot usage.
             ApplyUsage(new());
+            Assert.True(row.IsEnabled);
+            shell.Chat.OpenContextFromRunSettingsCommand.Execute(null);
+            Pump(window);
+            var details = Named(window, "ChatCopilotUsageCard");
             Assert.True(details.IsEffectivelyVisible);
             Assert.Contains(Strings("CopilotUsageUnavailable"), Texts(details));
 
@@ -4167,7 +4316,7 @@ public sealed class MobileShellViewTests
             };
             shell.Projects.Add(project);
             shell.Chat.Reset(Guid.Empty, "New chat");
-            shell.SelectProjectCommand.Execute(project);
+            shell.CommitProjectPick(project.Id);
             shell.Chat.OpenRunSettingsSheetCommand.Execute(null);
             Pump(window);
 
@@ -4286,7 +4435,7 @@ public sealed class MobileShellViewTests
             shell.Projects.Add(firstProject);
             shell.Projects.Add(secondProject);
             shell.Chat.Reset(Guid.Empty, "New chat");
-            shell.SelectProjectCommand.Execute(firstProject);
+            shell.CommitProjectPick(firstProject.Id);
             shell.Chat.IsBusy = true;
             shell.IsNavigationOpen = true;
             await Task.Delay(260);
@@ -4298,44 +4447,15 @@ public sealed class MobileShellViewTests
             Tap(window, Named(window, "DrawerProjectButton"));
             Assert.True(shell.IsProjectPickerOpen);
 
-            shell.SelectProjectCommand.Execute(secondProject);
+            shell.CommitProjectPick(secondProject.Id);
             Assert.Equal(secondProjectId, shell.ActiveProjectId);
             Assert.Equal(secondProjectId, shell.ChatList.ProjectFilterId);
-            shell.ClearProjectCommand.Execute(null);
+            shell.CommitProjectPick(null);
 
             Assert.Null(shell.ActiveProjectId);
             Assert.Null(shell.ChatList.ProjectFilterId);
             Assert.Equal(firstProjectId.ToString(), shell.Chat.ProjectValue);
             Assert.Equal("First", shell.Chat.ProjectName);
-        });
-    }
-
-    [Fact]
-    public async Task SelectingAllProjectsClearsABlankChatEvenWhenTheListAlreadyShowsAllProjects()
-    {
-        await RunAsync(async (shell, window) =>
-        {
-            Pair(shell);
-            Layout(window, shell, 412, 892);
-            shell.Chat.Reset(Guid.Empty, "New chat");
-            shell.Chat.ProjectValue = Guid.NewGuid().ToString();
-            shell.Chat.ProjectName = "Lumi";
-            Assert.Null(shell.ActiveProjectId);
-            shell.IsNavigationOpen = true;
-            await Task.Delay(260);
-            Pump(window);
-            shell.OpenProjectPickerCommand.Execute(null);
-            await Task.Delay(260);
-            Pump(window);
-
-            var allProjects = Assert.IsType<Button>(Named(window, "AllProjectsButton"));
-            Tap(window, allProjects);
-
-            Assert.Null(shell.ActiveProjectId);
-            Assert.Null(shell.ChatList.ProjectFilterId);
-            Assert.Null(shell.Chat.ProjectValue);
-            Assert.Null(shell.Chat.ProjectName);
-            Assert.False(shell.Chat.HasProject);
         });
     }
 
@@ -4485,7 +4605,7 @@ public sealed class MobileShellViewTests
     [Fact]
     public async Task WelcomePanel_GetsOutOfTheWayWhenTheKeyboardOpens()
     {
-        await Run((shell, window) =>
+        await RunAsync(async (shell, window) =>
         {
             Pair(shell);
             Layout(window, shell, 412, 892);
@@ -4500,8 +4620,21 @@ public sealed class MobileShellViewTests
             Pump(window);
 
             Assert.True(shell.IsKeyboardOpen);
-            Assert.False(starters.IsEffectivelyVisible);
-            Assert.False(greeting.IsEffectivelyVisible, "the greeting must not sit above the lifted composer");
+            // The greeting must not sit above the lifted composer: it leaves from where it was, out of a tap's way.
+            var welcome = Named(window, "WelcomeSideInset");
+            Assert.False(welcome.IsHitTestVisible);
+
+            // A keyboard that closes again before it is gone calls it back.
+            shellView.ApplyPlatformInsets(new Thickness(0, 48, 0, 24));
+            Pump(window);
+            Assert.True(welcome.IsHitTestVisible);
+            Assert.True(double.IsNaN(Named(window, "WelcomeScroll").Height));
+            await Task.Delay(NewChatMotion.Slide * 2);
+            Assert.True(starters.IsEffectivelyVisible);
+
+            shellView.ApplyPlatformInsets(new Thickness(0, 48, 0, 24), keyboardInset: 320);
+            Pump(window);
+            await WaitUntilAsync(() => !starters.IsEffectivelyVisible && !greeting.IsEffectivelyVisible);
 
             shellView.ApplyPlatformInsets(new Thickness(0, 48, 0, 24));
             Pump(window);
@@ -4589,9 +4722,9 @@ public sealed class MobileShellViewTests
             var shown = cards.Where(card => card.IsEffectivelyVisible).ToList();
             Assert.NotEmpty(shown);
             Assert.Equal(cards.Take(shown.Count), shown);
-            Assert.Equal(3 - shown.Count, shell.StarterStackCount);
+            Assert.Equal(3 - shown.Count, shell.Launchpad.OverflowCount);
             var stack = Named(window, "WelcomeStarterStack");
-            Assert.Equal(shell.HasStarterStack, stack.IsEffectivelyVisible);
+            Assert.Equal(shell.Launchpad.HasOverflow, stack.IsEffectivelyVisible);
 
             var pills = startersControl.GetVisualDescendants().OfType<Button>().ToList();
             Assert.Equal(3, pills.Count);
@@ -4705,7 +4838,7 @@ public sealed class MobileShellViewTests
                 Assert.True(stackBounds.Right < 412 / 2d, $"The stack {stackBounds} should end the row on the left");
 
                 Tap(window, stack);
-                Assert.True(shell.IsStarterDialOpen);
+                Assert.True(shell.Launchpad.IsDialOpen);
                 await SettleFramesAsync(window, frames: 30);
                 var raised = Named(window, "StarterDialItems").GetVisualDescendants().OfType<Button>()
                     .Where(button => button.Classes.Contains("welcome-setup"))
@@ -4751,7 +4884,7 @@ public sealed class MobileShellViewTests
             var startersControl = Named(window, "WelcomeStarters");
             var forYou = BoundsIn(startersControl, window);
             var tabsTop = BoundsIn(tabs, window).Top;
-            shell.SelectedLaunchpadTab = shell.LaunchpadTabs[1];
+            shell.Launchpad.SelectedCategory = shell.Launchpad.Categories[1];
             await SettleFramesAsync(window);
 
             // For you's one starter keeps the room Plan's need, so the tabs stay where the finger left them, and the
@@ -4789,18 +4922,24 @@ public sealed class MobileShellViewTests
             var composer = BoundsIn(Named(window, "Composer"), window);
             var setups = Named(window, "WelcomeSetups");
             var stack = Named(window, "WelcomeStarterStack");
-            Button Card(ChatStartSetup setup) => setups.GetVisualDescendants().OfType<Button>()
+            Button Card(LaunchpadSetupItem setup) => setups.GetVisualDescendants().OfType<Button>()
                 .Single(button => button.Classes.Contains("welcome-setup") && ReferenceEquals(button.DataContext, setup));
-            Assert.True(shell.HasStarterStack);
+            Assert.True(shell.Launchpad.HasOverflow);
             Assert.True(stack.IsEffectivelyVisible);
             Assert.True(stack.Bounds.Height >= 48);
             Assert.False(Named(window, "WelcomeNewStarter").IsVisible);
-            Assert.All(shell.StartSetups.Where(static setup => setup.IsKept), setup => Assert.True(Card(setup).IsEffectivelyVisible));
-            Assert.False(Card(shell.ActiveStartSetup!).IsEffectivelyVisible);
-            Assert.Contains("selected", stack.Classes);
+            Assert.All(shell.Launchpad.Setups.Where(static setup => setup.IsKept), setup => Assert.True(Card(setup).IsEffectivelyVisible));
+            Assert.False(Card(shell.Launchpad.ActiveSetup!).IsEffectivelyVisible);
+            Assert.Contains("active", stack.Classes);
+            // A capsule answers over its whole 48 dp target, drawn smaller within it.
+            Assert.All([cards[0], (Button)stack, Card(shell.Launchpad.Setups[0])], capsule =>
+            {
+                var target = BoundsIn(capsule, window);
+                Assert.Contains(capsule, Assert.IsAssignableFrom<Visual>(window.InputHitTest(new Point(target.Center.X, target.Top + 1))).GetSelfAndVisualAncestors());
+            });
             Assert.Equal(
-                shell.StartSetups.Count - shell.StarterStackCount,
-                shell.StartSetups.Count(setup => Card(setup).IsEffectivelyVisible));
+                shell.Launchpad.Setups.Count - shell.Launchpad.OverflowCount,
+                shell.Launchpad.Setups.Count(setup => Card(setup).IsEffectivelyVisible));
             var row = BoundsIn(Named(window, "WelcomeSetupRow"), window);
             Assert.True(row.Left >= composer.Left - 0.5 && row.Right <= composer.Right + 0.5, $"setups {row} overhang the composer {composer}");
             Assert.InRange(Math.Abs(row.Center.X - composer.Center.X), 0, 1);
@@ -4810,12 +4949,12 @@ public sealed class MobileShellViewTests
             List<Button> Dial() => Named(window, "StarterDialItems").GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Classes.Contains("welcome-setup")).ToList();
             Tap(window, stack);
-            Assert.True(shell.IsStarterDialOpen);
+            Assert.True(shell.Launchpad.IsDialOpen);
             await SettleFramesAsync(window, frames: 30);
             var stackBounds = BoundsIn(stack, window);
             var dial = Dial();
-            Assert.Equal<object?>(shell.StarterDialItems, dial.Select(button => button.DataContext));
-            Assert.Contains("selected", dial.Single(button => ReferenceEquals(button.DataContext, shell.ActiveStartSetup)).Classes);
+            Assert.Equal<object?>(shell.Launchpad.Overflow, dial.Select(button => button.DataContext));
+            Assert.Contains("active", dial.Single(button => ReferenceEquals(button.DataContext, shell.Launchpad.ActiveSetup)).Classes);
             var raised = dial.Select(button => BoundsIn(button, window)).ToList();
             Assert.All(raised, bounds =>
             {
@@ -4841,7 +4980,7 @@ public sealed class MobileShellViewTests
                         && Math.Abs(hole.Rect.Width - capsule.Width) < 0.5 && Math.Abs(hole.Rect.Height - capsule.Height) < 0.5,
                 $"The scrim's hole {hole.Rect} isn't the stack's capsule {capsule}");
             Assert.Equal(capsule.Height / 2, hole.RadiusX, 1);
-            Assert.All(shell.StartSetups.Where(setup => Card(setup).IsEffectivelyVisible),
+            Assert.All(shell.Launchpad.Setups.Where(setup => Card(setup).IsEffectivelyVisible),
                 setup => Assert.False(hole.Rect.Intersects(InLayer(Card(setup))), $"{setup.Title} is left lit"));
 
             // A tap beside them folds them back.
@@ -4849,39 +4988,39 @@ public sealed class MobileShellViewTests
             window.MouseDown(new Point(layer.Left + 16, layer.Center.Y), MouseButton.Left);
             window.MouseUp(new Point(layer.Left + 16, layer.Center.Y), MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
-            Assert.False(shell.IsStarterDialOpen);
+            Assert.False(shell.Launchpad.IsDialOpen);
 
             // A tap on one starts the chat there and folds them; with the row's room held by the kept starters, it waits
             // in the stack, which keeps its light.
             Tap(window, stack);
             await SettleFramesAsync(window, frames: 30);
             var nearest = Dial()[0];
-            var fromDial = Assert.IsType<ChatStartSetup>(nearest.DataContext);
+            var fromDial = Assert.IsType<LaunchpadSetupItem>(nearest.DataContext);
             Tap(window, nearest);
-            Assert.False(shell.IsStarterDialOpen);
-            Assert.Same(fromDial, shell.ActiveStartSetup);
+            Assert.False(shell.Launchpad.IsDialOpen);
+            Assert.Same(fromDial, shell.Launchpad.ActiveSetup);
             await SettleFramesAsync(window);
             Assert.False(Card(fromDial).IsEffectivelyVisible);
-            Assert.Contains("selected", stack.Classes);
+            Assert.Contains("active", stack.Classes);
 
             // A kept starter tapped on the row is lit there, and carries its ⋯, and only it.
-            var picked = shell.StartSetups[0];
+            var picked = shell.Launchpad.Setups[0];
             Tap(window, Card(picked));
             await SettleFramesAsync(window);
-            Assert.Same(picked, shell.ActiveStartSetup);
-            Assert.DoesNotContain("selected", stack.Classes);
+            Assert.Same(picked, shell.Launchpad.ActiveSetup);
+            Assert.DoesNotContain("active", stack.Classes);
             var more = setups.GetVisualDescendants().OfType<Button>()
                 .Where(button => button.Classes.Contains("welcome-setup-more")).ToList();
             var shown = Assert.Single(more, button => button.IsEffectivelyVisible);
             Assert.Same(picked, shown.DataContext);
             Assert.True(shown.Bounds.Height >= 48);
             Tap(window, shown);
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.Same(picked, shell.SetupSheetStarter);
-            shell.IsSetupSheetOpen = false;
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.Same(picked, shell.Launchpad.Editor.Starter);
+            shell.Launchpad.Editor.IsSheetOpen = false;
 
             // Holding another opens its sheet without starting the chat there.
-            var held = Card(shell.StartSetups.First(setup => setup != picked && Card(setup).IsEffectivelyVisible));
+            var held = Card(shell.Launchpad.Setups.First(setup => setup != picked && Card(setup).IsEffectivelyVisible));
             Assert.True(InputElement.GetIsHoldingEnabled(held));
             var centre = held.TranslatePoint(new Point(held.Bounds.Width / 2, held.Bounds.Height / 2), window)!.Value;
             window.MouseDown(centre, MouseButton.Left);
@@ -4891,10 +5030,10 @@ public sealed class MobileShellViewTests
                 binder: null, [HoldingState.Started, new Point(20, 20), PointerType.Touch, null], culture: null)!);
             window.MouseUp(centre, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.Same(held.DataContext, shell.SetupSheetStarter);
-            Assert.Same(picked, shell.ActiveStartSetup);
-            shell.IsSetupSheetOpen = false;
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.Same(held.DataContext, shell.Launchpad.Editor.Starter);
+            Assert.Same(picked, shell.Launchpad.ActiveSetup);
+            shell.Launchpad.Editor.IsSheetOpen = false;
 
             // A project picked in the composer shows dashed on the row, its pin in reach; its face opens the new starter
             // sheet, the starter's sheet filled from the draft, with its place to choose and Add at its foot.
@@ -4907,8 +5046,8 @@ public sealed class MobileShellViewTests
             Assert.True(row.Left >= composer.Left - 0.5 && row.Right <= composer.Right + 0.5, $"setups {row} overhang the composer {composer}");
             Tap(window, Named(window, "WelcomeDraftSetup"));
             await SettleFramesAsync(window, frames: 30);
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.True(shell.IsSetupSheetNew);
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.True(shell.Launchpad.Editor.IsNew);
             var startsIn = Named(window, "LaunchpadStarterPlace");
             Assert.True(startsIn.IsEffectivelyVisible);
             Assert.True(startsIn.Bounds.Height >= 48);
@@ -4930,29 +5069,29 @@ public sealed class MobileShellViewTests
             Assert.True(codingLumi.Bounds.Height >= 48);
             Tap(window, codingLumi);
             await SettleFramesAsync(window);
-            Assert.False(shell.IsChoosingStarterPlace);
+            Assert.False(shell.Launchpad.Editor.IsChoosingPlace);
             Assert.True(Named(window, "LaunchpadStarterName").IsEffectivelyVisible);
-            Assert.Equal("Coding Lumi", shell.SetupSheetStarter.PlaceTitle);
+            Assert.Equal("Coding Lumi", shell.Launchpad.Editor.Starter.PlaceTitle);
             Tap(window, startsIn);
             await SettleFramesAsync(window);
             Tap(window, justChat.GetVisualDescendants().OfType<Button>().First());
             await SettleFramesAsync(window);
-            Assert.False(shell.IsChoosingStarterPlace);
-            Assert.True(shell.SetupSheetStarter.IsJustChat);
-            shell.IsSetupSheetOpen = false;
+            Assert.False(shell.Launchpad.Editor.IsChoosingPlace);
+            Assert.True(shell.Launchpad.Editor.Starter.IsJustChat);
+            shell.Launchpad.Editor.IsSheetOpen = false;
 
             // With room for every starter, a round + ends the row instead of the stack.
-            shell.UseStartSetupCommand.Execute(shell.StartSetups.Single(setup => setup.Title == "Just chat"));
+            shell.Launchpad.Setups.Single(setup => setup.Title == "Just chat").SelectCommand.Execute(null);
             Layout(window, shell, 984, 1092);
             await SettleFramesAsync(window);
-            Assert.False(shell.HasStarterStack);
-            Assert.All(shell.StartSetups, setup => Assert.True(Card(setup).IsEffectivelyVisible));
+            Assert.False(shell.Launchpad.HasOverflow);
+            Assert.All(shell.Launchpad.Setups, setup => Assert.True(Card(setup).IsEffectivelyVisible));
             var plus = Named(window, "WelcomeNewStarter");
             Assert.True(plus.IsEffectivelyVisible);
             Assert.True(plus.Bounds.Height >= 48);
             Tap(window, plus);
-            Assert.True(shell.IsSetupSheetOpen);
-            Assert.True(shell.IsSetupSheetNew);
+            Assert.True(shell.Launchpad.Editor.IsSheetOpen);
+            Assert.True(shell.Launchpad.Editor.IsNew);
         });
     }
 
@@ -4999,18 +5138,18 @@ public sealed class MobileShellViewTests
             shell.Connect.PairingCode = "123456";
             await shell.Connect.SubmitCodeCommand.ExecuteAsync(null);
             var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (!shell.HasLaunchpad && DateTime.UtcNow < deadline)
+            while (!shell.Launchpad.IsSupported && DateTime.UtcNow < deadline)
                 await Task.Delay(20);
-            Assert.True(shell.HasLaunchpad);
+            Assert.True(shell.Launchpad.IsSupported);
             Layout(window, shell, 412, 892);
             shell.IsDrawerOpen = false;
             await SettleFramesAsync(window);
 
             Button Card(string title) => Named(window, "WelcomeSetups").GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Name == "StartSetupCard" && button.DataContext is ChatStartSetup setup && setup.Title == title);
+                .Single(button => button.Name == "StartSetupCard" && button.DataContext is LaunchpadSetupItem setup && setup.Title == title);
 
             Tap(window, Card("UI dev"));
-            Assert.Equal("UI dev", shell.ActiveStartSetup?.Title);
+            Assert.Equal("UI dev", shell.Launchpad.ActiveSetup?.Title);
             shell.Chat.PromptText = message;
             Pump(window);
             var send = Named(window, "Composer").GetVisualDescendants().OfType<Button>()
@@ -5045,7 +5184,7 @@ public sealed class MobileShellViewTests
             Assert.True(next.IsEffectivelyVisible);
             Assert.True(next.IsEffectivelyEnabled);
             Tap(window, next);
-            Assert.Equal("Fixes", shell.ActiveStartSetup?.Title);
+            Assert.Equal("Fixes", shell.Launchpad.ActiveSetup?.Title);
             Assert.True(shell.Chat.UseWorktree);
         });
     }

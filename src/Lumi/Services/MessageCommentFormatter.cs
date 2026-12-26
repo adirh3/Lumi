@@ -6,6 +6,7 @@ using System.Text.Json;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 
 namespace Lumi.Services;
 
@@ -133,8 +134,7 @@ public static class MessageCommentFormatter
         => !string.IsNullOrWhiteSpace(message.Content) || message.Comments is { Count: > 0 };
 
     /// <summary>"1 comment", "3 comments", in the UI language: what a row shows for comments it can't list.</summary>
-    public static string DescribeCount(int count)
-        => count == 1 ? Loc.Chat_CommentsOne : string.Format(Loc.Culture, Loc.Chat_CommentsMany, count);
+    public static string DescribeCount(int count) => ComposerWords.CommentsTitle(count);
 
     /// <summary>
     /// How <paramref name="message"/> starts where only its start is read, such as the transcript rail: its text, or for

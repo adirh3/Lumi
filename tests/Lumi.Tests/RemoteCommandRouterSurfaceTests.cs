@@ -105,6 +105,22 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal("Low", Assert.Single(projected.ModelDefaults).Quality);
     });
 
+    /// <summary>The reply ends while a phone's Pause is on its way. A chat left paused would refuse the next message.</summary>
+    [Fact]
+    public Task PausingAChatThatJustFinishedLeavesItReady() => RunAsync(async () =>
+    {
+        var chat = new Chat { Messages = [new() { Role = "user", Content = "Go" }, new() { Role = "assistant", Content = "Done" }] };
+        var store = new DataStore(new AppData { Settings = TestSettings(), Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+
+        var result = await new RemoteCommandRouter(store, main).ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SetChatPaused).With("chatId", chat.Id.ToString()).With("paused", "true"),
+            CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.False(chat.IsPaused);
+    });
+
     [Theory]
     [InlineData(null)]
     [InlineData("not-a-guid")]

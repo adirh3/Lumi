@@ -6,8 +6,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
@@ -18,7 +16,9 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Sources;
+using Lumi.UI;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 
 namespace Lumi.Views;
@@ -81,11 +81,6 @@ internal sealed class WorkspacePanelController : IDisposable
     private const double PanelMinWidth = 280;
     private const double ChatMinWidth = 220;
     private const double AutoOpenMinHostWidth = 1040;
-    private const double PanelSlideOffset = 34;
-    private const double PageSlideOffset = 14;
-    private static readonly TimeSpan PanelShowDuration = TimeSpan.FromMilliseconds(290);
-    private static readonly TimeSpan PanelHideDuration = TimeSpan.FromMilliseconds(190);
-    private static readonly TimeSpan PageDuration = TimeSpan.FromMilliseconds(200);
 
     private enum PanelLayout { Hidden, Compact, Wide }
 
@@ -132,7 +127,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private SubagentRunView? _agentsPage;
     private DiffView? _diffView;
     private FileChangeItem? _diffItem;
-    private GitChangesView? _gitPage;
+    private GitChangeList? _gitPage;
     private GitChangesViewModel? _gitChanges;
     private GitFileChangeViewModel? _gitFile;
     private double _gitScrollOffset;
@@ -218,7 +213,7 @@ internal sealed class WorkspacePanelController : IDisposable
         _parts.PageHost.Content = null;
         _parts.PageHost.IsVisible = false;
         _parts.Overview.IsVisible = true;
-        ResetPanelVisual(_parts.Panel);
+        WorkspaceMotion.Rest(_parts.Panel);
         _parts.Panel.IsVisible = false;
         ApplyLayout(PanelLayout.Hidden);
     }
@@ -258,7 +253,7 @@ internal sealed class WorkspacePanelController : IDisposable
         _gitChanges = changes;
         changes.FileActivated = OpenGitFile;
         changes.ClearSelection();
-        _gitPage = new GitChangesView { DataContext = changes };
+        _gitPage = new GitChangeList { DataContext = changes };
         _gitFile = null;
         _gitScrollOffset = 0;
         Navigate(WorkspacePage.GitChanges, _gitPage);
@@ -868,7 +863,7 @@ internal sealed class WorkspacePanelController : IDisposable
                 ? (run.DisplayName, (string?)Loc.Workspace_Agents)
                 : (Loc.Workspace_Agents, _vm.SubagentRunsSummary),
             WorkspacePage.GitChanges => _gitFile is { } file
-                ? (file.FileName, (string?)GitFileSubtitle(file))
+                ? (file.FileName, _gitChanges?.SubtitleFor(file))
                 : (Loc.Workspace_GitChanges, _gitChanges?.BranchLabel),
             WorkspacePage.Diff => (_diffItem?.FileName ?? Loc.Diff_Title, _diffItem?.ActionLabel),
             WorkspacePage.Skill => (_vm.SkillPreviewTitle ?? Loc.Workspace_Skill, (string?)Loc.Workspace_Skill),
@@ -928,17 +923,6 @@ internal sealed class WorkspacePanelController : IDisposable
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = markdown,
         };
-    }
-
-    /// <summary>"Git changes · 3 of 42", with the submodule when the file lives in one.</summary>
-    private string GitFileSubtitle(GitFileChangeViewModel file)
-    {
-        var subtitle = file.Change.SubmoduleName is { Length: > 0 } submodule
-            ? $"{Loc.Workspace_GitChanges} · {submodule}"
-            : Loc.Workspace_GitChanges;
-        if (_gitChanges?.PositionOf(file) is { Position: > 0, Count: > 1 } place)
-            subtitle += " · " + string.Format(Loc.Culture, Loc.Git_FilePosition, place.Position, place.Count);
-        return subtitle;
     }
 
     /// <summary>Steps from the open diff to the previous (-1) or next (+1) changed file.</summary>
@@ -1148,7 +1132,7 @@ internal sealed class WorkspacePanelController : IDisposable
         if (firstResolve)
         {
             DisposeCancellationTokenSource(ref _panelAnimCts);
-            ResetPanelVisual(_parts.Panel);
+            WorkspaceMotion.Rest(_parts.Panel);
             _parts.Panel.IsVisible = open;
             if (!open)
             {
@@ -1173,48 +1157,19 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         var panel = _parts.Panel;
         var token = ReplaceCancellationTokenSource(ref _panelAnimCts).Token;
-        panel.RenderTransform = new TranslateTransform(PanelSlideOffset, 0);
-        panel.Opacity = 0;
         panel.IsVisible = true;
-
-        try
-        {
-            await CreateSlideFade(PanelSlideOffset, 0, 0, 1, PanelShowDuration, new CubicEaseOut())
-                .RunAsync(panel, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-
-        if (token.IsCancellationRequested || _isDisposed)
-            return false;
-
-        ResetPanelVisual(panel);
-        return true;
+        return await WorkspaceMotion.EnterAsync(panel, token) && !_isDisposed;
     }
 
     private async Task<bool> SlideOutAsync()
     {
         var panel = _parts.Panel;
         var token = ReplaceCancellationTokenSource(ref _panelAnimCts).Token;
-        panel.RenderTransform = new TranslateTransform(0, 0);
-
-        try
-        {
-            await CreateSlideFade(0, PanelSlideOffset, 1, 0, PanelHideDuration, new CubicEaseIn())
-                .RunAsync(panel, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-
-        if (token.IsCancellationRequested || _isDisposed)
+        if (!await WorkspaceMotion.LeaveAsync(panel, token) || _isDisposed)
             return false;
 
         panel.IsVisible = false;
-        ResetPanelVisual(panel);
+        WorkspaceMotion.Rest(panel);
         ApplyLayout(PanelLayout.Hidden);
         SyncPageContent();
         return true;
@@ -1314,45 +1269,18 @@ internal sealed class WorkspacePanelController : IDisposable
         return hostWidth > 0 ? Math.Max(CompactMinWidth, hostWidth * 0.45) : double.PositiveInfinity;
     }
 
-    private static void ResetPanelVisual(Control panel)
-    {
-        panel.Opacity = 1;
-        panel.RenderTransform = null;
-    }
-
     private void PlayPageEntrance(Control target, bool back)
     {
         StopPageEntrance();
-        var token = ReplaceCancellationTokenSource(ref _pageAnimCts).Token;
-        var from = back ? -PageSlideOffset : PageSlideOffset;
-        target.RenderTransform = new TranslateTransform(from, 0);
-        target.Opacity = 0;
-        _ = RunPageEntranceAsync(target, from, token);
+        _ = WorkspaceMotion.EnterPageAsync(target, back, ReplaceCancellationTokenSource(ref _pageAnimCts).Token);
     }
 
     /// <summary>Cancels a running page entrance and restores both surfaces to rest.</summary>
     private void StopPageEntrance()
     {
         DisposeCancellationTokenSource(ref _pageAnimCts);
-        ResetPanelVisual(_parts.Overview);
-        ResetPanelVisual(_parts.PageHost);
-    }
-
-    private static async Task RunPageEntranceAsync(Control target, double from, CancellationToken token)
-    {
-        try
-        {
-            await CreateSlideFade(from, 0, 0, 1, PageDuration, new CubicEaseOut()).RunAsync(target, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return; // whoever cancelled restores the surface
-        }
-
-        if (token.IsCancellationRequested)
-            return;
-
-        ResetPanelVisual(target);
+        WorkspaceMotion.Rest(_parts.Overview);
+        WorkspaceMotion.Rest(_parts.PageHost);
     }
 
     // ── Git diffs ────────────────────────────────────────────────────────────────────
@@ -1390,43 +1318,6 @@ internal sealed class WorkspacePanelController : IDisposable
     }
 
     // ── Motion helpers ───────────────────────────────────────────────────────────────
-
-    private static Animation CreateSlideFade(
-        double fromX,
-        double toX,
-        double fromOpacity,
-        double toOpacity,
-        TimeSpan duration,
-        Easing easing)
-    {
-        return new Animation
-        {
-            Duration = duration,
-            Easing = easing,
-            FillMode = FillMode.Forward,
-            Children =
-            {
-                new KeyFrame
-                {
-                    Cue = new Cue(0),
-                    Setters =
-                    {
-                        new Setter(Visual.OpacityProperty, fromOpacity),
-                        new Setter(TranslateTransform.XProperty, fromX),
-                    }
-                },
-                new KeyFrame
-                {
-                    Cue = new Cue(1),
-                    Setters =
-                    {
-                        new Setter(Visual.OpacityProperty, toOpacity),
-                        new Setter(TranslateTransform.XProperty, toX),
-                    }
-                },
-            }
-        };
-    }
 
     private static CancellationTokenSource ReplaceCancellationTokenSource(ref CancellationTokenSource? source)
     {

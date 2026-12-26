@@ -82,6 +82,13 @@ public sealed class RemoteEventSubscription
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IncludeLaunchpad { get; set; }
 
+    /// <summary>
+    /// The thoughts and commands the phone has open while Lumi is at them, by the id of the card or step. The PC sends
+    /// what they say by then and streams what follows, and the text of a closed one never leaves it. Null from phones
+    /// without cards, which refresh whenever a command prints something.
+    /// </summary>
+    public List<string>? OpenWork { get; set; }
+
     /// <summary>True when every scope that decides what the desktop pushes, or notifies about, matches.</summary>
     public bool HasSameScope(RemoteEventSubscription other) =>
         WindowId == other.WindowId
@@ -97,7 +104,8 @@ public sealed class RemoteEventSubscription
         && TranscriptInterest == other.TranscriptInterest
         && ScopedPayloads == other.ScopedPayloads
         && LoadUnfilteredChatList == other.LoadUnfilteredChatList
-        && IncludeLaunchpad == other.IncludeLaunchpad;
+        && IncludeLaunchpad == other.IncludeLaunchpad
+        && (OpenWork is null ? other.OpenWork is null : other.OpenWork is not null && OpenWork.SequenceEqual(other.OpenWork));
 
     public RemoteEventSubscription Copy() => new()
     {
@@ -115,7 +123,8 @@ public sealed class RemoteEventSubscription
         TranscriptInterest = TranscriptInterest,
         ScopedPayloads = ScopedPayloads,
         LoadUnfilteredChatList = LoadUnfilteredChatList,
-        IncludeLaunchpad = IncludeLaunchpad
+        IncludeLaunchpad = IncludeLaunchpad,
+        OpenWork = OpenWork
     };
 }
 
@@ -347,7 +356,8 @@ public sealed class RemoteCommandResult
     public bool? HasUnreadMessages { get; set; }
     /// <summary>
     /// Text the command hands back to the phone: the whole queued message that
-    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns.
+    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns, or what
+    /// <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> reads.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }
@@ -361,6 +371,13 @@ public sealed class RemoteCommandResult
     /// <summary>The saved agent after an agent configure, including a refusal during a desktop edit.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteAgentSelection? AgentSelection { get; set; }
+
+    /// <summary>
+    /// The request <see cref="RemoteProtocol.Actions.AnswerApproval"/> named, as it stands after the answer. One that came
+    /// too late fails and shows here how the request went.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteApproval? Approval { get; set; }
 
     /// <summary>The PC's speech model, for <see cref="RemoteProtocol.Actions.VoiceStatus"/> and its download.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

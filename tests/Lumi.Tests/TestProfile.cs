@@ -30,6 +30,9 @@ public static class TestProfile
         Environment.SetEnvironmentVariable("LUMI_APPDATA_DIR", Root);
         Environment.SetEnvironmentVariable("LUMI_MOBILE_DATA_DIR", Path.Combine(Root, "LumiMobile"));
         AppDomain.CurrentDomain.ProcessExit += static (_, _) => TryDelete(Root);
+
+        // The app sets the shared UI's words as it starts, which a test of one view model never does.
+        Lumi.UI.UIText.Lookup = Lumi.Localization.Loc.Get;
     }
 
     // A run that crashed, or whose Copilot runtime still held a file at exit, leaves its folder behind.

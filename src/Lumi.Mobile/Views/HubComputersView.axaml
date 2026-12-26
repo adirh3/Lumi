@@ -33,7 +33,7 @@
             <Button Grid.Column="1" Classes="subtle" IsVisible="{Binding CanForget}" Padding="0"
                     MinWidth="{DynamicResource Size.ControlHeightS}" MinHeight="{DynamicResource Size.ControlHeightS}"
                     Command="{Binding $parent[ItemsControl].((vm:HubPickerViewModel)DataContext).AskForgetCommand}"
-                    CommandParameter="{Binding}" AutomationProperties.Name="{loc:Str QueuedRemove}">
+                    CommandParameter="{Binding}" AutomationProperties.Name="{loc:Str Chat_QueuedRemove}">
               <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="14" Height="14" />
             </Button>
           </Grid>

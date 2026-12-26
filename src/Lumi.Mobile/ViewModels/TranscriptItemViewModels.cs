@@ -1,10 +1,13 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -17,10 +20,14 @@ public abstract partial class TranscriptItemViewModel : ObservableObject, IDispo
 {
     private long? _entranceRequestedAt;
 
-    protected TranscriptItemViewModel(RemoteTranscriptItem item)
+    protected TranscriptItemViewModel(RemoteTranscriptItem item) : this(item.Id, item.Kind)
     {
-        Id = item.Id;
-        Kind = item.Kind;
+    }
+
+    private protected TranscriptItemViewModel(string id, string kind)
+    {
+        Id = id;
+        Kind = kind;
     }
 
     public string Id { get; private set; }
@@ -33,7 +40,8 @@ public abstract partial class TranscriptItemViewModel : ObservableObject, IDispo
 
     public string Kind { get; }
 
-    public IRelayCommand? OpenActionsCommand { get; internal set; }
+    /// <summary>Opens the actions a long press on the message offers. Null for a row without any.</summary>
+    public ICommand? OpenActionsCommand { get; internal init; }
 
     internal void RequestEntranceAnimation() => _entranceRequestedAt = Stopwatch.GetTimestamp();
 
@@ -48,73 +56,111 @@ public abstract partial class TranscriptItemViewModel : ObservableObject, IDispo
     }
 
     /// <summary>Applies a newer server projection of the same row in place, keeping the control alive.</summary>
-    public abstract void Update(RemoteTranscriptItem item);
+    public virtual void Update(RemoteTranscriptItem item)
+    {
+    }
 
     public virtual void Dispose()
     {
     }
 }
 
-public sealed record RunOptionBadge(string Id, string Label)
+/// <summary>The user's message and what went with it, drawn by the shared template (Lumi.UI).</summary>
+public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUserMessage, ISentState
 {
-    public bool IsAutopilot => string.Equals(Id, RemoteProtocol.RunOptions.Autopilot, StringComparison.Ordinal);
-    public bool IsParallel => string.Equals(Id, RemoteProtocol.RunOptions.Parallel, StringComparison.Ordinal);
-    public bool IsResearch => string.Equals(Id, RemoteProtocol.RunOptions.Research, StringComparison.Ordinal);
+    private readonly MessageSource _source;
 
-    public static RunOptionBadge? FromId(string? raw) => RemoteProtocol.RunOptions.Canonicalize(raw) switch
-    {
-        RemoteProtocol.RunOptions.Autopilot => new(RemoteProtocol.RunOptions.Autopilot, Strings.Get("Autopilot")),
-        RemoteProtocol.RunOptions.Parallel => new(RemoteProtocol.RunOptions.Parallel, Strings.Get("Parallel")),
-        RemoteProtocol.RunOptions.Research => new(RemoteProtocol.RunOptions.Research, Strings.Get("Research")),
-        _ => null
-    };
-}
-
-public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
-{
-    [ObservableProperty] private string _text = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Content), nameof(HasContent), nameof(IsEditEnabled))]
+    private string _text = "";
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ExternalSender))]
     private string _author = Strings.Get("You");
-    [ObservableProperty] private DateTimeOffset? _timestamp;
-    [ObservableProperty] private string? _steerState;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimestampText), nameof(TimestampToolTip))]
+    private DateTimeOffset? _timestamp;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSteerBadge), nameof(SteerBadgeText), nameof(IsSteerInProgress),
+        nameof(IsSteerDelivered), nameof(IsSteerFailed), nameof(ShowSteerDot))]
+    private string? _steerState;
     [ObservableProperty] private bool _canSendNow;
 
-    public ObservableCollection<RemoteAttachment> Attachments { get; } = [];
-    public ObservableCollection<RunOptionBadge> RunOptions { get; } = [];
+    /// <summary>The composer holds it, to be changed and sent again.</summary>
+    [ObservableProperty] private bool _isBeingEdited;
 
-    /// <summary>The comments the message went with: each excerpt and what was written about it.</summary>
-    public ObservableCollection<SentCommentViewModel> Comments { get; } = [];
-
-    /// <summary>Who wrote the answer this message replies to, and its words, as the quote shows them.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasQuote))]
-    private string? _quoteText;
+    [NotifyPropertyChangedFor(nameof(DisplayReply), nameof(HasReply))]
+    private ReplyQuoteViewModel? _reply;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayComments), nameof(HasComments))]
+    private IReadOnlyList<SentCommentViewModel> _comments = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayAttachments), nameof(HasAttachments))]
+    private IReadOnlyList<FileChipViewModel> _attachments = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayReferencedChats), nameof(HasReferencedChats))]
+    private IReadOnlyList<ChatChipViewModel> _referencedChats = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplaySkills), nameof(HasSkills))]
+    private IReadOnlyList<SkillChipViewModel> _skills = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayRunOptions), nameof(HasRunOptions))]
+    private IReadOnlyList<RunOptionBadge> _runOptions = [];
 
-    [ObservableProperty] private string? _quoteAuthor;
-
-    public bool HasQuote => !string.IsNullOrEmpty(QuoteText);
-    public bool HasComments => Comments.Count > 0;
-
-    public bool HasAttachments => Attachments.Count > 0;
-    public bool HasRunOptions => RunOptions.Count > 0;
+    public UserTurnItemViewModel(RemoteTranscriptItem item, MessageSource? source = null) : base(item)
+    {
+        _source = source ?? MessageSource.None;
+        OpenActionsCommand = MessageSource.CommandFor(_source.OpenActions, this);
+        BeginEditCommand = MessageSource.CommandFor(_source.Edit, this);
+        ResendCommand = MessageSource.CommandFor(_source.Resend, this);
+        SendNowCommand = MessageSource.CommandFor(_source.SendNow, this);
+        Update(item);
+    }
 
     public string? ExternalSender => RemoteUserMessageContent.ExternalSenderLabel(Author);
-
+    public string Content => Strings.LocalizeMobileTruncation(Text) ?? "";
+    public bool HasContent => !string.IsNullOrWhiteSpace(Text);
     public string TimestampText => TranscriptTime.Format(Timestamp);
+    public string? TimestampToolTip => TranscriptTime.Describe(Timestamp);
 
-    public bool HasSteerStatus => SteerState is "Queued" or "Steering" or "Steered" or "Failed";
+    public IReplyQuote? DisplayReply => Reply;
+    public bool HasReply => Reply is not null;
+    public IEnumerable? DisplayComments => HasComments ? Comments : null;
+    public bool HasComments => Comments.Count > 0;
+    public IEnumerable? DisplayAttachments => HasAttachments ? Attachments : null;
+    public bool HasAttachments => Attachments.Count > 0;
+    public IEnumerable? DisplayReferencedChats => HasReferencedChats ? ReferencedChats : null;
+    public bool HasReferencedChats => ReferencedChats.Count > 0;
+    public IEnumerable? DisplaySkills => HasSkills ? Skills : null;
+    public bool HasSkills => Skills.Count > 0;
+    public IEnumerable? DisplayRunOptions => HasRunOptions ? RunOptions : null;
+    public bool HasRunOptions => RunOptions.Count > 0;
 
-    public string SteerStatusText => SteerState switch
+    public bool IsEditEnabled => _source.CanEdit?.Invoke(this) == true;
+    public ICommand? BeginEditCommand { get; }
+    public ICommand? ResendCommand { get; }
+    public ICommand? SendNowCommand { get; }
+    public bool CanFork => false;
+
+    /// <summary>What the chat allows with its messages changed.</summary>
+    internal void RefreshActions() => OnPropertyChanged(nameof(IsEditEnabled));
+
+    ISentState IUserMessage.Source => this;
+    public bool HasSteerBadge => SteerState is "Queued" or "Steering" or "Steered" or "Failed";
+    public bool IsSteerInProgress => SteerState is "Queued" or "Steering";
+    public bool IsSteerDelivered => SteerState is "Steered";
+    public bool IsSteerFailed => SteerState is "Failed";
+    public bool ShowSteerDot => HasSteerBadge && !IsSteerDelivered;
+    public string SteerBadgeText => SteerState switch
     {
-        "Queued" => Strings.Get("Queued"),
-        "Steering" => Strings.Get("Steering"),
-        "Steered" => Strings.Get("Steered"),
-        "Failed" => Strings.Get("SteerFailed"),
+        "Queued" => Strings.Get("Steer_Queued"),
+        "Steering" => Strings.Get("Steer_Steering"),
+        "Steered" => Strings.Get("Steer_Delivered"),
+        "Failed" => Strings.Get("Steer_Failed"),
         _ => ""
     };
-
-    public UserTurnItemViewModel(RemoteTranscriptItem item) : base(item) => Update(item);
+    public object? FileRewind => null;
+    public bool HasFileRewind => false;
 
     public override void Update(RemoteTranscriptItem item)
     {
@@ -125,45 +171,37 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel
         Timestamp = item.Timestamp;
         SteerState = item.SteerState;
         CanSendNow = item.CanSendNow;
-        QuoteAuthor = item.QuoteAuthor;
-        QuoteText = item.QuoteText;
 
-        Comments.Clear();
-        foreach (var comment in item.Comments ?? [])
-            Comments.Add(new SentCommentViewModel(comment));
+        if (item.QuoteText is not { Length: > 0 } quote)
+            Reply = null;
+        else if (Reply?.ReplyPreview != quote)
+            Reply = new ReplyQuoteViewModel(item.QuoteAuthor, quote,
+                item.QuoteMessageId is { } quoted ? MessageSource.CommandFor(_source.ShowMessage, quoted) : null);
 
-        Attachments.Clear();
-        foreach (var attachment in (item.Attachments ?? []).Concat(content.Attachments.Where(file =>
-                     item.Attachments?.Any(existing => existing.Path == file.Path) != true)))
-            Attachments.Add(attachment);
-
-        RunOptions.Clear();
-        foreach (var id in RemoteProtocol.RunOptions.Normalize(item.RunOptions))
-        {
-            if (RunOptionBadge.FromId(id) is { } badge)
-                RunOptions.Add(badge);
-        }
-
-        OnPropertyChanged(nameof(HasAttachments));
-        OnPropertyChanged(nameof(HasRunOptions));
-        OnPropertyChanged(nameof(HasComments));
+        // The PC sends a message again whenever its chat moves on; parts that didn't change keep their controls.
+        Comments = Keep(Comments, item.Comments ?? [],
+            comment => new SentCommentViewModel(comment, _source.ShowMessage),
+            static part => (part.QuotePreview, part.Text));
+        Attachments = Keep(Attachments,
+            (item.Attachments ?? []).Concat(content.Attachments.Where(file =>
+                item.Attachments?.Any(existing => existing.Path == file.Path) != true)),
+            static file => new FileChipViewModel(file),
+            static part => (part.File.Path, part.FileName, part.FileSize, part.File.MessageId, part.File.AttachmentIndex));
+        ReferencedChats = Keep(ReferencedChats, item.ReferencedChats ?? [],
+            chat => new ChatChipViewModel(chat.Id, chat.Title, _source.OpenChat), static part => (part.ChatId, part.Title));
+        Skills = Keep(Skills, item.Skills ?? [],
+            static skill => new SkillChipViewModel(skill.Name, skill.Description), static part => part.Name);
+        RunOptions = Keep(RunOptions, RemoteProtocol.RunOptions.Normalize(item.RunOptions).Select(RunOptionBadge.FromId).OfType<RunOptionBadge>(),
+            static option => option, static part => part.Id);
     }
 
-    partial void OnSteerStateChanged(string? value)
+    /// <summary>The parts it shows now, or new ones when they changed.</summary>
+    internal static IReadOnlyList<TPart> Keep<TItem, TPart, TKey>(
+        IReadOnlyList<TPart> shown, IEnumerable<TItem> items, Func<TItem, TPart> create, Func<TPart, TKey> key)
     {
-        OnPropertyChanged(nameof(HasSteerStatus));
-        OnPropertyChanged(nameof(SteerStatusText));
+        var parts = items.Select(create).ToList();
+        return shown.Select(key).SequenceEqual(parts.Select(key)) ? shown : parts;
     }
-
-    partial void OnTimestampChanged(DateTimeOffset? value) => OnPropertyChanged(nameof(TimestampText));
-}
-
-/// <summary>A comment a user message was sent with: its excerpt on one line and what the user wrote.</summary>
-public sealed class SentCommentViewModel(RemoteMessageComment comment)
-{
-    public string Excerpt { get; } = QuotePreview.Build(comment.Quote, isSelection: true, QuotePreview.CommentLength);
-    public string Text { get; } = comment.Text;
-    public bool HasText => Text.Length > 0;
 }
 
 /// <summary>A message's time as the desktop transcript writes it.</summary>
@@ -171,60 +209,93 @@ internal static class TranscriptTime
 {
     public static string Format(DateTimeOffset? timestamp) =>
         timestamp?.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture) ?? "";
+
+    /// <summary>All of it, for the pointer resting on the time.</summary>
+    public static string? Describe(DateTimeOffset? timestamp) =>
+        timestamp?.ToLocalTime() is { } local ? $"{local:F} ({local:zzz})" : null;
 }
 
-public sealed partial class JobWakeItemViewModel : TranscriptItemViewModel
+/// <summary>A job that woke the chat, over the turn it started: its card is the shared one (Lumi.UI).</summary>
+public sealed partial class JobWakeItemViewModel : TranscriptItemViewModel, IJobWake
 {
-    private readonly Action<JobWakeItemViewModel>? _open;
-    [ObservableProperty] private RemoteJobWake _details = RemoteJobWake.Parse(
-        null, "", Strings.Get("BackgroundJob"), Strings.Get("WakeSignalReceived"));
-    [ObservableProperty] private string _timestampText = "";
-    [ObservableProperty] private string? _jobRunStatus;
-    [ObservableProperty] private bool _isChecking;
+    private readonly MessageSource _source;
+    private JobWakeWords _words = null!;
+    private (string? Author, string? Text, string? Status, bool? IsChecking, int? Checks, DateTimeOffset? At)? _shown;
 
-    /// <summary>A job's status line: its latest quiet run, still checking or without news.</summary>
-    public bool IsStatusLine => JobRunStatus is not null;
-    public string Caption => Strings.Get(!IsStatusLine ? "JobWokeChat"
-        : IsChecking ? "JobStatusLineChecking"
-        : "JobStatusLineCaption");
+    [ObservableProperty] private bool _isExpanded;
 
-    public string Summary => IsStatusLine
-        ? JobRunStatus is { Length: > 0 } status ? status : IsChecking ? "" : Strings.Get("JobStatusLineNoStatus")
-        : Details.WakeSignal.StartsWith('{') || Details.WakeSignal.StartsWith('[')
-        ? Strings.Get("JobWakeSummary")
-        : Details.WakeSignal;
-    public bool HasInstructions => Details.Instructions.Length > 0;
-    public bool HasOutput => Details.OutputText.Length > 0;
-    public bool HasExitCode => Details.ExitCode.Length > 0;
-    public bool HasStarted => Details.StartedText.Length > 0;
-    public bool HasCompleted => Details.CompletedText.Length > 0;
-
-    public JobWakeItemViewModel(RemoteTranscriptItem item, Action<JobWakeItemViewModel>? open = null)
-        : base(item)
+    public JobWakeItemViewModel(RemoteTranscriptItem item, MessageSource? source = null) : base(item)
     {
-        _open = open;
+        _source = source ?? MessageSource.None;
         Update(item);
     }
 
+    public string JobName { get; private set; } = "";
+    public string TimestampText { get; private set; } = "";
+    public string Instructions { get; private set; } = "";
+    public string DisplayOutput { get; private set; } = "";
+    public bool IsStatusLine { get; private set; }
+
+    public string ReasonText => _words.Reason;
+    public string BodyText => _words.Body;
+    public string DurationText => _words.Duration;
+    public string RunText => _words.Run;
+    public string SourceChatTitle => _words.SourceChatTitle;
+    public bool IsScheduled => _words.Kind is JobWakeKind.Scheduled or JobWakeKind.RunManually;
+    public bool IsScript => _words.Kind == JobWakeKind.Script;
+    public bool IsChatEvent => _words.Kind == JobWakeKind.ChatEvent;
+    public bool IsFailed => _words.IsFailed;
+
+    public bool HasTimestamp => TimestampText.Length > 0;
+    public bool HasBody => BodyText.Length > 0;
+    public bool HasDuration => DurationText.Length > 0;
+    public bool HasRunText => RunText.Length > 0;
+    public bool HasInstructions => Instructions.Length > 0;
+    public bool HasOutput => DisplayOutput.Length > 0;
+    public bool HasActions => CanOpenSourceChat || CanOpenJob;
+    public bool CanOpenSourceChat => _words.SourceChatId is not null && _source.OpenChat is not null;
+    public bool CanOpenJob => _source.OpenJob is not null;
+    ICommand IJobWake.ToggleExpandedCommand => ToggleExpandedCommand;
+    ICommand? IJobWake.OpenSourceChatCommand => OpenSourceChatCommand;
+    ICommand? IJobWake.OpenJobCommand => OpenJobCommand;
+
     public override void Update(RemoteTranscriptItem item)
     {
-        Details = RemoteJobWake.Parse(item.Author, item.Text ?? "",
-            Strings.Get("BackgroundJob"), Strings.Get("WakeSignalReceived"));
-        TimestampText = item.Timestamp?.ToLocalTime().ToString("t") ?? "";
-        JobRunStatus = item.JobRunStatus;
-        IsChecking = item.JobRunChecking == true;
-        OnPropertyChanged(nameof(IsStatusLine));
-        OnPropertyChanged(nameof(Caption));
-        OnPropertyChanged(nameof(Summary));
-        OnPropertyChanged(nameof(HasInstructions));
-        OnPropertyChanged(nameof(HasOutput));
-        OnPropertyChanged(nameof(HasExitCode));
-        OnPropertyChanged(nameof(HasStarted));
-        OnPropertyChanged(nameof(HasCompleted));
+        // The PC sends it again whenever its turn goes on, and it seldom changed.
+        var shown = (item.Author, item.Text, item.JobRunStatus, item.JobRunChecking, item.JobRunCount, item.Timestamp);
+        if (_shown == shown)
+            return;
+
+        _shown = shown;
+        var details = RemoteJobWake.Parse(item.Author, item.Text ?? "",
+            Strings.Get("Jobs_WakeFallbackName"), Strings.Get("Jobs_WakeFallbackSignal"));
+        IsStatusLine = item.JobRunStatus is not null;
+        _words = new JobWakeWords(
+            new JobWakeSignal(item.Text ?? "", details.WakeSignal, details.ExitCode,
+                details.StartedText, details.CompletedText, details.OutputText),
+            IsStatusLine
+                ? new JobWakeStatus(item.JobRunStatus, item.JobRunChecking == true, item.Timestamp ?? default, item.JobRunCount ?? 1)
+                : null);
+        JobName = details.JobName;
+        Instructions = Strings.LocalizeMobileTruncation(details.Instructions) ?? "";
+        DisplayOutput = Strings.LocalizeMobileTruncation(_words.Output) ?? "";
+        // A status row says when it checked.
+        TimestampText = IsStatusLine ? "" : TranscriptTime.Format(item.Timestamp);
+        OnPropertyChanged(string.Empty);
     }
 
     [RelayCommand]
-    private void Open() => _open?.Invoke(this);
+    private void ToggleExpanded() => IsExpanded = !IsExpanded;
+
+    [RelayCommand]
+    private void OpenSourceChat()
+    {
+        if (_words.SourceChatId is { } chatId)
+            _source.OpenChat?.Invoke(chatId, SourceChatTitle);
+    }
+
+    [RelayCommand]
+    private void OpenJob() => _source.OpenJob?.Invoke(JobName);
 }
 
 public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
@@ -248,8 +319,7 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
             _pendingInteractionStates.Remove(blockId);
     }
 
-    private readonly Action<AssistantItemViewModel>? _openSources;
-    private readonly Func<string, string?>? _displayModel;
+    private readonly MessageSource _source;
     private readonly Func<
         string,
         string,
@@ -262,9 +332,6 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
     private IReadOnlyList<RemoteInlineImage>? _leasedInlineImages;
     private bool _inlineImagesOnDemand;
     private bool _nearViewport;
-    private string? _sourceDetailsVersion;
-    private bool _sourceDetailsLoaded;
-    private bool _loadingSourceDetails;
     private long _imageResolutionVersion;
     private readonly CancellationTokenSource _lifetime = new();
 
@@ -272,13 +339,17 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
     internal CancellationToken Lifetime => _lifetime.Token;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowAnswerActions))]
+    [NotifyPropertyChangedFor(nameof(IsProgressUpdate), nameof(ShowsActions), nameof(CanComment))]
     private string _text = "";
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowAnswerActions))]
+    [NotifyPropertyChangedFor(nameof(ShowsActions), nameof(CanComment))]
     private bool _isStreaming;
-    [ObservableProperty] private string? _model;
-    [ObservableProperty] private DateTimeOffset? _timestamp;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeaderLabel))]
+    private string? _model;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TimestampText), nameof(TimestampToolTip))]
+    private DateTimeOffset? _timestamp;
 
     /// <summary>Who wrote the answer, as the transcript names them (Lumi, or an agent).</summary>
     public string? Author { get; private set; }
@@ -300,76 +371,71 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
         ActiveCommentHighlight = active;
     }
 
-    /// <summary>The settled reply that closes its turn; only it carries Copy and Share.</summary>
+    /// <summary>The settled reply that closes its turn.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowAnswerActions))]
+    [NotifyPropertyChangedFor(nameof(IsProgressUpdate), nameof(ShowsActions))]
     private bool _isFinalAnswer;
+
+    /// <summary>Whether the PC recorded it as written while working; null in history from before it did.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsProgressUpdate), nameof(ShowsActions))]
+    private bool? _isProgress;
 
     internal string SourceText { get; private set; } = "";
 
-    public ObservableCollection<RemoteSource> Sources { get; } = [];
+    /// <summary>The skills it used that no message before it showed.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSkills))]
+    private IReadOnlyList<SkillChipViewModel> _skills = [];
 
     /// <summary>Files Lumi made in the turn this answer closes, shown with it as on the desktop.</summary>
-    public ObservableCollection<RemoteAttachment> Files { get; } = [];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFiles))]
+    private IReadOnlyList<FileChipViewModel> _files = [];
 
+    /// <summary>The pages it came from. Null when it names none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSources))]
+    private AnswerSources? _sources;
+
+    public bool HasSkills => Skills.Count > 0;
     public bool HasFiles => Files.Count > 0;
+    public bool HasSources => Sources is not null;
 
-    internal void ShowFiles(IReadOnlyList<RemoteAttachment> files)
-    {
-        if (Files.Count == files.Count
-            && Files.Zip(files).All(static pair => pair.First.MessageId == pair.Second.MessageId
-                                                   && pair.First.FileName == pair.Second.FileName))
-            return;
+    /// <summary>
+    /// A word written while working rather than an answer, which carries no actions. In older history that is
+    /// everything but the reply closing its turn.
+    /// </summary>
+    public bool IsProgressUpdate => (IsProgress ?? !IsFinalAnswer) || string.IsNullOrWhiteSpace(Text);
 
-        Files.Clear();
-        foreach (var file in files)
-            Files.Add(file);
-        OnPropertyChanged(nameof(HasFiles));
-    }
+    internal bool ShowsActions => !IsProgressUpdate && !IsStreaming;
 
-    public bool HasSources => Sources.Count > 0;
-    public bool ShowAnswerActions => IsFinalAnswer && !IsStreaming && !string.IsNullOrWhiteSpace(Text);
+    /// <summary>One still arriving keeps changing under the selection.</summary>
+    public bool CanComment => !IsStreaming && !string.IsNullOrWhiteSpace(Text);
 
-    /// <summary>Which model answered and when, beside the answer's actions: "Claude Opus 5.5 · 16:41".</summary>
-    public string FooterText
-    {
-        get
-        {
-            var model = string.IsNullOrWhiteSpace(Model) ? null : _displayModel?.Invoke(Model) ?? Model;
-            var time = TranscriptTime.Format(Timestamp);
-            return string.Join(" · ", new[] { model, time }.Where(static part => !string.IsNullOrWhiteSpace(part)));
-        }
-    }
+    /// <summary>Which model answered, beside the answer's actions.</summary>
+    public string HeaderLabel => _source.DisplayModel?.Invoke(Model) ?? Model ?? "";
+    public string TimestampText => TranscriptTime.Format(Timestamp);
+    public string? TimestampToolTip => TranscriptTime.Describe(Timestamp);
 
     public bool CanShare => Services.MobilePlatformServices.TextShare.IsAvailable;
     public string SelectionText => RemoteMarkdownImages.ToSelectionText(Strings.LocalizeMobileTruncation(Text)!);
-    public string SourceCountText => Sources.Count == 1
-        ? Strings.Get("SourceCountOne") : Strings.Get("SourceCountMany", Sources.Count);
-
-    /// <summary>The sites the sources come from, beside the sources chip's count.</summary>
-    public string SourceDomains => string.Join(" · ", Sources
-        .Select(source => SourceHost(source.Url))
-        .Where(static host => host.Length > 0)
-        .Distinct(StringComparer.OrdinalIgnoreCase)
-        .Take(3));
 
     public AssistantItemViewModel(
         RemoteTranscriptItem item,
-        Action<AssistantItemViewModel>? openSources = null,
+        MessageSource? source = null,
         Func<
             string,
             string,
             IReadOnlyList<RemoteInlineImage>,
             CancellationToken,
             Task<string>>? resolveInlineImages = null,
-        Action<string, IReadOnlyList<RemoteInlineImage>>? releaseInlineImages = null,
-        Func<string, string?>? displayModel = null)
+        Action<string, IReadOnlyList<RemoteInlineImage>>? releaseInlineImages = null)
         : base(item)
     {
-        _openSources = openSources;
+        _source = source ?? MessageSource.None;
         _resolveInlineImages = resolveInlineImages;
         _releaseInlineImages = releaseInlineImages;
-        _displayModel = displayModel;
         Update(item);
     }
 
@@ -405,11 +471,15 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
             }).ToArray();
         }
         IsStreaming = item.IsStreaming;
+        IsProgress = item.IsProgress;
         Model = item.Model;
         Author = item.Author;
         Timestamp = item.Timestamp;
         // The chat may learn its models' names after the answer arrived.
-        OnPropertyChanged(nameof(FooterText));
+        OnPropertyChanged(nameof(HeaderLabel));
+        Skills = UserTurnItemViewModel.Keep(Skills, item.Skills ?? [],
+            static skill => new SkillChipViewModel(skill.Name, skill.Description), static part => part.Name);
+        ShowSources(item);
         InteractionLanguage = item.InteractionLanguage ?? Strings.Language;
         var states = item.InteractionStates is null ? new Dictionary<string, string>()
             : new Dictionary<string, string>(item.InteractionStates);
@@ -422,47 +492,67 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
         }
         InteractionStates = states;
 
-        if (item.SourceDetailsVersion is null || item.SourceDetailsVersion != _sourceDetailsVersion)
-        {
-            _sourceDetailsVersion = item.SourceDetailsVersion;
-            _sourceDetailsLoaded = false;
-            ShowSources(item.Sources ?? []);
-        }
-
         _inlineImagesOnDemand = item.InlineImagesOnDemand;
         StartInlineImagesIfNeeded();
     }
 
-    internal bool TryBeginSourceDetails(out string? version)
-    {
-        version = _sourceDetailsVersion;
-        if (version is null || _sourceDetailsLoaded || _loadingSourceDetails)
-            return false;
-        _loadingSourceDetails = true;
-        return true;
-    }
+    private string? _sourceDetailsVersion;
+    private bool _requestedExcerpts;
 
-    internal string? SourceDetailsVersion => _sourceDetailsVersion;
-
-    internal void ApplySourceDetails(string? version, List<RemoteSource> sources)
+    private void ShowSources(RemoteTranscriptItem item)
     {
-        if (version != _sourceDetailsVersion)
+        // The version covers the whole list, including the excerpts a scoped transcript leaves on the PC.
+        if (item.SourceDetailsVersion is not null && item.SourceDetailsVersion == _sourceDetailsVersion)
             return;
-        _sourceDetailsLoaded = true;
-        ShowSources(sources);
+
+        var shown = Sources?.Sources ?? [];
+        var pages = UserTurnItemViewModel.Keep(shown, item.Sources ?? [],
+            source => (IAnswerSource)new AnswerSourceViewModel(source, _source.OpenPage), static page => (page.Url, page.Title, page.Snippet));
+        if (ReferenceEquals(pages, shown) && item.SourceDetailsVersion == _sourceDetailsVersion)
+            return;
+
+        _sourceDetailsVersion = item.SourceDetailsVersion;
+        _requestedExcerpts = false;
+        var wasOpen = Sources?.IsExpanded == true;
+        Sources = pages.Count == 0 ? null : new AnswerSources(pages) { Opened = () => _ = ReadExcerptsAsync() };
+        if (wasOpen && Sources is not null)
+            Sources.IsExpanded = true;
     }
 
-    internal void EndSourceDetails() => _loadingSourceDetails = false;
-
-    private void ShowSources(IReadOnlyList<RemoteSource> sources)
+    private async Task ReadExcerptsAsync()
     {
-        Sources.Clear();
-        foreach (var source in sources)
-            Sources.Add(source);
-        OnPropertyChanged(nameof(HasSources));
-        OnPropertyChanged(nameof(SourceCountText));
-        OnPropertyChanged(nameof(SourceDomains));
+        if (_requestedExcerpts || _sourceDetailsVersion is null || Sources is not { IsExpanded: true } list
+            || _source.ReadSourcesAsync is not { } read || !Guid.TryParse(Id, out var messageId) || Lifetime.IsCancellationRequested)
+            return;
+
+        _requestedExcerpts = true;
+        try
+        {
+            var details = await read(messageId, Lifetime);
+            if (Lifetime.IsCancellationRequested || !ReferenceEquals(list, Sources))
+                return;
+            if (details is not null)
+            {
+                // An older PC may have shortened even the links to fit the transcript. The separate
+                // read has its own budget, so take the complete pages, not just their excerpts.
+                Sources = details.Count == 0 ? null : new AnswerSources(
+                    [.. details.Select(source => new AnswerSourceViewModel(source, _source.OpenPage))])
+                {
+                    IsExpanded = list.IsExpanded
+                };
+                return;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A connection change can interrupt a read. Opening the list again can retry it.
+        }
+        if (ReferenceEquals(list, Sources))
+            _requestedExcerpts = false;
     }
+
+    internal void ShowFiles(IEnumerable<FileChipViewModel> files) =>
+        Files = UserTurnItemViewModel.Keep(Files, files, static file => file, static part => (part.File.MessageId, part.FileName, part.FileSize));
 
     internal void SetInlineImageDemand(bool nearViewport)
     {
@@ -619,542 +709,6 @@ public sealed partial class AssistantItemViewModel : TranscriptItemViewModel
         _releaseInlineImages?.Invoke(Id, images);
     }
 
-    [RelayCommand]
-    private void OpenSources() => _openSources?.Invoke(this);
-
-    private static string SourceHost(string? rawUrl)
-    {
-        if (string.IsNullOrWhiteSpace(rawUrl)
-            || !Uri.TryCreate(rawUrl, UriKind.Absolute, out var uri)
-            || uri.Scheme is not ("http" or "https"))
-        {
-            return "";
-        }
-
-        return uri.Host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
-            ? uri.Host[4..]
-            : uri.Host;
-    }
-}
-
-public sealed partial class ReasoningItemViewModel : TranscriptItemViewModel
-{
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Summary))]
-    private string _text = "";
-    [ObservableProperty] private string _label = Strings.Get("Thinking");
-    [ObservableProperty] private bool _isStreaming;
-
-    /// <summary>The thought's first line, beside the chip's label as on the desktop.</summary>
-    public string Summary
-    {
-        get
-        {
-            var text = Text.TrimStart();
-            var end = text.IndexOfAny(['\r', '\n']);
-            var first = (end >= 0 ? text[..end] : text).Trim().TrimStart('#', '*', '-', ' ');
-            return first.Length > 120 ? first[..120] : first;
-        }
-    }
-
-    public ReasoningItemViewModel(RemoteTranscriptItem item) : base(item) => Update(item);
-
-    public override void Update(RemoteTranscriptItem item)
-    {
-        var text = item.Text ?? "";
-        // Same rule as answers: an older capture never shortens reasoning that is still streaming.
-        if (IsStreaming
-            && item.IsStreaming
-            && Text.Length > text.Length
-            && Text.StartsWith(text, StringComparison.Ordinal))
-        {
-            text = Text;
-        }
-
-        Text = text;
-        Label = string.IsNullOrWhiteSpace(item.Label) ? Strings.Get("Thinking") : item.Label!;
-        IsStreaming = item.IsStreaming;
-    }
-}
-
-public sealed partial class ToolCallViewModel : ObservableObject
-{
-    [ObservableProperty] private string _name = "";
-    [ObservableProperty] private string _displayName = "";
-    [ObservableProperty] private string? _iconKey;
-    [ObservableProperty] private string? _input;
-    [ObservableProperty] private string? _output;
-    [ObservableProperty] private string _status = "Completed";
-    [ObservableProperty] private double? _durationMs;
-
-    public string Id { get; private set; } = "";
-
-    public bool IsRunning => Status == "InProgress";
-    public bool IsSucceeded => Status == "Completed";
-    public bool IsFailed => Status == "Failed";
-    public bool IsStopped => Status == "Stopped";
-
-    public ToolCallViewModel(RemoteToolCall tool) => Update(tool);
-
-    public void Update(RemoteToolCall tool)
-    {
-        Id = tool.Id;
-        Name = tool.Name;
-        DisplayName = string.IsNullOrWhiteSpace(tool.DisplayName) ? tool.Name : tool.DisplayName!;
-        IconKey = tool.Icon;
-        Input = tool.Input;
-        Output = tool.Output;
-        Status = tool.Status;
-        DurationMs = tool.DurationMs;
-        OnPropertyChanged(nameof(IsRunning));
-        OnPropertyChanged(nameof(IsSucceeded));
-        OnPropertyChanged(nameof(IsFailed));
-        OnPropertyChanged(nameof(IsStopped));
-    }
-}
-
-public sealed partial class ActivityStepViewModel : ObservableObject
-{
-    [ObservableProperty] private string _displayName = "";
-    [ObservableProperty] private string? _iconKey;
-    [ObservableProperty] private string _status = "Completed";
-    [ObservableProperty] private string? _input;
-    [ObservableProperty] private string? _output;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(VisibleTechnicalDetails))]
-    private bool _showTechnicalDetails;
-
-    public ActivityStepViewModel? VisibleTechnicalDetails => ShowTechnicalDetails ? this : null;
-
-    public string Id { get; private set; } = "";
-    public string Category { get; private set; } = "other";
-    public double? DurationMs { get; private set; }
-
-    public bool IsRunning => Status == "InProgress";
-    public bool IsSucceeded => Status == "Completed";
-    public bool IsFailed => Status == "Failed";
-    public bool IsStopped => Status == "Stopped";
-    public bool HasTechnicalDetails =>
-        !string.IsNullOrWhiteSpace(Input) || !string.IsNullOrWhiteSpace(Output);
-    public string DurationText => FormatDuration(DurationMs);
-
-    public ActivityStepViewModel(RemoteToolCall tool) => Update(tool);
-
-    public void Update(RemoteToolCall tool)
-    {
-        Id = tool.Id;
-        Category = string.IsNullOrWhiteSpace(tool.Category) ? "other" : tool.Category;
-        DisplayName = string.IsNullOrWhiteSpace(tool.DisplayName) ? tool.Name : tool.DisplayName!;
-        IconKey = tool.Icon;
-        Status = tool.Status;
-        Input = tool.Input;
-        Output = tool.Output;
-        DurationMs = tool.DurationMs;
-        OnPropertyChanged(nameof(IsRunning));
-        OnPropertyChanged(nameof(IsSucceeded));
-        OnPropertyChanged(nameof(IsFailed));
-        OnPropertyChanged(nameof(IsStopped));
-        OnPropertyChanged(nameof(HasTechnicalDetails));
-        OnPropertyChanged(nameof(DurationText));
-    }
-
-    internal static string FormatDuration(double? durationMs)
-    {
-        if (durationMs is null or <= 0)
-            return "";
-
-        var totalSeconds = Math.Max(1, (int)Math.Round(durationMs.Value / 1000));
-        return totalSeconds < 60
-            ? Strings.Get("DurationSeconds", totalSeconds)
-            : Strings.Get("DurationMinutesSeconds", totalSeconds / 60, totalSeconds % 60);
-    }
-}
-
-public sealed class ActivitySectionViewModel
-{
-    public ActivitySectionViewModel(string category, IEnumerable<ActivityStepViewModel> steps)
-    {
-        Category = category;
-        Label = category switch
-        {
-            "research" => Strings.Get("Researched"),
-            "work" => Strings.Get("Implemented"),
-            "verify" => Strings.Get("Verified"),
-            _ => Strings.Get("Worked")
-        };
-        Steps = new ObservableCollection<ActivityStepViewModel>(steps);
-    }
-
-    public string Category { get; }
-    public string Label { get; }
-    public ObservableCollection<ActivityStepViewModel> Steps { get; }
-    public string CountText => Steps.Count == 1 ? Strings.Get("ActionCountOne") : Strings.Get("ActionCountMany", Steps.Count);
-}
-
-public sealed class ActivityFileChangeViewModel
-{
-    public ActivityFileChangeViewModel(RemoteFileChange change)
-    {
-        Path = change.Path;
-        FileName = change.FileName;
-        Operation = change.Operation;
-        LinesAdded = Math.Max(0, change.LinesAdded);
-        LinesRemoved = Math.Max(0, change.LinesRemoved);
-    }
-
-    public string Path { get; }
-    public string FileName { get; }
-    public string Operation { get; }
-    public int LinesAdded { get; }
-    public int LinesRemoved { get; }
-
-    /// <summary>The folder the file lives in, quieter beside its name.</summary>
-    public string Directory
-    {
-        get
-        {
-            var separator = Path.LastIndexOfAny(['/', '\\']);
-            return separator > 0 ? Path[..separator] : "";
-        }
-    }
-
-    /// <summary>The desktop's icon for what happened to the file.</summary>
-    public string IconKey => Operation switch
-    {
-        "Created" => "create",
-        "Deleted" => "deleted",
-        _ => "edit"
-    };
-
-    public bool HasLinesAdded => LinesAdded > 0;
-    public bool HasLinesRemoved => LinesRemoved > 0;
-    public string LinesAddedText => $"+{LinesAdded}";
-    public string LinesRemovedText => $"\u2212{LinesRemoved}";
-    public bool HasStats => LinesAdded > 0 || LinesRemoved > 0;
-}
-
-/// <summary>
-/// One contiguous segment of technical work. Raw tool input/output is loaded only when opened.
-/// </summary>
-public sealed partial class ActivitySummaryItemViewModel : TranscriptItemViewModel
-{
-    private readonly Func<ActivitySummaryItemViewModel, Task>? _openAction;
-    private long _detailsVersion;
-
-    [ObservableProperty] private string _activityId = "";
-    [ObservableProperty] private string _label = Strings.Get("WorkingDots");
-    [ObservableProperty] private string? _iconKey;
-    [ObservableProperty] private string _status = "Completed";
-    [ObservableProperty] private int _actionCount;
-    [ObservableProperty] private double? _durationMs;
-    [ObservableProperty] private long? _remoteDetailVersion;
-    [ObservableProperty] private int _totalFileChangeCount;
-    [ObservableProperty] private bool _isLoadingDetails;
-    [ObservableProperty] private bool _detailsLoaded;
-    [ObservableProperty] private string? _detailsError;
-    [ObservableProperty] private bool _isTechnicalDetailsVisible;
-
-    public ObservableCollection<ActivityFileChangeViewModel> FileChanges { get; } = [];
-    public ObservableCollection<ActivitySectionViewModel> Sections { get; } = [];
-    internal long DetailsVersion => Volatile.Read(ref _detailsVersion);
-
-    public bool IsRunning => Status == "InProgress";
-    public bool IsBrowsing => IsRunning && IconKey == "web";
-    public bool IsSucceeded => Status == "Completed";
-    public bool IsFailed => Status == "Failed";
-    public bool IsStopped => Status == "Stopped";
-    public bool HasFileChanges => FileChanges.Count > 0;
-    public bool HasSections => Sections.Count > 0;
-    internal bool TechnicalDetailsDeferred { get; private set; }
-    public bool CanShowTechnicalDetails =>
-        TechnicalDetailsDeferred || Sections.SelectMany(section => section.Steps).Any(step => step.HasTechnicalDetails);
-    public string FileSummary =>
-        TotalFileChangeCount == 1 ? Strings.Get("FileChangedOne") : Strings.Get("FileChangedMany", TotalFileChangeCount);
-    public string SummaryText
-    {
-        get
-        {
-            if (IsRunning)
-                return string.IsNullOrWhiteSpace(Label) ? Strings.Get("WorkingDots") : Label;
-
-            var duration = ActivityStepViewModel.FormatDuration(DurationMs);
-            var actions = ActionCount switch
-            {
-                <= 0 => "",
-                1 => Strings.Get("ActionCountOne"),
-                _ => Strings.Get("ActionCountMany", ActionCount)
-            };
-            var prefix = Status switch
-            {
-                "Failed" => Strings.Get("FinishedWithIssue"),
-                "Stopped" => Strings.Get("Stopped"),
-                _ => Strings.Get("Worked")
-            };
-
-            if (duration.Length > 0)
-                return actions.Length > 0
-                    ? Strings.Get("WorkForDurationActions", prefix, duration, actions)
-                    : Strings.Get("WorkForDuration", prefix, duration);
-            if (actions.Length > 0)
-                return $"{prefix} · {actions}";
-            return HasFileChanges ? FileSummary : prefix;
-        }
-    }
-
-    public string TechnicalDetailsLabel =>
-        Strings.Get(IsTechnicalDetailsVisible ? "HideTechnicalDetails" : "ShowTechnicalDetails");
-
-    /// <summary>The chip's label: what is happening now, or how the work went.</summary>
-    public string ChipLabel
-    {
-        get
-        {
-            if (IsRunning)
-                return string.IsNullOrWhiteSpace(Label) ? Strings.Get("WorkingDots") : Label;
-
-            var duration = ActivityStepViewModel.FormatDuration(DurationMs);
-            var prefix = Status switch
-            {
-                "Failed" => Strings.Get("FinishedWithIssue"),
-                "Stopped" => Strings.Get("Stopped"),
-                _ => Strings.Get("Worked")
-            };
-            if (duration.Length > 0)
-                return Strings.Get("WorkForDuration", prefix, duration);
-            if (ActionCount <= 0 && HasFileChanges)
-                return FileSummary;
-            // Work without steps is the model thinking; the desktop names it ("Thought through the response").
-            return ActionCount <= 0 && Label is { Length: > 0 } label && label != "Activity" && !label.EndsWith("...", StringComparison.Ordinal)
-                ? label
-                : prefix;
-        }
-    }
-
-    /// <summary>How many steps, in the chip's quieter voice beside its label.</summary>
-    public string? ChipMeta => ActionCount switch
-    {
-        <= 0 => null,
-        1 => Strings.Get("ActionCountOne"),
-        _ => Strings.Get("ActionCountMany", ActionCount)
-    };
-
-    public int LinesAdded => FileChanges.Sum(static change => change.LinesAdded);
-    public int LinesRemoved => FileChanges.Sum(static change => change.LinesRemoved);
-    public bool HasLineStats => LinesAdded > 0 || LinesRemoved > 0;
-    public bool HasLinesRemoved => LinesRemoved > 0;
-    public string LinesAddedText => $"+{LinesAdded}";
-    public string LinesRemovedText => $"\u2212{LinesRemoved}";
-
-    public ActivitySummaryItemViewModel(
-        RemoteTranscriptItem item,
-        Func<ActivitySummaryItemViewModel, Task>? openAction = null)
-        : base(item)
-    {
-        _openAction = openAction;
-        Update(item);
-    }
-
-    public override void Update(RemoteTranscriptItem item)
-    {
-        var detailsChanged =
-            ActionCount != Math.Max(0, item.ActionCount ?? 0)
-            || !string.Equals(Status, item.Status ?? "Completed", StringComparison.Ordinal)
-            || DurationMs != item.DurationMs
-            || RemoteDetailVersion != item.DetailVersion
-            || TotalFileChangeCount != (item.FileChangeCount ?? item.FileChanges?.Count ?? 0)
-            || !FileChangesMatch(item.FileChanges);
-
-        ActivityId = item.ActivityId ?? item.Id;
-        Label = string.IsNullOrWhiteSpace(item.Label) ? Strings.Get("WorkingDots") : item.Label!;
-        // Work without steps is the model thinking; a host predating icons sends none.
-        IconKey = item.Icon ?? (item.ActionCount is null or <= 0 ? "think" : null);
-        Status = item.Status ?? "Completed";
-        ActionCount = Math.Max(0, item.ActionCount ?? 0);
-        DurationMs = item.DurationMs;
-        RemoteDetailVersion = item.DetailVersion;
-        TotalFileChangeCount = Math.Max(
-            0,
-            item.FileChangeCount ?? item.FileChanges?.Count ?? 0);
-
-        FileChanges.Clear();
-        foreach (var change in item.FileChanges ?? [])
-            FileChanges.Add(new ActivityFileChangeViewModel(change));
-
-        OnPropertyChanged(nameof(IsRunning));
-        OnPropertyChanged(nameof(IsBrowsing));
-        OnPropertyChanged(nameof(IsSucceeded));
-        OnPropertyChanged(nameof(IsFailed));
-        OnPropertyChanged(nameof(IsStopped));
-        OnPropertyChanged(nameof(HasFileChanges));
-        OnPropertyChanged(nameof(FileSummary));
-        OnPropertyChanged(nameof(SummaryText));
-        OnPropertyChanged(nameof(ChipLabel));
-        OnPropertyChanged(nameof(ChipMeta));
-        OnPropertyChanged(nameof(LinesAdded));
-        OnPropertyChanged(nameof(LinesRemoved));
-        OnPropertyChanged(nameof(HasLineStats));
-        OnPropertyChanged(nameof(HasLinesRemoved));
-        OnPropertyChanged(nameof(LinesAddedText));
-        OnPropertyChanged(nameof(LinesRemovedText));
-
-        if (detailsChanged && DetailsLoaded)
-        {
-            DetailsLoaded = false;
-            TechnicalDetailsDeferred = false;
-            Sections.Clear();
-            OnPropertyChanged(nameof(HasSections));
-            OnPropertyChanged(nameof(CanShowTechnicalDetails));
-        }
-        if (detailsChanged)
-            Interlocked.Increment(ref _detailsVersion);
-    }
-
-    private bool FileChangesMatch(IReadOnlyList<RemoteFileChange>? incoming)
-    {
-        if (FileChanges.Count != (incoming?.Count ?? 0))
-            return false;
-        if (incoming is null)
-            return true;
-
-        for (var index = 0; index < incoming.Count; index++)
-        {
-            var current = FileChanges[index];
-            var next = incoming[index];
-            if (!string.Equals(current.Path, next.Path, StringComparison.Ordinal)
-                || !string.Equals(current.Operation, next.Operation, StringComparison.Ordinal)
-                || current.LinesAdded != next.LinesAdded
-                || current.LinesRemoved != next.LinesRemoved)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    public void ApplyDetails(RemoteActivityDetails details)
-    {
-        TechnicalDetailsDeferred = details.TechnicalDetailsDeferred;
-        Sections.Clear();
-        var sections = new List<ActivitySectionViewModel>();
-        foreach (var tool in details.Tools)
-        {
-            var category = string.IsNullOrWhiteSpace(tool.Category) ? "other" : tool.Category;
-            var step = new ActivityStepViewModel(tool)
-            {
-                ShowTechnicalDetails = IsTechnicalDetailsVisible
-            };
-            // Categories are headings, not a sort order: reviewing work must not move a later
-            // research action ahead of the edit or verification that preceded it.
-            if (sections.Count > 0 && sections[^1].Category == category)
-                sections[^1].Steps.Add(step);
-            else
-                sections.Add(new ActivitySectionViewModel(category, [step]));
-        }
-        foreach (var section in sections)
-            Sections.Add(section);
-
-        DetailsError = null;
-        DetailsLoaded = true;
-        OnPropertyChanged(nameof(HasSections));
-        OnPropertyChanged(nameof(CanShowTechnicalDetails));
-    }
-
-    [RelayCommand]
-    private Task OpenAsync() => _openAction?.Invoke(this) ?? Task.CompletedTask;
-
-    [RelayCommand]
-    private async Task ToggleTechnicalDetailsAsync()
-    {
-        IsTechnicalDetailsVisible = !IsTechnicalDetailsVisible;
-        foreach (var step in Sections.SelectMany(section => section.Steps))
-            step.ShowTechnicalDetails = IsTechnicalDetailsVisible;
-        OnPropertyChanged(nameof(TechnicalDetailsLabel));
-        if (IsTechnicalDetailsVisible && TechnicalDetailsDeferred && _openAction is not null)
-            await _openAction(this);
-    }
-
-    partial void OnStatusChanged(string value)
-    {
-        OnPropertyChanged(nameof(IsRunning));
-        OnPropertyChanged(nameof(IsBrowsing));
-        OnPropertyChanged(nameof(IsSucceeded));
-        OnPropertyChanged(nameof(IsFailed));
-        OnPropertyChanged(nameof(IsStopped));
-        OnPropertyChanged(nameof(SummaryText));
-        OnPropertyChanged(nameof(ChipLabel));
-    }
-
-    partial void OnLabelChanged(string value)
-    {
-        OnPropertyChanged(nameof(SummaryText));
-        OnPropertyChanged(nameof(ChipLabel));
-    }
-
-    partial void OnActionCountChanged(int value)
-    {
-        OnPropertyChanged(nameof(SummaryText));
-        OnPropertyChanged(nameof(ChipLabel));
-        OnPropertyChanged(nameof(ChipMeta));
-    }
-
-    partial void OnDurationMsChanged(double? value)
-    {
-        OnPropertyChanged(nameof(SummaryText));
-        OnPropertyChanged(nameof(ChipLabel));
-    }
-    partial void OnIsTechnicalDetailsVisibleChanged(bool value) =>
-        OnPropertyChanged(nameof(TechnicalDetailsLabel));
-}
-
-public sealed partial class ToolGroupItemViewModel : TranscriptItemViewModel
-{
-    [ObservableProperty] private string _label = Strings.Get("Working");
-    [ObservableProperty] private bool _isRunning;
-
-    public ObservableCollection<ToolCallViewModel> Tools { get; } = [];
-
-    public ToolGroupItemViewModel(RemoteTranscriptItem item) : base(item) => Update(item);
-
-    public override void Update(RemoteTranscriptItem item)
-    {
-        Label = string.IsNullOrWhiteSpace(item.Label) ? Strings.Get("Working") : item.Label!;
-
-        var incoming = item.Tools ?? [];
-        for (var i = 0; i < incoming.Count; i++)
-        {
-            if (i < Tools.Count)
-                Tools[i].Update(incoming[i]);
-            else
-                Tools.Add(new ToolCallViewModel(incoming[i]));
-        }
-
-        while (Tools.Count > incoming.Count)
-            Tools.RemoveAt(Tools.Count - 1);
-
-        IsRunning = Tools.Any(t => t.IsRunning);
-    }
-}
-
-public sealed partial class TerminalItemViewModel : TranscriptItemViewModel
-{
-    [ObservableProperty] private string _command = "";
-    [ObservableProperty] private string _output = "";
-    [ObservableProperty] private string _status = "Completed";
-    [ObservableProperty] private double? _durationMs;
-    [ObservableProperty] private string _toolName = "terminal";
-
-    public TerminalItemViewModel(RemoteTranscriptItem item) : base(item) => Update(item);
-
-    public override void Update(RemoteTranscriptItem item)
-    {
-        var tool = item.Tools is { Count: > 0 } tools ? tools[0] : null;
-        Command = tool?.Input ?? item.Text ?? "";
-        Output = tool?.Output ?? "";
-        Status = tool?.Status ?? item.Status ?? "Completed";
-        DurationMs = tool?.DurationMs ?? item.DurationMs;
-        ToolName = string.IsNullOrWhiteSpace(item.Label) ? tool?.Name ?? "terminal" : item.Label!;
-    }
 }
 
 public sealed partial class QuestionItemViewModel : TranscriptItemViewModel
@@ -1195,36 +749,54 @@ public sealed partial class QuestionItemViewModel : TranscriptItemViewModel
     }
 }
 
-public sealed partial class ErrorItemViewModel : TranscriptItemViewModel
+public sealed partial class ErrorItemViewModel : TranscriptItemViewModel, IErrorMessage
 {
-    [ObservableProperty] private string _text = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Content))]
+    private string _text = "";
 
-    public ErrorItemViewModel(RemoteTranscriptItem item) : base(item) => Update(item);
+    /// <summary>The PC can take the message this answers again.</summary>
+    [ObservableProperty] private bool _showRetryButton;
 
-    public override void Update(RemoteTranscriptItem item) => Text = item.Text ?? "";
-}
+    public ErrorItemViewModel(RemoteTranscriptItem item, MessageSource? source = null) : base(item)
+    {
+        if (source?.Retry is { } retry)
+            RetryCommand = new RelayCommand(() =>
+            {
+                ShowRetryButton = false;
+                retry(this);
+            });
+        Update(item);
+    }
 
-/// <summary>A file Lumi produced, surfaced as a tappable attachment chip.</summary>
-public sealed partial class FileItemViewModel : TranscriptItemViewModel
-{
-    public FileItemViewModel(RemoteTranscriptItem item) : base(item) => Update(item);
-
-    public ObservableCollection<RemoteAttachment> Files { get; } = [];
+    public string Content => Strings.LocalizeMobileTruncation(Text) ?? "";
+    public ICommand? RetryCommand { get; }
 
     public override void Update(RemoteTranscriptItem item)
     {
-        Files.Clear();
-        foreach (var file in item.Attachments ?? [])
-            Files.Add(file);
+        Text = item.Text ?? "";
+        ShowRetryButton = item.CanRetry && RetryCommand is not null;
     }
+}
+
+/// <summary>Files Lumi made, which follow its work until an answer takes them.</summary>
+public sealed partial class FileItemViewModel : TranscriptItemViewModel
+{
+    [ObservableProperty] private IReadOnlyList<FileChipViewModel> _files = [];
+
+    public FileItemViewModel(RemoteTranscriptItem item) : base(item) => Update(item);
+
+    public override void Update(RemoteTranscriptItem item) =>
+        Files = UserTurnItemViewModel.Keep(Files, item.Attachments ?? [],
+            static file => new FileChipViewModel(file), static part => (part.File.MessageId, part.FileName, part.FileSize));
 }
 
 public static class TranscriptItemFactory
 {
     public static TranscriptItemViewModel Create(
         RemoteTranscriptItem item,
-        Func<ActivitySummaryItemViewModel, Task>? openActivity = null,
-        Action<AssistantItemViewModel>? openSources = null,
+        WorkSource? work = null,
+        MessageSource? messages = null,
         Func<
             string,
             string,
@@ -1232,32 +804,22 @@ public static class TranscriptItemFactory
             CancellationToken,
             Task<string>>? resolveInlineImages = null,
         Action<string, IReadOnlyList<RemoteInlineImage>>? releaseInlineImages = null,
-        Action<JobWakeItemViewModel>? openJobWake = null,
-        Func<string, string?>? displayModel = null,
-        CompanionBubbleContext? companion = null) => companion is not null && CreateCompanion(item, companion, openJobWake) is { } bubble
+        CompanionBubbleContext? companion = null) => companion is not null && CreateCompanion(item, companion, messages) is { } bubble
         ? bubble
         : item.Kind switch
     {
         RemoteProtocol.ItemKinds.User when RemoteJobWake.IsJobWake(item.Author, item.Text) =>
-            new JobWakeItemViewModel(item, openJobWake),
+            new JobWakeItemViewModel(item, messages),
         RemoteProtocol.ItemKinds.User when item.InteractionReceipt is not null => new InteractionReceiptItemViewModel(item),
-        RemoteProtocol.ItemKinds.User => new UserTurnItemViewModel(item),
-        RemoteProtocol.ItemKinds.Activity => new ActivitySummaryItemViewModel(item, openActivity),
-        RemoteProtocol.ItemKinds.Reasoning => new ReasoningItemViewModel(item),
-        RemoteProtocol.ItemKinds.ToolGroup or RemoteProtocol.ItemKinds.Tool => new ToolGroupItemViewModel(item),
-        RemoteProtocol.ItemKinds.Terminal => new TerminalItemViewModel(item),
+        RemoteProtocol.ItemKinds.User => new UserTurnItemViewModel(item, messages),
+        RemoteProtocol.ItemKinds.Activity => WorkCardViewModel.Create(item, work),
         RemoteProtocol.ItemKinds.Question => new QuestionItemViewModel(item),
         RemoteProtocol.ItemKinds.Input => new InputRequestItemViewModel(item),
-        RemoteProtocol.ItemKinds.Error => new ErrorItemViewModel(item),
+        RemoteProtocol.ItemKinds.Error => new ErrorItemViewModel(item, messages),
         RemoteProtocol.ItemKinds.File => new FileItemViewModel(item),
 
         // Unknown kinds degrade to plain assistant text rather than breaking the transcript.
-        _ => new AssistantItemViewModel(
-            item,
-            openSources,
-            resolveInlineImages,
-            releaseInlineImages,
-            displayModel)
+        _ => new AssistantItemViewModel(item, messages, resolveInlineImages, releaseInlineImages)
     };
 
     /// <summary>
@@ -1267,15 +829,15 @@ public static class TranscriptItemFactory
     private static TranscriptItemViewModel? CreateCompanion(
         RemoteTranscriptItem item,
         CompanionBubbleContext companion,
-        Action<JobWakeItemViewModel>? openJobWake) => item.Kind switch
+        MessageSource? messages) => item.Kind switch
     {
         RemoteProtocol.ItemKinds.User when RemoteJobWake.IsJobWake(item.Author, item.Text) =>
-            new CompanionEventItemViewModel(item, openJobWake),
+            new CompanionEventItemViewModel(item, messages),
         RemoteProtocol.ItemKinds.User when RemoteChatSender.TitleOf(item.Author) is { } sender =>
             new CompanionEventItemViewModel(item, sender),
-        RemoteProtocol.ItemKinds.User when item.InteractionReceipt is null => new CompanionBubbleItemViewModel(item, companion),
-        RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.File => new CompanionBubbleItemViewModel(item, companion),
-        RemoteProtocol.ItemKinds.Chat => new CompanionChatCardItemViewModel(item, companion.OpenChat),
+        RemoteProtocol.ItemKinds.User when item.InteractionReceipt is null => new CompanionBubbleItemViewModel(item, companion, messages),
+        RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.File => new CompanionBubbleItemViewModel(item, companion, messages),
+        RemoteProtocol.ItemKinds.Chat => new CompanionChatCardItemViewModel(item, companion),
         _ => null
     };
 
@@ -1296,55 +858,16 @@ public static class TranscriptItemFactory
         existing.Id == item.Id && existing.Kind == item.Kind
         && (existing is InteractionReceiptItemViewModel) == (item.InteractionReceipt is not null)
         && (existing is JobWakeItemViewModel) == (item.Kind == RemoteProtocol.ItemKinds.User
-            && RemoteJobWake.IsJobWake(item.Author, item.Text));
-}
-
-/// <summary>
-/// Finished work folded behind one line, Strata's turn summary: "Worked for 2m 14s · 6 actions". A
-/// local disclosure; the wire and canonical items remain flat for streaming and paging.
-/// </summary>
-public sealed partial class WorkSummaryItemViewModel : TranscriptItemViewModel
-{
-    private readonly Action _expansionChanged;
-    [ObservableProperty] private string _label = Strings.Get("Worked");
-    [ObservableProperty] private bool _isExpanded;
-    [ObservableProperty] private bool _hasFailures;
-
-    public ObservableCollection<TranscriptItemViewModel> Items { get; } = [];
-
-    public WorkSummaryItemViewModel(RemoteTranscriptItem item, Action expansionChanged) : base(item)
-    {
-        _expansionChanged = expansionChanged;
-        Update(item);
-    }
-
-    public override void Update(RemoteTranscriptItem item)
-    {
-        var duration = ActivityStepViewModel.FormatDuration(item.DurationMs);
-        var label = duration.Length > 0 ? Strings.Get("WorkedForDuration", duration)
-            : item.DurationMs is null ? Strings.Get("Worked")
-            : Strings.Get("WorkedForDuration", Strings.Get("DurationSeconds", 0));
-        Label = item.ActionCount switch
-        {
-            null or <= 0 => label,
-            1 => $"{label} · {Strings.Get("ActionCountOne")}",
-            var count => $"{label} · {Strings.Get("ActionCountMany", count)}"
-        };
-        HasFailures = item.Status == "Failed";
-    }
-
-    partial void OnIsExpandedChanged(bool value) => _expansionChanged();
-
-    [RelayCommand]
-    private void Toggle() => IsExpanded = !IsExpanded;
+            && RemoteJobWake.IsJobWake(item.Author, item.Text))
+        && (existing as WorkCardViewModel)?.CanShow(item.Cards![0]) != false;
 }
 
 /// <summary>One user turn plus everything the assistant produced in response.</summary>
 public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposable
 {
-    private readonly Func<ActivitySummaryItemViewModel, Task>? _openActivity;
-    private readonly Action<AssistantItemViewModel>? _openSources;
-    private readonly Action<JobWakeItemViewModel>? _openJobWake;
+    private readonly WorkReader? _readWork;
+    private readonly WorkSource _work;
+    private readonly MessageSource? _messages;
     private readonly Func<
         string,
         string,
@@ -1352,17 +875,22 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
         CancellationToken,
         Task<string>>? _resolveInlineImages;
     private readonly Action<string, IReadOnlyList<RemoteInlineImage>>? _releaseInlineImages;
-    private readonly Func<string, string?>? _displayModel;
-    private WorkSummaryItemViewModel? _workSummary;
-    private readonly Action<TranscriptItemViewModel>? _openMessageActions;
+    // What the phone itself folds: in a turn of a PC without cards, or of a long reply up to one of its rows.
+    private TurnFold? _foldedHere;
+    private string? _foldedThrough;
+    private const int LatestRowsOnPhone = 24;
+    private const int LatestRowsInWindow = 96;
+    private FileChangesItemViewModel? _fileChanges;
     // Set for My Lumi, whose rows are bubbles.
     private readonly CompanionBubbleContext? _companion;
-    private readonly HashSet<string> _workItemIds = new(StringComparer.Ordinal);
+    // Cards the user holds open though they folded, and those whose end the PC was asked for.
+    private IReadOnlyList<WorkCardViewModel> _held = [];
+    private readonly HashSet<string> _ended = new(StringComparer.Ordinal);
 
     public TranscriptTurnViewModel(
         string id,
-        Func<ActivitySummaryItemViewModel, Task>? openActivity = null,
-        Action<AssistantItemViewModel>? openSources = null,
+        WorkSource? work = null,
+        MessageSource? messages = null,
         Func<
             string,
             string,
@@ -1370,28 +898,25 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
             CancellationToken,
             Task<string>>? resolveInlineImages = null,
         Action<string, IReadOnlyList<RemoteInlineImage>>? releaseInlineImages = null,
-        Action<JobWakeItemViewModel>? openJobWake = null,
-        Func<string, string?>? displayModel = null,
-        Action<TranscriptItemViewModel>? openMessageActions = null,
         CompanionBubbleContext? companion = null)
     {
         Id = id;
         _companion = companion;
-        _openActivity = openActivity;
-        _openSources = openSources;
+        _readWork = work?.ReadAsync;
+        _work = (work ?? new WorkSource(ReadWorkAsync)) with { ReadAsync = ReadWorkAsync, MergeRows = MergeFolded };
+        _messages = messages;
         _resolveInlineImages = resolveInlineImages;
         _releaseInlineImages = releaseInlineImages;
-        _openJobWake = openJobWake;
-        _displayModel = displayModel;
-        _openMessageActions = openMessageActions;
-        Items.CollectionChanged += (_, _) =>
-        {
-            if (!_applying)
-                RefreshDisplayItems();
-        };
+        Items.CollectionChanged += (_, _) => RefreshDisplayItems();
     }
 
     public string Id { get; private set; }
+
+    /// <summary>A turn of My Lumi, whose rows are bubbles.</summary>
+    public bool IsCompanion => _companion is not null;
+
+    /// <summary>An earlier message is being edited, and sending it replaces this turn.</summary>
+    [ObservableProperty] private bool _isReplacedByEdit;
 
     internal void AdoptServerIdentity(string turnId, string userId)
     {
@@ -1409,193 +934,321 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
 
     public ObservableCollection<TranscriptItemViewModel> Items { get; } = [];
 
+    /// <summary>The answer that closes the turn is in.</summary>
+    internal bool HasFinalAnswer => Items.OfType<AssistantItemViewModel>().Any(static answer => answer.IsFinalAnswer);
+
+    /// <summary>The chat's plan, on the turn it follows.</summary>
+    internal PlanCardViewModel? PlanCard
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            RefreshDisplayItems();
+        }
+    }
+
+    private IReadOnlyList<ApprovalItemViewModel> _approvals = [];
+
+    /// <summary>What waits for approval in this turn, or got its answer here.</summary>
+    internal void ShowApprovals(IReadOnlyList<ApprovalItemViewModel> approvals)
+    {
+        if (_approvals.Count == 0 && approvals.Count == 0)
+            return;
+        _approvals = approvals;
+        RefreshDisplayItems();
+    }
+
+    /// <summary>The turn's rows with those an opened fold shows.</summary>
+    public IEnumerable<TranscriptItemViewModel> AllItems =>
+        Items.Concat(Items.OfType<WorkSummaryItemViewModel>().SelectMany(static fold => fold.InnerItems));
+
+    internal bool ContainsRow(string id) =>
+        AllItems.Any(item => item.Id == id) || _foldedHere?.Rows.Exists(row => row.Id == id) == true;
+
+    /// <summary>A message may be behind a fold made here, a fold made on the PC, or both.</summary>
+    internal async Task<TranscriptItemViewModel?> RevealMessageAsync(string messageId, string rowId)
+    {
+        if (Items.FirstOrDefault(item => item.Id == messageId) is { } visible)
+            return visible;
+        if (_foldedHere is { } local && local.Rows.Exists(row => row.Id == rowId))
+            await Items.OfType<WorkSummaryItemViewModel>().First(line => line.Id == local.Id).ExpandAsync();
+
+        var fold = AllItems.OfType<WorkSummaryItemViewModel>()
+            .FirstOrDefault(line => line.Id == rowId || line.InnerItems.Any(item => item.Id == messageId));
+        if (fold is null)
+            return null;
+        await fold.ExpandAsync();
+        return fold.InnerItems.FirstOrDefault(item => item.Id == messageId);
+    }
+
     public ObservableCollection<TranscriptItemViewModel> DisplayItems { get; } = [];
     private bool _applying;
 
-    public void Apply(RemoteTranscriptTurn turn)
+    /// <param name="isReadBack">The user has scrolled back from the end.</param>
+    public void Apply(RemoteTranscriptTurn turn, bool isReadBack = false)
     {
         _applying = true;
-        for (var i = 0; i < turn.Items.Count; i++)
-        {
-            var incoming = turn.Items[i];
+        var rows = TurnRows.Of(turn);
+        if (_companion is null)
+            rows = rows.WithEarlierFolded(_work.OpensLikePc ? LatestRowsInWindow : LatestRowsOnPhone, ref _foldedThrough, isReadBack);
+        _foldedHere = rows.Fold;
+        var items = Merge(Items, rows.Rows);
+        var gone = KeepOpen(Items, items, isAtWork: turn is { FinalAnswerId: null, IsSettled: not true });
+        Synchronize(Items, items);
+        foreach (var item in gone)
+            item.Dispose();
 
-            if (i < Items.Count && TranscriptItemFactory.CanReuse(Items[i], incoming, _companion is not null))
+        foreach (var answer in Items.OfType<AssistantItemViewModel>())
+            answer.IsFinalAnswer = answer is { IsStreaming: false } && answer.Id == turn.FinalAnswerId;
+
+        if (rows.FileChanges.Count == 0)
+            _fileChanges = null;
+        else
+        {
+            (_fileChanges ??= new FileChangesItemViewModel($"files-{items[0].Id}"))
+                .Update(rows.FileChanges, rows.FileChangeCount, rows.FilesId, _work);
+        }
+
+        _applying = false;
+        RefreshDisplayItems();
+        _held = Items.ExceptBy(rows.Rows.Select(static row => row.Id), static item => item.Id).OfType<WorkCardViewModel>().ToList();
+        AskHowHeldCardsEnded();
+    }
+
+    /// <summary>The PC answers again, so what couldn't be read before is asked for once more.</summary>
+    internal void RetryFailedReads()
+    {
+        foreach (var card in Items.OfType<WorkCardViewModel>().ToList())
+            card.RetryFailedRead();
+        AskHowHeldCardsEnded();
+    }
+
+    private void AskHowHeldCardsEnded()
+    {
+        foreach (var card in _held)
+            _ = ShowHowItEndedAsync(card);
+    }
+
+    /// <summary>
+    /// Only finished work folds, often in the very update that ends it. A card that stays in view because the user has it
+    /// open is no longer among the turn's rows then, so the PC is asked once how it ended. A finished step's chip says so.
+    /// </summary>
+    private async Task ShowHowItEndedAsync(WorkCardViewModel card)
+    {
+        if (card is StepCardViewModel { IsActive: false } || !_ended.Add(card.Id))
+            return;
+
+        RemoteTranscriptItem? row = null;
+        try
+        {
+            row = (await ReadWorkAsync(card.Id, card.Id))?.Rows?.FirstOrDefault();
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Mobile] Could not read how a work card ended: {ex}");
+        }
+
+        var place = Items.IndexOf(card);
+        if (row is null || place < 0)
+        {
+            // The next change asks again, and so does the next time the PC answers.
+            _ended.Remove(card.Id);
+            return;
+        }
+
+        var shown = Merge([card], TurnRows.RowsOf(row).ToList())[0];
+        if (ReferenceEquals(shown, card))
+            return;
+        Items[place] = shown;
+        card.Dispose();
+    }
+
+    private Task<RemoteActivityDetails?> ReadWorkAsync(string cardId, string? stepId) =>
+        cardId == _foldedHere?.Id ? Task.FromResult<RemoteActivityDetails?>(new RemoteActivityDetails { Rows = _foldedHere.Rows })
+        : _readWork?.Invoke(cardId, stepId) ?? Task.FromResult<RemoteActivityDetails?>(null);
+
+    /// <summary>The PC's rows as the phone shows them, keeping the ones it has. The caller lets go of the others.</summary>
+    private List<TranscriptItemViewModel> Merge(IReadOnlyList<TranscriptItemViewModel> shown, IReadOnlyList<RemoteTranscriptItem> rows)
+    {
+        var known = new Dictionary<string, TranscriptItemViewModel>(StringComparer.Ordinal);
+        foreach (var item in shown)
+            known.TryAdd(item.Id, item);
+
+        var items = new List<TranscriptItemViewModel>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (known.Remove(row.Id, out var item) && TranscriptItemFactory.CanReuse(item, row, _companion is not null))
             {
-                Items[i].Update(incoming);
+                item.Update(row);
+                items.Add(item);
                 continue;
             }
 
             var created = TranscriptItemFactory.Create(
-                incoming,
-                _openActivity,
-                _openSources,
+                row,
+                _work,
+                _messages,
                 _resolveInlineImages,
                 _releaseInlineImages,
-                _openJobWake,
-                _displayModel,
                 _companion);
-            if (created is UserTurnItemViewModel or AssistantItemViewModel or CompanionBubbleItemViewModel
-                && _openMessageActions is not null)
-                created.OpenActionsCommand = new RelayCommand(() => _openMessageActions(created));
-            if (i < Items.Count)
-            {
-                var replaced = Items[i];
-                Items[i] = created;
-                replaced.Dispose();
-            }
-            else
-                Items.Add(created);
+            // A step that ended or was joined by another is a new card, open if its last one was.
+            if (created is WorkCardViewModel card && item is WorkCardViewModel { IsOpen: true } open)
+                card.OpenInPlaceOf(open);
+            items.Add(created);
         }
 
-        while (Items.Count > turn.Items.Count)
-        {
-            var removed = Items[^1];
-            Items.RemoveAt(Items.Count - 1);
-            removed.Dispose();
-        }
-
-        _applying = false;
-        _workItemIds.Clear();
-        var finalAnswerIndex = turn.FinalAnswerId is { } finalId
-            ? turn.Items.FindIndex(item => item.Id == finalId
-                && item.Kind == RemoteProtocol.ItemKinds.Assistant && !item.IsStreaming)
-            : -1;
-        for (var index = 0; index < Items.Count; index++)
-        {
-            if (Items[index] is AssistantItemViewModel answer)
-                answer.IsFinalAnswer = index == finalAnswerIndex;
-        }
-        // Once Lumi stops, its work folds up to its last word even when that is no answer (a steered,
-        // stopped or cut-off turn), as on the desktop; until then each update stays in view.
-        var foldEnd = finalAnswerIndex >= 0 || turn.IsSettled != true
-            ? finalAnswerIndex
-            : turn.Items.FindLastIndex(static item => item.Kind == RemoteProtocol.ItemKinds.Assistant
-                && !item.IsStreaming && !string.IsNullOrWhiteSpace(item.Text));
-        for (var index = 0; index < foldEnd; index++)
-        {
-            var item = turn.Items[index];
-            // Keep every recorded answer part, questions, errors and files accessible, and work still
-            // running in the background in view, as the desktop does.
-            if (item.Kind is RemoteProtocol.ItemKinds.Assistant
-                or RemoteProtocol.ItemKinds.Activity
-                or RemoteProtocol.ItemKinds.Reasoning
-                or RemoteProtocol.ItemKinds.ToolGroup
-                or RemoteProtocol.ItemKinds.Tool
-                or RemoteProtocol.ItemKinds.Terminal
-                && (item.Kind != RemoteProtocol.ItemKinds.Assistant || item.IsProgress != false)
-                && !IsStillWorking(item))
-            {
-                _workItemIds.Add(item.Id);
-            }
-        }
-        // The thinking behind the answer can be recorded just after it; it folds with the work it ended.
-        if (finalAnswerIndex >= 0)
-        {
-            for (var index = finalAnswerIndex + 1; index < turn.Items.Count; index++)
-            {
-                var item = turn.Items[index];
-                if (item is { Kind: RemoteProtocol.ItemKinds.Reasoning, IsStreaming: false }
-                    || item.Kind == RemoteProtocol.ItemKinds.Activity
-                    && item.ActionCount is null or <= 0
-                    && (item.FileChangeCount ?? item.FileChanges?.Count ?? 0) == 0
-                    && !IsStillWorking(item))
-                {
-                    _workItemIds.Add(item.Id);
-                }
-            }
-        }
-        // Without an answer, a lone step already reads as one line of its own, as on the desktop.
-        else if (_workItemIds.Count < 2)
-            _workItemIds.Clear();
-
-        if (_workItemIds.Count > 0)
-        {
-            var folded = Items.Where(item => _workItemIds.Contains(item.Id)).ToArray();
-            var summary = new RemoteTranscriptItem
-            {
-                Id = $"work-{folded[0].Id}",
-                Kind = "work",
-                DurationMs = turn.WorkDurationMs,
-                ActionCount = folded.OfType<ActivitySummaryItemViewModel>().Sum(static activity => activity.ActionCount)
-                              + folded.OfType<ToolGroupItemViewModel>().Sum(static group => group.Tools.Count)
-                              + folded.Count(static item => item is TerminalItemViewModel),
-                Status = folded.Any(static item => item is ActivitySummaryItemViewModel { IsFailed: true })
-                    ? "Failed"
-                    : "Completed"
-            };
-            if (_workSummary?.Id == summary.Id)
-                _workSummary.Update(summary);
-            else
-                _workSummary = new WorkSummaryItemViewModel(summary, RefreshDisplayItems);
-        }
-        else
-            _workSummary = null;
-
-        RefreshDisplayItems();
+        return items;
     }
 
-    internal void ResumeStreaming()
+    /// <summary>What an opened line covers. A card that stayed in view when it folded, because it was open, moves in with it.</summary>
+    private List<TranscriptItemViewModel> MergeFolded(IReadOnlyList<TranscriptItemViewModel> shown, IReadOnlyList<RemoteTranscriptItem> rows)
     {
-        if (_workSummary is null)
-            return;
-        _workItemIds.Clear();
-        _workSummary.Items.Clear();
-        _workSummary = null;
-        RefreshDisplayItems();
+        // While a turn is applied, KeepOpen sees to that.
+        var stayed = _applying ? [] : Items.Where(item => rows.Any(row => row.Id == item.Id)).ToList();
+        foreach (var item in stayed)
+            Items.Remove(item);
+        if (stayed.Count > 0)
+            RefreshDisplayItems();
+        return Merge([.. stayed, .. shown], rows);
     }
 
-    private static bool IsStillWorking(RemoteTranscriptItem item) =>
-        item.IsStreaming
-        || string.Equals(item.Status, "InProgress", StringComparison.Ordinal)
-        || item.Tools?.Any(static tool => string.Equals(tool.Status, "InProgress", StringComparison.Ordinal)) == true;
+    /// <summary>
+    /// As on the desktop, a card the user has open stays where it is while Lumi works, though the PC folded it, unless the
+    /// line it folds behind is open too. The end of the turn folds it as well, and the line opens around it.
+    /// </summary>
+    /// <returns>The rows that are no longer shown.</returns>
+    private List<TranscriptItemViewModel> KeepOpen(
+        IReadOnlyList<TranscriptItemViewModel> shown, List<TranscriptItemViewModel> items, bool isAtWork)
+    {
+        var gone = new List<TranscriptItemViewModel>();
+        var next = 0;
+        WorkSummaryItemViewModel? fold = null;
+        foreach (var item in shown)
+        {
+            var place = items.FindIndex(row => row.Id == item.Id);
+            if (place >= 0)
+            {
+                if (!isAtWork && item is WorkSummaryItemViewModel)
+                    MoveReceipts(item.Id, null);
+                // A step that ended has a new card there.
+                if (!ReferenceEquals(items[place], item))
+                    gone.Add(item);
+                next = place + 1;
+                fold = null;
+                continue;
+            }
+
+            var heldOpen = item is WorkCardViewModel { IsOpen: true };
+            if (!heldOpen && (!isAtWork || _approvals.Count == 0))
+            {
+                gone.Add(item);
+                continue;
+            }
+
+            // It folded behind the line before it, which grew, or behind the one that now stands in its place. A question can
+            // stand between it and the phone's own line.
+            if (_foldedHere?.Rows.Exists(row => row.Id == item.Id) == true)
+                fold = items.OfType<WorkSummaryItemViewModel>().First(line => line.Id == _foldedHere.Id);
+            fold ??= items.ElementAtOrDefault(next - 1) as WorkSummaryItemViewModel
+                     ?? items.ElementAtOrDefault(next) as WorkSummaryItemViewModel;
+            if (fold is null || !heldOpen)
+            {
+                gone.Add(item);
+            }
+            else if (item is WorkSummaryItemViewModel line)
+            {
+                fold.OpenAround(line.TakeRows());
+                gone.Add(line);
+            }
+            else if (isAtWork && !fold.IsExpanded)
+            {
+                next = Math.Max(next, items.IndexOf(fold) + 1);
+                items.Insert(next++, item);
+                continue;
+            }
+            else
+            {
+                fold.OpenAround([item]);
+            }
+
+            // Receipts travel with status, not the fold's rows. Keep them beside the fold until the turn settles.
+            if (isAtWork && fold is not null)
+                MoveReceipts(item.Id, fold.Id);
+        }
+
+        return gone;
+
+        void MoveReceipts(string from, string? to)
+        {
+            foreach (var approval in _approvals)
+                if (!approval.IsPending && approval.Follows == from)
+                    approval.Follows = to;
+        }
+    }
 
     private void RefreshDisplayItems()
     {
+        if (_applying)
+            return;
+
         // Files the turn made belong to the answer that closes it, as on the desktop; until there is
         // one they follow the work.
         var closing = Items.OfType<AssistantItemViewModel>().FirstOrDefault(static answer => answer.IsFinalAnswer);
         var files = Items.OfType<FileItemViewModel>().ToArray();
         foreach (var answer in Items.OfType<AssistantItemViewModel>())
-            answer.ShowFiles(ReferenceEquals(answer, closing) ? files.SelectMany(static item => item.Files).ToArray() : []);
+            answer.ShowFiles(ReferenceEquals(answer, closing) ? files.SelectMany(static item => item.Files) : []);
 
-        var desired = new List<TranscriptItemViewModel>();
-        var workItems = new List<TranscriptItemViewModel>();
-        var addedSummary = false;
-        foreach (var item in Items)
-        {
-            if (item is FileItemViewModel)
-                continue;
-            if (_workSummary is not null && _workItemIds.Contains(item.Id))
-            {
-                if (!addedSummary)
-                {
-                    desired.Add(_workSummary);
-                    addedSummary = true;
-                }
-                workItems.Add(item);
-                continue;
-            }
-
-            desired.Add(item);
-        }
-
+        var desired = Items.Where(static item => item is not FileItemViewModel).ToList();
         // Keep deliverables below the reply while preserving canonical order for streaming and paging.
         if (closing is null)
             desired.AddRange(files);
-        // Folded work is built the first time it is opened, then kept in step so it can close with
-        // its content rather than emptying first.
-        if (_workSummary is not null && (_workSummary.IsExpanded || _workSummary.Items.Count > 0))
-            SynchronizeDisplayItems(_workSummary.Items, workItems);
-        SynchronizeDisplayItems(DisplayItems, desired);
+        if (_fileChanges is not null)
+            desired.Add(_fileChanges);
+        foreach (var approval in _approvals)
+        {
+            // Until it is answered the work waits there, at the end of what it did.
+            if (approval.IsPending)
+            {
+                approval.Follows = desired.LastOrDefault(Items.Contains)?.Id;
+                desired.Add(approval);
+                continue;
+            }
+
+            var place = desired.FindLastIndex(row => row.Id == approval.Follows) + 1;
+            if (place == 0)
+                continue;
+            while (place < desired.Count && desired[place] is ApprovalItemViewModel)
+                place++;
+            desired.Insert(place, approval);
+        }
+        if (PlanCard is not null)
+            desired.Add(PlanCard);
+        Synchronize(DisplayItems, desired);
     }
 
-    internal static void SynchronizeDisplayItems(
-        ObservableCollection<TranscriptItemViewModel> target,
-        IReadOnlyList<TranscriptItemViewModel> desired)
+    /// <summary>Makes a list the desired one and lets go of the rows that left it.</summary>
+    internal static void Replace(ObservableCollection<TranscriptItemViewModel> target, IReadOnlyList<TranscriptItemViewModel> desired)
+    {
+        var gone = target.Except(desired).ToList();
+        Synchronize(target, desired);
+        foreach (var item in gone)
+            item.Dispose();
+    }
+
+    /// <summary>Makes a list the desired one, moving what it has rather than building it again.</summary>
+    internal static void Synchronize<T>(ObservableCollection<T> target, IReadOnlyList<T> desired) where T : class
     {
         for (var index = 0; index < desired.Count; index++)
         {
-            if (index < target.Count && ReferenceEquals(target[index], desired[index]))
+            if (index == target.Count)
+            {
+                target.Add(desired[index]);
+                continue;
+            }
+            if (ReferenceEquals(target[index], desired[index]))
                 continue;
             var existing = target.IndexOf(desired[index]);
             if (existing >= 0)
@@ -1613,8 +1266,5 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
             item.Dispose();
         Items.Clear();
         DisplayItems.Clear();
-        _workSummary?.Items.Clear();
-        _workSummary = null;
-        _workItemIds.Clear();
     }
 }

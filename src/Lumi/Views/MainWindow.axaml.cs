@@ -28,6 +28,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Appearance;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using Lumi.Views.Management;
 using StrataTheme;
 using StrataTheme.Animation;
@@ -41,10 +42,6 @@ public partial class MainWindow : DpiAwareWindow
     private const double MinSidebarWidth = 240;
     private const double MaxSidebarWidth = 420;
     private const double BaseTitleBarHeight = 38;
-    private static readonly TimeSpan ChatListDoubleClickThreshold = TimeSpan.FromMilliseconds(500);
-    private const double ChatListDoubleClickMaxDistance = 8;
-    private static readonly AttachedProperty<bool> ChatListHandlersAttachedProperty =
-        AvaloniaProperty.RegisterAttached<MainWindow, ListBox, bool>("ChatListHandlersAttached");
 
     // Pill positions, in order. Ctrl+1..5 follow the same order.
     internal const int NavChatButton = 0;
@@ -79,8 +76,7 @@ public partial class MainWindow : DpiAwareWindow
     private Panel? _renameOverlay;
     private TextBox? _renameTextBox;
     private ScrollViewer? _chatListScroller;
-    private int _chatListSyncQueued;
-    private bool _revealAfterChatListSync;
+    private ChatList _chatList = null!;
     private ChatWorkspaceView? _chatWorkspace;
     private ChatView? _chatView;
     private ContentControl? _jobsHost;
@@ -106,11 +102,6 @@ public partial class MainWindow : DpiAwareWindow
     private TextBlock?[] _navLabels = [];
     private CancellationTokenSource? _sidebarAnimCts;
     private CancellationTokenSource? _navHoverIntentCts;
-    private bool _suppressSelectionSync;
-    private bool _isProjectChatListRevealArmed;
-    private bool _isProjectChatListRevealQueued;
-    private bool _isProjectSwitcherOpen;
-    private int _chatListRevealVersion;
     private int _currentShellIndex = -1;
     private int _currentSidebarIndex = -1;
     private int _activeNavIndex = -1;
@@ -118,14 +109,7 @@ public partial class MainWindow : DpiAwareWindow
     private int _pendingNavHoverIndex = -1;
     private bool _navHoverInitPending;
     private double _expandedSidebarWidth = DefaultSidebarWidth;
-    private Guid? _lastChatListClickChatId;
-    private DateTimeOffset _lastChatListClickAt;
-    private Point _lastChatListClickPosition;
-    // The open parent a click just folded or unfolded, so a double-click can put it back.
-    private Chat? _chatListClickToggledChat;
-    private static readonly TimeSpan SubChatRevealDuration = TimeSpan.FromMilliseconds(240);
-    private static readonly TimeSpan SubChatRevealStagger = TimeSpan.FromMilliseconds(35);
-    private const double SubChatRevealRise = -6;
+
     private MainViewModel? _wiredVm;
     private WindowDisplayLossRecovery? _windowDisplayLossRecovery;
     private const int NavHoverIntentDelayMs = 85;
@@ -233,7 +217,6 @@ public partial class MainWindow : DpiAwareWindow
         {
             DismissChatHoverPreview();
             SetProjectSwitcherOpen(false);
-            CloseUnreadPanel();
         };
     }
 
@@ -249,12 +232,10 @@ public partial class MainWindow : DpiAwareWindow
     {
         DismissChatHoverPreview();
         SetProjectSwitcherOpen(false);
-        CloseUnreadPanel();
         base.OnDetachedFromVisualTree(e);
         DisposeCancellationTokenSource(ref _sidebarAnimCts);
         DisposeCancellationTokenSource(ref _navHoverIntentCts);
-        DisposeCancellationTokenSource(ref _titleAnimCts);
-        DisposeCancellationTokenSource(ref _chatListRevealCts);
+        _chatList.Stop();
         _chatWorkspace?.Dispose();
     }
 
@@ -379,33 +360,21 @@ public partial class MainWindow : DpiAwareWindow
         _renameTextBox = this.FindControl<TextBox>("RenameTextBox");
         InitializeProjectShelf();
         UnreadInboxToggle = this.GetControl<Button>(nameof(UnreadInboxToggle));
-        UnreadRevealHost = this.GetControl<Border>(nameof(UnreadRevealHost));
-        NotificationScroller = this.GetControl<ScrollViewer>(nameof(NotificationScroller));
-        NotificationList = this.GetControl<ItemsControl>(nameof(NotificationList));
-        NotificationChatActions = this.GetControl<UniformGrid>(nameof(NotificationChatActions));
-        NotificationChatActions.AddHandler(Button.ClickEvent, (_, e) =>
-        {
-            // The command can hide its own button. Keep Tab in the inbox without focusing the opposite action.
-            if (e.Source is Button button && button.Classes.Contains(":focus-visible"))
-                UnreadInboxToggle.Focus(NavigationMethod.Tab);
-        });
+        UnreadRevealHost = this.GetControl<SidebarCard>(nameof(UnreadRevealHost));
+        LocalExperience = this.GetControl<Panel>(nameof(LocalExperience));
+        RemoteExperience = this.GetControl<Panel>(nameof(RemoteExperience));
+        UnreadPanel = this.GetControl<InboxPanel>(nameof(UnreadPanel));
+        UnreadPanel.Bell = UnreadRevealHost.Trigger = UnreadInboxToggle;
+        UnreadRevealHost.Dismissed += CloseUnreadPanel;
         _mainPanel!.SizeChanged += OnInboxAnchorChanged;
         _sidebarBorder!.SizeChanged += OnInboxAnchorChanged;
-        AddHandler(GotFocusEvent, (_, e) =>
-        {
-            if (_isProjectSwitcherOpen && _shelfPointer is null && !IsWithinProjectSwitcher(e.Source))
-                SetProjectSwitcherOpen(false);
-            if (UnreadRevealHost.IsVisible && !IsWithinUnreadInbox(e.Source))
-                CloseUnreadPanel();
-        }, RoutingStrategies.Bubble, handledEventsToo: true);
 
-        _chatListScroller = this.FindControl<ScrollViewer>("ChatListScroller");
-        if (_chatListScroller is not null)
-        {
-            _chatListScroller.ScrollChanged += OnChatListScrollChanged;
-            _chatListScroller.AddHandler(KeyDownEvent, OnChatListKeyDown, RoutingStrategies.Tunnel);
-            _chatListScroller.AddHandler(GotFocusEvent, OnChatListFocused, RoutingStrategies.Bubble);
-        }
+
+        _chatListScroller = this.FindControl<ScrollViewer>("ChatListScroller")!;
+        _chatListScroller.ScrollChanged += OnChatListScrollChanged;
+        _chatListScroller.AddHandler(PointerPressedEvent, (_, _) => DismissChatHoverPreview(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        _chatListScroller.AddHandler(GotFocusEvent, OnChatListFocused, RoutingStrategies.Bubble);
+        _chatList = new ChatList(_chatListScroller, this);
         this.FindControl<ItemsControl>("ChatGroupsHost")?.AddHandler(
             RequestBringIntoViewEvent, OnChatListBringIntoView);
         this.FindControl<ItemsControl>("ArchivedChatGroupsHost")?.AddHandler(
@@ -891,36 +860,11 @@ public partial class MainWindow : DpiAwareWindow
             return;
         }
 
-        if (_isProjectSwitcherOpen && e.Key == Key.Escape && noMods)
-        {
-            SetProjectSwitcherOpen(false);
-            ProjectSwitchButton.Focus(NavigationMethod.Tab);
-            e.Handled = true;
+        if (ProjectSwitchRevealHost.TryDismiss(e))
             return;
-        }
 
-        if (vm.IsUnreadPanelOpen && e.Key == Key.Escape && noMods)
-        {
-            if (IsWithinUnreadInbox(e.Source))
-                UnreadInboxToggle.Focus(NavigationMethod.Tab);
-            vm.CloseUnreadPanelCommand.Execute(null);
-            e.Handled = true;
+        if (vm.IsUnreadPanelOpen && (UnreadRevealHost.TryDismiss(e) || UnreadPanel.TryMoveFocus(e)))
             return;
-        }
-
-        // The card is next to the bell on screen, but outside the clipped sidebar in the tab order.
-        if (vm.IsUnreadPanelOpen && e.Key == Key.Tab && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift
-            && (NotificationList.GetVisualDescendants().OfType<Button>().FirstOrDefault()
-                ?? NotificationChatActions.Children.OfType<Button>()
-                    .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled)) is { } first)
-        {
-            if (noMods && e.Source == UnreadInboxToggle)
-                e.Handled = first.Focus(NavigationMethod.Tab);
-            else if (shift && e.Source == first)
-                e.Handled = UnreadInboxToggle.Focus(NavigationMethod.Tab);
-            if (e.Handled)
-                return;
-        }
 
         if (CanNavigateChatsWithKeyboard && CanHandleHistoryNavigationInput(vm, e.Source))
         {
@@ -934,7 +878,7 @@ public partial class MainWindow : DpiAwareWindow
                 return;
             }
 
-            if (!_isProjectSwitcherOpen && ChatView.IsFocusCycleGesture(e)
+            if (!ProjectSwitchRevealHost.IsOpen && ChatView.IsFocusCycleGesture(e)
                 && MoveChatFocus(vm, e.Source, backwards: shift))
             {
                 e.Handled = true;
@@ -1098,11 +1042,6 @@ public partial class MainWindow : DpiAwareWindow
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_isProjectSwitcherOpen && !IsWithinProjectSwitcher(e.Source))
-            SetProjectSwitcherOpen(false);
-        if (UnreadRevealHost.IsVisible && !IsWithinUnreadInbox(e.Source))
-            CloseUnreadPanel();
-
         if (e.Handled || DataContext is not MainViewModel vm || vm.Hub.IsRemote || vm.Hub.IsOpen
             || !CanHandleHistoryNavigationInput(vm, e.Source))
             return;
@@ -1184,9 +1123,8 @@ public partial class MainWindow : DpiAwareWindow
             // Attach ListBox handlers once layout is ready
             Dispatcher.UIThread.Post(() =>
             {
-                AttachListBoxHandlers();
-                SyncListBoxSelection(vm.ActiveChatId);
-                RefreshProjectSwitcher(vm);
+                _chatList.Sync();
+                UpdateProjectSwitcherSummary(vm);
                 if (vm.IsOnboarded && vm.SelectedNavIndex == 0)
                 {
                     // Keep the startup focus animation, but don't take back focus the user moved.
@@ -1208,10 +1146,10 @@ public partial class MainWindow : DpiAwareWindow
             // Animate sidebar title when chat title changes (no full list rebuild)
             vm.ChatTitleChanged += (chatId, newTitle) =>
             {
-                Dispatcher.UIThread.Post(() => AnimateSidebarTitle(chatId, newTitle));
+                Dispatcher.UIThread.Post(() => _chatList.TypeTitle(chatId, newTitle));
             };
-            vm.ChatSelectionSyncRequested += _ => QueueChatListSync(vm);
-            vm.SubChatsExpanded += RevealSubChats;
+            vm.ChatSelectionSyncRequested += _ => _chatList.QueueSync();
+            vm.SubChatsExpanded += parent => _chatList.RevealSubChats(parent.Id);
             vm.PropertyChanging += (_, args) =>
             {
                 if (!vm.HasChatFilters && args.PropertyName is
@@ -1276,7 +1214,7 @@ public partial class MainWindow : DpiAwareWindow
                         vm.ChatVM.RefreshComposerCatalogs();
                         _chatWorkspace?.RestoreDesktopPanel();
 
-                        QueueChatListSync(vm);
+                        _chatList.QueueSync();
                         Dispatcher.UIThread.Post(FocusFirstScreen, DispatcherPriority.Loaded);
                     }
                 }
@@ -1285,7 +1223,7 @@ public partial class MainWindow : DpiAwareWindow
                     // Switching chats closes any Workspace page (the overview follows the preference)
                     _chatWorkspace?.CloseWorkspacePages();
                     _chatWorkspace?.RestoreDesktopPanel();
-                    QueueChatListSync(vm);
+                    _chatList.QueueSync();
                 }
                 else if (args.PropertyName == nameof(MainViewModel.ChatVM))
                 {
@@ -1309,11 +1247,7 @@ public partial class MainWindow : DpiAwareWindow
                 {
                     UpdateProjectSwitcherSummary(vm);
                     QueueProjectSwitcherRefresh(vm);
-                    QueueChatListSync(vm);
-                    if (!_isProjectChatListRevealQueued)
-                        QueueProjectChatListReveal();
-                    _isProjectChatListRevealArmed = false;
-                    _isProjectChatListRevealQueued = false;
+                    _chatList.OnScopeChanged();
                 }
                 else if (args.PropertyName == nameof(MainViewModel.ChatFilter))
                 {
@@ -1339,21 +1273,11 @@ public partial class MainWindow : DpiAwareWindow
             vm.Projects.CollectionChanged += (_, _) => QueueProjectSwitcherRefresh(vm);
 
             // Update marks in place so activity cannot move a target during a gesture.
-            vm.ChatFilterCountsChanged += () => QueueShelfCounts(vm);
-            vm.ProjectRunningStateChanged += () => QueueShelfCounts(vm);
+            vm.ChatFilterCountsChanged += OnShelfCountsChanged;
+            vm.ProjectRunningStateChanged += OnShelfCountsChanged;
 
-            vm.ChatGroups.CollectionChanged += (_, _) =>
-            {
-                var shouldRevealChats = _isProjectChatListRevealArmed;
-                if (shouldRevealChats)
-                {
-                    _isProjectChatListRevealArmed = false;
-                    _isProjectChatListRevealQueued = true;
-                }
-
-                QueueChatListSync(vm, shouldRevealChats);
-            };
-            vm.ArchivedChatGroups.CollectionChanged += (_, _) => QueueChatListSync(vm);
+            vm.ChatGroups.CollectionChanged += (_, _) => _chatList.OnGroupsChanged();
+            vm.ArchivedChatGroups.CollectionChanged += (_, _) => _chatList.QueueSync();
         }
     }
 
@@ -2023,14 +1947,6 @@ public partial class MainWindow : DpiAwareWindow
         e.Handled = true;
     }
 
-    /// <summary>
-    /// Root for chat-sidebar visual-tree walks. Scoped to the chat-list scroller subtree (just the
-    /// visible chat rows) instead of the whole window — the window tree also contains the entire
-    /// mounted transcript (hundreds of turn controls) and every management page, so walking <c>this</c>
-    /// on every list rebuild/selection was orders of magnitude more work than the sidebar needs.
-    /// </summary>
-    private Visual ChatListWalkRoot => (Visual?)_chatListScroller ?? this;
-
     private bool MoveChatFocus(MainViewModel vm, object? source, bool backwards)
     {
         if (_chatView is not { IsEffectivelyVisible: true } chatView)
@@ -2056,204 +1972,6 @@ public partial class MainWindow : DpiAwareWindow
         return true;
     }
 
-    private bool TryFocusChatList(MainViewModel vm)
-    {
-        if (vm.IsSidebarCollapsed || _chatListScroller is not { IsEffectivelyVisible: true })
-            return false;
-
-        var rows = GetChatListRows();
-        var row = rows.Find(item => item.DataContext is Chat chat && chat.Id == vm.ActiveChatId)
-            ?? rows.FirstOrDefault();
-        return row is not null
-            ? FocusChatListRow(row)
-            : this.FindControl<Button>("SidebarNewChatButton")?.Focus(NavigationMethod.Tab) == true;
-    }
-
-    private List<ListBoxItem> GetChatListRows()
-        => ChatListWalkRoot.GetVisualDescendants().OfType<ListBoxItem>().Where(IsChatListItem).ToList();
-
-    /// <summary>The sub-chats a parent just unfolded slide down into place from under it.</summary>
-    private void RevealSubChats(Chat parent)
-    {
-        if (_chatListScroller is null || !ManagementMotion.IsEnabledFor(this))
-            return;
-
-        // Lay the new rows out now, so they start their entrance hidden instead of showing for a frame first.
-        _chatListScroller.UpdateLayout();
-        var index = 0;
-        foreach (var row in GetChatListRows())
-        {
-            if (row.DataContext is Chat { ParentChatId: { } parentId } && parentId == parent.Id)
-                SlideFadeEntrance.PlayComposited(row, SubChatRevealRise, SubChatRevealDuration, SubChatRevealStagger * index++);
-        }
-    }
-
-    private static bool FocusChatListRow(ListBoxItem row)
-    {
-        // Directional focus would make Avalonia select (and open) the row.
-        if (!row.Focus(NavigationMethod.Tab))
-            return false;
-        row.BringIntoView();
-        return true;
-    }
-
-    private void OnChatListKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Handled || e.KeyModifiers != KeyModifiers.None
-            || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Enter or Key.Left or Key.Right)
-            || DataContext is not MainViewModel { IsSidebarCollapsed: false } vm)
-            return;
-
-        var row = e.Source switch
-        {
-            ListBoxItem item when IsChatListItem(item) => item,
-            ListBox list when list.Classes.Contains("chat-list") =>
-                list.ContainerFromIndex(Math.Max(0, list.SelectedIndex)) as ListBoxItem,
-            _ => null,
-        };
-        if (row is null)
-            return;
-
-        if (!CanNavigateChatsWithKeyboard)
-        {
-            // Some in-window dialogs leave focus on the row. Don't fall through to ListBox selection.
-            e.Handled = true;
-            return;
-        }
-
-        if (e.Key == Key.Enter && row.DataContext is Chat chat)
-        {
-            if (vm.ActiveChatId == chat.Id)
-            {
-                if (chat.HasUnreadMessages)
-                    vm.MarkChatReadCommand.Execute(chat);
-                _chatView?.FocusComposer();
-            }
-            else
-                vm.OpenChatCommand.Execute(chat);
-            e.Handled = true;
-            return;
-        }
-
-        if (e.Key is Key.Left or Key.Right && row.DataContext is Chat treeChat)
-        {
-            // As in a tree: → unfolds a parent's sub-chats and ← folds them, or from a sub-chat goes to its parent.
-            var unfold = (e.Key == Key.Right) != (row.FlowDirection == FlowDirection.RightToLeft);
-            if (treeChat.HasSubChats)
-                vm.SetSubChatsExpanded(treeChat, unfold);
-            else if (!unfold && treeChat.ParentChatId is { } parentId
-                     && GetChatListRows().Find(candidate => candidate.DataContext is Chat parent && parent.Id == parentId) is { } parentRow)
-                FocusChatListRow(parentRow);
-            e.Handled = true;
-            return;
-        }
-
-        var rows = GetChatListRows();
-        var index = rows.IndexOf(row);
-        if (index < 0)
-            return;
-
-        var target = e.Key switch
-        {
-            Key.Up => Math.Max(0, index - 1),
-            Key.Down => Math.Min(rows.Count - 1, index + 1),
-            Key.Home => 0,
-            _ => rows.Count - 1,
-        };
-        FocusChatListRow(rows[target]);
-        e.Handled = true;
-    }
-
-    private void AttachListBoxHandlers()
-    {
-        foreach (var lb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-        {
-            if (!lb.Classes.Contains("chat-list")) continue;
-            if (lb.GetValue(ChatListHandlersAttachedProperty)) continue;
-            lb.SetValue(ChatListHandlersAttachedProperty, true);
-            lb.SelectionChanged += OnChatListBoxSelectionChanged;
-            lb.AddHandler(
-                PointerPressedEvent,
-                OnChatListPointerPressed,
-                Avalonia.Interactivity.RoutingStrategies.Tunnel,
-                handledEventsToo: true);
-        }
-    }
-
-    private void OnChatListPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        DismissChatHoverPreview();
-        if (e.Source is not Visual source)
-            return;
-
-        var item = source.FindAncestorOfType<ListBoxItem>();
-        if (item is null)
-            return;
-
-        var point = e.GetCurrentPoint(item);
-        if (point.Properties.IsRightButtonPressed)
-        {
-            e.Handled = true;
-            return;
-        }
-
-        if (!IsLeftPointerPress(point.Properties))
-            return;
-
-        // Row actions never select, fold or double-click the chat behind them.
-        if (source.FindAncestorOfType<Button>(includeSelf: true) is not null)
-            return;
-
-        if (item.DataContext is not Chat chat || DataContext is not MainViewModel vm)
-            return;
-
-        if (!IsChatListDoubleClick(chat, point.Position, e))
-        {
-            // A click on the open parent folds or unfolds its sub-chats.
-            _chatListClickToggledChat = vm.TryToggleOpenParent(chat) ? chat : null;
-            return;
-        }
-
-        // A double-click whose first press folded or unfolded the open parent is that parent's, even when the
-        // fold moved another row under the pointer: its family goes back as it was, and it opens.
-        if (_chatListClickToggledChat is { } toggled)
-        {
-            vm.TryToggleOpenParent(toggled);
-            chat = toggled;
-        }
-        _chatListClickToggledChat = null;
-
-        if (vm.OpenChatInNewWindowCommand.CanExecute(chat))
-            vm.OpenChatInNewWindowCommand.Execute(chat);
-        e.Handled = true;
-    }
-
-    private bool IsChatListDoubleClick(Chat chat, Point position, PointerPressedEventArgs e)
-    {
-        var now = DateTimeOffset.UtcNow;
-        var isSameChat = _lastChatListClickChatId == chat.Id;
-        var isRecent = isSameChat && now - _lastChatListClickAt <= ChatListDoubleClickThreshold;
-        var isNearby =
-            Math.Abs(position.X - _lastChatListClickPosition.X) <= ChatListDoubleClickMaxDistance &&
-            Math.Abs(position.Y - _lastChatListClickPosition.Y) <= ChatListDoubleClickMaxDistance;
-        var isDoubleClick = e.ClickCount >= 2 || (isRecent && isNearby);
-
-        _lastChatListClickChatId = chat.Id;
-        _lastChatListClickAt = now;
-        _lastChatListClickPosition = position;
-
-        if (isDoubleClick)
-            _lastChatListClickChatId = null;
-
-        return isDoubleClick;
-    }
-
-    private static bool IsLeftPointerPress(PointerPointProperties properties)
-    {
-        return properties.IsLeftButtonPressed ||
-               properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed;
-    }
-
     private void OnJobRowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         var properties = e.GetCurrentPoint(this).Properties;
@@ -2264,275 +1982,6 @@ public partial class MainWindow : DpiAwareWindow
         }
 
         e.Handled = true;
-    }
-
-    private void OnChatListBoxSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressSelectionSync) return;
-        if (sender is not ListBox lb) return;
-        if (lb.SelectedItem is not Chat chat) return;
-
-        var vm = DataContext as MainViewModel;
-        if (vm is null) return;
-
-        // Deselect other group ListBoxes
-        _suppressSelectionSync = true;
-        foreach (var otherLb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-        {
-            if (!otherLb.Classes.Contains("chat-list")) continue;
-            if (otherLb != lb)
-                otherLb.SelectedItem = null;
-        }
-        _suppressSelectionSync = false;
-
-        vm.OpenChatCommand.Execute(chat);
-    }
-
-    private void SyncListBoxSelection(Guid? activeChatId)
-    {
-        _suppressSelectionSync = true;
-        try
-        {
-            foreach (var lb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-            {
-                if (!lb.Classes.Contains("chat-list")) continue;
-
-                if (!lb.GetValue(ChatListHandlersAttachedProperty))
-                {
-                    lb.SetValue(ChatListHandlersAttachedProperty, true);
-                    lb.SelectionChanged += OnChatListBoxSelectionChanged;
-                    lb.AddHandler(
-                        PointerPressedEvent,
-                        OnChatListPointerPressed,
-                        Avalonia.Interactivity.RoutingStrategies.Tunnel,
-                        handledEventsToo: true);
-                }
-
-                if (activeChatId is null)
-                {
-                    lb.SelectedItem = null;
-                    continue;
-                }
-
-                Chat? match = null;
-                foreach (var item in lb.Items)
-                {
-                    if (item is Chat c && c.Id == activeChatId.Value)
-                    {
-                        match = c;
-                        break;
-                    }
-                }
-                lb.SelectedItem = match;
-            }
-        }
-        finally
-        {
-            _suppressSelectionSync = false;
-        }
-    }
-
-    private void QueueChatListSync(MainViewModel vm, bool revealChats = false)
-    {
-        _revealAfterChatListSync |= revealChats;
-        if (Interlocked.Exchange(ref _chatListSyncQueued, 1) != 0)
-            return;
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            Interlocked.Exchange(ref _chatListSyncQueued, 0);
-            var shouldReveal = _revealAfterChatListSync;
-            _revealAfterChatListSync = false;
-            if (!ReferenceEquals(DataContext, vm))
-                return;
-
-            SyncListBoxSelection(vm.ActiveChatId);
-            if (shouldReveal)
-                QueueProjectChatListReveal();
-        }, DispatcherPriority.Loaded);
-    }
-
-    private CancellationTokenSource? _titleAnimCts;
-    private CancellationTokenSource? _chatListRevealCts;
-    private const int ChatListRevealDelayMs = 40;
-    private const int ChatListRevealDurationMs = 285;
-    private const int ChatListRevealStaggerMs = 21;
-    private const int ChatListRevealMaxDelayMs = 360;
-    private const double ChatListRevealOffsetY = 10.0;
-    private sealed record ChatListRevealTarget(ListBoxItem Item, Avalonia.Vector3D BaseOffset);
-
-    private void ArmProjectChatListReveal()
-    {
-        _isProjectChatListRevealArmed = true;
-        _isProjectChatListRevealQueued = false;
-    }
-
-    private void QueueProjectChatListReveal()
-    {
-        if (DataContext is not MainViewModel { SelectedNavIndex: 0 })
-            return;
-
-        var cts = ReplaceCancellationTokenSource(ref _chatListRevealCts);
-        Dispatcher.UIThread.Post(async () =>
-        {
-            try
-            {
-                await Task.Delay(ChatListRevealDelayMs, cts.Token);
-                await AnimateChatListRevealAsync(++_chatListRevealVersion, cts.Token);
-            }
-            catch (OperationCanceledException) { }
-            catch (ObjectDisposedException) { }
-        }, DispatcherPriority.Loaded);
-    }
-
-    private async Task AnimateChatListRevealAsync(int revealVersion, CancellationToken ct)
-    {
-        if (_chatListScroller is null)
-            return;
-
-        var items = ChatListWalkRoot.GetVisualDescendants()
-            .OfType<ListBoxItem>()
-            .Where(IsChatListItem)
-            .Select(item => new
-            {
-                Item = item,
-                Top = item.TranslatePoint(default, _chatListScroller)?.Y ?? item.Bounds.Y
-            })
-            .OrderBy(candidate => candidate.Top)
-            .Select(candidate => candidate.Item)
-            .ToList();
-
-        if (items.Count == 0)
-            return;
-
-        var targets = items
-            .Select(item => (Item: item, Visual: ElementComposition.GetElementVisual(item)))
-            .Where(target => target.Visual is not null)
-            .Select(target => new ChatListRevealTarget(target.Item, target.Visual!.Offset))
-            .ToList();
-
-        foreach (var target in targets)
-            PrepareChatListItemReveal(target);
-
-        var animations = targets.Select((target, index) =>
-            AnimateChatListItemRevealAsync(target, revealVersion, Math.Min(index * ChatListRevealStaggerMs, ChatListRevealMaxDelayMs), ct));
-        await Task.WhenAll(animations);
-    }
-
-    private static void PrepareChatListItemReveal(ChatListRevealTarget target)
-    {
-        var visual = ElementComposition.GetElementVisual(target.Item);
-        if (visual is null)
-            return;
-
-        visual.StopAnimation("Opacity");
-        visual.StopAnimation("Offset");
-        visual.Opacity = 0;
-        visual.Offset = target.BaseOffset + new Avalonia.Vector3D(0, ChatListRevealOffsetY, 0);
-    }
-
-    private static bool IsChatListItem(ListBoxItem item)
-    {
-        return item.DataContext is Chat
-            && item.FindAncestorOfType<ListBox>() is { } listBox
-            && listBox.Classes.Contains("chat-list");
-    }
-
-    private async Task AnimateChatListItemRevealAsync(ChatListRevealTarget target, int revealVersion, int delayMs, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delayMs, ct);
-
-            var visual = ElementComposition.GetElementVisual(target.Item);
-            if (visual is null)
-                return;
-
-            var compositor = visual.Compositor;
-            var startOffset = target.BaseOffset + new Avalonia.Vector3D(0, ChatListRevealOffsetY, 0);
-            var settleOffset = target.BaseOffset + new Avalonia.Vector3D(0, 1, 0);
-
-            var offsetAnim = compositor.CreateStableVector3DKeyFrameAnimation();
-            offsetAnim.Target = "Offset";
-            offsetAnim.InsertKeyFrame(0f, startOffset);
-            offsetAnim.InsertKeyFrame(0.72f, settleOffset);
-            offsetAnim.InsertKeyFrame(1f, target.BaseOffset);
-            offsetAnim.Duration = TimeSpan.FromMilliseconds(ChatListRevealDurationMs);
-
-            var opacityAnim = compositor.CreateStableScalarKeyFrameAnimation();
-            opacityAnim.Target = "Opacity";
-            opacityAnim.InsertKeyFrame(0f, 0f);
-            opacityAnim.InsertKeyFrame(0.45f, 0.88f);
-            opacityAnim.InsertKeyFrame(1f, 1f);
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(ChatListRevealDurationMs);
-
-            visual.StartAnimation("Offset", offsetAnim);
-            visual.StartAnimation("Opacity", opacityAnim);
-
-            await Task.Delay(ChatListRevealDurationMs + 20, ct);
-        }
-        catch (OperationCanceledException) { }
-        catch (ObjectDisposedException) { }
-        catch (InvalidOperationException) { }
-        finally
-        {
-            if (revealVersion == _chatListRevealVersion)
-                ResetChatListItemRevealState(target);
-        }
-    }
-
-    private static void ResetChatListItemRevealState(ChatListRevealTarget target)
-    {
-        try
-        {
-            var visual = ElementComposition.GetElementVisual(target.Item);
-            if (visual is null)
-                return;
-
-            visual.StopAnimation("Opacity");
-            visual.StopAnimation("Offset");
-            visual.Opacity = 1;
-            visual.Offset = target.BaseOffset;
-        }
-        catch (InvalidOperationException) { }
-    }
-
-    private async void AnimateSidebarTitle(Guid chatId, string newTitle)
-    {
-        // Cancel any in-flight title animation
-        var cts = ReplaceCancellationTokenSource(ref _titleAnimCts);
-
-        TextBlock? titleBlock = null;
-        foreach (var lb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-        {
-            if (!lb.Classes.Contains("chat-list")) continue;
-            foreach (var container in lb.GetVisualDescendants().OfType<ListBoxItem>())
-            {
-                if (container.DataContext is Chat chat && chat.Id == chatId)
-                {
-                    titleBlock = container.GetVisualDescendants().OfType<TextBlock>()
-                        .FirstOrDefault(tb => tb.Name == "ChatTitleText");
-                    break;
-                }
-            }
-            if (titleBlock is not null) break;
-        }
-
-        if (titleBlock is null) return;
-
-        ToolTip.SetTip(titleBlock, newTitle);
-
-        // Typewriter: reveal characters one by one
-        for (int i = 1; i <= newTitle.Length; i++)
-        {
-            if (cts.Token.IsCancellationRequested) break;
-            titleBlock.Text = newTitle[..i];
-            try { await Task.Delay(30, cts.Token); }
-            catch (OperationCanceledException) { break; }
-        }
-
-        // Ensure final text is complete
-        titleBlock.Text = newTitle;
     }
 
     /// <summary>Swap Strata density resources at runtime.</summary>
@@ -2553,6 +2002,7 @@ public partial class MainWindow : DpiAwareWindow
             app.Resources["Padding.Section"] = new Avalonia.Thickness(12, 8);
             app.Resources["Padding.Card"] = new Avalonia.Thickness(14, 10);
             app.Resources["Font.SizeCaption"] = 11.0;
+            app.Resources["Font.SizeGitRow"] = 11.0;
             app.Resources["Font.SizeBody"] = 13.0;
             app.Resources["Font.SizeBodyStrong"] = 13.0;
             app.Resources["Font.SizeSubtitle"] = 14.0;
@@ -2575,6 +2025,7 @@ public partial class MainWindow : DpiAwareWindow
             app.Resources["Padding.Section"] = new Avalonia.Thickness(16, 12);
             app.Resources["Padding.Card"] = new Avalonia.Thickness(20, 16);
             app.Resources["Font.SizeCaption"] = 12.0;
+            app.Resources["Font.SizeGitRow"] = 12.0;
             app.Resources["Font.SizeBody"] = 14.0;
             app.Resources["Font.SizeBodyStrong"] = 14.0;
             app.Resources["Font.SizeSubtitle"] = 16.0;
@@ -2703,39 +2154,19 @@ public partial class MainWindow : DpiAwareWindow
     }
 
     // The sidebar cards are siblings of the main panel so they never resize or clip the chat list.
-    private void PositionSidebarCard(Border host, Control trigger, double maxWidth)
-    {
-        var bounds = _mainPanel!.Bounds;
-        var sidebar = _sidebarBorder!.Bounds.Width;
-        var beside = bounds.Width - sidebar >= 280;
-        var top = BaseTitleBarHeight + 2;
-        var anchor = trigger.TranslatePoint(default, _mainPanel)?.Y ?? top;
-        // Align with the trigger when there's room for the card, otherwise slide up under the title bar.
-        top = beside ? Math.Clamp(anchor - 2, top, Math.Max(top, bounds.Height - 490)) : BaseTitleBarHeight + 40;
-        host.Margin = new Thickness(beside ? sidebar + 11 : 12, top, 0, 0);
-        host.Width = Math.Clamp(bounds.Width - (beside ? sidebar + 26 : 24), 0, maxWidth);
-        host.MaxHeight = Math.Max(0, bounds.Height - top - 10);
-    }
-
-    private void SetSidebarCardVisible(Border host, bool visible)
-    {
-        if (!visible)
-        {
-            host.LayoutUpdated -= OnSidebarCardLayoutUpdated;
-            host.IsVisible = false;
-            SlideFadeEntrance.StopComposited(host);
-            _chatWorkspace!.IsPageContentVisible = true;
-            return;
-        }
-
-        host.LayoutUpdated += OnSidebarCardLayoutUpdated;
-        host.IsVisible = true;
-        if (DataContext is MainViewModel { SettingsVM.ShowAnimations: true })
-            SlideFadeEntrance.PlayComposited(host, offsetY: 0, duration: TimeSpan.FromMilliseconds(180),
-                fromScale: 0.96, scaleOrigin: new Point(0, 0));
-    }
+    private void PositionSidebarCard(SidebarCard host, Control trigger, double maxWidth) =>
+        host.Place(_mainPanel!, _sidebarBorder!.Bounds.Width, BaseTitleBarHeight, trigger, maxWidth);
 
     // Native pages draw over Avalonia. Only make them yield where the open card actually overlaps.
+    private void KeepClearOfNativePage(SidebarCard card, bool isOpen)
+    {
+        card.LayoutUpdated -= OnSidebarCardLayoutUpdated;
+        if (isOpen)
+            card.LayoutUpdated += OnSidebarCardLayoutUpdated;
+        else
+            _chatWorkspace!.IsPageContentVisible = true;
+    }
+
     private void OnSidebarCardLayoutUpdated(object? sender, EventArgs e)
     {
         if (sender is Border card && _chatWorkspace is { } workspace)
@@ -2744,14 +2175,19 @@ public partial class MainWindow : DpiAwareWindow
 
     private void SetUnreadPanelOpen(bool isOpen)
     {
-        if (isOpen)
+        if (!isOpen)
         {
-            DismissChatHoverPreview();
-            SetProjectSwitcherOpen(false);
-            NotificationScroller.Offset = default;
-            PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
+            UnreadRevealHost.Close();
+            KeepClearOfNativePage(UnreadRevealHost, isOpen: false);
+            return;
         }
-        SetSidebarCardVisible(UnreadRevealHost, isOpen);
+
+        DismissChatHoverPreview();
+        SetProjectSwitcherOpen(false);
+        UnreadPanel.ScrollToTop();
+        PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
+        KeepClearOfNativePage(UnreadRevealHost, isOpen: true);
+        UnreadRevealHost.Open(DataContext is MainViewModel { SettingsVM.ShowAnimations: true });
     }
 
     private void OnInboxAnchorChanged(object? sender, SizeChangedEventArgs e)
@@ -2766,31 +2202,12 @@ public partial class MainWindow : DpiAwareWindow
             vm.CloseUnreadPanelCommand.Execute(null);
     }
 
-    private bool IsWithinUnreadInbox(object? source) => source is Visual visual
-        && (IsVisualOrDescendantOf(visual, UnreadInboxToggle) || IsVisualOrDescendantOf(visual, UnreadRevealHost));
-
-    private static bool IsVisualOrDescendantOf(Visual visual, Visual ancestor)
-    {
-        return ReferenceEquals(visual, ancestor)
-            || visual.GetVisualAncestors().Any(candidate => ReferenceEquals(candidate, ancestor));
-    }
 
     private Geometry? GetIconGeometry(string resourceKey)
     {
         return this.TryFindResource(resourceKey, ActualThemeVariant, out var resource) && resource is Geometry geometry
             ? geometry
             : null;
-    }
-
-    /// <summary>
-    /// A layout pass can measure a row just after the list recycled it. Avalonia then marks the detached row
-    /// as styled, so it returns without the sidebar's styles: indented, taller, and with no hover or selection.
-    /// Every styled row carries IsSubChat, so one without it is styled again.
-    /// </summary>
-    private void OnChatRowPrepared(object? sender, ContainerPreparedEventArgs e)
-    {
-        if (sender is ListBox list && !e.Container.IsSet(ChatListRow.IsSubChatProperty))
-            ((IStyleHost)e.Container).StylesAdded(list.Styles);
     }
 
     /// <summary>

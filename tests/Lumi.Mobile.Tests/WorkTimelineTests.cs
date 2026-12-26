@@ -5,6 +5,9 @@ using Xunit;
 
 namespace Lumi.Mobile.Tests;
 
+/// <summary>
+/// How a turn's work folds and unfolds, told by a PC without cards (Lumi 1.2 and earlier), whose rows read as one card each.
+/// </summary>
 public sealed class WorkTimelineTests
 {
     [Fact]
@@ -19,17 +22,17 @@ public sealed class WorkTimelineTests
         var work = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
         Assert.Equal("Worked for 58s · 2 actions", work.Label);
         Assert.False(work.IsExpanded);
-        Assert.Empty(work.Items);
+        Assert.Empty(work.InnerItems);
         Assert.Equal(3, turn.DisplayItems.Count);
 
         // The live simulator was left in exactly this expanded state. These rows must now be
         // children of one Work component, not siblings that look like independent preambles.
-        work.ToggleCommand.Execute(null);
+        work.IsExpanded = !work.IsExpanded;
         Assert.Equal(3, turn.DisplayItems.Count);
         Assert.Same(work, turn.DisplayItems[1]);
-        Assert.Equal(turn.Items.Skip(1).SkipLast(1), work.Items);
+        Assert.Equal(5, work.InnerItems.Count);
         Assert.Equal(new[] { "QA PREAMBLE ONE\n", "QA PREAMBLE TWO\n" },
-            work.Items.OfType<AssistantItemViewModel>().Select(item => item.Text));
+            work.InnerItems.OfType<AssistantItemViewModel>().Select(item => item.Text));
         Assert.Equal("QA FINAL ANSWER", Assert.IsType<AssistantItemViewModel>(turn.DisplayItems[^1]).Text);
         Assert.Equal(new[] { "user", "error" }, chat.Turns[1].DisplayItems.Select(item => item.Kind));
 
@@ -37,11 +40,11 @@ public sealed class WorkTimelineTests
         chat.ApplyTranscript(transcript);
         Assert.True(work.IsExpanded);
         Assert.Equal(3, turn.DisplayItems.Count);
-        Assert.Equal(5, work.Items.Count);
+        Assert.Equal(5, work.InnerItems.Count);
         // Folding keeps the steps it built, so the summary closes over them instead of emptying first.
-        work.ToggleCommand.Execute(null);
+        work.IsExpanded = !work.IsExpanded;
         Assert.False(work.IsExpanded);
-        Assert.Equal(5, work.Items.Count);
+        Assert.Equal(5, work.InnerItems.Count);
         Assert.Equal(3, turn.DisplayItems.Count);
     }
 
@@ -55,7 +58,7 @@ public sealed class WorkTimelineTests
         var transcript = Timeline(chatId, completed: false);
         chat.ApplyTranscript(transcript);
         var turn = Assert.Single(chat.Turns);
-        Assert.Equal(new[] { "user", "preamble", "research", "interim", "verify", "answer" },
+        Assert.Equal(new[] { "user", "preamble", "research-detail", "interim", "verify-detail", "answer" },
             turn.DisplayItems.Select(item => item.Id));
         var answer = Assert.IsType<AssistantItemViewModel>(turn.Items[^1]);
         Assert.True(chat.ApplyDelta(new RemoteStreamDelta
@@ -100,47 +103,131 @@ public sealed class WorkTimelineTests
         Assert.False(work.IsExpanded);
         Assert.False(work.HasFailures);
         Assert.DoesNotContain(turn.DisplayItems, item => item.Id is "preamble" or "interim");
-        var original = turn.Items.ToArray();
 
-        work.ToggleCommand.Execute(null);
+        work.IsExpanded = !work.IsExpanded;
         Assert.True(work.IsExpanded);
-        Assert.Equal(original, VisibleChronology(turn));
+        Assert.Equal(new[] { "user", "preamble", "research-detail", "interim", "verify-detail", "answer" }, VisibleChronology(turn));
         Assert.Equal(new[] { "user", "work-preamble", "answer" }, turn.DisplayItems.Select(item => item.Id));
-        Assert.Equal(new[] { "preamble", "research", "interim", "verify" }, work.Items.Select(item => item.Id));
+        Assert.Equal(new[] { "preamble", "research-detail", "interim", "verify-detail" }, work.InnerItems.Select(item => item.Id));
         Assert.Equal(0, sink.DetailRequests);
 
-        await Assert.IsType<ActivitySummaryItemViewModel>(
-            work.Items.Single(item => item.Id == "verify")).OpenCommand.ExecuteAsync(null);
+        Assert.IsType<WorkGroupViewModel>(work.InnerItems.Single(item => item.Id == "verify-detail")).IsExpanded = true;
+        await Task.Yield();
         Assert.Equal(1, sink.DetailRequests);
         Assert.Equal("verify-detail", sink.LastActivityId);
-        Assert.True(chat.IsActivitySheetOpen);
 
-        work.ToggleCommand.Execute(null);
+        work.IsExpanded = !work.IsExpanded;
         Assert.False(work.IsExpanded);
         Assert.Equal(new[] { "user", "work-preamble", "answer" }, turn.DisplayItems.Select(item => item.Id));
-        Assert.Equal(original, turn.Items);
-        Assert.Equal(new[] { "preamble", "research", "interim", "verify" }, work.Items.Select(item => item.Id));
+        Assert.Equal(new[] { "preamble", "research-detail", "interim", "verify-detail" }, work.InnerItems.Select(item => item.Id));
     }
 
     [Fact]
-    public void ExpandedActivityDetailsDoNotReorderActionsByCategory()
+    public void AnOlderPcsRowsAndStepsReadAsTheSameCards()
     {
-        var activity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
+        using var turn = new TranscriptTurnViewModel("turn");
+        turn.Apply(new RemoteTranscriptTurn
         {
-            Id = "activity", Kind = RemoteProtocol.ItemKinds.Activity
+            Id = "turn",
+            Items =
+            [
+                new() { Id = "w1", Kind = "activity", Status = "Completed", ActionCount = 3, DurationMs = 72_000, Icon = "edit" },
+                new() { Id = "w2", Kind = "activity", Status = "Failed", ActionCount = 1, DurationMs = 3_000 },
+                new() { Id = "w4", Kind = "activity", Status = "InProgress", ActionCount = 2, Label = "Running device tests...", Icon = "terminal", DetailVersion = 7 }
+            ]
         });
-        activity.ApplyDetails(new RemoteActivityDetails
+        Assert.Equal(new[]
+        {
+            ("Worked for 1m 12s", "3 actions", "edit", false, false),
+            ("Finished with an issue for 3s", "1 action", "mixed", false, true),
+            ("Running device tests...", "2 actions", "terminal", true, false)
+        }, turn.Items.Cast<WorkGroupViewModel>().Select(card => (card.Label, card.Meta, card.IconKey, card.IsActive, card.HasFailures)));
+
+        var steps = WorkWithoutCards.WithSteps(new RemoteActivityDetails
         {
             Tools =
             [
-                new RemoteToolCall { Id = "read", Category = "research" },
-                new RemoteToolCall { Id = "edit", Category = "work" },
-                new RemoteToolCall { Id = "reread", Category = "research" },
-                new RemoteToolCall { Id = "test", Category = "verify" }
+                new() { Id = "read", Name = "view", DisplayName = "Read App.cs", Icon = "read", Category = "research", Input = """{"path":"App.cs"}""" },
+                new() { Id = "edit", Name = "edit", Category = "work", Status = "Failed", Output = "No match" },
+                new() { Id = "reread", Name = "view", Category = "research", Status = "InProgress" }
             ]
+        }).Steps!;
+        // Their categories were headings, never an order.
+        Assert.Equal(new[] { ("read", "Read App.cs", null), ("edit", "edit", "Failed"), ("reread", "view", "InProgress") },
+            steps.Select(step => (step.Id, step.Name!, step.Status)));
+        Assert.Contains("App.cs", steps[0].Parameters);
+        Assert.Equal("No match", steps[1].Result);
+    }
+
+    /// <summary>Such a PC says that Lumi thought, never what. The card says why it can't be read rather than open onto nothing.</summary>
+    [Theory]
+    [InlineData("Completed", 0)]
+    [InlineData("InProgress", null)]
+    public async Task ThinkingAnOlderPcKeepsToItselfOpensOntoWhatWouldShowIt(string status, int? steps)
+    {
+        using var turn = new TranscriptTurnViewModel("turn", work: new WorkSource((_, _) =>
+            Task.FromResult<RemoteActivityDetails?>(WorkWithoutCards.WithSteps(new RemoteActivityDetails()))));
+        turn.Apply(new RemoteTranscriptTurn
+        {
+            Id = "turn",
+            Items = [new() { Id = "thought", Kind = "activity", Status = status, ActionCount = steps, Label = "Thought through the response" }]
         });
-        Assert.Equal(new[] { "read", "edit", "reread", "test" },
-            activity.Sections.SelectMany(section => section.Steps).Select(step => step.Id));
+
+        var thought = Assert.IsType<ReasoningCardViewModel>(Assert.Single(turn.Items));
+        Assert.Equal(status == "InProgress", thought.IsActive);
+        Assert.Null(thought.Summary);
+        thought.IsExpanded = true;
+        await Task.Yield();
+        Assert.Equal("Update Lumi on your computer to read what it thought.", thought.Content);
+    }
+
+    /// <summary>
+    /// Laying out every step of a reply Lumi has been at for hours holds a phone's screen for many seconds. So the latest
+    /// steps show, and the others wait behind a line, whether the PC sends cards or not.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALongReplyShowsItsLatestStepsWhileLumiWorks(bool sendsCards)
+    {
+        using var turn = new TranscriptTurnViewModel("turn", work: new WorkSource((_, _) => Task.FromResult<RemoteActivityDetails?>(null)));
+        turn.Apply(Reply(100));
+
+        // What needs the user, and what still runs, stays in view.
+        Assert.Equal(["user", "earlier-user", "question", "running", .. Steps(76, 100)], Shown());
+        var line = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
+        Assert.Equal("Earlier steps", line.Label);
+
+        // Not every step moves one out of view, and none does while the user reads back.
+        turn.Apply(Reply(123));
+        Assert.Equal(Steps(76, 123), Shown().Skip(4));
+        turn.Apply(Reply(130), isReadBack: true);
+        Assert.Equal(Steps(76, 130), Shown().Skip(4));
+        turn.Apply(Reply(130));
+        Assert.Equal(Steps(106, 130), Shown().Skip(4));
+
+        // A step the user has open stays, and the line lists the others.
+        Assert.IsAssignableFrom<WorkCardViewModel>(turn.DisplayItems.Single(item => item.Id == "step-107")).IsExpanded = true;
+        turn.Apply(Reply(160));
+        Assert.Equal(["user", "earlier-user", "question", "running", "step-107", .. Steps(136, 160)], Shown());
+        line.IsExpanded = true;
+        await Task.Yield();
+        Assert.Equal(Steps(0, 136), line.InnerItems.Select(item => item.Id));
+        Assert.Equal(["user", "earlier-user", "question", "running", .. Steps(136, 160)], Shown());
+
+        List<string> Shown() => turn.DisplayItems.Select(item => item.Id).ToList();
+        static IEnumerable<string> Steps(int from, int to) => Enumerable.Range(from, to - from).Select(step => $"step-{step}");
+        RemoteTranscriptTurn Reply(int steps)
+        {
+            var rows = Enumerable.Range(0, steps).Select(step => Work($"step-{step}")).ToList();
+            rows.Insert(0, new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Go on until it's done" });
+            rows.Insert(11, new() { Id = "question", Kind = RemoteProtocol.ItemKinds.Question, Question = new RemoteQuestion { QuestionId = "q", Text = "Which one?" } });
+            rows.Insert(21, Work("running", isActive: true));
+            return new RemoteTranscriptTurn { Id = "turn", HasWorkCards = sendsCards, Items = rows };
+        }
+        RemoteTranscriptItem Work(string id, bool isActive = false) => sendsCards
+            ? new() { Id = $"activity-{id}", Kind = RemoteProtocol.ItemKinds.Activity, Cards = [new RemoteWorkCard { Id = id, Label = id, IsActive = isActive }] }
+            : new() { Id = id, Kind = RemoteProtocol.ItemKinds.Activity, Status = isActive ? "InProgress" : "Completed", ActionCount = 1, Label = id };
     }
 
     [Fact]
@@ -181,20 +268,20 @@ public sealed class WorkTimelineTests
         Assert.Equal("Recovered issue", Assert.IsType<ErrorItemViewModel>(turn.DisplayItems[3]).Text);
         // A generated file goes with the answer that closes the turn, as the desktop shows it.
         var closing = Assert.IsType<AssistantItemViewModel>(turn.DisplayItems[^1]);
-        Assert.NotNull(Assert.Single(closing.Files).MessageId);
-        Assert.Equal("file", turn.Items[5].Id);
+        Assert.NotNull(Assert.Single(closing.Files).File.MessageId);
+        Assert.Equal("file", turn.Items[4].Id);
 
         var protectedRows = turn.DisplayItems.Where(item =>
             item is QuestionItemViewModel or ErrorItemViewModel).ToArray();
         var work = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
-        work.ToggleCommand.Execute(null);
+        work.IsExpanded = !work.IsExpanded;
         Assert.Equal(new[] { "user", "work-preamble", "question", "error", "answer" },
             turn.DisplayItems.Select(item => item.Id));
         Assert.Equal(protectedRows, turn.DisplayItems.Where(item =>
             item is QuestionItemViewModel or ErrorItemViewModel));
         Assert.Single(closing.Files);
-        Assert.Equal(new[] { "preamble", "research", "interim", "verify" }, work.Items.Select(item => item.Id));
-        Assert.DoesNotContain(work.Items, item =>
+        Assert.Equal(new[] { "preamble", "research-detail", "interim", "verify-detail" }, work.InnerItems.Select(item => item.Id));
+        Assert.DoesNotContain(work.InnerItems, item =>
             item is UserTurnItemViewModel or QuestionItemViewModel or ErrorItemViewModel or FileItemViewModel);
     }
 
@@ -227,8 +314,8 @@ public sealed class WorkTimelineTests
         Assert.Equal(new[] { "answer", "followup", "file-a", "file-b" }, turn.DisplayItems.Select(item => item.Id));
         Assert.Same(first, turn.DisplayItems[^2]);
         Assert.Same(last, turn.DisplayItems[^1]);
-        Assert.Equal(firstId, Assert.Single(first.Files).MessageId);
-        Assert.Equal(secondId, Assert.Single(last.Files).MessageId);
+        Assert.Equal(firstId, Assert.Single(first.Files).File.MessageId);
+        Assert.Equal(secondId, Assert.Single(last.Files).File.MessageId);
 
         remote.Items.RemoveRange(1, 3);
         turn.Apply(remote);
@@ -249,7 +336,7 @@ public sealed class WorkTimelineTests
         chat.ApplyTranscript(transcript);
         var turn = Assert.Single(chat.Turns);
         var work = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
-        work.ToggleCommand.Execute(null);
+        work.IsExpanded = !work.IsExpanded;
 
         var restored = JsonSerializer.Deserialize(
             JsonSerializer.Serialize(transcript, RemoteJsonContext.Default.RemoteTranscript),
@@ -283,39 +370,30 @@ public sealed class WorkTimelineTests
         var turn = Assert.Single(chat.Turns);
         Assert.Equal(turn.Items, turn.DisplayItems);
         Assert.Contains(turn.DisplayItems, item => item.Id == "preamble");
-        Assert.True(Assert.IsType<ActivitySummaryItemViewModel>(turn.DisplayItems[4]).IsStopped);
+        Assert.StartsWith("Stopped", Assert.IsType<WorkGroupViewModel>(turn.DisplayItems[4]).Label);
         Assert.IsType<ErrorItemViewModel>(turn.DisplayItems[^1]);
     }
 
+    /// <summary>Words for a row the phone folded mean the turn goes on after all, so it is read again, and stays as it is until then.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void DeltaFindsCanonicalHiddenRowsAndOffsetMismatchDoesNotAlterDisclosure(bool expanded)
+    public void WordsForAFoldedRowAskForTheTurnAgain(bool expanded)
     {
         var chatId = Guid.NewGuid();
         var chat = new MobileChatViewModel(new TimelineSink());
         chat.Reset(chatId, "Late stream");
         chat.ApplyTranscript(Timeline(chatId, completed: true));
         var turn = Assert.Single(chat.Turns);
-        var preamble = Assert.IsType<AssistantItemViewModel>(turn.Items[1]);
         var work = Assert.IsType<WorkSummaryItemViewModel>(turn.DisplayItems[1]);
-        if (expanded)
-            work.ToggleCommand.Execute(null);
-        var delta = new RemoteStreamDelta
-        {
-            ChatId = chatId, ItemId = "preamble", Offset = preamble.Text.Length + 1, Text = " more"
-        };
-        Assert.False(chat.ApplyDelta(delta));
+        work.IsExpanded = expanded;
+
+        Assert.False(chat.ApplyDelta(new RemoteStreamDelta { ChatId = chatId, ItemId = "preamble", Offset = "Checking first".Length, Text = " more" }));
         Assert.Same(work, turn.DisplayItems[1]);
         Assert.Equal(expanded, work.IsExpanded);
 
-        delta.Offset = preamble.Text.Length;
-        Assert.True(chat.ApplyDelta(delta));
-        Assert.Equal("Checking first more", preamble.Text);
-        Assert.True(preamble.IsStreaming);
-        Assert.Equal(turn.Items, turn.DisplayItems);
-        Assert.Equal("answer", turn.DisplayItems[^1].Id);
-        Assert.Empty(work.Items);
+        chat.ApplyTranscript(Timeline(chatId, completed: false));
+        Assert.Equal(new[] { "user", "preamble", "research-detail", "interim", "verify-detail", "answer" }, turn.DisplayItems.Select(item => item.Id));
     }
 
     private static RemoteTranscript Timeline(Guid chatId, bool completed) => new()
@@ -356,10 +434,10 @@ public sealed class WorkTimelineTests
         ]
     };
 
-    private static IEnumerable<TranscriptItemViewModel> VisibleChronology(TranscriptTurnViewModel turn) =>
+    private static IEnumerable<string> VisibleChronology(TranscriptTurnViewModel turn) =>
         turn.DisplayItems.SelectMany(item => item is WorkSummaryItemViewModel work
-            ? (IEnumerable<TranscriptItemViewModel>)work.Items
-            : new[] { item });
+            ? (IEnumerable<TranscriptItemViewModel>)work.InnerItems
+            : [item]).Select(item => item.Id);
 
     internal static RemoteTranscript RecordedQaTranscript(Guid chatId)
     {
@@ -405,13 +483,13 @@ public sealed class WorkTimelineTests
             Task.FromResult(new RemoteCommandResult { Ok = true });
         public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) =>
             Task.FromResult(new RemoteUploadResponse { Ok = true });
-        public Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string activityId)
+        public Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
         {
             DetailRequests++;
-            LastActivityId = activityId;
+            LastActivityId = cardId;
             return Task.FromResult<RemoteActivityDetails?>(new RemoteActivityDetails
             {
-                ChatId = chatId, ActivityId = activityId
+                ChatId = chatId, ActivityId = cardId, Steps = []
             });
         }
     }

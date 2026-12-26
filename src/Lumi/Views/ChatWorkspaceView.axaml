@@ -122,61 +122,30 @@
         <StackPanel x:Name="WorkspaceHeaderBar" DockPanel.Dock="Top"
                     x:DataType="vm:WorkspaceHeader" DataContext="{x:Null}">
           <StackPanel.Styles>
-            <!-- Workspace header buttons: quiet icons that light up on hover -->
-            <Style Selector="Button.ws-header-button">
-              <Setter Property="Width" Value="28" />
-              <Setter Property="Height" Value="28" />
-              <Setter Property="MinWidth" Value="0" />
-              <Setter Property="MinHeight" Value="0" />
-              <Setter Property="Padding" Value="0" />
-              <Setter Property="VerticalAlignment" Value="Center" />
-              <Setter Property="HorizontalContentAlignment" Value="Center" />
-              <Setter Property="VerticalContentAlignment" Value="Center" />
-              <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
-              <!-- The page below can be a native view (an app, the browser, a preview) that covers in-window
-                   popups, and the window's caption buttons sit above the header, so tips open beside it. -->
-              <Setter Property="ToolTip.Placement" Value="Left" />
-              <Setter Property="ToolTip.HorizontalOffset" Value="-6" />
-              <Setter Property="ToolTip.VerticalOffset" Value="0" />
-            </Style>
-            <Style Selector="Button.ws-header-button PathIcon">
-              <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-            </Style>
-            <Style Selector="Button.ws-header-button:pointerover PathIcon">
-              <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-            </Style>
+            <StyleInclude Source="avares://Lumi.UI/Styles/WorkspaceHeader.axaml" />
           </StackPanel.Styles>
-          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto"
-                MinHeight="36" Margin="10,10,8,9">
+          <Grid Classes="ws-header" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
             <Button x:Name="WorkspaceBackButton" Grid.Column="0"
-                    Classes="subtle ws-header-button" Margin="0,0,4,0"
+                    Classes="subtle ws-header-button" Margin="{DynamicResource Margin.WorkspaceBack}"
                     IsVisible="{Binding !IsOverview}"
                     Click="OnWorkspaceBackClick"
                     ToolTip.Tip="{loc:Str Workspace_Back}"
                     AutomationProperties.Name="{loc:Str Workspace_Back}">
-              <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Back}" />
+              <PathIcon Data="{x:Static vm:WorkspaceIcons.Back}" />
             </Button>
-            <Border Grid.Column="1" Width="26" Height="26" CornerRadius="8" VerticalAlignment="Center"
-                    Background="{DynamicResource Brush.AccentSubtle}">
-              <PathIcon Width="16" Height="16" Foreground="{DynamicResource Brush.AccentDefault}"
-                        Data="{Binding Icon}" />
+            <Border Grid.Column="1" Classes="ws-header-tile">
+              <PathIcon Data="{Binding Icon}" />
             </Border>
             <StackPanel Grid.Column="2" Margin="10,0,8,0" VerticalAlignment="Center">
-              <TextBlock x:Name="WorkspaceTitleText"
+              <TextBlock x:Name="WorkspaceTitleText" Classes="ws-header-title"
                          Text="{Binding Title}"
                          ToolTip.Tip="{Binding Title}"
                          ToolTip.Placement="Left"
                          ToolTip.HorizontalOffset="-6"
-                         ToolTip.VerticalOffset="0"
-                         FontSize="13" FontWeight="SemiBold"
-                         TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource Brush.TextPrimary}" />
-              <TextBlock x:Name="WorkspaceSubtitleText"
+                         ToolTip.VerticalOffset="0" />
+              <TextBlock x:Name="WorkspaceSubtitleText" Classes="ws-header-subtitle"
                          Text="{Binding Subtitle}"
-                         IsVisible="{Binding HasSubtitle}"
-                         FontSize="11"
-                         TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource Brush.TextTertiary}" />
+                         IsVisible="{Binding HasSubtitle}" />
             </StackPanel>
             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2"
                         IsVisible="{Binding IsFilePreview}">
@@ -184,13 +153,13 @@
                       Click="OnRefreshFilePreviewClick"
                       ToolTip.Tip="{loc:Str Preview_Refresh}"
                       AutomationProperties.Name="{loc:Str Preview_Refresh}">
-                <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Refresh}" />
+                <PathIcon Data="{x:Static vm:WorkspaceIcons.Refresh}" />
               </Button>
               <Button x:Name="WorkspaceOpenPreviewButton" Classes="subtle ws-header-button"
                       Click="OnOpenFilePreviewClick"
                       ToolTip.Tip="{loc:Str FileMenu_Open}"
                       AutomationProperties.Name="{loc:Str FileMenu_Open}">
-                <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.OpenExternal}" />
+                <PathIcon Data="{x:Static vm:WorkspaceIcons.OpenExternal}" />
               </Button>
             </StackPanel>
             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2"
@@ -199,14 +168,14 @@
                       Click="OnReloadAppClick"
                       ToolTip.Tip="{loc:Str Apps_Reload}"
                       AutomationProperties.Name="{loc:Str Apps_Reload}">
-                <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Refresh}" />
+                <PathIcon Data="{x:Static vm:WorkspaceIcons.Refresh}" />
               </Button>
               <Button x:Name="WorkspaceCloseCanvasButton" Classes="subtle ws-header-button"
                       IsVisible="{Binding CanCloseApp}"
                       Click="OnCloseCanvasClick"
                       ToolTip.Tip="{loc:Str Apps_CloseCanvas}"
                       AutomationProperties.Name="{loc:Str Apps_CloseCanvas}">
-                <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.CloseCanvas}" />
+                <PathIcon Data="{x:Static vm:WorkspaceIcons.CloseCanvas}" />
               </Button>
             </StackPanel>
             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2"
@@ -216,14 +185,14 @@
                       Click="OnPreviousGitFileClick"
                       ToolTip.Tip="{loc:Str Git_PreviousFile}"
                       AutomationProperties.Name="{loc:Str Git_PreviousFile}">
-                <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.ChevronUp}" />
+                <PathIcon Data="{x:Static vm:WorkspaceIcons.ChevronUp}" />
               </Button>
               <Button x:Name="WorkspaceNextGitFileButton" Classes="subtle ws-header-button"
                       IsEnabled="{Binding CanGoToNextGitFile}"
                       Click="OnNextGitFileClick"
                       ToolTip.Tip="{loc:Str Git_NextFile}"
                       AutomationProperties.Name="{loc:Str Git_NextFile}">
-                <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.ChevronDown}" />
+                <PathIcon Data="{x:Static vm:WorkspaceIcons.ChevronDown}" />
               </Button>
             </StackPanel>
             <Button x:Name="WorkspaceCloseButton" Grid.Column="4"
@@ -231,14 +200,12 @@
                     Click="OnWorkspaceCloseClick"
                     ToolTip.Tip="{loc:Str Workspace_Close}"
                     AutomationProperties.Name="{loc:Str Workspace_Close}">
-              <PathIcon Width="16" Height="16" Data="{x:Static vm:WorkspaceIcons.Dismiss}" />
+              <PathIcon Data="{x:Static vm:WorkspaceIcons.Dismiss}" />
             </Button>
           </Grid>
 
           <!-- Pages get a hairline under the header; the overview flows straight into its search. -->
-          <Border Height="1" Opacity="0.7"
-                  Background="{DynamicResource Brush.BorderSubtle}"
-                  IsVisible="{Binding !IsOverview}" />
+          <Border Classes="ws-header-line" IsVisible="{Binding !IsOverview}" />
         </StackPanel>
 
         <Panel x:Name="WorkspaceBody">

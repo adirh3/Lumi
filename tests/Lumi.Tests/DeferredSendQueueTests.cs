@@ -750,6 +750,58 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    /// <summary>
+    /// Agents call the model every few seconds, each with a context of its own. That is no news of the chat, which phones
+    /// would read again, nor of how full its context is.
+    /// </summary>
+    [Fact]
+    public async Task AnAgentsModelCallsAreNoNewsOfTheChat()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(() =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            rpc.Emit(new SessionUsageInfoEvent { Data = new SessionUsageInfoData { CurrentTokens = 43_000, TokenLimit = 272_000, MessagesLength = 9 } });
+            Dispatcher.UIThread.RunJobs();
+            var news = new List<string?>();
+            host.ViewModel.PropertyChanged += (_, args) => news.Add(args.PropertyName);
+
+            rpc.Emit(new AssistantUsageEvent { AgentId = "agent", Data = new AssistantUsageData { Model = "gpt-6-luna", InputTokens = 5_000, OutputTokens = 34 } });
+            rpc.Emit(new SessionUsageInfoEvent { AgentId = "agent", Data = new SessionUsageInfoData { CurrentTokens = 5_000, TokenLimit = 272_000, MessagesLength = 4 } });
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal((5_000, 34), (host.ViewModel.TotalInputTokens, host.Chat.TotalOutputTokens));
+            Assert.Equal((43_000, 43_000), (host.ViewModel.ContextCurrentTokens, host.Chat.ContextCurrentTokens));
+            Assert.DoesNotContain(news, static name => name is nameof(ChatViewModel.CurrentChat) or nameof(ChatViewModel.ContextCurrentTokens));
+        }, CancellationToken.None);
+    }
+
+    /// <summary>The plan is read back after the query that changed it, and phones show it, so it is news of its own.</summary>
+    [Fact]
+    public async Task APlanReadBackIsNewsOfItsQuery()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            rpc.Emit(new ToolExecutionStartEvent { Data = new ToolExecutionStartData { ToolCallId = "query", ToolName = "sql" } });
+            Dispatcher.UIThread.RunJobs();
+            var query = Assert.Single(host.ViewModel.Messages);
+            var news = new List<string?>();
+            query.PropertyChanged += (_, args) => news.Add(args.PropertyName);
+
+            rpc.Emit(new SessionTodosChangedEvent { Data = new SessionTodosChangedData() });
+            await WaitUntilAsync(() => query.Message.PlanSnapshot is not null);
+
+            Assert.Contains("Fix the race", query.Message.PlanSnapshot, StringComparison.Ordinal);
+            Assert.Contains(nameof(ChatMessage.PlanSnapshot), news);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task StopDuringManualCompaction_WaitsForCompactionTermination()
     {
@@ -3205,6 +3257,26 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal("edit-request", host.Chat.LastRemoteRequestId);
         Assert.Equal("Keep this newer draft.", host.ViewModel.PromptText);
         Assert.Equal(0, localSends);
+    }
+
+    /// <summary>A phone's edit sheet shows no model, so the message keeps its own. A composer shows the chat's.</summary>
+    [Theory]
+    [InlineData(false, "model-then")]
+    [InlineData(true, "model-now")]
+    public async Task RemoteMessageEdit_GoesWithTheChatsSettingsWhenItsComposerShowedThem(bool usesChatSettings, string expected)
+    {
+        using var host = DeferredSendHost.Create();
+        var original = new ChatMessage { Role = "user", Content = "Replace this turn.", Model = "model-then" };
+        host.Chat.Messages.Add(original);
+        host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
+        host.ViewModel.SelectedModel = "model-now";
+
+        var result = await host.ViewModel.StartExternalMessageEditAsync(
+            host.Chat, original.Id, "The corrected turn.", "phone", "edit-request", CancellationToken.None, usesChatSettings)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.True(result.Accepted, result.Error);
+        Assert.Equal(expected, Assert.Single(host.Chat.Messages, message => message.Role == "user").Model);
     }
 
     [Fact]
@@ -6260,6 +6332,12 @@ public sealed partial class DeferredSendQueueTests
                 Operations.Add($"programmatic:{(bool)enabled}");
             return new { success = true };
         }
+
+        [JsonRpcMethod("session.plan.readSqlTodosWithDependencies", UseSingleObjectParameterDeserialization = true)]
+        public object ReadTodos(object request) => new
+        {
+            rows = new[] { new { id = "race", title = "Fix the race", status = "in_progress" } }, dependencies = Array.Empty<object>()
+        };
 
         [JsonRpcMethod("session.usage.getMetrics", UseSingleObjectParameterDeserialization = true)]
         public object GetUsageMetrics(object request) => new

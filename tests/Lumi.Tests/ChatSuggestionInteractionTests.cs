@@ -48,7 +48,7 @@ public sealed class ChatSuggestionInteractionTests
             try
             {
                 Dispatcher.UIThread.RunJobs();
-                var row = view.FindControl<Panel>("SuggestionChipsRow")!;
+                var row = view.Named<Panel>("SuggestionChipsRow");
                 var buttons = row.Children.OfType<Button>().ToArray();
                 var button = buttons[index];
                 var suggestion = Assert.IsType<string>(button.CommandParameter);

@@ -1,0 +1,106 @@
+<StackPanel xmlns="https://github.com/avaloniaui"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:sc="using:StrataTheme.Controls"
+            xmlns:ui="using:Lumi.UI"
+            x:Class="Lumi.Views.Controls.VoiceCards"
+            x:DataType="ui:IVoiceCards"
+            MinWidth="0" Spacing="4">
+  <StackPanel.Resources>
+    <!-- A shade off the composer's glass. -->
+    <SolidColorBrush x:Key="Voice.CardFill" Color="{DynamicResource Color.TextPrimary}" Opacity="0.04" />
+  </StackPanel.Resources>
+  <Border x:Name="VoiceSetupCard" Classes="voice-card" IsVisible="{Binding IsVoiceSetupVisible}">
+    <Grid ColumnDefinitions="Auto,*">
+      <Border Classes="voice-tile brand">
+        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Mic}" />
+      </Border>
+      <StackPanel Grid.Column="1" MinWidth="0" Spacing="10">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="voice-title" Text="{ui:Str Voice_SetupTitle}" />
+          <TextBlock Classes="voice-body" Text="{Binding VoiceSetupMessage}" />
+        </StackPanel>
+        <StackPanel Spacing="5">
+          <StackPanel Classes="voice-fact" Orientation="Horizontal">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Lock}" />
+            <TextBlock Text="{Binding VoicePrivacyNote}" />
+          </StackPanel>
+          <StackPanel Classes="voice-fact" Orientation="Horizontal">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Globe}" />
+            <TextBlock Text="{Binding VoiceLanguagesNote}" />
+          </StackPanel>
+        </StackPanel>
+        <WrapPanel>
+          <Button x:Name="VoiceSetupDownloadButton"
+                  Classes="accent voice-action"
+                  Content="{ui:Str Voice_SetupDownload}"
+                  Command="{Binding DownloadVoiceModelCommand}" />
+          <Button Classes="subtle voice-action"
+                  Content="{ui:Str Voice_SetupLater}"
+                  Command="{Binding DismissVoiceCommand}" />
+        </WrapPanel>
+      </StackPanel>
+    </Grid>
+  </Border>
+  <Border x:Name="VoiceDownloadCard" Classes="voice-card" IsVisible="{Binding IsVoiceDownloadVisible}">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Border Classes="voice-tile brand">
+        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Download}" />
+      </Border>
+      <StackPanel Grid.Column="1" MinWidth="0" Spacing="8" VerticalAlignment="Center">
+        <TextBlock Classes="voice-title" Text="{ui:Str Voice_DownloadTitle}" />
+        <ProgressBar x:Name="VoiceDownloadProgress"
+                     Minimum="0" Maximum="100"
+                     Value="{Binding VoiceDownloadPercent}"
+                     Height="4" MinHeight="4" />
+        <TextBlock Classes="voice-caption" Text="{Binding VoiceDownloadText}" />
+      </StackPanel>
+      <Button Grid.Column="2"
+              Classes="subtle voice-action"
+              Margin="12,0,0,0"
+              VerticalAlignment="Top"
+              Content="{ui:Str Common_Cancel}"
+              Command="{Binding DismissVoiceCommand}" />
+    </Grid>
+  </Border>
+  <Border x:Name="VoiceProblemCard" Classes="voice-card" IsVisible="{Binding IsVoiceProblemVisible}">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Border Classes="voice-tile quiet" IsVisible="{Binding IsVoiceNoSpeech}">
+        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Mic}" />
+      </Border>
+      <Border Classes="voice-tile problem" IsVisible="{Binding !IsVoiceNoSpeech}">
+        <Panel>
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.MicOff}" IsVisible="{Binding IsVoiceMicrophoneProblem}" />
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Alert}" IsVisible="{Binding !IsVoiceMicrophoneProblem}" />
+        </Panel>
+      </Border>
+      <StackPanel Grid.Column="1" MinWidth="0" Spacing="10">
+        <StackPanel Spacing="3">
+          <TextBlock Classes="voice-title" Text="{Binding VoiceProblemTitle}" />
+          <TextBlock Classes="voice-body" Text="{Binding VoiceProblemMessage}" />
+          <TextBlock Classes="voice-caption"
+                     Text="{Binding VoiceProblemDetail}"
+                     IsVisible="{Binding VoiceProblemDetail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+        <WrapPanel>
+          <Button Classes="accent voice-action"
+                  Content="{ui:Str Common_TryAgain}"
+                  Command="{Binding RetryVoiceCommand}" />
+          <Button Classes="subtle voice-action"
+                  Content="{ui:Str Voice_OpenSettings}"
+                  Command="{Binding OpenMicrophoneSettingsCommand}"
+                  IsVisible="{Binding CanOpenMicrophoneSettings}" />
+        </WrapPanel>
+      </StackPanel>
+      <Button Grid.Column="2"
+              Classes="subtle voice-close"
+              VerticalAlignment="Top"
+              Command="{Binding DismissVoiceCommand}"
+              ToolTip.Tip="{ui:Str Voice_Dismiss}"
+              ToolTip.Placement="Top"
+              ToolTip.VerticalOffset="-4"
+              AutomationProperties.Name="{ui:Str Voice_Dismiss}">
+        <sc:StrataLineIcon Width="12" Height="12" StrokeThickness="2.2" Data="{x:Static sc:StrataIcons.Cross}" />
+      </Button>
+    </Grid>
+  </Border>
+</StackPanel>

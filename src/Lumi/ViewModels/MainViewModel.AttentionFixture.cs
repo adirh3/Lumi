@@ -52,6 +52,7 @@ public partial class MainViewModel
                     CommandIdentifiers = ["git status"], CanOfferSessionApproval = true
                 }, false, (_, _, _) => Task.FromResult(true));
             _chatSessionStore.Release(approvalOwner);
+            await AddSeveralApprovalsAsync(project);
             var reply = new Chat { Title = "Unread summary", TagId = review.Id, HasUnreadMessages = true };
             reply.Messages.Add(new() { Role = "assistant", Content = "The synthetic summary is ready to read. No input is needed." });
             _dataStore.Data.Chats.Add(reply);
@@ -66,6 +67,41 @@ public partial class MainViewModel
             Trace.TraceError("[NeedsYou fixture] {0}", error);
             ChatVM.StatusText = error.Message;
         }
+    }
+
+    /// <summary>One chat that waits for several approvals: an edit, a long command, and one that asks to leave the sandbox.</summary>
+    private async Task AddSeveralApprovalsAsync(Project project)
+    {
+        var chat = new Chat { Title = "Tidy the notes", ProjectId = project.Id, ApprovalMode = ApprovalMode.AskFirst };
+        chat.Messages.Add(new() { Role = "user", Content = "Tidy my notes and publish them." });
+        chat.Messages.Add(new() { Role = "assistant", Content = "Three things need your approval first. They are synthetic; nothing will run." });
+        _dataStore.Data.Chats.Add(chat);
+        var owner = await _chatSessionStore.AcquireChatAsync(chat);
+        Ask("edit", new PermissionPromptRequestWrite
+        {
+            FileName = "docs/notes.md", Intention = "Sort the release notes by date", CanOfferSessionApproval = true,
+            Diff = "--- a/docs/notes.md\n+++ b/docs/notes.md\n@@ -1,4 +1,5 @@\n # Notes\n-- Faster start\n-- New sidebar\n+- New sidebar (12 Dec)\n+- Faster start (4 Dec)\n+- Shared chat view (26 Dec)\n \n"
+        });
+        Ask("long", new PermissionPromptRequestCommands
+        {
+            FullCommandText = "Get-ChildItem -Path .\\docs -Recurse -Filter *.md | " + string.Join(" | ", Enumerable.Range(1, 40).Select(step =>
+                $"ForEach-Object {{ $_ | Add-Member -NotePropertyName Step{step} -NotePropertyValue {step} -PassThru }}")) + " | Publish-Notes -Force",
+            Intention = "Publish every note", CommandIdentifiers = ["Get-ChildItem", "Publish-Notes"], CanOfferSessionApproval = true,
+            AssistedApproval = new PermissionAssistedApproval
+            {
+                Recommendation = AssistedApprovalRecommendation.RequireApproval,
+                Reason = "It publishes files outside this project."
+            }
+        });
+        Ask("sandbox", new PermissionPromptRequestCommands
+        {
+            FullCommandText = "git push origin notes", Intention = "Push the notes branch", CommandIdentifiers = ["git push"],
+            CanOfferSessionApproval = true, RequestSandboxBypass = true
+        });
+        _chatSessionStore.Release(owner);
+
+        void Ask(string id, PermissionPromptRequest request) =>
+            owner.PresentPermissionRequest(chat, "preview", $"preview-{id}", request, false, (_, _, _) => Task.FromResult(true));
     }
 
     /// <summary>The sidebar's other chat states beside the live requests: none of them runs anything.</summary>

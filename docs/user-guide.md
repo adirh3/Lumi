@@ -1483,8 +1483,14 @@ stay on that computer. So do the chat's projects, agents, models, workspaces and
 uploaded files. Select **This PC** to return to local settings such as appearance
 and device connectivity. Drafts stay with each computer, work keeps running,
 and an unavailable computer never redirects your message to another one.
-If a chat there needs a [tool approval](#tool-approvals), give it on that
-computer; from here the chat only shows that it waits for you.
+If a chat there needs a [tool approval](#tool-approvals), its card is here too: answer it
+on either computer or on your phone, and it is settled on all of them.
+
+Another computer's chats look and work as this one's do: the same new chat, header,
+composer, menus and keys, and My Lumi's own setup. Its files, Git changes, plan and agents'
+runs open beside the chat, and hiding the chat list on one computer hides it on the other.
+A few things need that computer itself: its Library, the Workspace's overview, an agent's
+own steps, and chat actions such as **Fork**, **Share** and **Archive**.
 
 On Android, keep your existing pairing or use the Android setup below. Tap the
 computer name above your chats to switch. Choose **Tailscale**, **Dev Tunnel** or **Local Wi-Fi**
@@ -1523,7 +1529,8 @@ up from your phone. Choose its name, face (Lumi's mark, an emoji and color, or a
 manner, then tap **Say hello**. Afterward, tap its name at the top of its chat (or open
 **Settings → My Lumi**) to change its face, name, manner, or the model it talks on; the model sits
 right under its name. Tap **Save** when you're done. You can also turn it off there without
-deleting its conversation. Your choices are shared with the PC and other paired devices.
+deleting its conversation. Your choices are shared with the PC and other paired devices. In a
+desktop window that shows another computer, the same choices open in the desktop's own dialog.
 
 In the mobile app or web app, **Settings → Send with Enter** lets Enter send a message on
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
@@ -1760,7 +1767,11 @@ The open chat wears the desktop's neutral wash and short accent pipe.
 Search results keep a second line with the chat's project, tag and last reply, to recognise a
 match by. A chat's header is the desktop's: a glass title pill with the chat's mark, its title and,
 in the room the title leaves, its project, which opens its details sheet (it also pins, renames
-and deletes the chat). The pill fills the bar between Back (or the list's toggle) and **New chat**,
+and deletes the chat). There **Context window** says how full it is and opens the desktop's card,
+with what fills it and **Compact now**. When Lumi is ready but something it started still runs, a
+pill under the bar says what; tap it to follow each command and agent, or to stop them. **Pause**
+sits beside Stop while Lumi works, and a paused chat waits for **Resume** on any of your devices.
+The title pill fills the bar between Back (or the list's toggle) and **New chat**,
 which is always the bar's top right: beside a docked list, New chat leaves the list for the chat's
 bar, so the bar stays symmetrical. A chat that takes a moment to load breathes its outline over
 the canvas, with no box of its own over Lumi's glow. Customize lists its sections, with counts, on one card above the section's
@@ -1777,7 +1788,7 @@ list and island; the list's header shares its line with the island's. Alone (on 
 Fold, or with the chat list hidden) it is the whole screen in the island's colour, and hiding or
 showing the list settles the chat into the screen, or lifts it out again, as the list slides. A
 book-posture fold splits at the crease, and a phone held sideways keeps one pane with one-line chrome.
-Where the chat keeps 480 dp beside it, the plan, sources and activity open as a panel on the right, one
+Where the chat keeps 480 dp beside it, the plan, an agent's run and sources open as a panel on the right, one
 gap from the chat's island, with the chat and composer still live; below 1200 dp the chat list steps
 aside while the panel is open.
 With a keyboard, Ctrl+K searches, Ctrl+N starts a chat, Ctrl+B shows or hides the list,
@@ -1801,17 +1812,27 @@ suggestions on or off. These settings are shared with the connected PC. The mode
 defaults apply to new chats; existing chats keep their model. You can still pick a different
 model for an individual chat in its composer.
 
-A conversation on the phone wears the desktop's transcript glass at touch size. Lumi's work
-shows as line-icon glass chips, with the desktop's icon for each tool, that say what it is doing
-and then how long it took, how many actions it ran and the lines it added and removed; a turn's
-finished work folds behind **Worked for … · N actions**, updates included, as on the desktop: once
+A conversation on the phone wears the desktop's transcript glass at touch size, and so does one
+with another computer in a desktop window, at the desktop's own size. Lumi's work is the desktop's own
+cards: thinking, steps and groups are line-icon glass chips that say what Lumi is doing, then what it
+did and how long it took, and a card at work lists the steps under way or the plan as it advances. While
+Lumi goes on, earlier steps fold behind **Earlier work**, except a card you have open, which stays where it is. A
+turn's finished work folds behind **Worked for …**, updates included, as on the desktop: once
 Lumi stops, a turn without an answer (steered, stopped or cut off) folds up to its last update,
 work still running in the background stays in view, and the thinking behind an answer folds with
 the work even when it was recorded after it. Among assistant messages, only progress updates fold;
 every recorded part of an answer stays visible, even when a turn contains several assistant messages.
-A chip opens a sheet with every
-step, file change and technical detail. An answer ends with its sources as one chip, the files
-it made as file chips, and its model and time beside copy and share, whose glyphs sit a short
+A chip opens where it stands, onto its steps, and each step onto its details or its console output;
+work scrolls with the page, so a finger that starts a scroll on a card opens nothing. What a chip or a
+**Worked for …** line holds comes from the PC when you open it, and a thought or a console follows along
+live only while it is open, which keeps chats quick to open and easy on battery and data. In a desktop
+window, another computer's chat also opens by itself a thought while it is being written and a command
+left running, as that computer's Lumi does. The files a turn
+changed are listed under it, with the lines each gained and lost. With a PC that hasn't been updated yet,
+the phone shows the same cards from what that PC sends. An agent's line opens onto what it was asked and what
+it answered; its own steps stay on the PC. Open an answer's sources chip to see the pages and their
+excerpts. The phone asks for the excerpts only when you open the list. Files appear as chips too,
+with the chat's plan after the last answer and its model and time beside copy and share, whose glyphs sit a short
 step apart as the desktop's do while each keeps a full touch target. A question Lumi asks is the
 desktop's question card in touch mode: each option, the reply field and its send button are full
 touch targets at the body size. Your messages carry their
@@ -2025,7 +2046,7 @@ so sheets carry no redundant Done buttons. Rows are calm and consistent: an opti
 icon, a trailing check for the current choice, a chevron with the current value for
 navigation, and red only for destructive actions; confirmations use pill buttons. Chat details
 is titled by its chat ("New chat" before the first message). Projects, models, chat
-preferences/actions, Library confirmations, job details, plans, sources, activity and
+preferences/actions, Library confirmations, job details, plans, sources and
 interactive-answer pickers share this light/dark-aware design. Sheets retain their system-bar
 and keyboard insets, project choices stay in the navigation pane on hinged Fold layouts, and
 project lists remain virtualized. Date pickers use readable, rounded day cells with 48-DIP row
@@ -2068,7 +2089,9 @@ offers another app instead.
 On a phone the preview covers the chat and Back returns to it. Where two panes fit (the
 Galaxy Z Fold7's unfolded screen, a tablet) the chat moves into the chat list's place and the
 file opens beside it, the two meeting at the fold or either side of a hinge; the composer stays
-usable, and ✕, Back or showing the chats closes the file and brings the list back. A floating
+usable, and ✕, Back or showing the chats closes the file and brings the list back. The chat's **Git changes**
+(from its title) open in the same place: its folder, branch and submodules, and the changed files as the
+desktop's tree. Tap a file for its diff, and use the arrows at the top to go through the rest. A floating
 bar offers **Open with** another app, **Share** on Android and **Save** a copy; in the browser
 app, **Download** saves the original file and **Share** appears when the browser supports sharing
 that file type. Some browsers disallow sharing HTML; use **Download** there. HTML previews use
@@ -2191,8 +2214,9 @@ on this phone**. The switch stays in the phone's **Settings → Connection**, wi
 - **What waits for the PC.** Sending, answering a question or approval, editing, and anything else
   that changes something. Send stays quiet until the PC has confirmed the chat on screen. A chat the
   phone doesn't have says so, and opens by itself once the PC answers.
-- **What it doesn't keep.** Files Lumi shared, and the pictures My Lumi sends you. A reply still being
-  written when you left shows as it stood until the PC says how it went.
+- **What it doesn't keep.** Files Lumi shared, the pictures My Lumi sends you, and what a step, a thought
+  or a **Worked for …** line opens onto, which comes from the PC. A reply still being written when you left
+  shows as it stood until the PC says how it went.
 - **For how long.** Up to 64 MB of conversations and 64 MB of pictures; the chats you left alone
   longest go first. A chat you delete goes with its pictures. One deleted on the PC while the phone was
   away goes when you next open it, or within seven days.
@@ -2748,9 +2772,11 @@ and data, other chats). Never wins even in Full access. **Always ask** becomes t
 managed-settings Ask layer, which requires a person even in Full access; it is fixed when a session
 starts, so changing one rebuilds that chat's session before its next turn.
 
-**Approval cards** appear in the chat that owns the request: the exact command, the file and its
-diff, the connector with its arguments, or the Lumi ability. **Allow**, **Allow for this chat**,
-**Always in _project_**, **Deny**, or Deny with a note that reaches Lumi as feedback. Remembering
+**Approval cards** appear in the chat that owns the request, on the PC and on every phone or computer
+that shows the chat: the exact command, the file and its diff, the connector with its arguments, or the
+Lumi ability. A command too long for the card is whole under **Details**. **Allow**, **Allow for this chat**,
+**Always in _project_**, **Deny**, or Deny with a note that reaches Lumi as feedback. The first answer
+settles the request everywhere. Remembering
 uses Copilot's native session approval and saves an Allow rule only after the runtime accepts the
 answer; every open chat takes it on at once. **Settings → Permissions → Remembered** lists and
 forgets them: each time Lumi applies a chat's policy it clears the session's own approvals and

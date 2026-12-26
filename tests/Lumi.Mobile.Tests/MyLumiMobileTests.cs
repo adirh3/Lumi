@@ -1,5 +1,6 @@
 using System.Runtime.ExceptionServices;
 using Avalonia.Threading;
+using Lumi.Models;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
 using StrataTheme.Controls;
@@ -38,7 +39,7 @@ public sealed class MyLumiMobileTests
 
         var items = chat.Turns.SelectMany(static turn => turn.Items).ToList();
         Assert.IsType<CompanionEventItemViewModel>(items[5]);
-        Assert.Equal("Call mom", ((CompanionEventItemViewModel)items[5]).Label);
+        Assert.Equal("Call mom", ((CompanionEventItemViewModel)items[5]).Text);
         var bubbles = items.OfType<CompanionBubbleItemViewModel>().ToList();
         Assert.Equal(
             ["Hey!", "What's up?", "remind me at 9", "to call mom", "Done ✅", "Time to call mom 📞", "thanks"],
@@ -127,6 +128,43 @@ public sealed class MyLumiMobileTests
         Assert.True(((CompanionBubbleItemViewModel)items[0]).HasTimeHeader);
         Assert.True(((CompanionBubbleItemViewModel)items[3]).HasTimeHeader);
         Assert.False(((CompanionBubbleItemViewModel)items[4]).HasTimeHeader);
+    }
+
+    /// <summary>
+    /// The card of a chat Lumi started says how that chat stands, as the PC says with it: a phone showing My Lumi doesn't
+    /// follow its list. One that is gone, or on a PC that doesn't say, keeps its name.
+    /// </summary>
+    [Fact]
+    public void AChatCardSaysHowItsChatStands()
+    {
+        var chat = new MobileChatViewModel(new RecordingSink());
+        var chatId = Guid.NewGuid();
+        var worker = Guid.NewGuid();
+        var revision = 0;
+        chat.Reset(chatId, "Pixel");
+
+        var card = Show("Parser", null);
+        Assert.Equal((null, "Parser"), (card.LinkedChat, card.FallbackTitle));
+
+        Assert.Same(card, Show("Parser speed-up", ChatListState.Working));
+        var standing = card.LinkedChat!;
+        Assert.Equal(("Parser speed-up", ChatListState.Working), (standing.Title, standing.ListState));
+        Show("Parser speed-up", ChatListState.NeedsYouNow);
+        Assert.Same(standing, card.LinkedChat);
+        Assert.Equal(ChatListState.NeedsYouNow, standing.ListState);
+
+        Show("Parser", null);
+        Assert.Null(card.LinkedChat);
+
+        CompanionChatCardItemViewModel Show(string title, ChatListState? state)
+        {
+            chat.ApplyTranscript(Companion(chatId, ++revision, Turn("t0", new RemoteTranscriptItem
+            {
+                Id = "c0", Kind = RemoteProtocol.ItemKinds.Chat, LinkedChatId = worker, Label = title,
+                LinkedChatState = state?.ToString(), Timestamp = DateTimeOffset.Now
+            })));
+            return Assert.IsType<CompanionChatCardItemViewModel>(Assert.Single(Assert.Single(chat.Turns).Items));
+        }
     }
 
     [Fact]
@@ -291,23 +329,22 @@ public sealed class MyLumiMobileTests
                 };
                 CompanionBubbleItemViewModel Showing(RemoteAttachment file) => chat.Turns
                     .SelectMany(static turn => turn.Items).OfType<CompanionBubbleItemViewModel>()
-                    .Single(bubble => bubble.Attachments.Contains(file));
+                    .Single(bubble => bubble.Attachments.Any(shown => shown.File == file));
 
                 // The PC numbers the turns of the window it sends; the oldest exchange leaves as new ones come.
                 chat.ApplyTranscript(Companion(chatId, revision: 1,
                     Turn("turn-0", Bubble("u0", RemoteProtocol.ItemKinds.User, "hi")),
                     Turn("turn-1", Bubble("u1", RemoteProtocol.ItemKinds.User, "chart it"), Shared(chart), Shared(report))));
-                for (var frame = 0; frame < 200 && !Showing(chart).HasPicture; frame++)
+                object Shown(RemoteAttachment file) => Assert.Single(Showing(file).DisplayAttachments.Cast<object>());
+                for (var frame = 0; frame < 200 && Shown(chart) is not SharedPictureViewModel; frame++)
                 {
                     Dispatcher.UIThread.RunJobs();
                     await Task.Delay(10);
                 }
 
                 var first = Showing(chart);
-                Assert.True(first.HasPicture);
-                Assert.False(first.ShowsFiles);
-                Assert.False(Showing(report).HasPicture);
-                Assert.True(Showing(report).ShowsFiles);
+                Assert.Equal("episodes.png", Assert.IsType<SharedPictureViewModel>(Shown(chart)).FileName);
+                Assert.Equal("report.pdf", Assert.IsType<FileChipViewModel>(Shown(report)).FileName);
                 // Only the decoded picture is kept: the download it came from is gone.
                 Assert.Empty(Directory.GetFiles(folder));
 
@@ -318,7 +355,7 @@ public sealed class MyLumiMobileTests
                 var rebuilt = Showing(chart);
                 Assert.NotSame(first, rebuilt);
                 Assert.Null(first.Picture);
-                Assert.True(rebuilt.HasPicture);
+                Assert.IsType<SharedPictureViewModel>(Shown(chart));
                 Assert.Equal(["episodes.png"], sink.Downloads);
             }
             catch (Exception ex)
@@ -368,7 +405,7 @@ public sealed class MyLumiMobileTests
         // A chat opened after it (or a new one) shows as usual before its transcript arrives.
         Assert.False(chat.IsCompanion);
         Assert.Null(chat.CompanionFace);
-        Assert.Equal("Message Lumi", chat.ComposerPlaceholder);
+        Assert.Equal(Strings.Get("Chat_Placeholder"), chat.ComposerPlaceholder);
         chat.ApplyTranscript(new RemoteTranscript
         {
             ChatId = otherId, Revision = 2, Status = new RemoteChatStatus { ChatId = otherId },
@@ -395,11 +432,39 @@ public sealed class MyLumiMobileTests
 
         var items = chat.Turns.SelectMany(static turn => turn.Items).ToList();
         var line = Assert.IsType<CompanionEventItemViewModel>(items[1]);
-        Assert.True(line.IsChatUpdate);
-        Assert.Equal(Strings.Get("CompanionChatUpdate", "Eilat Facts"), line.Label);
+        Assert.True(line.IsChatEvent);
+        Assert.False(line.CanOpen);
+        Assert.Equal(Strings.Get("CompanionChatUpdate", "Eilat Facts"), line.Text);
         Assert.Equal(
             ["find 3 fun facts about Eilat", "Here they are 😊"],
             items.OfType<CompanionBubbleItemViewModel>().Select(static bubble => bubble.Text));
+    }
+
+    /// <summary>A line says what woke Lumi and opens it, as on the desktop: the chat that finished, else the job.</summary>
+    [Fact]
+    public void WhatWokeLumiOpensFromItsLine()
+    {
+        var chatId = Guid.NewGuid();
+        var docs = Guid.NewGuid();
+        var chat = new MobileChatViewModel(new RecordingSink());
+        var opened = new List<string>();
+        chat.LinkedChatOpenRequested += (id, title) => opened.Add($"{id == docs} {title}");
+        chat.JobRequested += opened.Add;
+        chat.Reset(chatId, "Pixel");
+        RemoteTranscriptItem Wake(string id, string job, string trigger) => new()
+        {
+            Id = id, Kind = RemoteProtocol.ItemKinds.User, Author = $"Lumi Job - {job}", Timestamp = DateTimeOffset.Now,
+            Text = $"Background job triggered: {job}\n\nJob instructions:\nTell me.\n\nTrigger context:\n{trigger}\n\nRespond as Lumi"
+        };
+        chat.ApplyTranscript(Companion(chatId, revision: 1,
+            Turn("t0", Wake("w0", "Follow docs", $"Chat event 'idle' occurred in source chat \"Docs\" ({docs}) at 2026-12-01 10:00:00 +00:00.")),
+            Turn("t1", Wake("w1", "Stretch", "Scheduled background job run at 2026-12-01 11:00:00 +00:00."))));
+
+        var lines = chat.Turns.SelectMany(static turn => turn.Items).Cast<CompanionEventItemViewModel>().ToList();
+        Assert.Equal([("“Docs” finished", true), ("Stretch", false)], lines.Select(static line => (line.Text, line.IsChatEvent)));
+        foreach (var line in lines)
+            line.OpenCommand.Execute(null);
+        Assert.Equal(["True Docs", "Stretch"], opened);
     }
 
     [Fact]
@@ -416,8 +481,8 @@ public sealed class MyLumiMobileTests
         Assert.True(chat.IsCompanionCardOpen);
         Assert.False(chat.IsRunSettingsSheetOpen);
         Assert.True(chat.HasOpenSheet);
-        Assert.Equal(Strings.Get("CompanionMannerCrisp"), chat.CompanionMannerTitle);
-        Assert.Equal(Strings.Get("CompanionMannerCrispDesc"), chat.CompanionMannerDescription);
+        Assert.Equal(Strings.Get("MyLumi_PersonalityCrisp"), chat.CompanionMannerTitle);
+        Assert.Equal(Strings.Get("MyLumi_PersonalityCrispDesc"), chat.CompanionMannerDescription);
 
         // Back closes it, as any sheet.
         Assert.True(chat.DismissTopmostSheet());

@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services.Permissions;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -52,7 +54,7 @@ public sealed record ApprovalModeOption(ApprovalMode Mode, string Title, string 
 /// A native Copilot permission request waiting in one chat, shown as an approval card. The runtime
 /// holds the tool call until the card is answered through <c>HandlePendingPermissionRequest</c>.
 /// </summary>
-public partial class PermissionRequestViewModel : ObservableObject
+public partial class PermissionRequestViewModel : ObservableObject, IApprovalRequest
 {
     private Func<PermissionRequestViewModel, ApprovalChoice, string?, CancellationToken, Task<bool>>? _respond;
     private readonly CancellationTokenSource _cancellation = new();
@@ -131,6 +133,7 @@ public partial class PermissionRequestViewModel : ObservableObject
     private bool _isResponding;
 
     [ObservableProperty] private string? _error;
+    [ObservableProperty] private bool _areDetailsOpen;
     [ObservableProperty] private bool _isFeedbackOpen;
 
     [ObservableProperty]
@@ -196,6 +199,26 @@ public partial class PermissionRequestViewModel : ObservableObject
     private bool CanTurnOffSandboxNow() => CanAllowNow() && CanTurnOffSandbox;
     private bool CanDenyNow() => IsPending && !IsResponding;
     private bool CanSendFeedback() => CanDenyNow() && !string.IsNullOrWhiteSpace(Feedback);
+
+    /// <summary>Whether its card has this answer, for one given on another screen.</summary>
+    internal bool Offers(ApprovalChoice choice) => IsPending && choice switch
+    {
+        ApprovalChoice.AllowOnce => ShowAllowOnce,
+        ApprovalChoice.AllowForChat => ShowAllowForChat,
+        ApprovalChoice.AllowForProject => ShowAllowForProject,
+        ApprovalChoice.TurnOffSandbox => CanTurnOffSandbox,
+        ApprovalChoice.Deny => true,
+        _ => false
+    };
+
+    ICommand IApprovalRequest.AllowOnceCommand => AllowOnceCommand;
+    ICommand IApprovalRequest.AllowForChatCommand => AllowForChatCommand;
+    ICommand IApprovalRequest.AllowForProjectCommand => AllowForProjectCommand;
+    ICommand IApprovalRequest.TurnOffSandboxCommand => TurnOffSandboxCommand;
+    ICommand IApprovalRequest.DenyCommand => DenyCommand;
+    ICommand IApprovalRequest.OpenFeedbackCommand => OpenFeedbackCommand;
+    ICommand IApprovalRequest.CancelFeedbackCommand => CancelFeedbackCommand;
+    ICommand IApprovalRequest.SendFeedbackCommand => SendFeedbackCommand;
 
     [RelayCommand(CanExecute = nameof(CanAllowNow))]
     private Task AllowOnce() => RespondAsync(ApprovalChoice.AllowOnce, null);

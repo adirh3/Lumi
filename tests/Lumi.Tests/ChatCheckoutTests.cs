@@ -1,8 +1,10 @@
+using System.Linq;
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Avalonia;
+using Avalonia.LogicalTree;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -79,7 +81,7 @@ public sealed class ChatHeaderLayoutTests
                     Content = "{\"description\":\"Review login\",\"agent_type\":\"code-review\"}"
                 }));
                 CheckLayout(title, live, running, git, tools);
-                var titleText = view.FindControl<TextBlock>("ChatTitleText")!;
+                var titleText = view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText");
                 var titleWidth = titleText.Bounds.Width;
 
                 view.Width = 218;
@@ -188,7 +190,7 @@ public sealed class ChatCheckoutTests
 
                     var composer = view.FindControl<StrataChatComposer>("Composer")!;
                     var chip = view.FindControl<Border>("ComposerGitChip")!;
-                    var chipChanges = view.FindControl<Button>("ComposerGitChangesButton")!;
+                    var chipChanges = view.Named<Button>("ComposerGitChangesButton");
                     var pill = view.FindControl<Panel>("HeaderGitPill")!;
                     var pillChanges = view.FindControl<Button>("HeaderGitChangesButton")!;
 
@@ -199,7 +201,7 @@ public sealed class ChatCheckoutTests
                     Assert.False(pill.IsVisible);
                     Assert.True(ProjectChip(composer).IsVisible);
 
-                    var gitButton = view.FindControl<Button>("ComposerGitButton")!;
+                    var gitButton = view.Named<Button>("ComposerGitButton");
                     var card = Assert.IsType<MenuFlyout>(gitButton.Flyout);
                     card.ShowAt(gitButton);
                     Dispatcher.UIThread.RunJobs();

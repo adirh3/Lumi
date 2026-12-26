@@ -19,14 +19,6 @@ public partial class MobileSettingsView : UserControl
     private MobileEntrance? _pageEntrance;
     private bool _initialized;
 
-    public MobileSettingsView() : this(deferContent: OperatingSystem.IsBrowser()) { }
-
-    internal MobileSettingsView(bool deferContent)
-    {
-        if (!deferContent)
-            InitializeContent();
-    }
-
     internal void EnsureInitialized()
     {
         if (!_initialized)

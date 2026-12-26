@@ -14,6 +14,8 @@ using Lumi.Mobile.Layout;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Behaviors;
+using Lumi.UI;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using StrataTheme.Animation;
 
@@ -71,6 +73,7 @@ public partial class MobileShellView : UserControl
     public MobileShellView()
     {
         InitializeComponent();
+        FollowMotionPreference();
         // Every picture in a chat opens full screen with the phone's own Share and Save.
         StrataMarkdown.SetImageActionHost(this, new MobileImageActions());
         AddHandler(StrataBottomSheet.PresentationChangedEvent, OnSheetPresentationChanged);
@@ -106,6 +109,22 @@ public partial class MobileShellView : UserControl
         // Having a surface to draw on doesn't mean that anything has been drawn on it.
         if (ElementComposition.GetElementVisual(this) is { } visual)
             await visual.Compositor.RequestCompositionBatchCommitAsync().Rendered;
+    }
+
+    /// <summary>
+    /// For a desktop window that keeps showing one computer until another's chats are there: completes once they are,
+    /// with the chat that was open on it, or after <paramref name="limit"/>, when the app's own loading and connection
+    /// states say more than waiting would.
+    /// </summary>
+    public async Task WaitForChatsAsync(TimeSpan limit)
+    {
+        if (DataContext is not MobileShellViewModel shell || this.FindControl<ChatDetailView>("ChatSurface") is not { } chat)
+            return;
+        var started = Stopwatch.GetTimestamp();
+        await shell.WaitForChatsAsync(limit);
+        // On a first visit, which chat is open on that computer is only known now.
+        if (limit - Stopwatch.GetElapsedTime(started) is { Ticks: > 0 } left)
+            await chat.WaitForStartupChatAsync(left);
     }
 
     private void OnChatSettingsSheetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -311,9 +330,26 @@ public partial class MobileShellView : UserControl
             return;
         }
 
+        PlayPageEntrance(content);
+    }
+
+    /// <summary>What a page shows rises into place, in a desktop window as far and as fast as the window's own pages do.</summary>
+    private void PlayPageEntrance(Control content)
+    {
         if (!_pageEntrances.TryGetValue(content, out var entrance))
-            _pageEntrances[content] = entrance = new MobileEntrance(content);
+            _pageEntrances[content] = entrance = DataContext is MobileShellViewModel { IsDesktopHub: true }
+                ? new MobileEntrance(content, offsetY: 10, duration: TimeSpan.FromMilliseconds(240))
+                : new MobileEntrance(content);
         entrance.Play();
+    }
+
+    /// <summary>The phone's own setting. A desktop window's reaches another computer's chats through their host.</summary>
+    private void FollowMotionPreference()
+    {
+        if (MobilePlatformServices.IsMotionReduced?.Invoke() == true)
+            UIMotion.SetIsOff(this, true);
+        else
+            ClearValue(UIMotion.IsOffProperty);
     }
 
     private void OnRenameBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -349,9 +385,13 @@ public partial class MobileShellView : UserControl
         }
     }
 
+    /// <summary>A key pressed while nothing in the shell has the focus.</summary>
+    public void TakeShortcut(KeyEventArgs e) => OnShellKeyDown(this, e);
+
     /// <summary>
-    /// A tablet with a keyboard answers the desktop's shortcuts: Ctrl+K search, Ctrl+N new chat,
-    /// Ctrl+B the chat list, Ctrl+, Settings and Ctrl+1–4 the places, in the desktop's order.
+    /// A tablet with a keyboard answers the desktop's shortcuts: Ctrl+K search, Ctrl+N new chat, Ctrl+L the
+    /// composer, Ctrl+B the chat list, Ctrl+, Settings and Ctrl+1–4 the places, in the desktop's order. On a
+    /// new chat Ctrl+Alt+L and Ctrl+Alt+W choose its checkout.
     /// </summary>
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
     {
@@ -363,12 +403,19 @@ public partial class MobileShellView : UserControl
             return;
         }
 
-        if (e.Handled
-            || e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta)
-            || DataContext is not MobileShellViewModel { IsPaired: true } shell)
+        if (e.Handled || DataContext is not MobileShellViewModel { IsPaired: true } shell)
+            return;
+
+        if (e.KeyModifiers is (KeyModifiers.Control | KeyModifiers.Alt) or (KeyModifiers.Meta | KeyModifiers.Alt)
+            && shell is { Page: MobilePage.Chat, Chat.Header.ShowComposerCheckout: true } && e.Key is Key.L or Key.W)
         {
+            (e.Key == Key.L ? shell.Chat.Header.UseLocalCheckoutCommand : shell.Chat.Header.UseNewWorktreeCommand).Execute(null);
+            e.Handled = true;
             return;
         }
+
+        if (e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta))
+            return;
 
         switch (e.Key)
         {
@@ -377,6 +424,14 @@ public partial class MobileShellView : UserControl
                 break;
             case Key.N:
                 shell.ChatList.NewChatCommand.Execute(null);
+                break;
+            case Key.L:
+                if (shell.Page != MobilePage.Chat)
+                    shell.SelectPlace(MobilePlace.Chats);
+                // With one pane the list lies over the chat.
+                if (!shell.CanDockDrawer)
+                    shell.IsDrawerOpen = false;
+                shell.Chat.FocusComposer();
                 break;
             case Key.B:
                 if (shell.Page != MobilePage.Chat)
@@ -562,6 +617,7 @@ public partial class MobileShellView : UserControl
     public void NotifyApplicationActivated()
     {
         _isApplicationActive = true;
+        FollowMotionPreference();
         LifecycleOpacityPulse.SetIsPaused(this, false);
         _keyboardMotionVersion++;
         _keyboardInset = 0;
@@ -746,10 +802,12 @@ public partial class MobileShellView : UserControl
     {
         base.OnDataContextChanged(e);
 
+        var isAnotherComputer = _placeSource is not null && DataContext is MobileShellViewModel;
         if (_placeSource is not null)
         {
             _placeSource.PropertyChanged -= OnShellPlaceChanged;
             _placeSource.ChatList.ScopeChanged -= ResetDrawerScroll;
+            _placeSource.ChatList.Rebuilt -= RevealFirstChats;
         }
         _placeSource = DataContext as MobileShellViewModel;
         if (_placeSource is not null)
@@ -757,6 +815,7 @@ public partial class MobileShellView : UserControl
             _lastPlace = _placeSource.Place;
             _placeSource.PropertyChanged += OnShellPlaceChanged;
             _placeSource.ChatList.ScopeChanged += ResetDrawerScroll;
+            _placeSource.ChatList.Rebuilt += RevealFirstChats;
         }
 
         // A fresh view model has no insets yet; re-publish whatever the OS already told us.
@@ -784,6 +843,21 @@ public partial class MobileShellView : UserControl
         UpdateNavigationLayout();
         UpdateSheetPresentation();
         PlaceModelSettings();
+        // A phone that starts on chats it has shows them at once.
+        _awaitsFirstChats = isAnotherComputer || _placeSource?.ChatList.HasFirstPage == false;
+        RevealFirstChats();
+    }
+
+    private bool _awaitsFirstChats;
+
+    /// <summary>A computer's chats rise into the list as a page does, once they come in.</summary>
+    private void RevealFirstChats()
+    {
+        if (!_awaitsFirstChats || _placeSource is not { ChatList.HasFirstPage: true })
+            return;
+        _awaitsFirstChats = false;
+        if (this.FindControl<MobileDrawerView>("DrawerContent")?.FindControl<StackPanel>("DrawerHistory") is { } chats)
+            PlayPageEntrance(chats);
     }
 
     private MobileShellViewModel? _placeSource;
@@ -801,13 +875,10 @@ public partial class MobileShellView : UserControl
     /// </summary>
     private void OnShellPlaceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // A short screen may still be scrolled down to Status, hiding every search match.
-        if (e.PropertyName is nameof(MobileShellViewModel.FilterSearch) or nameof(MobileShellViewModel.IsProjectPickerOpen)
-            && sender is MobileShellViewModel { IsProjectPickerOpen: true })
+
+        if (e.PropertyName == nameof(MobileShellViewModel.IsNeedsYouSheetOpen) && sender is MobileShellViewModel { IsNeedsYouSheetOpen: true })
         {
-            this.FindControl<ScrollViewer>("FilterChoicesScroll")?.ScrollToHome();
-            this.FindControl<ScrollViewer>("PickerProjectsScroll")?.ScrollToHome();
-            this.FindControl<ScrollViewer>("PickerTagsScroll")?.ScrollToHome();
+            this.FindControl<InboxPanel>("InboxPanel")?.ScrollToTop();
             return;
         }
 

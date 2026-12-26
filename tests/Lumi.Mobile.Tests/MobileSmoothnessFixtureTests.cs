@@ -62,9 +62,12 @@ public sealed class MobileSmoothnessFixtureTests
         var transcript = MobileSmoothnessFixture.Transcript(MobileSmoothnessFixture.ChatId(3), 48);
         var kinds = transcript.Turns.SelectMany(turn => turn.Items).Select(item => item.Kind).ToHashSet();
         foreach (var kind in new[] { RemoteProtocol.ItemKinds.Question, RemoteProtocol.ItemKinds.Input,
-                     RemoteProtocol.ItemKinds.ToolGroup, RemoteProtocol.ItemKinds.Terminal,
                      RemoteProtocol.ItemKinds.File, RemoteProtocol.ItemKinds.Activity })
             Assert.Contains(kind, kinds);
+        var cards = transcript.Turns.SelectMany(turn => turn.Items).SelectMany(item => item.Cards ?? []).Select(card => card.Kind).ToHashSet();
+        foreach (var kind in new[] { RemoteProtocol.WorkCardKinds.Reasoning, RemoteProtocol.WorkCardKinds.Step,
+                     RemoteProtocol.WorkCardKinds.Group })
+            Assert.Contains(kind, cards);
         Assert.Equal(48, transcript.Turns.Sum(turn => turn.Items.Count));
     }
 

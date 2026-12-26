@@ -1,0 +1,37 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.ModelSwitchBar"
+        x:DataType="ui:IModelSwitchNotice"
+        TextOptions.TextRenderingMode="Antialias"
+        Classes.switching="{Binding IsModelSwitchInProgress}"
+        Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}"
+        IsVisible="{Binding HasModelSwitchNotice}"
+        AutomationProperties.Name="{Binding ModelSwitchNoticeText}">
+  <!-- A model picked while Lumi works waits for the reply to end, since the runtime switches models between turns: say
+       when it takes over, and offer to move the running work over now. -->
+  <Panel>
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="12,6,6,6" MinHeight="26">
+      <Panel VerticalAlignment="Center">
+        <sc:StrataLineIcon Classes="model-switch-glyph" Data="{x:Static sc:StrataIcons.Clock}"
+                           IsVisible="{Binding IsModelSwitchPending}" />
+        <sc:StrataLineIcon Classes="model-switch-glyph accent" Data="{x:Static sc:StrataIcons.Retry}"
+                           IsVisible="{Binding IsModelSwitchInProgress}" />
+        <sc:StrataLineIcon Classes="model-switch-glyph accent" Data="{x:Static sc:StrataIcons.Check}"
+                           IsVisible="{Binding IsModelSwitchApplied}" />
+      </Panel>
+      <TextBlock x:Name="ModelSwitchText" Grid.Column="1" Text="{Binding ModelSwitchNoticeText}"
+                 AutomationProperties.LiveSetting="Polite" />
+      <Button x:Name="SwitchModelNowButton" Grid.Column="2" Classes="accent"
+              Content="{ui:Str ModelSwitch_SwitchNow}"
+              Command="{Binding SwitchModelNowCommand}"
+              IsVisible="{Binding CanSwitchModelNow}"
+              ToolTip.Tip="{Binding SwitchModelNowToolTip}"
+              ToolTip.Placement="Top"
+              ToolTip.VerticalOffset="-6"
+              AutomationProperties.HelpText="{Binding SwitchModelNowToolTip}" />
+    </Grid>
+    <Border x:Name="ModelSwitchProgressLine" />
+  </Panel>
+</Border>

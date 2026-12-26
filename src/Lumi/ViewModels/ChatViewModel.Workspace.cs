@@ -1048,7 +1048,7 @@ public partial class WorkspaceActivityItem : ObservableObject
     /// classes (see WorkspaceOverview.axaml) so they track live theme switches; semantic color
     /// (accent / warning / danger) is reserved for the kinds that carry real meaning, so the
     /// timeline stays calm and professional rather than a rainbow of tiles.</summary>
-    public Geometry KindGeometry => _kindGeometry ??= WorkspaceIcons.For(Kind);
+    public Geometry KindGeometry => _kindGeometry ??= WorkspaceIconMap.For(Kind);
 
     private Geometry? _kindGeometry;
 

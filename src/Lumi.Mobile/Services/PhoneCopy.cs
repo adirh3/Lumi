@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Lumi.Models;
 using Lumi.Remote.Protocol;
 
 namespace Lumi.Mobile.Services;
@@ -518,6 +519,8 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
         window.Status.AvailableMcps = [];
         window.Status.AvailableProjects = [];
         window.Status.RunOptions = [];
+        // What waits for approval is only ever the PC's to say.
+        window.Status.Approvals = null;
         lock (_gate)
         {
             if (isAhead && _scope is null)
@@ -546,6 +549,7 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
             if (_scope is null || page.WindowStartMessageIndex >= beforeMessageIndex
                 || !_conversations.TryGetValue(page.ChatId, out var held))
                 return;
+            page.Status.Approvals = null;
             held.Pages[beforeMessageIndex] = page.WindowStartMessageIndex;
             QueueLocked(NameOf(page.ChatId, beforeMessageIndex), page.WindowStartMessageIndex.ToString(CultureInfo.InvariantCulture),
                 () => Serialize(page), StoreSettledAfter);
@@ -682,11 +686,32 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
         {
             item.IsStreaming = false;
             item.JobRunChecking = null;
+            if (IsLinkedChatAtWork(item))
+                item.LinkedChatState = nameof(ChatListState.Idle);
             if (item.Status == InProgress)
                 item.Status = Completed;
             foreach (var tool in item.Tools ?? [])
                 if (tool.Status == InProgress)
                     tool.Status = Completed;
+            foreach (var card in item.Cards ?? [])
+            {
+                card.IsActive = card.IsOpen = false;
+                foreach (var step in card.Steps ?? [])
+                {
+                    step.StartedAt = null;
+                    step.IsInBackground = step.IsOpen = false;
+                    if (step.Status == InProgress)
+                        step.Status = null;
+                }
+                foreach (var agent in card.Agents ?? [])
+                {
+                    if (agent.Status != InProgress)
+                        continue;
+                    agent.Status = null;
+                    agent.StatusText = "";
+                    agent.StartedAt = null;
+                }
+            }
         }
         return settled;
     }
@@ -695,8 +720,12 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
     private const string Completed = "Completed";
 
     private static bool IsUnfinished(RemoteTranscriptItem item) =>
-        item.IsStreaming || item.Status == InProgress || item.JobRunChecking == true
+        item.IsStreaming || item.Status == InProgress || item.JobRunChecking == true || IsLinkedChatAtWork(item)
         || item.Tools?.Exists(static tool => tool.Status == InProgress) == true;
+
+    /// <summary>As in the list, the chat My Lumi's card opens isn't at work until the PC says so.</summary>
+    private static bool IsLinkedChatAtWork(RemoteTranscriptItem item) =>
+        item.LinkedChatState is nameof(ChatListState.Working) or nameof(ChatListState.NeedsYouNow) or nameof(ChatListState.Background);
 
     private static byte[] Serialize(RemoteTranscript window) =>
         JsonSerializer.SerializeToUtf8Bytes(window, RemoteJsonContext.Default.RemoteTranscript);

@@ -257,9 +257,9 @@ public sealed class MobileSpatialDisciplineTests
                 var drawer = Required<MobileDrawerView>(window, "DrawerContent");
                 var search = Required<Button>(drawer, "DrawerSearchButton");
                 var projectButton = Required<Button>(drawer, "DrawerProjectButton");
-                var chatButton = Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<Button>()
-                    .First(button => button.DataContext is ChatListItemViewModel { IsRunning: true });
-                var rows = new[] { chatButton, Required<Button>(drawer, "DrawerLoadMoreButton") };
+                var chatRow = Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>()
+                    .First(row => row.DataContext is ChatListItemViewModel { IsRunning: true });
+                var rows = new Control[] { chatRow, Required<Button>(drawer, "DrawerLoadMoreButton") };
                 double Right(Control control) => Left(control, drawer) + control.Bounds.Width;
                 // Words and glyphs start and end on the page's 16 dp gutter; only surfaces reach past it, 10 dp.
                 Assert.All(rows, row =>
@@ -293,26 +293,26 @@ public sealed class MobileSpatialDisciplineTests
                     newChat.TranslatePoint(new Point(newChat.Bounds.Width, 0), island)!.Value.X, 1);
                 Assert.Equal("All chats", Required<TextBlock>(drawer, "DrawerProjectLabel").Text);
 
-                var chatTitle = chatButton.GetVisualDescendants().OfType<TextBlock>()
-                    .Single(text => text.Classes.Contains("conversation-title"));
+                var chatTitle = Required<TextBlock>(chatRow, "ChatTitleText");
                 var heading = drawer.GetVisualDescendants().OfType<TextBlock>()
-                    .First(text => text.IsEffectivelyVisible && text.Classes.Contains("drawer-group-label"));
+                    .First(text => text.IsEffectivelyVisible && text.Classes.Contains("chat-group"));
                 Assert.Equal(16, Left(heading, drawer), 1);
                 Assert.Equal(16, Left(chatTitle, drawer), 1);
                 Assert.Equal(16, Left(Required<TextBlock>(drawer, "DrawerProjectLabel"), drawer), 1);
 
                 // A state closes its row, in one column with the pins, and leaves the title's edge alone.
-                var dot = Required<Border>(chatButton, "ChatRowDot");
-                var pin = drawer.GetVisualDescendants().OfType<PathIcon>()
-                    .First(icon => icon.Name == "ChatRowPin" && icon.IsEffectivelyVisible);
+                var dot = Required<Border>(chatRow, "BusyIndicator");
+                var pin = drawer.GetVisualDescendants().OfType<Button>()
+                    .First(button => button.Name == "ChatPinButton" && button.IsEffectivelyVisible);
                 Assert.Equal(drawer.Bounds.Width - 16, Right(pin), 1);
                 Assert.Equal((Left(pin, drawer) + Right(pin)) / 2, (Left(dot, drawer) + Right(dot)) / 2, 1.0);
                 Assert.True(Left(dot, drawer) - Right(chatTitle) >= 8);
                 var idle = drawer.GetVisualDescendants().OfType<TextBlock>()
-                    .First(text => text.Name == "ChatRowTitle" && text.Text == "Chat 3");
+                    .First(text => text.Name == "ChatTitleText" && text.Text == "Chat 3");
                 Assert.Equal(16, Left(idle, drawer), 1);
                 Assert.Equal(drawer.Bounds.Width - 16, Right(idle), 1);
-                Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>());
+                Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>(),
+                    viewer => viewer.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
                 AssertInteractiveMinimum(drawer, 48);
 
                 _output.WriteLine("Titles, headings and states share the list's 16dp gutters.");
@@ -613,7 +613,7 @@ public sealed class MobileSpatialDisciplineTests
         var tooSmall = root.GetVisualDescendants().OfType<Control>()
             .Where(control => control is Button or TextBox or ToggleSwitch or ListBoxItem or Slider)
             .Where(control => control is not RepeatButton)
-            .Where(control => control.IsEffectivelyVisible)
+            .Where(control => control.IsEffectivelyVisible && control.IsHitTestVisible)
             .Where(control => control.Bounds.Width > 0 && control.Bounds.Height > 0)
             .Where(control => control.Bounds.Width < floor || control.Bounds.Height < floor)
             .Select(control =>

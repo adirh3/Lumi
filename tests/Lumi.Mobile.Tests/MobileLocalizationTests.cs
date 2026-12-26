@@ -4,6 +4,7 @@ using System.Resources;
 using System.Text;
 using System.Text.RegularExpressions;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
@@ -14,6 +15,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -82,7 +84,8 @@ public sealed class MobileLocalizationTests
                 window.Show();
                 shell.IsNavigationOpen = true;
                 shell.OpenProjectPickerCommand.Execute(null);
-                shell.FilterSearch = "Lumi";
+                var search = view.FindControl<ChatFilterPanel>("ChatFilterPanel")!.FindControl<TextBox>("ProjectFilterSearchBox")!;
+                search.Text = "Lumi";
                 Dispatcher.UIThread.RunJobs();
                 window.Width = 984;
                 view.ApplyPlatformInsets(new Thickness(0, 24, 0, 16), keyboardInset: 300);
@@ -92,7 +95,7 @@ public sealed class MobileLocalizationTests
                 var surface = sheet.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet");
                 var bounds = new Rect(surface.Bounds.Size).TransformToAABB(surface.TransformToVisual(view)!.Value);
                 Assert.Equal(FlowDirection.RightToLeft, surface.FlowDirection);
-                Assert.Equal("Lumi", view.FindControl<TextBox>("ChatFilterSearch")!.Text);
+                Assert.Equal("Lumi", search.Text);
                 Assert.True(bounds.Left >= shell.DrawerWidth, $"Filters at {bounds} overlap the list.");
                 Assert.True(bounds.Bottom <= 500);
 
@@ -101,8 +104,9 @@ public sealed class MobileLocalizationTests
                 shell.OpenDrawerInboxCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 var notifications = view.FindControl<StrataBottomSheet>("LaunchpadNeedsYouSheet")!;
-                Assert.Equal("התראות", notifications.Title);
-                Assert.Equal("אין התראות חדשות.", view.FindControl<TextBlock>("DrawerInboxEmpty")!.Text);
+                var inbox = view.FindControl<InboxPanel>("InboxPanel")!;
+                Assert.Equal("התראות", inbox.Title);
+                Assert.Equal("אין התראות חדשות.", inbox.FindControl<TextBlock>("NotificationEmpty")!.Text);
                 var card = notifications.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Sheet");
                 var cardBounds = new Rect(card.Bounds.Size).TransformToAABB(card.TransformToVisual(view)!.Value);
                 Assert.True(cardBounds.Left >= shell.DrawerWidth);
@@ -113,8 +117,8 @@ public sealed class MobileLocalizationTests
                     IsPatch = true, Inbox = new(0, 0, []) { RunningCount = 2, PausedCount = 1 }
                 });
                 Assert.Contains("2 פעילים · 1 מושהים", shell.DrawerInboxName);
-                Assert.Equal("השהה את כל הצ׳אטים", view.FindControl<TextBlock>("InboxPauseAllLabel")!.Text);
-                Assert.Equal("המשך את כל הצ׳אטים", view.FindControl<TextBlock>("InboxResumeAllLabel")!.Text);
+                Assert.Equal("השהה את כל הצ׳אטים", AutomationProperties.GetName(inbox.FindControl<Button>("InboxPauseAllButton")!));
+                Assert.Equal("המשך את כל הצ׳אטים", AutomationProperties.GetName(inbox.FindControl<Button>("InboxResumeAllButton")!));
                 Assert.False(shell.ShowPauseAllChats || shell.ShowResumeAllChats); // No bulk command advertised.
             }
             finally
@@ -167,7 +171,7 @@ public sealed class MobileLocalizationTests
                 shell.OpenMyLumiSetupCommand.Execute(null);
                 Dispatcher.UIThread.RunJobs();
                 var setup = view.GetVisualDescendants().OfType<MobileMyLumiSetupView>().Single();
-                Assert.Equal(hello, setup.GetVisualDescendants().OfType<Button>().Single(item => item.Name == "MyLumiSetupSave").Content);
+                Assert.Equal(hello, AutomationProperties.GetName(setup.GetVisualDescendants().OfType<Button>().Single(item => item.Name == "MyLumiSetupSave")));
                 Assert.Contains(setup.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == manners);
                 Assert.Equal(direction, setup.FlowDirection);
                 Assert.Equal("Nova", setup.GetVisualDescendants().OfType<TextBox>().Single(item => item.Name == "MyLumiNameBox").Text);
@@ -245,6 +249,7 @@ public sealed class MobileLocalizationTests
             store.Settings.Language = language;
             await using var shell = new MobileShellViewModel(store: store, post: action => action());
             var view = new MobileSettingsView { DataContext = shell };
+            view.EnsureInitialized();
             var window = new Window { Width = 412, Height = 892, Content = view };
             try
             {
@@ -385,7 +390,7 @@ public sealed class MobileLocalizationTests
             {
                 window.Show();
                 Dispatcher.UIThread.RunJobs();
-                var rows = view.FindControl<ItemsControl>("QueuedMessageItems")!;
+                var rows = view.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "QueuedSendsList");
                 Assert.True(rows.IsEffectivelyVisible);
                 Assert.Equal(direction, rows.FlowDirection);
                 Assert.Equal(title, Avalonia.Automation.AutomationProperties.GetName(rows));
@@ -748,7 +753,7 @@ public sealed class MobileLocalizationTests
         Assert.False(reopened.LanguageRestartRequired);
         Assert.Equal("חיבור הטלפון", reopened.Connect.PairActionText);
         Assert.Equal("כל השיחות", reopened.ProjectSwitcherTitle);
-        Assert.Equal("לא נקראו", reopened.PickerStatuses.Single(item => item.Status == ChatFilterStatus.Unread).Name);
+        Assert.Equal("לא נקראו", ChatSessionStrings.FilterStatus(ChatFilterStatus.Unread));
         Assert.Contains("כישורים", reopened.Library.SectionNames);
         Assert.Equal("גבוה", MobileChatViewModel.EffortDisplay("high"));
         Assert.Equal("ברירת מחדל", MobileChatViewModel.ContextDisplay("Default"));
@@ -792,30 +797,17 @@ public sealed class MobileLocalizationTests
         {
             Id = "wake-fallback", Kind = RemoteProtocol.ItemKinds.User, Text = ""
         });
-        Assert.Equal("משימה ברקע", fallback.Details.JobName);
-        Assert.Equal("התקבל אות הפעלה.", fallback.Details.WakeSignal);
+        Assert.Equal("משימת רקע", fallback.JobName);
+        Assert.Equal("התקבל אות השכמה.", fallback.BodyText);
 
         using var named = new JobWakeItemViewModel(new RemoteTranscriptItem
         {
             Id = "wake-named", Kind = RemoteProtocol.ItemKinds.User,
             Author = "Lumi Job - Keep my English job name", Text = ""
         });
-        Assert.Equal("Keep my English job name", named.Details.JobName);
+        Assert.Equal("Keep my English job name", named.JobName);
     }
 
-    [Theory]
-    [InlineData("Modified", "שונה")]
-    [InlineData("Submodule", "תת־מודול")]
-    [InlineData("Conflicted", "התנגשות")]
-    [InlineData("future-kind", "future-kind")]
-    public void GitKindDisplayDoesNotChangeTheWireValue(string kind, string expected)
-    {
-        using var cultures = new CultureScope();
-        ChatSessionStrings.Load("he");
-        var file = new RemoteGitFile { Kind = kind };
-        Assert.Equal(expected, MobileChatViewModel.GitKindDisplay(file.Kind));
-        Assert.Equal(kind, file.Kind);
-    }
 
     [Theory]
     [InlineData("en", "The request was declined", "This invitation has expired")]

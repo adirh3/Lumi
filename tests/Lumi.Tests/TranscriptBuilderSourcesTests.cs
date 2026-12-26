@@ -72,7 +72,7 @@ public sealed class TranscriptBuilderSourcesTests
         Assert.Same(assistantItem, Assert.Single(Assert.Single(liveTurns).Items));
         Assert.True(assistantItem.HasSources);
         Assert.Single(assistantItem.Sources);
-        Assert.False(string.IsNullOrWhiteSpace(assistantItem.SourcesLabel));
+        Assert.False(string.IsNullOrWhiteSpace(assistantItem.DisplaySourcesSection?.Label));
     }
 
     [Fact]

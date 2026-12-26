@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -13,10 +14,12 @@ using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using StrataTheme.Controls;
+using TaskPreview = Lumi.Remote.Protocol.TaskPreview;
 
 namespace Lumi.ViewModels;
 
@@ -73,7 +76,7 @@ public abstract partial class TranscriptItem : ObservableObject
 
 // ── User message ─────────────────────────────────────
 
-public partial class UserMessageItem : TranscriptItem
+public partial class UserMessageItem : TranscriptItem, IUserMessage
 {
     private readonly ChatMessageViewModel _source;
     private readonly Action<ChatMessage>? _beginEditAction;
@@ -120,14 +123,9 @@ public partial class UserMessageItem : TranscriptItem
     /// <summary>What this message replies to, when it was sent as a reply.</summary>
     public MessageReply? Reply => _source.Message.ReplyTo;
     public bool HasReply => Reply is { Quote.Length: > 0 };
-    public string ReplyAuthor => Reply?.Author ?? Loc.Author_Lumi;
-    public string ReplyPreview => MessageReplyFormatter.BuildPreview(Reply);
 
     /// <summary>Non-null only for replies, so the quote block is built only for messages that have one.</summary>
-    public UserMessageItem? DisplayReply => HasReply ? this : null;
-
-    /// <summary>Scrolls to the replied-to message and highlights the quoted text.</summary>
-    public IRelayCommand OpenReplySourceCommand { get; }
+    public ReplyQuoteItem? DisplayReply { get; }
 
     /// <summary>A message sent with comments alone has no text of its own.</summary>
     public bool HasContent => !string.IsNullOrWhiteSpace(Content);
@@ -147,6 +145,18 @@ public partial class UserMessageItem : TranscriptItem
     public List<RunOptionChipItem> RunOptions { get; }
     public bool HasRunOptions => RunOptions.Count > 0;
     public List<RunOptionChipItem>? DisplayRunOptions => HasRunOptions ? RunOptions : null;
+
+    IReplyQuote? IUserMessage.DisplayReply => DisplayReply;
+    IEnumerable? IUserMessage.DisplayComments => DisplayComments;
+    IEnumerable? IUserMessage.DisplayAttachments => DisplayAttachments;
+    IEnumerable? IUserMessage.DisplayReferencedChats => DisplayReferencedChats;
+    IEnumerable? IUserMessage.DisplaySkills => DisplaySkills;
+    IEnumerable? IUserMessage.DisplayRunOptions => DisplayRunOptions;
+    ICommand? IUserMessage.BeginEditCommand => BeginEditCommand;
+    ICommand? IUserMessage.ResendCommand => ResendCommand;
+    ICommand? IUserMessage.SendNowCommand => SendNowCommand;
+    ISentState IUserMessage.Source => Source;
+    bool IUserMessage.CanFork => true;
 
     public UserMessageItem(
         ChatMessageViewModel source,
@@ -183,11 +193,8 @@ public partial class UserMessageItem : TranscriptItem
         ResendCommand = new RelayCommand(ResendFromMessage);
         SendNowCommand = new AsyncRelayCommand(
             () => sendSteeredNowAsync?.Invoke(_source) ?? Task.CompletedTask);
-        OpenReplySourceCommand = new RelayCommand(() =>
-        {
-            if (Reply is { } reply)
-                openReplySourceAction?.Invoke(reply);
-        });
+        if (HasReply)
+            DisplayReply = new ReplyQuoteItem(Reply!, () => openReplySourceAction?.Invoke(Reply!));
         Comments = source.Message.Comments?
             .Where(static comment => !string.IsNullOrWhiteSpace(comment.Quote))
             .Select(comment => new SentCommentItem(comment, () =>
@@ -224,10 +231,18 @@ public partial class UserMessageItem : TranscriptItem
     }
 }
 
+/// <summary>What a message replies to. Opening it scrolls to the answer and highlights the quoted text.</summary>
+public sealed class ReplyQuoteItem(MessageReply reply, Action openSource) : IReplyQuote
+{
+    public string ReplyAuthor => reply.Author ?? Loc.Author_Lumi;
+    public string ReplyPreview => MessageReplyFormatter.BuildPreview(reply);
+    public ICommand OpenReplySourceCommand { get; } = new RelayCommand(openSource);
+}
+
 // ── Comment sent with a message (clickable; opens its excerpt) ──
 
 /// <summary>A comment a user message was sent with: its excerpt on one line and what the user wrote.</summary>
-public partial class SentCommentItem
+public partial class SentCommentItem : ISentComment
 {
     private readonly Action _openAction;
 
@@ -241,6 +256,7 @@ public partial class SentCommentItem
     public string QuotePreview { get; }
     public string Text { get; }
     public bool HasText => Text.Length > 0;
+    ICommand? ISentComment.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open() => _openAction();
@@ -252,7 +268,7 @@ public partial class SentCommentItem
 /// A loaded-skill chip shown under a message. Clicking it opens the skill's
 /// markdown in the preview island (same surface used for plans).
 /// </summary>
-public partial class SkillChipItem
+public partial class SkillChipItem : ISkillChip
 {
     private readonly Action? _openAction;
 
@@ -266,6 +282,8 @@ public partial class SkillChipItem
         _openAction = openAction;
     }
 
+    ICommand? ISkillChip.OpenCommand => OpenCommand;
+
     [RelayCommand]
     private void Open() => _openAction?.Invoke();
 }
@@ -276,9 +294,10 @@ public partial class SkillChipItem
 /// A turn-level item that renders a single skill chip inline, at the point in the
 /// conversation where the skill was loaded (e.g. via a fetch_skill tool call).
 /// </summary>
-public sealed class SkillLoadedItem : TranscriptItem
+public sealed class SkillLoadedItem : TranscriptItem, IChipRow
 {
     public SkillChipItem Chip { get; }
+    object IChipRow.Chip => Chip;
 
     public SkillLoadedItem(SkillChipItem chip, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("skill-loaded"))
@@ -295,7 +314,7 @@ public sealed class SkillLoadedItem : TranscriptItem
 /// Rendered as a first-class transcript pill (like a loaded-skill chip), so the
 /// affordance is always visible instead of buried inside the tool-call group.
 /// </summary>
-public partial class LinkedChatChipItem
+public partial class LinkedChatChipItem : IChatChip
 {
     private readonly Action? _openAction;
 
@@ -309,12 +328,14 @@ public partial class LinkedChatChipItem
         _openAction = openAction;
     }
 
+    ICommand? IChatChip.OpenCommand => OpenCommand;
+
     [RelayCommand]
     private void Open() => _openAction?.Invoke();
 }
 
 /// <summary>A Strategy option pill shown on a sent user message (Autopilot, Parallel, Research).</summary>
-public sealed record RunOptionChipItem(string Label, string IconKey)
+public sealed record RunOptionChipItem(string Label, string IconKey) : IRunOptionChip
 {
     public static List<RunOptionChipItem> FromOptions(ChatRunOptions options)
     {
@@ -344,9 +365,10 @@ public readonly record struct ForkOrigin(Guid ChatId, string? Title, bool FromMe
 /// A turn-level item that renders a single linked-chat chip inline, at the point
 /// where Lumi orchestrated (created/messaged) another chat. Mirrors <see cref="SkillLoadedItem"/>.
 /// </summary>
-public sealed class LinkedChatItem : TranscriptItem
+public sealed class LinkedChatItem : TranscriptItem, IChipRow
 {
     public LinkedChatChipItem Chip { get; }
+    object IChipRow.Chip => Chip;
 
     public LinkedChatItem(LinkedChatChipItem chip, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("linked-chat"))
@@ -357,62 +379,31 @@ public sealed class LinkedChatItem : TranscriptItem
 
 // ── Background job wake event ──────────────────────────
 
-/// <summary>What woke the chat, read from how <see cref="BackgroundJobService"/> words its trigger.</summary>
-public enum JobWakeKind
-{
-    Other,
-    Scheduled,
-    RunManually,
-    Script,
-    ChatEvent,
-}
-
 /// <summary>
 /// A background job's wake, the opening of the turn it started: which job, why it ran (its schedule,
 /// a wake script's result or another chat's event) in words rather than the trigger text the model
 /// reads, and, opened, the job's instructions, the script's output and its run times.
 /// </summary>
-public sealed partial class JobWakeItem : TranscriptItem
+public sealed partial class JobWakeItem : TranscriptItem, IJobWake
 {
-    private static readonly Regex ChatEventPattern = new(
-        "^Chat event '(?<event>[^'\\r\\n]*)' occurred in source chat \"(?<title>[^\\r\\n]*)\" \\((?<id>[0-9a-fA-F-]{36})\\)",
-        RegexOptions.Multiline | RegexOptions.CultureInvariant);
-    private static readonly string[] ScriptOutputHeaders = ["Runner:", "Exit code:", "Started:", "Completed:"];
-
+    private readonly JobWakeWords _words;
     private readonly Action<string>? _openJob;
     private readonly Action<Guid>? _openChat;
 
     [ObservableProperty]
     private bool _isExpanded;
 
-    public JobWakeKind Kind { get; }
+    public JobWakeKind Kind => _words.Kind;
     public string JobName { get; }
     public string TimestampText { get; }
     public string Instructions { get; }
-    public string WakeSignal { get; }
-    public string ExitCode { get; }
-    public string StartedText { get; }
-    public string CompletedText { get; }
-    public string OutputText { get; }
-
-    /// <summary>Why the job ran, in a few words: "Scheduled run", "“Docs” finished".</summary>
-    public string ReasonText { get; }
-
-    /// <summary>What a wake script said when it woke the chat; empty for triggers that say nothing of their own.</summary>
-    public string BodyText { get; }
-
-    /// <summary>How long a wake script ran before it woke the chat, such as "ran 2m 14s".</summary>
-    public string DurationText { get; }
-
-    /// <summary>When the script ran, such as "PowerShell · 09:12:03 – 09:14:17".</summary>
-    public string RunText { get; }
-
-    /// <summary>The script's output without the runner, exit code and times shown above it.</summary>
-    public string DisplayOutput { get; }
-
-    /// <summary>The chat whose event woke this one, when a chat event did.</summary>
-    public Guid? SourceChatId { get; }
-    public string SourceChatTitle { get; }
+    public string ReasonText => _words.Reason;
+    public string BodyText => _words.Body;
+    public string DurationText => _words.Duration;
+    public string RunText => _words.Run;
+    public string DisplayOutput => _words.Output;
+    public Guid? SourceChatId => _words.SourceChatId;
+    public string SourceChatTitle => _words.SourceChatTitle;
 
     public bool IsScheduled => Kind is JobWakeKind.Scheduled or JobWakeKind.RunManually;
     public bool IsScript => Kind == JobWakeKind.Script;
@@ -426,7 +417,7 @@ public sealed partial class JobWakeItem : TranscriptItem
 
     /// <summary>The status row's run is still checking.</summary>
     public bool IsChecking { get; }
-    public bool IsFailed { get; }
+    public bool IsFailed => _words.IsFailed;
     public bool HasTimestamp => TimestampText.Length > 0;
     public bool HasBody => BodyText.Length > 0;
     public bool HasDuration => DurationText.Length > 0;
@@ -436,6 +427,9 @@ public sealed partial class JobWakeItem : TranscriptItem
     public bool CanOpenSourceChat => SourceChatId is not null && _openChat is not null;
     public bool CanOpenJob => _openJob is not null;
     public bool HasActions => CanOpenSourceChat || CanOpenJob;
+    ICommand IJobWake.ToggleExpandedCommand => ToggleExpandedCommand;
+    ICommand? IJobWake.OpenSourceChatCommand => OpenSourceChatCommand;
+    ICommand? IJobWake.OpenJobCommand => OpenJobCommand;
 
     internal JobWakeItem(
         ChatMessageViewModel source,
@@ -452,123 +446,19 @@ public sealed partial class JobWakeItem : TranscriptItem
             source.Content,
             fallbackJobName: Loc.Jobs_WakeFallbackName,
             fallbackWakeSignal: Loc.Jobs_WakeFallbackSignal);
+        _words = new JobWakeWords(
+            new JobWakeSignal(source.Content ?? "", details.WakeSignal, details.ExitCode,
+                details.StartedText, details.CompletedText, details.OutputText),
+            statusRow is { } row ? new JobWakeStatus(row.Status, row.IsPending, row.At, row.RunCount) : null);
         SearchText = TranscriptSearchText.JobWake(details);
         JobName = details.JobName;
-        TimestampText = showTimestamps ? source.TimestampText : "";
         Instructions = details.Instructions;
-        WakeSignal = details.WakeSignal;
-        ExitCode = details.ExitCode;
-        StartedText = details.StartedText;
-        CompletedText = details.CompletedText;
-        OutputText = details.OutputText;
-        SourceChatTitle = "";
-        BodyText = "";
-        DurationText = "";
-        RunText = "";
-        DisplayOutput = OutputText.Trim();
-
-        var chatEvent = ChatEventPattern.Match(source.Content ?? "");
-        if (ExitCode.Length > 0)
-        {
-            Kind = JobWakeKind.Script;
-            IsFailed = ExitCode != "0";
-            ReasonText = IsFailed
-                ? Loc.Get(nameof(Loc.JobWake_ScriptFailed), ExitCode)
-                : Loc.JobWake_ScriptFinished;
-            // A script that wrote nothing, or wrote JSON, is described by its output rather than quoted.
-            BodyText = WakeSignal.StartsWith('{') || WakeSignal.StartsWith('[')
-                      || WakeSignal.StartsWith("The script did not write output", StringComparison.Ordinal)
-                ? ""
-                : WakeSignal;
-            var started = ParseRunTime(StartedText);
-            var completed = ParseRunTime(CompletedText);
-            if (started is { } from && completed is { } to && to >= from)
-                DurationText = Loc.Get(nameof(Loc.JobWake_RanFor), TranscriptBuilder.FormatWorkDuration(to - from));
-            DisplayOutput = WithoutScriptHeaders(OutputText, out var runner);
-            // A failed script is best told by its error, unless it wrote a message of its own.
-            if (IsFailed
-                && FirstLineAfter(DisplayOutput, "stderr:") is { Length: > 0 } error
-                && (BodyText.Length == 0 || BodyText == FirstLineAfter(DisplayOutput, "stdout:")))
-            {
-                BodyText = error;
-            }
-
-            // Output written only to stdout needs no stream label.
-            if (DisplayOutput.StartsWith("stdout:\n", StringComparison.Ordinal)
-                && !DisplayOutput.Contains("\nstderr:", StringComparison.Ordinal))
-            {
-                DisplayOutput = DisplayOutput["stdout:\n".Length..].Trim();
-            }
-
-            RunText = string.Join(" · ", new[]
-            {
-                runner,
-                StartedText.Length > 0 || CompletedText.Length > 0
-                    ? $"{FormatRunTime(started, StartedText)} – {FormatRunTime(completed, CompletedText)}".Trim(' ', '–')
-                    : "",
-            }.Where(static part => part.Length > 0));
-        }
-        else if (WakeSignal.StartsWith(BackgroundJobService.ScheduledRunContextPrefix, StringComparison.Ordinal))
-        {
-            Kind = JobWakeKind.Scheduled;
-            ReasonText = Loc.JobWake_Scheduled;
-        }
-        else if (WakeSignal.StartsWith(BackgroundJobService.ManualChatEventRunContextPrefix, StringComparison.Ordinal))
-        {
-            Kind = JobWakeKind.RunManually;
-            ReasonText = Loc.JobWake_RunManually;
-        }
-        else if (chatEvent.Success)
-        {
-            Kind = JobWakeKind.ChatEvent;
-            SourceChatTitle = chatEvent.Groups["title"].Value.Trim();
-            if (Guid.TryParse(chatEvent.Groups["id"].Value, out var sourceChatId))
-                SourceChatId = sourceChatId;
-            var title = SourceChatTitle.Length > 0 ? SourceChatTitle : Loc.Sidebar_NewChat;
-            ReasonText = Loc.Get(chatEvent.Groups["event"].Value switch
-            {
-                ChatLifecycleEventTypes.Idle => nameof(Loc.JobWake_EventIdle),
-                ChatLifecycleEventTypes.TurnStart => nameof(Loc.JobWake_EventTurnStart),
-                ChatLifecycleEventTypes.TurnEnd => nameof(Loc.JobWake_EventTurnEnd),
-                ChatLifecycleEventTypes.Error => nameof(Loc.JobWake_EventError),
-                ChatLifecycleEventTypes.Aborted => nameof(Loc.JobWake_EventAborted),
-                _ => nameof(Loc.JobWake_EventOther),
-            }, title);
-        }
-        else
-        {
-            Kind = JobWakeKind.Other;
-            ReasonText = Loc.Jobs_ChatWakeEyebrow;
-            BodyText = WakeSignal;
-        }
-
-        if (statusRow is { } row)
-        {
-            IsStatusLine = true;
-            IsChecking = row.IsPending;
-            IsFailed = false;
-            // The row says when it checked; the wake's own time would only repeat it.
-            TimestampText = "";
-            ReasonText = row.IsPending
-                ? Loc.JobWake_StatusLineChecking
-                : Loc.Get(nameof(Loc.JobWake_StatusLineChecked), FormatCheckedAt(row.At));
-            BodyText = !string.IsNullOrWhiteSpace(row.Status)
-                ? row.Status
-                : row.IsPending ? "" : Loc.Get(nameof(Loc.JobWake_StatusLineNoStatus));
-            DurationText = row.RunCount > 1
-                ? Loc.Get(nameof(Loc.JobWake_StatusLineQuietRuns), row.RunCount)
-                : "";
-            if (BodyText.Length > 0)
-                SearchText = string.IsNullOrEmpty(SearchText) ? BodyText : SearchText + "\n" + BodyText;
-        }
-    }
-
-    private static string FormatCheckedAt(DateTimeOffset checkedAt)
-    {
-        var local = checkedAt.ToLocalTime();
-        return local.Date == DateTimeOffset.Now.Date
-            ? local.ToString("t", CultureInfo.CurrentCulture)
-            : local.ToString("g", CultureInfo.CurrentCulture);
+        IsStatusLine = statusRow is not null;
+        IsChecking = statusRow is { IsPending: true };
+        // The status row says when it checked; the wake's own time would only repeat it.
+        TimestampText = showTimestamps && !IsStatusLine ? source.TimestampText : "";
+        if (IsStatusLine && HasBody)
+            SearchText = string.IsNullOrEmpty(SearchText) ? BodyText : SearchText + "\n" + BodyText;
     }
 
     public static bool IsJobWakeMessage(ChatMessageViewModel source)
@@ -590,59 +480,11 @@ public sealed partial class JobWakeItem : TranscriptItem
         if (SourceChatId is { } chatId)
             _openChat?.Invoke(chatId);
     }
-
-    private static DateTimeOffset? ParseRunTime(string text)
-        => DateTimeOffset.TryParseExact(text, "yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture,
-            DateTimeStyles.None, out var value)
-            ? value
-            : null;
-
-    private static string FormatRunTime(DateTimeOffset? time, string text)
-        => time?.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? text;
-
-    /// <summary>
-    /// The output a wake script printed, without the runner, exit code and times its wake lists first
-    /// (<see cref="BackgroundJobService"/>'s script output), which the card already shows.
-    /// </summary>
-    private static string WithoutScriptHeaders(string output, out string runner)
-    {
-        runner = "";
-        output = output.Replace("\r\n", "\n");
-        // A JSON wake without a message of its own carries its output twice; show it once.
-        var repeat = output.IndexOf("\nFull script output:", StringComparison.OrdinalIgnoreCase);
-        if (repeat >= 0)
-            output = output[..repeat];
-
-        var lines = output.Split('\n');
-        var start = 0;
-        while (start < lines.Length)
-        {
-            var line = lines[start].Trim();
-            var header = ScriptOutputHeaders.FirstOrDefault(prefix => line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
-            if (header is null)
-                break;
-            if (header == "Runner:")
-                runner = line[header.Length..].Trim();
-            start++;
-        }
-
-        return string.Join('\n', lines[start..]).Trim();
-    }
-
-    /// <summary>The first line written under <paramref name="header"/> ("stdout:", "stderr:") in a script's output.</summary>
-    private static string FirstLineAfter(string output, string header)
-    {
-        var lines = output.Split('\n');
-        var at = Array.FindIndex(lines, line => line.Trim() == header);
-        return at < 0
-            ? ""
-            : lines.Skip(at + 1).Select(static line => line.Trim()).FirstOrDefault(static line => line.Length > 0) ?? "";
-    }
 }
 
 // ── Assistant message ────────────────────────────────
 
-public partial class AssistantMessageItem : TranscriptItem
+public partial class AssistantMessageItem : TranscriptItem, IInteractiveAnswer
 {
     private readonly ChatMessageViewModel _source;
     private readonly Action<SkillReference>? _openSkillAction;
@@ -689,10 +531,9 @@ public partial class AssistantMessageItem : TranscriptItem
     [ObservableProperty] private bool _hasSkills;
     [ObservableProperty] private bool _hasFileAttachments;
     [ObservableProperty] private bool _hasSources;
-    [ObservableProperty] private string _sourcesLabel = "";
 
-    /// <summary>The sites the sources came from, at a glance: "rtings.com, lg.com +5".</summary>
-    [ObservableProperty] private string? _sourcesDomains;
+    /// <summary>The sources as the answer lists them; null for none, so the card is built only for answers that have them.</summary>
+    [ObservableProperty] private AnswerSources? _displaySourcesSection;
 
     partial void OnContentChanged(string value) => IsItemVisible = HasFileAttachments || !string.IsNullOrWhiteSpace(value);
 
@@ -702,7 +543,6 @@ public partial class AssistantMessageItem : TranscriptItem
         IsItemVisible = value || !string.IsNullOrWhiteSpace(Content);
         OnPropertyChanged(nameof(DisplayFileAttachments));
     }
-    partial void OnHasSourcesChanged(bool value) => OnPropertyChanged(nameof(DisplaySourcesSection));
 
     public string? Author => _source.Author;
     public string HeaderLabel => string.IsNullOrWhiteSpace(ModelName) ? Loc.Chat_ModelNotRecorded : ModelName;
@@ -719,7 +559,6 @@ public partial class AssistantMessageItem : TranscriptItem
     public ObservableCollection<SourceItem> Sources { get; } = [];
     public ObservableCollection<SkillChipItem>? DisplaySkills => HasSkills ? SkillChips : null;
     public ObservableCollection<FileAttachmentItem>? DisplayFileAttachments => HasFileAttachments ? FileAttachments : null;
-    public AssistantMessageItem? DisplaySourcesSection => HasSources ? this : null;
 
     public AssistantMessageItem(ChatMessageViewModel source, bool showTimestamps, Action<SkillReference>? openSkillAction = null)
         : base($"message:assistant:{source.Message.Id}")
@@ -818,27 +657,13 @@ public partial class AssistantMessageItem : TranscriptItem
         foreach (var src in _source.Message.Sources)
             Sources.Add(new SourceItem(src));
         HasSources = Sources.Count > 0;
-        SourcesLabel = Sources.Count == 1 ? Loc.Sources_One : string.Format(Loc.Sources_N, Sources.Count);
-        SourcesDomains = SummarizeDomains(Sources.Select(static source => source.Domain));
-    }
-
-    /// <summary>The first two distinct sites, and how many more there are.</summary>
-    internal static string? SummarizeDomains(IEnumerable<string> domains)
-    {
-        var distinct = domains.Where(static domain => !string.IsNullOrWhiteSpace(domain))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        if (distinct.Count == 0)
-            return null;
-
-        var shown = string.Join(", ", distinct.Take(2));
-        return distinct.Count > 2 ? $"{shown} +{distinct.Count - 2}" : shown;
+        DisplaySourcesSection = HasSources ? new AnswerSources([.. Sources]) : null;
     }
 }
 
 // ── Error message ────────────────────────────────────
 
-public partial class ErrorMessageItem : TranscriptItem
+public partial class ErrorMessageItem : TranscriptItem, IErrorMessage
 {
     [ObservableProperty] private string _content;
     [ObservableProperty] private string _timestampText;
@@ -870,7 +695,7 @@ public partial class ErrorMessageItem : TranscriptItem
 
 // ── Reasoning block ──────────────────────────────────
 
-public partial class ReasoningItem : TranscriptItem
+public partial class ReasoningItem : TranscriptItem, IReasoning
 {
     private const int SummaryMaxLength = 180;
 
@@ -1011,7 +836,7 @@ public partial class ReasoningItem : TranscriptItem
 
 // ── Tool group (collapsible container of tool calls) ─
 
-public partial class ToolGroupItem : TranscriptItem
+public partial class ToolGroupItem : TranscriptItem, IToolGroup
 {
     private bool _hasRunningBackgroundShell;
     private bool _isBackgroundExpanded;
@@ -1033,6 +858,9 @@ public partial class ToolGroupItem : TranscriptItem
     [ObservableProperty] private bool _hasFailures;
 
     public ObservableCollection<ToolCallItemBase> ToolCalls { get; } = [];
+    IEnumerable IToolGroup.ToolCalls => ToolCalls;
+    IEnumerable IToolGroup.ActivityPreview => ActivityPreview;
+    object? IToolGroup.SingleTool => SingleTool;
     // A plan's header represents its steps, not a single tool invocation.
     public bool IsSingleTool => ToolCalls.Count == 1 && ToolCalls[0] is not TodoProgressItem;
     public ToolCallItemBase? SingleTool => IsSingleTool ? ToolCalls[0] : null;
@@ -1134,8 +962,10 @@ public sealed record ToolActivityPreviewItem(
     string? Detail,
     string IconKey = TranscriptIcons.Tool,
     IReadOnlyList<PlanStepItem>? Steps = null,
-    DateTimeOffset? RunningSince = null)
+    DateTimeOffset? RunningSince = null) : IActivityPreview
 {
+    IEnumerable? IActivityPreview.Steps => Steps;
+
     /// <summary>The detail is a command line, set in the console's typeface.</summary>
     public bool IsCommand => IconKey == TranscriptIcons.Terminal;
 
@@ -1145,7 +975,7 @@ public sealed record ToolActivityPreviewItem(
 
 // ── Single tool (flattened — rendered as StrataThink pill) ─
 
-public partial class SingleToolItem : TranscriptItem
+public partial class SingleToolItem : TranscriptItem, ISingleTool
 {
     public ToolCallItemBase Inner { get; }
     private readonly ChatMessageViewModel? _source;
@@ -1259,6 +1089,8 @@ public partial class SingleToolItem : TranscriptItem
 
     /// <summary>A lone image step: opened, it shows the images it created.</summary>
     public ImageGenerationToolItem? ImageStep => Inner as ImageGenerationToolItem;
+    IImageStep? ISingleTool.ImageStep => ImageStep;
+    IPlan? ISingleTool.Plan => Plan;
     public ICommand? ShowDiffCommand => Inner is ToolCallItem tc ? tc.ShowDiffCommand : null;
     public ICommand? HeaderCommand => Inner is ToolCallItem tc ? tc.HeaderCommand : null;
 
@@ -1305,12 +1137,8 @@ public abstract partial class ToolCallItemBase : ObservableObject
 
 // ── Subagent card (standalone turn-level item) ─────────
 
-public partial class SubagentToolCallItem : TranscriptItem
+public partial class SubagentToolCallItem : TranscriptItem, IRunningAgent, IAgentRunBrief
 {
-    /// <summary>A task longer than this folds to its opening lines on the run page.</summary>
-    private const int PromptFoldLength = 320;
-    private const int PromptFoldLines = 5;
-    private const int PromptPreviewMaxLength = 1200;
 
     [ObservableProperty] private string _displayName;
     [ObservableProperty] private string? _taskDescription;
@@ -1400,12 +1228,10 @@ public partial class SubagentToolCallItem : TranscriptItem
     /// The task with its markdown markers removed, for the run page's folded preview. Bounded, so a
     /// multi-page prompt costs a few lines of plain text until the reader asks for the rest.
     /// </summary>
-    public string PromptPreview => _promptPreview ??= BuildPromptPreview(Prompt);
+    public string PromptPreview => _promptPreview ??= TaskPreview.Of(Prompt);
 
     /// <summary>True when the task is long enough that the run page folds it.</summary>
-    public bool IsPromptLong
-        => Prompt is { } prompt
-           && (prompt.Length > PromptFoldLength || prompt.AsSpan().Count('\n') >= PromptFoldLines);
+    public bool IsPromptLong => TaskPreview.IsLong(Prompt);
 
     /// <summary>
     /// The task rendered as markdown: always for a short task, and for a long one only once it is
@@ -1541,19 +1367,6 @@ public partial class SubagentToolCallItem : TranscriptItem
             : local.ToString("MMM d, HH:mm", Loc.Culture);
     }
 
-    private static string BuildPromptPreview(string? prompt)
-    {
-        if (string.IsNullOrWhiteSpace(prompt))
-            return "";
-
-        var source = prompt.Length > PromptPreviewMaxLength * 2 ? prompt[..(PromptPreviewMaxLength * 2)] : prompt;
-        var lines = MessageReplyFormatter.StripMarkdown(source)
-            .Split('\n')
-            .Select(static line => line.Trim())
-            .Where(static line => line.Length > 0);
-        var preview = string.Join("\n", lines);
-        return preview.Length > PromptPreviewMaxLength ? preview[..PromptPreviewMaxLength] : preview;
-    }
 
     partial void OnDisplayNameChanged(string value)
     {
@@ -1607,8 +1420,12 @@ public partial class SubagentToolCallItem : TranscriptItem
     [RelayCommand]
     private void OpenRun() => OpenRunAction?.Invoke(this);
 
+    ICommand? IAgentRun.OpenRunCommand => OpenRunCommand;
+
     [RelayCommand]
     private void TogglePrompt() => IsPromptExpanded = !IsPromptExpanded;
+
+    ICommand IAgentRunBrief.TogglePromptCommand => TogglePromptCommand;
 
     // ── Run content ───────────────────────────────────────
 
@@ -1694,7 +1511,7 @@ public partial class SubagentToolCallItem : TranscriptItem
 /// scannable card with an aggregate header, instead of stacking disconnected agent cards.
 /// Only created when 2+ sub-agents run back-to-back; a lone sub-agent stays a standalone card.
 /// </summary>
-public partial class SubagentGroupItem : TranscriptItem
+public partial class SubagentGroupItem : TranscriptItem, IAgentGroup
 {
     [ObservableProperty] private string _headerLabel = "";
     [ObservableProperty] private string? _meta;
@@ -1707,6 +1524,7 @@ public partial class SubagentGroupItem : TranscriptItem
     [ObservableProperty] private int _failedCount;
 
     public ObservableCollection<SubagentToolCallItem> Subagents { get; } = [];
+    IEnumerable IAgentGroup.Subagents => Subagents;
 
     public int Count => Subagents.Count;
     public bool IsGrouped => Subagents.Count >= 2;
@@ -1778,7 +1596,7 @@ public partial class SubagentGroupItem : TranscriptItem
 
 // ── Regular tool call ────────────────────────────────
 
-public partial class ToolCallItem : ToolCallItemBase
+public partial class ToolCallItem : ToolCallItemBase, IToolCall
 {
     [ObservableProperty] private string _toolName;
     [ObservableProperty]
@@ -1859,6 +1677,8 @@ public partial class ToolCallItem : ToolCallItemBase
         set => _headerCommand = value;
     }
 
+    ICommand? IToolCall.ShowDiffCommand => ShowDiffCommand;
+
     public ToolCallItem(string toolName, StrataAiToolCallStatus status, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("tool"))
     {
@@ -1887,11 +1707,12 @@ public partial class ToolCallItem : ToolCallItemBase
 /// An <c>image_generation</c> step: its row like any step, then the images it saved as thumbnails. The step
 /// keeps them in the work trail; the model shows the ones meant for the user in its reply.
 /// </summary>
-public partial class ImageGenerationToolItem : ToolCallItem
+public partial class ImageGenerationToolItem : ToolCallItem, IImageStep
 {
     private Action<string>? _preview;
 
     public ObservableCollection<GeneratedImageItem> Images { get; } = [];
+    IEnumerable IImageStep.Images => Images;
 
     [ObservableProperty] private bool _hasImages;
 
@@ -1985,7 +1806,7 @@ public sealed partial class GeneratedImageItem : ObservableObject
 
 // ── Terminal preview (powershell output) ─────────────
 
-public partial class TerminalPreviewItem : ToolCallItemBase
+public partial class TerminalPreviewItem : ToolCallItemBase, ITerminalStep
 {
     private readonly string _runningToolName;
     [ObservableProperty] private string _toolName;
@@ -2060,7 +1881,7 @@ public partial class TerminalPreviewItem : ToolCallItemBase
 
 // ── Todo progress (inside tool group) ────────────────
 
-public partial class TodoProgressItem : ToolCallItemBase
+public partial class TodoProgressItem : ToolCallItemBase, IPlan
 {
     [ObservableProperty] private string _toolName;
     [ObservableProperty] private StrataAiToolCallStatus _status;
@@ -2068,6 +1889,7 @@ public partial class TodoProgressItem : ToolCallItemBase
 
     /// <summary>The plan's steps, as its card lists them.</summary>
     [ObservableProperty] private IReadOnlyList<PlanStepItem> _steps = [];
+    IEnumerable IPlan.Steps => Steps;
 
     public TodoProgressItem(string toolName, StrataAiToolCallStatus status, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("todo"))
@@ -2123,7 +1945,7 @@ public partial class TodoProgressItem : ToolCallItemBase
 }
 
 /// <summary>One step of a plan: done, being worked on, failed, blocked, or still to come.</summary>
-public sealed record PlanStepItem(string Title, bool IsDone, bool IsCurrent, bool IsFailed, bool IsBlocked = false);
+public sealed record PlanStepItem(string Title, bool IsDone, bool IsCurrent, bool IsFailed, bool IsBlocked = false) : IPlanStep;
 
 // ── Question card ────────────────────────────────────
 
@@ -2201,9 +2023,10 @@ public partial class QuestionItem : TranscriptItem
 /// A native permission request shown where the work waits for it. Once answered it stays as a
 /// receipt of the decision.
 /// </summary>
-public sealed class ApprovalItem : TranscriptItem
+public sealed class ApprovalItem : TranscriptItem, IApprovalCard
 {
     public PermissionRequestViewModel Request { get; }
+    IApprovalRequest IApprovalCard.Request => Request;
 
     public ApprovalItem(PermissionRequestViewModel request)
         : base($"approval:{request.SessionId}:{request.RequestId}")
@@ -2236,7 +2059,7 @@ public partial class TypingIndicatorItem : TranscriptItem
 
 // ── Turn summary (collapses tool groups + reasoning) ─
 
-public partial class TurnSummaryItem : TranscriptItem
+public partial class TurnSummaryItem : TranscriptItem, IWorkSummary
 {
     [ObservableProperty] private string _label;
     [ObservableProperty] private bool _isExpanded;
@@ -2245,6 +2068,7 @@ public partial class TurnSummaryItem : TranscriptItem
     private ObservableCollection<TranscriptItem> _innerItems = [];
 
     public ObservableCollection<TranscriptItem> InnerItems => _innerItems;
+    IEnumerable IWorkSummary.InnerItems => InnerItems;
 
     /// <summary>
     /// True while Lumi itself holds the row open, to keep a live plan in view as it works. The
@@ -2317,7 +2141,7 @@ public partial class TurnSummaryItem : TranscriptItem
 
 // ── File attachment display item ─────────────────────
 
-public partial class FileAttachmentItem : ObservableObject
+public partial class FileAttachmentItem : ObservableObject, IDraftFile
 {
     private readonly Action<string>? _removeAction;
 
@@ -2329,6 +2153,8 @@ public partial class FileAttachmentItem : ObservableObject
     [ObservableProperty] private Avalonia.Media.Imaging.Bitmap? _iconImage;
     [ObservableProperty] private bool _isPreviewable;
     [ObservableProperty] private bool _isEdited;
+    Avalonia.Media.IImage? IFileChip.IconImage => IconImage;
+    ICommand IDraftFile.RemoveCommand => RemoveCommand;
 
     /// <param name="resolveIconLater">
     /// Shows the file at once and its icon a moment later, for a batch of files listed together.
@@ -2452,7 +2278,7 @@ public partial class FileAttachmentItem : ObservableObject
 
 // ── Source citation display item ─────────────────────
 
-public partial class SourceItem : ObservableObject
+public partial class SourceItem : ObservableObject, IAnswerSource
 {
     public string Title { get; }
     public string Domain { get; }
@@ -2472,11 +2298,13 @@ public partial class SourceItem : ObservableObject
     public SourceItem(string title, string url)
     {
         Url = url;
-        Domain = ExtractDomain(url);
+        Domain = WebSite.DomainOf(url);
         Title = string.IsNullOrWhiteSpace(title) ? Domain : title.Trim();
-        InitialLetter = ComputeInitial(Domain, Title);
-        AccentBrush = ComputeAccent(Domain);
+        InitialLetter = WebSite.InitialOf(Domain, Title);
+        AccentBrush = WebSite.AccentOf(Domain);
     }
+
+    ICommand IAnswerSource.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open()
@@ -2484,54 +2312,11 @@ public partial class SourceItem : ObservableObject
         try { Process.Start(new ProcessStartInfo(Url) { UseShellExecute = true }); }
         catch { /* ignore */ }
     }
-
-    private static string ExtractDomain(string url)
-    {
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return uri.Host.Replace("www.", "");
-        return url;
-    }
-
-    internal static string ComputeInitial(string domain, string title)
-    {
-        var basis = !string.IsNullOrWhiteSpace(domain) ? domain : title;
-        foreach (var ch in basis)
-        {
-            if (char.IsLetterOrDigit(ch))
-                return char.ToUpperInvariant(ch).ToString();
-        }
-        return "?";
-    }
-
-    private static readonly Avalonia.Media.Color[] AccentPalette =
-    [
-        Avalonia.Media.Color.FromRgb(0x6E, 0x8B, 0xFF),
-        Avalonia.Media.Color.FromRgb(0x35, 0xC2, 0xA8),
-        Avalonia.Media.Color.FromRgb(0xF2, 0xA1, 0x4E),
-        Avalonia.Media.Color.FromRgb(0xF2, 0x6D, 0x8B),
-        Avalonia.Media.Color.FromRgb(0xA9, 0x7B, 0xFF),
-        Avalonia.Media.Color.FromRgb(0x4E, 0xB6, 0xF2),
-        Avalonia.Media.Color.FromRgb(0x5F, 0xCB, 0x7A),
-        Avalonia.Media.Color.FromRgb(0xFF, 0x8A, 0x5C),
-    ];
-
-    internal static Avalonia.Media.IBrush ComputeAccent(string key)
-    {
-        // FNV-1a over the domain → stable index (process-independent, unlike GetHashCode).
-        uint hash = 2166136261;
-        foreach (var ch in key)
-        {
-            hash ^= ch;
-            hash *= 16777619;
-        }
-        var color = AccentPalette[(int)(hash % (uint)AccentPalette.Length)];
-        return new Avalonia.Media.SolidColorBrush(color);
-    }
 }
 
 // ── File change display item ─────────────────────────
 
-public partial class FileChangeItem : ObservableObject
+public partial class FileChangeItem : ObservableObject, IFileChange
 {
     public string FilePath { get; }
     public string FileName { get; }
@@ -2589,20 +2374,7 @@ public partial class FileChangeItem : ObservableObject
     public IReadOnlyList<(string? OldText, string? NewText)> ReadEdits() => _readStoredEdits?.Invoke() ?? Edits;
 
     /// <summary>The folder, shortened to its last two levels for the row; the row's tooltip has the full path.</summary>
-    public string? DirectoryHint => CompactDirectory(Directory);
-
-    internal static string? CompactDirectory(string? directory)
-    {
-        if (string.IsNullOrWhiteSpace(directory))
-            return null;
-
-        var parts = directory.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length <= 2)
-            return directory;
-
-        var separator = directory.Contains('\\') ? "\\" : "/";
-        return "\u2026" + separator + string.Join(separator, parts[^2..]);
-    }
+    public string? DirectoryHint => FilePaths.CompactDirectory(Directory);
 
     /// <summary>Created or edited, drawn as the row's line icon.</summary>
     public string IconKey => IsCreate ? TranscriptIcons.Create : TranscriptIcons.Edit;
@@ -2677,11 +2449,12 @@ public partial class FileChangeItem : ObservableObject
 
     [RelayCommand]
     private void ShowDiff() => _showDiffAction?.Invoke(this);
+    ICommand? IFileChange.ShowDiffCommand => ShowDiffCommand;
 }
 
 // ── File changes summary (standalone transcript item at end of turn) ──
 
-public partial class FileChangesSummaryItem : TranscriptItem
+public partial class FileChangesSummaryItem : TranscriptItem, IFileChanges
 {
     [ObservableProperty] private string _label = "";
     [ObservableProperty] private string _totalStatsAdded = "";
@@ -2689,6 +2462,7 @@ public partial class FileChangesSummaryItem : TranscriptItem
     [ObservableProperty] private bool _hasTotalRemovals;
 
     public ObservableCollection<FileChangeItem> FileChanges { get; } = [];
+    IEnumerable IFileChanges.FileChanges => FileChanges;
 
     public FileChangesSummaryItem(List<FileChangeItem> fileChanges, string? stableId = null)
         : base(stableId ?? TranscriptIds.Create("file-changes"))
@@ -2728,7 +2502,7 @@ public partial class FileChangesSummaryItem : TranscriptItem
 
 // ── Plan card (inline indicator when agent creates/updates a plan) ──
 
-public partial class PlanCardItem : TranscriptItem
+public partial class PlanCardItem : TranscriptItem, IPlanCard
 {
     private readonly Action? _openAction;
 
@@ -2740,6 +2514,8 @@ public partial class PlanCardItem : TranscriptItem
         _statusText = statusText;
         _openAction = openAction;
     }
+
+    ICommand? IPlanCard.OpenCommand => OpenCommand;
 
     [RelayCommand]
     private void Open() => _openAction?.Invoke();

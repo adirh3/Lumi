@@ -1046,18 +1046,144 @@ costs a check on unrelated transcript controls when declared globally. Keep
 overlapping rule order and theme resources intact, and check detached popups at
 their own root before moving their styles.
 
+For the same reason the shell builds a page (`EnsureInitialized`) and a sheet's
+template only when they first open. That is nearly half of the work at start, and about a
+third of the pause when a desktop window switches computers. Test a page on its own by calling
+`EnsureInitialized`, or by opening it as the shell does.
+
 Mobile connection bandwidth is a feature boundary. A foreground subscription names the surfaces
 that need live data: covered chats stop streaming, older history gets a freshness marker, and the
 unfiltered drawer gets its first page and subsequent row patches on the same connection. The
-latest transcript sends changed rows only when the phone can identify its cached rows; otherwise it
-sends a complete bounded window. Keep UI-only plan and picker details versioned, and fetch large
-disclosures (activity inputs/outputs, source excerpts, inline images) only when shown. Changes to
+latest transcript sends only what changed when the phone can say what it holds; otherwise it
+sends a complete bounded window. The phone names each finished turn, the beginning of a long newest
+one and its last rows (`RemoteTranscriptBaseline`), the PC leaves those out (`RemoteTranscriptReuse`), and
+an answer the phone can't put back together is read again whole. Keep UI-only plan and picker details
+versioned, and fetch large disclosures (what a card of Lumi's work holds, the rows it folded, source
+excerpts, inline images) only when shown. Changes to
 these paths must preserve the capability fallback for older peers. Measure compressed HTTP bytes
 and request counts on the same replay and visibility scopes, not the decoded diagnostic counters.
 
 Remote transcript windows combine paged SQLite history and the chat's live records, not the
 desktop view's message list. The latest window can show a streaming reply, but its read
 acknowledgement stops before that reply, even if a queued follow-up has already recorded it.
+
+### UI pieces shared with the desktop
+
+Each app keeps its own view models, scrolling, composer behavior and navigation. What a shared piece
+looks like lives once, in `src/Lumi.UI`, and both draw it. Generic controls belong in Strata.
+
+```mermaid
+flowchart LR
+    Builder[TranscriptBuilder] --> Desktop[Desktop items]
+    Builder --> Cards[RemoteWorkCards]
+    Cards -->|work-cards-v1| Phone[Phone items]
+    Desktop --> Contract[WorkContracts]
+    Phone --> Contract
+    Contract --> Template[Shared templates]
+```
+
+A template never fetches. It asks through its contract, as opening a card sets `IsExpanded`, and the item
+behind it gets the data with a loader it was given: the desktop builds an older exchange's steps from its
+stored messages (`TurnSummaryItem.DeferInnerItems`), and the phone reads them from the PC (`WorkSource`).
+Nor does a template ask whether it is remote: what an app can't do yet is null in its item, and the
+template leaves it out.
+
+A conversation builds many rows, on a phone too. A part few of them have, such as a message's files or an
+error's retry, goes in an `OptionalPart`, which builds it once a row has it. Hidden with `IsVisible`, it
+would be styled and bound in every row.
+
+| Piece | Contract | Drawn by |
+|---|---|---|
+| Lumi's work: thoughts, steps, groups, plans, changed files, "Worked for" | `WorkContracts` | `WorkCardTemplates`, `WorkRowTemplates` |
+| Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes, what asks for approval | `MessageContracts` | `MessageTemplates` |
+| My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |
+| Chat rows and their state | `IChatRow`, `ChatStates` | `ChatRowContent`, `ChatStateMark` |
+| The list of chats: its mark, folds and motion, and what a mouse, a finger and the keys do | `IChatGroup`, `IChatListHost` | `ChatGroups`, `ChatList` |
+| What waits for the user, and what narrows that list: in cards beside it (`SidebarCard`), or in a phone's sheets | `IChatInbox`, `IChatFilter` | `InboxPanel`, `ChatFilterPanel`; `ChatFilterShelf` |
+| The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
+| The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `ApprovalsBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
+| A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |
+| Beside a chat: the changes, an agent's run, a page's header | `GitChangesViewModel`, `IAgentRunBrief` | `GitChangeList`, `AgentRunBrief`, `Styles/WorkspaceHeader`, `WorkspaceMotion` |
+
+To change how a piece looks, edit it there; to change what Lumi's work says, groups or folds, edit
+`TranscriptBuilder`. Every app follows either. Where a card opens is the app's: a flyout on the desktop,
+a sheet on a phone. A size a finger needs different is a token that `Density.Touch.axaml` restates:
+Strata's `*.Work*` for its cards, `Styles/Sizes.axaml` for what Lumi draws itself
+(`EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize`). What a finger does differently is inside the piece
+too, under the class `touch`.
+
+Share the largest part that should behave the same, not its rows with a list of each app's own around them: what
+is left outside is what the other app never gets. Moving in another piece takes three steps, each checked on its own:
+
+1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
+   they were, at 125% and 150% scale too, where a margin split in two rounds differently.
+2. Name the sizes a finger needs different, with the desktop's values as defaults.
+3. Have the phone's items implement the contract, then delete the phone's own drawing of it.
+
+What compiles can still differ after a move. A `TemplatedControl` clips to its bounds, which cuts a shadow
+or a ring that used to reach out; a style in a view reaches a shared control's template only when its
+selector says so; `StaticResource` in `Lumi.UI` finds what the app itself declares, not what a view adds;
+and markup in `src/Lumi` takes its words from `Loc`, while `Lumi.UI` takes them from `UIText`.
+
+Three rules hold for every piece:
+
+1. **On a phone it adapts to the phone:** touch sizes, one column, nothing that needs a pointer.
+2. **In a desktop window showing another computer it is the desktop:** the desktop's sizes, and what the PC's
+   own transcript opens by itself opens there too (`RemoteWorkCard.IsOpen`).
+3. **What travels is what the user looks at,** since a phone pays for the rest in battery and data.
+
+| What the user has | What the PC sends |
+|---|---|
+| A closed card, or a closed "Worked for" line | Its words and state, and what a card at work is doing. What it holds stays on the PC |
+| One opened | What it holds, and again only when its `DetailVersion` changed. Of an open "Worked for" line, only what folded since |
+| A jump from a quote to a folded update | If the phone hasn't read it, the row that now holds the update (`activityId` and `step` both name the message), then that fold alone |
+| A thought or a console open while Lumi is at it | What it says by then, then its text as it grows (`RemoteEventSubscription.OpenWork`) |
+| The same, closed | One refresh for its first line, then nothing until it ends |
+| A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |
+| An agent at work | Its line, again when that says something else. Its steps, its model calls and what it writes meanwhile cost nothing (`RemoteEventHub.TellOfAgentWork`) |
+| My Lumi, with the card of a chat it started | How that chat stands, again when it stands differently. Nothing of the rest of the list |
+| A chat that waits for approval | What it asks, with the chat's status, at once. Its diff, arguments or whole command only when **Details** opens |
+
+A phone is told of a change as it happens, so the save that follows is no news to it. Only a change it wasn't told of is
+(`ChatContentChange.Revision`), such as the output a command leaves behind.
+
+A phone reads such work once, when it opens. From then on its text comes from the stream alone until the work ends: the PC
+sends a phone what it missed whenever it opens the work or comes back to it. Of a long console only the end travels. It
+goes on from what the phone has and starts over once that is twice as long as a console shows (`RemoteWorkCards.EndOf`),
+so a command costs about twice what it prints, however long it runs.
+
+**Approvals** are how a chat stands, not something said in it, so they travel in its status (`RemoteChatStatus.Approvals`)
+and no phone stores them. The PC lists what waits and what this turn got an answer to, so a card shown elsewhere folds to
+how it went. If its row moves into Earlier work, the receipt stays beside the fold until the turn ends. An answer
+(`answer_approval`) names one the card offers and gets the request back as it stands by then: the
+first answer counts, wherever it was given.
+
+`RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
+Phones from before cards get the rows they always got, and a phone with cards shows an older PC's
+rows as cards (`WorkWithoutCards`). Those phones (1.3 and earlier) know a row again by writing it out themselves, so
+a field they don't know would have them read the whole window at every refresh. Whatever a row learns to say is
+therefore cleared for them in `LumiRemoteServer.KeepToOlderRows`
+(`AnOlderPhonesRowsSayOnlyWhatItKnows`). Newer phones take the PC's name for a row as it comes.
+
+**Long replies.** A phone reads a chat's window again with every step of a reply, and a window holds whole exchanges.
+So the PC works out a finished exchange of 100 messages or more once (`RemoteFinishedTurns`) and keeps it until one
+of its messages is written. The phone lays out only the latest rows of a reply that goes on, because each costs it
+about ten milliseconds, and puts the earlier ones behind a line (`TurnRows.WithEarlierFolded`); nothing folds away
+while the user reads back. When the PC still takes longer than a second, the chat says that it is updating
+(`IsChatBehind`), as an older state must not pass for how the chat stands now.
+
+**Motion.** `NewChatMotion` says how a new chat gives way to the conversation, and both apps follow it. The
+desktop's is style rules; the phone, busy with the message at that moment, plays it on the render thread
+(`ChatDetailView.UpdateWelcome`). A shared piece moves unless `UIMotion.IsOff`, which is inherited: a desktop
+window sets it from **Show animations**, for another computer's chats too, and the phone's shell from the
+system's own setting (`MobilePlatformServices.IsMotionReduced`: Android's animations, the browser's
+`prefers-reduced-motion`). `WorkspaceMotion` is how the panel beside a chat comes and goes in a desktop
+window, and how one page there follows another; the desktop's Workspace and another computer's pane both play it.
+
+**What a header's cards read.** The chat's status carries what the pills show (`RemoteChatStatus.Running`),
+and a card reads the rest while it is open (`/lumi/chat-details`: `facts`, `context`, `running`, `checkout`).
+An agent's run is read when it opens (`/lumi/activity`): its task, what it runs on and its answer. Its own
+steps stay on its PC, and so does the index of a chat's agents.
 
 ### The phone's copy of the PC
 
@@ -1395,6 +1521,23 @@ material, as local chats do: `Brush.Canvas` is transparent there, and the chat's
 glass (`Brush.ChatIsland`). In the shared views, paint the canvas only with `Brush.Canvas`, and fill what
 slides over something else with `Brush.Surface0`.
 
+There the shell has the desktop's shape, not a tablet's. `ShowsLikePc` gives a chat the desktop's header,
+composer, pickers, menus and launchpad, all from `Lumi.UI`. Beside the chat stands one pane, sized as the
+Workspace is, for a file, the changes, the browser, or a page with the plan or an agent's run
+(`MobileShellView.FilePreview.cs`, `ChatPageView`): what opens is set before what it replaces closes, so the
+pane never stands empty in between. A hidden chat list leaves the window's own slim rail
+(`MobileShellViewModel.ShowSidebarRail`), and hiding it on one computer hides it on the other. The shell
+keeps following the list while it is hidden, for the count on the rail (`FollowsChatList`); a phone doesn't.
+What has no counterpart yet: the Library, the Workspace's overview with its agents and sources, the transcript
+rail, and actions that need a new remote command, such as Fork, Share and Archive.
+`AnotherComputersChatLiesWhereTheWindowsOwnDoes` holds the two layouts to the same places.
+
+Switching never shows a computer half there. The picker closes and the title names the computer at once; its
+view is built behind what the window shows, which stays until that computer's chats have come in, for 700 ms
+at most (`MainWindow.ShowComputer`, `MobileShellView.WaitForChatsAsync`), and then the two cross-fade. The chat
+and its composer rest where the window's own do, so only what they say changes
+(`AnotherComputerShowsOnceItsChatsAreThereAndTheTwoCrossFade`).
+
 **On the computer being used.** `UserSettings.DeviceDisplayName` uses the name set in Devices or
 the system's host name. It travels as `HostName` in discovery, pairing and snapshots, not as an
 address or identifier. An open session receives a rename with the settings frame.
@@ -1451,6 +1594,7 @@ src/Lumi/
 ├── Services/        — CopilotService, DataStore (JSON + SQLite chats), SystemPromptBuilder
 ├── ViewModels/      — MVVM ViewModels with CommunityToolkit.Mvvm generators
 └── Views/           — Avalonia XAML views + code-behind
+src/Lumi.UI/         — UI pieces drawn once for the desktop and the phone, web and Devices app
 ```
 
 Settings, projects, skills, agents and memories are saved in `%AppData%/Lumi/data.json`. Chats and their

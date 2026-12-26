@@ -1,4 +1,5 @@
 using Lumi.Mobile.Services;
+using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Xunit;
 
@@ -76,19 +77,81 @@ public sealed class PhoneCopyTests
         var chatId = Guid.NewGuid();
         var copy = new PhoneCopy();
         var window = Window(chatId, "t1", 0, 2);
-        window.Turns[0].Items.Add(new RemoteTranscriptItem { Id = "work", Kind = RemoteProtocol.ItemKinds.Activity, Status = "InProgress" });
+        window.Turns[0].Items.Add(new RemoteTranscriptItem
+        {
+            Id = "work", Kind = RemoteProtocol.ItemKinds.Activity, Status = "InProgress",
+            Cards =
+            [
+                new()
+                {
+                    Id = "card", IsActive = true, IsOpen = true,
+                    Steps = [new() { Id = "step", Status = "InProgress", StartedAt = DateTimeOffset.UtcNow, IsOpen = true }],
+                    Agents = [new() { Id = "agent", Status = "InProgress", StatusText = "Running", StartedAt = DateTimeOffset.UtcNow }, new() { Id = "ended", Status = "Failed", StatusText = "Failed" }]
+                }
+            ]
+        });
         window.Turns[0].Items.Add(new RemoteTranscriptItem { Id = "reply", Text = "So far", IsStreaming = true });
         copy.Store(window, "stamp");
 
         var shown = (await copy.ReadLatestAsync(chatId))!;
         Assert.Equal("Completed", shown.Turns[0].Items[1].Status);
+        var card = Assert.Single(shown.Turns[0].Items[1].Cards!);
+        Assert.False(card.IsActive);
+        // Nothing opens by itself that only the PC can fill.
+        Assert.False(card.IsOpen || card.Steps![0].IsOpen);
+        // Its clock would otherwise count on from when the step started.
+        Assert.Equal((null, null), (card.Steps![0].Status, card.Steps[0].StartedAt));
+        Assert.Equal([(null, "", null), ("Failed", "Failed", null)], card.Agents!.Select(static agent => (agent.Status, agent.StatusText, agent.StartedAt)));
         Assert.False(shown.Turns[0].Items[2].IsStreaming);
         // Its rows only look finished, so the PC must not be asked to confirm them.
         Assert.Null(shown.TranscriptVersion);
 
         var held = copy.HeldWindow(chatId)!;
         Assert.Equal("InProgress", held.Turns[0].Items[1].Status);
+        Assert.True(held.Turns[0].Items[1].Cards![0].IsActive);
         Assert.Equal("t1", held.TranscriptVersion);
+    }
+
+    /// <summary>My Lumi's card says how its chat stands. Whether that one still works, or waits for the user, only the PC knows.</summary>
+    [Theory]
+    [InlineData(ChatListState.Working, ChatListState.Idle)]
+    [InlineData(ChatListState.NeedsYouNow, ChatListState.Idle)]
+    [InlineData(ChatListState.Background, ChatListState.Idle)]
+    [InlineData(ChatListState.Unread, ChatListState.Unread)]
+    public async Task AChatOnACardIsNotAtWorkUntilThePcSaysSo(ChatListState stored, ChatListState shown)
+    {
+        var chatId = Guid.NewGuid();
+        var copy = new PhoneCopy();
+        var window = Window(chatId, "t1", 0, 2);
+        window.Turns[0].Items.Add(new RemoteTranscriptItem
+        {
+            Id = "card", Kind = RemoteProtocol.ItemKinds.Chat, LinkedChatId = Guid.NewGuid(), LinkedChatState = stored.ToString()
+        });
+        copy.Store(window, "stamp");
+
+        var read = (await copy.ReadLatestAsync(chatId))!;
+        Assert.Equal(shown.ToString(), read.Turns[0].Items[1].LinkedChatState);
+        Assert.Equal(shown == stored ? "t1" : null, read.TranscriptVersion);
+    }
+
+    [Fact]
+    public async Task ApprovalsAreNeverRestoredFromTheLatestWindowOrAnEarlierPage()
+    {
+        using var temp = new TempFolder();
+        var id = Guid.NewGuid();
+        var copy = new PhoneCopy(new FilePhoneCopyStore(temp.Path));
+        await copy.KeepAsync(Scope);
+        var latest = Window(id, "t1", 20, 40);
+        var page = Window(id, null, 0, 20);
+        latest.Status.Approvals = page.Status.Approvals = [new() { Id = "pending", Subject = "A private command" }];
+        copy.Store(latest, "1");
+        copy.StorePage(page, 20);
+        await copy.FlushAsync();
+
+        var restarted = new PhoneCopy(new FilePhoneCopyStore(temp.Path));
+        await restarted.KeepAsync(Scope);
+        Assert.Null((await restarted.ReadLatestAsync(id))!.Status.Approvals);
+        Assert.Null((await restarted.ReadPageAsync(id, 20))!.Status.Approvals);
     }
 
     [Fact]

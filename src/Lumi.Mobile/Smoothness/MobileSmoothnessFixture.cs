@@ -25,6 +25,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
     [
         RemoteProtocol.Capabilities.ScopedEventsV1,
         RemoteProtocol.Capabilities.CompactTranscriptV1,
+        RemoteProtocol.Capabilities.WorkCardsV1,
         RemoteProtocol.Capabilities.ConditionalTranscriptV1,
         RemoteProtocol.Capabilities.ModelPinsV1,
         RemoteProtocol.Capabilities.ChatReferencesV1
@@ -192,6 +193,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         var sent = new RemoteTranscriptTurn
         {
             IsSettled = finished, FinalAnswerId = finished ? "sent-answer" : null,
+            HasWorkCards = true,
             Items = [new()
             {
                 Id = SentUserId, RequestId = reply.RequestId, Kind = RemoteProtocol.ItemKinds.User,
@@ -200,11 +202,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
         };
         if (reply.Phase != Phase.Confirm)
         {
-            sent.Items.Add(new()
-            {
-                Id = "sent-work", Kind = RemoteProtocol.ItemKinds.Activity, ActivityId = "sent-work",
-                Status = "Completed", Label = "Checked the viewport", ActionCount = 2, DurationMs = 180
-            });
+            sent.Items.Add(finished ? Fold("sent-fold", "Worked for 1s") : Work("sent-work", "Checked the viewport", "2/2 done"));
             sent.Items.Add(new()
             {
                 Id = "sent-answer", Kind = RemoteProtocol.ItemKinds.Assistant, IsStreaming = !finished,
@@ -377,14 +375,7 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 }
             };
             if (kind == "rich")
-                items.Add(new()
-                {
-                    Id = $"{index}-work-{turn}", Kind = RemoteProtocol.ItemKinds.Activity,
-                    ActivityId = $"{index}-work-{turn}", Status = "Completed",
-                    ActionCount = 8, DurationMs = 12000, Label = "Checked the implementation",
-                    FileChangeCount = 1,
-                    FileChanges = [new() { Path = "Views\\Chat.axaml", FileName = "Chat.axaml", LinesAdded = 18, LinesRemoved = 6 }]
-                });
+                items.Add(Fold($"{index}-fold-{turn}", "Worked for 12s"));
             items.Add(new()
             {
                 Id = $"{index}-answer-{turn}", Kind = RemoteProtocol.ItemKinds.Assistant,
@@ -396,7 +387,12 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 items.Add(MixedItem(index, turn));
             return new RemoteTranscriptTurn
             {
-                Id = $"turn-{turn - start}", FinalAnswerId = answerId, IsSettled = true, Items = items
+                Id = $"turn-{turn - start}", FinalAnswerId = answerId, IsSettled = true, Items = items,
+                HasWorkCards = true,
+                FileChangeCount = kind == "rich" ? 1 : 0,
+                FileChanges = kind == "rich"
+                    ? [new() { Path = "Views\\Chat.axaml", FileName = "Chat.axaml", Operation = "Modified", LinesAdded = 18, LinesRemoved = 6 }]
+                    : null
             };
         }).ToList();
         return new()
@@ -438,6 +434,18 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
             $"var frame{line} = RenderFrame({turn}, {line}, viewport, cancellationToken);\n")) + "```";
     }
 
+    private static RemoteTranscriptItem Work(string id, string label, string meta) => new()
+    {
+        Id = $"row-{id}", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Completed",
+        Cards = [new() { Id = id, Label = label, Meta = meta, Icon = "mixed" }]
+    };
+
+    private static RemoteTranscriptItem Fold(string id, string label) => new()
+    {
+        Id = $"row-{id}", Kind = RemoteProtocol.ItemKinds.Activity, Status = "Completed",
+        Cards = [new() { Id = id, Kind = RemoteProtocol.WorkCardKinds.Fold, Label = label }]
+    };
+
     private static RemoteTranscriptItem MixedItem(int index, int turn)
     {
         var item = new RemoteTranscriptItem { Id = $"{index}-card-{turn}", Status = "Completed" };
@@ -460,34 +468,20 @@ internal sealed class MobileSmoothnessFixture : HttpMessageHandler
                 };
                 break;
             case 2:
-                item.Kind = RemoteProtocol.ItemKinds.ToolGroup;
-                item.Tools = [new()
-                {
-                    Id = item.Id, Name = "view", DisplayName = "Reading transcript layout",
-                    Input = "src\\Views\\Chat.axaml", Output = "The existing layout was preserved.", Status = "Completed"
-                }, new()
-                {
-                    Id = item.Id + "-test", Name = "powershell", DisplayName = "Checking the implementation",
-                    Input = "dotnet test", Output = "All focused cases passed.", Status = "Completed"
-                }];
+                item = Work(item.Id, "Finished 2 actions", "2/2 done");
+                item.Cards!.Insert(0, new() { Id = item.Id + "-thought", Kind = RemoteProtocol.WorkCardKinds.Reasoning, Meta = "Reading the transcript layout before checking it." });
                 break;
             case 3:
-                item.Kind = RemoteProtocol.ItemKinds.Terminal;
-                item.Label = "Run focused checks";
-                item.Text = "dotnet test\nAll focused cases passed.";
+                item = Work(item.Id, "Run focused checks", "dotnet test \u00b7 4.2s");
+                item.Cards![0].Kind = RemoteProtocol.WorkCardKinds.Step;
+                item.Cards[0].Icon = "terminal";
                 break;
             case 4:
                 item.Kind = RemoteProtocol.ItemKinds.File;
                 item.Attachments = [new() { Path = "report.txt", FileName = "report.txt", Extension = ".txt" }];
                 break;
             default:
-                item.Kind = RemoteProtocol.ItemKinds.Activity;
-                item.ActivityId = item.Id;
-                item.Label = "Checked the implementation";
-                item.ActionCount = 8;
-                item.DurationMs = 12000;
-                item.FileChangeCount = 1;
-                item.FileChanges = [new() { Path = "Views\\Chat.axaml", FileName = "Chat.axaml", LinesAdded = 18, LinesRemoved = 6 }];
+                item = Work(item.Id, "Checked the implementation", "8/8 done");
                 break;
         }
         return item;

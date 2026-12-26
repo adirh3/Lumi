@@ -13,6 +13,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using Lumi.MemoryDiagnostics;
 using Lumi.Models;
 using Lumi.Services;
@@ -601,12 +602,12 @@ internal sealed class UiResponsivenessHarness
     {
         var title = await OnUiAsync(() => _mainVm.Projects.Single(project => project.Id == projectId).Name);
         Button? FindProject(MainWindow window) =>
-            window.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants().OfType<Button>()
-                .SingleOrDefault(button => button.Tag is ProjectShelfEntry entry && entry.Project.Id == projectId);
+            window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(button => button.Tag is ChatFilterOption entry && entry.Id == projectId);
 
         if (!await OnUiAsync(() => FindProject(GetWindow()) is not null))
         {
-            await OnUiAsync(() => GetWindow().FindControl<TextBox>("ProjectFilterSearchBox")!.Text = title);
+            await OnUiAsync(() => GetWindow().FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<TextBox>("ProjectFilterSearchBox")!.Text = title);
             await WaitForUiAsync(() => FindProject(GetWindow()) is not null, "the requested shelf result to appear");
         }
         await ClickButtonAsync(FindProject);
@@ -653,14 +654,14 @@ internal sealed class UiResponsivenessHarness
             await ClickButtonAsync(window => window.FindControl<Button>("UnreadInboxToggle"));
         await WaitForUiAsync(() =>
         {
-            var host = GetWindow().FindControl<Border>("UnreadRevealHost")!;
+            var host = GetWindow().FindControl<SidebarCard>("UnreadRevealHost")!;
             return open ? _mainVm.IsUnreadPanelOpen && host.IsEffectivelyVisible && host.Bounds.Height > 0 : !host.IsVisible;
         }, open ? "notifications to open" : "notifications to close");
     }
 
     private async Task SelectUnreadChatAsync(Guid chatId)
     {
-        await ClickButtonAsync(window => window.FindControl<Border>("UnreadPanel")!.GetVisualDescendants()
+        await ClickButtonAsync(window => window.FindControl<InboxPanel>("UnreadPanel")!.GetVisualDescendants()
             .OfType<Button>().SingleOrDefault(button =>
                 button.CommandParameter is UnreadChatEntry entry && entry.Chat.Id == chatId));
         await OnUiAsync(async () =>

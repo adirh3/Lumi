@@ -18,6 +18,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -178,9 +179,9 @@ public sealed class WorkspaceTests
             Assert.NotEmpty(glyphs);
             Assert.All(glyphs, static glyph => Assert.Equal(new Rect(0, 0, 20, 20), glyph.Value.Bounds));
 
-            Assert.All(Enum.GetValues<WorkspacePage>(), static page => Assert.NotNull(WorkspaceIcons.For(page)));
-            Assert.All(Enum.GetValues<WorkspaceCategory>(), static category => Assert.NotNull(WorkspaceIcons.For(category)));
-            Assert.All(Enum.GetValues<WorkspaceActivityKind>(), static kind => Assert.NotNull(WorkspaceIcons.For(kind)));
+            Assert.All(Enum.GetValues<WorkspacePage>(), static page => Assert.NotNull(WorkspaceIconMap.For(page)));
+            Assert.All(Enum.GetValues<WorkspaceCategory>(), static category => Assert.NotNull(WorkspaceIconMap.For(category)));
+            Assert.All(Enum.GetValues<WorkspaceActivityKind>(), static kind => Assert.NotNull(WorkspaceIconMap.For(kind)));
         }, CancellationToken.None);
     }
 
@@ -779,7 +780,7 @@ public sealed class WorkspaceTests
                 Assert.Equal(WorkspacePage.GitChanges, controller.Page);
                 Assert.Equal("Git changes", controller.Header.Title);
                 Assert.Equal("feature/workspace", controller.Header.Subtitle);
-                Assert.IsType<GitChangesView>(pageHost.Content);
+                Assert.IsType<GitChangeList>(pageHost.Content);
 
                 controller.GoBack();
 

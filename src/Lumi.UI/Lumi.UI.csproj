@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Lumi's own pieces of UI, drawn once for the desktop (Lumi) and the phone, web and Devices app
+       (Lumi.Mobile); generic controls belong in Strata. It references neither app, so a shared piece can
+       only use what its contract gives it. -->
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net11.0</TargetFrameworks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>preview</LangVersion>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Lumi" />
+    <InternalsVisibleTo Include="Lumi.Tests" />
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <ProjectReference Include="..\..\Strata\src\StrataTheme\StrataTheme.csproj" />
+  </ItemGroup>
+
+</Project>

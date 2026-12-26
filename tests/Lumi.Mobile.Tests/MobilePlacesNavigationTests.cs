@@ -18,6 +18,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -455,7 +456,7 @@ public sealed class MobilePlacesNavigationTests
         var shell = scope.Paired(1280, 800);
         shell.Chat.Reset(Guid.NewGuid(), "Three panes");
 
-        shell.Chat.IsSourcesSheetOpen = true;
+        shell.Chat.IsAgentSheetOpen = true;
 
         Assert.True(shell.IsThreePane);
         Assert.True(shell.Chat.HasSidePanelOpen);
@@ -485,13 +486,13 @@ public sealed class MobilePlacesNavigationTests
         await using var scope = new ShellScope();
         var shell = scope.Paired(984, 1092);
         shell.Chat.Reset(Guid.NewGuid(), "Plan chat");
-        shell.Chat.IsActivitySheetOpen = true;
+        shell.Chat.IsAgentSheetOpen = true;
         Assert.False(shell.IsDrawerDocked);
 
         shell.ToggleDrawerCommand.Execute(null);
 
         Assert.True(shell.IsDrawerDocked);
-        Assert.False(shell.Chat.IsActivitySheetOpen);
+        Assert.False(shell.Chat.IsAgentSheetOpen);
         Assert.False(shell.IsSidebarCollapsed);
         // The chat stays an island while the list slides into the panel's place.
         shell.IsDrawerMoving = true;
@@ -530,12 +531,12 @@ public sealed class MobilePlacesNavigationTests
         shell.Chat.Reset(Guid.NewGuid(), "Panel chat");
         shell.Chat.PlanContent = "## Plan\n\n- [ ] Step";
 
-        shell.Chat.IsActivitySheetOpen = true;
-        shell.Chat.IsSourcesSheetOpen = true;
-        Assert.False(shell.Chat.IsActivitySheetOpen, "sources must not open hidden under activity");
+        shell.Chat.IsPlanOpen = true;
+        shell.Chat.IsAgentSheetOpen = true;
+        Assert.False(shell.Chat.IsPlanOpen, "the agent must not open hidden under the plan");
 
         shell.Chat.IsPlanOpen = true;
-        Assert.False(shell.Chat.IsSourcesSheetOpen);
+        Assert.False(shell.Chat.IsAgentSheetOpen);
         Assert.True(shell.Chat.HasSidePanelOpen);
     }
 
@@ -878,16 +879,7 @@ public sealed class MobilePlacesNavigationTests
 
         Assert.True(shell.HasChatHeaderMark);
         Assert.Equal("L", shell.ChatHeaderMark.Glyph);
-        Assert.Equal(ChatIdentityMark.HueFor(project), shell.ChatHeaderMark.Hue);
-    }
-
-    [Fact]
-    public void ProjectHuesMatchTheDesktopsPalette()
-    {
-        var palette = new[] { "#818CF8", "#34D399", "#F472B6", "#38BDF8", "#A78BFA", "#2DD4BF" }
-            .Select(Avalonia.Media.Color.Parse).ToArray();
-        foreach (var id in Enumerable.Range(0, 24).Select(_ => Guid.NewGuid()))
-            Assert.Equal(palette[(int)((uint)id.GetHashCode() % (uint)palette.Length)], ChatIdentityMark.HueFor(id));
+        Assert.Equal(ChatMark.HueFor(project), shell.ChatHeaderMark.Hue);
     }
 
     /// <summary>A tablet with a keyboard answers the desktop's shortcuts, and a secondary click asks for row actions.</summary>
@@ -950,8 +942,7 @@ public sealed class MobilePlacesNavigationTests
                 await Task.Delay(260);
                 Pump(window);
                 var row = view.GetVisualDescendants().OfType<MobileDrawerView>().Single()
-                    .GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Classes.Contains("drawer-conversation"));
+                    .GetVisualDescendants().OfType<ListBoxItem>().Single();
                 row.RaiseEvent(new ContextRequestedEventArgs());
                 Pump(window);
                 Assert.True(shell.IsChatActionsOpen);

@@ -128,7 +128,22 @@ internal sealed class ChatWriteBatch
     public long? DeleteFromSeq { get; init; }
 
     public bool HasMessageChanges => Upserts.Count > 0 || DeletedSeqs.Count > 0 || DeleteFromSeq is not null;
+
+    /// <summary>See <see cref="ChatContentChange.Revision"/>.</summary>
+    public long Revision { get; set; } = long.MaxValue;
+
+    /// <summary>See <see cref="ChatContentChange.FromSeq"/>.</summary>
+    public long FromSeq => Upserts.Select(static message => message.Seq).Concat(DeletedSeqs).Append(DeleteFromSeq ?? long.MaxValue).Min();
 }
+
+/// <summary>A change to a chat's stored transcript.</summary>
+/// <param name="ChatId">The chat.</param>
+/// <param name="Revision">
+/// The newest <see cref="ChatMessage.Revision"/> it holds, less what agents did, which stays in their runs. The highest
+/// number when that can't be said, as for messages that were removed.
+/// </param>
+/// <param name="FromSeq">The first stored position that changed. What is stored before it is as it was.</param>
+public readonly record struct ChatContentChange(Guid ChatId, long Revision = long.MaxValue, long FromSeq = 0);
 
 /// <summary>A chat's row as stored: its metadata and transcript counters.</summary>
 internal sealed record StoredChat(

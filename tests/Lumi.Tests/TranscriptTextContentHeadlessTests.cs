@@ -157,7 +157,7 @@ public sealed class TranscriptTextContentHeadlessTests
                 var changed = Assert.Single(row.GetVisualDescendants().OfType<StrataThink>());
                 Assert.NotSame(sources, changed);
                 Assert.False(changed.IsExpanded);
-                Assert.Same(other.Items[0], changed.DataContext);
+                Assert.Same(((AssistantMessageItem)other.Items[0]).DisplaySourcesSection, changed.DataContext);
                 changed.IsExpanded = true;
                 window.UpdateLayout();
                 Assert.Contains(changed.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Other");

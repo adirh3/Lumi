@@ -520,6 +520,11 @@ export function isInstalledApp() {
         || (document.referrer ?? '').startsWith('android-app://');
 }
 
+/** The phone or browser asks for less motion. */
+export function isMotionReduced() {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 export function getWebAppInstallMode() {
     if (appInstalled || isInstalledApp() || !window.isSecureContext)
         return 'unavailable';

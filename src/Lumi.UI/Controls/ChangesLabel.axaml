@@ -1,0 +1,14 @@
+<Panel xmlns="https://github.com/avaloniaui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+       xmlns:ui="using:Lumi.UI"
+       x:Class="Lumi.Views.Controls.ChangesLabel"
+       x:DataType="ui:IChangeTotals">
+  <Viewbox StretchDirection="DownOnly" IsVisible="{Binding HasTotalStats}">
+    <StackPanel Orientation="Horizontal" Spacing="5">
+      <TextBlock Classes="diff-added" Text="{Binding TotalAddedLabel}" />
+      <TextBlock Classes="diff-removed" Text="{Binding TotalRemovedLabel}" />
+    </StackPanel>
+  </Viewbox>
+  <TextBlock Classes="header-pill-text" Text="{Binding TotalFilesLabel}"
+             IsVisible="{Binding !HasTotalStats}" />
+</Panel>

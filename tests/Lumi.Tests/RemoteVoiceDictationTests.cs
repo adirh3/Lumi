@@ -32,6 +32,15 @@ public sealed class RemoteVoiceDictationTests
     }
 
     [Fact]
+    public void ThisComputersMicrophoneGoesOverAsAPhonesDoes()
+    {
+        var pcm = LocalVoiceRecorder.ToPcm([0f, 0.5f, 1f, -1f, 1.7f]);
+
+        Assert.Equal([0, 16383, 32767, -32767, 32767],
+            Enumerable.Range(0, 5).Select(sample => (int)BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(sample * 2))));
+    }
+
+    [Fact]
     public async Task APieceSentAgainAfterALostAnswerIsHeardOnce()
     {
         var transcriber = new RecordingTranscriber("hello there");

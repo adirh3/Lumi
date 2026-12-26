@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Lumi.Localization;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 
 namespace Lumi.Models;
 
@@ -354,7 +355,15 @@ public class ChatMessage
     [JsonIgnore]
     internal long StorageSeq { get; set; }
 
-    /// <summary>Increases whenever a persisted field changes, so saves can write only changed messages.</summary>
+    private static long _lastRevision;
+
+    /// <summary>The newest <see cref="Revision"/> of any message.</summary>
+    internal static long LastRevision => Interlocked.Read(ref _lastRevision);
+
+    /// <summary>
+    /// Increases whenever a persisted field changes, so saves can write only changed messages. It counts across all messages,
+    /// so of two changes the later one has the higher number.
+    /// </summary>
     [JsonIgnore]
     internal long Revision { get; private set; }
 
@@ -370,14 +379,14 @@ public class ChatMessage
     /// Records a change made inside one of the message's collections or nested objects, which the
     /// property setters cannot see (for example adding a source to <see cref="Sources"/>).
     /// </summary>
-    public void MarkChanged() => Revision++;
+    public void MarkChanged() => Revision = Interlocked.Increment(ref _lastRevision);
 
     private void SetPersisted<T>(ref T field, T value)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
             return;
         field = value;
-        Revision++;
+        MarkChanged();
     }
 
     private MessageSteerState _steerDelivery;
@@ -977,7 +986,7 @@ public class SearchSource
 
 public class ChatTag : INotifyPropertyChanged
 {
-    public const string DefaultColor = "#6E8BFF";
+    public const string DefaultColor = Lumi.Converters.ChatTagBrushConverter.DefaultColor;
 
     internal static IReadOnlyList<string> Palette { get; } =
         [DefaultColor, "#60A5FA", "#35C2A8", "#84CC16", "#F59E0B", "#FB923C", "#FB7185", "#A78BFA"];
@@ -1124,34 +1133,7 @@ public enum UnfinishedChatTurn
     Autopilot
 }
 
-/// <summary>
-/// How a chat stands in the sidebar, from most to least urgent: each row shows exactly one of these.
-/// </summary>
-public enum ChatListState
-{
-    /// <summary>Read, and nothing is running.</summary>
-    Idle,
-
-    /// <summary>Read; the reply is done but the session still runs background work (hollow dot).</summary>
-    Background,
-
-    /// <summary>A reply the user has not seen yet (blue dot).</summary>
-    Unread,
-
-    /// <summary>The assistant is working on a reply (blinking blue dot).</summary>
-    Working,
-
-    /// <summary>The user paused the chat (pause glyph).</summary>
-    Paused,
-
-    /// <summary>An unseen reply that ends with a form or a pick for the user (orange dot).</summary>
-    ReplyNeedsInput,
-
-    /// <summary>The running session is blocked on a question, form or approval (blinking orange dot).</summary>
-    NeedsYouNow
-}
-
-public class Chat : INotifyPropertyChanged
+public class Chat : INotifyPropertyChanged, IChatRow
 {
     private string _title = Loc.Sidebar_NewChat;
     private Guid? _tagId;
@@ -1205,8 +1187,10 @@ public class Chat : INotifyPropertyChanged
             if (_title == title) return;
             _title = title;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IChatRow.AccessibilityName)));
         }
     }
+    string IChatRow.AccessibilityName => Title;
     public Guid? ProjectId { get; set; }
     public Guid? AgentId { get; set; }
     public Guid? TagId
@@ -1551,38 +1535,10 @@ public class Chat : INotifyPropertyChanged
 
     /// <summary>The one state the sidebar shows for this chat; see <see cref="ChatListState"/>.</summary>
     [JsonIgnore]
-    public ChatListState ListState => this switch
-    {
-        { IsAwaitingInput: true } or { IsAwaitingApproval: true } => ChatListState.NeedsYouNow,
-        { IsPaused: true } => ChatListState.Paused,
-        { IsRunning: true } => ChatListState.Working,
-        { HasUnreadMessages: true, ReplyAwaitsInput: true } => ChatListState.ReplyNeedsInput,
-        { HasUnreadMessages: true } => ChatListState.Unread,
-        { IsSessionActive: true } => ChatListState.Background,
-        _ => ChatListState.Idle
-    };
+    public ChatListState ListState => ChatStates.Of(
+        needsYouNow: IsAwaitingInput || IsAwaitingApproval, IsPaused, IsRunning, HasUnreadMessages, ReplyAwaitsInput, IsSessionActive);
 
-    [JsonIgnore] public bool ListShowsNeedsYouNow => ListState == ChatListState.NeedsYouNow;
-    [JsonIgnore] public bool ListShowsReplyNeedsInput => ListState == ChatListState.ReplyNeedsInput;
-    [JsonIgnore] public bool ListShowsPaused => ListState == ChatListState.Paused;
-    [JsonIgnore] public bool ListShowsWorking => ListState == ChatListState.Working;
-    [JsonIgnore] public bool ListShowsUnread => ListState == ChatListState.Unread;
-    [JsonIgnore] public bool ListShowsBackground => ListState == ChatListState.Background;
-    [JsonIgnore] public bool ListShowsState => ListState != ChatListState.Idle;
-
-    private void RaiseListStateChanged()
-    {
-        if (PropertyChanged is not { } handler)
-            return;
-        handler(this, new PropertyChangedEventArgs(nameof(ListState)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsState)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsNeedsYouNow)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsReplyNeedsInput)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsPaused)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsWorking)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsUnread)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsBackground)));
-    }
+    private void RaiseListStateChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ListState)));
 
     /// <summary>Runtime-only flag for an unseen reply or a chat manually marked as unread.</summary>
     [JsonIgnore]
@@ -1708,12 +1664,11 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore]
     public ChatListState CollapsedSubChatState
     {
-        get => _collapsedSubChatState;
+        get => HasSubChats && !IsSubChatsExpanded ? _collapsedSubChatState : ChatListState.Idle;
         set
         {
             if (_collapsedSubChatState == value) return;
             _collapsedSubChatState = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
             RaiseCollapsedSubChatStateChanged();
         }
     }
@@ -1726,31 +1681,8 @@ public class Chat : INotifyPropertyChanged
         set { if (_holdsActiveSubChat == value) return; _holdsActiveSubChat = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoldsActiveSubChat))); }
     }
 
-    /// <summary>
-    /// Runtime-only: folded away, this parent's sub-chats have a state its pill shows as one dot, in the
-    /// sidebar's colours: orange when one waits on the user, blue when one works or is unread.
-    /// </summary>
-    [JsonIgnore]
-    public bool CollapsedSubChatShowsState => HasSubChats && !IsSubChatsExpanded
-        && CollapsedSubChatState != ChatListState.Idle;
-
-    [JsonIgnore]
-    public bool CollapsedSubChatShowsNeedsYou => CollapsedSubChatShowsState
-        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;
-
-    /// <summary>Runtime-only: the folded state is live (blocked on the user, or working), so its dot blinks.</summary>
-    [JsonIgnore]
-    public bool CollapsedSubChatPulses => CollapsedSubChatShowsState
-        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.Working;
-
-    private void RaiseCollapsedSubChatStateChanged()
-    {
-        if (PropertyChanged is not { } handler)
-            return;
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsState)));
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsNeedsYou)));
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatPulses)));
-    }
+    private void RaiseCollapsedSubChatStateChanged() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }

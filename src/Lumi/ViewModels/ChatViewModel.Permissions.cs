@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
@@ -7,6 +8,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Permissions;
+using Lumi.UI;
 using Chat = Lumi.Models.Chat;
 
 namespace Lumi.ViewModels;
@@ -34,10 +36,14 @@ internal delegate Task<bool> NativeSandboxDecider(
 /// created or resumed (the runtime keeps neither rules nor session approvals across a resume), and
 /// shows the requests that need a person as approval cards in the chat that owns them.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : IApprovalsWaiting
 {
+    /// <summary>How many of a turn's answered requests are remembered, for a card on another screen to say how it went.</summary>
+    private const int MaxAnsweredPermissionRequests = 8;
+
     private readonly Dictionary<(Guid ChatId, string SessionId, string RequestId), PermissionRequestViewModel> _permissionRequests = [];
     private readonly HashSet<(Guid ChatId, string SessionId, string RequestId)> _retiredPermissionRequests = [];
+    private readonly Dictionary<Guid, List<PermissionRequestViewModel>> _answeredPermissionRequests = [];
     private readonly Dictionary<Guid, string> _sessionAskLayers = [];
     private readonly HashSet<Guid> _unattendedTurns = [];
     private ApprovalMode? _draftApprovalMode;
@@ -59,6 +65,9 @@ public partial class ChatViewModel
     /// <summary>The cards wait at the end of the chat.</summary>
     [RelayCommand]
     private void ReviewPendingApprovals() => ScrollToEndRequested?.Invoke();
+
+    ICommand IApprovalsWaiting.ReviewPendingApprovalsCommand => ReviewPendingApprovalsCommand;
+    ICommand IApprovalsWaiting.AllowAllPendingApprovalsCommand => AllowAllPendingApprovalsCommand;
 
     private Project? ApprovalProject(Chat? chat)
     {
@@ -290,6 +299,13 @@ public partial class ChatViewModel
     private bool HasPendingPermissionRequest(Guid chatId)
         => _permissionRequests.Values.Any(request => request.ChatId == chatId && request.IsPending);
 
+    /// <summary>The chat's requests as another screen shows them: the latest this turn got an answer to, then those that wait.</summary>
+    internal IReadOnlyList<PermissionRequestViewModel> GetPermissionRequests(Guid chatId) =>
+    [
+        .. _answeredPermissionRequests.GetValueOrDefault(chatId) ?? [],
+        .. _permissionRequests.Values.Where(request => request.ChatId == chatId && request.IsPending)
+    ];
+
     private void RefreshPermissionRequests(bool showInTranscript = true)
     {
         var displayed = _permissionRequests.Values
@@ -379,10 +395,11 @@ public partial class ChatViewModel
             return null;
 
         var info = ApprovalRequestReader.Read(prompt, managed, ConnectorNames(chat.Id), escape);
-        // The card's subject shows at most eight lines. A client-supplied command must
-        // also be reviewable in full, including any arguments beyond that preview.
-        if (chat.LocalApiKeyId is not null && info is { Kind: ApprovalCardKind.Command, Detail: null })
-            info = info with { Detail = info.Subject };
+        // The card's subject shows at most eight lines. A command that may run past them, and any a client
+        // supplied, can be read in full behind its details.
+        if (info is { Kind: ApprovalCardKind.Command, Detail: null, Subject: { } command }
+            && (chat.LocalApiKeyId is not null || command.Length > 600 || command.AsSpan().Count('\n') > 7))
+            info = info with { Detail = command };
         var mode = ResolveApprovalMode(chat).Mode;
         if (mode == ApprovalMode.AutoReview && info is { IsAlwaysAsk: false, IsEscalation: false, IsRecognized: true }
             && info.Recommendation == AssistedApprovalRecommendation.Approve)
@@ -508,7 +525,14 @@ public partial class ChatViewModel
         _retiredPermissionRequests.Add(key);
         _chatEvents.ResolveAttention(chatId, requestId);
         if (_permissionRequests.Remove(key, out var request))
+        {
             request.Settle(outcome);
+            if (!_answeredPermissionRequests.TryGetValue(chatId, out var answered))
+                _answeredPermissionRequests[chatId] = answered = [];
+            answered.Add(request);
+            if (answered.Count > MaxAnsweredPermissionRequests)
+                answered.RemoveAt(0);
+        }
         if ((_dataStore.Data.Chats.Find(chat => chat.Id == chatId)
              ?? (CurrentChat?.Id == chatId ? CurrentChat : null)) is { } chat)
             RefreshInputWaitingState(chat);
@@ -563,8 +587,17 @@ public partial class ChatViewModel
         }
     }
 
-    /// <summary>A job or another chat is driving this turn, so nobody may be there to answer.</summary>
-    internal void MarkTurnUnattended(Guid chatId) => _unattendedTurns.Add(chatId);
+    /// <summary>A turn begins that a job or another chat drives, so nobody may be there to answer.</summary>
+    internal void MarkTurnUnattended(Guid chatId)
+    {
+        _answeredPermissionRequests.Remove(chatId);
+        _unattendedTurns.Add(chatId);
+    }
 
-    internal void MarkTurnAttended(Guid chatId) => _unattendedTurns.Remove(chatId);
+    /// <summary>A turn begins that the user drives.</summary>
+    internal void MarkTurnAttended(Guid chatId)
+    {
+        _answeredPermissionRequests.Remove(chatId);
+        _unattendedTurns.Remove(chatId);
+    }
 }

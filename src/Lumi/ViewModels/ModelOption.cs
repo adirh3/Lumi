@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -33,7 +34,7 @@ public sealed record ModelOptionMetadata(
 /// and whether the user pinned it. <see cref="ChatViewModel.SelectedModel"/> stays a plain id string —
 /// the picker resolves this option back to <see cref="Id"/> through <see cref="IStrataModelOption"/>.
 /// </summary>
-public sealed partial class ModelOption : ObservableObject, IStrataModelOption
+public sealed partial class ModelOption : ObservableObject, IStrataModelOption, IModelRow
 {
     public ModelOption(string id)
     {
@@ -78,8 +79,11 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
     [ObservableProperty] private bool _supportsReasoning;
 
     /// <summary>True when the model's policy still has to be accepted before it can be used.</summary>
-    [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip))]
+    [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip), nameof(HasStatus))]
     [ObservableProperty] private bool _requiresOptIn;
+
+    public string Status => Localization.Loc.ModelPicker_NeedsEnabling;
+    public bool HasStatus => RequiresOptIn;
 
     [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip), nameof(PinnedProviderSuffix))]
     [ObservableProperty] private bool _isPinned;

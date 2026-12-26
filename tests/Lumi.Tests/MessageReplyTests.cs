@@ -276,12 +276,11 @@ public sealed class MessageReplyTests
             new ChatMessageViewModel(new ChatMessage { Role = "user", Content = "Hi" }),
             showTimestamps: false);
 
-        item.OpenReplySourceCommand.Execute(null);
+        item.DisplayReply!.OpenReplySourceCommand.Execute(null);
 
         Assert.True(item.HasReply);
-        Assert.Same(item, item.DisplayReply);
-        Assert.Equal("Keep methods small", item.ReplyPreview);
-        Assert.Equal("Lumi", item.ReplyAuthor);
+        Assert.Equal("Keep methods small", item.DisplayReply.ReplyPreview);
+        Assert.Equal("Lumi", item.DisplayReply.ReplyAuthor);
         Assert.Same(reply, opened);
         Assert.False(plain.HasReply);
         Assert.Null(plain.DisplayReply);
@@ -478,6 +477,7 @@ public sealed class ChatViewReplyWiringTests
         MessageReply? pending = null;
         var cardVisible = false;
         var markedAsSource = false;
+        var keptByPopover = false;
         var clearedByEscape = false;
 
         await session.Dispatch(async () =>
@@ -523,6 +523,14 @@ public sealed class ChatViewReplyWiringTests
                     .GetVisualDescendants()
                     .OfType<TextBox>()
                     .Single(box => box.Name == "PART_Input");
+                // Escape in what the composer opens over the chat is about that.
+                var picker = view.FindControl<StrataModePicker>("ApprovalModePicker")!;
+                picker.IsOpen = true;
+                await PumpAsync();
+                var popover = picker.GetVisualDescendants().OfType<Popup>().Single(part => part.Name == "PART_Popup");
+                popover.Child!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+                keptByPopover = vm.PendingReply is not null;
+                picker.IsOpen = false;
                 input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 clearedByEscape = vm.PendingReply is null;
             }
@@ -541,6 +549,7 @@ public sealed class ChatViewReplyWiringTests
         Assert.Equal("Lumi", pending.Author);
         Assert.True(cardVisible, "The composer should show the pending reply.");
         Assert.True(markedAsSource, "The replied-to answer should stay marked while the reply is composed.");
+        Assert.True(keptByPopover, "Escape in the approval popover should leave the pending reply alone.");
         Assert.True(clearedByEscape, "Escape in the composer should dismiss the pending reply.");
     }
 
@@ -1112,7 +1121,7 @@ public sealed class ChatViewReplyWiringTests
                 vm.AddComment(answer.Id, "small and focused", "", "Lumi");
                 vm.AddComment(answer.Id, "Name things clearly", "Which names?", "Lumi");
                 await PumpAsync();
-                var list = view.FindControl<ItemsControl>("ComposerCommentList")!;
+                var list = view.Named<ItemsControl>("ComposerCommentList");
                 var first = vm.PendingComments[0];
 
                 // A comment that only points at its words offers to add some; clicking there edits it in place.

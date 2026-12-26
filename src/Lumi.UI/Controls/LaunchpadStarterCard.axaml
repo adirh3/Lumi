@@ -1,0 +1,196 @@
+<StackPanel xmlns="https://github.com/avaloniaui"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:sc="using:StrataTheme.Controls"
+            xmlns:ui="using:Lumi.UI"
+            xmlns:vm="using:Lumi.ViewModels"
+            x:Class="Lumi.Views.Controls.LaunchpadStarterCard"
+            x:DataType="ui:ILaunchpadEditor"
+            Width="300">
+  <StackPanel.Styles>
+    <StyleInclude Source="avares://Lumi.UI/Styles/LaunchpadCard.axaml" />
+  </StackPanel.Styles>
+  <!-- A learned starter: how often the user starts there, that it follows the default model, and what to do -->
+  <StackPanel IsVisible="{Binding IsLearned}" Margin="10,8,10,8" Spacing="4">
+    <TextBlock Classes="launchpad-card-heading" Text="{Binding Heading}" />
+    <TextBlock Classes="launchpad-card-meta" Text="{Binding UsesText}" IsVisible="{Binding HasUsesText}" />
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="7" Margin="0,4,0,8">
+      <PathIcon Classes="launchpad-card-note-icon" Data="{x:Static vm:WorkspaceIcons.Sparkle}" />
+      <TextBlock Grid.Column="1" Classes="launchpad-card-note" Text="{ui:Str Launchpad_StarterDefaultNote}" />
+    </Grid>
+    <StackPanel Orientation="Horizontal" Spacing="6">
+      <Button x:Name="LaunchpadStarterHideButton" Classes="launchpad-card-action"
+              Content="{ui:Str Launchpad_SetupHide}" Command="{Binding HideCommand}"
+              IsVisible="{Binding CanHide}" />
+      <Button x:Name="LaunchpadStarterRenameButton" Classes="launchpad-card-action"
+              Content="{ui:Str Launchpad_StarterRename}" Command="{Binding RenameCommand}" />
+      <Button x:Name="LaunchpadStarterKeepButton" Classes="launchpad-card-action keep"
+              Content="{ui:Str Launchpad_KeepSetup}" Command="{Binding KeepCommand}" />
+    </StackPanel>
+  </StackPanel>
+
+  <!-- A kept starter, or a new one: its icon and name, where it starts, its checkout and its model. A new
+       starter's place opens its places; nothing is kept until Add. -->
+  <StackPanel IsVisible="{Binding ShowsForm}" Margin="6,6,6,0" Spacing="10">
+    <TextBlock Classes="launchpad-card-heading" Margin="4,2,4,0" Text="{ui:Str Launchpad_NewStarter}"
+               IsVisible="{Binding IsNew}" />
+    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+      <Button x:Name="LaunchpadStarterIconButton" Classes="launchpad-card-icon"
+              Classes.open="{Binding IsChoosingIcon}"
+              Command="{Binding ToggleIconsCommand}"
+              ToolTip.Tip="{ui:Str Launchpad_StarterIcon}"
+              ToolTip.Placement="Top"
+              ToolTip.VerticalOffset="-6"
+              AutomationProperties.Name="{ui:Str Launchpad_StarterIcon}">
+        <ContentControl Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+      </Button>
+      <TextBox x:Name="LaunchpadStarterName" Grid.Column="1" Classes="launchpad-card-name"
+               Text="{Binding Name}"
+               PlaceholderText="{Binding NamePlaceholder}"
+               MaxLength="40"
+               AutomationProperties.Name="{ui:Str Launchpad_StarterName}" />
+    </Grid>
+    <ItemsControl x:Name="LaunchpadStarterIcons" ItemsSource="{Binding Icons}" IsVisible="{Binding IsChoosingIcon}">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <WrapPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="ui:ILaunchpadIconChoice">
+          <Button Classes="launchpad-card-icon-choice" Classes.current="{Binding IsCurrent}"
+                  Command="{Binding SelectCommand}">
+            <ContentControl Content="{Binding Badge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+          </Button>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Grid ColumnDefinitions="*,Auto" Margin="4,0" IsVisible="{Binding IsKept}">
+      <TextBlock Classes="launchpad-card-label" Text="{ui:Str Launchpad_StarterStartsIn}" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7">
+        <ContentControl Width="20" Height="20" VerticalAlignment="Center"
+                          Content="{Binding PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+        <TextBlock Classes="launchpad-card-value" Text="{Binding NamePlaceholder}" />
+      </StackPanel>
+    </Grid>
+    <Button x:Name="LaunchpadStarterPlaceButton" Classes="subtle header-card-row launchpad-card-place"
+            IsVisible="{Binding IsNew}"
+            Command="{Binding ChoosePlaceCommand}"
+            AutomationProperties.Name="{Binding PlaceAccessibleName}">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="7">
+        <TextBlock Classes="launchpad-card-label" Text="{ui:Str Launchpad_StarterStartsIn}" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7">
+          <ContentControl Width="20" Height="20" VerticalAlignment="Center"
+                            Content="{Binding PlaceBadge}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+          <TextBlock Classes="launchpad-card-value" Text="{Binding NamePlaceholder}" />
+        </StackPanel>
+        <sc:StrataLineIcon Grid.Column="2" Classes="launchpad-card-chevron" Data="{x:Static sc:StrataIcons.ChevronRight}" />
+      </Grid>
+    </Button>
+    <Grid ColumnDefinitions="*,Auto" Margin="4,0" IsVisible="{Binding CanUseWorktree}">
+      <TextBlock Classes="launchpad-card-label" Text="{ui:Str Launchpad_SetupWorktree}" />
+      <ToggleSwitch x:Name="LaunchpadStarterWorktree" Grid.Column="1" Classes="launchpad-card-switch"
+                    IsChecked="{Binding IsWorktree, Mode=OneWay}"
+                    Command="{Binding ToggleWorktreeCommand}"
+                    OnContent="" OffContent=""
+                    AutomationProperties.Name="{ui:Str Launchpad_SetupWorktree}" />
+    </Grid>
+    <StackPanel Spacing="4">
+      <TextBlock Classes="launchpad-card-label" Margin="4,0" Text="{ui:Str Launchpad_StarterModel}" />
+      <TextBlock Classes="launchpad-card-note" Margin="4,0" Text="{Binding RetiredModelNote}"
+                 IsVisible="{Binding HasRetiredModelNote}" />
+      <Border Classes="launchpad-card-models">
+        <ScrollViewer MaxHeight="188" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="LaunchpadStarterModels" ItemsSource="{Binding Models}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="ui:ILaunchpadChoice">
+                <Button Classes="subtle header-card-row launchpad-card-model" Classes.current="{Binding IsCurrent}"
+                        Command="{Binding SelectCommand}" AutomationProperties.Name="{Binding Title}">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
+                    <Border Classes="launchpad-card-radio">
+                      <Border Classes="launchpad-card-radio-dot" />
+                    </Border>
+                    <TextBlock Grid.Column="1" Classes="header-card-row-title" Text="{Binding Title}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="2" Classes="header-card-shortcut" Text="{Binding Hint}"
+                               IsVisible="{Binding HasHint}" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Border>
+    </StackPanel>
+    <!-- Its own model's efforts (Copilot Fusion's tiers among them); none on the default model -->
+    <StackPanel Spacing="4" IsVisible="{Binding HasQualities}">
+      <TextBlock Classes="launchpad-card-label" Margin="4,0" Text="{ui:Str ModelPicker_Effort}" />
+      <Border Classes="launchpad-card-qualities">
+        <ItemsControl x:Name="LaunchpadStarterQualities" ItemsSource="{Binding Qualities}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Rows="1" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="ui:ILaunchpadChoice">
+              <Button Classes="launchpad-card-quality" Classes.current="{Binding IsCurrent}"
+                      Command="{Binding SelectCommand}" Content="{Binding Title}"
+                      AutomationProperties.Name="{Binding Title}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Border>
+    </StackPanel>
+    <StackPanel IsVisible="{Binding IsKept}" Spacing="10">
+      <Border Classes="header-card-divider" Margin="0" />
+      <Button x:Name="LaunchpadStarterRemoveButton" Classes="subtle header-card-row danger launchpad-card-remove"
+              Command="{Binding RemoveCommand}" Margin="0,0,0,4">
+        <TextBlock Text="{ui:Str Launchpad_StarterRemove}" />
+      </Button>
+    </StackPanel>
+    <Button x:Name="LaunchpadAddStarterButton" Classes="accent launchpad-card-add"
+            IsVisible="{Binding IsNew}"
+            Content="{ui:Str Launchpad_NewStarterAdd}"
+            Command="{Binding AddCommand}" />
+  </StackPanel>
+
+  <!-- The new starter's places, in place of its form: Just chat, the projects (most recently used first)
+       and the agents, its own checked. Picking one, Back or Escape returns to the form. -->
+  <DockPanel x:Name="LaunchpadStarterPlaces" IsVisible="{Binding IsChoosingPlace}" Margin="6,6,6,4">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="4">
+      <Button x:Name="LaunchpadStarterPlacesBack" Classes="launchpad-card-back"
+              Command="{Binding BackToFormCommand}"
+              AutomationProperties.Name="{ui:Str Launchpad_StarterBack}">
+        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronLeft}" />
+      </Button>
+      <TextBlock Grid.Column="1" Classes="launchpad-card-heading" VerticalAlignment="Center"
+                 Text="{ui:Str Launchpad_StarterStartsIn}" />
+    </Grid>
+    <TextBox x:Name="LaunchpadPlaceSearch"
+             DockPanel.Dock="Top"
+             Classes="launchpad-place-search"
+             Text="{Binding PlaceQuery}"
+             PlaceholderText="{ui:Str Launchpad_OtherSearch}"
+             AutomationProperties.Name="{ui:Str Launchpad_OtherSearch}">
+      <TextBox.InnerLeftContent>
+        <PathIcon Classes="launchpad-place-search-icon" Data="{x:Static vm:WorkspaceIcons.Search}" />
+      </TextBox.InnerLeftContent>
+    </TextBox>
+    <ScrollViewer MaxHeight="300" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,4,0,2">
+        <ContentControl Content="{Binding JustChatPlace}" ContentTemplate="{StaticResource LaunchpadPlaceRow}"
+                        IsVisible="{Binding HasJustChatPlace}" />
+        <TextBlock Classes="launchpad-place-section" Text="{ui:Str Launchpad_OtherProjects}"
+                   IsVisible="{Binding HasPlaceProjects}" />
+        <ItemsControl x:Name="LaunchpadPlaceProjects" ItemsSource="{Binding PlaceProjects}"
+                      ItemTemplate="{StaticResource LaunchpadPlaceRow}" />
+        <TextBlock Classes="launchpad-place-section" Text="{ui:Str Launchpad_OtherAgents}"
+                   IsVisible="{Binding HasPlaceAgents}" />
+        <ItemsControl x:Name="LaunchpadPlaceAgents" ItemsSource="{Binding PlaceAgents}"
+                      ItemTemplate="{StaticResource LaunchpadPlaceRow}" />
+        <TextBlock Classes="launchpad-place-empty" Text="{ui:Str Launchpad_OtherEmpty}"
+                   IsVisible="{Binding HasNoPlaceMatch}" />
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</StackPanel>

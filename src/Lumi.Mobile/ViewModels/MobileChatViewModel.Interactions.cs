@@ -37,7 +37,7 @@ public sealed partial class MobileChatViewModel
             return new(false, Strings.Get("InteractiveUpdateRequired"));
         var chatId = ChatId;
         var hostGeneration = _hostGeneration;
-        var item = Turns.SelectMany(turn => turn.Items)
+        var item = Turns.SelectMany(turn => turn.AllItems)
             .FirstOrDefault(item => item.Id == messageId && item is AssistantItemViewModel or InputRequestItemViewModel);
         if (chatId == Guid.Empty || item is null)
             return new(false, Strings.Get("AnswerClosed"));

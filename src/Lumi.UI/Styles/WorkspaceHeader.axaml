@@ -1,0 +1,73 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls">
+  <!-- The header of a page beside a chat: the way back, the page's tile and name, and its actions. Every page that opens
+       there includes it. -->
+  <Style Selector="Grid.ws-header">
+    <Setter Property="MinHeight" Value="{DynamicResource Size.WorkspaceHeader}" />
+    <Setter Property="Margin" Value="{DynamicResource Margin.WorkspaceHeader}" />
+  </Style>
+
+  <!-- Quiet icons that light up on hover. -->
+  <Style Selector="Button.ws-header-button">
+    <Setter Property="Width" Value="{DynamicResource Size.WorkspaceAction}" />
+    <Setter Property="Height" Value="{DynamicResource Size.WorkspaceAction}" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
+    <!-- The page below can be a native view (an app, the browser, a preview) that covers in-window
+         popups, and the window's caption buttons sit above the header, so tips open beside it. -->
+    <Setter Property="ToolTip.Placement" Value="Left" />
+    <Setter Property="ToolTip.HorizontalOffset" Value="-6" />
+    <Setter Property="ToolTip.VerticalOffset" Value="0" />
+  </Style>
+  <Style Selector="Button.ws-header-button PathIcon">
+    <Setter Property="Width" Value="{DynamicResource Size.WorkspaceGlyph}" />
+    <Setter Property="Height" Value="{DynamicResource Size.WorkspaceGlyph}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Button.ws-header-button:pointerover PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="Button.ws-header-button sc|StrataLineIcon">
+    <Setter Property="Width" Value="{DynamicResource Size.WorkspaceGlyph}" />
+    <Setter Property="Height" Value="{DynamicResource Size.WorkspaceGlyph}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Button.ws-header-button:pointerover sc|StrataLineIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+
+  <Style Selector="Border.ws-header-tile">
+    <Setter Property="Width" Value="{DynamicResource Size.WorkspaceTile}" />
+    <Setter Property="Height" Value="{DynamicResource Size.WorkspaceTile}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.WorkspaceTile}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+  </Style>
+  <Style Selector="Border.ws-header-tile > PathIcon">
+    <Setter Property="Width" Value="{DynamicResource Size.WorkspaceGlyph}" />
+    <Setter Property="Height" Value="{DynamicResource Size.WorkspaceGlyph}" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="TextBlock.ws-header-title">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceTitle}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="TextBlock.ws-header-subtitle">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeWorkspaceSubtitle}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="Border.ws-header-line">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Opacity" Value="0.7" />
+    <Setter Property="Background" Value="{DynamicResource Brush.BorderSubtle}" />
+  </Style>
+</Styles>

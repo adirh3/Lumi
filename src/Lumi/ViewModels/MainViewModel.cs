@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -19,15 +20,18 @@ using Lumi.Services.Capabilities;
 using Lumi.Services.Context;
 using Lumi.Services.Discover;
 using Lumi.Services.Sharing;
+using Lumi.Services.Storage;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
 
-public class ChatGroup
+public class ChatGroup : IChatGroup
 {
     public string Label { get; set; } = "";
     public bool HasHeading { get; init; }
     public ObservableCollection<Chat> Chats { get; set; } = [];
+    IEnumerable IChatGroup.Chats => Chats;
 }
 
 public sealed record DetachedChatWindowRequest(
@@ -683,6 +687,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ChatVM.RestoreDefaultModelSelection();
             else if (args.PropertyName == nameof(SettingsViewModel.SendWithEnter))
                 _chatSessionStore.ApplyToSurfaces(surface => surface.SendWithEnter = SettingsVM.SendWithEnter);
+            else if (args.PropertyName == nameof(SettingsViewModel.ShowAnimations))
+                _chatSessionStore.ApplyToSurfaces(static surface => surface.NotifyAnimationsChanged());
             else if (args.PropertyName == nameof(SettingsViewModel.ResponseDetail))
                 _chatSessionStore.ApplyToSurfaces(surface => surface.InvalidateResponseDetailSession());
             else if (args.PropertyName is nameof(SettingsViewModel.ShowTimestamps)
@@ -1305,18 +1311,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await SetupsVM.RefreshAsync();
     }
 
-    private void OnDataStoreChatContentChanged(Guid chatId)
+    private void OnDataStoreChatContentChanged(ChatContentChange change)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => OnDataStoreChatContentChanged(chatId));
+            Dispatcher.UIThread.Post(() => OnDataStoreChatContentChanged(change));
             return;
         }
 
         LibraryVM.MarkDirty();
-        if (!_dataStore.Data.Chats.Any(chat => chat.Id == chatId))
+        if (!_dataStore.Data.Chats.Any(chat => chat.Id == change.ChatId))
             RefreshChatList();
-        else if (MyLumi?.Chat?.Id == chatId)
+        else if (MyLumi?.Chat?.Id == change.ChatId)
             MyLumi.Refresh();
     }
 
@@ -1977,29 +1983,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>
-    /// What a folded parent's pill shows for its sub-chats: the most urgent state it can draw, a chat waiting on
-    /// the user before one that works, before one that is unread. Paused chats and background work show nothing.
-    /// </summary>
-    private static ChatListState FoldedSubChatState(IEnumerable<Chat> subChats)
-    {
-        var shown = ChatListState.Idle;
-        foreach (var subChat in subChats)
-        {
-            if (PillUrgency(subChat.ListState) > PillUrgency(shown))
-                shown = subChat.ListState;
-        }
-        return shown;
-
-        static int PillUrgency(ChatListState state) => state switch
-        {
-            ChatListState.NeedsYouNow => 4,
-            ChatListState.ReplyNeedsInput => 3,
-            ChatListState.Working => 2,
-            ChatListState.Unread => 1,
-            _ => 0
-        };
-    }
+    private static ChatListState FoldedSubChatState(IEnumerable<Chat> subChats) =>
+        Lumi.UI.ChatStates.OfFolded(subChats.Select(static subChat => subChat.ListState));
 
     /// <summary>A chat's row changed in place: its activity or read state, or the family it belongs to.</summary>
     public event Action<Guid>? ChatActivityOrReadStateChanged;

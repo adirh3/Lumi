@@ -135,7 +135,7 @@ public partial class MainWindow
     internal void FocusFirstScreen()
     {
         // A sidebar card may have opened while the window or chat was still loading.
-        if (_isProjectSwitcherOpen || UnreadRevealHost.IsVisible)
+        if (ProjectSwitchRevealHost.IsOpen || UnreadRevealHost.IsVisible)
             return;
 
         if (_onboardingPanel?.IsVisible == true)

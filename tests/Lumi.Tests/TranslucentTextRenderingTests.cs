@@ -1,4 +1,6 @@
+using System.Linq;
 using Avalonia;
+using Avalonia.LogicalTree;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -86,7 +88,7 @@ public sealed class TranslucentTextRenderingTests
                 await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
                 window.UpdateLayout();
 
-                Assert.Equal(Grayscale, EffectiveTextOptions(view.FindControl<TextBlock>("ChatTitleText")!));
+                Assert.Equal(Grayscale, EffectiveTextOptions(view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText")));
                 var composer = view.FindControl<StrataChatComposer>("Composer")!;
                 var input = composer.GetVisualDescendants().OfType<TextBox>()
                     .Single(control => control.Name == "PART_Input");

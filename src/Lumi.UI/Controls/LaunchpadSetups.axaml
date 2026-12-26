@@ -1,0 +1,165 @@
+<StackPanel xmlns="https://github.com/avaloniaui"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:lc="using:Lumi.Views.Controls"
+            xmlns:sc="using:StrataTheme.Controls"
+            xmlns:ui="using:Lumi.UI"
+            xmlns:vm="using:Lumi.ViewModels"
+            x:Class="Lumi.Views.Controls.LaunchpadSetups">
+  <StackPanel.Styles>
+    <StyleInclude Source="avares://Lumi.UI/Styles/LaunchpadSetups.axaml" />
+  </StackPanel.Styles>
+  <StackPanel x:Name="LaunchpadSetupRow" Orientation="Horizontal" HorizontalAlignment="Center"
+              DataContext="{Binding $parent[lc:LaunchpadSetups].Launchpad}"
+              TextOptions.TextRenderingMode="Antialias">
+    <FlyoutBase.AttachedFlyout>
+      <!-- A starter's card, anchored to the row (its starter may be rebuilt as the card edits it): above the starter,
+           or above the row's end for a new one -->
+      <Flyout Placement="TopEdgeAlignedLeft"
+              VerticalOffset="8"
+              FlyoutPresenterTheme="{DynamicResource ChatHeaderCardPresenter}">
+        <lc:LaunchpadStarterCard x:Name="LaunchpadStarterCard" DataContext="{Binding Editor}" />
+      </Flyout>
+    </FlyoutBase.AttachedFlyout>
+
+    <!-- Unclipped, as items controls clip by default: a starter's ⋯ rides above its capsule's corner -->
+    <ItemsControl x:Name="LaunchpadSetupTiles" ItemsSource="{Binding Setups}" ClipToBounds="False">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <StackPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="ui:ILaunchpadSetup">
+          <StackPanel Orientation="Horizontal" IsVisible="{Binding IsInRow}">
+            <Border Classes="launchpad-setup-divider" IsVisible="{Binding HasDividerBefore}" />
+            <Panel Classes="launchpad-setup-host">
+              <Button Theme="{StaticResource LaunchpadCapsuleButton}"
+                      Classes="launchpad-setup"
+                      Classes.active="{Binding IsActive}"
+                      Command="{Binding SelectCommand}"
+                      Content="{Binding}"
+                      ContentTemplate="{StaticResource LaunchpadStarterFace}"
+                      ToolTip.Tip="{Binding ToolTip}"
+                      ToolTip.ShowDelay="450"
+                      AutomationProperties.Name="{Binding AccessibleName}" />
+              <Button Classes="launchpad-setup-more"
+                      Command="{Binding EditCommand}"
+                      ToolTip.Tip="{ui:Str Launchpad_StarterMore}"
+                      ToolTip.Placement="Top"
+                      ToolTip.VerticalOffset="-6"
+                      AutomationProperties.Name="{ui:Str Launchpad_StarterMore}">
+                <PathIcon Data="M6 10.6a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z M12 10.6a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z M18 10.6a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8z" />
+              </Button>
+            </Panel>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
+    <!-- No starter fits the draft: where it starts, dashed, and a pin that keeps it -->
+    <Panel x:Name="LaunchpadDraftChip" Classes="launchpad-setup-host launchpad-draft"
+           IsVisible="{Binding HasUnsavedDraft}">
+      <Rectangle Classes="launchpad-draft-rim" />
+      <StackPanel Orientation="Horizontal" Classes="launchpad-draft-body">
+        <ContentControl Content="{Binding DraftPlace}" ContentTemplate="{StaticResource LaunchpadStarterFace}"
+                          AutomationProperties.Name="{ui:Str Launchpad_DraftSetup}" />
+        <Button x:Name="LaunchpadKeepDraftButton"
+                Classes="launchpad-draft-pin"
+                Command="{Binding KeepDraftCommand}"
+                ToolTip.Tip="{Binding KeepDraftTooltip}"
+                ToolTip.Placement="Top"
+                ToolTip.VerticalOffset="-6"
+                AutomationProperties.Name="{Binding KeepDraftTooltip}">
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pin}" />
+        </Button>
+      </StackPanel>
+    </Panel>
+
+    <!-- What doesn't fit: a stack of their badges and how many, whose shelf unfolds above the row. It wears the draft
+         starter's light while that starter is among them. -->
+    <Button x:Name="LaunchpadStackButton"
+            Theme="{StaticResource LaunchpadCapsuleButton}"
+            Classes="launchpad-setup launchpad-stack"
+            Classes.active="{Binding IsOverflowActive}"
+            IsVisible="{Binding HasOverflow}"
+            Click="OnStackClick"
+            ToolTip.Tip="{Binding OverflowAccessibleName}"
+            ToolTip.ShowDelay="450"
+            AutomationProperties.Name="{Binding OverflowAccessibleName}">
+      <StackPanel Orientation="Horizontal">
+        <!-- Unclipped: each badge overlaps the next by its negative margin, the last one past the panel's end -->
+        <ItemsControl ItemsSource="{Binding OverflowPreview}" ClipToBounds="False">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="ui:LaunchpadBadge">
+              <Border Classes="launchpad-stack-badge">
+                <ContentPresenter Content="{Binding}" ContentTemplate="{StaticResource LaunchpadBadgeFace}" />
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="launchpad-stack-count" Text="{Binding OverflowLabel}" />
+      </StackPanel>
+    </Button>
+    <Popup x:Name="LaunchpadShelf"
+           PlacementTarget="{Binding #LaunchpadStackButton}"
+           Placement="TopEdgeAlignedRight"
+           VerticalOffset="-10"
+           IsLightDismissEnabled="True">
+      <Border x:Name="LaunchpadShelfRoot">
+        <ItemsControl x:Name="LaunchpadShelfTiles" ItemsSource="{Binding ShelfItems}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <lc:ShelfPanel Spacing="8" LineSpacing="8" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.DataTemplates>
+            <DataTemplate DataType="ui:ILaunchpadSetup">
+              <Button Theme="{StaticResource LaunchpadCapsuleButton}"
+                      Classes="launchpad-setup"
+                      Classes.active="{Binding IsActive}"
+                      Command="{Binding SelectCommand}"
+                      Click="OnShelfSetupClick"
+                      Content="{Binding}"
+                      ContentTemplate="{StaticResource LaunchpadStarterFace}"
+                      ToolTip.Tip="{Binding Meta}"
+                      ToolTip.ShowDelay="450"
+                      AutomationProperties.Name="{Binding AccessibleName}" />
+            </DataTemplate>
+            <DataTemplate DataType="ui:LaunchpadNewStarterTile">
+              <Button x:Name="LaunchpadShelfNewStarter"
+                      Theme="{StaticResource LaunchpadCapsuleButton}"
+                      Classes="launchpad-setup launchpad-shelf-new"
+                      Click="OnShelfNewStarterClick"
+                      AutomationProperties.Name="{ui:Str Launchpad_NewStarter}">
+                <StackPanel Orientation="Horizontal">
+                  <Border Classes="launchpad-shelf-new-badge">
+                    <PathIcon Data="{x:Static vm:WorkspaceIcons.Add}" />
+                  </Border>
+                  <TextBlock Classes="launchpad-setup-title" Text="{ui:Str Launchpad_NewStarter}" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.DataTemplates>
+        </ItemsControl>
+      </Border>
+    </Popup>
+
+    <!-- New starter: the starter's card, empty of a name and filled from the draft, which it doesn't change -->
+    <Button x:Name="LaunchpadNewStarterButton"
+            Theme="{StaticResource LaunchpadCapsuleButton}"
+            Classes="launchpad-new-starter"
+            IsVisible="{Binding !HasOverflow}"
+            Click="OnNewStarterClick"
+            ToolTip.Tip="{ui:Str Launchpad_NewStarter}"
+            ToolTip.Placement="Top"
+            ToolTip.VerticalOffset="-6"
+            AutomationProperties.Name="{ui:Str Launchpad_NewStarter}">
+      <PathIcon Data="{x:Static vm:WorkspaceIcons.Add}" />
+    </Button>
+  </StackPanel>
+</StackPanel>

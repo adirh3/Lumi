@@ -20,7 +20,7 @@ namespace Lumi.Services.Remote;
 /// and drives the exact same commands and services the desktop UI uses, so a phone never takes a
 /// second code path that could drift from the desktop behaviour.
 /// </summary>
-internal sealed class RemoteCommandRouter
+internal sealed partial class RemoteCommandRouter
 {
     private readonly record struct ProjectSelection(bool IsSpecified, Guid? ProjectId);
     private readonly record struct AgentSelection(bool IsSpecified, LumiAgent? Agent, string? ExternalName);
@@ -70,6 +70,9 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.RenameChat => await RenameChatAsync(command),
             RemoteProtocol.Actions.PinChat => await PinChatAsync(command),
             RemoteProtocol.Actions.SetAllChatsPaused => await SetAllChatsPausedAsync(command),
+            RemoteProtocol.Actions.MarkAllChatsRead => MarkAllChatsRead(),
+            RemoteProtocol.Actions.SetChatPaused => await SetChatPausedAsync(command),
+            RemoteProtocol.Actions.CompactContext => await CompactContextAsync(command),
             RemoteProtocol.Actions.CreateSubChat => await CreateSubChatAsync(command),
             RemoteProtocol.Actions.PromoteSubChat => await PromoteSubChatAsync(command),
             RemoteProtocol.Actions.SendMessage => await SendMessageAsync(command, cancellationToken),
@@ -81,6 +84,8 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.EditMessage => await EditMessageAsync(command, cancellationToken),
             RemoteProtocol.Actions.StopGeneration => await StopGenerationAsync(command),
             RemoteProtocol.Actions.AnswerQuestion => await AnswerQuestionAsync(command),
+            RemoteProtocol.Actions.AnswerApproval => await AnswerApprovalAsync(command),
+            RemoteProtocol.Actions.GetApprovalDetails => GetApprovalDetails(command),
             RemoteProtocol.Actions.UpdateInteraction => await UpdateInteractionAsync(command, cancellationToken),
             RemoteProtocol.Actions.ConfigureChat => await ConfigureChatAsync(command),
             RemoteProtocol.Actions.SwitchModelNow => await SwitchModelNowAsync(command),
@@ -284,10 +289,13 @@ internal sealed class RemoteCommandRouter
     /// Finds the surface that owns a chat without disturbing another window. A chat with no registered owner is
     /// acquired into the main surface, or into one no window shows when the command keeps to the background.
     /// </summary>
-    private async Task<ChatOwner> ResolveChatOwnerAsync(Chat chat, RemoteCommand command)
+    private Task<ChatOwner> ResolveChatOwnerAsync(Chat chat, RemoteCommand command) =>
+        ResolveChatOwnerAsync(chat, command.KeepHostInBackground);
+
+    private async Task<ChatOwner> ResolveChatOwnerAsync(Chat chat, bool inBackground)
     {
         var owner = TryResolveRegisteredOwner(chat.Id);
-        if (command.KeepHostInBackground)
+        if (inBackground)
         {
             if (owner is null)
                 owner = await _main.AcquireChatSurfaceAsync(chat).ConfigureAwait(true);
@@ -782,7 +790,7 @@ internal sealed class RemoteCommandRouter
             return Fail(Loc.Remote_ChatOpenFailed, chat.Id);
         var result = await owner.StartExternalMessageEditAsync(
             chat, messageId, command.Get("message")!, command.AuthenticatedDeviceId,
-            command.RequestId, cancellationToken).ConfigureAwait(true);
+            command.RequestId, cancellationToken, usesChatSettings: command.Get("settings") == "chat").ConfigureAwait(true);
         return result.Accepted
             ? Success(Loc.Remote_MessageSent, chat.Id)
             : Fail(result.Error ?? Loc.Remote_MessageStartFailed, chat.Id);
@@ -1251,6 +1259,12 @@ internal sealed class RemoteCommandRouter
                 createdWorktreePath,
                 projectDirectory)
             .ConfigureAwait(true);
+    }
+
+    private RemoteCommandResult MarkAllChatsRead()
+    {
+        _main.MarkAllChatsReadCommand.Execute(null);
+        return new RemoteCommandResult { Ok = true };
     }
 
     private async Task<RemoteCommandResult> SetAllChatsPausedAsync(RemoteCommand command)

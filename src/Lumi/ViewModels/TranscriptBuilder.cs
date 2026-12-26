@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -109,7 +110,11 @@ public partial class TranscriptBuilder
     private readonly Dictionary<string, bool> _pendingWorkspaceFileChanges = new(StringComparer.OrdinalIgnoreCase);
     private IList<TranscriptTurn>? _rebuildTarget;
     private bool _rebuildingLiveSession;
+    private bool _rebuildsAsLive;
     public bool IsRebuildingTranscript { get; set; }
+
+    /// <summary>Work reports its progress as Lumi goes, which a rebuild leaves out unless it is to read as live.</summary>
+    private bool ShowsLiveWork => !IsRebuildingTranscript || _rebuildsAsLive;
 
     /// <summary>
     /// Set for builds of stored history: a run keeps what its card and index row show, and its page
@@ -284,10 +289,15 @@ public partial class TranscriptBuilder
     /// Starts a rebuild that is fed one message at a time with <see cref="ProcessMessageToTranscript"/>
     /// and finished by <see cref="EndRebuild"/>, so a long build can be spread over several frames.
     /// </summary>
-    public void BeginRebuild(ForkOrigin? forkOrigin, TranscriptSeed? seed = null)
+    /// <param name="asLive">
+    /// The turn Lumi works on reads as in a window that watched it: earlier steps have folded, and what it does now is
+    /// open and in view. For a transcript that is built again at each change instead of extended.
+    /// </param>
+    public void BeginRebuild(ForkOrigin? forkOrigin, TranscriptSeed? seed = null, bool asLive = false)
     {
         IsRebuildingTranscript = true;
         _rebuildingLiveSession = false;
+        _rebuildsAsLive = asLive;
         _rebuildTarget = new List<TranscriptTurn>();
         ResetState();
         ApplySeed(seed);
@@ -299,7 +309,8 @@ public partial class TranscriptBuilder
     public ObservableCollection<TranscriptTurn> EndRebuild(bool isWorking = false)
     {
         var tempTurns = _rebuildTarget ?? [];
-        CloseCurrentToolGroup();
+        if (!_rebuildsAsLive)
+            CloseCurrentToolGroup();
         // A working turn stays open for live messages. Its files, plan and model label wait for its end.
         var workingTurn = isWorking
             && _currentTurn is { Items: [not (UserMessageItem or JobWakeItem or InteractionReceiptItem), ..] } last
@@ -852,7 +863,9 @@ public partial class TranscriptBuilder
             {
                 var chip = new SkillChipItem(skillRef, () => _openSkillAction?.Invoke(skillRef));
                 CloseCurrentToolGroup();
-                AppendToCurrentTurn(new SkillLoadedItem(chip), TurnStableIdFor($"skill-loaded:{skillName}"));
+                AppendToCurrentTurn(
+                    new SkillLoadedItem(chip, $"skill-loaded:{msgVm.Message.ToolCallId ?? msgVm.Message.Id.ToString()}"),
+                    TurnStableIdFor($"skill-loaded:{skillName}"));
             }
             return;
         }
@@ -1047,8 +1060,10 @@ public partial class TranscriptBuilder
         toolCall.DurationMs = msgVm.Message.ToolDurationMs ?? 0;
         toolCall.RunningSince = msgVm.Message.ToolStartedAt;
         toolCall.Timestamp = msgVm.Message.ToolStartedAt ?? msgVm.Message.Timestamp;
+        // Live, a row keeps the height it started with.
         toolCall.IsCompact = ToolDisplayHelper.IsCompactEligible(toolName)
-            && initialStatus == StrataAiToolCallStatus.Completed;
+            && initialStatus == StrataAiToolCallStatus.Completed
+            && !_rebuildsAsLive;
         var imageStep = toolCall as ImageGenerationToolItem;
         imageStep?.ShowImages(msgVm.Message.GeneratedImages, _openFilePreviewAction);
 
@@ -1170,7 +1185,7 @@ public partial class TranscriptBuilder
         var chip = new LinkedChatChipItem(chatId, msgVm.Message.LinkedChatTitle ?? string.Empty,
             () => _openChatAction?.Invoke(chatId));
         CloseCurrentToolGroup();
-        AppendToCurrentTurn(new LinkedChatItem(chip), TurnStableIdFor($"linked-chat:{key}"));
+        AppendToCurrentTurn(new LinkedChatItem(chip, $"linked-chat:{key}"), TurnStableIdFor($"linked-chat:{key}"));
     }
 
     /// <summary>
@@ -1781,7 +1796,7 @@ public partial class TranscriptBuilder
         group.FailedCount = failed;
         group.RunningCount = running;
         group.IsActive = running > 0;
-        group.ApplyAutoExpansion(running > 0 && !IsRebuildingTranscript);
+        group.ApplyAutoExpansion(running > 0 && ShowsLiveWork);
         group.HeaderLabel = running > 0
             ? string.Format(Loc.SubagentGroup_Working, total)
             : string.Format(Loc.SubagentGroup_Finished, total);
@@ -1793,7 +1808,7 @@ public partial class TranscriptBuilder
                 : completed > 0 ? string.Format(Loc.ToolGroup_MetaDone, completed, total) : null;
 
         var done = completed + failed;
-        group.ProgressValue = IsRebuildingTranscript || total == 0 || running == 0 && done < total
+        group.ProgressValue = !ShowsLiveWork || total == 0 || running == 0 && done < total
             ? -1
             : Math.Clamp((done * 100d) / total, 0d, 100d);
     }
@@ -2405,6 +2420,17 @@ public partial class TranscriptBuilder
             CollapseCompletedTurnBlocks(turn, messages[i]);
     }
 
+    /// <summary>
+    /// Leaves the turn Lumi works on as a window that watched it has it: what <see cref="CompactEarlierActivity"/> and
+    /// each finished message folded along the way, in one go, since replaying them costs the square of a turn's length.
+    /// </summary>
+    private void CollapseLiveTurnBlocks(TranscriptTurn turn)
+    {
+        CollapseActivityOnlyBlocks(turn, keepLatest: true);
+        foreach (var message in turn.Items.OfType<AssistantMessageItem>().Where(static item => !item.IsStreaming).ToList())
+            CollapseCompletedTurnBlocks(turn, message, onlyBefore: true);
+    }
+
     private void UpdateToolGroupLabel()
     {
         if (_currentToolGroup is null)
@@ -2444,7 +2470,7 @@ public partial class TranscriptBuilder
                 : string.Format(Loc.ToolTodo_Meta, _currentTodoProgress.Completed, _currentTodoProgress.Total);
 
             var progress = Math.Clamp((todoDone * 100d) / _currentTodoProgress.Total, 0d, 100d);
-            group.ProgressValue = IsRebuildingTranscript && !group.IsActive ? -1 : progress;
+            group.ProgressValue = ShowsLiveWork || group.IsActive ? progress : -1;
             UpdateToolGroupActivityPreview(group);
             if (!hasBackgroundShell && (!group.IsActive || IsRebuildingTranscript))
                 group.IsExpanded = false;
@@ -2511,7 +2537,7 @@ public partial class TranscriptBuilder
         var genericProgress = toolCount > 0
             ? Math.Clamp(((completedCount + failedCount) * 100d) / toolCount, 0d, 100d)
             : -1;
-        group.ProgressValue = IsRebuildingTranscript && !group.IsActive ? -1 : genericProgress;
+        group.ProgressValue = ShowsLiveWork || group.IsActive ? genericProgress : -1;
         UpdateToolGroupActivityPreview(group);
         CompactEarlierActivity();
     }
@@ -2762,7 +2788,9 @@ public partial class TranscriptBuilder
     }
 
     /// <param name="turnFinished">The turn has ended, so the work after its answer is settled too.</param>
-    private void CollapseCompletedTurnBlocks(TranscriptTurn turn, AssistantMessageItem assistantItem, bool turnFinished = false)
+    /// <param name="onlyBefore">Leaves the work after the message as it is.</param>
+    private void CollapseCompletedTurnBlocks(
+        TranscriptTurn turn, AssistantMessageItem assistantItem, bool turnFinished = false, bool onlyBefore = false)
     {
         ApplyAssistantRoles(turn);
         var items = turn.Items;
@@ -2776,7 +2804,7 @@ public partial class TranscriptBuilder
         CollapseTranscriptBlocks(turn, CollectAdjacentSummaryBlocks(items, idx - 1, -1, latest, settlesWorkBefore), assistantItem, "before");
 
         idx = items.IndexOf(assistantItem);
-        if (idx < 0)
+        if (idx < 0 || onlyBefore)
             return;
 
         CollapseTranscriptBlocks(turn, CollectAdjacentSummaryBlocks(items, idx + 1, 1, latest, turnFinished), assistantItem, "after");
@@ -3134,7 +3162,7 @@ public partial class TranscriptBuilder
         {
             label = Loc.Get(
                 totalToolCalls > 0 || updates > 0 ? "TurnSummary_WorkedFor" : "TurnSummary_ThoughtFor",
-                FormatWorkDuration(worked));
+                UIText.Duration(worked));
         }
         else if (hasTodoProgress)
             label = !string.IsNullOrWhiteSpace(todoMeta) ? $"{Loc.ToolTodo_Title} · {todoMeta}" : Loc.ToolTodo_Title;
@@ -3170,7 +3198,7 @@ public partial class TranscriptBuilder
         // reset a user's expansion and the scroll position while they inspect earlier steps.
         var summary = blocksToMerge[0] as TurnSummaryItem;
         // Lumi holds a row open to keep a live plan in view; the finished answer folds it again.
-        var isLiveWork = !IsRebuildingTranscript && answer is null;
+        var isLiveWork = ShowsLiveWork && answer is null;
         if (summary is not null)
         {
             summary.Label = label;
@@ -3234,27 +3262,6 @@ public partial class TranscriptBuilder
         return duration >= TimeSpan.Zero && duration < TimeSpan.FromDays(1) ? duration : null;
     }
 
-    /// <summary>"8s", "1m 42s", "2m", "1h 5m".</summary>
-    internal static string FormatWorkDuration(TimeSpan duration)
-    {
-        var totalSeconds = Math.Max(1, (long)Math.Round(duration.TotalSeconds));
-        if (totalSeconds < 60)
-            return Loc.Get(nameof(Loc.Chat_DurationSeconds), totalSeconds);
-
-        var minutes = totalSeconds / 60;
-        var seconds = totalSeconds % 60;
-        if (minutes < 60)
-            return seconds == 0
-                ? Loc.Get(nameof(Loc.Chat_DurationMinutes), minutes)
-                : Loc.Get(nameof(Loc.Chat_DurationMinutesSeconds), minutes, seconds);
-
-        var hours = minutes / 60;
-        minutes %= 60;
-        return minutes == 0
-            ? Loc.Get(nameof(Loc.Chat_DurationHours), hours)
-            : Loc.Get(nameof(Loc.Chat_DurationHoursMinutes), hours, minutes);
-    }
-
     /// <summary>
     /// Lowercases the first letter, for a label that continues another ("Earlier work · reasoned"), unless
     /// its first word is an acronym or a name with capitals inside it ("PR review", "GitHub triage").
@@ -3281,10 +3288,12 @@ public partial class TranscriptBuilder
 
         foreach (var turn in turns)
         {
-            if (ReferenceEquals(turn, workingTurn))
-                CollapseWorkingTurnBlocks(turn);
-            else
+            if (!ReferenceEquals(turn, workingTurn))
                 CollapseTurnBlocks(turn);
+            else if (_rebuildsAsLive)
+                CollapseLiveTurnBlocks(turn);
+            else
+                CollapseWorkingTurnBlocks(turn);
         }
     }
 

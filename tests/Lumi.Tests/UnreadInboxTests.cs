@@ -14,8 +14,10 @@ using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -240,7 +242,7 @@ public sealed class UnreadInboxTests
                 await DrainUiThreadAsync();
                 window.UpdateLayout();
                 Assert.Equal(new[] { current.Id, next.Id }, vm.NotificationChats.Select(entry => entry.Chat.Id));
-                var list = window.FindControl<ItemsControl>("NotificationList")!;
+                var list = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<ItemsControl>("NotificationList")!;
                 var row = Assert.Single(list.GetVisualDescendants().OfType<Button>(),
                     item => item.Name == "NotificationRow" && item.DataContext is UnreadChatEntry entry && entry.Chat == next);
                 Assert.True(row.IsEffectivelyVisible, "Deferred composer focus must not dismiss an inbox opened just after switching chats.");
@@ -454,8 +456,8 @@ public sealed class UnreadInboxTests
                 Assert.Same(vm.MarkChatReadCommand, markRead.Command);
                 Assert.Same(chat, markUnread.CommandParameter);
                 Assert.Same(chat, markRead.CommandParameter);
-                Assert.Same(window.Resources["Icon.MailClosed"], Assert.IsType<PathIcon>(markUnread.Icon).Data);
-                Assert.Same(window.Resources["Icon.MailOpen"], Assert.IsType<PathIcon>(markRead.Icon).Data);
+                Assert.Same(window.FindResource("Icon.MailClosed"), Assert.IsType<PathIcon>(markUnread.Icon).Data);
+                Assert.Same(window.FindResource("Icon.MailOpen"), Assert.IsType<PathIcon>(markRead.Icon).Data);
                 Assert.True(markUnread.IsVisible);
                 Assert.False(markRead.IsVisible);
 
@@ -503,7 +505,7 @@ public sealed class UnreadInboxTests
             var hidden = vm.UnreadChats.Single(entry => entry.Chat.Id == inHome.Id);
             Assert.True(hidden.IsOutsideActiveFilter);
             Assert.Equal("Home", hidden.ProjectName);
-            Assert.Equal(LaunchpadProjectBadge.HueFor(home.Id).ToString(), hidden.ProjectColor);
+            Assert.Equal(ChatMark.HueFor(home.Id).ToString(), hidden.ProjectColor);
 
             var visible = vm.UnreadChats.Single(entry => entry.Chat.Id == inWork.Id);
             Assert.False(visible.IsOutsideActiveFilter);

@@ -25,7 +25,14 @@ public sealed class RemoteChatFilterOptions
     public List<Guid> RecentProjects { get; set; } = [];
     public List<RemoteChatTagCounts> Tags { get; set; } = [];
     public Dictionary<ChatFilterStatus, int> Statuses { get; set; } = [];
+
+    /// <summary>For the card of a desktop window that shows this PC. Phones don't ask for it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<Guid, RemoteProjectCounts>? Projects { get; set; }
 }
+
+/// <param name="Shown">Its chats that match the filter. Without one, its unread ones.</param>
+public sealed record RemoteProjectCounts(int Chats, int Shown, bool IsWorking);
 
 public sealed class RemoteChat
 {
@@ -209,6 +216,15 @@ public sealed class RemoteChatStatus
     public bool ReplyAwaitsInput { get; set; }
     /// <summary>Remains true after the main assistant is ready until all session work finishes.</summary>
     public bool IsSessionActive { get; set; }
+    /// <summary>Its work is held, or its reply broke off and can go on.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemoteContinuation Continuation { get; set; }
+    /// <summary>The step a resume is at, or why the last pause or resume failed, as the PC says it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ContinuationDetail { get; set; }
+    /// <summary>What still runs in the chat. Null when nothing does.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteRunningSummary? Running { get; set; }
     /// <summary>Whether this host accepts the mobile queue action.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SupportsQueuedSends { get; set; }
@@ -219,6 +235,13 @@ public sealed class RemoteChatStatus
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<RemoteQueuedMessage>? QueuedMessages { get; set; }
+    /// <summary>
+    /// What waits for the user's approval, oldest first, after what this turn already got an answer to. They are the
+    /// PC's live state rather than messages, so they travel here and the phone puts their cards in the conversation.
+    /// Null when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteApproval>? Approvals { get; set; }
     /// <summary>Desktop-owned read state. Null when connected to a host predating read-state status.</summary>
     public bool? HasUnreadMessages { get; set; }
     /// <summary>A manual mark from either device that a background transcript refresh must not acknowledge.</summary>
@@ -241,6 +264,10 @@ public sealed class RemoteChatStatus
     public bool IsPlanOmitted { get; set; }
 
     public List<string> Suggestions { get; set; } = [];
+
+    /// <summary>What could be said next is still being written for the latest reply.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsWritingSuggestions { get; set; }
 
     // ── Composer configuration ────────────────────────────────────────────────────────────────
     // Everything below mirrors what the desktop composer shows for the open chat, so the phone can
@@ -302,6 +329,84 @@ public enum RemoteModelSwitchState
     Applied
 }
 
+public enum RemoteApprovalState
+{
+    /// <summary>It waits for an answer.</summary>
+    Waiting,
+    Allowed,
+    Denied,
+    /// <summary>Set aside, since nobody was there to answer.</summary>
+    Skipped,
+    /// <summary>No longer needed, as after a stop.</summary>
+    Ended
+}
+
+/// <summary>What <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> has to read about an approval.</summary>
+public enum RemoteApprovalDetails
+{
+    None,
+    /// <summary>A tool's arguments, a new file's contents, or a command too long for the status.</summary>
+    Text,
+    /// <summary>An edit, as a unified diff.</summary>
+    Diff
+}
+
+/// <summary>An action that needs the user's approval, in the words of the PC's card.</summary>
+public sealed record RemoteApproval
+{
+    public string Id { get; set; } = "";
+    public RemoteApprovalState State { get; set; }
+
+    /// <summary>What Lumi wants to do ("Run a command"), and the glyph for it.</summary>
+    public string Title { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IconKey { get; set; }
+
+    /// <summary>
+    /// The exact thing to allow. One longer than <see cref="RemoteProtocol.MobileApprovalSubjectLimit"/> is cut here and
+    /// whole in its <see cref="Details"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Subject { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsCommand { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Intention { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewerReason { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Warning { get; set; }
+
+    /// <summary>It asks to go past the sandbox.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsEscalation { get; set; }
+    /// <summary>The pill while it waits.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StatusText { get; set; }
+    /// <summary>What there is to read before answering, asked for only once the user opens it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemoteApprovalDetails Details { get; set; }
+
+    /// <summary>The answers it takes (<see cref="RemoteProtocol.ApprovalAnswers"/>). Empty once it has one.</summary>
+    public List<string> Answers { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AllowLabel { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AllowForProjectLabel { get; set; }
+    /// <summary>Allowing lets the sandbox reach one more folder.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsSandboxGrant { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RememberHint { get; set; }
+    /// <summary>One tap may allow it together with the others that wait.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanAllowInBulk { get; set; }
+
+    /// <summary>How it went, once it has an answer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Receipt { get; set; }
+}
+
 /// <summary>A message the desktop holds to send once the current reply finishes.</summary>
 public sealed class RemoteQueuedMessage
 {
@@ -351,6 +456,9 @@ public sealed class RemoteChip
     public string? Glyph { get; set; }
     public string? Description { get; set; }
     public string? Value { get; set; }
+
+    /// <summary>Where it comes from when it isn't the user's own in Lumi, such as a plugin or the project's folder.</summary>
+    public string? Source { get; set; }
 }
 
 public sealed class RemoteToolCall
@@ -392,6 +500,19 @@ public sealed class RemoteActivityDetails
     public List<RemoteFileChange> FileChanges { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool TechnicalDetailsDeferred { get; set; }
+    /// <summary>What an opened <see cref="RemoteWorkCard"/> lists. Null when the request named no card.</summary>
+    public List<RemoteWorkStep>? Steps { get; set; }
+    /// <summary>What opened reasoning says.</summary>
+    public string? Text { get; set; }
+    /// <summary>The rows an opened fold covers, or the one of a card that was asked for by its own id.</summary>
+    public List<RemoteTranscriptItem>? Rows { get; set; }
+    /// <summary>
+    /// The row <see cref="Rows"/> go on from: the last one the phone said it has of the fold, which only ever grows. Null
+    /// when they are all it covers.
+    /// </summary>
+    public string? After { get; set; }
+    /// <summary>What changed in a file, when that was asked for (<c>diff=</c>).</summary>
+    public RemoteFileDiff? Diff { get; set; }
 }
 
 public sealed class RemoteAttachment
@@ -404,7 +525,16 @@ public sealed class RemoteAttachment
     /// <summary>Position of a file in a user message's attachments. Null for announced files.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? AttachmentIndex { get; set; }
+    /// <summary>"12.3 KB". Empty for a file that is gone, and null when the PC doesn't say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SizeText { get; set; }
 }
+
+/// <summary>A skill a message used.</summary>
+public sealed record RemoteMessageSkill(string Name, string? Description);
+
+/// <summary>Another chat a message brought in.</summary>
+public sealed record RemoteChatLink(Guid Id, string Title);
 
 public sealed class RemoteSource
 {
@@ -490,6 +620,11 @@ public sealed class RemoteTranscriptItem
     public int? FileChangeCount { get; set; }
     public List<RemoteToolCall>? Tools { get; set; }
     public List<RemoteFileChange>? FileChanges { get; set; }
+    /// <summary>
+    /// With <see cref="RemoteProtocol.Capabilities.WorkCardsV1"/>, a run of work as the desktop's cards. Only the id,
+    /// kind and status of the row accompany them; the turn has the files the work changed.
+    /// </summary>
+    public List<RemoteWorkCard>? Cards { get; set; }
     public List<RemoteAttachment>? Attachments { get; set; }
     public List<string>? RunOptions { get; set; }
     public List<RemoteSource>? Sources { get; set; }
@@ -503,6 +638,9 @@ public sealed class RemoteTranscriptItem
     public RemoteInputRequest? InputRequest { get; set; }
     public RemoteInteractionReceipt? InteractionReceipt { get; set; }
     public Guid? LinkedChatId { get; set; }
+    /// <summary>My Lumi: how the chat its card opens stands now, by the state's name. Null once that chat is gone.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? LinkedChatState { get; set; }
     /// <summary>My Lumi: the stored message this bubble shows (one reply can show as several bubbles).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? MessageId { get; set; }
@@ -523,6 +661,9 @@ public sealed class RemoteTranscriptItem
     public string? QuoteAuthor { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuoteText { get; set; }
+    /// <summary>The message <see cref="QuoteText"/> is from, which the quote leads to.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? QuoteMessageId { get; set; }
     /// <summary>The comments a user message carries, each excerpt on one line.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<RemoteMessageComment>? Comments { get; set; }
@@ -532,6 +673,15 @@ public sealed class RemoteTranscriptItem
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasOnlyComments { get; set; }
+    /// <summary>An error the chat ended on that sending its message again may get past.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanRetry { get; set; }
+    /// <summary>The skills a message used that the messages before it didn't show, as on the desktop.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteMessageSkill>? Skills { get; set; }
+    /// <summary>The other chats a user message brought in.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteChatLink>? ReferencedChats { get; set; }
     /// <summary>
     /// For a job wake shown as its job's single status line: the latest status a run that found
     /// nothing new reported. Null for any other row, and from hosts that predate status lines.
@@ -540,6 +690,9 @@ public sealed class RemoteTranscriptItem
     /// <summary>For a status line: its run is still checking (<see cref="JobRunStatus"/> is the status before it).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? JobRunChecking { get; set; }
+    /// <summary>For a status line: how many quiet checks it stands for, when that is more than its own.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? JobRunCount { get; set; }
 }
 
 /// <summary>One user turn plus everything the assistant produced in response.</summary>
@@ -559,9 +712,33 @@ public sealed class RemoteTranscriptTurn
     /// while it runs, and from hosts that predate it, which fold only before a final answer.
     /// </summary>
     public bool? IsSettled { get; set; }
+    /// <summary>
+    /// With <see cref="RemoteProtocol.Capabilities.WorkCardsV1"/>, the turn's work comes as the desktop's cards, folded as
+    /// it folds them. False from hosts that predate it, and the phone arranges the work itself.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasWorkCards { get; set; }
+    /// <summary>The files the whole turn changed, once it ends. Only with <see cref="HasWorkCards"/>.</summary>
+    public List<RemoteFileChange>? FileChanges { get; set; }
+    /// <summary>What a file of <see cref="FileChanges"/> is asked for by, to read its <see cref="RemoteActivityDetails.Diff"/>.</summary>
+    public string? FileChangesId { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int FileChangeCount { get; set; }
     public List<RemoteTranscriptItem> Items { get; set; } = [];
     /// <summary>When rows are reused, reconstructs the turn from the caller's known rows and the supplied items.</summary>
     public List<string>? ItemOrder { get; set; }
+    /// <summary>The caller has this many of the turn's first rows, which <see cref="Items"/> leaves out.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int ItemsHeld { get; set; }
+    /// <summary>The caller has this whole turn, and named it by this key: only <see cref="Id"/> is current here.</summary>
+    public string? SameAs { get; set; }
+
+    internal RemoteTranscriptTurn WithId(string id)
+    {
+        var turn = (RemoteTranscriptTurn)MemberwiseClone();
+        turn.Id = id;
+        return turn;
+    }
 }
 
 public sealed class RemoteTranscript
@@ -626,6 +803,9 @@ public sealed class RemoteStreamDelta
     /// <summary>Only the newly appended bounded text.</summary>
     public string Text { get; set; } = "";
     public bool IsReasoning { get; set; }
+    /// <summary>The text is of work the phone has open (<see cref="RemoteEventSubscription.OpenWork"/>), not of a row.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsWork { get; set; }
 }
 
 /// <summary>

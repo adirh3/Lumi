@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 using ChatMessage = Lumi.Models.ChatMessage;
 
@@ -17,8 +19,11 @@ namespace Lumi.ViewModels;
 /// hydrated when a reply is edited, and consumed by whichever send path creates the next message
 /// from the composer.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : IReplyDraft
 {
+    ICommand IReplyDraft.JumpToPendingReplySourceCommand => JumpToPendingReplySourceCommand;
+    ICommand IReplyDraft.CancelReplyCommand => CancelReplyCommand;
+
     // Pending replies of chats the user switched away from, restored when they come back.
     private readonly Dictionary<Guid, MessageReply> _chatReplyDrafts = new();
 
@@ -31,9 +36,7 @@ public partial class ChatViewModel
 
     public bool HasPendingReply => PendingReply is not null;
 
-    public string PendingReplyTitle => string.Format(
-        Loc.Chat_ReplyingTo,
-        PendingReply?.Author ?? Loc.Author_Lumi);
+    public string PendingReplyTitle => ComposerWords.ReplyTitle(PendingReply?.Author ?? Loc.Author_Lumi);
 
     public string PendingReplyPreview => MessageReplyFormatter.BuildPreview(PendingReply);
 

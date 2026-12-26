@@ -1,0 +1,10 @@
+<lc:SidebarCard xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:lc="using:Lumi.Views.Controls"
+                x:Class="Lumi.Views.Controls.ChatFilterShelf">
+  <!-- The shelf borrows the conversation's width. -->
+  <Panel>
+    <lc:SidebarCardGlass />
+    <lc:ChatFilterPanel x:Name="ChatFilterChoices" Margin="0,4,0,15" />
+  </Panel>
+</lc:SidebarCard>

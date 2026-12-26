@@ -171,6 +171,35 @@ public sealed partial class MobileConnectionEfficiencyTests
         Assert.Contains(RemoteProtocol.SnapshotSections.Chats, pc.Desktop.LastUnchangedSections!);
     }
 
+    /// <summary>What it shows meanwhile is how the chat stood last time, which must not pass for how it stands now.</summary>
+    [Fact]
+    public async Task AChatThePcIsSlowToAnswerForSaysItIsUpdating()
+    {
+        using var temp = new TempDirectory();
+        var pc = await KeepTwoChatsAsync(temp);
+        var answers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pc.Desktop.TranscriptResponder = async (chatId, known) =>
+        {
+            await answers.Task;
+            return await pc.Reads.Answer(chatId, known);
+        };
+        var time = new ManualTimeProvider();
+        await using var shell = CreateShell(pc.Desktop, temp.Path, time, keepsChats: true);
+        shell.ShowStartupSurface();
+        _ = shell.StartAsync();
+        await WaitUntilAsync(() => shell.IsLive);
+        Assert.Equal("Three days", AnswerText(shell));
+        Assert.False(shell.ShowConnectionBanner);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        await WaitUntilAsync(() => shell.ShowConnectionBanner);
+        Assert.Equal("Updating this chat...", shell.ConnectionBannerText);
+
+        answers.SetResult();
+        await WaitUntilAsync(() => !shell.Chat.IsConfirmingTranscript);
+        Assert.False(shell.ShowConnectionBanner);
+    }
+
     [Fact]
     public async Task EarlierMessagesReadOnceOpenAgainWithoutThePc()
     {

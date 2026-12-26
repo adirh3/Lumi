@@ -11,6 +11,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.Remote;
 using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Lumi.Views;
@@ -209,6 +210,33 @@ public sealed class ChatArchiveTests
 
             await main.ToggleChatArchiveCommand.ExecuteAsync(child);
             Assert.All(new[] { parent, child, sibling }, chat => Assert.Equal(!archived, chat.IsArchived));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnotherDevicesList_LeavesArchivedChatsToSearch()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var parent = new Chat { Title = "Old plan" };
+            var child = new Chat { Title = "Its details", ParentChatId = parent.Id };
+            var kept = new Chat { Title = "New plan" };
+            var store = new DataStore(CreateData(parent, child, kept));
+            using var main = CreateMain(store);
+            var before = RemoteProjector.BuildChatPage(store, main, 0, 60, null, null);
+            Assert.Equal(3, before.TotalCount);
+
+            await main.ToggleChatArchiveCommand.ExecuteAsync(parent);
+
+            var after = RemoteProjector.BuildChatPage(store, main, 0, 60, null, null);
+            Assert.Equal([kept.Id], Listed(after));
+            Assert.Equal(1, RemoteProjector.BuildChatFilterOptions(store, null).Statuses.Values.Sum());
+            // A phone that filters reads its list again when this changes.
+            Assert.NotEqual(before.FilterVersion, after.FilterVersion);
+            Assert.Equal([parent.Id], Listed(RemoteProjector.BuildChatPage(store, main, 0, 60, "old plan", null)));
+
+            static IEnumerable<Guid> Listed(RemoteChatPage page) => page.Groups.SelectMany(group => group.Chats).Select(chat => chat.Id);
         }, CancellationToken.None);
     }
 
