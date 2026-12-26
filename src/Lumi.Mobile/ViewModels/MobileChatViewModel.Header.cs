@@ -19,6 +19,10 @@ public sealed partial class MobileChatViewModel : IContinuation
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     private bool _isPaused;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanPauseChat))]
+    private bool? _runtimeCanPause;
+
     /// <summary>How the PC says a chat stands whose work is held or broke off. One that can't change it doesn't say.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowContinuationStatus), nameof(IsResumePending), nameof(IsContinuationPending),

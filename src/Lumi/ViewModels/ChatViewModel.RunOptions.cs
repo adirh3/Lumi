@@ -77,6 +77,9 @@ public partial class ChatViewModel
 
     internal void SetDraftRunOptions(ChatRunOptions options, bool syncToChat = true)
     {
+        // A parked draft can come back after the default agent changed.
+        if (CurrentChat is null && options != ChatRunOptions.None && !SelectedCapabilities.HasRunOptions)
+            options = ChatRunOptions.None;
         if (IsEditingMessage)
         {
             if (_editingRunOptions == options)

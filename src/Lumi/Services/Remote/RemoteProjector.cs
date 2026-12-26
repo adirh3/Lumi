@@ -600,8 +600,9 @@ internal static class RemoteProjector
             ReplyAwaitsInput = chat.ReplyAwaitsInput,
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
                               || isActive && (chatVm.IsSessionActive || chatVm.IsBusy || chatVm.IsStreaming),
+            RuntimeCanPause = isBusy || chat.IsSessionActive ? chat.RuntimeCanPause : null,
             SupportsQueuedSends = true,
-            QueuedMessages = BuildQueuedMessages(chatVm.GetWaitingSends(chatId), canSteer: isActive),
+            QueuedMessages = BuildQueuedMessages(chatVm.GetWaitingSends(chatId), canSteer: isActive && chatVm.SelectedCapabilities.CanSteer),
             Approvals = RemoteApprovals.Project(chatVm.GetPermissionRequests(chatId)),
             HasUnreadMessages = chat.HasUnreadMessages,
             StatusText = isActive ? chatVm.StatusText : null,
@@ -708,8 +709,7 @@ internal static class RemoteProjector
     /// <summary>
     /// The chat's queued messages as the phone lists them, oldest first. A message sent from a phone
     /// carries its files in its text, so they are counted from there and left out of the line shown.
-    /// <paramref name="canSteer"/> says the window holding the queue shows the chat, the only chat
-    /// the PC steers a queued message into.
+    /// <paramref name="canSteer"/> says the owning surface shows this chat and its agent can take a steer.
     /// </summary>
     internal static List<RemoteQueuedMessage>? BuildQueuedMessages(IReadOnlyList<ChatMessage>? queued, bool canSteer)
     {
@@ -3231,6 +3231,7 @@ internal static class RemoteProjector
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
             ReplyAwaitsInput = transcript.Status.ReplyAwaitsInput,
             IsSessionActive = transcript.Status.IsSessionActive,
+            RuntimeCanPause = transcript.Status.RuntimeCanPause,
             Continuation = transcript.Status.Continuation,
             Running = transcript.Status.Running,
             SupportsQueuedSends = transcript.Status.SupportsQueuedSends,
@@ -3565,6 +3566,7 @@ internal static class RemoteProjector
             IsAwaitingInput = status.IsAwaitingInput,
             ReplyAwaitsInput = status.ReplyAwaitsInput,
             IsSessionActive = status.IsSessionActive,
+            RuntimeCanPause = status.RuntimeCanPause,
             Continuation = status.Continuation,
             ContinuationDetail = BoundOptional(status.ContinuationDetail, RemoteProtocol.MobileStatusTextLimit),
             Running = status.Running,

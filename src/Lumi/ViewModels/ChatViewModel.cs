@@ -2331,7 +2331,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         ChatMessage? startingMessage = null)
     {
         var owner = _agentRuntimes.ForChat(chat);
-        var selection = ResolveSelectedModelForChat(chat);
+        var messageModel = owner.Capabilities.HasModelQueue ? null : startingMessage?.Model;
+        var selection = messageModel ?? ResolveSelectedModelForChat(chat);
         if (owner.Id != AgentRuntimeRegistry.RuntimeId(selection))
             throw new InvalidOperationException(Loc.Get("AgentRuntime_Locked"));
         if (RuntimeBlockReason(chat, selection, ChatRunOptions.None) is { } reason)
@@ -2426,7 +2427,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // Explicitly selected Lumi skills remain preloaded in the prompt.
         var skillRoots = capabilities.SessionSkillRoots.ToList();
 
-        var selectedModel = ResolveSelectedModelForChat(chat);
+        var selectedModel = messageModel ?? ResolveSelectedModelForChat(chat);
         // Session-discovered models negotiate their effort after open. They must not inherit
         // the default account's effort or context tier during startup.
         var effort = features.AcceptsAccountModels ? ResolvePersistedReasoningEffortForChat(chat, selectedModel) : null;
@@ -3922,6 +3923,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             MarkTurnAttended(targetChat.Id);
         // As in SendMessage: the saved suggestions answered the reply this message moves past.
         ClearPersistedSuggestions(targetChat);
+        // An immediate-switch agent must take the accepted pick, not one made for the next
+        // message while the first session is opening. Copilot follows its live model queue.
+        var captureModel = !service.Capabilities.HasModelQueue || hasModelOverride || hasEffortOverride;
         var userMsg = new ChatMessage
         {
             Role = "user",
@@ -3934,8 +3938,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ReplyTo = replyTo,
             Comments = comments is { Count: > 0 } ? comments : null,
             HasExternalModelSelection = hasModelOverride || hasEffortOverride,
-            Model = hasModelOverride || hasEffortOverride ? modelRoute.SelectionToken : null,
-            ReasoningEffort = hasModelOverride || hasEffortOverride
+            Model = captureModel ? modelRoute.SelectionToken : null,
+            ReasoningEffort = captureModel
                 ? ResolveReasoningEffortForModel(targetChat.LastReasoningEffortUsed, modelRoute.SelectionToken)
                 : null,
             ContextWindowTier = hasModelOverride || hasEffortOverride
@@ -4086,7 +4090,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 var ok = await EnsureSessionAsync(
                     targetChat,
                     cts.Token,
-                    allowCreateFallback: true);
+                    allowCreateFallback: true, startingMessage: userMsg);
                 if (!ok)
                     throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
@@ -4107,7 +4111,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             RestoreDisplayedSessionFromCache();
 
             // Setup may have normalized the saved effort against an older composer selection.
-            if (hasEffortOverride)
+            if (hasEffortOverride && service.Capabilities.HasModelQueue)
                 targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
 
             modelPrompt += await BuildReferencedChatsContextAsync(userMsg, cts.Token);
@@ -4132,7 +4136,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 verifyWithLiveEvents: false, cts.Token);
             await SendPauseAwareAsync(targetChat, agent, sendOptions, cts.Token,
                 useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
-                runOptions: runOptions);
+                runOptions: runOptions, startingMessage: userMsg);
         }
         catch (Exception ex) when (cts is not null && sendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Resume)
         {
@@ -4140,7 +4144,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             {
                 var previousSessionId = targetChat.RuntimeSessionId;
                 EvictSessionHandleForSameIdResume(targetChat, ex);
-                var ok = await EnsureSessionAsync(targetChat, cts.Token, allowCreateFallback: true);
+                var ok = await EnsureSessionAsync(targetChat, cts.Token, allowCreateFallback: true, startingMessage: userMsg);
                 if (!ok)
                     throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
@@ -4160,11 +4164,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 }
                 await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
                     verifyWithLiveEvents: true, cts.Token, retry: true);
-                if (hasEffortOverride)
+                if (hasEffortOverride && service.Capabilities.HasModelQueue)
                     targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
                 await SendPauseAwareAsync(targetChat, recovered, sendOptions, cts.Token,
                     useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
-                    runOptions: runOptions);
+                    runOptions: runOptions, startingMessage: userMsg);
             }
             catch (BackgroundJobDeliveryInvalidatedException)
             {

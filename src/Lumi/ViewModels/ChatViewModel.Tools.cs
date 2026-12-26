@@ -574,8 +574,11 @@ public partial class ChatViewModel
             ApplyModelSelection(bound.LastModelUsed, bound.LastReasoningEffortUsed, bound.LastContextWindowTierUsed);
             return;
         }
-        if (!_suppressModelSelectionSideEffects && !SelectedCapabilities.HasRunOptions)
+        if (!SelectedCapabilities.HasRunOptions && DraftRunOptions != ChatRunOptions.None
+            && (CurrentChat is null || !_suppressModelSelectionSideEffects))
             SetDraftRunOptions(ChatRunOptions.None);
+        else
+            RefreshComposerRunOptions();
         // A starter or a sub-chat can pick a model before anyone looked at the agent's list.
         if (AgentRuntimeRegistry.IsAgentModel(value) && AgentRuntimeRegistry.ModelId(value) is not null && EffortsFor(value) is null)
             _ = RefreshAgentModelsAsync(_agentRuntimes.ForModel(value));
@@ -623,7 +626,7 @@ public partial class ChatViewModel
         else if (string.Equals(StatusText, Loc.Byok_Error_ByokOnly, StringComparison.Ordinal))
             StatusText = string.Empty;
 
-    if (_suppressModelSelectionSideEffects || IsEditingMessage || string.IsNullOrWhiteSpace(value))
+        if (_suppressModelSelectionSideEffects || IsEditingMessage || string.IsNullOrWhiteSpace(value))
             return;
 
         var reasoningEffort = GetPersistedReasoningEffortPreference();

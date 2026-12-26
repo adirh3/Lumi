@@ -205,6 +205,10 @@ option, event and result types.
 - Agents' models are offered wherever a new chat picks one: the composer, starters
   and paired phones (`ChatViewModel.NewChatModels`). They are read when one of those
   is about to show them (`RefreshAgentModelsAsync`).
+- An agent without a model queue uses the model and effort of the accepted message,
+  including when another device sends it. A later pick is for the next message. Pause
+  and Steer now follow the running session (`RemoteChatStatus.RuntimeCanPause`,
+  `RemoteQueuedMessage.CanSteerNow`), not the next pick.
 - New chats can start on an agent too (`UserSettings.DefaultAgentModel`, chosen in
   Settings or when an agent is connected), and My Lumi follows it until it has a model of
   its own (`MyLumiModel`). `PreferredModel` stays Copilot's or a model account's.

@@ -2496,6 +2496,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsSessionActive = false;
             IsBusy = false;
             IsStreaming = false;
+            RuntimeCanPause = null;
             SupportsQueuedSends = false;
             QueuedMessages.Clear();
             SyncQueuedMessages(null);
@@ -3094,6 +3095,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         SyncQueuedMessages(status.QueuedMessages);
         SyncApprovals(status.Approvals);
         IsPaused = status.IsPaused;
+        RuntimeCanPause = status.RuntimeCanPause;
         (Continuation, ContinuationDetail) = (status.Continuation, status.ContinuationDetail);
         Header.ApplyRunning(status.Running);
         ContextCurrentTokens = status.ContextCurrentTokens;

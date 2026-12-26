@@ -626,6 +626,10 @@ public sealed class AcpAgentTests
         vm.PromptText = "js{ if (state.model === 'pro') say('Moved.'); else { say('Still here.'); await sleep(700); } }js";
         await vm.SendMessageCommand.ExecuteAsync(null);
         await WaitFor(() => vm.Messages.Any(message => message.IsStreaming));
+        TalkOn(vm, companion, "gpt-6-luna");
+        var status = RemoteProjector.BuildStatus(new DataStore(new AppData { Chats = [companion] }), vm, companion);
+        Assert.Equal("gpt-6-luna", status.Model);
+        Assert.False(status.RuntimeCanPause);
         TalkOn(vm, companion, "agent:two:pro");
         vm.PromptText = "Next";
         await vm.SendMessageCommand.ExecuteAsync(null);
@@ -758,6 +762,32 @@ public sealed class AcpAgentTests
         Assert.Equal("xhigh", chat.LastReasoningEffortUsed);
     }, AcpPeer.Service());
 
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AnAcceptedExternalMessageKeepsItsModelAndEffortWhileTheSessionOpens(bool withOverride) => WithPeerAsync(async (vm, data) =>
+    {
+        const string flash = "agent:local:flash", pro = "agent:local:pro";
+        var chat = new Chat { LastModelUsed = flash, LastReasoningEffortUsed = "xhigh" };
+        data.Chats.Add(chat);
+        await vm.RefreshModelCatalogCommand.ExecuteAsync(null);
+        await vm.LoadChatAsync(chat);
+        const string report = "js{say(state.model+':'+state.effort)}js";
+        await vm.SendExternalMessageAsync(chat, report, "Phone",
+            modelOverride: withOverride ? flash : null, reasoningEffortOverride: withOverride ? "xhigh" : null,
+            onAccepted: () =>
+            {
+                vm.SelectedModel = pro;
+                vm.SelectedQuality = Loc.Quality_Medium;
+            });
+        await SettleAsync(vm);
+        Assert.Equal("flash:xhigh", chat.Messages.Last().Content);
+        Assert.Equal(flash, chat.Messages.Last().Model);
+        Assert.Equal((flash, "xhigh"), (chat.Messages[0].Model, chat.Messages[0].ReasoningEffort));
+        Assert.Equal((pro, "medium"), (chat.LastModelUsed, chat.LastReasoningEffortUsed));
+        Assert.Equal("pro:medium", await SendAsync(vm, report));
+    });
+
     [Fact]
     public Task ANewChatsDraftKeepsItsAgentWhileAnotherChatIsOpen()
     {
@@ -780,7 +810,7 @@ public sealed class AcpAgentTests
     }
 
     [SkippableFact]
-    public Task AnUnsentFollowUpIsNotTheRetryTargetWhenTheFirstPromptFails() => WithPeerAsync(async (vm, _) =>
+    public Task AnUnsentFollowUpIsNotTheRetryTargetWhenTheFirstPromptFails() => WithPeerAsync(async (vm, data) =>
     {
         vm.PromptText = "js{say('Half'); await sleep(400); throw Error('over quota')}js";
         await vm.SendMessageCommand.ExecuteAsync(null);
@@ -788,6 +818,8 @@ public sealed class AcpAgentTests
         vm.PromptText = "never submitted";
         await vm.SendMessageCommand.ExecuteAsync(null);
         Assert.False(Assert.Single(vm.QueuedSends).CanSteerNow);
+        var status = RemoteProjector.BuildStatus(new DataStore(data), vm, vm.CurrentChat!);
+        Assert.False(Assert.Single(status.QueuedMessages!).CanSteerNow);
         await SettleAsync(vm);
         var chat = vm.CurrentChat!;
         Assert.Equal("Half", chat.Messages[1].Content);
@@ -903,9 +935,13 @@ public sealed class AcpAgentTests
         Assert.Equal(["gpt-6-luna"], vm.AvailableModels);
         vm.SelectedModel = "gpt-6-luna";
         Assert.Null(data.Settings.DefaultAgentModel);
+        vm.ToggleComposerRunOptionCommand.Execute(nameof(ChatRunOptions.Autopilot));
+        Assert.Equal(ChatRunOptions.Autopilot, vm.DraftRunOptions);
         data.Settings.DefaultAgentModel = "agent:local:pro";
         vm.OnDefaultModelChanged();
         Assert.Equal("agent:local:pro", vm.SelectedModel);
+        Assert.Equal(ChatRunOptions.None, vm.DraftRunOptions);
+        Assert.Null(vm.AgentNotice);
 
         Assert.Equal("hello", await SendAsync(vm, "hello"));
         var chat = vm.CurrentChat!;
@@ -920,6 +956,24 @@ public sealed class AcpAgentTests
         Assert.Null(vm.AgentNotice);
         Assert.Equal("session/resume", await SendAsync(vm, "js{say(setup.method)}js"));
     });
+
+    [Fact]
+    public Task RestoringANewChatOnAnAgentKeepsTheDraftWithoutAnUnsupportedStrategy()
+    {
+        var other = new Chat { Title = "Other", LastModelUsed = "gpt-6-luna", Messages = [new() { Role = "user", Content = "Existing" }] };
+        var data = new AppData { Settings = new() { PreferredModel = "gpt-6-luna" }, Chats = [other] };
+        return WithMainAsync(data, async (main, _) =>
+        {
+            main.ChatVM.PromptText = "Draft";
+            main.ChatVM.SetDraftRunOptions(ChatRunOptions.Autopilot);
+            await main.OpenChatByIdAsync(other.Id);
+            main.SettingsVM.DefaultModel = "agent:local:pro";
+            main.NewChatCommand.Execute(null);
+            Assert.Equal(("Draft", "agent:local:pro"), (main.ChatVM.PromptText, main.ChatVM.SelectedModel));
+            Assert.Equal(ChatRunOptions.None, main.ChatVM.DraftRunOptions);
+            Assert.Null(main.ChatVM.AgentNotice);
+        });
+    }
 
     [Fact]
     public Task TheDefaultModelCanBeAnAgentsWhoseModelsAreReadAsTheListOpens() => OnUiAsync(async () =>

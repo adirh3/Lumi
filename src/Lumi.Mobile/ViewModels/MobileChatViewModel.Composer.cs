@@ -57,7 +57,8 @@ public sealed partial class MobileChatViewModel : IFollowUps, IMessageEdit, ICom
     [RelayCommand]
     private Task RefreshModelsAsync() => (_sink as IRemoteCatalogRefreshSink)?.RefreshCatalogsAsync() ?? Task.CompletedTask;
 
-    public bool CanPauseChat => HasChat && !AwaitsPc && AgentOf(Model) is null && (_sink as IRemoteChatDetailsSink)?.SupportsChatHeader == true
+    public bool CanPauseChat => HasChat && !AwaitsPc && (RuntimeCanPause ?? AgentOf(Model) is null)
+        && (_sink as IRemoteChatDetailsSink)?.SupportsChatHeader == true
         && (IsWorking || IsSessionActive) && !ShowContinuationStatus && ModelSwitch != RemoteModelSwitchState.Switching;
     ICommand IContinuation.PauseChatCommand => PauseChatCommand;
 

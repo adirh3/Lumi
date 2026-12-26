@@ -195,6 +195,10 @@ Its chats stay, and go on once you connect it again. For **Your own agent**, use
 same program and arguments. If the agent can't reopen a conversation, Lumi gives it
 the earlier messages with your next one.
 
+External agents support **Stop** rather than **Pause**. If an agent can't take a
+message during a reply, the message waits in the queue. Switching a new draft to an
+agent without strategies keeps the draft and clears the strategy.
+
 You can ask a chat to delegate to an enabled model from any of your connected
 accounts. The parent keeps its selected model; the subagent can use another
 account. Unique model names and deployment IDs are accepted as shorthand. If
@@ -1575,8 +1579,8 @@ again, even after switching chats or signing in again in the web app. A message 
 stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply, comments or chat
 references added on the PC, or one with a strategy, which the phone's composer cannot take back
 whole. A message with a strategy has no **Steer now** either: it waits for the reply, as on the PC.
-**Steer now** also shows only while the chat is open on the PC, since the PC steers only the chat it
-shows. If the PC turns down a queued message
+**Steer now** also requires a chat open on the PC and an agent that can take messages
+during a reply. If the PC turns down a queued message
 (say, the chat was just paused), it returns to the composer ahead of anything you typed since,
 with its files. **Stop & send** interrupts the current work and sends the draft as a fresh turn.
 **Stop session** stops the work and keeps the draft; with no draft, the square in the composer
