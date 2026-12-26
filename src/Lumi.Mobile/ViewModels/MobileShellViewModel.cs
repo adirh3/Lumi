@@ -367,6 +367,7 @@ public sealed partial class MobileShellViewModel :
         _settings = _store.Load();
         _copy = copy ?? PhoneCopy.OpenAsync(_store, _settings).GetAwaiter().GetResult();
         Hub = hub;
+        _showDrawerInbox = IsDesktopHub;
         if (!IsDesktopHub)
             Strings.Load(_settings.Language);
         _language = Strings.Language;

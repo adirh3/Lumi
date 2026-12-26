@@ -1454,9 +1454,18 @@ public sealed class RemoteEndToEndTests
         {
             Click(new Point(700, 300), MouseButton.Left);
             await WaitAsync(() => !Items().Any(), "the last menu to close");
+            // What was done there comes back in its own time, and can move a row.
+            for (var places = ""; places != (places = Places());)
+                await Task.Delay(200);
             Click(Middle(Row(title)), MouseButton.Right);
             await WaitAsync(() => Items().Any(), "the menu");
             return Items().Select(item => (string)item.Header!).ToList();
+        }
+
+        string Places()
+        {
+            window.UpdateLayout();
+            return string.Join('|', Rows().Select(row => $"{((ChatListItemViewModel)row.DataContext!).Title} {row.TranslatePoint(default, window)}"));
         }
 
         void Pick(string word) => Click(Middle(Items().Single(item => Equals(item.Header, word))), MouseButton.Left);

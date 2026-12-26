@@ -70,7 +70,7 @@ public sealed partial class MobileShellViewModel
     [NotifyPropertyChangedFor(nameof(NotificationChats), nameof(HasNotifications), nameof(HasUnreadChats))]
     [NotifyPropertyChangedFor(nameof(HasUnreadOverflow), nameof(UnreadOverflowText))]
     [NotifyPropertyChangedFor(nameof(CanPauseAllChats), nameof(CanResumeAllChats), nameof(HasChatActivity))]
-    private bool _showDrawerInbox;
+    private bool _showDrawerInbox; // A new chat's waiting chats open in the same sheet. A desktop window has its own for them.
 
     [ObservableProperty] private string? _bulkChatPauseError;
 
