@@ -85,25 +85,7 @@
   <!-- ── A list of chats, under a pointer ──
        Two lines carry the list: words and glyphs start and end on them, and only surfaces (a row's wash, a button's
        hover) reach past, 10 px on each side. A chat's state sits in the 12 px column at its row's end, under New
-       chat and in line with the pins. A phone holds a row in a button, and says itself how it takes a finger. -->
-  <Style Selector="Button.chat-row">
-    <!-- A sub-chat's branch is drawn outside its row. -->
-    <Setter Property="ClipToBounds" Value="False" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="MinHeight" Value="0" />
-    <Setter Property="FontWeight" Value="Normal" />
-    <Setter Property="HorizontalAlignment" Value="Stretch" />
-    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    <Setter Property="VerticalContentAlignment" Value="Stretch" />
-  </Style>
-  <Style Selector="Button.chat-row /template/ Border#PART_Surface">
-    <Setter Property="ClipToBounds" Value="False" />
-    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
-  </Style>
-  <Style Selector="Button.chat-row:pointerover /template/ Border#PART_Aurora">
-    <Setter Property="Opacity" Value="0" />
-  </Style>
+       chat and in line with the pins. -->
   <Style Selector="ListBox.chat-list">
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
@@ -111,10 +93,10 @@
     <Setter Property="Margin" Value="0" />
   </Style>
   <Style Selector="ListBox.chat-list ListBoxItem">
-    <Setter Property="Padding" Value="10,6,10,7" />
-    <Setter Property="Margin" Value="0,1" />
-    <Setter Property="MinHeight" Value="0" />
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="{DynamicResource Padding.ChatRow}" />
+    <Setter Property="Margin" Value="{DynamicResource Margin.ChatRow}" />
+    <Setter Property="MinHeight" Value="{DynamicResource Size.ChatRow}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource Radius.ChatRow}" />
   </Style>
   <Style Selector="ListBox.chat-list ListBoxItem /template/ Border#LayoutRoot">
     <Setter Property="Transitions">
@@ -139,7 +121,7 @@
   <Style Selector="ListBox.chat-list ListBoxItem">
     <Setter Property="FocusAdorner">
       <Template>
-        <Border BorderBrush="{DynamicResource Brush.BorderFocus}" BorderThickness="1" CornerRadius="10"
+        <Border BorderBrush="{DynamicResource Brush.BorderFocus}" BorderThickness="1" CornerRadius="{DynamicResource Radius.ChatRow}"
                 IsHitTestVisible="False" />
       </Template>
     </Setter>
@@ -176,15 +158,15 @@
        folds them away or brings them back. Folded, the pill wears their most urgent state as one dot, and
        is tinted while one of them is the open chat. -->
   <Style Selector="ListBox.chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True]">
-    <Setter Property="Margin" Value="22,1,0,1" />
+    <Setter Property="Margin" Value="{DynamicResource Margin.ChatRowSub}" />
     <Setter Property="Padding" Value="10,6" />
   </Style>
   <Style Selector="lc|ChatRowContent TextBlock.chat-row-title.sub-chat">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     <Setter Property="FontSize" Value="{DynamicResource Font.SizeChatRowSub}" />
   </Style>
-  <Style Selector="ListBoxItem:pointerover TextBlock.chat-row-title.sub-chat, Button.chat-row:pointerover TextBlock.chat-row-title.sub-chat,
-                   ListBoxItem:selected TextBlock.chat-row-title.sub-chat, Button.chat-row.selected TextBlock.chat-row-title.sub-chat,
+  <Style Selector="ListBoxItem:pointerover TextBlock.chat-row-title.sub-chat,
+                   ListBoxItem:selected TextBlock.chat-row-title.sub-chat,
                    lc|ChatRowContent TextBlock.chat-row-title.sub-chat.unread">
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
   </Style>
@@ -198,10 +180,10 @@
       </Transitions>
     </Setter>
   </Style>
-  <Style Selector="ListBoxItem:pointerover Border.subchat-elbow, Button.chat-row:pointerover Border.subchat-elbow">
+  <Style Selector="ListBoxItem:pointerover Border.subchat-elbow">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextTertiary}" />
   </Style>
-  <Style Selector="ListBoxItem:selected Border.subchat-elbow, Button.chat-row.selected Border.subchat-elbow">
+  <Style Selector="ListBoxItem:selected Border.subchat-elbow">
     <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
   </Style>
   <Style Selector="lc|ChatRowContent Border.subchat-trunk">
@@ -296,7 +278,7 @@
     <Setter Property="AutomationProperties.Name" Value="{ui:Str Menu_Pin}" />
   </Style>
   <Style Selector="ListBoxItem:not(:pointerover):not(:focus-within) Button.row-pin:not(.pinned),
-                   Button.chat-row:not(:pointerover):not(:focus-within) Button.row-pin:not(.pinned),
+
                    lc|ChatRowContent Button.row-pin.sub-chat">
     <Setter Property="IsVisible" Value="False" />
   </Style>

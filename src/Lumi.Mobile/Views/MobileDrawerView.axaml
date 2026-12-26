@@ -8,7 +8,6 @@
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:behaviors="using:Lumi.Mobile.Behaviors"
-             xmlns:input="using:Avalonia.Input"
              x:Class="Lumi.Mobile.Views.MobileDrawerView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
              x:DataType="vm:MobileShellViewModel"
@@ -206,10 +205,7 @@
                                  NeedsYou="{Binding ListState, Converter={x:Static ui:ChatStates.Waits}}"
                                  AutomationProperties.Name="{Binding AccessibilityName}"
                                  AutomationProperties.HelpText="{Binding CompanionPreview}"
-                                 input:InputElement.IsHoldingEnabled="True"
-                                 input:InputElement.IsHoldWithMouseEnabled="True"
-                                 Holding="OnChatRowHolding" ContextRequested="OnChatRowContextRequested"
-                                 KeyDown="OnChatRowKeyDown"
+                                 ContextRequested="OnChatRowContextRequested"
                                  Command="{Binding $parent[views:MobileDrawerView].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
                                  CommandParameter="{Binding}">
                   <lc:CompanionRow.Face>
@@ -352,9 +348,9 @@
                   HorizontalAlignment="Center" />
         </StackPanel>
 
-        <!-- A desktop window has the desktop's own list. -->
-        <lc:ChatGroups x:Name="ChatGroupsHost" ItemsSource="{Binding ChatList.Groups}" Margin="8,0" IsVisible="{Binding IsDesktopHub}"
-                       ContextRequested="OnChatRowContextRequested" Tapped="OnOpenChatTapped">
+        <!-- The desktop's list. A finger's sizes, and what a phone leaves out of a row, are in ConversationListStyles. -->
+        <lc:ChatGroups x:Name="DrawerChatGroups" Classes.touch="{Binding !IsDesktopHub}" ItemsSource="{Binding ChatList.Groups}"
+                       Margin="{DynamicResource Margin.ChatGroups}" ContextRequested="OnChatRowContextRequested">
           <lc:ChatGroups.RowTemplate>
             <DataTemplate x:DataType="vm:ChatListItemViewModel">
               <lc:ChatRowContent PinCommand="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).TogglePinCommand}"
@@ -362,41 +358,6 @@
             </DataTemplate>
           </lc:ChatGroups.RowTemplate>
         </lc:ChatGroups>
-        <!-- With a finger: one virtualizing list of headers and rows, so row controls are recycled across date groups. -->
-        <ItemsControl x:Name="DrawerChatGroups" ItemsSource="{Binding ChatList.Rows}" IsVisible="{Binding !IsDesktopHub}">
-          <ItemsControl.ItemsPanel>
-            <ItemsPanelTemplate>
-              <VirtualizingStackPanel />
-            </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.DataTemplates>
-            <DataTemplate x:DataType="vm:ChatGroupViewModel">
-              <TextBlock Text="{Binding Label}" IsVisible="{Binding !IsPinnedGroup}" Classes="chat-group" />
-            </DataTemplate>
-            <!-- What a row shows is the desktop's own; here a button holds it, for a tap or a long press. -->
-            <DataTemplate x:DataType="vm:ChatListItemViewModel">
-              <Button Classes="chat-row" Classes.selected="{Binding IsSelected}"
-                      lv:ChatListRow.IsSubChat="{Binding IsNested}"
-                      AutomationProperties.Name="{Binding AccessibilityName}"
-                      AutomationProperties.HelpText="{loc:Str LongPressChatActions}"
-                      input:InputElement.IsHoldingEnabled="True"
-                      input:InputElement.IsHoldWithMouseEnabled="True"
-                      Holding="OnChatRowHolding"
-                      ContextRequested="OnChatRowContextRequested"
-                      KeyDown="OnChatRowKeyDown"
-                      Command="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).OpenListedChatCommand}"
-                      CommandParameter="{Binding}">
-                <Panel>
-                  <!-- The open chat: the desktop's slim accent pipe at the row's leading edge. -->
-                  <Border x:Name="ChatRowMarker" Classes="row-marker chat-pipe" Margin="-10,0,0,0" IsVisible="{Binding IsSelected}" />
-                  <lc:ChatRowContent PinCommand="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).TogglePinCommand}"
-                                     ToggleSubChatsCommand="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).ChatList.ToggleSubChatsCommand}" />
-                </Panel>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.DataTemplates>
-        </ItemsControl>
-
         <Button x:Name="DrawerLoadMoreButton" Classes="drawer-row"
                 Margin="6,8,6,10"
                 IsVisible="{Binding ChatList.HasMoreChats}"

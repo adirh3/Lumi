@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
@@ -30,6 +31,9 @@ public interface IChatListHost
     /// <summary>A press on the open parent folds its sub-chats, or brings them back. False for any other chat.</summary>
     bool TryToggleOpenParent(IChatRow chat);
 
+    /// <summary>A click or tap on the chat that is open already, which something may lie over.</summary>
+    void Revisit(IChatRow chat) { }
+
     void SetSubChatsExpanded(IChatRow chat, bool isExpanded);
 
     /// <summary>False where a chat can't have a window of its own.</summary>
@@ -44,6 +48,7 @@ public sealed class ChatList
 {
     private static readonly TimeSpan DoubleClickThreshold = TimeSpan.FromMilliseconds(500);
     private const double DoubleClickMaxDistance = 8;
+    private const double DragDistance = 10;
     private static readonly TimeSpan SubChatRevealDuration = TimeSpan.FromMilliseconds(240);
     private static readonly TimeSpan SubChatRevealStagger = TimeSpan.FromMilliseconds(35);
     private const double SubChatRevealRise = -6;
@@ -66,6 +71,11 @@ public sealed class ChatList
     private Guid? _lastPressed;
     private DateTimeOffset _lastPressedAt;
     private Point _lastPressedPosition;
+    // The chat that was open as the press began.
+    private IChatRow? _pressedOpen;
+    private IPointer? _finger;
+    private Point _fingerDown;
+    private bool _isScrollOrHold;
     // The open parent a click just folded or unfolded, so a double-click can put it back.
     private IChatRow? _toggled;
 
@@ -76,7 +86,14 @@ public sealed class ChatList
         _host = host;
         scroller.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         scroller.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        scroller.AddHandler(InputElement.PointerMovedEvent, OnPointerMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        scroller.AddHandler(InputElement.PointerReleasedEvent, OnPointerReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        scroller.AddHandler(Control.ContextRequestedEvent, (_, _) => _isScrollOrHold |= _finger is not null, handledEventsToo: true);
+        scroller.AddHandler(InputElement.TappedEvent, OnTapped);
         scroller.AddHandler(SelectingItemsControl.SelectionChangedEvent, OnSelectionChanged);
+        // A heading's rows can come long after its chats did: a phone's list is laid out once it is first shown.
+        foreach (var groups in scroller.GetLogicalDescendants().OfType<ChatGroups>())
+            groups.ListAttached += () => QueueSync();
     }
 
     // Only the visible rows of the sidebar are walked, never the transcript and pages beside it.
@@ -147,6 +164,10 @@ public sealed class ChatList
 
     private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        _pressedOpen = null;
+        _finger = e.Pointer.Type == PointerType.Mouse ? null : e.Pointer;
+        _fingerDown = e.GetPosition(TopLevel.GetTopLevel(_scroller));
+        _isScrollOrHold = false;
         if (e.Source is not Visual source || source.FindAncestorOfType<ListBoxItem>() is not { } item || !IsRow(item))
             return;
 
@@ -164,10 +185,14 @@ public sealed class ChatList
         if (source.FindAncestorOfType<Button>(includeSelf: true) is not null || item.DataContext is not IChatRow chat)
             return;
 
+        if (chat.Id == _host.OpenChatId)
+            _pressedOpen = chat;
         if (!IsDoubleClick(chat, point.Position, e))
         {
-            // A click on the open parent folds or unfolds its sub-chats.
-            _toggled = _host.TryToggleOpenParent(chat) ? chat : null;
+            // A click on the open parent folds or unfolds its sub-chats. A finger may be about to scroll: its tap does.
+            _toggled = _finger is null && _host.TryToggleOpenParent(chat) ? chat : null;
+            if (_toggled is not null)
+                _pressedOpen = null;
             return;
         }
 
@@ -180,6 +205,36 @@ public sealed class ChatList
         }
         _toggled = null;
         e.Handled = _host.OpenInNewWindow(chat);
+    }
+
+    private void OnPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (e.Pointer != _finger || _isScrollOrHold)
+            return;
+        var moved = e.GetPosition(TopLevel.GetTopLevel(_scroller)) - _fingerDown;
+        _isScrollOrHold = moved.X * moved.X + moved.Y * moved.Y >= DragDistance * DragDistance;
+    }
+
+    // A finger that scrolled the list or held a row for its menu doesn't open the row it lifts from.
+    private void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.Pointer != _finger)
+            return;
+        OnPointerMoved(sender, e);
+        _finger = null;
+        e.Handled |= _isScrollOrHold;
+    }
+
+    private void OnTapped(object? sender, TappedEventArgs e)
+    {
+        if (_pressedOpen is not { } chat || e.Source is not Visual source
+            || source.FindAncestorOfType<Button>(includeSelf: true) is not null
+            || source.FindAncestorOfType<ListBoxItem>(includeSelf: true)?.DataContext != chat)
+            return;
+
+        _pressedOpen = null;
+        if (e.Pointer.Type == PointerType.Mouse || !_host.TryToggleOpenParent(chat))
+            _host.Revisit(chat);
     }
 
     private bool IsDoubleClick(IChatRow chat, Point position, PointerPressedEventArgs e)

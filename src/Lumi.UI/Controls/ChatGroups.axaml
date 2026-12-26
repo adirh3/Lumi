@@ -13,13 +13,14 @@
                  ItemTemplate="{Binding $parent[lc:ChatGroups].RowTemplate}"
                  SelectionMode="Single"
                  SelectedItem="{x:Null}"
+                 AttachedToVisualTree="OnListAttached"
                  ContainerPrepared="OnRowPrepared"
                  ScrollViewer.VerticalScrollBarVisibility="Disabled"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
           <ListBox.Styles>
             <Style Selector="ListBoxItem" x:DataType="ui:IChatRow">
               <Setter Property="views:ChatListRow.IsSubChat" Value="{Binding IsSubChat}" />
-              <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+              <Setter Property="AutomationProperties.Name" Value="{Binding AccessibilityName}" />
               <Setter Property="AutomationProperties.HelpText" Value="{Binding SidebarDetails}" />
             </Style>
           </ListBox.Styles>

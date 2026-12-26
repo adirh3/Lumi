@@ -1,6 +1,5 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:lc="using:Lumi.Views.Controls"
-        xmlns:lv="using:Lumi.Views">
+        xmlns:lc="using:Lumi.Views.Controls">
 
   <!-- A chat's row and its state are the desktop's own. -->
   <StyleInclude Source="avares://Lumi.UI/Styles/ChatRows.axaml" />
@@ -47,31 +46,23 @@
 
   <!--
     ══ The list ═══════════════════════════════════════════════════════════════════════════════
-    With a finger, a row is at least 48dp tall and says only what a glance needs: no project line, and a pin only on
-    what is pinned. A desktop window has the desktop's own list instead (ChatGroups).
+    The desktop's (ChatGroups). With a finger, a row is at least 48dp tall and says only what a glance needs: no project
+    line, and a pin only on what is pinned.
   -->
-  <Style Selector="ItemsControl#DrawerChatGroups Button.chat-row">
-    <Setter Property="Margin" Value="{DynamicResource Mobile.Drawer.RowMargin}" />
-    <Setter Property="Padding" Value="10,6" />
-    <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
-    <Setter Property="CornerRadius" Value="12" />
-  </Style>
-  <Style Selector="ItemsControl#DrawerChatGroups Button.chat-row[(lv|ChatListRow.IsSubChat)=True]">
-    <Setter Property="Margin" Value="30,1,6,1" />
-  </Style>
-  <Style Selector="ItemsControl#DrawerChatGroups Button.chat-row:pressed,
-                   ItemsControl#DrawerChatGroups Button.chat-row.selected">
+  <Style Selector="ItemsControl#DrawerChatGroups.touch ListBoxItem:pressed /template/ Border#LayoutRoot,
+                   ItemsControl#DrawerChatGroups.touch ListBoxItem:selected /template/ Border#LayoutRoot,
+                   ItemsControl#DrawerChatGroups.touch ListBoxItem:selected:pointerover /template/ Border#LayoutRoot">
     <Setter Property="Background" Value="{DynamicResource Brush.ChatRowSelected}" />
   </Style>
-  <Style Selector="ItemsControl#DrawerChatGroups lc|FitRowPanel.chat-row-meta,
-                   ItemsControl#DrawerChatGroups Button.row-pin:not(.pinned)">
+  <Style Selector="ItemsControl#DrawerChatGroups.touch lc|FitRowPanel.chat-row-meta,
+                   ItemsControl#DrawerChatGroups.touch Button.row-pin:not(.pinned)">
     <Setter Property="IsVisible" Value="False" />
   </Style>
   <!-- Beside the pill's tall target too, the title stays on the row's middle. -->
-  <Style Selector="ItemsControl#DrawerChatGroups TextBlock.chat-row-title">
+  <Style Selector="ItemsControl#DrawerChatGroups.touch TextBlock.chat-row-title">
     <Setter Property="Grid.RowSpan" Value="2" />
   </Style>
-  <Style Selector="ItemsControl#DrawerChatGroups Button.row-pin">
+  <Style Selector="ItemsControl#DrawerChatGroups.touch Button.row-pin">
     <Setter Property="IsHitTestVisible" Value="False" />
     <Setter Property="Focusable" Value="False" />
     <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
@@ -81,7 +72,7 @@
   </Style>
   <!-- The pill's whole end of the row is its target, reaching into the row's padding so the row keeps its height; the
        capsule sits inside it. -->
-  <Style Selector="ItemsControl#DrawerChatGroups Button.subchat-pill">
+  <Style Selector="ItemsControl#DrawerChatGroups.touch Button.subchat-pill">
     <Setter Property="Height" Value="NaN" />
     <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
     <Setter Property="MinHeight" Value="{DynamicResource Touch.MinTarget}" />
@@ -89,10 +80,10 @@
     <Setter Property="Padding" Value="8,0,7,0" />
     <Setter Property="CornerRadius" Value="12" />
   </Style>
-  <Style Selector="ItemsControl#DrawerChatGroups Button.subchat-pill /template/ Panel">
+  <Style Selector="ItemsControl#DrawerChatGroups.touch Button.subchat-pill /template/ Panel">
     <Setter Property="Background" Value="Transparent" />
   </Style>
-  <Style Selector="ItemsControl#DrawerChatGroups Button.subchat-pill /template/ Border#PART_Surface">
+  <Style Selector="ItemsControl#DrawerChatGroups.touch Button.subchat-pill /template/ Border#PART_Surface">
     <Setter Property="Height" Value="{DynamicResource Size.SubChatPill}" />
     <Setter Property="Margin" Value="4,0,10,0" />
     <Setter Property="HorizontalAlignment" Value="Center" />
@@ -112,13 +103,6 @@
     <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
     <Setter Property="TextTrimming" Value="CharacterEllipsis" />
   </Style>
-  <!-- The desktop's selection pipe: short and centred on the row, not a full-height bar. -->
-  <Style Selector="Border.row-marker.chat-pipe">
-    <Setter Property="Height" Value="16" />
-    <Setter Property="CornerRadius" Value="1.5" />
-    <Setter Property="VerticalAlignment" Value="Center" />
-  </Style>
-
   <!-- A search result that is a sub-chat names its parent, before where it lives. -->
   <Style Selector="Border.subchat-chip">
     <Setter Property="VerticalAlignment" Value="Center" />

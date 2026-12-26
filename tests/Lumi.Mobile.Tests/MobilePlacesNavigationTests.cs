@@ -942,8 +942,7 @@ public sealed class MobilePlacesNavigationTests
                 await Task.Delay(260);
                 Pump(window);
                 var row = view.GetVisualDescendants().OfType<MobileDrawerView>().Single()
-                    .GetVisualDescendants().OfType<Button>()
-                    .Single(button => button.Classes.Contains("chat-row"));
+                    .GetVisualDescendants().OfType<ListBoxItem>().Single();
                 row.RaiseEvent(new ContextRequestedEventArgs());
                 Pump(window);
                 Assert.True(shell.IsChatActionsOpen);

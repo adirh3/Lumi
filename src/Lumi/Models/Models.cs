@@ -1187,8 +1187,10 @@ public class Chat : INotifyPropertyChanged, IChatRow
             if (_title == title) return;
             _title = title;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IChatRow.AccessibilityName)));
         }
     }
+    string IChatRow.AccessibilityName => Title;
     public Guid? ProjectId { get; set; }
     public Guid? AgentId { get; set; }
     public Guid? TagId

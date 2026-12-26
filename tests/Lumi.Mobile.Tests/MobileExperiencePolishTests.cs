@@ -293,9 +293,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
 
             // One line, as the desktop's rows: the title alone at a thumb's height. The date groups say
             // when a chat last moved, so the row carries no time.
-            var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("chat-row"));
-            Assert.Contains("selected", row.Classes);
+            var row = Assert.Single(Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>());
+            Assert.True(row.IsSelected);
             Assert.InRange(row.Bounds.Height, 48, 52);
             var title = Required<TextBlock>(row, "ChatTitleText");
             Assert.Equal("A useful conversation", title.Text);
@@ -304,19 +303,78 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.InRange(title.TranslatePoint(new Point(0, title.Bounds.Height / 2), row)!.Value.Y
                            - row.Bounds.Height / 2, -1, 1);
             // The open chat wears the desktop's neutral wash and its short accent pipe, not an accent fill.
-            var pipe = Required<Border>(row, "ChatRowMarker");
+            var pipe = Required<Border>(row, "PART_SelectedPipe");
             Assert.True(pipe.IsEffectivelyVisible);
             Assert.Equal(16, pipe.Bounds.Height, precision: 1);
             Assert.Equal(3, pipe.Bounds.Width, precision: 1);
-            var wash = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(row.Background).Color;
+            var wash = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(Required<Border>(row, "LayoutRoot").Background).Color;
             Assert.True(Math.Abs(wash.R - wash.G) <= 2 && Math.Abs(wash.G - wash.B) <= 2,
                 $"the selected row is a neutral wash, not tinted: {wash}");
 
             // Picking the chat shows it; on a phone the list steps aside.
-            Tap(window, row);
+            TouchTap(window, Middle(window, row));
             Assert.False(shell.IsDrawerOpen);
         }, setup: shell => shell.Projects.Add(
             new ProjectPickViewModel { Id = Guid.NewGuid(), Name = "Lumi" }));
+
+    // The list is the desktop's, where a press opens a chat. A finger's press may be the start of a scroll or a hold.
+    [Theory]
+    [InlineData(360)]
+    [InlineData(984)]
+    public Task AFingerOpensAChatByTappingIt(double width) => RunUiAsync(width, async (shell, view, window) =>
+    {
+        var open = shell.Chat.ChatId;
+        var idea = new RemoteChat { Id = Guid.NewGuid(), Title = "An idea", ParentChatId = open };
+        shell.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats =
+        [
+            new RemoteChat { Id = open, Title = "First", SubChatCount = 1 }, idea,
+            .. Enumerable.Range(0, 30).Select(index => new RemoteChat { Id = Guid.NewGuid(), Title = $"Chat {index}" })
+        ] }]);
+        shell.ChatList.SelectedChatId = open;
+        shell.IsNavigationOpen = true;
+        await Task.Delay(320);
+        PumpFrame(window);
+        var list = Required<ItemsControl>(view, "DrawerChatGroups");
+        ListBoxItem Row(string title) => list.GetVisualDescendants().OfType<ListBoxItem>()
+            .Single(row => row.IsEffectivelyVisible && row.DataContext is ChatListItemViewModel chat && chat.Title == title);
+        var isDocked = shell.IsDrawerDocked;
+
+        var at = Middle(window, Row("Chat 3"));
+        Touch(window, [at, at - new Point(0, 8), at - new Point(0, 30), at - new Point(0, 60)]);
+        PumpFrame(window);
+        Assert.True(Required<ScrollViewer>(view, "DrawerScroll").Offset.Y > 0);
+        Assert.Equal(open, shell.Chat.ChatId);
+
+        var finger = window.TouchBegin(Middle(window, Row("Chat 3")));
+        await Task.Delay(700);
+        PumpFrame(window);
+        Assert.Equal("Chat 3", shell.ActionChat?.Title);
+        window.TouchEnd(finger, Middle(window, Row("Chat 3")));
+        PumpFrame(window);
+        Assert.Equal(open, shell.Chat.ChatId);
+        shell.IsChatActionsOpen = false;
+        Required<ScrollViewer>(view, "DrawerScroll").Offset = default;
+        await Task.Delay(320);
+        PumpFrame(window);
+
+        // On the open chat: beside it, as on the desktop, a tap folds its sub-chats; over it, the list steps aside.
+        TouchTap(window, Middle(window, Row("First")), at: 5000);
+        PumpFrame(window);
+        Assert.Equal(isDocked, !shell.ChatList.Groups[0].Chats[0].IsSubChatsExpanded);
+        Assert.Equal(isDocked, shell.IsNavigationOpen);
+        Assert.Equal(open, shell.Chat.ChatId);
+
+        shell.IsNavigationOpen = true;
+        await Task.Delay(320);
+        PumpFrame(window);
+        TouchTap(window, Middle(window, Row("Chat 0")), at: 9000);
+        PumpFrame(window);
+        Assert.Equal("Chat 0", shell.Chat.Title);
+        Assert.Equal(isDocked, shell.IsNavigationOpen);
+    });
+
+    private static Point Middle(Window window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
 
     [Fact]
     public Task MyLumiStaysAboveTheChatHeadingAndOpensOnTap()
@@ -5044,18 +5102,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var drawer = Required<MobileDrawerView>(view, "DrawerContent");
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetName(button)?.StartsWith("Actions for ") == true);
-            var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("chat-row"));
+            var row = Assert.Single(Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>());
             Assert.True(row.Bounds.Width >= drawer.Bounds.Width - 26);
-            Assert.True(InputElement.GetIsHoldingEnabled(row));
-            var center = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
-            window.MouseDown(center, MouseButton.Left);
-            var held = (HoldingRoutedEventArgs)Activator.CreateInstance(
-                typeof(HoldingRoutedEventArgs),
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                binder: null, [HoldingState.Started, new Point(20, 20), PointerType.Touch, null], culture: null)!;
-            row.RaiseEvent(held);
-            window.MouseUp(center, MouseButton.Left);
+            var finger = window.TouchBegin(Middle(window, row));
+            await Task.Delay(700);
+            Pump(window);
+            window.TouchEnd(finger, Middle(window, row));
             await Task.Delay(320);
             Pump(window);
             Assert.True(shell.IsChatActionsOpen);

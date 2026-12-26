@@ -444,11 +444,10 @@ public sealed class MobileSubChatTests
         failure?.Throw();
     }
 
-    private static List<Button> ChatRows(Window window) =>
+    private static List<ListBoxItem> ChatRows(Window window) =>
     [
         .. window.GetVisualDescendants().OfType<ItemsControl>().Single(control => control.Name == "DrawerChatGroups")
-            .GetVisualDescendants().OfType<Button>()
-            .Where(button => button.Classes.Contains("chat-row") && button.IsEffectivelyVisible)
+            .GetVisualDescendants().OfType<ListBoxItem>().Where(row => row.IsEffectivelyVisible)
     ];
 
     private static void Tap(Window window, Control control)

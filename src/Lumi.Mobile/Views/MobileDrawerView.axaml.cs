@@ -19,55 +19,15 @@ public partial class MobileDrawerView : UserControl
 
     private void InitializeComponent() => AvaloniaXamlLoader.Load(this);
 
-    /// <summary>
-    /// Long-press a chat row to open its action sheet. This is the touch equivalent of the
-    /// right-click menu the row used to carry: a phone has no secondary button, so holding is the
-    /// only gesture that can mean "tell me more about this thing" without stealing the plain tap.
-    /// </summary>
-    private void OnChatRowHolding(object? sender, HoldingRoutedEventArgs e)
-    {
-        if (e.HoldingState != HoldingState.Started
-            || sender is not Control control
-            || TouchScrollClickGuard.WasDragged(control))
-        {
-            return;
-        }
-
-        if (control.DataContext is not ChatListItemViewModel chat)
-            return;
-
-        if (DataContext is MobileShellViewModel shell)
-        {
-            TouchScrollClickGuard.ConsumeHold(control);
-            shell.OpenChatActionsCommand.Execute(chat);
-        }
-
-        e.Handled = true;
-    }
-
-    private void OnChatRowKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (sender is not Control { DataContext: ChatListItemViewModel chat } row || DataContext is not MobileShellViewModel shell)
-            return;
-
-        if (e.Key == Key.Apps || e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift)
-        {
-            ShowActions(row, shell, chat);
-            e.Handled = true;
-        }
-    }
-
-    /// <summary>
-    /// A mouse or trackpad asks for the same actions with a secondary click. Long press stays the touch gesture; this
-    /// only adds the pointer's own way of asking.
-    /// </summary>
+    /// <summary>What a chat offers: a long press asks for it, a secondary click, or the keyboard's menu key.</summary>
     private void OnChatRowContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        // The desktop's list hears it for all its rows.
+        // The list hears it for all its rows.
         var row = sender is ChatGroups ? (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) : sender as Control;
-        if (row?.DataContext is ChatListItemViewModel chat
-            && DataContext is MobileShellViewModel { IsChatActionsOpen: false } shell)
+        if (row?.DataContext is ChatListItemViewModel chat && DataContext is MobileShellViewModel { IsChatActionsOpen: false } shell)
         {
+            // Lifting the finger that held My Lumi's row doesn't open it.
+            TouchScrollClickGuard.ConsumeHold(row);
             ShowActions(row, shell, chat, e.TryGetPosition(row, out var at) ? at : null);
         }
 

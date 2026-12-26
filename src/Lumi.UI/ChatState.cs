@@ -18,6 +18,9 @@ public interface IChatRow : IChatState
     Guid Id { get; }
     Guid? ParentChatId { get; }
 
+    /// <summary>What a screen reader calls it.</summary>
+    string AccessibilityName { get; }
+
     /// <summary>Where it belongs, for screen readers, even where the row has no room to say so.</summary>
     string? SidebarDetails { get; }
 

@@ -1,19 +1,19 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
 using Lumi.UI;
 using Lumi.Views.Controls;
+using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.Views;
 
-/// <summary>In a desktop window the chats are in the desktop's own list, and are another computer's.</summary>
+/// <summary>The PC's chats, in the list the desktop has for its own.</summary>
 public partial class MobileDrawerView : IChatListHost
 {
     private ChatList? _list;
-    private MobileShellViewModel? _computer;
+    private MobileShellViewModel? _shell;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -36,12 +36,10 @@ public partial class MobileDrawerView : IChatListHost
 
     private void Follow(MobileShellViewModel? shell)
     {
-        if (shell is { IsDesktopHub: false })
-            shell = null;
-        if (ReferenceEquals(shell, _computer))
+        if (ReferenceEquals(shell, _shell))
             return;
 
-        if (_computer is { } last && _list is { } list)
+        if (_shell is { } last && _list is { } list)
         {
             last.ChatList.PropertyChanged -= OnChatsChanged;
             last.ChatList.Rebuilt -= list.OnGroupsChanged;
@@ -50,11 +48,12 @@ public partial class MobileDrawerView : IChatListHost
             list.Stop();
         }
 
-        _computer = shell;
+        _shell = shell;
         if (shell is null)
             return;
 
         list = _list ??= new ChatList(this.FindControl<ScrollViewer>("DrawerScroll")!, this);
+        this.FindControl<ChatGroups>("DrawerChatGroups")!.RowHint = shell.IsDesktopHub ? null : Strings.Get("LongPressChatActions");
         shell.ChatList.PropertyChanged += OnChatsChanged;
         shell.ChatList.Rebuilt += list.OnGroupsChanged;
         shell.ChatList.TitleChanged += list.TypeTitle;
@@ -70,39 +69,34 @@ public partial class MobileDrawerView : IChatListHost
             _list!.ArmReveal();
     }
 
-    /// <summary>A click on the chat that is open already goes back to it, where a page or the list itself lies over it.</summary>
-    private void OnOpenChatTapped(object? sender, TappedEventArgs e)
+    Guid? IChatListHost.OpenChatId => _shell?.ChatList.SelectedChatId is { } id && id != Guid.Empty ? id : null;
+
+    bool IChatListHost.IsCovered => _shell is not { IsModalSheetPresented: false };
+
+    void IChatListHost.Open(IChatRow chat) => _shell?.OpenListedChatCommand.Execute(chat);
+
+    // A page may lie over the chat, or on a phone the list itself.
+    void IChatListHost.Revisit(IChatRow chat)
     {
-        if (_computer is { } shell && (!shell.IsChatPage || shell.IsNavigationOpen && !shell.HasDesktopSidebar)
-            && e.Source is Visual source && source.FindAncestorOfType<Button>(includeSelf: true) is null
-            && source.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { DataContext: ChatListItemViewModel { IsSelected: true } chat })
-        {
+        if (_shell is { } shell && (!shell.IsChatPage || !shell.IsDrawerDocked || shell.HasPendingShare))
             shell.OpenListedChatCommand.Execute(chat);
-        }
     }
-
-    Guid? IChatListHost.OpenChatId => _computer?.ChatList.SelectedChatId is { } id && id != Guid.Empty ? id : null;
-
-    bool IChatListHost.IsCovered => _computer is not { IsModalSheetPresented: false };
-
-    void IChatListHost.Open(IChatRow chat) => _computer?.OpenListedChatCommand.Execute(chat);
 
     void IChatListHost.Enter(IChatRow chat)
     {
-        if (_computer is not { } shell)
+        if (_shell is not { } shell)
             return;
 
         if (chat.HasUnreadMessages && shell is { SupportsChatReadState: true, IsConnected: true })
             shell.ToggleReadStateCommand.Execute(chat);
-        if (!shell.IsChatPage || !shell.HasDesktopSidebar)
-            shell.OpenListedChatCommand.Execute(chat);
+        ((IChatListHost)this).Revisit(chat);
         shell.Chat.FocusComposer();
     }
 
     bool IChatListHost.TryToggleOpenParent(IChatRow chat)
     {
         if (chat is not ChatListItemViewModel { IsSelected: true, HasSubChats: true }
-            || _computer is not { HasDesktopSidebar: true, IsChatPage: true } shell)
+            || _shell is not { IsDrawerDocked: true, IsChatPage: true, HasPendingShare: false } shell)
             return false;
 
         shell.ChatList.ToggleSubChatsCommand.Execute(chat);
@@ -112,9 +106,9 @@ public partial class MobileDrawerView : IChatListHost
     void IChatListHost.SetSubChatsExpanded(IChatRow chat, bool isExpanded)
     {
         if (chat.HasSubChats && chat.IsSubChatsExpanded != isExpanded)
-            _computer?.ChatList.ToggleSubChatsCommand.Execute(chat);
+            _shell?.ChatList.ToggleSubChatsCommand.Execute(chat);
     }
 
-    // Another computer's chats open in this window only.
+    // The PC's chats open in this window only.
     bool IChatListHost.OpenInNewWindow(IChatRow chat) => false;
 }

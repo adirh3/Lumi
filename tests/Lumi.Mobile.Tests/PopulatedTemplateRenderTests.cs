@@ -139,20 +139,13 @@ public sealed class PopulatedTemplateRenderTests
                 : new MobileDrawerView { DataContext = shell },
             (window, shell) =>
             {
-                var rows = Rows(window, search ? "SearchResults" : "DrawerChatGroups")
-                    .Where(row => ReferenceEquals(row.Command, shell.OpenListedChatCommand)).ToList();
+                // A search result is a button of its own; the list is the desktop's.
+                List<Control> rows = search
+                    ? [.. Rows(window, "SearchResults").Where(row => ReferenceEquals(row.Command, shell.OpenListedChatCommand))]
+                    : [.. window.GetVisualDescendants().OfType<ChatGroups>().Single().GetVisualDescendants().OfType<ListBoxItem>()];
                 Assert.Equal(3, rows.Count);
-
-                // The command binding is the exact thing that used to throw. A bound, executable
-                // command proves the cast through the vm: prefix resolved.
-                Assert.Same(shell.OpenListedChatCommand, rows[0].Command);
-                Assert.NotNull(rows[0].CommandParameter);
-                if (!search)
-                    // Chat selection must snap; a background transition leaves the previous row lit briefly.
-                    Assert.All(rows, row => Assert.DoesNotContain(
-                        (row.GetVisualDescendants().OfType<Border>().First(part => part.Name == "PART_Surface").Transitions ?? [])
-                            .OfType<Avalonia.Animation.TransitionBase>(),
-                        transition => transition.Property == Border.BackgroundProperty));
+                if (search)
+                    Assert.NotNull(((Button)rows[0]).CommandParameter);
 
                 T Part<T>(string cssClass) where T : Control =>
                     Assert.Single(rows[0].GetVisualDescendants().OfType<T>(), part => part.Classes.Contains(cssClass));

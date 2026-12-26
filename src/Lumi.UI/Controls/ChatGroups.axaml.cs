@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Markup.Xaml;
@@ -24,7 +25,15 @@ public sealed partial class ChatGroups : ItemsControl
         set => SetValue(RowTemplateProperty, value);
     }
 
+    /// <summary>How to get at what a row offers, for screen readers, where it isn't the platform's usual way.</summary>
+    public string? RowHint { get; set; }
+
+    /// <summary>A heading's rows are there to mark.</summary>
+    internal event Action? ListAttached;
+
     protected override Type StyleKeyOverride => typeof(ItemsControl);
+
+    private void OnListAttached(object? sender, VisualTreeAttachmentEventArgs e) => ListAttached?.Invoke();
 
     /// <summary>
     /// A layout pass can measure a row just after the list recycled it. Avalonia then marks the detached row
@@ -35,5 +44,7 @@ public sealed partial class ChatGroups : ItemsControl
     {
         if (sender is ListBox list && !e.Container.IsSet(ChatListRow.IsSubChatProperty))
             ((IStyleHost)e.Container).StylesAdded(list.Styles);
+        if (RowHint is { } hint)
+            AutomationProperties.SetHelpText(e.Container, hint);
     }
 }

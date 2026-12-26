@@ -3929,11 +3929,9 @@ public sealed class MobileShellViewTests
 
             var drawer = window.GetVisualDescendants().OfType<MobileDrawerView>().First();
 
-            var scrollers = drawer.GetVisualDescendants().OfType<ScrollViewer>().ToList();
-            Assert.Single(scrollers);
-
-            // The whole history is the scrolling surface.
-            var scroller = scrollers[0];
+            // The whole history is the scrolling surface. A date group's own list never scrolls.
+            var scroller = Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>(),
+                viewer => viewer.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
             var history = drawer.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "DrawerChatGroups");
             Assert.True(
                 history.GetVisualAncestors().Contains(scroller),

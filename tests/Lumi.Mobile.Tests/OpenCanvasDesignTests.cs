@@ -165,7 +165,7 @@ public sealed class OpenCanvasDesignTests
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<TextBlock>(),
                 text => text.Text == "Conversations");
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Control>(), control => control.Name == "DrawerToggleButton");
-            var rows = drawer.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("chat-row")).ToList();
+            var rows = Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>().ToList();
             Assert.NotEmpty(rows);
             foreach (var row in rows)
             {
@@ -509,7 +509,7 @@ public sealed class OpenCanvasDesignTests
             model.IsNavigationOpen = true;
             await SettleAsync(window);
             var drawer = Required<MobileDrawerView>(view, "DrawerContent");
-            var list = drawer.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            var list = Required<ScrollViewer>(drawer, "DrawerScroll");
             Assert.True(list.Extent.Height > list.Viewport.Height);
             AssertNoVisibleRails(list);
             list.Offset = new Vector(0, 200);
