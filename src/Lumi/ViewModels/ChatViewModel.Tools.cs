@@ -2245,6 +2245,6 @@ public partial class ChatViewModel
 
     private List<AIFunction> BuildMemoryTools()
     {
-        return _memoryAgentService?.BuildRecallMemoryTools() ?? [];
+        return _memoryAgentService.BuildRecallMemoryTools();
     }
 }

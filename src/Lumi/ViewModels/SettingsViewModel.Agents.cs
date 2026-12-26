@@ -4,8 +4,7 @@ using Lumi.Services;
 
 namespace Lumi.ViewModels;
 
-// Chats can also run on agents that have an account of their own. Lumi's AI features can't, so what new chats start on is
-// kept apart from the preferred model.
+// The default chat agent and the preferred account model are independent.
 public partial class SettingsViewModel
 {
     private readonly AgentRuntimeRegistry _agentRuntimes;
@@ -47,6 +46,8 @@ public partial class SettingsViewModel
     internal void NotifyDefaultModelChanged()
     {
         RebuildDefaultModelOptions();
+        SyncAiFeatureModelChoices();
+        OnPropertyChanged(nameof(BackgroundModelStatus));
         OnPropertyChanged(nameof(DefaultModel));
         OnPropertyChanged(nameof(DefaultQualityLevels));
         OnPropertyChanged(nameof(DefaultContextWindowTiers));
@@ -55,14 +56,23 @@ public partial class SettingsViewModel
 
     /// <summary>Reads the accounts' and the agents' models again, as the default is about to be chosen.</summary>
     [RelayCommand]
-    private Task RefreshDefaultModelsAsync()
+    private Task RefreshDefaultModelsAsync() => RefreshModelsAsync(_agentRuntimes.Available);
+
+    [RelayCommand]
+    private Task RefreshAiFeatureModelsAsync() => RefreshModelsAsync(HelperAgents);
+
+    private Task RefreshModelsAsync(IEnumerable<AgentRuntime> agents)
     {
-        return Task.WhenAll([RefreshModelCatalogAsync(), .. _agentRuntimes.Available.Select(ReadAsync)]);
+        return Task.WhenAll([RefreshModelCatalogAsync(), .. agents.Select(ReadAsync)]);
 
         async Task ReadAsync(AgentRuntime agent)
         {
             if (await AgentRuntimeRegistry.RefreshModelsAsync(agent))
+            {
                 RebuildDefaultModelOptions();
+                SyncAiFeatureModelChoices();
+                OnPropertyChanged(nameof(BackgroundModelStatus));
+            }
         }
     }
 

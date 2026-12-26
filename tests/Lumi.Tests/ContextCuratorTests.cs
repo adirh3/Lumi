@@ -906,7 +906,7 @@ public sealed class ContextCuratorTests
     // ───────────── helpers ─────────────
 
     private static ContextCuratorService CreateCurator(DataStore store, Func<DateTimeOffset> now, Func<ContextCuratorScope, Task> review)
-        => new(store, copilot: null, new ChatHistoryService(store, searchService: null), now, static () => true,
+        => new(store, features: null, new ChatHistoryService(store, searchService: null), now, static () => true,
             (scope, _) => review(scope), checkInterval: TimeSpan.FromHours(1), startupDelay: TimeSpan.FromHours(1));
 
     private static ContextCuratorScope CreateScope(

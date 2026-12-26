@@ -117,6 +117,19 @@ internal sealed partial class AcpAgentSession
     public async Task<string> SendAsync(MessageOptions options, CancellationToken cancellationToken = default) =>
         (await SubmitAsync(options, cancellationToken).ConfigureAwait(false)).MessageId;
 
+    internal async Task<string> AskAsync(string prompt, LightweightSessionOptions options, CancellationToken ct)
+    {
+        using var deltas = options.OnChunk is { } chunk ? On<AssistantMessageDeltaEvent>(e => chunk(e.Data.DeltaContent)) : null;
+        using var usage = options.OnUsage is { } report ? On(report) : null;
+        var (_, turn) = await SubmitAsync(new() { Prompt = prompt }, ct).ConfigureAwait(false);
+        await turn.Ended.Task.WaitAsync(ct).ConfigureAwait(false);
+        if (turn.Error is { } error)
+            throw Explain(error);
+        if (turn.Outcome != "end_turn")
+            throw new InvalidOperationException(Loc.Get("Acp_TurnEnded", turn.Outcome ?? "?"));
+        return turn.Story.LastWords;
+    }
+
     private async Task<(string MessageId, Turn Turn)> SubmitAsync(MessageOptions options, CancellationToken cancellationToken)
     {
         var prompt = await DescribeAsync(options, cancellationToken).ConfigureAwait(false);

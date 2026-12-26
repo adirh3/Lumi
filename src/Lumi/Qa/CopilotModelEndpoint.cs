@@ -196,6 +196,10 @@ internal abstract class CopilotModelEndpoint : IDisposable
                         Reply.Writer.TryWrite(new(words.Data.DeltaContent));
                         break;
                     case AssistantMessageEvent message:
+                        // An empty envelope before the commit mustn't make us send the streamed answer twice.
+                        if (message.Data.ToolRequests is not { Length: > 0 }
+                            && ViewModels.ChatViewModel.ShouldDeferAssistantMessageEvent(message.Data.Content, message.Data.Phase, message.Ephemeral))
+                            break;
                         if (!spoke && message.Data.Content is { Length: > 0 } whole)
                             Reply.Writer.TryWrite(new(whole));
                         spoke = false;

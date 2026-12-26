@@ -32,6 +32,8 @@ public partial class SettingsViewModel
 
     private AiFeatureViewModel[]? _aiFeatures;
     private IReadOnlyList<string> _aiFeatureCatalogModels = [];
+    internal AiFeatureRunner FeatureRunner { get; }
+    private IEnumerable<AgentRuntime> HelperAgents => _agentRuntimes.Available.Where(static agent => agent.Capabilities.HasIsolatedHelpers);
 
     public IReadOnlyList<AiFeatureViewModel> AiFeatures => _aiFeatures ??= CreateAiFeatures();
     public IReadOnlyList<AiFeatureViewModel> ChatAiFeatures => InGroup(AiFeatureGroup.WhileYouChat);
@@ -126,51 +128,39 @@ public partial class SettingsViewModel
             ? DescribeHelperModel(model)
             : Loc.Get("AiFeatures_DefaultModelLabel", DescribeHelperModel(BackgroundModel));
 
-    /// <summary>
-    /// With "Use only your own accounts" on, nothing may reach GitHub Copilot: a feature runs only on a model from the
-    /// user's accounts. Auto then means the default chat model (see <see cref="CopilotService.ResolveConfiguredBackgroundModel"/>).
-    /// </summary>
-    internal bool IsAiFeatureBlocked(string feature)
-    {
-        if (!UseBYOKOnly)
-            return false;
-
-        var selection = CopilotService.NormalizeBackgroundModel(_dataStore.Data.Settings.GetAiFeatureModel(feature) ?? BackgroundModel);
-        return !ByokConfigHelper.IsByokModel(selection == UserSettings.AutomaticBackgroundModel ? PreferredModel : selection);
-    }
-
     // Names the model a selection runs on; Auto names the model it picks today, as the default model's status does.
     private string DescribeHelperModel(string selection)
     {
         var model = CopilotService.NormalizeBackgroundModel(selection);
         if (model == UserSettings.AutomaticBackgroundModel)
-        {
-            model = UseBYOKOnly || _copilotService.UsesExternalModel
-                ? ByokConfigHelper.IsByokModel(PreferredModel) ? PreferredModel : model
-                : _automaticBackgroundModel?.Id ?? model;
-        }
+            model = FeatureRunner.IsBlocked(null) ? model : FeatureRunner.ModelFor(null) ?? _automaticBackgroundModel?.Id ?? model;
 
+        // A row that inherits Claude's recommended model reads "Default · Claude", not "Default · Claude · Default".
+        if (AgentRuntimeRegistry.IsAgentModel(model) && AgentRuntimeRegistry.ModelId(model) is null or "default")
+            return _agentRuntimes.ForModel(model).Name;
         return model == UserSettings.AutomaticBackgroundModel
             ? Loc.Setting_BackgroundModelAuto
             : ChatViewModel.FormatModelDisplay(model) ?? model;
     }
 
-    private void SyncAiFeatureModelChoices(IReadOnlyList<string>? catalog = null)
+    private void SyncAiFeatureModelChoices()
     {
-        if (catalog is not null)
-        {
-            _aiFeatureCatalogModels = catalog
-                .Where(static model => !string.Equals(model, UserSettings.AutomaticBackgroundModel, StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-        }
-
-        // A model chosen for a feature stays listed after it leaves the catalog, as the default model's does.
+        var models = _aiFeatureCatalogModels
+            .Where(static model => !string.Equals(model, UserSettings.AutomaticBackgroundModel, StringComparison.OrdinalIgnoreCase))
+            .Concat(HelperAgents.SelectMany(static agent => agent.DraftSelections())).ToList();
+        // Keep a saved pick visible even when its agent is unavailable. Never substitute another account.
+        ModelSelectionHelper.SyncAvailableModels(
+            AvailableBackgroundModels, [UserSettings.AutomaticBackgroundModel, .. models], BackgroundModel);
         ModelSelectionHelper.SyncAvailableModels(
             AiFeatureModelChoices,
-            [DefaultAiFeatureModel, .. _aiFeatureCatalogModels, .. _dataStore.Data.Settings.AiFeatureModels.Values],
+            [DefaultAiFeatureModel, .. models, .. _dataStore.Data.Settings.AiFeatureModels.Values],
             pinnedModel: null);
+        ModelOptionCatalog.SyncOptions(BackgroundModelOptions, AvailableBackgroundModels,
+            _dataStore.Data.Settings, _modelOptionMetadata, backgroundChoices: true);
         ModelOptionCatalog.SyncOptions(AiFeatureModelOptions, AiFeatureModelChoices,
             _dataStore.Data.Settings, _modelOptionMetadata, backgroundChoices: true);
+        foreach (var option in BackgroundModelOptions.Concat(AiFeatureModelOptions).Where(static option => AgentRuntimeRegistry.IsAgentModel(option.Id)))
+            ModelOptionCatalog.NameAgentModel(option, _agentRuntimes);
     }
 
     private AiFeatureViewModel[] CreateAiFeatures()
@@ -203,6 +193,8 @@ public partial class SettingsViewModel
 
     private void OnAiFeatureSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(BackgroundModelStatus))
+            OnPropertyChanged(nameof(BackgroundModelNote));
         if (e.PropertyName is { } name && AiFeatureSources.Contains(name))
             RefreshAiFeatures();
     }

@@ -365,7 +365,8 @@ public partial class App : Application
             _globalSearchService = new GlobalSearchService(() => dataStore.Data, dataStore);
             _chatSessionStore = new ChatSessionStore(dataStore, copilotService, _chatSurfaceRegistry, _globalSearchService, Lumi.Services.Byok.SecureKeyStoreFactory.Instance);
             _projectGitSyncService = new ProjectGitSyncService(dataStore);
-            _contextCuratorService = new Lumi.Services.Context.ContextCuratorService(dataStore, copilotService, _globalSearchService);
+            _contextCuratorService = new Lumi.Services.Context.ContextCuratorService(dataStore,
+                new AiFeatureRunner(dataStore.Data.Settings, _chatSessionStore.AgentRuntimes), _globalSearchService);
             var vm = CreateMainViewModel(
                 forceOnboarding: Program.ForceOnboarding,
                 startBackgroundJobs: !Program.IsMemoryCheck &&

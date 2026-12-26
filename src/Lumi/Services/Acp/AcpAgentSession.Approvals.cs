@@ -27,7 +27,7 @@ internal sealed partial class AcpAgentSession
     /// </summary>
     private void RestIfOutdated()
     {
-        if (_turn is not null || _isResting || _unusable)
+        if (_helper is not null || _turn is not null || _isResting || _unusable)
             return;
         var hasExited = _connection is { IsOpen: false };
         // The commands it left running end with it, and asking less isn't worth that.
@@ -167,6 +167,11 @@ internal sealed partial class AcpAgentSession
     /// <summary>Settles a request as Copilot's runtime does: by the rules, else by the chat's mode, else by a person.</summary>
     private async Task<PermissionDecision> DecideAsync(Turn turn, PermissionRequest request, bool isUnclear = false)
     {
+        // A helper has no user to ask. Its private MCP server knows only this feature's tools.
+        if (_helper is not null)
+            return request is PermissionRequestCustomTool tool && _ownTools.Contains(tool.ToolName)
+                ? PermissionDecision.ApproveOnce() : PermissionDecision.Reject("Only this AI feature's tools are available.");
+
         var id = Guid.NewGuid().ToString("N");
         AcpApprovals.Verdict verdict;
         lock (_gate)

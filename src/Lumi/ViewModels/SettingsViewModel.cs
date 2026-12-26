@@ -228,22 +228,38 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     private ModelInfo? _automaticBackgroundModel;
 
     public string? BackgroundModelStatus
-        => BackgroundModel != UserSettings.AutomaticBackgroundModel
-            ? null
-            : _copilotService.UsesExternalModel
-                ? string.Format(Loc.SettingStatus_BackgroundModelAuto,
-                    ChatViewModel.FormatModelDisplay(PreferredModel), Loc.EasyConnect_AccountsTitle)
-            : UseBYOKOnly
-                ? Loc.SettingStatus_BackgroundModelByokOnly
-                : _automaticBackgroundModel is not { } model
-                    ? Loc.SettingStatus_BackgroundModelWaiting
-                    : string.Format(
-                        Loc.SettingStatus_BackgroundModelAuto,
-                        ChatViewModel.FormatModelDisplay(model.Id),
-                        CopilotService.GetModelTokenCost(model) is { } tokenCost
-                            ? string.Format(Loc.SettingStatus_BackgroundModelTokenCost, tokenCost)
-                            : ModelOptionCatalog.FormatCostMultiplier(CopilotService.GetModelCostMultiplier(model))
-                                ?? Loc.SettingStatus_BackgroundModelUnknownCost);
+    {
+        get
+        {
+            if (FeatureRunner.ModelFor(null) is { } selection && AgentRuntimeRegistry.IsAgentModel(selection))
+            {
+                if (!_agentRuntimes.OffersHelper(selection))
+                    return Loc.Remote_ModelUnavailable;
+                return BackgroundModel == UserSettings.AutomaticBackgroundModel
+                    ? string.Format(Loc.SettingStatus_BackgroundModelAuto, DescribeHelperModel(selection), Loc.EasyConnect_AccountsTitle) : null;
+            }
+            if (BackgroundModel != UserSettings.AutomaticBackgroundModel)
+                return null;
+            if (_copilotService.UsesExternalModel)
+                return string.Format(Loc.SettingStatus_BackgroundModelAuto,
+                    ChatViewModel.FormatModelDisplay(PreferredModel), Loc.EasyConnect_AccountsTitle);
+            if (UseBYOKOnly)
+                return Loc.SettingStatus_BackgroundModelByokOnly;
+            if (_automaticBackgroundModel is not { } model)
+                return Loc.SettingStatus_BackgroundModelWaiting;
+            return string.Format(Loc.SettingStatus_BackgroundModelAuto,
+                ChatViewModel.FormatModelDisplay(model.Id),
+                CopilotService.GetModelTokenCost(model) is { } tokenCost
+                    ? string.Format(Loc.SettingStatus_BackgroundModelTokenCost, tokenCost)
+                    : ModelOptionCatalog.FormatCostMultiplier(CopilotService.GetModelCostMultiplier(model))
+                        ?? Loc.SettingStatus_BackgroundModelUnknownCost);
+        }
+    }
+
+    public string BackgroundModelNote => FeatureRunner.ModelFor(null) is { } model && _agentRuntimes.OffersHelper(model)
+        ? Loc.Get("SettingDesc_BackgroundModelAgent", _agentRuntimes.ForModel(model).Name)
+        : Loc.Get("SettingDesc_BackgroundModelAuto");
+
     public ObservableCollection<ModelOption> ModelOptions { get; } = [];
     public ObservableCollection<ModelOption> BackgroundModelOptions { get; } = [];
 
@@ -379,7 +395,9 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     // ── GitHub Account ──
-    [ObservableProperty] private bool _isAuthenticated;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundModelStatus))]
+    private bool _isAuthenticated;
     [ObservableProperty] private string _gitHubLogin = "";
     [ObservableProperty] private bool _isSigningIn;
     [ObservableProperty] private string? _gitHubAuthErrorText;
@@ -729,6 +747,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         _secureKeyStore = secureKeyStore;
         _mcpProxyRuntime = mcpProxyRuntime ?? McpProxyRuntime.Shared;
         _agentRuntimes = agentRuntimes ?? new AgentRuntimeRegistry(copilotService, dataStore.Data.Settings);
+        FeatureRunner = new(dataStore.Data.Settings, _agentRuntimes);
         ByokApiKeyModeOptions =
         [
             new(ByokApiKeyMode.None, Loc.Settings_Byok_ApiKeyMode_None),
@@ -815,7 +834,7 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
         {
             AvailableModels.Add(byokToken);
         }
-        SyncAvailableBackgroundModels(AvailableModels.ToList());
+        _aiFeatureCatalogModels = AvailableModels.ToArray();
         UpdateQualityLevels(_preferredModel);
         UpdateContextWindowTiers(_preferredModel);
 
@@ -1564,29 +1583,17 @@ public partial class SettingsViewModel : ObservableObject, IDisposable
     public void UpdateAvailableModels(System.Collections.Generic.List<string> models)
     {
         ModelSelectionHelper.SyncAvailableModels(AvailableModels, models, PreferredModel);
-        SyncAvailableBackgroundModels(models);
+        _aiFeatureCatalogModels = models.ToArray();
         UpdateQualityLevels(PreferredModel);
         UpdateContextWindowTiers(PreferredModel);
         RebuildModelOptions();
-    }
-
-    private void SyncAvailableBackgroundModels(IReadOnlyList<string> models)
-    {
-        ModelSelectionHelper.SyncAvailableModels(
-            AvailableBackgroundModels,
-            [UserSettings.AutomaticBackgroundModel, .. models],
-            BackgroundModel);
-        SyncAiFeatureModelChoices(models);
     }
 
     private void RebuildModelOptions()
     {
         ModelOptionCatalog.SyncOptions(ModelOptions, AvailableModels, _dataStore.Data.Settings, _modelOptionMetadata);
         RebuildDefaultModelOptions();
-        ModelOptionCatalog.SyncOptions(BackgroundModelOptions, AvailableBackgroundModels,
-            _dataStore.Data.Settings, _modelOptionMetadata, backgroundChoices: true);
-        ModelOptionCatalog.SyncOptions(AiFeatureModelOptions, AiFeatureModelChoices,
-            _dataStore.Data.Settings, _modelOptionMetadata, backgroundChoices: true);
+        SyncAiFeatureModelChoices();
         OnPropertyChanged(nameof(BackgroundQualityLevels));
         OnPropertyChanged(nameof(SelectedBackgroundQuality));
         RefreshAiFeatures();

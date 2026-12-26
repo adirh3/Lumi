@@ -141,6 +141,8 @@ internal sealed class AgentRuntimeRegistry
     public bool Offers(string selection) => ForModel(selection) is { Id: not null, Service: not null } owner
         && (owner.Models.Count == 0 || ModelId(selection) is null || owner.DraftSelections().Contains(selection));
 
+    public bool OffersHelper(string selection) => ForModel(selection).Capabilities.HasIsolatedHelpers && Offers(selection);
+
     private AgentRuntime Find(string? id) => id is null ? Default
         : _agents.TryGetValue(id, out var agent) ? agent : new AgentRuntime(id, AgentCatalog.NameOf(id), null);
 

@@ -2609,7 +2609,7 @@ public class UserSettings
     public List<AgentConnection> Agents { get; set; } = [];
 
     /// <summary>
-    /// The agent's model new chats start on, or null for <see cref="PreferredModel"/>, which Lumi's own AI features still use.
+    /// The agent's model new chats start on, or null for the account model <see cref="PreferredModel"/>.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DefaultAgentModel { get; set; }

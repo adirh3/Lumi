@@ -56,11 +56,7 @@ public partial class ChatViewModel
     }
 
     private void ShowSharePrompt(PromptShareSource source)
-        => SharePromptRequested?.Invoke(source, async (snapshot, ct) =>
-        {
-            await CopilotIntegration.ConnectAsync(ct);
-            return await CopilotIntegration.GenerateSharedPromptAsync(snapshot, ct: ct);
-        });
+        => SharePromptRequested?.Invoke(source, _aiFeatures.GenerateSharedPromptAsync);
 
     /// <summary>Explicit paste uses the normal preview, even when automatic clipboard offers are disabled.</summary>
     public bool TryImportPastedPrompt(string? text)

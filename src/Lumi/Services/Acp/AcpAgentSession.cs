@@ -19,6 +19,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(45);
 
     private readonly AcpAgentService _owner;
+    private readonly AcpHelper? _helper;
     private readonly SessionOptionsBase _options;
     private readonly AcpApprovals _approvals;
     private readonly AcpSkills _skills;
@@ -57,9 +58,10 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private volatile bool _isResting;
 
     /// <param name="lead">The session a sub-agent works for. The two share the chat's approvals and connectors.</param>
-    public AcpAgentSession(AcpAgentService owner, SessionOptionsBase options, AcpAgentSession? lead = null)
+    public AcpAgentSession(AcpAgentService owner, SessionOptionsBase options, AcpAgentSession? lead = null, AcpHelper? helper = null)
     {
         _owner = owner;
+        _helper = helper;
         _options = options;
         _lead = lead;
         _gate = lead?._gate ?? new();
@@ -120,12 +122,16 @@ internal sealed partial class AcpAgentSession : IAgentSession
             await _skills.LoadAsync(ct).ConfigureAwait(false);
             tools.Add(_skills.CreateTool(OnSkillLoaded));
         }
-        if (_lead is null)
+        if (_lead is null && _helper is null)
             tools.Add(CreateTaskTool());
         _ownTools = [.. tools.Select(static tool => tool.Name)];
-        _tools = new([AcpToolServer.ForTools(tools, CallToolAsync), .. _connectors.Names.Select(Lend)]);
-        _servers = _tools.Start();
-        _instructions = await AcpSetup.InstructionsAsync(_options, _skills, _owner, canDelegate: _lead is null, ct).ConfigureAwait(false);
+        if (_helper is null || tools.Count > 0)
+        {
+            _tools = new([AcpToolServer.ForTools(tools, CallToolAsync), .. _connectors.Names.Select(Lend)]);
+            _servers = _tools.Start();
+        }
+        _instructions = _helper is not null ? _options.SystemMessage!.Content!
+            : await AcpSetup.InstructionsAsync(_options, _skills, _owner, canDelegate: _lead is null, ct).ConfigureAwait(false);
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(StartLimit);
@@ -145,7 +151,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
 
     private async Task StartAsync(string? id, CancellationToken ct)
     {
-        _connection = new(_owner.Start(_options.WorkingDirectory, _asksAboutEverything = ShouldAskAboutEverything), OnNotified, OnRequestedAsync, OnExited);
+        _connection = new(_owner.Start(_options.WorkingDirectory, _asksAboutEverything = ShouldAskAboutEverything, _helper?.Arguments), OnNotified, OnRequestedAsync, OnExited);
         var agent = await RequestAsync("initialize", new()
         {
             ["protocolVersion"] = 1, ["clientCapabilities"] = _owner.ClientCapabilities(),
@@ -171,12 +177,19 @@ internal sealed partial class AcpAgentSession : IAgentSession
         var setup = new JsonObject { ["cwd"] = _options.WorkingDirectory, ["mcpServers"] = await LendAsync(ct).ConfigureAwait(false) };
         if (id is not null)
             setup["sessionId"] = id;
-        var takesInstructions = supports["sessionCapabilities"]?["systemPrompt"] is JsonObject;
+        var systemPrompt = supports["sessionCapabilities"]?["systemPrompt"];
+        var takesInstructions = systemPrompt is JsonObject;
         if (takesInstructions)
-            setup["systemPrompt"] = new JsonObject { ["mode"] = "append", ["content"] = new JsonArray(Text(_instructions)) };
-        if (_owner.DescribeSession?.Invoke(supports, _instructions, _asksAboutEverything) is { } meta)
+            setup["systemPrompt"] = new JsonObject
+            {
+                ["mode"] = _helper is not null && systemPrompt?["mode"]?["override"] is JsonObject ? "override" : "append",
+                ["content"] = new JsonArray(Text(_instructions))
+            };
+        var meta = _helper?.Metadata ?? _owner.DescribeSession?.Invoke(supports, _instructions, _asksAboutEverything);
+        if (meta is not null)
             setup["_meta"] = meta;
-        else if (!takesInstructions && !_isResting)
+        // Unlike DescribeSession, a helper's own metadata only sets restrictions, not instructions.
+        if (!takesInstructions && (meta is null || _helper?.Metadata is not null) && !_isResting)
             _unsentInstructions = _instructions; // One that rested has them in its conversation.
 
         JsonNode opened;
@@ -195,7 +208,10 @@ internal sealed partial class AcpAgentSession : IAgentSession
         foreach (var mode in opened["modes"]?["availableModes"] as JsonArray ?? [])
             if ((string?)mode?["id"] is { } known)
                 _modes.Add(known);
-        _owner.LacksReviewer = _owner.ReviewMode is { } review && !_modes.Contains(review);
+        if (_helper is null)
+            _owner.LacksReviewer = _owner.ReviewMode is { } review && !_modes.Contains(review);
+        else if (!Asks)
+            throw new NotSupportedException(Loc.Get("AgentRuntime_Incompatible"));
 
         // An agent may start in a mode that acts without asking. In a chat, that is Lumi's to decide.
         await SetModeAsync(ct).ConfigureAwait(false);

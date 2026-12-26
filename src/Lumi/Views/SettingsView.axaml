@@ -2111,7 +2111,7 @@
                   <Border Classes="mg-chip warning st-fact" IsVisible="{Binding IsBlocked}">
                     <DockPanel>
                       <sc:StrataLineIcon DockPanel.Dock="Left" Data="{x:Static sc:StrataIcons.Alert}" />
-                      <TextBlock Text="{loc:Str AiFeatures_Blocked}" />
+                      <TextBlock Text="{Binding BlockedReason}" />
                     </DockPanel>
                   </Border>
                 </WrapPanel>
@@ -2185,7 +2185,7 @@
           <StackPanel Spacing="6">
             <sc:StrataModelPicker x:Name="BackgroundModelPicker" Width="300"
                                   Models="{Binding BackgroundModelOptions}"
-                                  PickerOpenedCommand="{Binding RefreshModelCatalogCommand}"
+                                  PickerOpenedCommand="{Binding RefreshAiFeatureModelsCommand}"
                                   SelectedModel="{Binding BackgroundModel, Mode=TwoWay}"
                                   QualityLevels="{Binding BackgroundQualityLevels}"
                                   SelectedQuality="{Binding SelectedBackgroundQuality, Mode=TwoWay}">
@@ -2208,7 +2208,7 @@
                        TextWrapping="Wrap" MaxWidth="300" />
           </StackPanel>
         </sc:StrataSetting>
-        <TextBlock Classes="st-note" Text="{loc:Str SettingDesc_BackgroundModelAuto}" />
+        <TextBlock Classes="st-note" Text="{Binding BackgroundModelNote}" />
       </sc:StrataSettingGroup>
 
       <sc:StrataSettingGroup Header="{loc:Str AiFeatures_ChatGroup}" Description="{loc:Str AiFeatures_ChatGroupDesc}"

@@ -184,7 +184,7 @@ public sealed class AgentConnectTests
         Assert.Equal((OnboardingStep.Connect, Loc.Onboarding_ConnectMissing), (tour.Step, tour.ConnectStatus));
         await ConnectAsync(connect, registry);
 
-        // Its chats can run, though Lumi's own features can't.
+        // A generic chat agent doesn't promise isolated helpers.
         Assert.Equal((true, false, Loc.Onboarding_ConnectReady), (tour.CanChat, tour.CanLearn, tour.ConnectStatus));
         await tour.ContinueCommand.ExecuteAsync(null);
         tour.SecondaryCommand.Execute(null);

@@ -8,6 +8,9 @@ using Microsoft.Copilot;
 
 namespace Lumi.Services.Acp;
 
+/// <summary>How a CLI disables its own tools for one AI feature. Null arguments keep its usual command line.</summary>
+internal sealed record AcpHelper(string[]? Arguments = null, JsonObject? Metadata = null);
+
 /// <summary>
 /// Runs an agent CLI that speaks the Agent Client Protocol. Each session is a process of its own, started in the
 /// chat's folder. What the protocol leaves to vendors is described by the properties a vendor's profile sets.
@@ -18,6 +21,8 @@ internal sealed class AcpAgentService : IAgentService
     private readonly string[] _arguments;
     private string _executable;
     private readonly Lock _modelGate = new();
+    // A helper is a whole CLI process. Several chats can finish together and each ask for memories and suggestions.
+    private readonly SemaphoreSlim _helperSlots = new(2, 2);
     private Task<ModelCatalogSnapshot>? _modelRead;
     private string? _modelSession;
 
@@ -73,6 +78,9 @@ internal sealed class AcpAgentService : IAgentService
     /// ask about everything. Without one, and without ACP's own field for them, the instructions go ahead of the first message.
     /// </summary>
     public Func<JsonNode, string, bool, JsonObject?>? DescribeSession { get; init; }
+
+    /// <summary>Given an empty directory, restricts a fresh session. Not standard ACP.</summary>
+    public Func<string, AcpHelper>? PrepareHelper { get; init; }
 
     /// <summary>Reads the agent's own tools, by name and arguments; null for one it doesn't know.</summary>
     public Func<string, JsonObject, AcpToolCall?>? ReadTool { get; init; }
@@ -209,9 +217,53 @@ internal sealed class AcpAgentService : IAgentService
         }
     }
 
-    public Process Start(string? folder, bool asksAboutEverything)
+    public async Task<string?> RunHelperAsync(LightweightSessionOptions options, string prompt, TimeSpan timeout, CancellationToken ct)
     {
-        var start = new ProcessStartInfo(_executable, asksAboutEverything ? [.. _arguments, .. AskAboutEverything!()] : _arguments)
+        if (PrepareHelper is null || !Capabilities.HasIsolatedHelpers)
+            throw new NotSupportedException(Loc.Get("AgentRuntime_Incompatible"));
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(timeout);
+        // Even when a slot is free, keep the folder setup and process launch off the UI thread.
+        await _helperSlots.WaitAsync(limit.Token).ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        DirectoryInfo? directory = null;
+        try
+        {
+            if (!IsConnected)
+                await ConnectAsync(limit.Token).ConfigureAwait(false);
+            limit.Token.ThrowIfCancellationRequested();
+            directory = Directory.CreateTempSubdirectory("lumi-helper-");
+            var helper = PrepareHelper(directory.FullName);
+            var config = new CreateSessionOptions
+            {
+                Model = options.Model,
+                WorkingDirectory = directory.CreateSubdirectory("work").FullName,
+                SystemMessage = new() { Content = options.SystemPrompt, Mode = SystemMessageMode.Replace },
+                Skills = new() { Enabled = false },
+                Tools = new() { Definitions = [.. options.Tools ?? []] }
+            };
+            await using var session = new AcpAgentSession(this, config, helper: helper);
+            await session.OpenAsync(null, limit.Token).ConfigureAwait(false);
+            return await session.AskAsync(prompt, options, limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested && limit.IsCancellationRequested)
+        {
+            throw new TimeoutException(Loc.Get("Discover_TimedOut"), ex);
+        }
+        finally
+        {
+            _helperSlots.Release();
+            try { directory?.Delete(recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Trace.TraceWarning("[ACP] Could not remove the helper's temporary folder: {0}", ex.Message);
+            }
+        }
+    }
+
+    public Process Start(string? folder, bool asksAboutEverything, string[]? arguments = null)
+    {
+        var start = new ProcessStartInfo(_executable, arguments ?? (asksAboutEverything ? [.. _arguments, .. AskAboutEverything!()] : _arguments))
         {
             UseShellExecute = false,
             CreateNoWindow = true,

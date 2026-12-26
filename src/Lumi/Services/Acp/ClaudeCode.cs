@@ -23,7 +23,7 @@ internal static class ClaudeCode
         // Its home is the user's own, with the sign-in they may already have. A test profile's stays apart from it.
         Environment = DataStore.UsesIsolatedProfile
             ? new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = Path.Combine(DataStore.AppDirectory, "claude") } : null,
-        Capabilities = new() { AsksBeforeReading = true },
+        Capabilities = new() { AsksBeforeReading = true, HasIsolatedHelpers = true },
         AskMode = "default",
         ReviewMode = "auto",
         AskAboutEverything = static () => [],
@@ -35,17 +35,17 @@ internal static class ClaudeCode
             ["_meta"] = new JsonObject { ["jetbrains"] = new JsonObject { ["air"] = new JsonObject { ["version"] = 1, ["capabilities"] = new JsonArray("asyncTasks") } } }
         },
         DescribeSession = static (_, _, asksAboutEverything) => DescribeSession(asksAboutEverything),
+        PrepareHelper = static _ => new(Metadata: DescribeSession(asksAboutEverything: false, helper: true)),
         ReadTool = ReadTool
     };
 
-    private static JsonObject DescribeSession(bool asksAboutEverything)
+    private static JsonObject DescribeSession(bool asksAboutEverything, bool helper = false)
     {
         var environment = new JsonObject { ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1" };
         // Lumi's instructions there are written for PowerShell, and some accounts would have only Git Bash.
         if (OperatingSystem.IsWindows()) environment["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1";
         var options = new JsonObject
         {
-            ["disallowedTools"] = new JsonArray([.. Replaced.Select(static tool => (JsonNode)tool)]),
             // The rules and hooks in the user's own settings would let it act without asking Lumi, and its connectors would run
             // without Lumi knowing. Lumi gives it the project's instructions and keeps the memories.
             ["settingSources"] = new JsonArray(),
@@ -54,6 +54,15 @@ internal static class ClaudeCode
             ["promptSuggestions"] = false,
             ["env"] = environment
         };
+        if (helper)
+        {
+            // No built-ins, even ones that normally run without asking. Explicit MCP tools still work.
+            options["tools"] = new JsonArray();
+            options["persistSession"] = false;
+            options["allowDangerouslySkipPermissions"] = false;
+        }
+        else
+            options["disallowedTools"] = new JsonArray([.. Replaced.Select(static tool => (JsonNode)tool)]);
         if (asksAboutEverything)
             // On its own it runs what it takes for reading without a word, which a rule of the user's can restrict.
             options["settings"] = new JsonObject

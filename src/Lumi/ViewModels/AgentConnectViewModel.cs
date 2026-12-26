@@ -162,13 +162,9 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
     public string? Update => _connection?.Version is { } version && Offer?.Version is { } latest && latest != version ? Loc.Get("AgentConnect_Update", latest) : null;
     public string ReadyTitle => Loc.Get("AgentConnect_ReadyTitle", Name);
     public string DefaultText => Loc.Get("AgentConnect_Default", Name);
-    public string DefaultHint => Loc.Get(HasUsableAccounts ? "AgentConnect_DefaultHint" : "AgentConnect_OnlyAgent");
+    public string DefaultHint => Loc.Get(_runtime?.Capabilities.HasIsolatedHelpers == true ? "AgentConnect_DefaultHint" : "AgentConnect_OnlyAgent");
     public string RemovePrompt => Loc.Get("AgentConnect_RemovePrompt", Name);
     private IReadOnlyList<ModelInfo> Models => _runtime?.Models ?? [];
-
-    /// <summary>Whether Lumi's own features have something to run on, which an agent isn't.</summary>
-    internal Func<bool> HasAccounts { get; set; } = static () => true;
-    private bool HasUsableAccounts => HasAccounts();
 
     /// <summary>New chats start on this agent.</summary>
     public bool StartsNewChats

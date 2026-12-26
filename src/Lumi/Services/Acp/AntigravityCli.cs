@@ -27,12 +27,13 @@ internal static class AntigravityCli
             ConnectorHost = connectorHost,
             AgentsFileLimit = 24_000,
             // A prompt sent during another one steers it, and it gives up on an MCP call after three minutes.
-            Capabilities = new() { CanSteer = true, AsksBeforeReading = true },
+            Capabilities = new() { CanSteer = true, AsksBeforeReading = true, HasIsolatedHelpers = true },
             ToolPatience = TimeSpan.FromSeconds(150),
             NoteArgument = "toolSummary",
             AskMode = "default",
             ReviewMode = "auto",
             AskAboutEverything = () => AskAboutEverything(home),
+            PrepareHelper = directory => PrepareHelper(home, directory),
             DescribeSession = DescribeSession,
             ReadTool = ReadTool,
             // Lumi has the Gemini API among its accounts.
@@ -40,8 +41,33 @@ internal static class AntigravityCli
         };
     }
 
+    // The CLI keeps transcripts and tool definitions in its home. A helper gets an empty one, with an agent
+    // that has no built-in tools. Only the MCP server passed with session/new can supply tools.
+    private static AcpHelper PrepareHelper(string home, string directory)
+    {
+        DataStore.WriteAllTextAtomic(Path.Combine(directory, "config", "agents", "lumi-helper.md"), """
+            ---
+            name: lumi-helper
+            description: Handle one request from Lumi.
+            tools: []
+            ---
+            Follow the request's instructions. Use only the tools supplied for this request.
+            """);
+        // These housekeeping tools remain even with an empty allowlist.
+        WriteHooks(directory, [(["manage_task", "list_resources", "read_resource"], "this tool is unavailable to AI features.")]);
+        var settings = StrictSettings(home);
+        settings["permissions"] = new JsonObject
+        {
+            ["deny"] = new JsonArray("command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)", "download_url(*)")
+        };
+        DataStore.WriteAllTextAtomic(Path.Combine(directory, "antigravity-cli", "settings.json"), settings.ToJsonString());
+        return new(["acp", "--process-per-session", "--gemini-dir", directory, "--agent", "lumi-helper", "--include-default-customizations=false"]);
+    }
+
+    internal static void TurnAwayReplaced(string home) => WriteHooks(home, Replaced);
+
     // It has no setting for this, but it asks its hooks before each call. This one only prints its answer.
-    internal static void TurnAwayReplaced(string home)
+    private static void WriteHooks(string home, (string[] Tools, string Instead)[] rules)
     {
         static JsonNode TurnAway((string[] Tools, string Instead) replaced)
         {
@@ -55,7 +81,7 @@ internal static class AntigravityCli
                 })
             };
         }
-        var hooks = new JsonObject { ["lumi"] = new JsonObject { ["PreToolUse"] = new JsonArray([.. Replaced.Select(TurnAway)]) } }.ToJsonString();
+        var hooks = new JsonObject { ["lumi"] = new JsonObject { ["PreToolUse"] = new JsonArray([.. rules.Select(TurnAway)]) } }.ToJsonString();
         var file = Path.Combine(home, "config", "hooks.json");
         if (AcpSetup.ReadText(file) != hooks)
             DataStore.WriteAllTextAtomic(file, hooks);
@@ -66,15 +92,21 @@ internal static class AntigravityCli
     internal static string[] AskAboutEverything(string home)
     {
         const string folder = "lumi-asks";
-        string Settings(string directory) => Path.Combine(home, "antigravity-cli", directory, "settings.json");
+        var file = Path.Combine(home, "antigravity-cli", folder, "settings.json");
+        var settings = StrictSettings(home).ToJsonString();
+        if (AcpSetup.ReadText(file) != settings)
+            DataStore.WriteAllTextAtomic(file, settings);
+        return ["--cli_dir_name", folder];
+    }
+
+    private static JsonObject StrictSettings(string home)
+    {
         var strict = new JsonObject { ["toolPermission"] = "strict" };
         // A Gemini API key instead of the sign-in is a setting too.
-        if (AcpSetup.ReadText(Settings("")) is { Length: > 0 } own && JsonNode.Parse(own)?["modelProvider"] is { } provider)
+        if (AcpSetup.ReadText(Path.Combine(home, "antigravity-cli", "settings.json")) is { Length: > 0 } own
+            && JsonNode.Parse(own)?["modelProvider"] is { } provider)
             strict["modelProvider"] = provider.DeepClone();
-        var settings = strict.ToJsonString();
-        if (AcpSetup.ReadText(Settings(folder)) != settings)
-            DataStore.WriteAllTextAtomic(Settings(folder), settings);
-        return ["--cli_dir_name", folder];
+        return strict;
     }
 
     // Its system prompt isn't saved with a session, so it is sent whenever one opens. By default its model sees only the

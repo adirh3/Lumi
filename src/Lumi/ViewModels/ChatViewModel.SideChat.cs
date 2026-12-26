@@ -14,7 +14,7 @@ namespace Lumi.ViewModels;
 public partial class ChatViewModel
 {
     internal SideChatViewModel CreateSideChat(Chat chat) =>
-        new(chat, _dataStore, GetStreamingAssistantMessage, CopilotIntegration.AnswerSideQuestionAsync);
+        new(chat, _dataStore, GetStreamingAssistantMessage, _aiFeatures.AnswerSideQuestionAsync);
 }
 
 /// <summary>A window's temporary conversation. Only the open card owns its draft and exchanges.</summary>

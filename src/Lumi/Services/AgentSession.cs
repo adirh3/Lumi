@@ -22,6 +22,8 @@ internal sealed record AgentCapabilities
     /// <summary>Autopilot, Parallel and Research.</summary>
     public bool HasRunOptions { get; init; }
     public bool HasSandbox { get; init; }
+    /// <summary>Can run one isolated request with no tools except the ones the feature supplies.</summary>
+    public bool HasIsolatedHelpers { get; init; }
     /// <summary>Asks before it reads too, not only before it changes something.</summary>
     public bool AsksBeforeReading { get; init; }
     public bool PersistsOnCreate { get; init; }
@@ -41,7 +43,8 @@ internal sealed record AgentCapabilities
     {
         DiscoversConfiguration = true, CanRewind = true, CanPause = true, CanSteer = true, CanResume = true, CanFork = true,
         HasRunOptions = true, HasSandbox = true, AsksBeforeReading = true, PersistsOnCreate = true, AcceptsAccountModels = true, HasModelQueue = true,
-        HasBackgroundTasks = true, KeepsWorkOnReopen = true, HasContextManagement = true, ReviewerFollowsRules = true, SupportsImages = true
+        HasBackgroundTasks = true, KeepsWorkOnReopen = true, HasContextManagement = true, ReviewerFollowsRules = true, SupportsImages = true,
+        HasIsolatedHelpers = true
     };
 }
 internal sealed record AgentEfforts(string? Current, string[] Available);
@@ -69,12 +72,15 @@ internal interface IAgentService
     ModelCatalogSnapshot? CachedModelCatalog { get; }
     Task<AccountGetQuotaResult?> GetAccountQuotaAsync(CancellationToken ct = default);
     bool IsExternalOnly => false;
+    bool IsGitHubAuthenticated => false;
     bool CanUseCopilotImages => false;
     Task<SandboxHostSupport?> GetSandboxHostSupportAsync(CancellationToken ct = default) =>
         throw new NotSupportedException();
     SandboxHostSupport? KnownSandboxHostSupport => null;
     Task<IAgentSession> CreateSessionAsync(CreateSessionOptions config, CancellationToken ct = default);
     Task<IAgentSession> ResumeSessionAsync(string sessionId, ResumeSessionOptions config, CancellationToken ct = default);
+    Task<string?> RunHelperAsync(LightweightSessionOptions options, string prompt, TimeSpan timeout, CancellationToken ct) =>
+        throw new NotSupportedException(Loc.Get("AgentRuntime_Incompatible"));
     SendRecovery GetSendRecovery(Exception error);
     SendFailureClassification ClassifySendFailure(int? statusCode, string? errorType, string? message, bool hasTerminalOverride);
     SendFailureClassification ClassifyPersistedSendFailure(SessionFailureDisposition? disposition, string? message);

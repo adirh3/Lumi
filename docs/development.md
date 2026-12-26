@@ -207,13 +207,24 @@ option, event and result types.
   is about to show them (`RefreshAgentModelsAsync`).
 - New chats can start on an agent too (`UserSettings.DefaultAgentModel`, chosen in
   Settings or when an agent is connected), and My Lumi follows it until it has a model of
-  its own (`MyLumiModel`). `PreferredModel` stays Copilot's or a model account's, because
-  Lumi's helper AI runs on it and can't run on an agent.
+  its own (`MyLumiModel`). `PreferredModel` stays Copilot's or a model account's.
 - An agent is one of the user's own accounts, so **Use only your own accounts** leaves
   it alone.
-- GitHub sign-in, quota, plugins, account settings and Lumi's helper AI (titles,
-  suggestions, memories) stay on `CopilotService`. They aren't part of running a
-  chat.
+- GitHub sign-in, quota, plugins and account settings stay on `CopilotService`.
+
+**AI features.** `AiFeatureRunner` resolves the feature's model, then the AI Features default,
+independently of the source chat. Auto keeps the existing Copilot cost policy and preferred
+model account fallback; with neither, it uses the default chat agent. A missing or unsuitable
+choice never falls through to another account. The two pickers and `IAgentService.RunHelperAsync`
+require `AgentCapabilities.HasIsolatedHelpers`: a runtime must be able to restrict an unattended
+session to the tools that feature supplies. This is not guaranteed by ACP's permission modes.
+
+Copilot and API accounts keep the SDK's lightweight sessions and warm, transient suggestion
+queries. Each ACP request gets a fresh process and empty working directory. No chat, skills,
+project instructions, sub-agents or connectors are attached. The private MCP server starts only
+for a feature that brings tools, and permission requests for anything else are denied. Claude Code
+uses an empty built-in tool list and no session persistence. Antigravity gets a temporary home
+and an agent with `tools: []`; its tool metadata and history go with the directory on disposal.
 
 `Services/Acp` runs any CLI that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com). Where Copilot's
@@ -322,7 +333,7 @@ connects an agent from a registry of its own. Two opt-in checks use real CLIs:
 $env:LUMI_CLAUDE_CLI = "<path to claude-agent-acp>"; $env:LUMI_CLAUDE_TEST_MODEL = "haiku"
 $env:LUMI_ANTIGRAVITY_CLI = "<path to agy>"; $env:LUMI_ANTIGRAVITY_TEST_MODEL = "gemini-4-hydrogen"
 $env:LUMI_CLAUDE_COPILOT_MODEL = $env:LUMI_ANTIGRAVITY_COPILOT_MODEL = "gpt-6-luna" # Leave out to use the subscriptions.
-dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~ARealCliRunsAWholeConversationWithoutCopilot
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~ARealCliRunsAWholeConversationWithoutCopilot|FullyQualifiedName~ARealCliRunsLumisAiFeatures"
 
 # The full GitHub Copilot CLI as an ACP agent, offline against a loopback model.
 $env:LUMI_COPILOT_ACP_CLI = (Get-Command copilot.exe -CommandType Application).Source

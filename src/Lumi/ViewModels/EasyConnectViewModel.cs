@@ -375,7 +375,6 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
             if (value is null)
                 return;
             value.HasUsableDefault = () => HasUsableDefault();
-            value.HasAccounts = () => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly || HasUsableConnections;
             value.OffersChanged += RefreshProviders;
             value.Opened += () =>
             {
@@ -1448,7 +1447,7 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
         _store.Data.Settings.DefaultAgentModel is not null || HasUsableModel(excludingEndpointId);
 
     /// <summary>
-    /// True when Lumi already has a working model, which its own features also need: a signed-in GitHub Copilot
+    /// True when Lumi already has a working model account: a signed-in GitHub Copilot
     /// account's, or a valid external one (other than <paramref name="excludingEndpointId"/>'s).
     /// </summary>
     private bool HasUsableModel(string? excludingEndpointId = null)

@@ -19,6 +19,8 @@ public sealed class LightweightSessionOptions
     /// feature's model, or the background model when the feature follows it.</summary>
     public string? Feature { get; init; }
     public bool Streaming { get; init; }
+    internal Action<string>? OnChunk { get; init; }
+    internal Action<AssistantUsageEvent>? OnUsage { get; init; }
     public string? WorkingDirectory { get; init; }
     public string? ConfigDir { get; init; }
     public List<AIFunction>? Tools { get; init; }

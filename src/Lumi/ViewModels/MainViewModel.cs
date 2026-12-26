@@ -3422,7 +3422,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private OnboardingViewModel CreateOnboardingViewModel(bool isReplay)
     {
-        var onboarding = new OnboardingViewModel(_dataStore, _copilotService)
+        var onboarding = new OnboardingViewModel(_dataStore, SettingsVM.FeatureRunner)
         {
             IsReplay = isReplay,
             LoginVM = LoginVM,

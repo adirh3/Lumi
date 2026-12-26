@@ -6,8 +6,10 @@ using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Acp;
+using Lumi.Services.Context;
 using Lumi.Services.LocalApi;
 using Lumi.Services.MyLumi;
+using Lumi.Services.Onboarding;
 using Lumi.Services.Permissions;
 using Lumi.Services.Remote;
 using Lumi.Services.Storage;
@@ -860,7 +862,7 @@ public sealed class AcpAgentTests
         var agents = new AgentRuntimeRegistry(TestCopilot.Shared, Local(AcpPeer.Service()));
         using var vm = new ChatViewModel(new VoiceInputService(), new DataStore(data), TestCopilot.Shared, agentRuntimes: agents);
         Assert.Equal("agent:local:pro", vm.SelectedModel);
-        // Lumi's own features go on with the model of an account, and a pick of one is the new default.
+        // An account's model list is separate, and a pick of one is the new default.
         Assert.Equal(["gpt-6-luna"], vm.AvailableModels);
         vm.SelectedModel = "gpt-6-luna";
         Assert.Null(data.Settings.DefaultAgentModel);
@@ -899,6 +901,78 @@ public sealed class AcpAgentTests
         settings.DefaultModel = "gpt-6-luna";
         Assert.Equal(("gpt-6-luna", null), (data.Settings.NewChatModel, data.Settings.DefaultAgentModel));
     });
+
+    private static AgentRuntime HelperAgent() => Local(new AcpAgentService(AcpPeer.Node, "-e", AcpPeer.Script)
+    {
+        Capabilities = new() { HasIsolatedHelpers = true }, AskMode = "ask", PrepareHelper = static _ => new(),
+        DescribeSession = static (_, instructions, _) => new JsonObject { ["instructions"] = instructions }
+    });
+
+    [SkippableFact]
+    public async Task HelpersRunWithoutCopilotInFreshSessionsWithOnlyTheirOwnTools()
+    {
+        var agent = HelperAgent();
+        var settings = new UserSettings
+        {
+            DefaultAgentModel = agent.Selection("pro"), UseBYOKOnly = true,
+            AiFeatureModels = { [AiFeatureIds.SideQuestions] = agent.Selection("flash") }
+        };
+        var features = new AiFeatureRunner(settings, new AgentRuntimeRegistry(null, agent));
+        var chunks = new List<string>();
+        var folder = await features.AnswerSideQuestionAsync("""
+            js{think('private');say(state.model+' ');say(setup.mcpServers.length+' '+process.cwd())}js
+            """, chunks.Add, default);
+        Assert.Equal(string.Concat(chunks), folder);
+        Assert.StartsWith("flash 0 ", folder);
+        Assert.False(Directory.Exists(folder["flash 0 ".Length..]));
+
+        var stored = "";
+        var result = await features.RunAsync(AiFeatureIds.Memories, "Only notes.", """
+            js{
+              const read=await ask({kind:'read',rawInput:{path:'a.txt'}});
+              const run=await ask({kind:'execute',rawInput:{command:'echo hello'}});
+              const extra=await ask({name:'mcp_lumi_task'});
+              const saved=await call('save_note',{text:'teal'});
+              say([setup.method, state.model, setup._meta.instructions, offered.lumi, read, run, extra, saved].join('|'))
+            }js
+            """, TimeSpan.FromSeconds(15), default, [AIFunctionFactory.Create((string text) => stored = text, "save_note")]);
+        Assert.Equal("session/new|pro|Only notes.|save_note|no|no|no|teal", result);
+        Assert.Equal("teal", stored);
+
+        var suggestions = await features.GenerateSuggestionsAsync(new()
+        {
+            AssistantMessage = "js{say(JSON.stringify([state.model,setup.method]))}js"
+        });
+        Assert.Equal(["pro", "session/new"], suggestions);
+        Assert.Equal("agent:local:pro", settings.NewChatModel);
+    }
+
+    [SkippableFact]
+    public async Task StoppingAHelperReleasesItAndUnsupportedAgentsNeverRunOne()
+    {
+        var helper = HelperAgent();
+        var settings = new UserSettings { BackgroundModel = helper.Selection("flash") };
+        var agents = new AgentRuntimeRegistry(null, helper, new AgentRuntime("other", "Other", AcpPeer.Service()));
+        var features = new AiFeatureRunner(settings, agents);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var started = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asking = features.AnswerSideQuestionAsync("js{say(process.cwd());await sleep(60000)}js",
+            chunk => started.TrySetResult(chunk), cancel.Token);
+        var path = await started.Task.WaitAsync(cancel.Token);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => asking);
+        Assert.False(Directory.Exists(path));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => features.AnswerSideQuestionAsync(
+            "js{say('partial');return {stopReason:'max_tokens'}}js", _ => { }, default));
+
+        settings.BackgroundModel = "agent:other";
+        Assert.True(features.IsBlocked(AiFeatureIds.Memories));
+        await Assert.ThrowsAsync<NotSupportedException>(() => features.AnswerSideQuestionAsync("No", _ => { }, default));
+        settings.BackgroundModel = helper.Selection("flash");
+        agents.Disconnect(helper.Id!);
+        Assert.True(features.IsBlocked(AiFeatureIds.FollowUps));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => features.AnswerSideQuestionAsync("No", _ => { }, default));
+    }
 
     [SkippableFact]
     public Task WhatTheAgentCannotHonorStopsItsWorkAndKeepsTheNextDraft() => WithPeerAsync(async (vm, data) =>
@@ -1363,6 +1437,63 @@ public sealed class AcpAgentTests
         string Story() => string.Join("\n", chat.Messages.TakeLast(20).Select(message => $"{message.Role} {message.ToolName} {message.ToolStatus}: {message.Content.Trim().ReplaceLineEndings(" ")}"));
 
         Task<string> SendLiveAsync(string prompt) => AcpAgentTests.SendLiveAsync(vm, prompt);
+    });
+
+    [SkippableTheory, Trait("Category", "Integration")]
+    [InlineData("antigravity")]
+    [InlineData("claude")]
+    public Task ARealCliRunsLumisAiFeatures(string agent) => WithRealCliAsync(agent, async (runtimes, model, offeredTools) =>
+    {
+        var data = new AppData
+        {
+            Settings = new() { UserName = "Alex", AutoSaveChats = false, UseBYOKOnly = true,
+                DefaultAgentModel = Assert.Single(runtimes.Available).Selection(model) }
+        };
+        var store = new DataStore(data);
+        var features = new AiFeatureRunner(data.Settings, runtimes);
+        using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+        var ct = limit.Token;
+        var title = await features.GenerateTitleAsync("Help me plan a weekend trip to Lisbon.", ct);
+        Assert.Contains("Lisbon", title, StringComparison.OrdinalIgnoreCase);
+        if (offeredTools is not null)
+            Assert.DoesNotContain(offeredTools(), name => name is "Read" or "Bash" or "PowerShell" or "read_file" or "run_command"
+                || name.StartsWith("mcp_", StringComparison.OrdinalIgnoreCase));
+
+        var chunks = new List<string>();
+        var word = Word();
+        var answer = await features.AnswerSideQuestionAsync($"Answer with just the word {word}.", chunks.Add, ct);
+        Assert.Contains(word, answer);
+        Assert.Contains(word, string.Concat(chunks));
+        Assert.NotEmpty((await features.GenerateSuggestionsAsync(new()
+        {
+            UserMessage = "Let's go to Lisbon.", AssistantMessage = "Would you like a two-day itinerary?"
+        }, ct))!);
+        var shared = await features.GenerateSharedPromptAsync(
+            new("User: Plan a weekend in Lisbon on foot.\nAssistant: Here is a two-day walking itinerary for Lisbon.", 2, false), ct);
+        Assert.Contains("Lisbon", shared.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.True((await OnboardingPersonalizer.GenerateAsync(features, "Alex", WorkspaceSnapshot.Empty, ct)).IsPersonalized);
+
+        var memory = new MemoryAgentService(store, features);
+        const string preference = "Please remember that my favorite tea has always been jasmine green tea.";
+        await memory.ProcessCheckpointAsync(new()
+        {
+            ChatId = Guid.NewGuid(), InteractionSignature = Word(), UserName = "Alex",
+            UserMessage = preference, AssistantMessage = "Got it!",
+            RecentConversation = [new() { Role = "user", Content = preference }, new() { Role = "assistant", Content = "Got it!" }]
+        }, ct);
+        Assert.Contains(data.Memories, item => item.Content.Contains("jasmine", StringComparison.OrdinalIgnoreCase));
+        Assert.Empty(data.Chats);
+
+        data.Settings.EnableMemoryAutoSave = false;
+        var chat = new Chat { Title = "Moving abroad", MessageCount = 2 };
+        chat.Messages.Add(new() { Role = "user", Content = "I have decided to move to Lisbon next month. My top priority now is finding a flat there." });
+        chat.Messages.Add(new() { Role = "assistant", Content = "Let's plan the move." });
+        data.Chats.Add(chat);
+        await using var curator = new ContextCuratorService(store, features, null);
+        Assert.True(await curator.RunNowAsync(ct));
+        Assert.Contains("Lisbon", Assert.Single(data.Briefs).Content, StringComparison.OrdinalIgnoreCase);
+        if (offeredTools is not null)
+            Assert.DoesNotContain(offeredTools(), name => name.EndsWith("manage_memories", StringComparison.Ordinal));
     });
 
     [SkippableTheory, Trait("Category", "Integration")]

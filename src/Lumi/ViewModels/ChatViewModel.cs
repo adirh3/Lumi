@@ -903,7 +903,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 : null;
 
     private readonly DataStore _dataStore;
-    // App integrations (plugins and background AI) are independent of the runtime that owns a chat.
+    // App integrations such as plugins are independent of the runtime that owns a chat.
     private readonly CopilotService? _copilotService;
     private CopilotService CopilotIntegration => _copilotService ?? throw new InvalidOperationException(Loc.Status_NotConnected);
     private readonly ChatEventHub _chatEvents;
@@ -917,7 +917,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
 
     private readonly GlobalSearchService? _globalSearchService;
-    private readonly MemoryAgentService? _memoryAgentService;
+    private readonly AiFeatureRunner _aiFeatures;
+    private readonly MemoryAgentService _memoryAgentService;
     private readonly UIAutomationService _uiAutomation = new();
     /// <summary>
     /// OS credential store for resolving <see cref="ByokApiKeyMode.CredentialStore"/> endpoint
@@ -1669,8 +1670,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         _byokRateLimiter = byokRateLimiter ?? copilotService?.ByokRateLimiter ?? new();
         _ownsCapabilityCatalog = capabilityCatalog is null;
         _capabilityCatalog = capabilityCatalog ?? CapabilityCatalog.ForChats(dataStore, copilotService);
-        if (copilotService is not null)
-            _memoryAgentService = new MemoryAgentService(dataStore, copilotService);
+        _aiFeatures = new(dataStore.Data.Settings, _agentRuntimes);
+        _memoryAgentService = new MemoryAgentService(dataStore, _aiFeatures);
         _selectedModel = dataStore.Data.Settings.NewChatModel;
 
         _transcriptBuilder = CreateTranscriptBuilder(subagentRunsChanged: RefreshSubagentRunState);
@@ -6641,7 +6642,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private void QueueGeneratedChatTitle(Chat chat, string firstUserMessage)
     {
-        if (!_dataStore.Data.Settings.AutoGenerateTitles || string.IsNullOrWhiteSpace(firstUserMessage) || _copilotService is null)
+        if (!_dataStore.Data.Settings.AutoGenerateTitles || string.IsNullOrWhiteSpace(firstUserMessage)
+            || _aiFeatures.IsBlocked(AiFeatureIds.ChatTitles))
             return;
 
         var provisionalTitle = chat.Title;
@@ -6650,17 +6652,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private async Task GenerateTitleForChatAsync(Chat chat, string firstUserMessage, string? expectedCurrentTitle)
     {
-        // Title generation runs concurrently with the main send over the shared Copilot client.
-        // A large/heavy first message is more likely to stall the pipeline or trigger a transport
-        // reconnect that invalidates the title's in-flight lightweight session, leaving the chat
-        // stuck on its provisional truncated title. Retry a few times (with backoff) so a transient
-        // failure or a mid-flight reconnect recovers onto a fresh client instead of silently giving up.
-        const int maxAttempts = 3;
+        // A Copilot reconnect during the first send can invalidate the title's session too.
+        // An agent's helper has its own process and shouldn't charge the plan again on failure.
+        var maxAttempts = AgentRuntimeRegistry.IsAgentModel(_aiFeatures.ModelFor(AiFeatureIds.ChatTitles)) ? 1 : 3;
         for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             try
             {
-                var generatedTitle = await CopilotIntegration.GenerateTitleAsync(firstUserMessage).ConfigureAwait(false);
+                var generatedTitle = await _aiFeatures.GenerateTitleAsync(firstUserMessage).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(generatedTitle))
                 {
                     Dispatcher.UIThread.Post(() =>
@@ -6764,7 +6763,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     // is only in storage.
     private async Task ProcessMemoryCheckpointAsync(Chat chat, MemoryAgentCheckpoint checkpoint)
     {
-        if (_memoryAgentService is null)
+        if (_aiFeatures.IsBlocked(AiFeatureIds.Memories))
             return;
         const int recentMessages = 8;
         if (checkpoint.RecentConversation.Count < recentMessages && _dataStore.GetTranscriptWindow(chat).HasHistory)
@@ -6972,7 +6971,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 UsualReplies = await RankUsualRepliesAsync(chat, context)
             };
             var suggestions = await (FollowUpSuggestionGenerator?.Invoke(request)
-                ?? CopilotIntegration.GenerateSuggestionsAsync(request));
+                ?? _aiFeatures.GenerateSuggestionsAsync(request));
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {

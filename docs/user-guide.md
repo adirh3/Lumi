@@ -188,10 +188,10 @@ Claude Code is already signed in on this computer, there is nothing to sign in t
 any command that speaks the Agent Client Protocol (ACP).
 
 A chat stays on the agent it started with, and can't run in the sandbox there. My Lumi
-moves to another one with its next message, and takes its latest messages along. Chat
-titles, suggestions, memories and daily briefs can't run on an agent, so they also need
-GitHub Copilot or a model account. Choose a connected agent to update it, sign out, start
-new chats on it, or disconnect it. Its chats stay, and go on once you connect it again.
+moves to another one with its next message, and takes its latest messages along.
+Claude and Gemini can also run [AI Features](#ai-features), without a second account.
+Choose a connected agent to update it, sign out, start new chats on it, or disconnect it.
+Its chats stay, and go on once you connect it again.
 
 You can ask a chat to delegate to an enabled model from any of your connected
 accounts. The parent keeps its selected model; the subagent can use another
@@ -407,7 +407,8 @@ The **Default model** in **Settings → AI Features** controls Lumi's own AI fea
 titles, suggestions and memory processing. An explicit choice takes precedence. **Auto** uses the cheapest
 usable Copilot model while GitHub is signed in, even if another account is the
 chat default. Without a GitHub sign-in, or with **Use only your own accounts**
-turned on, Auto uses the default external model. Stale or removed connections fail
+turned on, Auto uses your preferred API account model, or your default chat agent if you
+don't have one and the agent supports AI features. Stale or removed connections fail
 explicitly instead of sending context to GitHub; an explicit Copilot background
 choice is still blocked by **Use only your own accounts**. Existing Copilot and manual
 BYOK configurations remain editable under **AI accounts → Endpoints & models**.
@@ -848,10 +849,13 @@ usable model reports a comparable cost, Auto prefers the newest GPT Luna, then a
 marks the cost as unavailable rather than claiming a known price. A missing catalog/model produces
 an error, never a silent fallback to an expensive default.
 
-All helpers resolve through `CopilotService.BuildLightweightSessionConfigAsync` and
-`SessionConfigBuilder.BuildLightweight`, which picks the model chosen for the feature a session names
-(`LightweightSessionOptions.Feature`, saved in `UserSettings.AiFeatureModels`) or else the default
-model. One-shot sessions are disposed and deleted; suggestions
+You can choose **Claude** or **Gemini** as the default for all AI features, or just for
+one, such as Ask Lumi. These requests count toward your plan's limits. Each runs in a
+separate, temporary session without access to the chat's tools or working folder. Automatic
+memories and daily briefs get only the tools they need to read and update their data. Agents
+that can't enforce these restrictions stay available for chats but don't appear in these pickers.
+
+On Copilot and API accounts, one-shot sessions are disposed and deleted; suggestions
 keep one serialized, warm helper and use the SDK's transient no-tools query API. Each query carries
 its own instructions and bounded context (the reply's beginning and end, the request before it, the two
 exchanges before that, and in a project its name and your usual replies there) without adding a conversation turn, so
@@ -860,10 +864,10 @@ or its resolved model, provider, or capabilities changed. Auto re-evaluates the 
 existing five-minute refresh policy; Settings shows the current automatic model. Changes apply to
 the next helper request without interrupting current work or changing any chat's selected model.
 
-An explicit choice can be a Copilot model or a configured **BYOK** model. BYOK helpers use the
+**BYOK** helpers use the
 same endpoint, credential store, capability overrides, and per-model rate limiter as chats.
-**Use only your own accounts** (BYOK only) still blocks every non-BYOK inference request: choose a BYOK default model (or one for a feature) to
-run helpers in that mode. Auto does not guess private-provider prices or silently inherit the
+**Use only your own accounts** blocks Copilot inference, but allows your API accounts
+and supported agents. Auto does not guess private-provider prices or silently inherit the
 source chat's model, including for Share prompt.
 
 Actual chat turns, scheduled job/chat-event wakes, and orchestrated chats retain their chat or
