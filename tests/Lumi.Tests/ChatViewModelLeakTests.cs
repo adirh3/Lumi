@@ -3246,11 +3246,7 @@ public sealed class ChatViewModelLeakTests
         Assert.Same(displayed, vm.CurrentChat);
         Assert.DoesNotContain(target.Id, GetField<HashSet<Guid>>(vm, "_pendingSessionInvalidations"));
 
-        var replay = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildSessionRecoveryReplayPrompt",
-            target.Messages.Take(3).ToList(),
-            target.Messages[^1].Content);
+        var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(target.Messages.Take(3).ToList(), target.Messages[^1].Content);
         Assert.Contains("User: Remember MAPLE-42.", replay);
         Assert.Contains("Assistant: Remembered MAPLE-42.", replay);
         Assert.Contains("Latest user message:\nWhat was the code?", replay);
@@ -3291,8 +3287,7 @@ public sealed class ChatViewModelLeakTests
         Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
         Assert.Null(chat.CopilotSessionId);
         Assert.Equal(originalMessages, chat.Messages);
-        var replay = InvokePrivateStatic<string>(
-            typeof(ChatViewModel), "BuildSessionRecoveryReplayPrompt", retainedContext, nextPrompt.Content);
+        var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(retainedContext, nextPrompt.Content);
         Assert.Contains("Assistant: Remembered MAPLE-42.", replay);
         Assert.Contains("Latest user message:\nWhat was the code?", replay);
     }
@@ -3558,11 +3553,7 @@ public sealed class ChatViewModelLeakTests
             new() { Role = "tool", Content = "Ignored tool output" }
         };
 
-        var prompt = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildSessionRecoveryReplayPrompt",
-            retainedContext,
-            "Latest question");
+        var prompt = ChatViewModel.BuildSessionRecoveryReplayPrompt(retainedContext, "Latest question");
 
         Assert.Contains("The previous backend chat session is unavailable.", prompt);
         Assert.Contains("System: System context", prompt);

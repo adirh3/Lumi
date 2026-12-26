@@ -228,6 +228,17 @@ public sealed class ChatHeaderTests : IDisposable
         Assert.Null(chat.Header.ContextDetailsError);
     }
 
+    [Fact]
+    public void PauseFollowsTheRuntimeOfTheWorkingChat()
+    {
+        var chat = Open(new Pc());
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId, IsBusy = true, Model = "gpt-6-luna" });
+        Assert.True(chat.CanPauseChat);
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId, IsBusy = true, Model = "agent:local:pro" });
+        Assert.True(chat.IsWorking);
+        Assert.False(chat.CanPauseChat);
+    }
+
     /// <summary>A pause holds the work on the PC: nothing is on its way, so nothing says so and there is nothing to stop.</summary>
     [Theory]
     [InlineData(RemoteContinuation.Pausing, true)]

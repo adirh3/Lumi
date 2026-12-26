@@ -7986,7 +7986,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
     }
 
-    private static string BuildSessionRecoveryReplayPrompt(List<ChatMessage> retainedContext, string latestPrompt, bool isCompanion = false)
+    internal static string BuildSessionRecoveryReplayPrompt(List<ChatMessage> retainedContext, string latestPrompt, bool isCompanion = false)
         => isCompanion
             ? BuildReplayPrompt(
                 retainedContext,
