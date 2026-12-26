@@ -184,6 +184,12 @@ public sealed class AcpAgentTests
         using var vm = new ChatViewModel(new VoiceInputService(), new DataStore(data), TestCopilot.Shared,
             agentRuntimes: new AgentRuntimeRegistry(copilot, new AgentRuntime("local", "Local", agent)));
 
+        // Both prompts must describe the same chats, including their last-active timestamps.
+        var others = new[] { null, "local" }.Select(other => new Chat
+        {
+            Title = $"Sibling on {other ?? "Copilot"}", ProjectId = project.Id, AgentRuntimeId = other, MessageCount = 2
+        }).ToArray();
+
         async Task<CreateSessionOptions> ConfigurationAsync(string? runtime, Recorder recorder)
         {
             var chat = new Chat
@@ -191,11 +197,6 @@ public sealed class AcpAgentTests
                 AgentRuntimeId = runtime, ProjectId = project.Id, AgentId = persona.Id, ActiveSkillIds = [skill.Id],
                 LastModelUsed = runtime is null ? "gpt-6-luna" : "agent:local:flash"
             };
-            // A chat on either runtime knows the project's other chats, whichever they run on.
-            var others = new[] { null, "local" }.Select(other => new Chat
-            {
-                Title = $"Sibling on {other ?? "Copilot"}", ProjectId = project.Id, AgentRuntimeId = other, UpdatedAt = DateTimeOffset.Now, MessageCount = 2
-            });
             data.Chats = [chat, .. others];
             await Assert.ThrowsAsync<InvalidOperationException>(() => vm.EnsureSessionAsync(chat, CancellationToken.None));
             return recorder.Configuration!;
