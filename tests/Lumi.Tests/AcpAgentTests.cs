@@ -931,6 +931,26 @@ public sealed class AcpAgentTests
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task UndoingAStarterKeepsOnlyAnExplicitAgentEffort(bool explicitEffort) =>
+        WithMainAsync(new() { Settings = new() { PreferredModel = "gpt-6-luna", DefaultAgentModel = "agent:local:pro" } }, async (main, _) =>
+        {
+            var draft = main.ChatVM;
+            Assert.Equal(Loc.Quality_Medium, draft.SelectedQuality);
+            if (explicitEffort)
+                draft.SelectedQuality = Loc.Quality_XHigh;
+            var starter = LaunchpadSetupSpec.JustChat with { ModelId = "gpt-6-luna" };
+            await draft.ToggleLaunchpadSetupAsync(starter, isActive: false);
+            await draft.ToggleLaunchpadSetupAsync(starter, isActive: true);
+            Assert.Equal("agent:local:pro", draft.SelectedModel);
+            main.SettingsVM.DefaultModel = "gpt-6-luna";
+            Assert.Equal(explicitEffort ? "agent:local:pro" : "gpt-6-luna", draft.SelectedModel);
+            if (explicitEffort)
+                Assert.Equal(Loc.Quality_XHigh, draft.SelectedQuality);
+        });
+
     [SkippableFact]
     public Task AnUnsentFollowUpIsNotTheRetryTargetWhenTheFirstPromptFails() => WithPeerAsync(async (vm, data) =>
     {
