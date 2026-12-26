@@ -1263,4 +1263,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi is waiting for your approval</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} actions are waiting for your approval</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Allow all {0}</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>Clear search</value></data>
 </root>

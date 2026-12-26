@@ -2457,4 +2457,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi が承認を待っています</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} 件の操作が承認を待っています</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>{0} 件すべてを許可</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>検索をクリア</value></data>
 </root>

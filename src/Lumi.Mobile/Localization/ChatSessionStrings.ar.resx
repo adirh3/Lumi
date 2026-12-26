@@ -2457,4 +2457,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>ينتظر Lumi موافقتك</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} من الإجراءات تنتظر موافقتك</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>السماح بكل {0}</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>مسح البحث</value></data>
 </root>

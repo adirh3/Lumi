@@ -1263,4 +1263,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi ждет вашего одобрения</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} действий ожидают вашего одобрения</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Одобрить все {0}</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>Сбросить поиск</value></data>
 </root>

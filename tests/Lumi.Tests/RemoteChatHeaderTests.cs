@@ -191,6 +191,7 @@ public sealed class RemoteChatHeaderTests
             Continuation = RemoteContinuation.Paused, ContinuationDetail = "Reconnecting",
             Running = new(2, 1, true, [new("C", 2)]), SupportsQueuedSends = true,
             QueuedMessages = [new() { Id = Guid.NewGuid(), Text = "Next", AttachmentCount = 1, CanEdit = true, CanSteerNow = true }],
+            Approvals = [new() { Id = "session/request", Title = "Run a command", Answers = [RemoteProtocol.ApprovalAnswers.Deny] }],
             HasUnreadMessages = true, MobileUnreadMark = Guid.NewGuid(), StatusText = "Reading", Model = "gpt-6-luna",
             ModelSwitch = RemoteModelSwitchState.AfterReply, ContextCurrentTokens = 5, ContextTokenLimit = 9,
             CopilotUsage = new(1.5, true), PlanContent = "- [ ] One", IsPlanOmitted = true, Suggestions = ["Go on"], IsWritingSuggestions = true,

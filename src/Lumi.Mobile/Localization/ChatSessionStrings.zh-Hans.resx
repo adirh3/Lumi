@@ -1263,4 +1263,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi 正在等待你的批准</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} 项操作正在等待你的批准</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>允许全部 {0} 项</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>清除搜索</value></data>
 </root>

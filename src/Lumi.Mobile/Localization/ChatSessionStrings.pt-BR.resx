@@ -1263,4 +1263,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>O Lumi está esperando sua aprovação</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} ações estão esperando sua aprovação</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Permitir todas as {0}</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>Limpar busca</value></data>
 </root>

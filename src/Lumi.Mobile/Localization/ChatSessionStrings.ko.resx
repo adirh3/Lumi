@@ -1261,4 +1261,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi가 승인을 기다리고 있어요</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>작업 {0}개가 승인을 기다리고 있어요</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>{0}개 모두 허용</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>검색 지우기</value></data>
 </root>

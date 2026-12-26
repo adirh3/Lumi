@@ -1263,4 +1263,5 @@
   <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi wartet auf deine Freigabe</value></data>
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} Aktionen warten auf deine Freigabe</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Alle {0} erlauben</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>Suche löschen</value></data>
 </root>
