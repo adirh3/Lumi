@@ -17,6 +17,7 @@ using Lumi.Services;
 using Lumi.UI;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -241,7 +242,7 @@ public sealed class UnreadInboxTests
                 await DrainUiThreadAsync();
                 window.UpdateLayout();
                 Assert.Equal(new[] { current.Id, next.Id }, vm.NotificationChats.Select(entry => entry.Chat.Id));
-                var list = window.FindControl<ItemsControl>("NotificationList")!;
+                var list = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<ItemsControl>("NotificationList")!;
                 var row = Assert.Single(list.GetVisualDescendants().OfType<Button>(),
                     item => item.Name == "NotificationRow" && item.DataContext is UnreadChatEntry entry && entry.Chat == next);
                 Assert.True(row.IsEffectivelyVisible, "Deferred composer focus must not dismiss an inbox opened just after switching chats.");

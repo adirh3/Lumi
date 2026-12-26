@@ -259,7 +259,6 @@ public sealed class ChatStyleScopeTests
         Pump(window);
         Assert.Null(unrelated.Background);
         Assert.Null(unrelated.BorderBrush);
-        Assert.NotNull(window.FindControl<Border>("UnreadPanel")!.Background);
 
         var turn = new TranscriptTurn("style-ownership");
         turn.Items.Add(new JobWakeItem(new ChatMessageViewModel(new ChatMessage

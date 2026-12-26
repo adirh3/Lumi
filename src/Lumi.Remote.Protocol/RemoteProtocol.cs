@@ -394,6 +394,8 @@ public static class RemoteProtocol
         public const string ChatFiltersV1 = "chat-filters-v1";
         /// <summary>The inbox counts active and paused chats and offers the desktop's two bulk actions.</summary>
         public const string BulkChatPauseV1 = "bulk-chat-pause-v1";
+        /// <summary>Every chat can be marked as read at once (<see cref="Actions.MarkAllChatsRead"/>), as from the desktop's inbox.</summary>
+        public const string MarkAllReadV1 = "mark-all-read-v1";
 
         /// <summary>
         /// The PC turns the phone's voice into text: the phone streams what it records to <see cref="Routes.Voice"/>,
@@ -461,6 +463,7 @@ public static class RemoteProtocol
             SubChatsV1,
             ChatFiltersV1,
             BulkChatPauseV1,
+            MarkAllReadV1,
             VoiceInputV1,
             ChatDefaultsV1,
             RepliesCommentsV1,
@@ -631,6 +634,7 @@ public static class RemoteProtocol
         public const string RenameChat = "rename_chat";
         public const string PinChat = "pin_chat";
         public const string SetAllChatsPaused = "set_all_chats_paused";
+        public const string MarkAllChatsRead = "mark_all_chats_read";
         /// <summary>Pauses the chat (<c>paused=true</c>), or resumes a paused or interrupted one.</summary>
         public const string SetChatPaused = "set_chat_paused";
         /// <summary>

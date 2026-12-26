@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -20,15 +21,17 @@ using Lumi.Services.Context;
 using Lumi.Services.Discover;
 using Lumi.Services.Sharing;
 using Lumi.Services.Storage;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
 
-public class ChatGroup
+public class ChatGroup : IChatGroup
 {
     public string Label { get; set; } = "";
     public bool HasHeading { get; init; }
     public ObservableCollection<Chat> Chats { get; set; } = [];
+    IEnumerable IChatGroup.Chats => Chats;
 }
 
 public sealed record DetachedChatWindowRequest(

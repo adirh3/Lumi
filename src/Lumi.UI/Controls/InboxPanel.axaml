@@ -1,0 +1,131 @@
+<Grid xmlns="https://github.com/avaloniaui"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:sc="using:StrataTheme.Controls"
+      xmlns:lc="using:Lumi.Views.Controls"
+      xmlns:conv="using:Lumi.Converters"
+      xmlns:ui="using:Lumi.UI"
+      x:Class="Lumi.Views.Controls.InboxPanel"
+      x:DataType="ui:IChatInbox"
+      RowDefinitions="Auto,*,Auto,Auto,Auto"
+      AutomationProperties.Name="{ui:Str SettingsGroup_Notifications}">
+  <Grid.Styles>
+    <Style Selector="Border.unread-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.unread-dot.pending">
+      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
+    </Style>
+    <Style Selector="Button.unread-row">
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="CornerRadius" Value="9" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button.subtle /template/ Border#PART_Surface">
+      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+  </Grid.Styles>
+
+  <TextBlock x:Name="NotificationEmpty" Grid.Row="1" Text="{ui:Str NeedsYou_Empty}" IsVisible="{Binding IsNotificationInboxEmpty}"
+             Margin="8,16,8,20" TextAlignment="Center" TextWrapping="Wrap"
+             FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" />
+  <ScrollViewer x:Name="NotificationScroller" Grid.Row="1" Classes="hover-scroll" MaxHeight="390"
+                IsVisible="{Binding HasNotifications}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <ItemsControl x:Name="NotificationList" ItemsSource="{Binding NotificationChats}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="ui:IInboxChat">
+          <StackPanel>
+            <Border x:Name="NotificationSectionDivider" Height="1" Margin="10,5"
+                    Background="{DynamicResource Brush.BorderSubtle}" IsVisible="{Binding StartsUnreadSection}" />
+            <Button x:Name="NotificationRow" Classes="subtle unread-row"
+                    Command="{Binding $parent[lc:InboxPanel].((ui:IChatInbox)DataContext).OpenUnreadChatCommand}"
+                    CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding AccessibleDetails}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Border Classes="unread-dot" Classes.pending="{Binding NeedsInput}" />
+                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Title}" FontSize="13" LineHeight="18" FontWeight="Medium"
+                             Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock x:Name="NotificationAskHint" Text="{Binding AskHint}" IsVisible="{Binding NeedsInput}"
+                             TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="11.5" LineHeight="15"
+                             Foreground="{DynamicResource Brush.TextSecondary}" />
+                  <DockPanel IsVisible="{Binding !NeedsInput}">
+                    <PathIcon Data="{StaticResource Icon.Folder}" Width="10" Height="10" Margin="0,0,5,0"
+                              VerticalAlignment="Center" IsVisible="{Binding HasProject}"
+                              Foreground="{Binding ProjectColor, Converter={x:Static conv:ChatTagBrushConverter.Instance}}" />
+                    <TextBlock Text="{Binding ProjectName, TargetNullValue={ui:Str Unread_NoProject}}"
+                               FontSize="11.5" LineHeight="15" Foreground="{DynamicResource Brush.TextSecondary}"
+                               TextTrimming="CharacterEllipsis" />
+                  </DockPanel>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding TimeLabel}" FontSize="11" MaxWidth="62"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.TextTertiary}" />
+              </Grid>
+            </Button>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+  </ScrollViewer>
+  <TextBlock Grid.Row="2" Text="{Binding UnreadOverflowText}" IsVisible="{Binding HasUnreadOverflow}"
+             FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,1"
+             Foreground="{DynamicResource Brush.TextSecondary}" />
+  <!-- Keep the bulk action after the conversations in keyboard order. -->
+  <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="8,0,0,5" MinHeight="30">
+    <TextBlock x:Name="NotificationTitle" Text="{ui:Str SettingsGroup_Notifications}"
+               FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"
+               TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}" />
+    <Button x:Name="MarkAllReadButton" Grid.Column="1" Classes="subtle"
+            IsVisible="{Binding HasUnreadChats}" Command="{Binding MarkAllChatsReadCommand}"
+            Padding="8,5" MinHeight="0" MinWidth="0" BorderThickness="0" CornerRadius="8"
+            Foreground="{DynamicResource Brush.AccentDefault}" AutomationProperties.Name="{ui:Str Unread_MarkAllRead}">
+      <TextBlock Text="{ui:Str Unread_MarkAllRead}" TextWrapping="Wrap" MaxWidth="144" FontSize="12" />
+    </Button>
+  </Grid>
+  <UniformGrid x:Name="NotificationChatActions" Grid.Row="3" Rows="1" ColumnSpacing="6"
+               IsVisible="{Binding HasChatActivity}" Margin="0,4,0,0">
+    <Button x:Name="InboxPauseAllButton" Classes="subtle" HorizontalAlignment="Stretch" Padding="7,5"
+            Command="{Binding PauseAllChatsCommand}" IsVisible="{Binding CanPauseAllChats}"
+            ToolTip.Tip="{ui:Str Chat_PauseAllTooltip}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+            AutomationProperties.Name="{ui:Str Chat_PauseAll}" AutomationProperties.HelpText="{Binding ChatActivitySummary}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" Width="16" Height="16"
+                           StrokeThickness="2.3" Opacity="0.9" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{ui:Str Chat_PauseAll}" FontSize="12" TextWrapping="Wrap"
+                   Margin="2,0,7,0" VerticalAlignment="Center" />
+        <Border Grid.Column="2" MinWidth="17" Height="17" Padding="5,0" CornerRadius="9"
+                VerticalAlignment="Center" Background="{DynamicResource Brush.SubtleHover}">
+          <TextBlock x:Name="InboxPauseAllCount" Text="{Binding RunningChatCount}" FontSize="10.5"
+                     FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </Grid>
+    </Button>
+    <Button x:Name="InboxResumeAllButton" Classes="subtle" HorizontalAlignment="Stretch" Padding="7,5"
+            Command="{Binding ResumeAllChatsCommand}" IsVisible="{Binding CanResumeAllChats}"
+            ToolTip.Tip="{ui:Str Chat_ResumeAllTooltip}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
+            AutomationProperties.Name="{ui:Str Chat_ResumeAll}" AutomationProperties.HelpText="{Binding ChatActivitySummary}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <sc:StrataLineIcon Data="{StaticResource Icon.Play}" Width="16" Height="16" FlowDirection="LeftToRight"
+                           StrokeThickness="2" Opacity="0.9" VerticalAlignment="Center" />
+        <TextBlock Grid.Column="1" Text="{ui:Str Chat_ResumeAll}" FontSize="12" TextWrapping="Wrap"
+                   Margin="2,0,7,0" VerticalAlignment="Center" />
+        <Border Grid.Column="2" MinWidth="17" Height="17" Padding="5,0" CornerRadius="9"
+                VerticalAlignment="Center" Background="{DynamicResource Brush.SubtleHover}">
+          <TextBlock x:Name="InboxResumeAllCount" Text="{Binding PausedChatCount}" FontSize="10.5"
+                     FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+      </Grid>
+    </Button>
+  </UniformGrid>
+  <TextBlock Grid.Row="4" Text="{Binding BulkChatPauseError}" TextWrapping="Wrap" MaxLines="3"
+             IsVisible="{Binding BulkChatPauseError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+             Foreground="{DynamicResource Brush.DangerDefault}" FontSize="12" Margin="8,4" />
+</Grid>

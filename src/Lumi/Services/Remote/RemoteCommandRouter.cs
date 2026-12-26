@@ -70,6 +70,7 @@ internal sealed partial class RemoteCommandRouter
             RemoteProtocol.Actions.RenameChat => await RenameChatAsync(command),
             RemoteProtocol.Actions.PinChat => await PinChatAsync(command),
             RemoteProtocol.Actions.SetAllChatsPaused => await SetAllChatsPausedAsync(command),
+            RemoteProtocol.Actions.MarkAllChatsRead => MarkAllChatsRead(),
             RemoteProtocol.Actions.SetChatPaused => await SetChatPausedAsync(command),
             RemoteProtocol.Actions.CompactContext => await CompactContextAsync(command),
             RemoteProtocol.Actions.CreateSubChat => await CreateSubChatAsync(command),
@@ -1256,6 +1257,12 @@ internal sealed partial class RemoteCommandRouter
                 createdWorktreePath,
                 projectDirectory)
             .ConfigureAwait(true);
+    }
+
+    private RemoteCommandResult MarkAllChatsRead()
+    {
+        _main.MarkAllChatsReadCommand.Execute(null);
+        return new RemoteCommandResult { Ok = true };
     }
 
     private async Task<RemoteCommandResult> SetAllChatsPausedAsync(RemoteCommand command)

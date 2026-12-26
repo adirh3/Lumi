@@ -18,6 +18,7 @@ using Lumi.Services.Capabilities;
 using Lumi.Services.Discover;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -997,7 +998,7 @@ public sealed class AppNavigationHistoryTests
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
             await Settle();
-            Assert.Same(window.FindControl<Button>("MarkAllReadButton"), window.FocusManager?.GetFocusedElement());
+            Assert.Same(window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("MarkAllReadButton"), window.FocusManager?.GetFocusedElement());
 
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
             await Settle();

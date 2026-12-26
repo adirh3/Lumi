@@ -41,13 +41,7 @@ public sealed partial class MobileShellViewModel
     [RelayCommand]
     private void OpenListedChat(ChatListItemViewModel? chat)
     {
-        if (chat is null)
-            return;
-
-        // In the sidebar of a desktop window a click on the open parent folds its sub-chats, as a tree's rows do.
-        if (chat is { IsSelected: true, HasSubChats: true } && HasDesktopSidebar && IsChatPage && !HasPendingShare)
-            ChatList.ToggleSubChatsCommand.Execute(chat);
-        else
+        if (chat is not null)
             OnShareDestinationPicked(chat.Id, chat.Title, chat.LastModelUsed);
     }
 

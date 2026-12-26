@@ -18,7 +18,7 @@ namespace Lumi.ViewModels;
 /// One chat listed in the sidebar's unread inbox. Snapshotted at refresh time so the row can show
 /// the chat's project and relative activity without the list template reaching back into the store.
 /// </summary>
-public sealed class UnreadChatEntry
+public sealed class UnreadChatEntry : IInboxChat
 {
     public required Chat Chat { get; init; }
     public required string Title { get; init; }

@@ -1226,4 +1226,13 @@
   <data name="UpdatingChat" xml:space="preserve"><value>이 채팅 갱신 중...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>Lumi가 생각한 내용을 읽으려면 컴퓨터의 Lumi를 업데이트하세요.</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>이전 단계</value></data>
+  <data name="Chat_PauseAll" xml:space="preserve"><value>모든 채팅 일시 중지</value></data>
+  <data name="Chat_PauseAllTooltip" xml:space="preserve"><value>모든 프로젝트와 창에서 활성 채팅과 연결된 작업을 중단해요.</value></data>
+  <data name="Chat_ResumeAll" xml:space="preserve"><value>모든 채팅 재개</value></data>
+  <data name="Chat_ResumeAllTooltip" xml:space="preserve"><value>새 메시지 없이 모든 프로젝트와 창의 일시 중지된 채팅을 재개해요.</value></data>
+  <data name="NeedsYou_Empty" xml:space="preserve"><value>새 알림이 없습니다.</value></data>
+  <data name="SettingsGroup_Notifications" xml:space="preserve"><value>알림</value></data>
+  <data name="Unread_MarkAllRead" xml:space="preserve"><value>모두 읽음으로 표시</value></data>
+  <data name="Unread_NoProject" xml:space="preserve"><value>프로젝트 없음</value></data>
+  <data name="Unread_MoreChats" xml:space="preserve"><value>읽지 않은 채팅 {0}개 더 있음</value></data>
 </root>

@@ -1228,4 +1228,13 @@
   <data name="UpdatingChat" xml:space="preserve"><value>正在更新此聊天...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>请更新电脑上的 Lumi，以便查看它的思考内容。</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>较早的步骤</value></data>
+  <data name="Chat_PauseAll" xml:space="preserve"><value>暂停所有聊天</value></data>
+  <data name="Chat_PauseAllTooltip" xml:space="preserve"><value>中断所有项目和窗口中的活跃聊天及其附属工作。</value></data>
+  <data name="Chat_ResumeAll" xml:space="preserve"><value>继续所有聊天</value></data>
+  <data name="Chat_ResumeAllTooltip" xml:space="preserve"><value>继续所有项目和窗口中已暂停的聊天，不发送新消息。</value></data>
+  <data name="NeedsYou_Empty" xml:space="preserve"><value>没有新通知。</value></data>
+  <data name="SettingsGroup_Notifications" xml:space="preserve"><value>通知</value></data>
+  <data name="Unread_MarkAllRead" xml:space="preserve"><value>全部标为已读</value></data>
+  <data name="Unread_NoProject" xml:space="preserve"><value>无项目</value></data>
+  <data name="Unread_MoreChats" xml:space="preserve"><value>还有 {0} 个未读</value></data>
 </root>

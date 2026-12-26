@@ -2428,4 +2428,13 @@
   <data name="UpdatingChat" xml:space="preserve"><value>جارٍ تحديث هذه المحادثة...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>حدّث Lumi على جهاز الكمبيوتر لقراءة ما فكّر فيه.</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>الخطوات السابقة</value></data>
+  <data name="Chat_PauseAll" xml:space="preserve"><value>إيقاف كل المحادثات مؤقتًا</value></data>
+  <data name="Chat_PauseAllTooltip" xml:space="preserve"><value>مقاطعة المحادثات النشطة والعمل المرتبط بها في كل المشاريع والنوافذ.</value></data>
+  <data name="Chat_ResumeAll" xml:space="preserve"><value>استئناف كل المحادثات</value></data>
+  <data name="Chat_ResumeAllTooltip" xml:space="preserve"><value>استئناف كل المحادثات المتوقفة مؤقتًا في كل المشاريع والنوافذ دون إرسال رسالة جديدة.</value></data>
+  <data name="NeedsYou_Empty" xml:space="preserve"><value>لا توجد إشعارات جديدة.</value></data>
+  <data name="SettingsGroup_Notifications" xml:space="preserve"><value>الإشعارات</value></data>
+  <data name="Unread_MarkAllRead" xml:space="preserve"><value>وضع علامة مقروء على الكل</value></data>
+  <data name="Unread_NoProject" xml:space="preserve"><value>بلا مشروع</value></data>
+  <data name="Unread_MoreChats" xml:space="preserve"><value>{0} إضافية غير مقروءة</value></data>
 </root>

@@ -801,18 +801,6 @@ public sealed class ChatWorkspaceViewTests
     }
 
     [Fact]
-    public void MainWindowChatListDoubleClickUsesDetachedWindowCommand()
-    {
-        var root = FindRepoRoot();
-        var mainWindowCode = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "MainWindow.axaml.cs"));
-
-        Assert.Contains("OnChatListPointerPressed", mainWindowCode);
-        Assert.Contains("IsChatListDoubleClick(chat, point.Position, e)", mainWindowCode);
-        Assert.Contains("ChatListHandlersAttachedProperty", mainWindowCode);
-        Assert.Contains("OpenChatInNewWindowCommand.Execute(chat)", mainWindowCode);
-    }
-
-    [Fact]
     public async Task MainWindowChatListDoubleClickRequestsDetachedWindow()
     {
         using var session = HeadlessTestSession.Start();

@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Appearance;
@@ -20,6 +21,7 @@ public partial class RemoteChatHost : UserControl
                 : Task.FromResult<byte[]?>(null));
         AvaloniaXamlLoader.Load(this);
         TakeFiles();
+        TakeCards();
         ApplyAccent();
         // Another window can change it while this one shows the other computer.
         ResourcesChanged += (_, _) => ApplyAccent();
@@ -28,6 +30,9 @@ public partial class RemoteChatHost : UserControl
     /// <inheritdoc cref="MobileShellView.WaitForChatsAsync"/>
     public Task WaitForChatsAsync(TimeSpan limit) =>
         this.GetControl<MobileShellView>("HubShell").WaitForChatsAsync(limit);
+
+    /// <inheritdoc cref="MobileShellView.TakeShortcut"/>
+    public void TakeShortcut(KeyEventArgs e) => this.GetControl<MobileShellView>("HubShell").TakeShortcut(e);
 
     /// <summary>Has the next keys go to the chat's composer, where one shows.</summary>
     public void FocusComposer() =>

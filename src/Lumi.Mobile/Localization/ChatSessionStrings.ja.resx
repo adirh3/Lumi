@@ -2428,4 +2428,13 @@
   <data name="UpdatingChat" xml:space="preserve"><value>このチャットを更新中...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>思考の内容を読むには、パソコンの Lumi を更新してください。</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>以前のステップ</value></data>
+  <data name="Chat_PauseAll" xml:space="preserve"><value>すべてのチャットを一時停止</value></data>
+  <data name="Chat_PauseAllTooltip" xml:space="preserve"><value>すべてのプロジェクトとウィンドウで、実行中のチャットと付随する作業を中断します。</value></data>
+  <data name="Chat_ResumeAll" xml:space="preserve"><value>すべてのチャットを再開</value></data>
+  <data name="Chat_ResumeAllTooltip" xml:space="preserve"><value>すべてのプロジェクトとウィンドウで、メッセージを送らずに一時停止中のチャットを再開します。</value></data>
+  <data name="NeedsYou_Empty" xml:space="preserve"><value>新しい通知はありません。</value></data>
+  <data name="SettingsGroup_Notifications" xml:space="preserve"><value>通知</value></data>
+  <data name="Unread_MarkAllRead" xml:space="preserve"><value>すべて既読にする</value></data>
+  <data name="Unread_NoProject" xml:space="preserve"><value>プロジェクトなし</value></data>
+  <data name="Unread_MoreChats" xml:space="preserve"><value>ほかに未読 {0} 件</value></data>
 </root>

@@ -214,6 +214,8 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         _capabilities.Contains(RemoteProtocol.Capabilities.ChatFiltersV1);
     internal bool SupportsBulkChatPause =>
         _capabilities.Contains(RemoteProtocol.Capabilities.BulkChatPauseV1);
+    internal bool SupportsMarkAllRead =>
+        _capabilities.Contains(RemoteProtocol.Capabilities.MarkAllReadV1);
     public bool SupportsVoice =>
         _capabilities.Contains(RemoteProtocol.Capabilities.VoiceInputV1);
     public bool SupportsRepliesAndComments =>

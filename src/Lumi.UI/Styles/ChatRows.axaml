@@ -85,8 +85,7 @@
   <!-- ── A list of chats, under a pointer ──
        Two lines carry the list: words and glyphs start and end on them, and only surfaces (a row's wash, a button's
        hover) reach past, 10 px on each side. A chat's state sits in the 12 px column at its row's end, under New
-       chat and in line with the pins. The desktop holds a row in a list item, Devices in a button. A phone's list
-       isn't a chat-list: it says itself how a row takes a finger. -->
+       chat and in line with the pins. A phone holds a row in a button, and says itself how it takes a finger. -->
   <Style Selector="Button.chat-row">
     <!-- A sub-chat's branch is drawn outside its row. -->
     <Setter Property="ClipToBounds" Value="False" />
@@ -105,13 +104,19 @@
   <Style Selector="Button.chat-row:pointerover /template/ Border#PART_Aurora">
     <Setter Property="Opacity" Value="0" />
   </Style>
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem, :is(ItemsControl).chat-list Button.chat-row">
+  <Style Selector="ListBox.chat-list">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="0" />
+  </Style>
+  <Style Selector="ListBox.chat-list ListBoxItem">
     <Setter Property="Padding" Value="10,6,10,7" />
     <Setter Property="Margin" Value="0,1" />
+    <Setter Property="MinHeight" Value="0" />
     <Setter Property="CornerRadius" Value="10" />
   </Style>
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem /template/ Border#LayoutRoot,
-                   :is(ItemsControl).chat-list Button.chat-row /template/ Border#PART_Surface">
+  <Style Selector="ListBox.chat-list ListBoxItem /template/ Border#LayoutRoot">
     <Setter Property="Transitions">
       <Transitions>
         <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
@@ -120,21 +125,18 @@
     </Setter>
   </Style>
   <!-- Strata nudges a hovered row sideways; here every title keeps its edge, and a sub-chat its branch. -->
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem:pointerover /template/ Border#LayoutRoot,
-                   :is(ItemsControl).chat-list Button.chat-row:pointerover /template/ Border#PART_Surface">
+  <Style Selector="ListBox.chat-list ListBoxItem:pointerover /template/ Border#LayoutRoot">
     <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     <Setter Property="RenderTransform" Value="translateX(0px)" />
   </Style>
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem:pressed /template/ Border#LayoutRoot,
-                   :is(ItemsControl).chat-list Button.chat-row:pressed /template/ Border#PART_Surface">
+  <Style Selector="ListBox.chat-list ListBoxItem:pressed /template/ Border#LayoutRoot">
     <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
   </Style>
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem:selected /template/ Border#LayoutRoot,
-                   :is(ItemsControl).chat-list ListBoxItem:selected:pointerover /template/ Border#LayoutRoot,
-                   :is(ItemsControl).chat-list Button.chat-row.selected /template/ Border#PART_Surface">
+  <Style Selector="ListBox.chat-list ListBoxItem:selected /template/ Border#LayoutRoot,
+                   ListBox.chat-list ListBoxItem:selected:pointerover /template/ Border#LayoutRoot">
     <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
   </Style>
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem">
+  <Style Selector="ListBox.chat-list ListBoxItem">
     <Setter Property="FocusAdorner">
       <Template>
         <Border BorderBrush="{DynamicResource Brush.BorderFocus}" BorderThickness="1" CornerRadius="10"
@@ -142,7 +144,7 @@
       </Template>
     </Setter>
   </Style>
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem /template/ Border#PART_SelectedPipe">
+  <Style Selector="ListBox.chat-list ListBoxItem /template/ Border#PART_SelectedPipe">
     <Setter Property="Width" Value="3" />
     <Setter Property="Height" Value="16" />
     <Setter Property="CornerRadius" Value="1.5" />
@@ -173,8 +175,7 @@
        a pill with how many sub-chats it has: it, a click on the open parent's own row, or ←/→ on the row
        folds them away or brings them back. Folded, the pill wears their most urgent state as one dot, and
        is tinted while one of them is the open chat. -->
-  <Style Selector=":is(ItemsControl).chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True],
-                   :is(ItemsControl).chat-list Button.chat-row[(views|ChatListRow.IsSubChat)=True]">
+  <Style Selector="ListBox.chat-list ListBoxItem[(views|ChatListRow.IsSubChat)=True]">
     <Setter Property="Margin" Value="22,1,0,1" />
     <Setter Property="Padding" Value="10,6" />
   </Style>

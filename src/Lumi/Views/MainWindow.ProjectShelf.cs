@@ -16,6 +16,7 @@ using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.UI;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using Lumi.Views.Management;
 using StrataTheme.Animation;
 using StrataTheme.Controls;
@@ -50,7 +51,7 @@ public partial class MainWindow
         ProjectSwitchChevron = this.GetControl<StrataLineIcon>(nameof(ProjectSwitchChevron));
         ChatFilterMore = this.GetControl<TextBlock>(nameof(ChatFilterMore));
         ClearProjectFilterButton = this.GetControl<Button>(nameof(ClearProjectFilterButton));
-        ProjectSwitchRevealHost = this.GetControl<Border>(nameof(ProjectSwitchRevealHost));
+        ProjectSwitchRevealHost = this.GetControl<SidebarCard>(nameof(ProjectSwitchRevealHost));
         ProjectFilterSearchBox = this.GetControl<TextBox>(nameof(ProjectFilterSearchBox));
         ShelfClearAllButton = this.GetControl<Button>(nameof(ShelfClearAllButton));
         ShelfProjectsHeading = this.GetControl<Grid>(nameof(ShelfProjectsHeading));
@@ -564,7 +565,7 @@ public partial class MainWindow
             (project is not null && !vm.Projects.Contains(project)))
             return;
 
-        ArmProjectChatListReveal();
+        _chatList.ArmReveal();
         vm.SwitchShelfProject(project);
         RestoreShelfOffset(vm);
     }
@@ -583,7 +584,7 @@ public partial class MainWindow
 
     private void OnShelfPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (_shelfPointer is not null || !IsLeftPointerPress(e.GetCurrentPoint(ProjectSwitchButton).Properties))
+        if (_shelfPointer is not null || e.GetCurrentPoint(ProjectSwitchButton).Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
             return;
         e.Handled = true;
         if (_isProjectSwitcherOpen)

@@ -505,6 +505,10 @@ public sealed class RemoteEndToEndTests
             Assert.True(settings.FindControl<TextBlock>("HubLocalSettingsHint")!.IsEffectivelyVisible);
             Assert.Same(shell, hub.Session);
             Assert.Equal(0, viewer.Main.SelectedNavIndex);
+            // Its shortcuts work with the focus nowhere too.
+            window.FocusManager!.Focus(null);
+            window.KeyPressQwerty(PhysicalKey.K, command);
+            Assert.True(shell.IsSearchPage);
             await hub.LocalCommand.ExecuteAsync(null);
             Assert.True(local.IsEffectivelyVisible);
             await WaitAsync(() => localInput.IsFocused, "this computer's composer to take the keyboard back");
@@ -1381,6 +1385,20 @@ public sealed class RemoteEndToEndTests
         try
         {
             await WaitAsync(() => Rows().Count() == 3, "its rows");
+            // A press marks a chat before it opens; another on the open parent folds its sub-chats, as its pill does.
+            Click(Middle(Row("Parent")), MouseButton.Left);
+            Assert.Equal((parent.Id, "Parent"), (shell.Chat.ChatId, Marked()));
+            Click(Middle(Row("Parent")) - new Point(40, 0), MouseButton.Left);
+            await WaitAsync(() => Rows().Count() == 2, "the sub-chat to fold");
+            Row("Parent").Focus(NavigationMethod.Tab);
+            Press(Key.Right);
+            await WaitAsync(() => Rows().Count() == 3, "the sub-chat to unfold");
+            Assert.Equal("Under it", Press(Key.Down));
+            Assert.Equal("Parent", Press(Key.Left));
+            Assert.Equal(("Under it", "Parent"), (Press(Key.Down), Marked()));
+            Press(Key.Enter);
+            Assert.Equal((under.Id, "Under it"), (shell.Chat.ChatId, Marked()));
+
             Assert.Equal(["Pin", "Mark as unread", "Rename", "New Sub-Chat", "Delete"], await OpenAsync("Parent"));
             Pick("Pin");
             await WaitAsync(() => parent.IsPinned && ((ChatListItemViewModel)Row("Parent").DataContext!).IsPinned, "the pin");
@@ -1400,6 +1418,7 @@ public sealed class RemoteEndToEndTests
             Pick("Delete");
             Assert.True(shell.IsConfirmingChatDelete);
             shell.IsChatActionsOpen = false;
+            await WaitAsync(() => !shell.IsModalSheetPresented, "the question to go");
             Row("Parent").Focus(NavigationMethod.Tab);
             Assert.Equal("Under it", Press(Key.Down));
             Assert.Equal("Other", Press(Key.End));
@@ -1409,17 +1428,20 @@ public sealed class RemoteEndToEndTests
             window.Width = 560;
             await WaitAsync(() => !shell.CanDockDrawer, "one pane");
             shell.IsDrawerOpen = true;
+            await WaitAsync(() => Rows().Any(), "the list over the chat");
+            Row("Parent").Focus(NavigationMethod.Tab);
             window.KeyPress(Key.L, RawInputModifiers.Control, PhysicalKey.None, null);
             await WaitAsync(() => !shell.IsDrawerOpen && window.FocusManager?.GetFocusedElement() is Visual writing
-                && writing.FindAncestorOfType<StrataChatComposer>() is not null, "the composer");
-        }
+                && writing.FindAncestorOfType<StrataChatComposer>() is not null, "the composer");        }
         finally
         {
             window.Close();
         }
 
-        IEnumerable<Button> Rows() => window.GetVisualDescendants().OfType<Button>().Where(button => button.Classes.Contains("chat-row"));
-        Button Row(string title) => Rows().Single(row => ((ChatListItemViewModel)row.DataContext!).Title == title);
+        IEnumerable<ListBoxItem> Rows() => window.GetVisualDescendants().OfType<ListBoxItem>()
+            .Where(row => row is { IsEffectivelyVisible: true, DataContext: ChatListItemViewModel });
+        ListBoxItem Row(string title) => Rows().Single(row => ((ChatListItemViewModel)row.DataContext!).Title == title);
+        string Marked() => ((ChatListItemViewModel)Rows().Single(row => row.IsSelected).DataContext!).Title;
 
         string? Press(Key key)
         {
@@ -1453,6 +1475,64 @@ public sealed class RemoteEndToEndTests
             // Menus come and go with a short animation.
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
             return window.GetVisualDescendants().OfType<MenuItem>().Where(item => item.IsEffectivelyVisible);
+        }
+    });
+
+    /// <summary>In a window, another computer's bell opens the card this one's does, never the phone's sheet.</summary>
+    [Fact]
+    public Task AnotherComputersBellOpensTheWindowsOwnCard() => RunAsync(async viewer =>
+    {
+        var chats = new[] { "First", "Second", "Third" }.Select((title, index) => new Chat
+        {
+            Title = title, UpdatedAt = DateTimeOffset.Now.AddMinutes(-index), HasUnreadMessages = true, MessageCount = 1,
+            Messages = { new ChatMessage { Role = "assistant", Content = title } }
+        }).ToList();
+        await using var host = CreateRig(data => data.Chats.AddRange(chats), null);
+        var hub = viewer.Main.Hub;
+        await OpenComputerAsync(hub, host);
+        var shell = hub.Session!;
+        var window = new Window { Width = 1100, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell is { IsConnected: true, HasUnreadChats: true }, "what waits there");
+            var bell = Named<Button>("DrawerInboxButton");
+            var card = Named<SidebarCard>("RemoteInboxCard");
+            Click(bell);
+            Assert.True(card.IsVisible);
+            Assert.False(shell.IsNeedsYouSheetOpen);
+            Assert.Equal(["First", "Second", "Third"], Inbox().Select(row => ((IInboxChat)row.DataContext!).Title));
+
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.False(card.IsVisible);
+            Assert.Same(bell, window.FocusManager?.GetFocusedElement());
+
+            Click(bell);
+            Click(Inbox()[1]);
+            Assert.Equal((chats[1].Id, false), (shell.Chat.ChatId, card.IsVisible));
+            await WaitAsync(() => !chats[1].HasUnreadMessages, "the opened chat to be read there");
+
+            Click(bell);
+            Click(Named<Button>("MarkAllReadButton"));
+            await WaitAsync(() => chats.TrueForAll(chat => !chat.HasUnreadMessages), "the rest to be read there");
+            await WaitAsync(() => !card.IsVisible, "the empty card to close");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        T Named<T>(string name) where T : Control => window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+        List<Button> Inbox() => window.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "NotificationRow").ToList();
+
+        void Click(Control control)
+        {
+            Dispatcher.UIThread.RunJobs();
+            var at = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+            window.MouseMove(at);
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
         }
     });
 

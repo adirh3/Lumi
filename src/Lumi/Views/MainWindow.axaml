@@ -25,7 +25,6 @@
   <Window.Resources>
     <Thickness x:Key="MainLayout.IslandOuterMargin">0,38,6,6</Thickness>
     <!-- The project shelf and notifications share the same glass over their frost. -->
-    <SolidColorBrush x:Key="Sidebar.GlassFill" Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.72" />
     <SolidColorBrush x:Key="Navigation.PillFill" Color="{DynamicResource Color.Surface1}" Opacity="0.4" />
     <!-- Rows still pass behind the bar; they dissolve there instead of being cut off by the window's edge.
          Flipped, so the fade is as long as the bar is tall whatever the window's height. -->
@@ -872,17 +871,6 @@
     <Style Selector="Button#UnreadInboxToggle.open /template/ Border#PART_Surface">
       <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
     </Style>
-    <Style Selector="Border#UnreadPanel Border.unread-dot">
-      <Setter Property="Width" Value="6" />
-      <Setter Property="Height" Value="6" />
-      <Setter Property="CornerRadius" Value="3" />
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Border#UnreadPanel Border.unread-dot.pending">
-      <Setter Property="Background" Value="{DynamicResource Brush.NeedsYou}" />
-    </Style>
-
     <!-- ── The hover card's state dot ─────────────────────
          It reads as the row's own (ChatStateMark), explained. -->
     <Style Selector="Border#ChatHoverCard Border.chat-state-dot">
@@ -1044,19 +1032,6 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <Style Selector="Border#UnreadPanel Button.unread-row">
-      <Setter Property="Padding" Value="10,6" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="CornerRadius" Value="9" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    </Style>
-    <Style Selector="Border#UnreadPanel Button.subtle /template/ Border#PART_Surface">
-      <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
-    </Style>
-
     <Style Selector="ScrollViewer.hover-scroll ScrollBar">
       <Setter Property="Opacity" Value="0" />
       <Setter Property="Transitions">
@@ -1321,6 +1296,7 @@
 
       <!-- ═══ ALWAYS-VISIBLE LEFT SIDEBAR ═══ -->
       <Border x:Name="SidebarBorder" DockPanel.Dock="Left" Width="280" ClipToBounds="True"
+              ui:UIMotion.IsOff="{Binding !SettingsVM.ShowAnimations}"
               TextOptions.TextRenderingMode="Antialias">
         <Border.Styles>
           <StaticResource ResourceKey="Sidebar.Styles" />
@@ -1349,7 +1325,6 @@
 
             <!-- The companion stays above the list, independent of its scope and density. -->
             <ctrl:CompanionRow x:Name="MyLumiRow" Margin="8,6,8,0" IsVisible="{Binding MyLumi.ShowRow}"
-                               ui:UIMotion.IsOff="{Binding !SettingsVM.ShowAnimations}"
                                IsActive="{Binding MyLumi.IsActive}"
                                DisplayName="{Binding MyLumi.Profile.DisplayName}"
                                Time="{Binding MyLumi.TimeText}"
@@ -1585,180 +1560,158 @@
                                 Classes="hover-scroll" Margin="0,4,0,0" OpacityMask="{StaticResource Sidebar.ListFade}"
                                 PointerMoved="OnChatListHoverMoved" PointerExited="OnChatListHoverExited">
                     <StackPanel>
-                    <ItemsControl x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="8,0,8,8">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                          <StackPanel x:DataType="vm:ChatGroup" Margin="0,0,0,2">
-                            <TextBlock Text="{Binding Label}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
-                            <ListBox Classes="sidebar-list chat-list"
-                                     ItemsSource="{Binding Chats}"
-                                     SelectionMode="Single"
-                                     SelectedItem="{x:Null}"
-                                     ContainerPrepared="OnChatRowPrepared"
-                                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                              <ListBox.Styles>
-                                <Style Selector="ListBoxItem" x:DataType="models:Chat">
-                                  <Setter Property="views:ChatListRow.IsSubChat" Value="{Binding IsSubChat}" />
-                                  <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
-                                  <Setter Property="AutomationProperties.HelpText" Value="{Binding SidebarDetails}" />
-                                </Style>
-                              </ListBox.Styles>
-                              <ListBox.ItemTemplate>
-                                <DataTemplate x:DataType="models:Chat">
-                                  <ctrl:ChatRowContent DataContextChanged="OnChatRowDataContextChanged"
-                                                       PinCommand="{Binding $parent[Window].DataContext.ToggleChatPinCommand}"
-                                                       ToggleSubChatsCommand="{Binding $parent[Window].DataContext.ToggleSubChatsExpandedCommand}">
-                                     <ctrl:ChatRowContent.ContextMenu>
-                                       <ContextMenu x:CompileBindings="False" Opening="OnChatContextMenuOpening">
-                                         <MenuItem x:Name="PauseChatMenuItem"
-                                                   Header="{loc:Str Chat_PauseMenu}"
-                                                   IsVisible="{Binding CanPause}"
-                                                   Command="{Binding $parent[Window].DataContext.ToggleChatPauseCommand}"
-                                                   CommandParameter="{Binding}"
-                                                   AutomationProperties.Name="{loc:Str Chat_PauseMenu}"
-                                                   ToolTip.Tip="{loc:Str Chat_PauseTooltip}">
-                                           <MenuItem.Icon>
-                                             <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem x:Name="ResumeChatMenuItem"
-                                                   Header="{loc:Str Chat_ResumeMenu}"
-                                                   IsVisible="{Binding IsPaused}"
-                                                   Command="{Binding $parent[Window].DataContext.ToggleChatPauseCommand}"
-                                                   CommandParameter="{Binding}"
-                                                   AutomationProperties.Name="{loc:Str Chat_ResumeMenu}"
-                                                   ToolTip.Tip="{loc:Str Chat_ResumeTooltip}">
-                                           <MenuItem.Icon>
-                                             <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem x:Name="PauseChatJobsMenuItem"
-                                                   Header="{loc:Str Menu_PauseJobs}"
-                                                   IsVisible="False"
-                                                   Command="{Binding $parent[Window].DataContext.PauseChatJobsCommand}"
-                                                   CommandParameter="{Binding}"
-                                                   AutomationProperties.Name="{loc:Str Menu_PauseJobs}">
-                                           <MenuItem.Icon>
-                                             <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem x:Name="ResumeChatJobsMenuItem"
-                                                   Header="{loc:Str Menu_ResumeJobs}"
-                                                   IsVisible="False"
-                                                   Command="{Binding $parent[Window].DataContext.ResumeChatJobsCommand}"
-                                                   CommandParameter="{Binding}"
-                                                   AutomationProperties.Name="{loc:Str Menu_ResumeJobs}">
-                                           <MenuItem.Icon>
-                                             <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem x:Name="TogglePinChatMenuItem"
-                                                   Header="{loc:Str Menu_Pin}"
-                                                   IsVisible="{Binding !IsSubChat}"
-                                                   Command="{Binding $parent[Window].DataContext.ToggleChatPinCommand}"
-                                                   CommandParameter="{Binding}">
-                                           <MenuItem.Icon>
-                                             <PathIcon Data="{StaticResource Icon.Pin}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem x:Name="ToggleArchiveChatMenuItem"
-                                                   Header="{loc:Str Menu_Archive}"
-                                                   Command="{Binding $parent[Window].DataContext.ToggleChatArchiveCommand}"
-                                                   CommandParameter="{Binding}">
-                                           <MenuItem.Icon>
-                                             <PathIcon Data="{StaticResource Icon.Folder}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem x:Name="MarkChatUnreadMenuItem"
-                                                   Header="{loc:Str Menu_MarkAsUnread}"
-                                                   IsVisible="{Binding !HasUnreadMessages}"
-                                                   Command="{Binding $parent[Window].DataContext.MarkChatUnreadCommand}"
-                                                   CommandParameter="{Binding}">
-                                           <MenuItem.Icon>
-                                             <PathIcon x:Name="MarkChatUnreadIcon" Data="{StaticResource Icon.MailClosed}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem x:Name="MarkChatReadMenuItem"
-                                                   Header="{loc:Str Menu_MarkAsRead}"
-                                                   IsVisible="{Binding HasUnreadMessages}"
-                                                   Command="{Binding $parent[Window].DataContext.MarkChatReadCommand}"
-                                                   CommandParameter="{Binding}">
-                                           <MenuItem.Icon>
-                                             <PathIcon x:Name="MarkChatReadIcon" Data="{StaticResource Icon.MailOpen}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                         </MenuItem>
-                                         <MenuItem Header="{loc:Str Menu_Rename}"
-                                                   Command="{Binding $parent[Window].DataContext.StartRenameChatCommand}"
-                                                   CommandParameter="{Binding}">
-                                           <MenuItem.Icon>
-                                            <PathIcon Data="{StaticResource Icon.Rename}" Width="14" Height="14" />
-                                          </MenuItem.Icon>
-                                        </MenuItem>
-                                        <MenuItem x:Name="NewSubChatMenuItem"
-                                                  Header="{loc:Str Menu_NewSubChat}"
-                                                  Command="{Binding $parent[Window].DataContext.CreateSubChatCommand}"
-                                                  CommandParameter="{Binding}">
-                                          <MenuItem.Icon>
-                                            <PathIcon Data="{StaticResource Icon.SubChat}" Width="14" Height="14" />
-                                          </MenuItem.Icon>
-                                        </MenuItem>
-                                        <MenuItem x:Name="PromoteSubChatMenuItem"
-                                                  Header="{loc:Str Menu_MoveToTopLevel}"
-                                                  IsVisible="{Binding IsSubChat}"
-                                                  Command="{Binding $parent[Window].DataContext.PromoteSubChatCommand}"
-                                                  CommandParameter="{Binding}">
-                                          <MenuItem.Icon>
-                                            <PathIcon Data="{StaticResource Icon.MoveUpLeft}" Width="14" Height="14" />
-                                          </MenuItem.Icon>
-                                        </MenuItem>
-                                        <MenuItem Header="{loc:Str Menu_Fork}"
-                                                  Command="{Binding $parent[Window].DataContext.DuplicateChatCommand}"
-                                                  CommandParameter="{Binding}">
-                                          <MenuItem.Icon>
-                                            <PathIcon Data="{x:Static sc:StrataChatMessage.ForkIconGeometry}" Width="14" Height="14" />
-                                          </MenuItem.Icon>
-                                        </MenuItem>
-                                        <MenuItem x:Name="OpenChatInNewWindowMenuItem"
-                                                  Header="{loc:Str Menu_OpenInNewWindow}"
-                                                  Command="{Binding $parent[Window].DataContext.OpenChatInNewWindowCommand}"
-                                                  CommandParameter="{Binding}">
-                                          <MenuItem.Icon>
-                                            <PathIcon Data="{StaticResource Icon.Window}" Width="14" Height="14" />
-                                          </MenuItem.Icon>
-                                        </MenuItem>
-                                        <MenuItem x:Name="ChatTagMenu" Header="{loc:Str Menu_ChatTag}">
-                                          <MenuItem.Icon>
-                                            <PathIcon Data="{StaticResource Icon.Tag}" Width="14" Height="14" />
-                                          </MenuItem.Icon>
-                                          <MenuItem IsVisible="False" IsEnabled="False" />
-                                        </MenuItem>
-                                        <MenuItem x:Name="MoveToProjectMenu"
-                                                  Header="{loc:Str Menu_MoveToProject}"
-                                                  IsVisible="{Binding !IsSubChat}">
-                                           <MenuItem.Icon>
-                                             <PathIcon Data="{StaticResource Icon.Folder}" Width="14" Height="14" />
-                                           </MenuItem.Icon>
-                                           <MenuItem IsVisible="False" IsEnabled="False" />
-                                         </MenuItem>
-                                        <Separator />
-                                        <MenuItem Header="{loc:Str Menu_Delete}"
-                                                  Command="{Binding $parent[Window].DataContext.DeleteChatCommand}"
-                                                  CommandParameter="{Binding}">
-                                          <MenuItem.Icon>
-                                            <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
-                                          </MenuItem.Icon>
-                                        </MenuItem>
-                                      </ContextMenu>
-                                    </ctrl:ChatRowContent.ContextMenu>
-                                  </ctrl:ChatRowContent>
-                                </DataTemplate>
-                              </ListBox.ItemTemplate>
-                            </ListBox>
-                          </StackPanel>
+                    <ctrl:ChatGroups x:Name="ChatGroupsHost" ItemsSource="{Binding ChatGroups}" Margin="8,0,8,8">
+                      <ctrl:ChatGroups.RowTemplate>
+                        <DataTemplate x:DataType="models:Chat">
+                          <ctrl:ChatRowContent DataContextChanged="OnChatRowDataContextChanged"
+                                               PinCommand="{Binding $parent[Window].DataContext.ToggleChatPinCommand}"
+                                               ToggleSubChatsCommand="{Binding $parent[Window].DataContext.ToggleSubChatsExpandedCommand}">
+                             <ctrl:ChatRowContent.ContextMenu>
+                               <ContextMenu x:CompileBindings="False" Opening="OnChatContextMenuOpening">
+                                 <MenuItem x:Name="PauseChatMenuItem"
+                                           Header="{loc:Str Chat_PauseMenu}"
+                                           IsVisible="{Binding CanPause}"
+                                           Command="{Binding $parent[Window].DataContext.ToggleChatPauseCommand}"
+                                           CommandParameter="{Binding}"
+                                           AutomationProperties.Name="{loc:Str Chat_PauseMenu}"
+                                           ToolTip.Tip="{loc:Str Chat_PauseTooltip}">
+                                   <MenuItem.Icon>
+                                     <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem x:Name="ResumeChatMenuItem"
+                                           Header="{loc:Str Chat_ResumeMenu}"
+                                           IsVisible="{Binding IsPaused}"
+                                           Command="{Binding $parent[Window].DataContext.ToggleChatPauseCommand}"
+                                           CommandParameter="{Binding}"
+                                           AutomationProperties.Name="{loc:Str Chat_ResumeMenu}"
+                                           ToolTip.Tip="{loc:Str Chat_ResumeTooltip}">
+                                   <MenuItem.Icon>
+                                     <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem x:Name="PauseChatJobsMenuItem"
+                                           Header="{loc:Str Menu_PauseJobs}"
+                                           IsVisible="False"
+                                           Command="{Binding $parent[Window].DataContext.PauseChatJobsCommand}"
+                                           CommandParameter="{Binding}"
+                                           AutomationProperties.Name="{loc:Str Menu_PauseJobs}">
+                                   <MenuItem.Icon>
+                                     <PathIcon Data="{StaticResource Icon.Pause}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem x:Name="ResumeChatJobsMenuItem"
+                                           Header="{loc:Str Menu_ResumeJobs}"
+                                           IsVisible="False"
+                                           Command="{Binding $parent[Window].DataContext.ResumeChatJobsCommand}"
+                                           CommandParameter="{Binding}"
+                                           AutomationProperties.Name="{loc:Str Menu_ResumeJobs}">
+                                   <MenuItem.Icon>
+                                     <PathIcon Data="{StaticResource Icon.Play}" Width="14" Height="14" FlowDirection="LeftToRight" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem x:Name="TogglePinChatMenuItem"
+                                           Header="{loc:Str Menu_Pin}"
+                                           IsVisible="{Binding !IsSubChat}"
+                                           Command="{Binding $parent[Window].DataContext.ToggleChatPinCommand}"
+                                           CommandParameter="{Binding}">
+                                   <MenuItem.Icon>
+                                     <PathIcon Data="{StaticResource Icon.Pin}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem x:Name="ToggleArchiveChatMenuItem"
+                                           Header="{loc:Str Menu_Archive}"
+                                           Command="{Binding $parent[Window].DataContext.ToggleChatArchiveCommand}"
+                                           CommandParameter="{Binding}">
+                                   <MenuItem.Icon>
+                                     <PathIcon Data="{StaticResource Icon.Folder}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem x:Name="MarkChatUnreadMenuItem"
+                                           Header="{loc:Str Menu_MarkAsUnread}"
+                                           IsVisible="{Binding !HasUnreadMessages}"
+                                           Command="{Binding $parent[Window].DataContext.MarkChatUnreadCommand}"
+                                           CommandParameter="{Binding}">
+                                   <MenuItem.Icon>
+                                     <PathIcon x:Name="MarkChatUnreadIcon" Data="{StaticResource Icon.MailClosed}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem x:Name="MarkChatReadMenuItem"
+                                           Header="{loc:Str Menu_MarkAsRead}"
+                                           IsVisible="{Binding HasUnreadMessages}"
+                                           Command="{Binding $parent[Window].DataContext.MarkChatReadCommand}"
+                                           CommandParameter="{Binding}">
+                                   <MenuItem.Icon>
+                                     <PathIcon x:Name="MarkChatReadIcon" Data="{StaticResource Icon.MailOpen}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                 </MenuItem>
+                                 <MenuItem Header="{loc:Str Menu_Rename}"
+                                           Command="{Binding $parent[Window].DataContext.StartRenameChatCommand}"
+                                           CommandParameter="{Binding}">
+                                   <MenuItem.Icon>
+                                    <PathIcon Data="{StaticResource Icon.Rename}" Width="14" Height="14" />
+                                  </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem x:Name="NewSubChatMenuItem"
+                                          Header="{loc:Str Menu_NewSubChat}"
+                                          Command="{Binding $parent[Window].DataContext.CreateSubChatCommand}"
+                                          CommandParameter="{Binding}">
+                                  <MenuItem.Icon>
+                                    <PathIcon Data="{StaticResource Icon.SubChat}" Width="14" Height="14" />
+                                  </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem x:Name="PromoteSubChatMenuItem"
+                                          Header="{loc:Str Menu_MoveToTopLevel}"
+                                          IsVisible="{Binding IsSubChat}"
+                                          Command="{Binding $parent[Window].DataContext.PromoteSubChatCommand}"
+                                          CommandParameter="{Binding}">
+                                  <MenuItem.Icon>
+                                    <PathIcon Data="{StaticResource Icon.MoveUpLeft}" Width="14" Height="14" />
+                                  </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="{loc:Str Menu_Fork}"
+                                          Command="{Binding $parent[Window].DataContext.DuplicateChatCommand}"
+                                          CommandParameter="{Binding}">
+                                  <MenuItem.Icon>
+                                    <PathIcon Data="{x:Static sc:StrataChatMessage.ForkIconGeometry}" Width="14" Height="14" />
+                                  </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem x:Name="OpenChatInNewWindowMenuItem"
+                                          Header="{loc:Str Menu_OpenInNewWindow}"
+                                          Command="{Binding $parent[Window].DataContext.OpenChatInNewWindowCommand}"
+                                          CommandParameter="{Binding}">
+                                  <MenuItem.Icon>
+                                    <PathIcon Data="{StaticResource Icon.Window}" Width="14" Height="14" />
+                                  </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem x:Name="ChatTagMenu" Header="{loc:Str Menu_ChatTag}">
+                                  <MenuItem.Icon>
+                                    <PathIcon Data="{StaticResource Icon.Tag}" Width="14" Height="14" />
+                                  </MenuItem.Icon>
+                                  <MenuItem IsVisible="False" IsEnabled="False" />
+                                </MenuItem>
+                                <MenuItem x:Name="MoveToProjectMenu"
+                                          Header="{loc:Str Menu_MoveToProject}"
+                                          IsVisible="{Binding !IsSubChat}">
+                                   <MenuItem.Icon>
+                                     <PathIcon Data="{StaticResource Icon.Folder}" Width="14" Height="14" />
+                                   </MenuItem.Icon>
+                                   <MenuItem IsVisible="False" IsEnabled="False" />
+                                 </MenuItem>
+                                <Separator />
+                                <MenuItem Header="{loc:Str Menu_Delete}"
+                                          Command="{Binding $parent[Window].DataContext.DeleteChatCommand}"
+                                          CommandParameter="{Binding}">
+                                  <MenuItem.Icon>
+                                    <PathIcon Data="{StaticResource Icon.Trash}" Width="14" Height="14" />
+                                  </MenuItem.Icon>
+                                </MenuItem>
+                              </ContextMenu>
+                            </ctrl:ChatRowContent.ContextMenu>
+                          </ctrl:ChatRowContent>
                         </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                      </ctrl:ChatGroups.RowTemplate>
+                    </ctrl:ChatGroups>
                     <StackPanel x:Name="ChatFilterEmpty" IsVisible="{Binding ShowChatFilterEmpty}"
                                 Margin="18,28,18,0" Spacing="8">
                       <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Sliders}" Width="24" Height="24"
@@ -1784,8 +1737,8 @@
                         </Grid>
                       </ToggleButton>
                       <StackPanel IsVisible="{Binding IsArchiveExpanded}">
-                        <ItemsControl x:Name="ArchivedChatGroupsHost" ItemsSource="{Binding ArchivedChatGroups}"
-                                      ItemTemplate="{Binding #ChatGroupsHost.ItemTemplate}" />
+                        <ctrl:ChatGroups x:Name="ArchivedChatGroupsHost" ItemsSource="{Binding ArchivedChatGroups}"
+                                         RowTemplate="{Binding #ChatGroupsHost.RowTemplate}" />
                         <Button x:Name="LoadMoreArchivedChatsButton" Classes="subtle"
                                 Content="{loc:Str Discover_LoadMore}" HorizontalAlignment="Center"
                                 IsVisible="{Binding HasMoreArchivedChats}"
@@ -3025,119 +2978,15 @@
     </DockPanel>
 
     <!-- Like the shelf, the bell opens beside the list without moving the chat under the pointer. -->
-    <Border x:Name="UnreadRevealHost" HorizontalAlignment="Left" VerticalAlignment="Top"
-            IsVisible="False" ZIndex="32" TextOptions.TextRenderingMode="Antialias">
+    <ctrl:SidebarCard x:Name="UnreadRevealHost" ZIndex="32">
       <Panel>
-        <sc:StrataBackdropBlur BlurRadius="24" CornerRadius="18" Saturation="1.4" />
-        <Border x:Name="UnreadPanel" Background="{StaticResource Sidebar.GlassFill}" CornerRadius="18"
-                BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderDefault}"
-                BoxShadow="0 12 36 -5 #44000000" Padding="9,9,9,10"
-                AutomationProperties.Name="{loc:Str SettingsGroup_Notifications}">
-          <Grid RowDefinitions="Auto,*,Auto,Auto,Auto">
-            <TextBlock x:Name="NotificationEmpty" Grid.Row="1" Text="{loc:Str NeedsYou_Empty}" IsVisible="{Binding IsNotificationInboxEmpty}"
-                       Margin="8,16,8,20" TextAlignment="Center" TextWrapping="Wrap"
-                       FontSize="13" Foreground="{DynamicResource Brush.TextSecondary}" />
-            <ScrollViewer x:Name="NotificationScroller" Grid.Row="1" Classes="hover-scroll" MaxHeight="390"
-                          IsVisible="{Binding HasNotifications}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <ItemsControl x:Name="NotificationList" ItemsSource="{Binding NotificationChats}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:UnreadChatEntry">
-                    <StackPanel>
-                      <Border x:Name="NotificationSectionDivider" Height="1" Margin="10,5"
-                              Background="{DynamicResource Brush.BorderSubtle}" IsVisible="{Binding StartsUnreadSection}" />
-                      <Button x:Name="NotificationRow" Classes="subtle unread-row"
-                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).OpenUnreadChatCommand}"
-                              CommandParameter="{Binding}"
-                              AutomationProperties.Name="{Binding AccessibleName}" AutomationProperties.HelpText="{Binding AccessibleDetails}">
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                          <Border Classes="unread-dot" Classes.pending="{Binding NeedsInput}" />
-                          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Title}" FontSize="13" LineHeight="18" FontWeight="Medium"
-                                       Foreground="{DynamicResource Brush.TextPrimary}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="NotificationAskHint" Text="{Binding AskHint}" IsVisible="{Binding NeedsInput}"
-                                       TextTrimming="CharacterEllipsis" MaxLines="1" FontSize="11.5" LineHeight="15"
-                                       Foreground="{DynamicResource Brush.TextSecondary}" />
-                            <DockPanel IsVisible="{Binding !NeedsInput}">
-                              <PathIcon Data="{StaticResource Icon.Folder}" Width="10" Height="10" Margin="0,0,5,0"
-                                        VerticalAlignment="Center" IsVisible="{Binding HasProject}"
-                                        Foreground="{Binding ProjectColor, Converter={StaticResource ChatTagBrush}}" />
-                              <TextBlock Text="{Binding ProjectName, TargetNullValue={loc:Str Unread_NoProject}}"
-                                         FontSize="11.5" LineHeight="15" Foreground="{DynamicResource Brush.TextSecondary}"
-                                         TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                          </StackPanel>
-                          <TextBlock Grid.Column="2" Text="{Binding TimeLabel}" FontSize="11" MaxWidth="62"
-                                     TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                                     Foreground="{DynamicResource Brush.TextTertiary}" />
-                        </Grid>
-                      </Button>
-                    </StackPanel>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-            <TextBlock Grid.Row="2" Text="{Binding UnreadOverflowText}" IsVisible="{Binding HasUnreadOverflow}"
-                       FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,1"
-                       Foreground="{DynamicResource Brush.TextSecondary}" />
-            <!-- Keep the bulk action after the conversations in keyboard order. -->
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="8,0,0,5" MinHeight="30">
-              <TextBlock x:Name="NotificationTitle" Text="{loc:Str SettingsGroup_Notifications}"
-                         FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"
-                         TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextPrimary}" />
-              <Button x:Name="MarkAllReadButton" Grid.Column="1" Classes="subtle"
-                      IsVisible="{Binding HasUnreadChats}" Command="{Binding MarkAllChatsReadCommand}"
-                      Padding="8,5" MinHeight="0" MinWidth="0" BorderThickness="0" CornerRadius="8"
-                      Foreground="{DynamicResource Brush.AccentDefault}" AutomationProperties.Name="{loc:Str Unread_MarkAllRead}">
-                <TextBlock Text="{loc:Str Unread_MarkAllRead}" TextWrapping="Wrap" MaxWidth="144" FontSize="12" />
-              </Button>
-            </Grid>
-            <UniformGrid x:Name="NotificationChatActions" Grid.Row="3" Rows="1" ColumnSpacing="6"
-                         IsVisible="{Binding HasChatActivity}" Margin="0,4,0,0">
-              <Button x:Name="InboxPauseAllButton" Classes="subtle" HorizontalAlignment="Stretch" Padding="7,5"
-                      Command="{Binding PauseAllChatsCommand}" IsVisible="{Binding CanPauseAllChats}"
-                      ToolTip.Tip="{loc:Str Chat_PauseAllTooltip}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
-                      AutomationProperties.Name="{loc:Str Chat_PauseAll}" AutomationProperties.HelpText="{Binding ChatActivitySummary}">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pause}" Width="16" Height="16"
-                                     StrokeThickness="2.3" Opacity="0.9" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{loc:Str Chat_PauseAll}" FontSize="12" TextWrapping="Wrap"
-                             Margin="2,0,7,0" VerticalAlignment="Center" />
-                  <Border Grid.Column="2" MinWidth="17" Height="17" Padding="5,0" CornerRadius="9"
-                          VerticalAlignment="Center" Background="{DynamicResource Brush.SubtleHover}">
-                    <TextBlock x:Name="InboxPauseAllCount" Text="{Binding RunningChatCount}" FontSize="10.5"
-                               FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
-                </Grid>
-              </Button>
-              <Button x:Name="InboxResumeAllButton" Classes="subtle" HorizontalAlignment="Stretch" Padding="7,5"
-                      Command="{Binding ResumeAllChatsCommand}" IsVisible="{Binding CanResumeAllChats}"
-                      ToolTip.Tip="{loc:Str Chat_ResumeAllTooltip}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="6"
-                      AutomationProperties.Name="{loc:Str Chat_ResumeAll}" AutomationProperties.HelpText="{Binding ChatActivitySummary}">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                  <sc:StrataLineIcon Data="{StaticResource Icon.Play}" Width="16" Height="16" FlowDirection="LeftToRight"
-                                     StrokeThickness="2" Opacity="0.9" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="1" Text="{loc:Str Chat_ResumeAll}" FontSize="12" TextWrapping="Wrap"
-                             Margin="2,0,7,0" VerticalAlignment="Center" />
-                  <Border Grid.Column="2" MinWidth="17" Height="17" Padding="5,0" CornerRadius="9"
-                          VerticalAlignment="Center" Background="{DynamicResource Brush.SubtleHover}">
-                    <TextBlock x:Name="InboxResumeAllCount" Text="{Binding PausedChatCount}" FontSize="10.5"
-                               FontWeight="Medium" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
-                </Grid>
-              </Button>
-            </UniformGrid>
-            <TextBlock Grid.Row="4" Text="{Binding BulkChatPauseError}" TextWrapping="Wrap" MaxLines="3"
-                       IsVisible="{Binding BulkChatPauseError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                       Foreground="{DynamicResource Brush.DangerDefault}" FontSize="12" Margin="8,4" />
-          </Grid>
-        </Border>
+        <ctrl:SidebarCardGlass />
+        <ctrl:InboxPanel x:Name="UnreadPanel" Margin="10,10,10,11" />
       </Panel>
-    </Border>
-
+    </ctrl:SidebarCard>
     <!-- The shelf borrows the conversation's width. Search and management stay put as projects scroll. -->
-    <Border x:Name="ProjectSwitchRevealHost" HorizontalAlignment="Left" VerticalAlignment="Top"
-            IsVisible="False" ZIndex="32" TextOptions.TextRenderingMode="Antialias">
-      <Border.Styles>
+    <ctrl:SidebarCard x:Name="ProjectSwitchRevealHost" ZIndex="32">
+      <ctrl:SidebarCard.Styles>
         <Style Selector="TextBox#ProjectFilterSearchBox:focus-within /template/ Border#PART_Border">
           <Setter Property="BorderThickness" Value="0" />
           <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
@@ -3282,12 +3131,9 @@
         <Style Selector="sc|StrataLineIcon.filter-read">
           <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
         </Style>
-      </Border.Styles>
+      </ctrl:SidebarCard.Styles>
       <Panel>
-        <sc:StrataBackdropBlur BlurRadius="24" CornerRadius="18" Saturation="1.4" />
-        <Border Background="{StaticResource Sidebar.GlassFill}" CornerRadius="18"
-                BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderDefault}"
-                BoxShadow="0 12 36 -5 #44000000" />
+        <ctrl:SidebarCardGlass />
         <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,4,0,15">
           <TextBox x:Name="ProjectFilterSearchBox" Classes="line-focus"
                    Classes.motion-disabled="{Binding !SettingsVM.ShowAnimations}"
@@ -3370,7 +3216,7 @@
           </ScrollViewer>
         </Grid>
       </Panel>
-    </Border>
+    </ctrl:SidebarCard>
 
     <!-- The toggle and the collapsed rail share a column, including at fractional display scales. -->
     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Width="34" Spacing="3"

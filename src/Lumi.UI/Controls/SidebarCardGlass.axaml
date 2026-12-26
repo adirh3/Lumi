@@ -1,0 +1,13 @@
+<Panel xmlns="https://github.com/avaloniaui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+       xmlns:sc="using:StrataTheme.Controls"
+       x:Class="Lumi.Views.Controls.SidebarCardGlass"
+       IsHitTestVisible="True">
+  <sc:StrataBackdropBlur BlurRadius="24" CornerRadius="18" Saturation="1.4" />
+  <Border CornerRadius="18" BorderThickness="1" BorderBrush="{DynamicResource Brush.BorderDefault}"
+          BoxShadow="0 12 36 -5 #44000000">
+    <Border.Background>
+      <SolidColorBrush Color="{DynamicResource Color.SurfaceOverlay}" Opacity="0.72" />
+    </Border.Background>
+  </Border>
+</Panel>

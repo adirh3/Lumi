@@ -653,14 +653,14 @@ internal sealed class UiResponsivenessHarness
             await ClickButtonAsync(window => window.FindControl<Button>("UnreadInboxToggle"));
         await WaitForUiAsync(() =>
         {
-            var host = GetWindow().FindControl<Border>("UnreadRevealHost")!;
+            var host = GetWindow().FindControl<SidebarCard>("UnreadRevealHost")!;
             return open ? _mainVm.IsUnreadPanelOpen && host.IsEffectivelyVisible && host.Bounds.Height > 0 : !host.IsVisible;
         }, open ? "notifications to open" : "notifications to close");
     }
 
     private async Task SelectUnreadChatAsync(Guid chatId)
     {
-        await ClickButtonAsync(window => window.FindControl<Border>("UnreadPanel")!.GetVisualDescendants()
+        await ClickButtonAsync(window => window.FindControl<InboxPanel>("UnreadPanel")!.GetVisualDescendants()
             .OfType<Button>().SingleOrDefault(button =>
                 button.CommandParameter is UnreadChatEntry entry && entry.Chat.Id == chatId));
         await OnUiAsync(async () =>

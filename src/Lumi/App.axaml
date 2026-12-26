@@ -104,7 +104,6 @@
       </ResourceDictionary.MergedDictionaries>
       <x:Double x:Key="Lumi.UiScale">1</x:Double>
       <!-- Chat menus are shared by the main window and separate chat windows. -->
-      <StreamGeometry x:Key="Icon.Folder">M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z</StreamGeometry>
       <StreamGeometry x:Key="Icon.Gear">M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z</StreamGeometry>
       <StreamGeometry x:Key="Icon.Window">M9 3.5h7.5a2 2 0 0 1 2 2V11a2 2 0 0 1-2 2H15v-1.6h1.5a.4.4 0 0 0 .4-.4V5.5a.4.4 0 0 0-.4-.4H9a.4.4 0 0 0-.4.4V7H7V5.5a2 2 0 0 1 2-2zM5.5 7h8a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2h-2.1l-2.78 2.08c-.43.32-1.04.01-1.04-.52V15.5H5.5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM5.5 8.6a.4.4 0 0 0-.4.4v4.5c0 .22.18.4.4.4h2.88c.44 0 .8.36.8.8v.82l1.38-1.04c.28-.21.62-.32.97-.32h1.97c.22 0 .4-.18.4-.4V9a.4.4 0 0 0-.4-.4h-8z</StreamGeometry>
       <StreamGeometry x:Key="Icon.Browse">M4 4h4v4H4V4zm6 0h4v4h-4V4zm6 0h4v4h-4V4zM4 10h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4zM4 16h4v4H4v-4zm6 0h4v4h-4v-4zm6 0h4v4h-4v-4z</StreamGeometry>

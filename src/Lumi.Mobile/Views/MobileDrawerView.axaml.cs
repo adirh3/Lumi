@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +9,7 @@ using Avalonia.VisualTree;
 using Lumi.Mobile.Behaviors;
 using Lumi.Mobile.ViewModels;
 using Lumi.UI;
+using Lumi.Views.Controls;
 
 namespace Lumi.Mobile.Views;
 
@@ -33,9 +33,7 @@ public partial class MobileDrawerView : UserControl
             return;
         }
 
-        if (control.DataContext is not ChatListItemViewModel chat
-            // A mouse in a desktop window has the menu for it.
-            || e.PointerType == PointerType.Mouse && DataContext is MobileShellViewModel { IsDesktopHub: true })
+        if (control.DataContext is not ChatListItemViewModel chat)
             return;
 
         if (DataContext is MobileShellViewModel shell)
@@ -57,10 +55,6 @@ public partial class MobileDrawerView : UserControl
             ShowActions(row, shell, chat);
             e.Handled = true;
         }
-        else if (shell.IsDesktopHub && !chat.IsCompanion && e.KeyModifiers == KeyModifiers.None)
-        {
-            e.Handled = WalkList(shell.ChatList, chat, e.Key);
-        }
     }
 
     /// <summary>
@@ -69,7 +63,9 @@ public partial class MobileDrawerView : UserControl
     /// </summary>
     private void OnChatRowContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (sender is Control { DataContext: ChatListItemViewModel chat } row
+        // The desktop's list hears it for all its rows.
+        var row = sender is ChatGroups ? (e.Source as Visual)?.FindAncestorOfType<ListBoxItem>(includeSelf: true) : sender as Control;
+        if (row?.DataContext is ChatListItemViewModel chat
             && DataContext is MobileShellViewModel { IsChatActionsOpen: false } shell)
         {
             ShowActions(row, shell, chat, e.TryGetPosition(row, out var at) ? at : null);
@@ -125,65 +121,5 @@ public partial class MobileDrawerView : UserControl
             CommandParameter = chat,
             IsEnabled = shell.IsConnected
         });
-    }
-
-    /// <summary>
-    /// The keys of the window's own list: the arrows, Home and End walk it, and as in a tree → unfolds a parent's
-    /// sub-chats and ← folds them, or goes from a sub-chat to its parent.
-    /// </summary>
-    private bool WalkList(ChatListViewModel list, ChatListItemViewModel from, Key key)
-    {
-        var rows = list.Rows;
-        var index = ((IList)rows).IndexOf(from);
-        if (index < 0)
-            return false;
-
-        if (key is Key.Left or Key.Right)
-        {
-            var unfold = (key == Key.Right) != (FlowDirection == FlowDirection.RightToLeft);
-            if (from.HasSubChats)
-            {
-                if (from.IsSubChatsExpanded != unfold)
-                    list.ToggleSubChatsCommand.Execute(from);
-            }
-            else if (!unfold && from.IsNested)
-            {
-                FocusRow(Find(index, -1, row => row.Id == from.ParentChatId));
-            }
-
-            return true;
-        }
-
-        int? target = key switch
-        {
-            Key.Up => Find(index - 1, -1),
-            Key.Down => Find(index + 1, 1),
-            Key.Home => Find(0, 1),
-            Key.End => Find(rows.Count - 1, -1),
-            _ => null
-        };
-        FocusRow(target ?? -1);
-        return target is not null;
-
-        int Find(int start, int step, Func<ChatListItemViewModel, bool>? match = null)
-        {
-            for (var i = start; i >= 0 && i < rows.Count; i += step)
-            {
-                if (rows[i] is ChatListItemViewModel row && match?.Invoke(row) != false)
-                    return i;
-            }
-
-            return -1;
-        }
-    }
-
-    private void FocusRow(int index)
-    {
-        if (index < 0 || this.FindControl<ItemsControl>("DrawerChatGroups") is not { } list)
-            return;
-
-        list.ScrollIntoView(index);
-        list.ContainerFromIndex(index)?.GetVisualDescendants().OfType<Button>()
-            .FirstOrDefault(static button => button.Classes.Contains("chat-row"))?.Focus(NavigationMethod.Tab);
     }
 }

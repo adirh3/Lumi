@@ -17,7 +17,8 @@ public sealed class ChatInbox
     {
         _inbox = inbox;
         _name = name;
-        Chats = inbox.Chats.Select(chat => new LaunchpadChatItem(chat, open)).ToArray();
+        var firstUnread = inbox.Chats.FindIndex(static chat => !chat.IsWaiting);
+        Chats = inbox.Chats.Select((chat, index) => new LaunchpadChatItem(chat, open) { StartsUnreadSection = index > 0 && index == firstUnread }).ToArray();
     }
 
     public bool HasChats => _inbox.TotalCount > 0;
@@ -27,7 +28,8 @@ public sealed class ChatInbox
     public bool HasRunning => RunningCount > 0;
     public int ActivityCount => HasRunning ? RunningCount : PausedCount;
     /// <summary>The unread chats, as a badge counts them; null without any.</summary>
-    public string? UnreadBadge => (_inbox.TotalCount - _inbox.WaitingCount) switch { <= 0 => null, > 9 => "9+", var count => $"{count}" };
+    public string? UnreadBadge => UnreadCount switch { <= 0 => null, > 9 => "9+", var count => $"{count}" };
+    public int UnreadCount => _inbox.TotalCount - _inbox.WaitingCount;
     public string Label => _inbox.WaitingCount switch
     {
         0 => HasChats ? Strings.Get("InboxUnread", _inbox.TotalCount) : _name,
@@ -35,7 +37,8 @@ public sealed class ChatInbox
         _ => Strings.Get("InboxWaitingMany", _inbox.WaitingCount)
     };
     public IReadOnlyList<LaunchpadChatItem> Chats { get; }
-    public string? More => _inbox.TotalCount > Chats.Count ? $"+{_inbox.TotalCount - Chats.Count}" : null;
+    public int MoreCount => Math.Max(0, _inbox.TotalCount - Chats.Count);
+    public string? More => MoreCount > 0 ? $"+{MoreCount}" : null;
 }
 
 // The new chat's launchpad in the shell: what a phone opens over it (its sheets, the setups' speed dial, the chats that
@@ -57,6 +60,9 @@ public sealed partial class MobileShellViewModel
     [NotifyPropertyChangedFor(nameof(DrawerInboxName))]
     [NotifyPropertyChangedFor(nameof(RunningChatCount), nameof(PausedChatCount), nameof(ChatActivitySummary))]
     [NotifyPropertyChangedFor(nameof(ShowPauseAllChats), nameof(ShowResumeAllChats), nameof(IsNotificationInboxEmpty))]
+    [NotifyPropertyChangedFor(nameof(NotificationChats), nameof(HasNotifications), nameof(HasUnreadChats))]
+    [NotifyPropertyChangedFor(nameof(HasUnreadOverflow), nameof(UnreadOverflowText))]
+    [NotifyPropertyChangedFor(nameof(CanPauseAllChats), nameof(CanResumeAllChats), nameof(HasChatActivity))]
     private ChatInbox? _drawerInbox;
 
     [ObservableProperty]
@@ -64,6 +70,7 @@ public sealed partial class MobileShellViewModel
     [NotifyPropertyChangedFor(nameof(NotificationSheetTitle))]
     [NotifyPropertyChangedFor(nameof(NotificationOverflow))]
     [NotifyPropertyChangedFor(nameof(ShowPauseAllChats), nameof(ShowResumeAllChats), nameof(IsNotificationInboxEmpty))]
+    [NotifyPropertyChangedFor(nameof(CanPauseAllChats), nameof(CanResumeAllChats), nameof(HasChatActivity))]
     private bool _showDrawerInbox;
 
     [ObservableProperty] private string? _bulkChatPauseError;
@@ -151,13 +158,16 @@ public sealed partial class MobileShellViewModel
             return;
         BulkChatPauseError = null;
         ShowDrawerInbox = true;
-        IsNeedsYouSheetOpen = true;
+        if (IsDesktopHub)
+            IsDrawerInboxOpen = !IsDrawerInboxOpen;
+        else
+            IsNeedsYouSheetOpen = true;
     }
 
     [RelayCommand]
     private async Task SetAllChatsPausedAsync(bool paused)
     {
-        if (!IsConnected || !IsNeedsYouSheetOpen || !(paused ? ShowPauseAllChats : ShowResumeAllChats))
+        if (!IsConnected || !(IsNeedsYouSheetOpen || IsDrawerInboxOpen) || !(paused ? ShowPauseAllChats : ShowResumeAllChats))
             return;
 
         using var host = CreateHostRequest();
@@ -171,6 +181,7 @@ public sealed partial class MobileShellViewModel
     internal void OpenWaitingChat(LaunchpadChatItem chat)
     {
         IsNeedsYouSheetOpen = false;
+        CloseDrawerInbox();
         if (!IsPaired)
             return;
 

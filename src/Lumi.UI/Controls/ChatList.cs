@@ -1,0 +1,460 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Rendering.Composition;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Lumi.UI;
+using StrataTheme;
+using StrataTheme.Animation;
+
+namespace Lumi.Views.Controls;
+
+/// <summary>What a list of chats asks of the window that shows it. How the list looks and moves is the list's own.</summary>
+public interface IChatListHost
+{
+    /// <summary>The chat the list marks.</summary>
+    Guid? OpenChatId { get; }
+
+    /// <summary>Something lies over the chats, so keys in the list do nothing.</summary>
+    bool IsCovered { get; }
+
+    void Open(IChatRow chat);
+
+    /// <summary>Enter on the chat that is open already.</summary>
+    void Enter(IChatRow chat);
+
+    /// <summary>A press on the open parent folds its sub-chats, or brings them back. False for any other chat.</summary>
+    bool TryToggleOpenParent(IChatRow chat);
+
+    void SetSubChatsExpanded(IChatRow chat, bool isExpanded);
+
+    /// <summary>False where a chat can't have a window of its own.</summary>
+    bool OpenInNewWindow(IChatRow chat);
+}
+
+/// <summary>
+/// The chats of a sidebar as one list, though each heading has a list box of its own: which row is marked, what a press, a
+/// double-click and the keys do, and how rows come in. The mark slides within a heading, as Strata's list boxes move it.
+/// </summary>
+public sealed class ChatList
+{
+    private static readonly TimeSpan DoubleClickThreshold = TimeSpan.FromMilliseconds(500);
+    private const double DoubleClickMaxDistance = 8;
+    private static readonly TimeSpan SubChatRevealDuration = TimeSpan.FromMilliseconds(240);
+    private static readonly TimeSpan SubChatRevealStagger = TimeSpan.FromMilliseconds(35);
+    private const double SubChatRevealRise = -6;
+    private const int RevealDelayMs = 40;
+    private const int RevealDurationMs = 285;
+    private const int RevealStaggerMs = 21;
+    private const int RevealMaxDelayMs = 360;
+    private const double RevealOffsetY = 10.0;
+
+    private readonly ScrollViewer _scroller;
+    private readonly IChatListHost _host;
+    private bool _isSyncing;
+    private bool _isSyncQueued;
+    private bool _revealsAfterSync;
+    private bool _isRevealArmed;
+    private bool _isRevealQueued;
+    private int _revealVersion;
+    private CancellationTokenSource? _reveal;
+    private CancellationTokenSource? _title;
+    private Guid? _lastPressed;
+    private DateTimeOffset _lastPressedAt;
+    private Point _lastPressedPosition;
+    // The open parent a click just folded or unfolded, so a double-click can put it back.
+    private IChatRow? _toggled;
+
+    /// <param name="scroller">Holds the <see cref="ChatGroups"/>, of which there can be several.</param>
+    public ChatList(ScrollViewer scroller, IChatListHost host)
+    {
+        _scroller = scroller;
+        _host = host;
+        scroller.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        scroller.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        scroller.AddHandler(SelectingItemsControl.SelectionChangedEvent, OnSelectionChanged);
+    }
+
+    // Only the visible rows of the sidebar are walked, never the transcript and pages beside it.
+    private IEnumerable<ListBox> Boxes => _scroller.GetVisualDescendants().OfType<ListBox>().Where(static box => box.Classes.Contains("chat-list"));
+
+    // From the top: a virtualizing panel holds its rows in the order it made them.
+    private List<ListBoxItem> Rows => _scroller.GetVisualDescendants().OfType<ListBoxItem>()
+        .Where(static row => row.IsEffectivelyVisible && IsRow(row))
+        .OrderBy(row => row.TranslatePoint(default, _scroller)?.Y ?? row.Bounds.Y)
+        .ToList();
+
+    private static bool IsRow(ListBoxItem item) => item.DataContext is IChatRow
+        && item.FindAncestorOfType<ListBox>() is { } box && box.Classes.Contains("chat-list");
+
+    // ── The mark ────────────────────────────────────────────────────────────
+
+    /// <summary>Marks the open chat once the rows are laid out, and has them rise in when <paramref name="reveals"/>.</summary>
+    public void QueueSync(bool reveals = false)
+    {
+        _revealsAfterSync |= reveals;
+        if (_isSyncQueued)
+            return;
+
+        _isSyncQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _isSyncQueued = false;
+            var shouldReveal = _revealsAfterSync;
+            _revealsAfterSync = false;
+            Sync();
+            if (shouldReveal)
+                QueueReveal();
+        }, DispatcherPriority.Loaded);
+    }
+
+    public void Sync()
+    {
+        var open = _host.OpenChatId;
+        _isSyncing = true;
+        try
+        {
+            foreach (var box in Boxes)
+                box.SelectedItem = open is null ? null : box.Items.OfType<IChatRow>().FirstOrDefault(chat => chat.Id == open);
+        }
+        finally
+        {
+            _isSyncing = false;
+        }
+    }
+
+    private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_isSyncing || e.Source is not ListBox { SelectedItem: IChatRow chat } box || !box.Classes.Contains("chat-list"))
+            return;
+
+        _isSyncing = true;
+        foreach (var other in Boxes)
+        {
+            if (other != box)
+                other.SelectedItem = null;
+        }
+        _isSyncing = false;
+
+        _host.Open(chat);
+    }
+
+    // ── Presses ─────────────────────────────────────────────────────────────
+
+    private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source is not Visual source || source.FindAncestorOfType<ListBoxItem>() is not { } item || !IsRow(item))
+            return;
+
+        var point = e.GetCurrentPoint(item);
+        if (point.Properties.IsRightButtonPressed)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (!point.Properties.IsLeftButtonPressed && point.Properties.PointerUpdateKind != PointerUpdateKind.LeftButtonPressed)
+            return;
+
+        // Row actions never select, fold or double-click the chat behind them.
+        if (source.FindAncestorOfType<Button>(includeSelf: true) is not null || item.DataContext is not IChatRow chat)
+            return;
+
+        if (!IsDoubleClick(chat, point.Position, e))
+        {
+            // A click on the open parent folds or unfolds its sub-chats.
+            _toggled = _host.TryToggleOpenParent(chat) ? chat : null;
+            return;
+        }
+
+        // A double-click whose first press folded or unfolded the open parent is that parent's, even when the
+        // fold moved another row under the pointer: its family goes back as it was, and it opens.
+        if (_toggled is { } toggled)
+        {
+            _host.TryToggleOpenParent(toggled);
+            chat = toggled;
+        }
+        _toggled = null;
+        e.Handled = _host.OpenInNewWindow(chat);
+    }
+
+    private bool IsDoubleClick(IChatRow chat, Point position, PointerPressedEventArgs e)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var isRecent = _lastPressed == chat.Id && now - _lastPressedAt <= DoubleClickThreshold;
+        var isNearby = Math.Abs(position.X - _lastPressedPosition.X) <= DoubleClickMaxDistance
+                       && Math.Abs(position.Y - _lastPressedPosition.Y) <= DoubleClickMaxDistance;
+        var isDoubleClick = e.ClickCount >= 2 || (isRecent && isNearby);
+
+        _lastPressed = isDoubleClick ? null : chat.Id;
+        _lastPressedAt = now;
+        _lastPressedPosition = position;
+        return isDoubleClick;
+    }
+
+    // ── Keys ────────────────────────────────────────────────────────────────
+
+    /// <summary>Focuses the open chat's row, or the first. False while the list has none.</summary>
+    public bool TryFocus()
+    {
+        var rows = Rows;
+        var open = _host.OpenChatId;
+        return (rows.Find(row => row.DataContext is IChatRow chat && chat.Id == open) ?? rows.FirstOrDefault()) is { } row && FocusRow(row);
+    }
+
+    private static bool FocusRow(ListBoxItem row)
+    {
+        // Directional focus would make Avalonia select (and open) the row.
+        if (!row.Focus(NavigationMethod.Tab))
+            return false;
+        row.BringIntoView();
+        return true;
+    }
+
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None
+            || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Enter or Key.Left or Key.Right))
+            return;
+
+        var row = e.Source switch
+        {
+            ListBoxItem item when IsRow(item) => item,
+            ListBox box when box.Classes.Contains("chat-list") =>
+                box.ContainerFromIndex(Math.Max(0, box.SelectedIndex)) as ListBoxItem,
+            _ => null,
+        };
+        if (row?.DataContext is not IChatRow chat)
+            return;
+
+        // Some in-window dialogs leave focus on the row. Don't fall through to ListBox selection.
+        e.Handled = true;
+        if (_host.IsCovered)
+            return;
+
+        if (e.Key == Key.Enter)
+        {
+            if (_host.OpenChatId == chat.Id)
+                _host.Enter(chat);
+            else
+                _host.Open(chat);
+            return;
+        }
+
+        var rows = Rows;
+        if (e.Key is Key.Left or Key.Right)
+        {
+            // As in a tree: → unfolds a parent's sub-chats and ← folds them, or from a sub-chat goes to its parent.
+            var unfold = (e.Key == Key.Right) != (row.FlowDirection == FlowDirection.RightToLeft);
+            if (chat.HasSubChats)
+                _host.SetSubChatsExpanded(chat, unfold);
+            else if (!unfold && chat.ParentChatId is { } parentId
+                     && rows.Find(candidate => candidate.DataContext is IChatRow parent && parent.Id == parentId) is { } parentRow)
+                FocusRow(parentRow);
+            return;
+        }
+
+        var index = rows.IndexOf(row);
+        if (index < 0)
+        {
+            e.Handled = false;
+            return;
+        }
+
+        FocusRow(rows[e.Key switch
+        {
+            Key.Up => Math.Max(0, index - 1),
+            Key.Down => Math.Min(rows.Count - 1, index + 1),
+            Key.Home => 0,
+            _ => rows.Count - 1,
+        }]);
+    }
+
+    // ── How rows come in ────────────────────────────────────────────────────
+
+    /// <summary>The sub-chats a parent just unfolded slide down into place from under it.</summary>
+    public void RevealSubChats(Guid parentId)
+    {
+        if (UIMotion.GetIsOff(_scroller))
+            return;
+
+        // Lay the new rows out now, so they start their entrance hidden instead of showing for a frame first.
+        _scroller.UpdateLayout();
+        var index = 0;
+        foreach (var row in Rows)
+        {
+            if (row.DataContext is IChatRow { ParentChatId: { } parent } && parent == parentId)
+                SlideFadeEntrance.PlayComposited(row, SubChatRevealRise, SubChatRevealDuration, SubChatRevealStagger * index++);
+        }
+    }
+
+    /// <summary>The next rows the list gets are another project's, so they rise in.</summary>
+    public void ArmReveal()
+    {
+        _isRevealArmed = true;
+        _isRevealQueued = false;
+    }
+
+    public void OnGroupsChanged()
+    {
+        var reveals = _isRevealArmed;
+        if (reveals)
+        {
+            _isRevealArmed = false;
+            _isRevealQueued = true;
+        }
+
+        QueueSync(reveals);
+    }
+
+    /// <summary>The list shows another project, whether or not its rows changed with it.</summary>
+    public void OnScopeChanged()
+    {
+        QueueSync();
+        if (!_isRevealQueued)
+            QueueReveal();
+        _isRevealArmed = false;
+        _isRevealQueued = false;
+    }
+
+    private void QueueReveal()
+    {
+        if (!_scroller.IsEffectivelyVisible)
+            return;
+
+        var cancellation = Replace(ref _reveal);
+        Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                await Task.Delay(RevealDelayMs, cancellation.Token);
+                await RevealAsync(++_revealVersion, cancellation.Token);
+            }
+            catch (OperationCanceledException) { }
+            catch (ObjectDisposedException) { }
+        }, DispatcherPriority.Loaded);
+    }
+
+    private sealed record RevealTarget(ListBoxItem Item, Vector3D BaseOffset);
+
+    private async Task RevealAsync(int version, CancellationToken cancellation)
+    {
+        var targets = Rows
+            .Select(row => (Item: row, Visual: ElementComposition.GetElementVisual(row)))
+            .Where(target => target.Visual is not null)
+            .Select(target => new RevealTarget(target.Item, target.Visual!.Offset))
+            .ToList();
+
+        foreach (var target in targets)
+        {
+            if (ElementComposition.GetElementVisual(target.Item) is not { } visual)
+                continue;
+            visual.StopAnimation("Opacity");
+            visual.StopAnimation("Offset");
+            visual.Opacity = 0;
+            visual.Offset = target.BaseOffset + new Vector3D(0, RevealOffsetY, 0);
+        }
+
+        await Task.WhenAll(targets.Select((target, index) =>
+            RevealRowAsync(target, version, Math.Min(index * RevealStaggerMs, RevealMaxDelayMs), cancellation)));
+    }
+
+    private async Task RevealRowAsync(RevealTarget target, int version, int delayMs, CancellationToken cancellation)
+    {
+        try
+        {
+            await Task.Delay(delayMs, cancellation);
+
+            var visual = ElementComposition.GetElementVisual(target.Item);
+            if (visual is null)
+                return;
+
+            var compositor = visual.Compositor;
+            var offset = compositor.CreateStableVector3DKeyFrameAnimation();
+            offset.Target = "Offset";
+            offset.InsertKeyFrame(0f, target.BaseOffset + new Vector3D(0, RevealOffsetY, 0));
+            offset.InsertKeyFrame(0.72f, target.BaseOffset + new Vector3D(0, 1, 0));
+            offset.InsertKeyFrame(1f, target.BaseOffset);
+            offset.Duration = TimeSpan.FromMilliseconds(RevealDurationMs);
+
+            var opacity = compositor.CreateStableScalarKeyFrameAnimation();
+            opacity.Target = "Opacity";
+            opacity.InsertKeyFrame(0f, 0f);
+            opacity.InsertKeyFrame(0.45f, 0.88f);
+            opacity.InsertKeyFrame(1f, 1f);
+            opacity.Duration = TimeSpan.FromMilliseconds(RevealDurationMs);
+
+            visual.StartAnimation("Offset", offset);
+            visual.StartAnimation("Opacity", opacity);
+
+            await Task.Delay(RevealDurationMs + 20, cancellation);
+        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
+        finally
+        {
+            if (version == _revealVersion)
+                Settle(target);
+        }
+    }
+
+    private static void Settle(RevealTarget target)
+    {
+        try
+        {
+            if (ElementComposition.GetElementVisual(target.Item) is not { } visual)
+                return;
+
+            visual.StopAnimation("Opacity");
+            visual.StopAnimation("Offset");
+            visual.Opacity = 1;
+            visual.Offset = target.BaseOffset;
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    /// <summary>Types a chat's new title out in its row.</summary>
+    public async void TypeTitle(Guid chatId, string title)
+    {
+        var cancellation = Replace(ref _title);
+        var text = Rows.Find(row => row.DataContext is IChatRow chat && chat.Id == chatId)?
+            .GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(static block => block.Name == "ChatTitleText");
+        if (text is null)
+            return;
+
+        ToolTip.SetTip(text, title);
+        for (var length = 1; length <= title.Length && !cancellation.IsCancellationRequested; length++)
+        {
+            text.Text = title[..length];
+            try { await Task.Delay(30, cancellation.Token); }
+            catch (OperationCanceledException) { break; }
+        }
+
+        text.Text = title;
+    }
+
+    /// <summary>Ends what still moves, as the list leaves.</summary>
+    public void Stop()
+    {
+        Drop(ref _reveal);
+        Drop(ref _title);
+    }
+
+    private static CancellationTokenSource Replace(ref CancellationTokenSource? source)
+    {
+        Drop(ref source);
+        return source = new CancellationTokenSource();
+    }
+
+    private static void Drop(ref CancellationTokenSource? source)
+    {
+        source?.Cancel();
+        source?.Dispose();
+        source = null;
+    }
+}

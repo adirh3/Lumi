@@ -127,7 +127,11 @@ public partial class MainWindow
             return true;
         }
         if (!vm.Hub.IsOpen)
+        {
+            // Its shortcuts work wherever the focus is, as this computer's do.
+            (_shownExperience as RemoteChatHost)?.TakeShortcut(e);
             return vm.Hub.IsRemote;
+        }
         if (e.Key == Key.Escape)
         {
             vm.Hub.IsOpen = false;

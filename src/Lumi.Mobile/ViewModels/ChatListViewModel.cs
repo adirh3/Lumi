@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -22,14 +23,14 @@ public sealed partial class ChatListItemViewModel : ObservableObject, IChatRow
     [ObservableProperty] private Guid? _projectId;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
-    [NotifyPropertyChangedFor(nameof(ProjectAndTag))]
+    [NotifyPropertyChangedFor(nameof(SidebarDetails))]
     [NotifyPropertyChangedFor(nameof(ProjectBadgeText))]
     [NotifyPropertyChangedFor(nameof(ShowProjectBadge))]
     private string? _projectName;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TagColor))]
     [NotifyPropertyChangedFor(nameof(TagName))]
-    [NotifyPropertyChangedFor(nameof(ProjectAndTag))]
+    [NotifyPropertyChangedFor(nameof(SidebarDetails))]
     [NotifyPropertyChangedFor(nameof(HasTag))]
     [NotifyPropertyChangedFor(nameof(AccessibilityName))]
     private RemoteChatTag? _tag;
@@ -119,7 +120,7 @@ public sealed partial class ChatListItemViewModel : ObservableObject, IChatRow
     public string? TagName => Tag?.Name;
     public string? TagColor => Tag?.Color;
     public bool HasTag => Tag is not null;
-    public string? ProjectAndTag => !HasProject ? TagName : HasTag ? $"{ProjectName} · {TagName}" : ProjectName;
+    public string? SidebarDetails => !HasProject ? TagName : HasTag ? $"{ProjectName} · {TagName}" : ProjectName;
 
     public bool HasBackgroundActivity => IsSessionActive && !IsRunning && !IsPaused;
 
@@ -226,12 +227,14 @@ public sealed partial class ChatListItemViewModel : ObservableObject, IChatRow
     }
 }
 
-public sealed partial class ChatGroupViewModel : ObservableObject
+public sealed partial class ChatGroupViewModel : ObservableObject, IChatGroup
 {
     [ObservableProperty] private string _label = "";
 
     public bool IsPinnedGroup { get; init; }
+    public bool HasHeading => !IsPinnedGroup;
     public ObservableCollection<ChatListItemViewModel> Chats { get; } = [];
+    IEnumerable IChatGroup.Chats => Chats;
 
     public ChatGroupViewModel(string label) => Label = label;
 }
@@ -1104,7 +1107,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
             {
                 var sourceChat = chats[j];
                 if (_realizedChats.TryGetValue(sourceChat.Id, out var chat))
+                {
+                    var isRenamed = chat.Title != sourceChat.Title;
                     chat.Update(sourceChat);
+                    if (isRenamed)
+                        TitleChanged?.Invoke(chat.Id, chat.Title);
+                }
                 else
                     _realizedChats.Add(sourceChat.Id, chat = new ChatListItemViewModel(sourceChat));
 
@@ -1143,6 +1151,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
     /// <summary>Raised whenever the loaded rows were laid out again, so what the shell shows of them can follow.</summary>
     public event Action? Rebuilt;
 
+    /// <summary>A chat the list shows got another title.</summary>
+    public event Action<Guid, string>? TitleChanged;
+
+    /// <summary>The user unfolded a parent, and the list shows its sub-chats.</summary>
+    public event Action<Guid>? SubChatsExpanded;
+
     private bool MatchesFilter(RemoteChat chat, string query)
     {
         // The project filter is a hard gate: a chat outside the active project is not in the
@@ -1169,9 +1183,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
         if (parent is null)
             return;
 
-        if (!_foldedParents.Remove(parent.Id))
+        var isUnfolding = _foldedParents.Remove(parent.Id);
+        if (!isUnfolding)
             _foldedParents.Add(parent.Id);
         Rebuild();
+        if (isUnfolding)
+            SubChatsExpanded?.Invoke(parent.Id);
     }
 
     /// <summary>

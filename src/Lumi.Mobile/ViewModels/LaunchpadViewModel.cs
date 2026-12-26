@@ -705,7 +705,7 @@ public sealed class LaunchpadStarterItem : ILaunchpadStarter
 }
 
 /// <summary>A chat waiting on the user, on the launchpad or in the list's notifications.</summary>
-public sealed class LaunchpadChatItem : ObservableObject, ILaunchpadChat
+public sealed class LaunchpadChatItem : ObservableObject, ILaunchpadChat, IInboxChat
 {
     private readonly RemoteLaunchpadChat _chat;
 
@@ -725,6 +725,15 @@ public sealed class LaunchpadChatItem : ObservableObject, ILaunchpadChat
     public bool HasMeta => _chat.Meta.Length > 0;
     public string TimeLabel => _chat.TimeLabel;
     public ICommand OpenCommand { get; }
+
+    public bool StartsUnreadSection { get; init; }
+    bool IInboxChat.NeedsInput => IsWaiting;
+    string IInboxChat.AskHint => Meta;
+    public bool HasProject => Summary?.ProjectId is not null;
+    public string? ProjectName => Summary?.ProjectName;
+    public string? ProjectColor => Summary?.ProjectId is { } project ? ChatMark.HueFor(project).ToString() : null;
+    public string AccessibleName => $"{Title} · {StateLabel}";
+    public string AccessibleDetails => HasMeta ? $"{StateLabel}\n{Meta}" : StateLabel;
 }
 
 /// <summary>

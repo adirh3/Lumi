@@ -1228,4 +1228,13 @@
   <data name="UpdatingChat" xml:space="preserve"><value>Atualizando esta conversa...</value></data>
   <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>Atualize o Lumi no computador para ler o que ele pensou.</value></data>
   <data name="EarlierSteps" xml:space="preserve"><value>Etapas anteriores</value></data>
+  <data name="Chat_PauseAll" xml:space="preserve"><value>Pausar todas as conversas</value></data>
+  <data name="Chat_PauseAllTooltip" xml:space="preserve"><value>Interromper conversas ativas e seu trabalho associado em todos os projetos e janelas.</value></data>
+  <data name="Chat_ResumeAll" xml:space="preserve"><value>Retomar todas as conversas</value></data>
+  <data name="Chat_ResumeAllTooltip" xml:space="preserve"><value>Retomar todas as conversas pausadas em todos os projetos e janelas sem enviar nova mensagem.</value></data>
+  <data name="NeedsYou_Empty" xml:space="preserve"><value>Você está em dia.</value></data>
+  <data name="SettingsGroup_Notifications" xml:space="preserve"><value>Notificações</value></data>
+  <data name="Unread_MarkAllRead" xml:space="preserve"><value>Marcar todas como lidas</value></data>
+  <data name="Unread_NoProject" xml:space="preserve"><value>Sem projeto</value></data>
+  <data name="Unread_MoreChats" xml:space="preserve"><value>Mais {0} não lidas</value></data>
 </root>

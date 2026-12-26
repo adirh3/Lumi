@@ -187,5 +187,11 @@
         </Button>
       </StackPanel>
     </StackPanel>
+    <lc:SidebarCard x:Name="RemoteInboxCard">
+      <Panel>
+        <lc:SidebarCardGlass />
+        <lc:InboxPanel x:Name="RemoteInbox" Margin="10,10,10,11" />
+      </Panel>
+    </lc:SidebarCard>
   </Panel>
 </UserControl>

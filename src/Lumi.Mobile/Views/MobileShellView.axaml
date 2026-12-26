@@ -1003,8 +1003,8 @@
           <StackPanel DataContext="{Binding ActionChat}" Margin="24,0,24,8" Spacing="3">
             <TextBlock x:Name="ChatActionTitle" Classes="sheet-detail" Text="{Binding Title}"
                        Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" MaxLines="2" />
-            <TextBlock x:Name="ChatActionScope" Classes="sheet-detail" Text="{Binding ProjectAndTag}"
-                       IsVisible="{Binding ProjectAndTag, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+            <TextBlock x:Name="ChatActionScope" Classes="sheet-detail" Text="{Binding SidebarDetails}"
+                       IsVisible="{Binding SidebarDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                        TextWrapping="Wrap" MaxLines="2" />
           </StackPanel>
           <StackPanel IsVisible="{Binding ShowChatActionList}">

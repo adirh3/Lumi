@@ -17,6 +17,7 @@ using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Microsoft.Copilot;
 using Microsoft.Extensions.AI;
 using StrataTheme.Controls;
@@ -206,7 +207,7 @@ public sealed class AttentionInboxTests
         {
             await Settle();
             window.UpdateLayout();
-            var host = window.FindControl<Border>("UnreadRevealHost")!;
+            var host = window.FindControl<SidebarCard>("UnreadRevealHost")!;
             var toggle = window.FindControl<Button>("UnreadInboxToggle")!;
             var summary = Part<TextBlock>(window, "UnreadSummaryLabel");
             var chats = window.FindControl<ScrollViewer>("ChatListScroller")!;
@@ -286,8 +287,8 @@ public sealed class AttentionInboxTests
             await Settle();
             var bell = window.FindControl<Button>("UnreadInboxToggle")!;
             var count = Part<TextBlock>(window, "NotificationActivityCount");
-            var pause = window.FindControl<Button>("InboxPauseAllButton")!;
-            var resume = window.FindControl<Button>("InboxResumeAllButton")!;
+            var pause = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("InboxPauseAllButton")!;
+            var resume = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("InboxResumeAllButton")!;
             Assert.True(count.IsEffectivelyVisible);
             Assert.Equal("2", count.Text);
             Assert.False(Part<Border>(window, "NotificationStatusDot").IsEffectivelyVisible);
@@ -295,11 +296,11 @@ public sealed class AttentionInboxTests
             Assert.True(bell.Focus(NavigationMethod.Tab));
             new ButtonAutomationPeer(bell).Invoke();
             await Settle();
-            Assert.False(window.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
+            Assert.False(window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
             Assert.Equal(Loc.Get("Chat_PauseAll"), AutomationProperties.GetName(pause));
             Assert.Equal(Loc.Get("Chat_ResumeAll"), AutomationProperties.GetName(resume));
-            Assert.Equal("2", window.FindControl<TextBlock>("InboxPauseAllCount")!.Text);
-            var pausedCount = window.FindControl<TextBlock>("InboxResumeAllCount")!;
+            Assert.Equal("2", window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("InboxPauseAllCount")!.Text);
+            var pausedCount = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("InboxResumeAllCount")!;
             Assert.Equal("1", pausedCount.Text);
             Assert.True(resume.IsEffectivelyVisible);
             var splitWidth = resume.Bounds.Width;
@@ -326,7 +327,7 @@ public sealed class AttentionInboxTests
             await Settle();
             Assert.False(count.IsEffectivelyVisible);
             Assert.False(pause.IsEffectivelyVisible || resume.IsEffectivelyVisible);
-            Assert.True(window.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
+            Assert.True(window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
         }
         finally { window.Close(); Loc.Load("en"); }
     });
@@ -577,16 +578,16 @@ public sealed class AttentionInboxTests
             toggle.Command!.Execute(null);
             await Settle();
             window.UpdateLayout();
-            var empty = window.FindControl<TextBlock>("NotificationEmpty")!;
+            var empty = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationEmpty")!;
             Assert.Equal(!pending && !unread, empty.IsEffectivelyVisible);
-            Assert.Equal(Loc.Get("SettingsGroup_Notifications"), window.FindControl<TextBlock>("NotificationTitle")!.Text);
-            Assert.Equal(unread, window.FindControl<Button>("MarkAllReadButton")!.IsEffectivelyVisible);
+            Assert.Equal(Loc.Get("SettingsGroup_Notifications"), window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationTitle")!.Text);
+            Assert.Equal(unread, window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("MarkAllReadButton")!.IsEffectivelyVisible);
             if (pending || unread)
             {
                 Assert.True(Application.Current!.TryGetResource(pending ? "Brush.NeedsYou" : "Brush.AccentDefault",
                     window.ActualThemeVariant, out var expectedDot));
                 Assert.Equal(expectedDot, dot.Background);
-                var list = window.FindControl<ItemsControl>("NotificationList")!;
+                var list = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<ItemsControl>("NotificationList")!;
                 var scroller = list.FindAncestorOfType<ScrollViewer>()!;
                 var rows = list.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "NotificationRow").ToArray();
                 Assert.Equal((pending ? 3 : 0) + (unread ? 1 : 0), rows.Length);

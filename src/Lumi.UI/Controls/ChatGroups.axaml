@@ -1,0 +1,30 @@
+<ItemsControl xmlns="https://github.com/avaloniaui"
+              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+              xmlns:lc="using:Lumi.Views.Controls"
+              xmlns:views="using:Lumi.Views"
+              xmlns:ui="using:Lumi.UI"
+              x:Class="Lumi.Views.Controls.ChatGroups">
+  <ItemsControl.ItemTemplate>
+    <DataTemplate x:DataType="ui:IChatGroup">
+      <StackPanel Margin="0,0,0,2">
+        <TextBlock Text="{Binding Label}" IsVisible="{Binding HasHeading}" Classes="chat-group" />
+        <ListBox Classes="chat-list"
+                 ItemsSource="{Binding Chats}"
+                 ItemTemplate="{Binding $parent[lc:ChatGroups].RowTemplate}"
+                 SelectionMode="Single"
+                 SelectedItem="{x:Null}"
+                 ContainerPrepared="OnRowPrepared"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem" x:DataType="ui:IChatRow">
+              <Setter Property="views:ChatListRow.IsSubChat" Value="{Binding IsSubChat}" />
+              <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+              <Setter Property="AutomationProperties.HelpText" Value="{Binding SidebarDetails}" />
+            </Style>
+          </ListBox.Styles>
+        </ListBox>
+      </StackPanel>
+    </DataTemplate>
+  </ItemsControl.ItemTemplate>
+</ItemsControl>

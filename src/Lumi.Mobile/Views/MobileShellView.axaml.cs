@@ -384,6 +384,9 @@ public partial class MobileShellView : UserControl
         }
     }
 
+    /// <summary>A key pressed while nothing in the shell has the focus.</summary>
+    public void TakeShortcut(KeyEventArgs e) => OnShellKeyDown(this, e);
+
     /// <summary>
     /// A tablet with a keyboard answers the desktop's shortcuts: Ctrl+K search, Ctrl+N new chat, Ctrl+L the
     /// composer, Ctrl+B the chat list, Ctrl+, Settings and Ctrl+1–4 the places, in the desktop's order. On a

@@ -1,3 +1,4 @@
+using System.Collections;
 using System.ComponentModel;
 using Avalonia.Data.Converters;
 using Lumi.Models;
@@ -14,6 +15,12 @@ public interface IChatState : INotifyPropertyChanged
 /// <summary>A chat's row in a list: how it stands, where it belongs, and the sub-chats under it.</summary>
 public interface IChatRow : IChatState
 {
+    Guid Id { get; }
+    Guid? ParentChatId { get; }
+
+    /// <summary>Where it belongs, for screen readers, even where the row has no room to say so.</summary>
+    string? SidebarDetails { get; }
+
     bool HasUnreadMessages { get; }
     bool IsPinned { get; }
 
@@ -38,6 +45,14 @@ public interface IChatRow : IChatState
 
     /// <summary>One of them is the open chat, so the folded pill says where it went.</summary>
     bool HoldsActiveSubChat { get; }
+}
+
+/// <summary>Chats listed under one heading.</summary>
+public interface IChatGroup
+{
+    string Label { get; }
+    bool HasHeading { get; }
+    IEnumerable Chats { get; }
 }
 
 /// <summary>Which state a chat shows when several things are true of it, how that state looks, and what it is called.</summary>

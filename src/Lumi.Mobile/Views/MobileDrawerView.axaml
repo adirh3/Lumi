@@ -331,8 +331,18 @@
                   HorizontalAlignment="Center" />
         </StackPanel>
 
-        <!-- One virtualizing list of headers and rows, so row controls are recycled across date groups. -->
-        <ItemsControl x:Name="DrawerChatGroups" Classes.chat-list="{Binding IsDesktopHub}" ItemsSource="{Binding ChatList.Rows}">
+        <!-- A desktop window has the desktop's own list. -->
+        <lc:ChatGroups x:Name="ChatGroupsHost" ItemsSource="{Binding ChatList.Groups}" Margin="8,0" IsVisible="{Binding IsDesktopHub}"
+                       ContextRequested="OnChatRowContextRequested" Tapped="OnOpenChatTapped">
+          <lc:ChatGroups.RowTemplate>
+            <DataTemplate x:DataType="vm:ChatListItemViewModel">
+              <lc:ChatRowContent PinCommand="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).TogglePinCommand}"
+                                 ToggleSubChatsCommand="{Binding $parent[UserControl].((vm:MobileShellViewModel)DataContext).ChatList.ToggleSubChatsCommand}" />
+            </DataTemplate>
+          </lc:ChatGroups.RowTemplate>
+        </lc:ChatGroups>
+        <!-- With a finger: one virtualizing list of headers and rows, so row controls are recycled across date groups. -->
+        <ItemsControl x:Name="DrawerChatGroups" ItemsSource="{Binding ChatList.Rows}" IsVisible="{Binding !IsDesktopHub}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <VirtualizingStackPanel />
