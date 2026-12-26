@@ -714,6 +714,31 @@ public sealed class AcpSessionTests
     }
 
     [SkippableFact]
+    public async Task AFolderSearchHonorsReadRulesForFilesInsideIt()
+    {
+        var service = new AcpAgentService(AcpPeer.Node, "-e", AcpPeer.Script)
+        {
+            AskMode = "ask", AskAboutEverything = static () => [], ReadTool = ClaudeCode.ReadTool
+        };
+        var review = Path.Combine(TestProfile.Root, "docs", "drafts");
+        await using var chat = await Conversation.OpenAsync(service, options =>
+            options.Policy = new() { ManagedSettings = AlwaysAsk($"Read({review})") });
+        await chat.ApplyAsync(PermissionMode.AllowAll, new PermissionRule { Kind = "read", Argument = Path.Combine(TestProfile.Root, "private") });
+        chat.Session.On<PermissionRequestedEvent>(request => _ = chat.DecideAsync(request, PermissionDecision.Reject("Not now")));
+
+        Assert.Equal("no,no,ok,ok", await chat.RunAsync("""
+            const search = (name, path) => ask({name, rawInput:{pattern:'chapter', path}});
+            say([await search('Grep'), await search('Glob','docs'), await search('Grep','src'),
+              await ask({name:'Read',rawInput:{file_path:'docs/index.txt'}})].join())
+            """));
+        var prompt = Assert.Single(chat.Events<PermissionRequestedEvent>());
+        Assert.Equal("docs", Assert.IsType<PermissionRequestRead>(prompt.Data.PermissionRequest).Path);
+
+        await chat.ApplyAsync(PermissionMode.AllowAll, new PermissionRule { Kind = "read", Argument = "*.private" });
+        Assert.Equal("no", await chat.RunAsync("say(await ask({name:'Grep',rawInput:{pattern:'chapter',path:'src'}}))"));
+    }
+
+    [SkippableFact]
     public async Task AnAlwaysAskRuleAsksAPersonEvenInFullAccess()
     {
         using var notes = new McpTestServer();

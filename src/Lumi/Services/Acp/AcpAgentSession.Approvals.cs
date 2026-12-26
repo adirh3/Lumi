@@ -86,7 +86,8 @@ internal sealed partial class AcpAgentSession
             throw new InvalidOperationException(Loc.Get("Approval_PolicyNotApplied"));
         // One that rests, or that the chat has to open again, starts with the approvals the chat has then.
         var running = Sessions().Where(static session => session is { IsConnected: true, _isResting: false }).ToArray();
-        if (_approvals.RestrictsReading && (_owner.AskAboutEverything is null || running.Any(static session => !session._asksAboutEverything)))
+        if (_approvals.RestrictsFiles(includeWrites: _owner.AskAboutEverything is not null)
+            && (_owner.AskAboutEverything is null || running.Any(static session => !session._asksAboutEverything)))
             throw new NotSupportedException(Loc.Get(
                 _owner.AskAboutEverything is null ? "AgentRuntime_ReadRules" : "AgentRuntime_EndedForApprovals", _owner.Name));
         foreach (var session in running)
@@ -162,13 +163,13 @@ internal sealed partial class AcpAgentSession
     {
         PermissionDecision decision = PermissionDecision.ApproveOnce();
         foreach (var request in call.ToPermissionRequests(id, _owner.Name))
-            if (!Allows(decision = await DecideAsync(turn, request, call.Unclear is not null).ConfigureAwait(false)))
+            if (!Allows(decision = await DecideAsync(turn, request, call).ConfigureAwait(false)))
                 break;
         return decision;
     }
 
     /// <summary>Settles a request as Copilot's runtime does: by the rules, else by the chat's mode, else by a person.</summary>
-    private async Task<PermissionDecision> DecideAsync(Turn turn, PermissionRequest request, bool isUnclear = false)
+    private async Task<PermissionDecision> DecideAsync(Turn turn, PermissionRequest request, AcpToolCall? call = null)
     {
         // A helper has no user to ask. Its private MCP server knows only this feature's tools.
         if (_helper is not null)
@@ -178,7 +179,7 @@ internal sealed partial class AcpAgentSession
         var id = Guid.NewGuid().ToString("N");
         AcpApprovals.Verdict verdict;
         lock (_gate)
-            verdict = _approvals.Check(request, isUnclear);
+            verdict = _approvals.Check(request, call);
         switch (verdict)
         {
             case AcpApprovals.Verdict.Allow:

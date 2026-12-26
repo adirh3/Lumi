@@ -406,7 +406,9 @@ public partial class ChatViewModel
         if (CachedSession(chat.Id) is { } previousSession
             && !ReferenceEquals(previousSession, session))
         {
-            if (!ReferenceEquals(previousSession.Service, session.Service)
+            // A process-local id can be the same even when the two handles own distinct CLIs.
+            if (!previousSession.Capabilities.KeepsWorkOnReopen
+                || !ReferenceEquals(previousSession.Service, session.Service)
                 || !string.Equals(previousSession.SessionId, session.SessionId, StringComparison.Ordinal))
             {
                 _sessionCache.Remove(chat.Id);

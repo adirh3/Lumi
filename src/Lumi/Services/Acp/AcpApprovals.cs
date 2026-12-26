@@ -21,19 +21,23 @@ internal sealed class AcpApprovals(ManagedSettings? managed, string? folder)
     /// <summary>A rule says never or always ask, so nothing but these rules may settle a request first.</summary>
     public bool Restricts => _alwaysAsk.Length > 0 || _rules.Denied.Count > 0;
 
-    /// <summary>A restriction on reading files, which many agents do without asking.</summary>
-    public bool RestrictsReading => _alwaysAsk.Concat(_rules.Denied).Any(static rule => rule.Kind == "read");
+    /// <summary>Some agents need a startup setting to ask about reads and writes in temporary folders.</summary>
+    public bool RestrictsFiles(bool includeWrites) => _alwaysAsk.Concat(_rules.Denied)
+        .Any(rule => rule.Kind == "read" || includeWrites && rule.Kind == "write");
 
     /// <param name="allowReads">Reading needs no approval where no rule restricts it.</param>
     public void SetRules(PermissionRulesSet rules, bool allowReads = true) => (_rules, _allowReads) = (rules, allowReads);
     public void ForgetSession() => _forSession.Clear();
 
-    /// <param name="isUnclear">Nobody can tell from the request what it does, so where there are such rules a person has to.</param>
-    public Verdict Check(PermissionRequest request, bool isUnclear = false)
+    /// <param name="call">The agent's report distinguishes a folder search from a single read and flags unclear calls.</param>
+    public Verdict Check(PermissionRequest request, AcpToolCall? call = null)
     {
-        if (_rules.Denied.Any(rule => Covers(rule, request, anywhere: true)))
+        bool MatchesRestriction(PermissionRule rule) =>
+            Covers(rule, request, anywhere: true, search: call?.Name is "grep" or "glob");
+
+        if (_rules.Denied.Any(MatchesRestriction))
             return Verdict.Deny;
-        if (isUnclear && Restricts || _alwaysAsk.Any(rule => Covers(rule, request, anywhere: true)))
+        if (call?.Unclear is not null && Restricts || _alwaysAsk.Any(MatchesRestriction))
             return Verdict.Person;
         return request is PermissionRequestCustomTool { SkipPermission: true }
                || request is PermissionRequestRead or PermissionRequestMcp { ReadOnly: true } && _allowReads
@@ -57,12 +61,12 @@ internal sealed class AcpApprovals(ManagedSettings? managed, string? folder)
     /// One that allows covers only a command that stands alone, so "git push" never lets "git push &amp;&amp; rm -r ."
     /// through, and only that folder.
     /// </param>
-    private bool Covers(PermissionRule rule, PermissionRequest request, bool anywhere) => request switch
+    private bool Covers(PermissionRule rule, PermissionRequest request, bool anywhere, bool search = false) => request switch
     {
         PermissionRequestShell shell => rule.Kind == "shell" && (rule.Argument is not { } prefix
             || CoversCommand(prefix[..^(prefix.EndsWith(":*", StringComparison.Ordinal) ? 2 : 0)], shell.FullCommandText, anywhere)),
         PermissionRequestWrite write => rule.Kind == "write" && CoversPath(rule.Argument, write.FileName, anywhere),
-        PermissionRequestRead read => rule.Kind == "read" && CoversPath(rule.Argument, read.Path, anywhere),
+        PermissionRequestRead read => rule.Kind == "read" && CoversPath(rule.Argument, read.Path, anywhere, search),
         PermissionRequestMcp mcp => string.Equals(rule.Kind, mcp.ServerName, StringComparison.OrdinalIgnoreCase)
             && (rule.Argument is null || rule.Argument == mcp.ToolName),
         PermissionRequestCustomTool tool => rule.Kind == "custom-tool" && (rule.Argument is null || rule.Argument == tool.ToolName),
@@ -94,14 +98,29 @@ internal sealed class AcpApprovals(ManagedSettings? managed, string? folder)
             ? $"{words[0]} {words[1]}" : words[0];
     }
 
-    private bool CoversPath(string? target, string path, bool anywhere)
+    private bool CoversPath(string? target, string path, bool anywhere, bool search = false)
     {
         if (target is null)
             return true;
         // Some agents write C:\notes as /C:/notes.
         string Full(string name) => Path.GetFullPath(Path.Combine(folder ?? "", Regex.Replace(name, "^/(?=[A-Za-z]:)", ""))).Replace('\\', '/').TrimEnd('/');
+        var requested = Full(path);
+        if (search && !File.Exists(requested))
+        {
+            // The CLI can't exclude a protected subtree. A relative restriction can occur under any
+            // folder; an absolute one must overlap the search root, up to its first wildcard.
+            if (!Path.IsPathFullyQualified(target))
+                return true;
+            var root = requested + "/";
+            var restricted = Full(target);
+            var wildcard = restricted.IndexOf('*');
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (restricted.StartsWith(root, comparison)
+                || wildcard >= 0 && root.StartsWith(restricted[..wildcard], comparison))
+                return true;
+        }
         var pattern = Regex.Escape(anywhere ? target.Replace('\\', '/').Trim('/') : Full(target)).Replace(@"\*", ".*");
-        return Regex.IsMatch(Full(path), $"{(anywhere ? "(^|/)" : "^")}{pattern}(/|$)",
+        return Regex.IsMatch(requested, $"{(anywhere ? "(^|/)" : "^")}{pattern}(/|$)",
             RegexOptions.CultureInvariant | (OperatingSystem.IsWindows() ? RegexOptions.IgnoreCase : RegexOptions.None));
     }
 

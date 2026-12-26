@@ -1032,6 +1032,22 @@ public sealed class AcpAgentTests
     });
 
     [SkippableFact]
+    public Task ANewWriteRuleStopsATurnThatNeedsStrictModeToHonorIt() => WithPeerAsync(async (vm, data) =>
+    {
+        data.Settings.DefaultApprovalMode = ApprovalMode.AutoReview;
+        vm.PromptText = "js{say(state.mode); await sleep(60000)}js";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        await WaitFor(() => vm.Messages.Any(message => message is { IsStreaming: true, Content: "review" }));
+        var chat = Assert.Single(data.Chats);
+        chat.ApprovalRules.Add(new() { Action = ApprovalRuleAction.Never, Kind = ApprovalRuleKind.EditFiles, Target = TestProfile.Root });
+        await vm.ApplyApprovalPolicyAsync(chat);
+        Assert.Null(vm.CachedSession(chat.Id));
+        await WaitFor(() => chat.Messages.Last().Role == "error");
+        Assert.Equal(Loc.Get("AgentRuntime_EndedForApprovals", "Local"), chat.Messages.Last().Content);
+        Assert.Equal("true,ask", await SendAsync(vm, "js{say([setup.strict,state.mode].join())}js"));
+    }, AcpPeer.Service(strict: static () => { }));
+
+    [SkippableFact]
     public Task ARuleTheAgentCannotFollowStopsItsWorkAndSaysWhy() => WithPeerAsync(async (vm, data) =>
     {
         vm.PromptText = "js{say('Half'); await sleep(60000)}js";
@@ -1164,6 +1180,31 @@ public sealed class AcpAgentTests
             Assert.False(Chip("Notes").HasError);
             Assert.Contains("Lumi's runtime left it out", Chip("Left out").ErrorMessage);
         }, AcpPeer.Service(behavior, connectorHost: host), new() { Name = "Notes", ServerType = "remote", Url = "https://notes.test/mcp" }, new() { Name = "Left out", Command = "no-such-server" });
+    }
+
+    [SkippableFact]
+    public Task StoppingBeforeConnectorSignInDoesNotStrandAnUnsentSession()
+    {
+        var host = new SignInHost("Notes");
+        return WithPeerAsync(async (vm, data) =>
+        {
+            vm.AddDisplayHost();
+            vm.PromptText = "First";
+            var sending = vm.SendMessageCommand.ExecuteAsync(null);
+            await WaitFor(() => vm.StatusText == Loc.Get(nameof(Loc.Status_WaitingForConnectorSignIn), "Notes"));
+            var chat = Assert.Single(data.Chats);
+            var first = Assert.IsAssignableFrom<IAgentSession>(vm.CachedSession(chat.Id));
+            await vm.StopGenerationCommand.ExecuteAsync(null);
+            await sending;
+            Assert.Null(chat.RuntimeSessionId);
+            host.SignIn();
+            Assert.Equal("session/new", await SendAsync(vm, "js{say(setup.method)}js"));
+            await vm.AwaitPendingSessionReleaseAsync(chat.Id, CancellationToken.None);
+            var replacement = Assert.IsAssignableFrom<IAgentSession>(vm.CachedSession(chat.Id));
+            Assert.Equal(first.SessionId, replacement.SessionId);
+            Assert.True(replacement.IsConnected);
+            Assert.False(first.IsConnected);
+        }, AcpPeer.Service(connectorHost: host), new McpServer { Name = "Notes", ServerType = "remote", Url = "https://notes.test/mcp" });
     }
 
     [SkippableFact]

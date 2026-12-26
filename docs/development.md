@@ -253,6 +253,11 @@ the next message starts a new session with Lumi's own transcript. At app exit
 `AcpConnection` finishes closing the agents it started, including any still closing
 after a window went away.
 
+Claude's `Grep` and `Glob` can read a whole folder. A Never or Always ask rule for
+something inside it applies to the search too, since the CLI cannot exclude that path.
+A relative restriction can match anywhere under the starting folder. If a running
+CLI needs stricter startup settings to honor a new file rule, Lumi stops that turn.
+
 Three things about sub-agents differ from Copilot's. An agent written to have only
 some tools isn't offered as one, because nothing keeps a CLI's own tools from it. One
 that is done takes no further messages. What it leaves running, such as a server,
