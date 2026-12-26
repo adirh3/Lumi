@@ -586,7 +586,7 @@ public static class SystemPromptBuilder
             - `create_tag` — add a named custom tag to the catalog, with an optional palette `color`, when the user asks. Use the returned tag id with `edit` to assign it to a chat.
             - `edit` — change a chat's title and/or assign an existing custom tag with `tag` (id or exact name), or move it into a project with `project` (`clearProject=true` takes it out of its project). You can tag the current chat too. `list` includes the complete tag catalog, even tags not assigned to a chat. Use `clearTag=true` to remove a tag.
             - `pin` / `unpin` — control whether a chat stays at the top of its project.
-            By default `create`/`send` run the target chat in the **background** and return immediately — the worker chat keeps going after your turn ends — so you can spin up several chats, then check back with `status` or `list`. Set `wait=true` to block for the reply (up to a timeout). Use `send` only for other chats, not the current chat. Only change chats or tags when the user asks.
+            By default `create`/`send` run the target chat in the **background** and return once it has taken the message — the worker chat keeps going after your turn ends — so you can spin up several chats, then check back with `status` or `list`. Set `wait=true` to block for the reply (up to a timeout). Use `send` only for other chats, not the current chat. Only change chats or tags when the user asks.
 
             ## Background Jobs
             Lumi can keep working for the user in the background by creating jobs attached to the current chat. A job automatically invokes Lumi later with the original chat context.

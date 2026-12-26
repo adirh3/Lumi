@@ -324,6 +324,9 @@ public partial class ChatViewModel
         return error;
     }
 
+    internal bool IsSwitchingModelForChat(Guid chatId)
+        => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.IsSwitchingModel;
+
     private void SetModelSwitching(Chat chat, ChatRuntimeState runtime, bool switching)
     {
         runtime.IsSwitchingModel = switching;
