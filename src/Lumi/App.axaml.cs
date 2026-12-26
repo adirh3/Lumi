@@ -346,6 +346,13 @@ public partial class App : Application
             copilotService.SetSettingsProvider(
                 () => dataStore.Data.Settings, Lumi.Services.Byok.SecureKeyStoreFactory.Instance);
             _copilotService = copilotService;
+#if DEBUG
+            if (Program.AntigravityCopilotModel is { } antigravityModel)
+            {
+                var antigravityEndpoint = new Qa.CopilotGeminiEndpoint(copilotService, antigravityModel);
+                desktop.Exit += (_, _) => antigravityEndpoint.Dispose();
+            }
+#endif
 
             // Warm the login-shell PATH probe off the UI thread so GUI-launched macOS/Linux builds
             // resolve Homebrew/nvm tools without the first PATH consumer ever blocking. No-op on Windows.

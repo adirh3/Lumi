@@ -494,6 +494,8 @@ internal static class AppDataSnapshotFactory
             AgentId = source.AgentId,
             TagId = source.TagId,
             CopilotSessionId = source.CopilotSessionId,
+            AgentRuntimeId = source.AgentRuntimeId,
+            AgentSessionId = source.AgentSessionId,
             ApprovalMode = source.ApprovalMode,
             ApprovalRules = CloneApprovalRules(source.ApprovalRules),
             SandboxDisabled = source.SandboxDisabled,

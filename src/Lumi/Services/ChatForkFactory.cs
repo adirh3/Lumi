@@ -118,6 +118,7 @@ public static class ChatForkFactory
             SdkAgentName = source.SdkAgentName,
             WorktreePath = source.WorktreePath,
             LastModelUsed = source.LastModelUsed,
+            AgentRuntimeId = source.AgentRuntimeId,
             LastReasoningEffortUsed = source.LastReasoningEffortUsed,
             LastContextWindowTierUsed = source.LastContextWindowTierUsed,
             PlanContent = source.PlanContent,
@@ -129,7 +130,7 @@ public static class ChatForkFactory
             ForkedFromMessage = throughMessageId is not null,
 
             // Deliberately NOT copied:
-            // - CopilotSessionId: sharing a server session would make
+            // - CopilotSessionId / AgentSessionId: sharing a server session would make
             //   both chats write into the same conversation. The caller assigns a *forked* session
             //   id when the native fork succeeds; leaving it null opts into transcript replay.
             // - Token and context counters: they describe the source session's usage.

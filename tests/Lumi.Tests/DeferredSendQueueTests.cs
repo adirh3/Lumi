@@ -225,6 +225,32 @@ public sealed partial class DeferredSendQueueTests
         Assert.Null(host.Draft(chatId));
     }
 
+    /// <summary>An agent that has to be reached first, which takes until the test says so.</summary>
+    private sealed class FarAgent(Task reached) : AcpAgentTests.Recorder(AgentCapabilities.Unavailable), IAgentService
+    {
+        bool IAgentService.IsConnected => false;
+        Task IAgentService.ConnectAsync(CancellationToken ct) => reached;
+    }
+
+    [Fact]
+    public async Task Drain_WhenTheChatIsLeftWhileItsAgentIsReached_FlagsTheMessageAsUndelivered()
+    {
+        var reached = new TaskCompletionSource();
+        var chat = new Chat { Title = "deferred", LastModelUsed = "agent:far", AgentRuntimeId = "far" };
+        using var host = new DeferredSendHost(new ChatViewModel(new VoiceInputService(), DeferredSendHost.CreateStore(chat), TestCopilot.Shared,
+            agentRuntimes: new AgentRuntimeRegistry(TestCopilot.Shared, new AgentRuntime("far", "Far", new FarAgent(reached.Task)))) { CurrentChat = chat }, chat);
+        host.QueuePrompt("sent while busy");
+
+        var draining = host.DrainAsync();
+        Assert.False(draining.IsCompleted);
+        host.ViewModel.CurrentChat = null;
+        reached.SetResult();
+        await draining;
+
+        Assert.Equal(MessageSteerState.Failed, Assert.Single(chat.Messages).SteerDelivery);
+        Assert.Null(host.ViewModel.CurrentChat);
+    }
+
     [Fact]
     public void QueueBusySendPrompt_ForAChatThatIsNotOnScreen_StillRecordsTheMessage()
     {
@@ -1127,7 +1153,7 @@ public sealed partial class DeferredSendQueueTests
                 // Queued behind work the chat is finishing, the message has no turn yet.
                 Assert.False(turnStarted);
                 Assert.Equal(sessionId, host.Chat.CopilotSessionId);
-                Assert.True(host.HasCachedSession(rpc.Session));
+                Assert.Same(rpc.Agent, host.CachedSession);
                 Assert.Equal(0, rpc.DestroyCount);
                 Assert.Equal(0, rpc.SendCount);
                 Assert.False(lifetime.IsCancellationRequested);
@@ -1369,7 +1395,7 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(0, rpc.BatchMessageCount);
         Assert.False(rpc.DrainPaused);
         Assert.Single(host.Chat.Messages);
-        Assert.Same(rpc.Session, host.CachedSession);
+        Assert.Same(rpc.Agent, host.CachedSession);
 
         Assert.Null(await host.ViewModel.TrySetChatPausedAsync(host.Chat, true));
         Assert.True(host.Chat.PauseNeedsContinuation);
@@ -1920,6 +1946,19 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(0, rpc.BatchMessageCount);
     }
 
+    private static async Task SeedSessionAsync(IAgentSession session, string prompt)
+    {
+        var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? answer = null;
+        using var replies = session.On<AssistantMessageEvent>(message => answer = message.Data.Content);
+        using var completion = session.On<SessionIdleEvent>(_ => idle.TrySetResult());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await session.SendAsync(new MessageOptions { Prompt = prompt }, timeout.Token);
+        await idle.Task.WaitAsync(timeout.Token);
+        Assert.Equal("LOOPBACK_OK", answer);
+        Dispatcher.UIThread.RunJobs();
+    }
+
     [Fact]
     public async Task ResumingPausedChatAppliesPendingAccountChangesWithoutReplacingItsSession()
     {
@@ -1931,16 +1970,14 @@ public sealed partial class DeferredSendQueueTests
             using var inference = new ByokSubagentIntegrationTests.LoopbackResponsesServer();
             var model = AddOwnAccount(host);
             host.DataStore.Data.Settings.UseBYOKOnly = true;
+            host.DataStore.Data.Settings.SuggestFollowUps = false;
             host.DataStore.Data.Settings.ByokEndpoints.Single().BaseUrl = inference.BaseUrl;
             host.DataStore.Data.Settings.ByokEndpoints.Single().WireApi = "responses";
             host.Chat.LastModelUsed = model;
             host.ViewModel.ApplyModelSelection(model, reasoningEffort: null);
             Assert.True(await host.ViewModel.EnsureSessionAsync(host.Chat, CancellationToken.None));
             var original = host.CachedSession!;
-            var seed = await original.SendAndWaitAsync(new MessageOptions { Prompt = "Seed the test session." },
-                TimeSpan.FromSeconds(15));
-            Assert.Equal("LOOPBACK_OK", seed?.Data.Content);
-            Dispatcher.UIThread.RunJobs();
+            await SeedSessionAsync(original, "Seed the test session.");
 
             host.Chat.PauseNeedsContinuation = true;
             host.ViewModel.SetChatPaused(host.Chat, true);
@@ -1968,7 +2005,7 @@ public sealed partial class DeferredSendQueueTests
         await rpc.CapiDisabled.Task.WaitAsync(TimeSpan.FromSeconds(5));
         await rpc.QueueItemRemoved.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(0, rpc.AbortCount);
-        Assert.Same(rpc.Session, host.CachedSession);
+        Assert.Same(rpc.Agent, host.CachedSession);
         Assert.Null(host.Runtime.PendingModelSwitch);
         Assert.Equal(RemoteModelSwitchState.None, host.ViewModel.GetModelSwitchState(host.Chat));
         Assert.Empty(rpc.QueuedModelSwitches);
@@ -1985,6 +2022,7 @@ public sealed partial class DeferredSendQueueTests
             using var inference = new ByokSubagentIntegrationTests.LoopbackResponsesServer();
             var modelToken = AddOwnAccount(host);
             host.DataStore.Data.Settings.UseBYOKOnly = true;
+            host.DataStore.Data.Settings.SuggestFollowUps = false;
             var endpoint = host.DataStore.Data.Settings.ByokEndpoints.Single();
             endpoint.BaseUrl = inference.BaseUrl;
             endpoint.WireApi = "responses";
@@ -1994,10 +2032,7 @@ public sealed partial class DeferredSendQueueTests
             // Open a real tracked session and persist its state on the runtime.
             Assert.True(await host.ViewModel.EnsureSessionAsync(host.Chat, CancellationToken.None));
             var original = host.CachedSession!;
-            var seed = await original.SendAndWaitAsync(
-                new MessageOptions { Prompt = "Seed skipped-model refresh test." }, TimeSpan.FromSeconds(15));
-            Assert.Equal("LOOPBACK_OK", seed?.Data.Content);
-            Dispatcher.UIThread.RunJobs();
+            await SeedSessionAsync(original, "Seed skipped-model refresh test.");
 
             // Simulate the BYOK model having been skipped when the session originally opened.
             host.Runtime.RegisteredByokModelIds = new HashSet<string>(StringComparer.Ordinal);
@@ -2028,11 +2063,11 @@ public sealed partial class DeferredSendQueueTests
         host.Chat.LastModelUsed = model;
         host.ViewModel.ApplyModelSelection(model, reasoningEffort: null);
 
-        await host.ViewModel.RefreshChatCopilotUsageAsync(host.Chat, rpc.Session);
+        await host.ViewModel.RefreshChatCopilotUsageAsync(host.Chat, rpc.Agent);
         Assert.Null(host.Chat.CopilotCreditUsage);
 
         rpc.ReportedCopilotNanoAiu = 750_000_000;
-        await host.ViewModel.RefreshChatCopilotUsageAsync(host.Chat, rpc.Session);
+        await host.ViewModel.RefreshChatCopilotUsageAsync(host.Chat, rpc.Agent);
         Assert.Equal(750_000_000, host.Chat.CopilotCreditUsage?.ReportedNanoAiu);
     }
 
@@ -3634,6 +3669,50 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    /// <summary>Copilot's events arrive on the thread that opened the session, which in the app is the UI thread. Other agents' don't.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatASubagentSaid_ShowsOnceOnItsPage(bool onUiThread)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            using var host = DeferredSendHost.Create();
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            host.MarkRuntimeBusy();
+
+            async Task EmitAsync(SessionEvent evt)
+            {
+                evt.AgentId = "helper";
+                if (onUiThread)
+                    rpc.Emit(evt);
+                else
+                    await Task.Run(() => rpc.Emit(evt));
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            await EmitAsync(new SubagentStartedEvent
+            {
+                Data = new SubagentStartedData { ToolCallId = "helper-call", AgentName = "explore", AgentDisplayName = "Helper", AgentDescription = "Helps" }
+            });
+            await EmitAsync(new AssistantReasoningDeltaEvent { Data = new AssistantReasoningDeltaData { ReasoningId = "thought", DeltaContent = "Checking first." } });
+            await EmitAsync(new AssistantReasoningEvent { Data = new AssistantReasoningData { ReasoningId = "thought", Content = "Checking first." } });
+            await EmitAsync(new AssistantMessageDeltaEvent { Data = new AssistantMessageDeltaData { MessageId = "report", DeltaContent = "Helper ready." } });
+            await EmitAsync(new AssistantMessageEvent { Data = new AssistantMessageData { MessageId = "report", Content = "Helper ready." } });
+            await EmitAsync(new SubagentCompletedEvent
+            {
+                Data = new SubagentCompletedData { ToolCallId = "helper-call", AgentName = "explore", AgentDisplayName = "Helper" }
+            });
+
+            host.ViewModel.SelectedSubagentRun = Assert.Single(host.ViewModel.SubagentRuns);
+            var shown = host.ViewModel.SubagentRunTurns.SelectMany(static turn => turn.Items).ToList();
+            Assert.Equal("Helper ready.", Assert.Single(shown.OfType<AssistantMessageItem>()).Content);
+            Assert.Equal("Checking first.", Assert.Single(shown.OfType<ReasoningItem>()).Content);
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData("Removed 1 image from the model request to stay within the 50-image request limit. User-provided images were prioritized over tool-generated images, with newer messages kept first.", null)]
     [InlineData("Removed 12 images from the model request to stay within the 100-image request limit.", "")]
@@ -4402,8 +4481,8 @@ public sealed partial class DeferredSendQueueTests
             Assert.False(host.HasConfigurationConflict());
             Assert.True(host.ConsumeSessionRefresh());
             Assert.Equal(rpc.Session.SessionId, host.Chat.CopilotSessionId);
-            Assert.Same(rpc.Session, host.SessionPendingResume());
-            Assert.False(host.HasCachedSession(rpc.Session));
+            Assert.Same(rpc.Agent, host.SessionPendingResume());
+            Assert.NotSame(rpc.Agent, host.CachedSession);
             Assert.False(backgroundLifetime.IsCancellationRequested);
             Assert.True(host.Runtime.IsSessionActive);
             Assert.True(host.Runtime.HasPendingBackgroundWork);
@@ -6004,12 +6083,10 @@ public sealed partial class DeferredSendQueueTests
         public bool ConsumeSessionRefresh()
             => (bool)Invoke("ConsumePendingSessionInvalidation", Chat)!;
 
-        public CopilotSession? SessionPendingResume()
-            => GetField<Dictionary<Guid, CopilotSession>>("_sessionsPendingResume").GetValueOrDefault(Chat.Id);
+        public IAgentSession? SessionPendingResume()
+            => GetField<Dictionary<Guid, IAgentSession>>("_sessionsPendingResume").GetValueOrDefault(Chat.Id);
 
-        public bool HasCachedSession(CopilotSession session)
-            => GetField<Dictionary<Guid, CopilotSession>>("_sessionCache").GetValueOrDefault(Chat.Id) == session;
-        public CopilotSession? CachedSession => GetField<Dictionary<Guid, CopilotSession>>("_sessionCache").GetValueOrDefault(Chat.Id);
+        public IAgentSession? CachedSession => ViewModel.CachedSession(Chat.Id);
 
         public Task<bool> TryStopManualCompactionAsync()
             => (Task<bool>)Invoke("TryStopManualContextCompactionAsync", Chat)!;
@@ -6163,14 +6240,13 @@ public sealed partial class DeferredSendQueueTests
         public void AttachSession(AbortRpc rpc, bool subscribe = false)
         {
             Chat.CopilotSessionId = rpc.Session.SessionId;
-            GetField<Dictionary<Guid, CopilotSession>>("_sessionCache")[Chat.Id] = rpc.Session;
-            SetField("_activeSession", rpc.Session);
+            TestCopilot.CacheSession(ViewModel, Chat.Id, rpc.Agent, displayed: true);
             if (subscribe)
-                Invoke("SubscribeToSession", rpc.Session, Chat, Environment.CurrentDirectory, null);
+                Invoke("SubscribeToSession", rpc.Agent, Chat, Environment.CurrentDirectory, null);
         }
 
         /// <summary>What setting up another chat's session does to the displayed session pointer until it ends.</summary>
-        public void PointDisplayedSessionAt(AbortRpc rpc) => SetField("_activeSession", rpc.Session);
+        public void PointDisplayedSessionAt(AbortRpc rpc) => SetField("_activeSession", rpc.Agent);
 
         public void RestoreDisplayedSession() => Invoke("RestoreDisplayedSessionFromCache");
 
@@ -6287,6 +6363,8 @@ public sealed partial class DeferredSendQueueTests
         }
 
         public CopilotSession Session { get; }
+        private IAgentSession? _agent;
+        public IAgentSession Agent => _agent ??= TestCopilot.Shared.AttachSession(Session);
         public AbortResult Result { get; init; } = new() { Success = true };
         public TaskCompletionSource<AbortResult>? AbortReply { get; init; }
         public TaskCompletionSource AbortReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

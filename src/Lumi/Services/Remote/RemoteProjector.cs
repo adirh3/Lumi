@@ -1040,7 +1040,11 @@ internal static class RemoteProjector
             SuggestFollowUps = settings.SuggestFollowUps,
             UseByokOnly = settings.UseBYOKOnly,
             AvailableModels = models.ToList(),
+            // An agent lists its models only once asked, so what was picked before that is named here too: its chats' own
+            // models, and the agent itself.
             ModelDisplayNames = models
+                .Union(models.Where(AgentRuntimeRegistry.IsAgentModel).Select(static model => AgentRuntimeRegistry.Prefix + AgentRuntimeRegistry.RuntimeId(model)))
+                .Union(dataStore.Data.Chats.Select(chat => chat.LastModelUsed).OfType<string>().Where(AgentRuntimeRegistry.IsAgentModel))
                 .Select(model => $"{model}={ChatViewModel.FormatModelDisplay(model) ?? model}")
                 .ToList(),
             ModelReasoningEfforts = BuildReasoningEffortMap(models, chatVm),
@@ -1054,7 +1058,7 @@ internal static class RemoteProjector
                 ? []
                 : models.Select(model =>
                 {
-                    var effort = chatVm.NormalizeReasoningEffortFor(model, settings.ReasoningEffort);
+                    var effort = chatVm.DefaultReasoningEffortFor(model);
                     var tier = chatVm.NormalizeContextWindowTierFor(model, settings.ContextWindowTier);
                     return new RemoteModelDefaults
                     {
@@ -1082,7 +1086,7 @@ internal static class RemoteProjector
             SelectionAliases = option.SelectionAliases.ToList(),
             DisplayName = BoundOptional(option.DisplayName, RemoteProtocol.MobileMetadataTextLimit),
             ProviderName = BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit),
-            Account = ByokConfigHelper.IsByokModel(option.Id)
+            Account = ByokConfigHelper.IsByokModel(option.Id) || AgentRuntimeRegistry.IsAgentModel(option.Id)
                 || (CopilotAccountSelection.IsQualified(option.Id)
                     && !string.Equals(option.ProviderName, Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal))
                 ? BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit)

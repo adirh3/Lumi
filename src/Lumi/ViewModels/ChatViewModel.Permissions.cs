@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows.Input;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
@@ -81,6 +82,10 @@ public partial class ChatViewModel : IApprovalsWaiting
             return (draft, ApprovalModeSource.Chat);
         return ApprovalPolicy.ResolveMode(chat, ApprovalProject(chat), _dataStore.Data.Settings);
     }
+
+    /// <summary>A chat that needs the command sandbox can only run where there is one.</summary>
+    private bool CanSandbox(Chat? chat, AgentCapabilities capabilities) => capabilities.HasSandbox
+        || !SandboxPolicy.IsActive(_dataStore.Data.Settings, ApprovalProject(chat), IsSandboxTurnedOff(chat));
 
     public ApprovalMode CurrentApprovalMode => ResolveApprovalMode(CurrentChat).Mode;
     public ApprovalModeOption CurrentApprovalModeOption
@@ -166,6 +171,8 @@ public partial class ChatViewModel : IApprovalsWaiting
 
     internal void NotifyPermissionPropertiesChanged()
     {
+        if (AgentRuntimeRegistry.IsAgentModel(SelectedModel))
+            OnPropertyChanged(nameof(AgentNotice));
         OnPropertyChanged(nameof(CurrentApprovalMode));
         OnPropertyChanged(nameof(CurrentApprovalModeOption));
         OnPropertyChanged(nameof(IsFullAccessMode));
@@ -190,8 +197,28 @@ public partial class ChatViewModel : IApprovalsWaiting
     /// <summary>The chat's live session, if it has one, takes on the approvals and sandbox the chat has now.</summary>
     internal void ApplyPoliciesToLiveSession(Chat chat)
     {
+        if (CachedSession(chat.Id) is { } session && !CanSandbox(chat, session.Capabilities))
+        {
+            _ = StopIncompatibleSessionAsync(chat, session);
+            return;
+        }
         _ = ApplyApprovalPolicyAsync(chat);
         _ = ApplySandboxPolicyAsync(chat);
+    }
+
+    private async Task StopIncompatibleSessionAsync(Chat chat, IAgentSession session)
+    {
+        // Stop also retires any pending question/approval. Do not reconnect just to abort,
+        // or release a replacement that opened while the old turn acknowledged cancellation.
+        if (IsChatRuntimeActive(chat.Id))
+        {
+            var error = await StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed: true,
+                preservePause: false, resumeForAbort: false);
+            if (error is not null)
+                ApplyStopError(chat.Id, error);
+        }
+        if (ReferenceEquals(CachedSession(chat.Id), session))
+            ReleaseAttachedSession(chat.Id);
     }
 
     // ── Native application ──────────────────────────────
@@ -211,6 +238,19 @@ public partial class ChatViewModel : IApprovalsWaiting
     private ManagedSettings? BuildApprovalAskLayer(Chat chat, McpSessionPlan plan)
         => ApprovalPolicy.BuildAskLayer(EffectiveApprovalRules(chat), plan.ResolveRuntimeKey);
 
+    /// <summary>
+    /// The native mode for the chat's. Auto-review's reviewer is a Copilot request, which "Use only your own accounts" rules
+    /// out, or the agent's own, which may not know the chat's rules.
+    /// </summary>
+    private PermissionMode NativeApprovalMode(Chat chat, AgentCapabilities capabilities) => ApprovalPolicy.ToNativeMode(
+        ResolveApprovalMode(chat).Mode, withoutReviewer: _dataStore.Data.Settings.UseBYOKOnly
+            || !capabilities.ReviewerFollowsRules && EffectiveApprovalRules(chat).Any(static rule => rule.Action != ApprovalRuleAction.Allow));
+
+    /// <summary>Always-ask rules are fixed for a session's life, so it can have others than the chat has by now.</summary>
+    private bool HasCurrentAskLayer(Chat chat)
+        => !_sessionAskLayers.TryGetValue(chat.Id, out var applied) || applied == ApprovalPolicy.AskLayerSignature(
+            _sessionMcpPlans.TryGetValue(chat.Id, out var plan) ? BuildApprovalAskLayer(chat, plan) : null);
+
     private Func<PermissionRequest, PermissionInvocation, Task<PermissionDecision>> BuildApprovalHandler(Chat chat)
         => SessionConfigBuilder.BuildPermissionHandler(() => ResolveApprovalMode(chat).Mode);
 
@@ -218,13 +258,11 @@ public partial class ChatViewModel : IApprovalsWaiting
     /// Installs the chat's mode and rules on a session. A stricter mode that cannot be installed
     /// fails the session rather than let it act with more freedom than the user chose.
     /// </summary>
-    internal async Task PrepareSessionPermissionsAsync(CopilotSession session, Chat chat, ManagedSettings? askLayer, CancellationToken ct)
+    internal async Task PrepareSessionPermissionsAsync(IAgentSession session, Chat chat, ManagedSettings? askLayer, CancellationToken ct)
     {
         try
         {
-            var bridge = await session.Rpc.Permissions.SetRequiredAsync(true, cancellationToken: ct);
-            if (!bridge.Success)
-                throw new InvalidOperationException(Loc.Get("Approval_PolicyNotApplied"));
+            await session.RequirePermissionsAsync(ct);
             await ApplyNativeApprovalPolicyAsync(session, chat, ct);
             _sessionAskLayers[chat.Id] = ApprovalPolicy.AskLayerSignature(askLayer);
         }
@@ -236,11 +274,11 @@ public partial class ChatViewModel : IApprovalsWaiting
         }
     }
 
-    private async Task ApplyNativeApprovalPolicyAsync(CopilotSession session, Chat chat, CancellationToken ct)
+    private async Task ApplyNativeApprovalPolicyAsync(IAgentSession session, Chat chat, CancellationToken ct)
     {
         var mode = ResolveApprovalMode(chat).Mode;
-        var native = ApprovalPolicy.ToNativeMode(mode, _dataStore.Data.Settings.UseBYOKOnly);
-        var result = await session.Rpc.Permissions.SetModeAsync(native, cancellationToken: ct);
+        var native = NativeApprovalMode(chat, session.Capabilities);
+        var result = await session.SetPermissionModeAsync(native, ct);
         if (!result.Success || result.Mode != native)
         {
             // Full access keeps working through the approving handler, exactly as before modes existed.
@@ -254,26 +292,17 @@ public partial class ChatViewModel : IApprovalsWaiting
 
         // "Allow for this chat" answers live apart from the rules. Each is also saved as a rule and
         // installed below, so clearing them first is what makes a forgotten one stop applying.
-        var reset = await session.Rpc.Permissions.ResetSessionApprovalsAsync(includeLocation: false, ct);
-        if (!reset.Success)
-            throw new InvalidOperationException(Loc.Get("Approval_PolicyNotApplied"));
-
+        await session.ResetApprovalsAsync(ct);
         var rules = ApprovalPolicy.BuildSessionRules(EffectiveApprovalRules(chat), ConnectorKeys(chat.Id));
-        var configured = await session.Rpc.Permissions.ConfigureAsync(
-            approveAllToolPermissionRequests: mode == ApprovalMode.FullAccess ? null : false,
-            // Copilot's own apps read files without asking in every mode; Lumi matches them.
-            approveAllReadPermissionRequests: chat.LocalApiKeyId is null,
-            rules: rules,
-            cancellationToken: ct);
-        if (!configured.Success)
-            throw new InvalidOperationException(Loc.Get("Approval_PolicyNotApplied"));
+        // Copilot's own apps read files without asking in every mode; Lumi matches them.
+        await session.ConfigurePermissionsAsync(mode == ApprovalMode.FullAccess, chat.LocalApiKeyId is null, rules, ct);
     }
 
     /// <summary>Applies a changed mode or rule to the chat's live session, if it has one.</summary>
     internal async Task ApplyApprovalPolicyAsync(Chat chat)
     {
         NotifyPermissionPropertiesChanged();
-        if (!_sessionCache.TryGetValue(chat.Id, out var session))
+        if (CachedSession(chat.Id) is not { } session)
             return;
         try
         {
@@ -282,15 +311,18 @@ public partial class ChatViewModel : IApprovalsWaiting
         catch (Exception error) when (!_isDisposed)
         {
             Trace.TraceWarning("[Approvals] Live update failed for chat {0}: {1}", chat.Id, error.Message);
-            // The next turn rebuilds the session with the policy instead.
-            ReleaseSessionResources(chat.Id, cancelActiveRequest: false);
+            if (!ReferenceEquals(CachedSession(chat.Id), session))
+                return; // Another session took the chat over, with the approvals it has now.
+            // It can't go on under a policy it didn't take. The next turn opens a session with it, or says why not.
+            var wasWorking = IsChatRuntimeActive(chat.Id);
+            await StopIncompatibleSessionAsync(chat, session);
+            if (wasWorking)
+                // The stop still has the unfinished reply to write.
+                Dispatcher.UIThread.Post(() => AppendSendBlockedMessage(chat, error.Message));
             return;
         }
 
-        // Always-ask rules are part of the session's startup layer, so a change rebuilds it.
-        var askLayer = _sessionMcpPlans.TryGetValue(chat.Id, out var plan) ? BuildApprovalAskLayer(chat, plan) : null;
-        if (_sessionAskLayers.TryGetValue(chat.Id, out var current)
-            && !string.Equals(current, ApprovalPolicy.AskLayerSignature(askLayer), StringComparison.Ordinal))
+        if (!HasCurrentAskLayer(chat))
             InvalidateSessionConfiguration(chat);
     }
 
@@ -335,8 +367,8 @@ public partial class ChatViewModel : IApprovalsWaiting
             _transcriptBuilder.AddApprovalToTranscript(request);
     }
 
-    private bool IsPermissionSessionCurrent(Guid chatId, CopilotSession session)
-        => !_isDisposed && _sessionCache.TryGetValue(chatId, out var current) && ReferenceEquals(current, session);
+    private bool IsPermissionSessionCurrent(Guid chatId, IAgentSession session)
+        => !_isDisposed && ReferenceEquals(CachedSession(chatId), session);
 
     private static PermissionDecisionContext DecisionContext(
         PermissionDecisionSource source, PermissionDecisionOutcome outcome, PermissionResponseCapability capability) => new()
@@ -348,7 +380,7 @@ public partial class ChatViewModel : IApprovalsWaiting
     };
 
     /// <summary>A native <c>permission.requested</c> event for the chat's live session.</summary>
-    private void PresentNativePermissionRequest(Chat chat, CopilotSession session, PermissionRequestedData data)
+    private void PresentNativePermissionRequest(Chat chat, IAgentSession session, PermissionRequestedData data)
     {
         if (data.ResolvedByHook == true || !IsPermissionSessionCurrent(chat.Id, session))
             return;
@@ -369,16 +401,16 @@ public partial class ChatViewModel : IApprovalsWaiting
     }
 
     /// <summary>Answers one pending request in its own session: false when that session moved on or the runtime no longer has it.</summary>
-    private NativeApprovalDecider NativeDecider(Chat chat, CopilotSession session, string requestId)
+    private NativeApprovalDecider NativeDecider(Chat chat, IAgentSession session, string requestId)
         => async (decision, context, ct) => IsPermissionSessionCurrent(chat.Id, session)
-            && (await session.Rpc.Permissions.HandlePendingPermissionRequestAsync(requestId, decision, context, ct)).Success;
+            && await session.DecidePermissionAsync(requestId, decision, context, ct);
 
     /// <summary>Settles one pending sandbox escape in its own session's sandbox.</summary>
-    private NativeSandboxDecider NativeSandbox(Chat chat, CopilotSession session, string requestId)
+    private NativeSandboxDecider NativeSandbox(Chat chat, IAgentSession session, string requestId)
         => async (answer, context, ct) => IsPermissionSessionCurrent(chat.Id, session) && answer switch
         {
-            SandboxAnswer.GrantPath => (await session.Rpc.Sandbox.GrantPathForRequestAsync(requestId, context, ct)).Success,
-            _ => (await session.Rpc.Sandbox.DisableForSessionAsync(requestId, context, ct)).Success
+            SandboxAnswer.GrantPath => await session.GrantPathAsync(requestId, context, ct),
+            _ => await session.DisableSandboxAsync(requestId, context, ct)
         };
 
     /// <summary>
@@ -542,7 +574,7 @@ public partial class ChatViewModel : IApprovalsWaiting
     }
 
     /// <summary>The runtime settled a request: answered here, by another client, or cancelled by a stop.</summary>
-    private void OnNativePermissionCompleted(Chat chat, CopilotSession session, PermissionCompletedData data)
+    private void OnNativePermissionCompleted(Chat chat, IAgentSession session, PermissionCompletedData data)
     {
         if (!IsPermissionSessionCurrent(chat.Id, session)
             || !_permissionRequests.TryGetValue((chat.Id, session.SessionId, data.RequestId), out var card)
@@ -566,11 +598,11 @@ public partial class ChatViewModel : IApprovalsWaiting
     }
 
     /// <summary>Requests a resumed session was still waiting on, rebuilt from its own event history.</summary>
-    private async Task RestorePendingPermissionsAsync(CopilotSession session, Chat chat, CancellationToken ct)
+    private async Task RestorePendingPermissionsAsync(IAgentSession session, Chat chat, CancellationToken ct)
     {
         try
         {
-            var pending = await session.Rpc.Permissions.PendingRequestsAsync(ct);
+            var pending = await session.PendingPermissionsAsync(ct);
             // A file read's or write's escape is only on its full request, which the session's history keeps.
             var history = pending.Items.Any(SandboxEscape.NeedsHistory) ? await session.GetEventsAsync(ct) : null;
             var requests = pending.Items.Select(request => (Request: request, Escape: SandboxEscape.OfPending(request, history))).ToList();

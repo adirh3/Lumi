@@ -515,6 +515,15 @@ public class ChatMessage
         })]
     };
 
+    // An edit must not change a message that is still visible and may be saved before the resend
+    // is accepted. Keep its position so the cut also works for a message outside the live tail.
+    internal ChatMessage CloneForEdit()
+    {
+        var copy = Clone();
+        copy.StorageSeq = StorageSeq;
+        return copy;
+    }
+
     /// <summary>Stamps the tool call's start instant. Idempotent: a replayed or duplicated start
     /// event keeps the original stamp so the measured duration stays honest.</summary>
     public void MarkToolStarted(DateTimeOffset startedAt) => ToolStartedAt ??= startedAt;
@@ -1238,6 +1247,25 @@ public class Chat : INotifyPropertyChanged, IChatRow
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarDetails)));
     }
 
+    // Older chats (and BYOK) belong to Copilot. Never resume an external ID on that runtime.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentRuntimeId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentSessionId { get; set; }
+
+    internal string? RuntimeSessionId
+    {
+        get => AgentRuntimeId is null ? CopilotSessionId : AgentSessionId;
+        set
+        {
+            if (AgentRuntimeId is null)
+                CopilotSessionId = value;
+            else
+                AgentSessionId = value;
+        }
+    }
+
     public string? CopilotSessionId
     {
         get => _copilotSessionId;
@@ -1493,8 +1521,19 @@ public class Chat : INotifyPropertyChanged, IChatRow
     [JsonIgnore]
     public bool ShowRunningIndicator => IsRunning && !IsPaused;
 
+    internal bool? RuntimeCanPause
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+        }
+    }
+
     [JsonIgnore]
-    public bool CanPause => (IsRunning || IsSessionActive) && !IsPaused;
+    public bool CanPause => (RuntimeCanPause ?? AgentRuntimeId is null) && (IsRunning || IsSessionActive) && !IsPaused;
 
     /// <summary>Runtime-only: the assistant is blocked on a question it asked the user.</summary>
     [JsonIgnore]

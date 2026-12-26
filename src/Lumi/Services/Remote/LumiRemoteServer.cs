@@ -361,7 +361,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         _hub = new RemoteEventHub(
             _dataStore,
             _main,
-            () => _main.ChatVM.AvailableModels.ToList(),
+            () => _main.ChatVM.NewChatModels,
             instanceId);
         RefreshDiscovery();
         lock (_tailscaleAddressGate)
@@ -1282,7 +1282,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     {
         var scoped = context.Request.QueryValue("scoped") == "true";
         var snapshot = await Dispatcher.UIThread.InvokeAsync(() =>
-            RemoteProjector.BuildSnapshot(_dataStore, _main, _main.ChatVM.AvailableModels.ToList(),
+            RemoteProjector.BuildSnapshot(_dataStore, _main, _main.ChatVM.NewChatModels,
                 includeChatList: !scoped || context.Request.QueryValue("chats") == "true",
                 scoped: scoped,
                 includeLaunchpad: context.Request.QueryValue("launchpad") == "true",
@@ -3261,14 +3261,19 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
 
         var subscription = ReadEventSubscription(context.Request);
         var snapshot = await Dispatcher.UIThread.InvokeAsync(() =>
-            RemoteProjector.BuildSnapshot(
+        {
+            // What the phone's new chat can start on, as when the composer's picker opens here. News of it follows on the stream.
+            if (subscription.IncludeLaunchpad)
+                _ = _main.ChatVM.RefreshAgentModelsAsync();
+            return RemoteProjector.BuildSnapshot(
                 _dataStore,
                 _main,
-                _main.ChatVM.AvailableModels.ToList(),
+                _main.ChatVM.NewChatModels,
                 includeChatList: !subscription.ScopedPayloads || subscription.IncludeChatList,
                 scoped: subscription.ScopedPayloads,
                 includeLaunchpad: subscription.IncludeLaunchpad,
-                libraryCatalogOnly: subscription.ScopedPayloads && !subscription.IncludeLibrary));
+                libraryCatalogOnly: subscription.ScopedPayloads && !subscription.IncludeLibrary);
+        });
         RemoteContentVersions.ApplySectionVersions(
             snapshot,
             RemoteProtocol.SnapshotSections.ParseKnown(context.Request.QueryValue("known")));

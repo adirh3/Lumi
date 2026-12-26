@@ -840,6 +840,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
         _newStarter = _owner.GetLaunchpadDraftSetup() is { } draft ? RecipeOf(draft) : LaunchpadSetupSpec.JustChat;
         _newStarterIcon = null;
         ShowNewStarter(fresh: true);
+        _ = _owner.RefreshAgentModelsAsync();
     }
 
     /// <summary>Shows the new starter in its card as it is so far; <paramref name="fresh"/> starts the card on it.</summary>
@@ -1021,6 +1022,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
     {
         ShowEditor(item);
         EditorRequested?.Invoke(item);
+        _ = _owner.RefreshAgentModelsAsync();
     }
 
     private void ShowEditor(LaunchpadSetupItem item)
@@ -1042,7 +1044,8 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
             Editor.Show(item, placeBadge, [], [], []);
         }
 
-        _editorLook = item.Look;
+        // The card also lists the models.
+        _editorLook = (item.Look, _owner.ModelCatalogVersion);
     }
 
     /// <summary>
@@ -1062,9 +1065,10 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
                         change(spec.Place);
                 }),
         ];
-        foreach (var option in _owner.CreateModelOptions(_owner.AvailableModels))
+        foreach (var option in _owner.CreateModelOptions(_owner.NewChatModels))
         {
-            models.Add(new LaunchpadModelChoice(option.Id, option.DisplayName, "", IsModelOf(option, model), () =>
+            var agent = AgentRuntimeRegistry.IsAgentModel(option.Id) ? option.ProviderName : null;
+            models.Add(new LaunchpadModelChoice(option.Id, option.DisplayName, agent ?? "", IsModelOf(option, model), () =>
             {
                 var spec = current();
                 if (!IsModelOf(option, spec.ModelId))
@@ -1459,7 +1463,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
             return;
         }
 
-        if (!ReferenceEquals(next, target) || !Equals(next.Look, _editorLook))
+        if (!ReferenceEquals(next, target) || !Equals((next.Look, _owner.ModelCatalogVersion), _editorLook))
             ShowEditor(next);
         if (focusName)
             Editor.RequestNameFocus();
@@ -1470,7 +1474,8 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
     {
         var models = owner.AvailableModels.ToHashSet(StringComparer.Ordinal);
         var catalogKnown = owner.IsModelCatalogKnown;
-        return (model, effort) => string.IsNullOrWhiteSpace(model) || (catalogKnown && !models.Contains(model))
+        return (model, effort) => string.IsNullOrWhiteSpace(model) || (AgentRuntimeRegistry.IsAgentModel(model)
+                ? !owner.OffersAgentModel(model) : catalogKnown && !models.Contains(model))
             ? (null, null)
             : (model, owner.ResolveReasoningEffortForModel(effort, model));
     }

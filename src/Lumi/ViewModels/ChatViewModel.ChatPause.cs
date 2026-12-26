@@ -53,21 +53,67 @@ public partial class ChatViewModel : IContinuation
     };
 
     private async Task SendPauseAwareAsync(
-        Chat chat, CopilotSession session, MessageOptions options, CancellationToken cancellationToken,
+        Chat chat, IAgentSession agent, MessageOptions options, CancellationToken cancellationToken,
         bool useStoredModelOptions = false, Action? validateBeforeSubmit = null,
-        ChatRunOptions runOptions = ChatRunOptions.None)
+        ChatRunOptions runOptions = ChatRunOptions.None, ChatMessage? startingMessage = null)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
-        MessageOptions prepared;
+        try
+        {
+            options = await PrepareTurnAsync(chat, runtime, agent, options,
+                startingMessage, useStoredModelOptions, runOptions, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Policy may have changed since setup, including while the model was being selected.
+            var model = runtime.ActiveModelId ?? ResolveSelectedModelForChat(chat);
+            if (IsModelBlockedByByokOnlyFlag(model))
+                throw new InvalidOperationException(Loc.Byok_Error_ByokOnly);
+            if (RuntimeBlockReason(chat, model, runOptions) is { } reason)
+                throw new InvalidOperationException(reason);
+            validateBeforeSubmit?.Invoke();
+            runtime.LastSessionActivityUtc = DateTimeOffset.UtcNow;
+
+            // A new session can still be empty after a failed model/effort change. Keep the replay
+            // pending until submission; after this boundary a lost response is not safe to replay.
+            if (chat.RuntimeSessionId is null)
+            {
+                chat.RuntimeSessionId = agent.SessionId;
+                QueueSaveChatIndex(chat);
+            }
+            var configuration = agent.ModelOptions;
+            await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
+            if (agent.ModelOptions != configuration)
+                UpdateAgentOptions(runtime, agent);
+        }
+        catch when (ReferenceEquals(CachedSession(chat.Id), agent) && (!agent.IsConnected || chat.RuntimeSessionId is null))
+        {
+            CancelPermissionRequests(chat.Id);
+            MarkToolsStopped(chat, EmptyRunningBackgroundShells);
+            InvalidateLocalSessionCache(chat);
+            throw;
+        }
+    }
+
+    private async Task<MessageOptions> PrepareTurnAsync(
+        Chat chat, ChatRuntimeState runtime, IAgentSession session, MessageOptions options, ChatMessage? startingMessage,
+        bool useStoredModelOptions, ChatRunOptions runOptions, CancellationToken cancellationToken)
+    {
         runtime.IsPreparingModelForTurn = true;
         try
         {
             while (true)
             {
                 await runtime.PauseGate.WaitAsync(cancellationToken);
-                var selection = ReadTurnModelSelection(chat, useStoredModelOptions);
-                var ready = await PrepareSessionModelForTurnAsync(chat, session, selection, cancellationToken);
-                if (chat.IsPaused || selection != ReadTurnModelSelection(chat, useStoredModelOptions))
+                // A queued switch follows the live picker. An immediate switch uses the model
+                // and effort of the accepted message, even if the next draft has changed.
+                TurnModelSelection? selection = session.Capabilities.HasModelQueue
+                    ? ReadTurnModelSelection(chat, useStoredModelOptions) : null;
+                bool PickChanged() => selection.HasValue && selection.Value != ReadTurnModelSelection(chat, useStoredModelOptions);
+                var ready = true;
+                if (selection is { } pick)
+                    ready = await PrepareSessionModelForTurnAsync(chat, session, pick, cancellationToken);
+                else
+                    await ApplyAgentModelAsync(chat, runtime, session, startingMessage, cancellationToken);
+                if (chat.IsPaused || PickChanged())
                     continue;
                 if (!ready)
                 {
@@ -76,27 +122,25 @@ public partial class ChatViewModel : IContinuation
                     continue;
                 }
 
-                prepared = await PrepareComposerRunAsync(chat, runtime, session, options, runOptions, cancellationToken);
+                var prepared = await PrepareComposerRunAsync(chat, runtime, session, options, runOptions, cancellationToken);
                 if (chat.IsPaused)
                     await runtime.PauseGate.WaitAsync(cancellationToken);
-                await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(session, cancellationToken);
-                if (chat.IsPaused || selection != ReadTurnModelSelection(chat, useStoredModelOptions))
+                await session.ApplyTurnOptionsAsync(cancellationToken);
+                if (chat.IsPaused || PickChanged())
                     continue;
 
                 cancellationToken.ThrowIfCancellationRequested();
                 if (!IsCachedSessionReadyForUse(chat.Id))
                     throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
-                validateBeforeSubmit?.Invoke();
-                if (!string.IsNullOrWhiteSpace(selection.Model))
-                    runtime.ActiveModelId = selection.Model;
-                break;
+                if (selection?.Model is { Length: > 0 } model)
+                    runtime.ActiveModelId = model;
+                return prepared;
             }
         }
         finally
         {
             runtime.IsPreparingModelForTurn = false;
         }
-        await SubmitComposerRunAsync(runtime, session, prepared, runOptions, cancellationToken);
     }
 
     public bool IsPaused => CurrentChat?.IsPaused == true;
@@ -106,7 +150,7 @@ public partial class ChatViewModel : IContinuation
            && _runtimeStates.TryGetValue(chat.Id, out var runtime)
            && runtime.IsResuming;
     public bool IsContinuationPending => IsPausePending || IsResumePending;
-    public bool CanPauseChat => CurrentChat is not null && (IsBusy || IsSessionActive) && !IsPaused && !IsCurrentChatSwitchingModel;
+    public bool CanPauseChat => SelectedCapabilities.CanPause && CurrentChat is not null && (IsBusy || IsSessionActive) && !IsPaused && !IsCurrentChatSwitchingModel;
     // My Lumi is never "busy" to type to: Enter always sends (steering what it is doing), as texting does.
     public bool IsComposerBusy => !IsCompanionChat && ((IsBusy && !IsPaused) || IsCurrentChatSwitchingModel);
     /// <summary>The pause bar, except while "Switch now" passes through a pause on its way to the new model.</summary>
@@ -181,7 +225,7 @@ public partial class ChatViewModel : IContinuation
            && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     private static bool HasUnfinishedSession(Chat chat)
-        => chat is { UnfinishedTurn: not UnfinishedChatTurn.None, CopilotSessionId.Length: > 0 };
+        => chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 };
 
     private void SetUnfinishedTurn(Chat chat, UnfinishedChatTurn turn)
     {
@@ -196,6 +240,8 @@ public partial class ChatViewModel : IContinuation
 
     private Task<string?> TrySetChatPausedAsync(Chat chat, bool paused, ExternalSendReservation? reservation)
     {
+        if (!CapabilitiesFor(chat).CanPause)
+            return Task.FromResult<string?>(Loc.Get("AgentRuntime_Incompatible"));
         var runtime = GetOrCreateRuntimeState(chat.Id);
         if (runtime.StopOperation is { IsCompleted: false } stopping)
             return SetPauseAfterTransitionAsync(chat, paused, reservation, stopping);
@@ -271,12 +317,8 @@ public partial class ChatViewModel : IContinuation
                 if (!hasSubmittedTurn)
                     return null;
 
-                if (_sessionCache.TryGetValue(chat.Id, out var session))
-                {
-#pragma warning disable GHCP001
-                    await session.Rpc.Queue.SetDrainPausedAsync(true);
-#pragma warning restore GHCP001
-                }
+                if (CachedSession(chat.Id) is { } session)
+                    await session.SetDrainPausedAsync(true);
                 var stopError = await StopGenerationWithIntentAsync(
                     chat, resolvePendingSteersAsFailed: true, preservePause: true);
                 if (stopError is not null)
@@ -291,23 +333,24 @@ public partial class ChatViewModel : IContinuation
                 return null;
             }
 
-            if (string.IsNullOrWhiteSpace(chat.CopilotSessionId) || _pendingSessionInvalidations.Contains(chat.Id))
+            if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId) || _pendingSessionInvalidations.Contains(chat.Id))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
-            if (!_copilotService.IsConnected || NeedsSessionSetup(chat))
+            var service = _agentRuntimes.ForChat(chat).RequireService();
+            if (!service.IsConnected || NeedsSessionSetup(chat))
             {
                 runtime.IsResuming = true;
-                SetSessionSetupStatus(chat, !_copilotService.IsConnected ? Loc.Status_Connecting : Loc.Status_Resuming);
+                SetSessionSetupStatus(chat, !service.IsConnected ? Loc.Status_Connecting : Loc.Status_Resuming);
                 if (CurrentChat?.Id == chat.Id)
                     NotifyChatPausePropertiesChanged();
             }
-            if (!_copilotService.IsConnected)
-                await _copilotService.ConnectAsync(resumeToken);
+            if (!service.IsConnected)
+                await service.ConnectAsync(resumeToken);
             if (_pendingSessionReconfigurations.Contains(chat.Id))
                 ReconfigureSession(chat);
             var restored = !NeedsSessionSetup(chat)
                 || await EnsureSessionAsync(chat, resumeToken, allowCreateFallback: false);
             resumeToken.ThrowIfCancellationRequested();
-            if (!restored || !_sessionCache.TryGetValue(chat.Id, out var resumedSession))
+            if (!restored || CachedSession(chat.Id) is not { } resumedSession)
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
             var cancellation = new CancellationTokenSource();
@@ -348,14 +391,15 @@ public partial class ChatViewModel : IContinuation
                 resumeToken.ThrowIfCancellationRequested();
                 EvictSessionHandleForSameIdResume(chat, ex);
                 if (!await EnsureSessionAsync(chat, resumeToken, allowCreateFallback: false)
-                    || !_sessionCache.TryGetValue(chat.Id, out resumedSession))
+                    || CachedSession(chat.Id) is not { } reattached)
                     throw;
+                resumedSession = reattached;
                 selection = ReadTurnModelSelection(chat);
                 await PrepareSessionModelForTurnAsync(
                     chat, resumedSession, selection, resumeToken, waitForDeferred: false);
             }
-            await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(resumedSession, resumeToken);
-            await resumedSession.Rpc.Queue.SetDrainPausedAsync(false, resumeToken);
+            await resumedSession.ApplyTurnOptionsAsync(resumeToken);
+            await resumedSession.SetDrainPausedAsync(false, resumeToken);
             while (selection != ReadTurnModelSelection(chat))
             {
                 selection = ReadTurnModelSelection(chat);
@@ -379,7 +423,7 @@ public partial class ChatViewModel : IContinuation
                 }, resumeToken);
             }
             else
-                await resumedSession.Rpc.SendMessagesAsync([], cancellationToken: resumeToken);
+                await resumedSession.ContinueAsync(resumeToken);
 #pragma warning restore GHCP001
             chat.PauseContinuesAutopilot = false;
             QueueSaveChatIndex(chat);
@@ -397,15 +441,13 @@ public partial class ChatViewModel : IContinuation
                 chat.PauseNeedsContinuation = false;
                 chat.PauseContinuesAutopilot = false;
                 SetChatPaused(chat, false);
-                if (_sessionCache.TryGetValue(chat.Id, out var session))
+                if (CachedSession(chat.Id) is { } session)
                 {
-#pragma warning disable GHCP001
-                    try { await session.Rpc.Queue.SetDrainPausedAsync(false); }
+                    try { await session.SetDrainPausedAsync(false); }
                     catch (Exception releaseError)
                     {
                         System.Diagnostics.Trace.TraceWarning($"[Chat] Could not release queue pause for {chat.Id}: {releaseError}");
                     }
-#pragma warning restore GHCP001
                 }
             }
             else if (!resumeInterrupted || continuationStarted)

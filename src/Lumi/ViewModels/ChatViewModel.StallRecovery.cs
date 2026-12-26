@@ -27,7 +27,7 @@ public partial class ChatViewModel
     }
 
     private async Task<IReadOnlyList<SessionEvent>?> TryGetSessionEventsAsync(
-        CopilotSession session,
+        IAgentSession session,
         CancellationToken ct)
     {
         try
@@ -41,7 +41,7 @@ public partial class ChatViewModel
     }
 
     private async Task<PendingTurnRecoveryAnalysis> AnalyzePendingTurnRecoveryAsync(
-        CopilotSession session,
+        IAgentSession session,
         int expectedSessionUserMessageCount,
         CancellationToken ct)
     {
@@ -135,7 +135,7 @@ public partial class ChatViewModel
     }
 
     private async Task<bool> WaitForRecoveredTurnAsync(
-        CopilotSession session,
+        IAgentSession session,
         Chat chat,
         int expectedSessionUserMessageCount,
         int assistantCountBeforeRecovery,
@@ -291,11 +291,6 @@ public partial class ChatViewModel
         lock (runtime)
             return runtime.ManualStopRequested;
     }
-
-    private string GetUnexpectedAbortMessage()
-        => _copilotService.State is ConnectionState.Disconnected or ConnectionState.Error
-            ? Loc.Status_ConnectionLost
-            : Loc.Status_CopilotStoppedResponding;
 
     /// <summary>Surfaces an unexpected mid-turn abort as a retryable connection-loss style failure.
     /// Call only on the UI thread.</summary>
@@ -470,7 +465,7 @@ public partial class ChatViewModel
             pendingAssistantCount = runtime.PendingAssistantMessageCount;
         }
 
-        var currentSession = _sessionCache.GetValueOrDefault(chatId);
+        var currentSession = CachedSession(chatId);
         if (currentSession is null)
             return PostToolRecoveryProbeResult.NoChange;
 
@@ -755,7 +750,7 @@ public partial class ChatViewModel
             if (!wasUserStopRequested)
             {
                 // ApplyUnexpectedAbortState resolves any deferred sends.
-                ApplyUnexpectedAbortState(chat, GetUnexpectedAbortMessage());
+                ApplyUnexpectedAbortState(chat, _agentRuntimes.ForChat(chat).RequireService().UnexpectedAbortMessage);
                 PublishTerminalChatLifecycleEventOnce(
                     chat,
                     ChatLifecycleEventTypes.Aborted,
@@ -804,7 +799,7 @@ public partial class ChatViewModel
                 Loc.Status_RecoveredSessionShutdownIncomplete);
             DetachSessionAfterRemoteShutdown(
                 chat,
-                wasActive: string.Equals(_activeSession?.SessionId, chat.CopilotSessionId, StringComparison.Ordinal));
+                wasActive: CurrentChat?.Id == chat.Id && _activeSession?.SessionId == chat.RuntimeSessionId);
             QueueSaveChat(chat, saveIndex: true, releaseIfInactive: CurrentChat?.Id != chat.Id, touchIndex: true);
         });
     }

@@ -2662,8 +2662,7 @@ public sealed class RemoteCommandRouterSurfaceTests
             typeof(CopilotSession).GetField("<SessionId>k__BackingField",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(session, rig.DetachedChat.CopilotSessionId);
             GC.SuppressFinalize(session);
-            GetPrivateField<Dictionary<Guid, CopilotSession>>(rig.DetachedSurface, "_sessionCache")
-                [rig.DetachedChat.Id] = session;
+            TestCopilot.CacheSession(rig.DetachedSurface, rig.DetachedChat.Id, session);
         }
         var privateSelection = ByokConfigHelper.BuildModelToken(model);
         Assert.NotEqual(privateSelection, rig.DetachedSurface.SelectedModel);

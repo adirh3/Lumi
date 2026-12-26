@@ -40,7 +40,7 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption, 
     {
         Id = id;
         _displayName = ChatViewModel.FormatModelDisplay(id) ?? id;
-        _providerName = ByokConfigHelper.IsByokModel(id) ? null : "GitHub Copilot";
+        _providerName = ByokConfigHelper.IsByokModel(id) || AgentRuntimeRegistry.IsAgentModel(id) ? null : "GitHub Copilot";
     }
 
     /// <summary>Catalog selection token, including an explicit native Auto tier when selected.</summary>
@@ -109,7 +109,7 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption, 
     /// </summary>
     public string? PinnedProviderSuffix => IsPinned
         && !string.IsNullOrWhiteSpace(ProviderName)
-        && (ByokConfigHelper.IsByokModel(Id)
+        && (AgentRuntimeRegistry.IsAgentModel(Id) || ByokConfigHelper.IsByokModel(Id)
             || (CopilotAccountSelection.IsQualified(Id)
                 && !string.Equals(ProviderName, Localization.Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal)))
         ? "  " + ProviderName

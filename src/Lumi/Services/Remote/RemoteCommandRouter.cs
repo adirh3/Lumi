@@ -355,7 +355,7 @@ internal sealed partial class RemoteCommandRouter
             // Reconcile against the chosen model. Copying the setting verbatim handed the SDK an
             // effort the model may not accept — with "auto" (the common default) every first
             // message from the phone failed with "Reasoning effort is not supported".
-            LastReasoningEffortUsed = _main.ChatVM.NormalizeReasoningEffortFor(model, settings.ReasoningEffort),
+            LastReasoningEffortUsed = _main.ChatVM.DefaultReasoningEffortFor(model),
             LastContextWindowTierUsed =
                 _main.ChatVM.NormalizeContextWindowTierFor(model, settings.ContextWindowTier)
         };
@@ -566,9 +566,10 @@ internal sealed partial class RemoteCommandRouter
         if (command.GetBool("pinned") is not { } pinned)
             return Fail(Loc.Get("Remote_ArgumentRequired", "pinned"));
 
-        if (pinned && !_main.ChatVM.AvailableModels.Contains(model, StringComparer.Ordinal))
+        var models = _main.ChatVM.NewChatModels;
+        if (pinned && !models.Contains(model, StringComparer.Ordinal))
             return Fail(Loc.Remote_ModelUnavailable);
-        var option = _main.ChatVM.CreateModelOptions(_main.ChatVM.AvailableModels)
+        var option = _main.ChatVM.CreateModelOptions(models)
             .FirstOrDefault(candidate => ((IStrataModelOption)candidate).MatchesModelId(model));
         ModelOptionCatalog.SetPinned(_dataStore.Data.Settings, option ?? new ModelOption(model), pinned);
 
@@ -723,7 +724,7 @@ internal sealed partial class RemoteCommandRouter
         }
         else if (command.Get("toModel") is { Length: > 0 } model)
         {
-            if (!_main.ChatVM.AvailableModels.Contains(model, StringComparer.Ordinal))
+            if (!_main.ChatVM.NewChatModels.Contains(model, StringComparer.Ordinal))
                 return Fail(Loc.Remote_ModelUnavailable);
             changed = command.Get("toQuality") is { Length: > 0 } quality
                 ? ApplyQuality(model, quality)
@@ -919,6 +920,8 @@ internal sealed partial class RemoteCommandRouter
         // My Lumi turned off keeps its conversation, but takes no new messages until it is back.
         if (IsSleepingCompanion(chat))
             return Fail(Loc.Remote_ChatNotFound, chat!.Id);
+        if (chat is not null && PicksAnotherAgent(chat, command))
+            return Fail(Loc.Get("AgentRuntime_Locked"), chat.Id);
 
         if (queue && chat is not null && command.RequestId is { Length: > 0 } queueRequestId
             && HoldsQueuedRequest(chat, queueRequestId))
@@ -1490,6 +1493,8 @@ internal sealed partial class RemoteCommandRouter
     {
         if (ResolveChat(command) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
+        if (PicksAnotherAgent(chat, command))
+            return Fail(Loc.Get("AgentRuntime_Locked"), chat.Id);
         if (!TryResolveProjectSelection(command, out var projectSelection, out var projectError))
             return Fail(projectError, chat.Id);
         if (!TryResolveAgentSelection(command, out var agentSelection, out var agentError))
@@ -1574,6 +1579,10 @@ internal sealed partial class RemoteCommandRouter
         var error = await owner.TrySwitchModelNowAsync(chat, command.Get("model"));
         return error is null ? Success(Loc.Get("ModelSwitch_SwitchNow"), chat.Id) : Fail(error, chat.Id);
     }
+
+    /// <summary>A started chat stays with the agent that runs it.</summary>
+    private static bool PicksAnotherAgent(Chat chat, RemoteCommand command)
+        => command.Get("model") is { Length: > 0 } model && !AgentRuntimeRegistry.CanSelect(chat, model);
 
     private List<string> ApplyChatConfiguration(
         ChatViewModel chatVm,

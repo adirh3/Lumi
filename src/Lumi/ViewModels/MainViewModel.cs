@@ -71,7 +71,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _wasExternalOnly;
     private bool _isSyncingDefaultModelSelectionFromChat;
     private sealed record NewChatDraft(string? Prompt, Guid? ProjectId, ChatRunOptions RunOptions,
-        string[] Attachments, StrataComposerChip[] Chats);
+        string[] Attachments, StrataComposerChip[] Chats, (string Model, string? Effort)? Agent);
     private NewChatDraft? _parkedNewChat;
 
     private const int ChatPageSize = 50;
@@ -683,6 +683,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                       || args.PropertyName == nameof(SettingsViewModel.ContextWindowTier))
                      && !_isSyncingDefaultModelSelectionFromChat
                      && !string.IsNullOrWhiteSpace(SettingsVM.PreferredModel)
+                     && !AgentRuntimeRegistry.IsAgentModel(ChatVM.SelectedModel)
                      && ChatVM.CurrentChat is null)
                 ChatVM.RestoreDefaultModelSelection();
             else if (args.PropertyName == nameof(SettingsViewModel.SendWithEnter))
@@ -1118,11 +1119,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var prompt = previous.PromptText is { Length: > 0 } text ? text : null;
             var projectId = previous.ActiveProjectFilterId is null ? previous.GetCurrentProject()?.Id : null;
             var runOptions = previous.DraftRunOptions;
-            var hasDraft = prompt is not null || projectId.HasValue || runOptions != ChatRunOptions.None
+            // An account's model is the default by now. An agent's never is, so it goes with the draft.
+            var agent = previous.DraftAgentPick;
+            var hasDraft = prompt is not null || projectId.HasValue || runOptions != ChatRunOptions.None || agent is not null
                 || previous.PendingAttachments.Count > 0 || previous.ReferencedChatChips.Count > 0;
             _parkedNewChat = hasDraft
                 ? new(prompt, projectId, runOptions, [.. previous.PendingAttachments],
-                    previous.ReferencedChatChips.OfType<StrataComposerChip>().ToArray())
+                    previous.ReferencedChatChips.OfType<StrataComposerChip>().ToArray(), agent)
                 : null;
         }
 
@@ -1400,7 +1403,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 if (_isDisposed)
                     return;
                 InjectByokModels();
-                if (ChatVM.CurrentChat is null || ChatVM.CurrentChat.Messages.Count == 0)
+                if (!AgentRuntimeRegistry.IsAgentModel(ChatVM.SelectedModel)
+                    && (ChatVM.CurrentChat is null || ChatVM.CurrentChat.Messages.Count == 0))
                     ChatVM.RestoreDefaultModelSelection();
                 IsConnected = true;
                 ConnectionStatus = Loc.Status_Connected;
@@ -1458,8 +1462,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
             .Concat(ByokConfigHelper.GetValidModels(_dataStore.Data.Settings)
                 .Select(ByokConfigHelper.BuildModelToken))
             .ToList();
-        // Auto-select best model on clean state (no user preference saved)
-        var selected = ChatVM.SelectedModel;
+        // An agent draft is deliberately absent from this catalog and says nothing about
+        // whether the user has a valid default for Copilot and their own endpoints.
+        var selected = AgentRuntimeRegistry.IsAgentModel(ChatVM.SelectedModel)
+            ? SettingsVM.PreferredModel : ChatVM.SelectedModel;
         var isCleanState = string.IsNullOrWhiteSpace(selected)
             || !modelIds.Contains(selected);
         if (isCleanState)
@@ -2324,6 +2330,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     surface.AddAttachment(path);
                 foreach (var chip in draft.Chats)
                     surface.ReferencedChatChips.Add(chip);
+                if (draft.Agent is { } agent)
+                    surface.ApplyModelSelection(agent.Model, agent.Effort);
             }
             _parkedNewChat = null;
         }
@@ -2962,8 +2970,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 fork.Title);
             if (!string.IsNullOrWhiteSpace(forkedSessionId))
             {
-                fork.CopilotSessionId = forkedSessionId;
-                if (!_dataStore.Data.Settings.UseBYOKOnly
+                fork.RuntimeSessionId = forkedSessionId;
+                if (_chatSessionStore.RuntimeFor(chat).Capabilities.AcceptsAccountModels && !_dataStore.Data.Settings.UseBYOKOnly
                     && (chat.CopilotCreditUsage is not null || !ByokConfigHelper.IsByokModel(chat.LastModelUsed)))
                     fork.CopilotCreditUsage = new(forkedSessionId, InheritedNanoAiu: null);
             }
@@ -3037,7 +3045,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         int? sessionForkCutUserTurns,
         string? name)
     {
-        if (source.CopilotSessionId is not { Length: > 0 } sessionId)
+        if (source.RuntimeSessionId is not { Length: > 0 } sessionId
+            || _chatSessionStore.RuntimeFor(source).Service is not { Capabilities.CanFork: true } service)
             return null;
 
         // The copy's turns map onto the session's by position — at a cut here, or when the copy is
@@ -3046,13 +3055,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_dataStore.IsMissingLegacyMessages(source))
             return null;
 
-        CopilotSession? live = null;
+        IAgentSession? live = null;
         foreach (var surface in _chatSessionStore.SnapshotSurfaces())
         {
             // Not short-circuited on the first live handle: a "recovering" holder must win however
             // the surfaces happen to be ordered, because borrowing while another surface is
             // mid-recovery is the one outcome that destroys its session.
-            switch (surface.GetForkSessionHold(sessionId, out var held))
+            switch (surface.GetForkSessionHold(service, sessionId, out var held))
             {
                 case ChatViewModel.ForkSessionHold.Recovering:
                     return null;
@@ -3063,7 +3072,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         return await ChatViewModel.ForkSessionAtTurnAsync(
-            _copilotService, sessionId, live, sessionForkCutUserTurns, name);
+            service, sessionId, live, sessionForkCutUserTurns, name);
     }
 
     /// <summary>

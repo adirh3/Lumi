@@ -19,8 +19,8 @@ namespace Lumi.ViewModels;
 /// </summary>
 public partial class ChatViewModel
 {
-    private ImageGenerationPlan ResolveImageGenerationPlan()
-        => ImageGenerationRouting.Resolve(_dataStore.Data.Settings, _copilotService.CanUseCopilotImages);
+    private ImageGenerationPlan ResolveImageGenerationPlan(IAgentService service)
+        => ImageGenerationRouting.Resolve(_dataStore.Data.Settings, service.CanUseCopilotImages);
 
     /// <summary>
     /// The native switch for a session, always explicit: a resumed session keeps its previous state when the

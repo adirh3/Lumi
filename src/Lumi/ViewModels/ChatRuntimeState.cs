@@ -34,6 +34,7 @@ internal sealed class ChatRuntimeState
     }
 
     public Chat? Chat { get; init; }
+    public IReadOnlyDictionary<string, string>? AgentModels { get; set; }
 
     public ChatPauseGate PauseGate { get; } = new();
 
@@ -195,9 +196,10 @@ internal sealed class ChatRuntimeState
     public Dictionary<string, DateTimeOffset> RunningBackgroundShells { get; } = new(StringComparer.Ordinal);
 
     /// <summary>Detached commands (task ids) still running after a stop because Copilot refused to cancel
-    /// them. They keep the session active through any later reply, until Copilot's task list no longer shows
-    /// them running or the session ends. Like every detached command they run on their own, so they never
-    /// count as background work a turn or a send waits for.</summary>
+    /// them, or left running by another agent (<see cref="IAgentSession.KeptCommandIds"/>). They keep the session
+    /// active through any later reply, until its task list no longer shows them running or the session ends. Like
+    /// every detached command they run on their own, so they never count as background work a turn or a send
+    /// waits for.</summary>
     public HashSet<string> KeptDetachedShellIds { get; } = new(StringComparer.Ordinal);
 
     public bool HasActiveWork => IsSessionActive || HasPendingBackgroundWork || HasActiveTurnWork;

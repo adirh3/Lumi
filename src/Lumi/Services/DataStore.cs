@@ -908,7 +908,7 @@ public partial class DataStore : IChatContentSearch
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    private static void WriteAllTextAtomic(string path, string contents)
+    internal static void WriteAllTextAtomic(string path, string contents)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tempPath = Path.Combine(

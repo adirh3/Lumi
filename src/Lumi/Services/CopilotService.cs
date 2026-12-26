@@ -48,6 +48,8 @@ internal readonly record struct SendFailureClassification(
     SessionFailureDisposition Disposition,
     bool IsImageError)
 {
+    public bool IsTransientServerError { get; init; }
+    public bool RetryOriginalMessage { get; init; }
     public bool Recoverable => Disposition != SessionFailureDisposition.Fatal;
     public bool RequiresSessionRebuild => Disposition == SessionFailureDisposition.RebuildSession;
 }
@@ -1318,7 +1320,7 @@ public partial class CopilotService : IAsyncDisposable
 
             var url = result?.AuthorizationUrl;
             if (!string.IsNullOrWhiteSpace(url))
-                OpenBrowser(url);
+                OpenSignInPage(url);
 
             return url ?? string.Empty;
         }
@@ -1535,6 +1537,9 @@ public partial class CopilotService : IAsyncDisposable
             // Credential is valid; connection state is reconciled by the follow-up refresh.
         }
     }
+
+    /// <summary>Shows a connector's sign-in page. Tests sign in without a browser.</summary>
+    internal Action<string> OpenSignInPage { get; set; } = OpenBrowser;
 
     private static void OpenBrowser(string url)
     {

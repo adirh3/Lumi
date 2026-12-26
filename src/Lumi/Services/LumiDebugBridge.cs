@@ -316,15 +316,13 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
             object diagnostic;
             try
             {
-                diagnostic = GetString(args, "serverName") is { } server
-                    ? await session.Rpc.Mcp.Apps.DiagnoseAsync(server)
-                    : await session.Rpc.Canvas.ListAsync();
+                diagnostic = await session.DiagnoseAppAsync(GetString(args, "serverName"));
             }
             catch (Exception error)
             {
                 diagnostic = new { error = error.Message };
             }
-            return new { sessionId = session.SessionId, capabilities = session.Capabilities, diagnostic };
+            return new { sessionId = session.SessionId, capabilities = session.SdkCapabilities, diagnostic };
         }
         var item = _mainViewModel.ChatVM.SelectedApp;
         var desktop = Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;

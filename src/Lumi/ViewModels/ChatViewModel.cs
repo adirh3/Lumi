@@ -8,7 +8,6 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -255,7 +254,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// sessions keep the previous fire-and-forget behaviour.
     /// </summary>
     private Task BeginMcpServerStatusCheckAsync(
-        CopilotSession session,
+        IAgentSession session,
         Guid chatId,
         IReadOnlyDictionary<string, McpServerConfig> configuredServers,
         bool usesProxy,
@@ -278,7 +277,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// </summary>
     /// <returns>True if the budget expired while the runtime might still be loading connectors.</returns>
     private async Task<bool> CheckMcpServerStatusAsync(
-        CopilotSession session,
+        IAgentSession session,
         Guid chatId,
         IReadOnlyDictionary<string, McpServerConfig> configuredServers,
         bool usesProxy,
@@ -311,7 +310,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         {
             while (true)
             {
-                var mcpList = await session.Rpc.Mcp.ListAsync(settleCt).ConfigureAwait(false);
+                var mcpList = await session.ListMcpServersAsync(settleCt).ConfigureAwait(false);
 
                 // An empty list means the runtime hasn't registered the servers we configured yet —
                 // the same "not ready" state as not_configured, so keep waiting.
@@ -390,7 +389,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 $"[MCP] Startup settle timed out for chat {chatId}: {string.Join(", ", timedOutServers)}");
             Dispatcher.UIThread.Post(() =>
             {
-                if (!_sessionCache.TryGetValue(chatId, out var currentSession)
+                if (CachedSession(chatId) is not { } currentSession
                     || !ReferenceEquals(currentSession, session))
                 {
                     return;
@@ -508,7 +507,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// </summary>
     /// <returns><c>true</c> when the settle loop should stop waiting for this server to connect on its own.</returns>
     private async Task<bool> HandleMcpServerStatusAsync(
-        CopilotSession session,
+        IAgentSession session,
         Guid chatId,
         string serverName,
         McpServerStatus status,
@@ -584,7 +583,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// settle loop must stop waiting for it. <c>false</c> only when a silent reconnect is genuinely still expected.
     /// </returns>
     private async Task<bool> TryInitiateMcpOAuthLoginAsync(
-        CopilotSession session,
+        IAgentSession session,
         Guid chatId,
         string serverName,
         McpServerConfig? config,
@@ -633,7 +632,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// <summary>Runs one MCP OAuth login to its end and shows how it went on the connector's chip.</summary>
     /// <returns><c>false</c> when the server is expected to reconnect on its own; otherwise <c>true</c>.</returns>
     private async Task<bool> RunMcpOAuthLoginAsync(
-        CopilotSession session,
+        IAgentSession session,
         Guid chatId,
         string serverName,
         string key,
@@ -643,11 +642,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     {
         try
         {
-            var authorizationUrl = await _copilotService
+            var authorizationUrl = await session
                 .StartMcpOAuthLoginAsync(
-                    session,
                     serverName,
-                    forceReauth: false,
                     signInWindowShown: () =>
                     {
                         var opened = McpConnectorIssues.SignInWindowOpened(pending, BuildMcpOAuthWindowOpenedMessage(displayName));
@@ -709,11 +706,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         Dispatcher.UIThread.Post(() => SetMcpChipError(chatId, serverName, issue));
     }
 
-    private static string McpOAuthKey(CopilotSession session, string serverName)
+    private static string McpOAuthKey(IAgentSession session, string serverName)
         => $"{session.SessionId}|{serverName}";
 
     /// <summary>How the session's sign-in to a connector went, once an attempt has an outcome.</summary>
-    private McpConnectorIssueKind? ResolveMcpOAuthIssueKind(CopilotSession session, string serverName)
+    private McpConnectorIssueKind? ResolveMcpOAuthIssueKind(IAgentSession session, string serverName)
     {
         lock (_mcpOAuthLoginLock)
         {
@@ -730,7 +727,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// </summary>
     private void ForgetMcpOAuthState(Guid chatId)
     {
-        if (!_sessionCache.TryGetValue(chatId, out var session))
+        if (CachedSession(chatId) is not { } session)
             return;
 
         var prefix = $"{session.SessionId}|";
@@ -906,7 +903,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 : null;
 
     private readonly DataStore _dataStore;
-    private readonly CopilotService _copilotService;
+    // App integrations (plugins and background AI) are independent of the runtime that owns a chat.
+    private readonly CopilotService? _copilotService;
+    private CopilotService CopilotIntegration => _copilotService ?? throw new InvalidOperationException(Loc.Status_NotConnected);
     private readonly ChatEventHub _chatEvents;
 
     /// <summary>
@@ -918,7 +917,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
 
     private readonly GlobalSearchService? _globalSearchService;
-    private readonly MemoryAgentService _memoryAgentService;
+    private readonly MemoryAgentService? _memoryAgentService;
     private readonly UIAutomationService _uiAutomation = new();
     /// <summary>
     /// OS credential store for resolving <see cref="ByokApiKeyMode.CredentialStore"/> endpoint
@@ -944,18 +943,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// </summary>
     private readonly ByokRateLimiter _byokRateLimiter;
 
-    /// <summary>The CopilotSession for the currently displayed chat. Events for this session update the UI.</summary>
-    private CopilotSession? _activeSession;
+    /// <summary>The session for the currently displayed chat. Events for this session update the UI.</summary>
+    private IAgentSession? _activeSession;
     /// <summary>Monotonically incremented when BYOK accounts or <c>UseBYOKOnly</c> change in Settings.</summary>
     private long _providerSettingsVersion;
-    /// <summary>Maps chat ID → locally attached CopilotSession objects for active or running chats.</summary>
-    private readonly Dictionary<Guid, CopilotSession> _sessionCache = new();
+    /// <summary>The one live session per chat, including cached idle sessions. Display state does not own it.</summary>
+    private readonly Dictionary<Guid, IAgentSession> _sessionCache = new();
     /// <summary>
     /// Owns invalidated session handles after they are detached from the SDK registry. A same-ID
     /// resume adopts the existing server session and drops the old handle without destroy; every
     /// abandonment path explicitly releases it so its MCP subprocesses are reaped.
     /// </summary>
-    private readonly Dictionary<Guid, CopilotSession> _sessionsPendingResume = new();
+    private readonly Dictionary<Guid, IAgentSession> _sessionsPendingResume = new();
     /// <summary>Serializes reads and completion cleanup of <see cref="_sessionReleaseTasks"/> and <see cref="_mcpProxyReleaseTasks"/> without touching the UI dispatcher.</summary>
     private readonly object _sessionReleaseGate = new();
     /// <summary>Tracks SDK session disposal in progress so resume waits until the prior handle is released.</summary>
@@ -1652,23 +1651,26 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     internal ChatViewModel(
         VoiceInputService voiceService,
         DataStore dataStore,
-        CopilotService copilotService,
+        CopilotService? copilotService,
         GlobalSearchService? globalSearchService = null,
         Lumi.Services.Byok.ISecureKeyStore? secureKeyStore = null,
         ByokRateLimiter? byokRateLimiter = null,
         ChatEventHub? chatEvents = null,
-        CapabilityCatalog? capabilityCatalog = null)
+        CapabilityCatalog? capabilityCatalog = null,
+        AgentRuntimeRegistry? agentRuntimes = null)
     {
         _voiceService = voiceService;
         _dataStore = dataStore;
         _copilotService = copilotService;
+        _agentRuntimes = agentRuntimes ?? AgentRuntimeRegistry.CreateDefault(copilotService);
         _chatEvents = chatEvents ?? new ChatEventHub();
         _globalSearchService = globalSearchService;
         _secureKeyStore = secureKeyStore;
-        _byokRateLimiter = byokRateLimiter ?? copilotService.ByokRateLimiter;
+        _byokRateLimiter = byokRateLimiter ?? copilotService?.ByokRateLimiter ?? new();
         _ownsCapabilityCatalog = capabilityCatalog is null;
-        _capabilityCatalog = capabilityCatalog ?? CapabilityCatalog.CreateDefault(dataStore, copilotService);
-        _memoryAgentService = new MemoryAgentService(dataStore, copilotService);
+        _capabilityCatalog = capabilityCatalog ?? CapabilityCatalog.ForChats(dataStore, copilotService);
+        if (copilotService is not null)
+            _memoryAgentService = new MemoryAgentService(dataStore, copilotService);
         _selectedModel = dataStore.Data.Settings.PreferredModel;
 
         _transcriptBuilder = CreateTranscriptBuilder(subagentRunsChanged: RefreshSubagentRunState);
@@ -1682,7 +1684,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         _transcriptBuilder.SetLiveTarget(_transcriptTurns);
 
         // Seed with preferred modelso the ComboBox has an initial selection
-        if (!string.IsNullOrWhiteSpace(_selectedModel))
+        if (_agentRuntimes.Default.Service is not null && !string.IsNullOrWhiteSpace(_selectedModel))
             AvailableModels.Add(_selectedModel);
 
         // Every path that touches the model list (catalog sync, BYOK injection, a selection that
@@ -1719,12 +1721,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             }
         };
 
-        // When the CopilotService reconnects (new CLI process), all cached sessions
-        // are invalid — they reference the old, dead client.
-        _copilotService.Reconnected += OnCopilotReconnected;
-
-        // When a session is deleted remotely, detach it so the next send creates a fresh one.
-        _copilotService.SessionDeletedRemotely += OnSessionDeletedRemotely;
+        foreach (var runtime in _agentRuntimes.Available.Prepend(_agentRuntimes.Default))
+        {
+            if (runtime.Service is { } service && service.ObserveSessions(
+                    () => OnRuntimeReconnected(service), id => OnSessionDeletedRemotely(service, id)) is { } observer)
+                _runtimeObservers.Add(observer);
+        }
 
         InitializeMvvmUiState();
         InitializeWorkspace();
@@ -1789,7 +1791,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private void SetSelectedModelValue(string? modelId)
     {
-        if (!string.IsNullOrWhiteSpace(modelId) && !AvailableModels.Contains(modelId))
+        if (!string.IsNullOrWhiteSpace(modelId) && !AgentRuntimeRegistry.IsAgentModel(modelId) && !AvailableModels.Contains(modelId))
             AvailableModels.Add(modelId);
 
         SelectedModel = modelId;
@@ -1950,28 +1952,41 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// error handler. The reopen path preserves stored decisions except known legacy misclassifications.</param>
     private void UpdateStuckChatRetryAffordance(SendFailureClassification? classificationOverride = null)
     {
-        if (CurrentChat is null || IsBusy || IsStreaming)
+        if (CurrentChat is not { } chat || IsBusy || IsStreaming)
             return;
 
         var tailItem = TranscriptTurns.LastOrDefault(static t => t.Items.Count > 0)?.Items.LastOrDefault();
         if (tailItem is not ErrorMessageItem errorItem || errorItem.RetryCommand is not null)
             return;
 
-        var lastError = CurrentChat.Messages.LastOrDefault(static m => m.Role == "error");
-        if (lastError is null)
+        var lastError = chat.Messages.LastOrDefault(static m => m.Role == "error");
+        if (lastError is null || _agentRuntimes.ForChat(chat).Service is not { } service)
             return;
 
         var classification = classificationOverride
-            ?? CopilotService.ClassifyPersistedSendFailure(lastError.FailureDisposition, lastError.Content);
+            ?? service.ClassifyPersistedSendFailure(lastError.FailureDisposition, lastError.Content);
         if (!classification.Recoverable)
             return;
 
+        // A failed session open may never have delivered the prompt. Retry that message, not "Try again".
+        ChatMessage? original = null;
+        if (classification.RetryOriginalMessage)
+        {
+            if (chat.Messages is not [.., { Role: "user", SteerDelivery: MessageSteerState.None } prompt, { Role: "error" }])
+                return;
+            original = prompt;
+        }
         if (classification.RequiresSessionRebuild)
-            _pendingSessionInvalidations.Add(CurrentChat.Id);
+            _pendingSessionInvalidations.Add(chat.Id);
         errorItem.RetryCommand = new RelayCommand(() =>
         {
             errorItem.ShowRetryButton = false;
-            _ = RetryAfterConnectionLossAsync();
+            if (original is null)
+                _ = RetryAfterConnectionLossAsync();
+            // Regenerating cuts the transcript. An old card must never cut a newer exchange.
+            else if (!_isDisposed && CurrentChat == chat && !IsEditingMessage && !IsChatBusyForSend(chat.Id)
+                && chat.Messages is [.., var prompt, var error] && prompt == original && error == lastError)
+                _ = ResendFromMessageAsync(original, wasEdited: false);
         });
         errorItem.ShowRetryButton = true;
     }
@@ -2176,8 +2191,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return requestId == _chatLoadRequestId && ReferenceEquals(_chatLoadCts, source);
     }
 
-    /// <summary>Creates or resumes a Copilot session for the given chat, building
-    /// system prompt, tools, agents, skill dirs, and MCP servers as needed.</summary>
     /// <summary>
     /// Checks whether the non-BYOK block is active AND the given model is not a valid BYOK
     /// model (no canonical <c>byok:</c> token AND no matching BYOK model entry by wire id).
@@ -2278,6 +2291,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             RefuseSend(chat, Loc.MyLumi_OffSendBlocked, prompt, consumeComposerPrompt);
             return true;
         }
+        if (RuntimeBlockReason(chat, model, runOptions) is { } reason)
+        {
+            StatusText = reason;
+            OnPropertyChanged(nameof(AgentNotice));
+            if (!AgentRuntimeRegistry.CanChoose(chat))
+                AppendSendBlockedMessage(chat, reason);
+            return true;
+        }
         return BlockComposerResearchForModel(chat, runOptions, model);
     }
 
@@ -2294,6 +2315,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         PromptText = prompt;
     }
 
+    /// <summary>Builds the chat's configuration once for its owning runtime, for both create and resume.</summary>
     /// <param name="holdForConnectorSignIn">
     /// The user's own send from this chat: its message waits while they finish a connector sign-in, and
     /// its typing indicator offers to send without it. Every other setup hands sign-ins off at once.
@@ -2306,9 +2328,19 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         bool preserveMcpSelection = false,
         ChatMessage? startingMessage = null)
     {
+        var owner = _agentRuntimes.ForChat(chat);
+        var selection = ResolveSelectedModelForChat(chat);
+        if (owner.Id != AgentRuntimeRegistry.RuntimeId(selection))
+            throw new InvalidOperationException(Loc.Get("AgentRuntime_Locked"));
+        if (RuntimeBlockReason(chat, selection, ChatRunOptions.None) is { } reason)
+            throw new InvalidOperationException(reason);
+        if (!allowCreateFallback && chat.RuntimeSessionId is null)
+            return false;
+
+        var service = owner.RequireService();
+        var features = service.Capabilities;
         var allSkills = _dataStore.Data.Skills;
         var activeSkills = ResolveSkillsByIds(chat.ActiveSkillIds);
-        var memories = _dataStore.Data.Memories;
         var project = chat.ProjectId.HasValue
             ? _dataStore.Data.Projects.FirstOrDefault(p => p.Id == chat.ProjectId)
             : null;
@@ -2322,15 +2354,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var capabilities = CapabilitySnapshot.Empty;
         if (!localApi)
         {
+            if (owner.Id is not null)
+                await StartFolderDiscoveryAsync(ct);
             var capabilityQuery = BuildCapabilityQuery(chat, workDir);
             await _capabilityCatalog
                 .LoadAsync(capabilityQuery, forceRefresh: true, cancellationToken: ct)
                 .ConfigureAwait(true);
             capabilities = _capabilityCatalog.GetSnapshot(capabilityQuery);
         }
-        var activeAgent = chat.AgentId.HasValue
-            ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)
-            : null;
+        var activeAgent = AgentFor(chat);
         var (brief, activeChats) = localApi ? default : ResolveChatStartContext(chat, project);
         var systemPrompt = localApi ? SystemPromptBuilder.BuildForLocalApi(project, activeAgent, allSkills) : SystemPromptBuilder.Build(
             _dataStore.Data.Settings,
@@ -2338,7 +2370,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             project,
             allSkills,
             activeSkills,
-            memories,
+            _dataStore.Data.Memories,
             _dataStore.SnapshotBackgroundJobs(),
             brief,
             activeChats,
@@ -2348,7 +2380,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
         using var mcpPlan = localApi
             ? await PrepareLocalConnectorsAsync(chat, workDir, ct)
-            : BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
+            : BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection, features.DiscoversConfiguration);
         using var pendingMcpProxyPlan = TrackPendingMcpProxyPlan(chat.Id, mcpPlan);
         ResetMcpIssues(chat.Id);
         var transports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -2383,7 +2415,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             customTools.AddRange(BuildCompanionTools(chat.Id));
 
         // One image_generation either way: Copilot's native tool, or Lumi's backed by the user's account.
-        var imagePlan = localApi ? ImageGenerationPlan.Off : ResolveImageGenerationPlan();
+        var imagePlan = localApi ? ImageGenerationPlan.Off : ResolveImageGenerationPlan(service);
         if (imagePlan is { Route: ImageGenerationRoute.Account, Account: { } imageAccount })
             customTools.Add(BuildAccountImageTool(chat.Id, imageAccount, _dataStore.Data.Settings));
         var imageGeneration = BuildImageGenerationConfig(imagePlan, _dataStore.Data.Settings);
@@ -2393,13 +2425,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var skillRoots = capabilities.SessionSkillRoots.ToList();
 
         var selectedModel = ResolveSelectedModelForChat(chat);
-        var persistedEffort = ResolvePersistedReasoningEffortForChat(chat, selectedModel);
-        // Record only a real effort: ResolvePersistedReasoningEffortForChat validates against the model
-        // and returns null for one with no reasoning efforts, which would erase the chat's preference.
-        ApplyResolvedModelSelectionToChat(chat, persistedEffort, contextWindowTier: null);
-
-        var effort = persistedEffort;
-        var contextTier = ResolveSelectedContextWindowTierForChat(chat, selectedModel);
+        // Session-discovered models negotiate their effort after open. They must not inherit
+        // the default account's effort or context tier during startup.
+        var effort = features.AcceptsAccountModels ? ResolvePersistedReasoningEffortForChat(chat, selectedModel) : null;
+        var contextTier = features.AcceptsAccountModels ? ResolveSelectedContextWindowTierForChat(chat, selectedModel) : null;
+        ApplyResolvedModelSelectionToChat(chat, effort, contextWindowTier: null);
 
         // Native user input handler — wired to the existing question card UI.
         // Capture chat.Id in the closure so questions always target the owning chat,
@@ -2445,7 +2475,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // Resolve the BYOK provider for the selected model (if any). When the user has a BYOK
         // token selected, use its endpoint and model registration. A stale token must not
         // silently route through Copilot.
-        var modelRoute = ResolveModelRouteForChat(selectedModel);
+        var modelRoute = features.AcceptsAccountModels ? ResolveModelRouteForChat(selectedModel)
+            : new SessionModelRoute(selectedModel, AgentRuntimeRegistry.ModelId(selectedModel), null, null, false);
         if (modelRoute.IsInvalidByok)
         {
             SetSessionSetupStatus(chat, Loc.Byok_Error_StaleModel);
@@ -2472,7 +2503,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         var providerSettingsVersion = _providerSettingsVersion;
-        var sessionProviderCatalog = await ByokConfigHelper.BuildSessionCatalogAsync(
+        var sessionProviderCatalog = !features.AcceptsAccountModels ? ByokSessionCatalog.Empty : await ByokConfigHelper.BuildSessionCatalogAsync(
             _dataStore.Data.Settings,
             _secureKeyStore,
             modelRoute.SelectionToken,
@@ -2492,13 +2523,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         sessionCts?.CancelAfter(ResolveMcpSessionSetupTimeout(mcpPlan.UsesProxy));
         var sessionCt = sessionCts?.Token ?? ct;
 
-        var allowBareSubagentAliases = disableGitHubCapi || _copilotService.IsExternalOnly;
+        var allowBareSubagentAliases = disableGitHubCapi || service.IsExternalOnly;
         IReadOnlySet<string>? copilotModelNames = null;
         if (!allowBareSubagentAliases && sessionProviderCatalog.RegisteredModels.Count > 0)
         {
             try
             {
-                var copilotModels = await _copilotService.GetModelsAsync(sessionCt);
+                var copilotModels = await service.GetModelsAsync(sessionCt);
                 copilotModelNames = CollectCopilotSubagentModelNames(copilotModels);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -2513,7 +2544,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var hooks = BuildSessionHooks(sessionProviderCatalog.RegisteredModels, allowBareSubagentAliases, copilotModelNames);
 
         var initialSetupStatus = ResolveInitialSessionSetupStatus(
-            hasPersistedSession: chat.CopilotSessionId is not null,
+            hasPersistedSession: chat.RuntimeSessionId is not null,
             hasMcpServers: mcpPlan.Servers is { Count: > 0 });
         if (initialSetupStatus is not null)
             SetSessionSetupStatus(chat, initialSetupStatus);
@@ -2527,20 +2558,37 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // not named in DisabledMcpServers, and that list is derived from the snapshot — so building
         // from an unresolved one would start the very servers the user deselected. Running without
         // discovery degrades the session; running with it on a partial view is unsafe.
-        var capabilitiesResolved = capabilities.IsComplete;
+        var capabilitiesResolved = !localApi && capabilities.IsComplete;
         var byokModelCapabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(
             modelRoute.ByokModel,
             contextTier);
         var permissionHandler = BuildApprovalHandler(chat);
-        var askLayer = BuildApprovalAskLayer(chat, mcpPlan);
         // The runtime keeps no sandbox across a resume, so every create and resume sends it.
-        var sandbox = await PrepareSessionSandboxAsync(chat, project, workDir, SandboxReadOnlyRoots(capabilities, project), ct);
+        var sandbox = features.HasSandbox
+            ? await PrepareSessionSandboxAsync(chat, project, workDir, SandboxReadOnlyRoots(capabilities, project), ct)
+            : null;
 
         // Copilot and BYOK models use the same config shape: sessionModel carries either the
         // provider-qualified BYOK ID (lumi-byok-{endpoint}/{id}) or the Copilot selection token.
-        var sessionModel = modelRoute.IsByok ? modelRoute.SessionModelId : modelRoute.SelectionToken;
+        var sessionModel = !features.AcceptsAccountModels ? modelRoute.WireModelId
+            : modelRoute.IsByok ? modelRoute.SessionModelId : modelRoute.SelectionToken;
 
-        CreateSessionOptions buildSessionConfig()
+        void Configure(SessionOptionsBase config, ManagedSettings? askLayer)
+        {
+            // Account routing can rewrite model tokens. Other runtimes own their IDs verbatim.
+            if (!features.AcceptsAccountModels)
+                config.Model = sessionModel;
+            config.Policy.ManagedSettings = askLayer;
+            // Some agents are started differently for each mode, so they have to know it from the start.
+            config.Permissions.Mode = NativeApprovalMode(chat, features);
+#pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
+            config.Tools.ImageGeneration = imageGeneration;
+            config.Permissions.Sandbox = sandbox;
+#pragma warning restore GHCP001
+            SessionConfigBuilder.ApplyLocalApiScope(config, chat);
+        }
+
+        CreateSessionOptions BuildCreateConfig(ManagedSettings? askLayer)
         {
             var config = SessionConfigBuilder.Build(
                 systemPrompt, sessionModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
@@ -2548,259 +2596,178 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
-                disableGitHubCapi: disableGitHubCapi);
-            config.Policy.ManagedSettings = askLayer;
-#pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
-            config.Tools.ImageGeneration = imageGeneration;
-            config.Permissions.Sandbox = sandbox;
-#pragma warning restore GHCP001
-            SessionConfigBuilder.ApplyLocalApiScope(config, chat);
+                disableGitHubCapi: disableGitHubCapi || !features.AcceptsAccountModels);
+            Configure(config, askLayer);
             return config;
         }
 
-        ResumeSessionOptions buildResumeConfig()
+        ResumeSessionOptions BuildResumeConfig(ManagedSettings? askLayer)
         {
-            // The Ask layer is startup-only: a resume must supply it again or it is dropped.
             var config = SessionConfigBuilder.BuildForResume(
                 systemPrompt, sessionModel, workDir, mcpPlan, skillRoots, customAgents, customTools,
                 effort, userInputHandler, permissionHandler, hooks, agentName, contextTier,
                 enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
-                disableGitHubCapi: disableGitHubCapi);
-            config.Policy.ManagedSettings = askLayer;
-#pragma warning disable GHCP001 // Image generation and the sandbox are experimental Copilot SDK options.
-            config.Tools.ImageGeneration = imageGeneration;
-            config.Permissions.Sandbox = sandbox;
-#pragma warning restore GHCP001
+                disableGitHubCapi: disableGitHubCapi || !features.AcceptsAccountModels);
+            Configure(config, askLayer);
             config.Canvases.Open = EmbeddedAppData.SavedOpenCanvases(chat, _dataStore.GetAppMessages(chat));
-            SessionConfigBuilder.ApplyLocalApiScope(config, chat);
             return config;
         }
 
-        bool PublishConfiguredSession(
-            CopilotSession session,
-            Action? beforeAttach = null,
-            Action? afterSubscribe = null)
+        var savedId = chat.RuntimeSessionId;
+        if (CachedSession(chat.Id) is { } cached && cached.SessionId == savedId)
         {
-            if (!TryPublishSession(session, chat, workDir, mcpPlan, pendingMcpProxyPlan, beforeAttach, afterSubscribe))
+            // Release an attached handle before reopening its ID. A handle already detached
+            // for recovery, on the other hand, stays alive until the replacement adopts it.
+            InvalidateLocalSessionCache(chat);
+            if (_sessionsPendingResume.Remove(chat.Id, out var detached))
+                _ = TrackSessionRelease(chat.Id, detached);
+        }
+        if (savedId is not null)
+            await AwaitPendingSessionReleaseAsync(chat.Id, sessionCt);
+        _sessionMcpPlans[chat.Id] = mcpPlan;
+
+        async Task<IAgentSession> OpenWithApprovalsAsync(string? resumeId)
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                var askLayer = BuildApprovalAskLayer(chat, mcpPlan);
+                var session = resumeId is null
+                    ? await service.CreateSessionAsync(BuildCreateConfig(askLayer), sessionCt)
+                    : await service.ResumeSessionAsync(resumeId, BuildResumeConfig(askLayer), sessionCt);
+                var abandoned = _isDisposed || sessionCt.IsCancellationRequested || !_dataStore.Data.Chats.Contains(chat);
+                if (abandoned || !CanSandbox(chat, session.Capabilities))
+                {
+                    var release = TrackSessionRelease(chat.Id, session);
+                    pendingMcpProxyPlan?.ReleaseRejectedSession(release, McpProxyLeaseReleaseGracePeriod);
+                    if (abandoned)
+                        throw new OperationCanceledException(sessionCt);
+                    throw new InvalidOperationException(Loc.Get("AgentRuntime_Sandbox", owner.Name));
+                }
+                await PrepareSessionPermissionsAsync(session, chat, askLayer, sessionCt);
+                // Some approvals are fixed when a session starts, and the user can pick others while it does.
+                if (session.IsConnected && HasCurrentAskLayer(chat) || attempt == 3)
+                    return session;
+                _ = TrackSessionRelease(chat.Id, session);
+                await AwaitPendingSessionReleaseAsync(chat.Id, sessionCt);
+            }
+        }
+
+        async Task<bool> OpenAsync(string? resumeId)
+        {
+            var session = await OpenWithApprovalsAsync(resumeId);
+            await PrepareResponseDetailAsync(session, chat, sessionCt);
+
+            var replaced = savedId is not null && resumeId is null;
+            var tracksCredits = features.AcceptsAccountModels && !disableGitHubCapi && !modelRoute.IsByok;
+            void RecordSession()
+            {
+                if (resumeId is null && session.Capabilities.PersistsOnCreate)
+                {
+                    chat.RuntimeSessionId = session.SessionId;
+                    BeginCopilotUsageSession(chat, session.SessionId, tracksCredits, replaced);
+                }
+                else if (resumeId is not null && tracksCredits && chat.ForkedFromChatId is not null && chat.CopilotCreditUsage is null)
+                    chat.CopilotCreditUsage = new(session.SessionId, EarlierPartial: true, InheritedNanoAiu: null);
+                _dataStore.MarkChatChanged(chat);
+            }
+
+            if (!TryPublishSession(session, chat, workDir, mcpPlan, pendingMcpProxyPlan, beforeAttach: RecordSession))
                 return false;
 
             var runtime = GetOrCreateRuntimeState(chat.Id);
-            runtime.ProviderSettingsVersion = providerSettingsVersion;
-            runtime.SessionDisableGitHubCapi = disableGitHubCapi;
-            runtime.RegisteredByokModelIds = sessionProviderCatalog.RegisteredModels
-                .Select(static model => model.Id)
-                .ToHashSet(StringComparer.Ordinal);
-            // Settings may have changed while Copilot was opening the session.
-            if (runtime.ProviderSettingsVersion != _providerSettingsVersion
-                || runtime.SessionDisableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
+            if (features.AcceptsAccountModels)
+            {
+                runtime.ProviderSettingsVersion = providerSettingsVersion;
+                runtime.SessionDisableGitHubCapi = disableGitHubCapi;
+                runtime.RegisteredByokModelIds = sessionProviderCatalog.RegisteredModels
+                    .Select(static model => model.Id)
+                    .ToHashSet(StringComparer.Ordinal);
+            }
+            if ((features.AcceptsAccountModels && providerSettingsVersion != _providerSettingsVersion)
+                || disableGitHubCapi != _dataStore.Data.Settings.UseBYOKOnly)
             {
                 InvalidateSessionConfiguration(chat);
                 return false;
             }
-
-            // A newly shown connector can now be toggled on the live session.
             if (!preserveMcpSelection)
                 ApplySessionDiscoveredConnectors(chat, capabilities, mcpPlan, startingMessage);
+            if (resumeId is not null && chat.CopilotCreditUsage is { InheritedNanoAiu: null } forkUsage
+                && forkUsage.SessionId == session.SessionId && features.AcceptsAccountModels)
+                await RefreshChatCopilotUsageAsync(chat, session, sessionCt, beforeForkWork: true);
+
+            if (session.Capabilities.HasSandbox && !await CatchUpSessionSandboxAsync(chat))
+                return false;
+            await RestorePendingPermissionsAsync(session, chat, sessionCt);
+
+            // For queued models a resume sets only a preference. Apply it before the connector wait,
+            // which can outlast the setup timeout while the user signs in.
+            if (resumeId is not null && features.HasModelQueue && !string.IsNullOrWhiteSpace(selectedModel)
+                && (modelRoute.IsByok || !session.HasTrackedAccount))
+            {
+                try
+                {
+                    await session.SetModelAsync(
+                        modelRoute.SessionModelId!,
+                        SessionConfigBuilder.CreateSetModelOptions(
+                            modelRoute.SelectionToken, effort, contextTier, byokModelCapabilities, modelRoute.ByokModel),
+                        sessionCt);
+                }
+                catch (Exception ex) when (!CopilotModelCatalog.IsAutoTierSelection(modelRoute.SelectionToken))
+                {
+                    // Keep the resumed session and its history; a send verifies the model again.
+                    Trace.TraceWarning("[Chat] Could not restore the resumed session's model: {0}", ex.Message);
+                }
+            }
+            if (mcpPlan.Servers.Count > 0)
+            {
+                if (resumeId is not null)
+                    SetSessionSetupStatus(chat, Loc.Status_ConnectingMcp);
+                await BeginMcpServerStatusCheckAsync(
+                    session, chat.Id, mcpPlan.Servers, mcpPlan.UsesProxy, holdForConnectorSignIn, ct);
+            }
+            if (replaced)
+                await SaveChatAsync(chat, saveIndex: true);
+            _staleBackgroundJobPromptChats.Remove(chat.Id);
             return true;
         }
-
-        if (chat.CopilotSessionId is not null)
-        {
-            // Release a cached handle for this exact session before resuming it (for example when
-            // selecting a BYOK model whose endpoint had been skipped when the session opened), so
-            // CopilotClient doesn't reject the resume as already tracked.
-            if (_sessionCache.TryGetValue(chat.Id, out var cached)
-                && string.Equals(cached.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
-            {
-                InvalidateLocalSessionCache(chat);
-                if (_sessionsPendingResume.Remove(chat.Id, out var detached))
-                    TrackSessionRelease(chat.Id, detached);
-            }
-            await AwaitPendingSessionReleaseAsync(chat.Id, sessionCt);
-        }
-
-        // Set after any cached-handle detach (which removes the old plan) and before
-        // CreateSessionAsync / ResumeSessionAsync so PrepareSessionPermissionsAsync and
-        // CatchUpSessionSandboxAsync read this session's plan.
-        _sessionMcpPlans[chat.Id] = mcpPlan;
-
-        if (chat.CopilotSessionId is null)
-        {
-            if (!allowCreateFallback)
-                return false;
-
-            try
-            {
-                var createConfig = buildSessionConfig();
-                var createdSession = await _copilotService.CreateSessionAsync(createConfig, sessionCt);
-                await PrepareSessionPermissionsAsync(createdSession, chat, askLayer, sessionCt);
-                await PrepareResponseDetailAsync(createdSession, chat, sessionCt);
-                if (!PublishConfiguredSession(
-                        createdSession,
-                        beforeAttach: () =>
-                        {
-                            chat.CopilotSessionId = createdSession.SessionId;
-                            BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: !disableGitHubCapi && !modelRoute.IsByok);
-                            _dataStore.MarkChatChanged(chat);
-                        }))
-                    return false;
-
-                if (!await CatchUpSessionSandboxAsync(chat))
-                    return false;
-                await RestorePendingPermissionsAsync(createdSession, chat, sessionCt);
-                // Check MCP server status after session creation and surface errors. Sessions with
-                // remote servers wait for them so the first prompt carries their tools.
-                if (mcpPlan.Servers is { Count: > 0 })
-                {
-                    await BeginMcpServerStatusCheckAsync(
-                        createdSession, chat.Id, mcpPlan.Servers, mcpPlan.UsesProxy, holdForConnectorSignIn, ct);
-                }
-
-                _staleBackgroundJobPromptChats.Remove(chat.Id);
-                return true;
-            }
-            catch (OperationCanceledException) when (sessionCts is not null && sessionCts.IsCancellationRequested && !ct.IsCancellationRequested)
-            {
-                throw new TimeoutException(CopilotService.McpSetupTimeoutMessage);
-            }
-        }
-
-        // Try to resume with retry for transient errors
-        const int maxRetries = 2;
-        Exception? lastError = null;
-
-        for (var attempt = 0; attempt <= maxRetries; attempt++)
-        {
-            try
-            {
-                SetSessionSetupStatus(chat, attempt > 0 ? Loc.Status_Reconnecting : Loc.Status_Resuming);
-                var resumeConfig = buildResumeConfig();
-                var session = await _copilotService.ResumeSessionAsync(
-                    chat.CopilotSessionId, resumeConfig, sessionCt);
-                await PrepareSessionPermissionsAsync(session, chat, askLayer, sessionCt);
-                await PrepareResponseDetailAsync(session, chat, sessionCt);
-                if (!PublishConfiguredSession(
-                        session,
-                        afterSubscribe: () =>
-                        {
-                            if (!disableGitHubCapi && !modelRoute.IsByok && chat.ForkedFromChatId is not null && chat.CopilotCreditUsage is null)
-                                chat.CopilotCreditUsage = new(session.SessionId, EarlierPartial: true, InheritedNanoAiu: null);
-                            _dataStore.MarkChatChanged(chat);
-                        }))
-                    return false;
-
-                if (chat.CopilotCreditUsage is { InheritedNanoAiu: null } forkUsage && forkUsage.SessionId == session.SessionId)
-                    await RefreshChatCopilotUsageAsync(chat, session, sessionCt, beforeForkWork: true);
-
-                if (!await CatchUpSessionSandboxAsync(chat))
-                    return false;
-                await RestorePendingPermissionsAsync(session, chat, sessionCt);
-                // The SDK does not automatically change the session model on resume —
-                // ResumeSessionOptions.Model only sets a preference for the CLI process,
-                // but the session's internal model stays at whatever it was created with.
-                // Explicitly call SetModelAsync so context-window limits match the
-                // user's current selection (e.g. switching from gpt-5.4 to opus-4.6-1m).
-                // It runs before the connector wait: a message held for a connector sign-in can
-                // outlast the setup timeout, which would silently drop the user's model choice.
-                if (!string.IsNullOrWhiteSpace(selectedModel)
-                    && (modelRoute.IsByok || !_copilotService.HasTrackedAccount(session)))
-                {
-                    try
-                    {
-                        await session.SetModelAsync(
-                            modelRoute.SessionModelId!,
-                            SessionConfigBuilder.CreateSetModelOptions(
-                                modelRoute.SelectionToken, effort, contextTier, byokModelCapabilities, modelRoute.ByokModel),
-                            sessionCt);
-                    }
-                    catch (Exception ex) when (!CopilotModelCatalog.IsAutoTierSelection(modelRoute.SelectionToken))
-                    {
-                        // Keep the resumed session and its history; a send verifies the model again.
-                        Trace.TraceWarning("[Chat] Could not restore the resumed session's model: {0}", ex.Message);
-                    }
-                }
-
-                if (mcpPlan.Servers is { Count: > 0 })
-                {
-                    SetSessionSetupStatus(chat, Loc.Status_ConnectingMcp);
-                    await BeginMcpServerStatusCheckAsync(
-                        session, chat.Id, mcpPlan.Servers, mcpPlan.UsesProxy, holdForConnectorSignIn, ct);
-                }
-
-                _staleBackgroundJobPromptChats.Remove(chat.Id);
-                return true; // Resume succeeded
-            }
-            catch (OperationCanceledException) when (sessionCts is not null && sessionCts.IsCancellationRequested && !ct.IsCancellationRequested)
-            {
-                throw new TimeoutException(CopilotService.McpSetupTimeoutMessage);
-            }
-            catch (CopilotAccountUnavailableException)
-            {
-                throw;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastError = ex;
-                if (!await _copilotService.IsHealthyAsync(TimeSpan.FromSeconds(2)))
-                    await TryReconnectCopilotAsync(ct);
-
-                if (attempt < maxRetries)
-                {
-                    await Task.Delay(500 * (attempt + 1), ct);
-                    continue;
-                }
-            }
-        }
-
-        // Only a confirmed missing session can be replaced. A transient resume failure must preserve
-        // the original ID and native history so a later Retry can resume it.
-        if (!allowCreateFallback)
-        {
-            Trace.TraceWarning("[Chat] Could not resume chat {0}: {1}", chat.Id, lastError?.Message);
-            return false;
-        }
-        if (lastError is null)
-            return false;
-        if (!ShouldCreateSessionFallbackAfterResumeFailure(lastError))
-        {
-            ExceptionDispatchInfo.Capture(lastError).Throw();
-            return false;
-        }
-
-        SetSessionSetupStatus(chat, Loc.Status_SessionExpired);
 
         try
         {
-            if (mcpPlan.Servers is { Count: > 0 })
-                SetSessionSetupStatus(chat, Loc.Status_ConnectingMcp);
-            var createConfig = buildSessionConfig();
-            var createdSession = await _copilotService.CreateSessionAsync(createConfig, sessionCt);
-            await PrepareSessionPermissionsAsync(createdSession, chat, askLayer, sessionCt);
-            await PrepareResponseDetailAsync(createdSession, chat, sessionCt);
-            if (!PublishConfiguredSession(
-                    createdSession,
-                    beforeAttach: () =>
+            for (var attempt = 0; savedId is not null; attempt++)
+            {
+                SetSessionSetupStatus(chat, attempt > 0 ? Loc.Status_Reconnecting : Loc.Status_Resuming);
+                try
+                {
+                    return await OpenAsync(savedId);
+                }
+                catch (Exception ex) when (!sessionCt.IsCancellationRequested && !_isDisposed
+                    && _dataStore.Data.Chats.Contains(chat) && (service.CanRetryResume(ex) || service.CanReplaceMissingSession(ex)))
+                {
+                    if (!await service.IsHealthyAsync(TimeSpan.FromSeconds(2)))
+                        await TryReconnectAsync(service, ct);
+                    if (attempt < 2 && service.CanRetryResume(ex))
                     {
-                        chat.CopilotSessionId = createdSession.SessionId;
-                        BeginCopilotUsageSession(chat, createdSession.SessionId, isCopilot: !disableGitHubCapi && !modelRoute.IsByok, replacedExistingSession: true);
-                    }))
-                return false;
-            await RestorePendingPermissionsAsync(createdSession, chat, sessionCt);
-            if (mcpPlan.Servers is { Count: > 0 })
-                await BeginMcpServerStatusCheckAsync(
-                    createdSession, chat.Id, mcpPlan.Servers, mcpPlan.UsesProxy, holdForConnectorSignIn, ct);
-            _dataStore.MarkChatChanged(chat);
-            await SaveChatAsync(chat, saveIndex: true);
-            if (!await CatchUpSessionSandboxAsync(chat))
-                return false;
-            _staleBackgroundJobPromptChats.Remove(chat.Id);
-            return true;
+                        await Task.Delay(500 * (attempt + 1), ct);
+                        continue;
+                    }
+                    if (!allowCreateFallback)
+                    {
+                        Trace.TraceWarning("[Chat] Could not resume chat {0}: {1}", chat.Id, ex.Message);
+                        return false;
+                    }
+                    // Only the session's owner can confirm that its saved history is gone.
+                    if (!service.CanReplaceMissingSession(ex))
+                        throw;
+                    SetSessionSetupStatus(chat, mcpPlan.Servers.Count > 0 ? Loc.Status_ConnectingMcp : Loc.Status_SessionExpired);
+                    // A runtime that saves its session with the first message mustn't keep the lost one's id until then.
+                    if (!features.PersistsOnCreate)
+                        chat.RuntimeSessionId = null;
+                    break;
+                }
+            }
+            return await OpenAsync(null);
         }
         catch (OperationCanceledException) when (sessionCts is not null && sessionCts.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -2808,15 +2775,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
     }
 
-    private async Task PrepareResponseDetailAsync(CopilotSession session, Chat chat, CancellationToken ct)
+    private async Task PrepareResponseDetailAsync(IAgentSession session, Chat chat, CancellationToken ct)
     {
         try
         {
-            var verbosity = SessionConfigBuilder.CreateResponseVerbosity(_dataStore.Data.Settings.ResponseDetail);
-            var result = await session.Rpc.Options.UpdateAsync(
-                inference: new Microsoft.Copilot.Rpc.SessionUpdateInferenceOptions { Verbosity = verbosity },
-                cancellationToken: ct);
-            if (!result.Success)
+            if (!await session.SetResponseDetailAsync(_dataStore.Data.Settings.ResponseDetail, ct))
                 throw new InvalidOperationException(Loc.Get("ResponseDetail_ApplyFailed"));
         }
         catch
@@ -3096,10 +3059,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// <summary>Refreshes plan state for a chat when a session is available.</summary>
     private async Task RefreshPlanAsync(Chat chat)
     {
-        if (_activeSession is null) return;
+        if (_activeSession is not { } session) return;
         try
         {
-            var (exists, content) = await _copilotService.ReadSessionPlanAsync(_activeSession);
+            var (exists, content) = await session.ReadSessionPlanAsync();
+            if (_activeSession != session || CurrentChat != chat) return;
             HasPlan = exists;
             PlanContent = content;
             if (exists)
@@ -3310,7 +3274,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     {
         _providerSettingsVersion++;
         foreach (var chatId in _sessionCache.Keys.ToArray())
-            if (_runtimeStates.TryGetValue(chatId, out var runtime) && runtime.Chat is { } chat)
+            if (CachedSession(chatId)?.Capabilities.AcceptsAccountModels == true && _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.Chat is { } chat)
                 InvalidateSessionConfiguration(chat);
     }
 
@@ -3322,25 +3286,29 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // Idle handles were released above. Don't let the sessions still doing work
             // start another Copilot call while waiting for their same-ID refresh, and drop
             // any queued Copilot model switch that is now blocked.
-            foreach (var (chatId, session) in _sessionCache.ToArray())
+            foreach (var chatId in _sessionCache.Keys.ToArray())
             {
-                if (_runtimeStates.TryGetValue(chatId, out var runtime)
-                    && runtime.Chat is { } chat)
+                if (!_runtimeStates.TryGetValue(chatId, out var runtime) || runtime.Chat is not { } chat)
+                    continue;
+                if (CachedSession(chatId) is { Capabilities.AcceptsAccountModels: true } session)
                 {
                     if (runtime.PendingModelSwitch is { } pending
                         && !ByokConfigHelper.IsByokModel(pending.SelectionToken))
                     {
                         runtime.PendingModelSwitch = null;
                         if (pending.QueueIds.Count > 0)
-                            _ = SessionModelSwitch.RemoveQueuedAsync(session, pending.QueueIds);
+                            _ = session.RemoveQueuedSwitchAsync(pending.QueueIds);
                         NotifyModelSwitchChanged(chatId);
                     }
                     if (!runtime.SessionDisableGitHubCapi)
                         _ = DisableCopilotInferenceAsync(chat, session);
                 }
+                else if (CachedSession(chatId) is { } agent && IsModelBlockedByByokOnlyFlag(ResolveSelectedModelForChat(chat)))
+                    _ = StopIncompatibleSessionAsync(chat, agent);
             }
         }
         RefreshComposerRunOptions();
+        OnPropertyChanged(nameof(AgentNotice));
         if (IsModelBlockedByByokOnlyFlag(SelectedModel))
             StatusText = Loc.Byok_Error_ByokOnly;
         else if (string.Equals(StatusText, Loc.Byok_Error_ByokOnly, StringComparison.Ordinal))
@@ -3348,17 +3316,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         NotifyCopilotCreditUsageChanged();
     }
 
-    private async Task DisableCopilotInferenceAsync(Chat chat, CopilotSession session)
+    private async Task DisableCopilotInferenceAsync(Chat chat, IAgentSession session)
     {
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-#pragma warning disable GHCP001
-            var result = await session.Rpc.Options.UpdateAsync(
-                github: new Microsoft.Copilot.Rpc.SessionUpdateGitHubOptions { Capi = new() { Enabled = false } },
-                cancellationToken: timeout.Token).WaitAsync(timeout.Token);
-#pragma warning restore GHCP001
-            if (result.Success)
+            if (await session.DisableGitHubInferenceAsync(timeout.Token).WaitAsync(timeout.Token))
                 return;
             Trace.TraceWarning("[Chat] The runtime rejected disabling Copilot inference for {0}.", chat.Id);
         }
@@ -3368,7 +3331,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         if (_dataStore.Data.Settings.UseBYOKOnly
-            && _sessionCache.GetValueOrDefault(chat.Id) == session
+            && CachedSession(chat.Id) == session
             && IsChatRuntimeActive(chat.Id))
         {
             await StopGenerationInternal(chat, resolvePendingSteersAsFailed: true);
@@ -3391,7 +3354,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
-        if (chat.CopilotSessionId is null)
+        if (chat.RuntimeSessionId is null)
             return;
 
         ReconfigureSession(chat);
@@ -3430,7 +3393,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// </summary>
     public void OnBackgroundChatProjectChanged(Chat chat)
     {
-        if (!_sessionCache.ContainsKey(chat.Id))
+        if (CachedSession(chat.Id) is null)
             return;
         InvalidateSessionConfiguration(chat);
         ApplyPoliciesToLiveSession(chat);
@@ -3446,7 +3409,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         CancelPendingQuestions(CurrentChat);
         ReleaseSessionResources(chatId, cancelActiveRequest: true);
         RemoveSuggestionTracking(chatId);
-        CurrentChat.CopilotSessionId = null;
+        CurrentChat.RuntimeSessionId = null;
         ResetContextForSessionInvalidation(CurrentChat);
         _dataStore.MarkChatChanged(CurrentChat);
         _activeSession = null;
@@ -3457,8 +3420,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // A canceled pre-send recovery can leave user bubbles after the saved error.
         var retainedTail = retainedContext.LastOrDefault(static message => message.Role != "user");
         if (retainedTail is { Role: "error" }
-            && CopilotService.ClassifyPersistedSendFailure(
-                retainedTail.FailureDisposition, retainedTail.Content).RequiresSessionRebuild)
+            && _agentRuntimes.ForChat(chat).Service?.ClassifyPersistedSendFailure(
+                retainedTail.FailureDisposition, retainedTail.Content).RequiresSessionRebuild == true)
         {
             _pendingSessionInvalidations.Add(chat.Id);
         }
@@ -3473,12 +3436,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             {
                 InvalidateCurrentSession();
             }
-            else if (!string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+            else if (!string.IsNullOrWhiteSpace(chat.RuntimeSessionId))
             {
                 CancelPendingQuestions(chat);
                 ReleaseSessionResources(chat.Id, cancelActiveRequest: true);
                 RemoveSuggestionTracking(chat.Id);
-                chat.CopilotSessionId = null;
+                chat.RuntimeSessionId = null;
                 ResetContextForSessionInvalidation(chat);
                 _dataStore.MarkChatChanged(chat);
             }
@@ -3500,11 +3463,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedModel = null)
         => HasWorkSendsWaitFor(chat.Id)
            && (_pendingSessionInvalidations.Contains(chat.Id)
-               || (_pendingSessionReconfigurations.Contains(chat.Id) && IsAssistantBusy(chat.Id))
+               || (_pendingSessionReconfigurations.Contains(chat.Id) && (IsAssistantBusy(chat.Id) || !CapabilitiesFor(chat).KeepsWorkOnReopen))
                || (_runtimeStates.TryGetValue(chat.Id, out var runtime)
                    && HasRunningTurnProviderMismatch(chat, runtime, requestedModel))
-               || (_sessionCache.TryGetValue(chat.Id, out var session)
-                   && _copilotService.WouldChangeGitHubAccount(session, requestedModel ?? ResolveSelectedModelForChat(chat))));
+               || CachedSession(chat.Id)?.WouldChangeAccount(requestedModel ?? ResolveSelectedModelForChat(chat)) == true);
 
     private void ReconfigureSession(Chat chat)
     {
@@ -3880,6 +3842,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var requestedModel = hasModelOverride
             ? modelOverride!.Trim()
             : ResolveSelectedModelForChat(targetChat);
+        if (RuntimeBlockReason(targetChat, requestedModel, runOptions) is { } blocked)
+            throw new InvalidOperationException(blocked);
+        var runtimeOwner = _agentRuntimes.ForModel(requestedModel);
+        var service = runtimeOwner.RequireService();
         var modelRoute = ResolveModelRouteForChat(requestedModel);
         if (modelRoute.IsInvalidByok)
             throw new InvalidOperationException(Loc.Byok_Error_StaleModel);
@@ -3905,8 +3871,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 targetChat.LastContextWindowTierUsed);
         }
 
-        if (!mustDeferSessionRefresh && !_copilotService.IsConnected)
-            await _copilotService.ConnectAsync(cancellationToken);
+        if (!mustDeferSessionRefresh && !service.IsConnected)
+            await service.ConnectAsync(cancellationToken);
 
         if (string.IsNullOrWhiteSpace(targetChat.LastModelUsed))
         {
@@ -3981,6 +3947,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         if (jobRun is not null)
             jobRun.Run = BeginJobRun(targetChat, jobRun.Job, userMsg);
 
+        // The first message ties the chat to its agent, as one from the composer does.
+        var previousRuntimeId = targetChat.AgentRuntimeId;
+        targetChat.AgentRuntimeId ??= runtimeOwner.Id;
         targetChat.Messages.Add(userMsg);
         if (CurrentChat?.Id == targetChat.Id)
         {
@@ -4019,6 +3988,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 targetChat.UpdatedAt = previousUpdatedAt;
                 if (clearedDraftRunOptions && targetChat.DraftRunOptions == ChatRunOptions.None)
                     targetChat.DraftRunOptions = previousDraftRunOptions;
+                targetChat.AgentRuntimeId = previousRuntimeId;
                 targetChat.Messages.Remove(userMsg);
                 if (CurrentChat?.Id == targetChat.Id)
                 {
@@ -4052,12 +4022,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
-        if (!_copilotService.IsConnected)
-            await _copilotService.ConnectAsync(cancellationToken);
+        if (!service.IsConnected)
+            await service.ConnectAsync(cancellationToken);
 
         CancellationTokenSource? cts = null;
         MessageOptions? sendOptions = null;
-        CopilotSession? sendSession = null;
         var retainedContext = targetChat.Messages.Take(Math.Max(targetChat.Messages.Count - 1, 0)).ToList();
         var promptAdditions = BuildSendPromptAdditions(
             consumePendingSkillInjections: false,
@@ -4105,7 +4074,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             var sessionLostSkillLoads = false;
             if (needsSessionSetup)
             {
-                var previousSessionId = targetChat.CopilotSessionId;
+                var previousSessionId = targetChat.RuntimeSessionId;
                 var ok = await EnsureSessionAsync(
                     targetChat,
                     cts.Token,
@@ -4113,27 +4082,22 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 if (!ok)
                     throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
+                // Not the chat's own id: another agent's is saved there only once the message is sent.
+                var openedSessionId = SessionForTurn(targetChat).SessionId;
                 needsReplayPrompt = ShouldReplayTranscriptAfterSessionReset(
                     chatWasCreatedThisTurn: false,
                     previousSessionId,
-                    targetChat.CopilotSessionId,
+                    openedSessionId,
                     CountRetainedMessages(targetChat, retainedContext));
 
                 // A replacement session holds none of this chat's earlier skill loads, so the
                 // selection persisted on the chat has to be activated again for this turn.
-                sessionLostSkillLoads = !string.Equals(
-                    previousSessionId,
-                    targetChat.CopilotSessionId,
-                    StringComparison.Ordinal);
+                sessionLostSkillLoads = previousSessionId != openedSessionId;
 
-                _ = RefreshQuotaAsync();
+                _ = RefreshQuotaAsync(service);
             }
 
-            sendSession = _sessionCache.TryGetValue(chatId, out var sessionForChat)
-                ? sessionForChat
-                : _activeSession;
-            if (sendSession is null)
-                throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
+            var agent = SessionForTurn(targetChat);
             RestoreDisplayedSessionFromCache();
 
             // Setup may have normalized the saved effort against an older composer selection.
@@ -4148,7 +4112,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // live composer state — the target chat is usually not the displayed one.
             skillDirectives = sessionLostSkillLoads
                 ? await ActivateExternalSkillsAsync(
-                    sendSession,
+                    agent,
                     targetChat,
                     targetChat.ActiveExternalSkillNames,
                     cts.Token)
@@ -4158,41 +4122,29 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
 
-            var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                sendSession,
-                localUserMessageCount,
-                cts.Token,
-                verifyWithLiveEvents: false);
-            // Apply the BYOK model's per-minute request limit (if configured) before this turn
-            // consumes a network slot. No-op for non-BYOK models or models without a limit, so
-            // existing chats are unaffected. Retries below reuse this turn's slot.
-            await AcquireByokRateSlotAsync(targetChat, cts.Token);
-            PreparePendingTurnTracking(targetChat, expectedSessionUserMessageCount, localAssistantMessageCount);
-            await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token,
+            await PrepareTurnTrackingAsync(targetChat, agent, localUserMessageCount, localAssistantMessageCount,
+                verifyWithLiveEvents: false, cts.Token);
+            await SendPauseAwareAsync(targetChat, agent, sendOptions, cts.Token,
                 useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
                 runOptions: runOptions);
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex)
-            || CopilotService.IsManagedPolicySettlementRace(ex)
-            || ex is CopilotAccountReloadRequiredException) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when (cts is not null && sendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Resume)
         {
             try
             {
-                var previousSessionId = targetChat.CopilotSessionId;
+                var previousSessionId = targetChat.RuntimeSessionId;
                 EvictSessionHandleForSameIdResume(targetChat, ex);
                 var ok = await EnsureSessionAsync(targetChat, cts.Token, allowCreateFallback: true);
                 if (!ok)
                     throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
 
-                sendSession = _sessionCache.TryGetValue(targetChat.Id, out var sessionForChat)
-                    ? sessionForChat
-                    : _activeSession!;
+                var recovered = SessionForTurn(targetChat);
                 RestoreDisplayedSessionFromCache();
-                if (!string.Equals(previousSessionId, sendSession.SessionId, StringComparison.Ordinal))
+                if (!string.Equals(previousSessionId, recovered.SessionId, StringComparison.Ordinal))
                 {
                     // Only a replacement needs text replay; a resumed session keeps the original send.
                     skillDirectives = await ActivateExternalSkillsAsync(
-                        sendSession,
+                        recovered,
                         targetChat,
                         targetChat.ActiveExternalSkillNames,
                         cts.Token);
@@ -4200,15 +4152,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                         + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
                         + promptAdditions;
                 }
-                var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                    sendSession,
-                    localUserMessageCount,
-                    cts.Token,
-                    verifyWithLiveEvents: true);
+                await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
+                    verifyWithLiveEvents: true, cts.Token, retry: true);
                 if (hasEffortOverride)
                     targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
-                PreparePendingTurnTracking(targetChat, expectedSessionUserMessageCount, localAssistantMessageCount);
-                await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token,
+                await SendPauseAwareAsync(targetChat, recovered, sendOptions, cts.Token,
                     useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
                     runOptions: runOptions);
             }
@@ -4229,7 +4177,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             RemoveUnsentExternalMessage(targetChat, userMsg);
             throw;
         }
-        catch (Exception ex) when (sendOptions is not null && IsCopilotTransportError(ex))
+        catch (Exception ex) when (sendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Reconnect)
         {
             var recovery = await TryRecoverTransportSendAsync(
                 targetChat, sendOptions, useStoredModelOptions: hasModelOverride || hasEffortOverride,
@@ -4609,7 +4557,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var prompt = PromptText?.Trim() ?? "";
         var selectedReasoningEffort = GetPersistedReasoningEffortPreference();
         var attachments = TakePendingAttachments() ?? [];
-        var edited = EditTargetFor(CurrentChat, userMessage);
+        var edited = userMessage.CloneForEdit();
 
         edited.Content = prompt;
         edited.Attachments = attachments
@@ -5104,7 +5052,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 await StopAndSendDraftAsync(activeChat.Id, prompt);
                 return;
             }
-            if (queuedMessage?.RequiresFreshTurn == true || runOptions != ChatRunOptions.None)
+            if (queuedMessage?.RequiresFreshTurn == true || runOptions != ChatRunOptions.None || !SelectedCapabilities.CanSteer)
             {
                 if (queuedMessage is not null)
                     QueueBusySendPrompt(activeChat.Id, prompt, queuedMessage);
@@ -5122,10 +5070,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
-        if (!_copilotService.IsConnected)
+        var owner = AgentRuntimeRegistry.CanChoose(guardChat)
+            ? _agentRuntimes.ForModel(guardChat is null ? SelectedModel : ResolveSelectedModelForChat(guardChat))
+            : _agentRuntimes.ForChat(guardChat);
+        var service = owner.RequireService();
+        if (!service.IsConnected)
         {
             StatusText = Loc.Status_NotConnected;
-            try { await _copilotService.ConnectAsync(); }
+            try { await service.ConnectAsync(); }
             catch
             {
                 StatusText = Loc.Status_CheckAccess;
@@ -5153,8 +5105,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 return;
         }
 
-        if (consumeComposerPrompt && runOptions != ChatRunOptions.None && CurrentChat?.Id != guardChat?.Id)
+        if (owner.Id != AgentRuntimeRegistry.RuntimeId(SelectedModel)
+            || !AgentRuntimeRegistry.CanSelect(CurrentChat, SelectedModel) || CurrentChat?.Id != guardChat?.Id)
+        {
+            // The composer still has its draft, but a queued message has nobody left to send it.
+            if (queuedMessage is not null)
+                MarkQueuedBusySendFailed(queuedMessage);
             return;
+        }
 
         if (consumeComposerPrompt)
         {
@@ -5199,6 +5157,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             var chat = new Chat
             {
                 Title = BuildProvisionalChatTitle(prompt),
+                AgentRuntimeId = owner.Id,
                 AgentId = ActiveAgent?.Id,
                 ProjectId = GetCurrentProject()?.Id,
                 ActiveSkillIds = new List<Guid>(ActiveSkillIds),
@@ -5239,6 +5198,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // Capture before any async operations — CurrentChat may change if the user switches chats
         var targetChat = CurrentChat!;
+        targetChat.AgentRuntimeId ??= owner.Id;
+        targetChat.RuntimeCanPause = CapabilitiesFor(targetChat).CanPause;
         if (consumeComposerPrompt && !createdChat)
             SetDraftRunOptions(ChatRunOptions.None);
         MarkTurnAttended(targetChat.Id);
@@ -5305,11 +5266,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         BeginChatLifecycleTurn(targetChat);
+        if (_agentRuntimes.Available.Count > 0 && userMsg is not null && targetChat.Messages.Count == 1)
+            RebuildModelOptions();
         BeginInteractionReceiptTurn(GetOrCreateRuntimeState(targetChat.Id), userMsg);
 
         CancellationTokenSource? cts = null;
         MessageOptions? sendOptions = null;
-        CopilotSession? sendSession = null;
         // Everything before the message being sent, which is supplied separately as the live prompt.
         // Derived from its position rather than "all but the last", because a reused queued bubble was
         // added earlier and other messages can sit after it.
@@ -5318,7 +5280,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             .ToList();
         // What the model receives for this message: the typed text, framed with its quote when it is a reply.
         var modelPrompt = ComposeModelPrompt(prompt, userMsg);
-        var promptAdditions = BuildSendPromptAdditions(targetChat: targetChat);
+        var promptAdditions = BuildSendPromptAdditions(
+            consumePendingSkillInjections: true, targetChat: targetChat);
         // Hoisted so the stale-session recovery path below re-applies the same skill directives:
         // the directive text is session-independent, but the recreated session still needs it.
         var skillDirectives = string.Empty;
@@ -5423,9 +5386,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             var sessionLostSkillLoads = false;
             if (needsSessionSetup)
             {
-                var previousSessionId = targetChat.CopilotSessionId;
+                var previousSessionId = targetChat.RuntimeSessionId;
                 var ok = await EnsureSessionAsync(
-                    targetChat, cts.Token, holdForConnectorSignIn: true, startingMessage: userMsg);
+                    targetChat, turnToken, holdForConnectorSignIn: true, startingMessage: userMsg);
                 // Stop while the message waited for a connector sign-in ends that wait quietly and disposes
                 // this turn's cancellation, so report the stop before anything reads cts.Token.
                 turnToken.ThrowIfCancellationRequested();
@@ -5439,80 +5402,49 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     return;
                 }
 
+                // Not the chat's own id: another agent's is saved there only once the message is sent.
+                var openedSessionId = SessionForTurn(targetChat).SessionId;
+                // Retained history can outlive the session after a fork or a failed edit replacement.
                 needsReplayPrompt = ShouldReplayTranscriptAfterSessionReset(
-                    createdChat,
-                    previousSessionId,
-                    targetChat.CopilotSessionId,
-                    CountRetainedMessages(targetChat, retainedContext));
+                    createdChat, previousSessionId, openedSessionId, CountRetainedMessages(targetChat, retainedContext));
 
                 // Skills are one-shot per session: a replacement session carries none of the loads
                 // from earlier turns, so every still-selected skill has to be activated again rather
                 // than only the ones queued since the last send.
-                sessionLostSkillLoads = !string.Equals(
-                    previousSessionId,
-                    targetChat.CopilotSessionId,
-                    StringComparison.Ordinal);
+                sessionLostSkillLoads = previousSessionId != openedSessionId;
 
-                // Agent is pre-selected via CreateSessionOptions.Agent in EnsureSessionAsync.
-                // File-based Copilot agents are handled via system prompt injection.
-
-                // Refresh quota in background
-                _ = RefreshQuotaAsync();
+                _ = RefreshQuotaAsync(service);
             }
 
-            // Capture the session that was set up for targetChat.
-            // EnsureSessionAsync sets _activeSession, but it also awaits remote MCP servers, and the
-            // user can switch chats during that wait — so take this chat's own cached session rather
-            // than whatever _activeSession happens to point at now.
-            sendSession = _sessionCache.TryGetValue(targetChat.Id, out var sessionForTargetChat)
-                ? sessionForTargetChat
-                : _activeSession!;
+            // The user can switch chats during setup. Only the target's session owns this turn.
+            var agent = SessionForTurn(targetChat);
             RestoreDisplayedSessionFromCache();
 
-            skillDirectives = await ActivateTurnExternalSkillsAsync(
-                sendSession,
-                targetChat,
-                sessionLostSkillLoads,
-                cts.Token);
+            skillDirectives = await ActivateTurnExternalSkillsAsync(agent, targetChat, sessionLostSkillLoads, turnToken);
             // The chats this message brings in travel with it, so a recovery replay keeps them too.
-            modelPrompt += await BuildReferencedChatsContextAsync(userMsg, cts.Token);
+            modelPrompt += await BuildReferencedChatsContextAsync(userMsg, turnToken);
             basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
+                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, turnToken), modelPrompt)
                 : modelPrompt;
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
-            localUserMessageCount = _dataStore.CountUserMessages(targetChat);
-            localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
-
             ApplyMessageAttachments(sendOptions, attachments, userMsg?.Comments);
 
-            var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                sendSession,
-                localUserMessageCount,
-                cts.Token,
-                verifyWithLiveEvents: abortedPreviousTurn);
-            // Apply the BYOK model's per-minute request limit (if configured) before this turn
-            // consumes a network slot. No-op for non-BYOK models or models without a limit.
-            await AcquireByokRateSlotAsync(targetChat, cts.Token);
-            PreparePendingTurnTracking(
-                targetChat,
-                expectedSessionUserMessageCount,
-                localAssistantMessageCount);
-            // This turn-start send produces exactly one UserMessageEvent echo when the agent consumes the
-            // prompt. Mark it so the steer-confirmation logic skips that first echo instead of mistaking it
-            // for a steer being consumed (steers are only injected once the turn is already running).
+            localUserMessageCount = _dataStore.CountUserMessages(targetChat);
+            localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
+            await PrepareTurnTrackingAsync(targetChat, agent, localUserMessageCount, localAssistantMessageCount,
+                abortedPreviousTurn, turnToken);
+            // Don't mistake the SDK's turn-start echo for a steer being consumed.
             runtime.ExpectTurnStartUserEcho = true;
-            await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
+            await SendPauseAwareAsync(targetChat, agent, sendOptions, turnToken, runOptions: runOptions, startingMessage: userMsg);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex)
-            || CopilotService.IsManagedPolicySettlementRace(ex)
-            || ex is CopilotAccountReloadRequiredException) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when (cts is not null && sendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Resume)
         {
             // Stale session cache — evict and resume
             try
             {
                 StatusText = Loc.Status_Reconnecting;
-                var previousSessionId = targetChat.CopilotSessionId;
+                var previousSessionId = targetChat.RuntimeSessionId;
                 EvictSessionHandleForSameIdResume(targetChat, ex);
                 var ok = await EnsureSessionAsync(
                     targetChat, cts.Token, holdForConnectorSignIn: true, startingMessage: userMsg);
@@ -5528,37 +5460,27 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                         chat: targetChat);
                     return;
                 }
-                sendSession = _sessionCache.TryGetValue(targetChat.Id, out var recoveredSessionForChat)
-                    ? recoveredSessionForChat
-                    : _activeSession!;
+                var recovered = SessionForTurn(targetChat);
                 RestoreDisplayedSessionFromCache();
                 var sessionLostHistory = !string.Equals(
-                    previousSessionId, sendSession.SessionId, StringComparison.Ordinal);
+                    previousSessionId, recovered.SessionId, StringComparison.Ordinal);
                 // Pending activation may have failed on the stale handle even when its history survives.
-                skillDirectives = await ActivateTurnExternalSkillsAsync(
-                    sendSession, targetChat, sessionLostHistory, cts.Token);
+                skillDirectives = await ActivateTurnExternalSkillsAsync(recovered, targetChat, sessionLostHistory, cts.Token);
                 if (sessionLostHistory)
                     basePrompt = BuildSessionRecoveryReplayPrompt(
                         await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt);
                 sendOptions.Prompt = skillDirectives + basePrompt + promptAdditions;
-                var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                    sendSession,
-                    localUserMessageCount,
-                    cts.Token,
-                    verifyWithLiveEvents: true);
-                PreparePendingTurnTracking(
-                    targetChat,
-                    expectedSessionUserMessageCount,
-                    localAssistantMessageCount);
+                await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
+                    verifyWithLiveEvents: true, cts.Token, retry: true);
                 // Recovery replay is also a turn-start send: expect (and skip) its one turn-start echo.
                 // `runtime` is scoped to the try above, so re-fetch the same cached per-chat state here.
                 GetOrCreateRuntimeState(targetChat.Id).ExpectTurnStartUserEcho = true;
-                await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
+                await SendPauseAwareAsync(targetChat, recovered, sendOptions, cts.Token, runOptions: runOptions, startingMessage: userMsg);
                 ClearPendingExternalSkillInjections();
             }
             catch (Exception retryEx)
             {
-                if (IsCopilotTransportError(retryEx))
+                if (service.GetSendRecovery(retryEx) == SendRecovery.Reconnect)
                 {
                     var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
                     RestoreDisplayedSessionFromCache();
@@ -5571,14 +5493,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 }
 
                 ClearPendingTurnTracking(targetChat.Id);
-                HandleSendError(
-                    retryEx,
-                    cts.IsCancellationRequested,
-                    IsCopilotTransportError(retryEx) ? Loc.Status_ConnectionRecoveryFailed : null,
-                    chat: targetChat);
+                HandleSendError(retryEx, cts.IsCancellationRequested, chat: targetChat);
             }
         }
-        catch (Exception ex) when (sendOptions is not null && IsCopilotTransportError(ex))
+        catch (Exception ex) when (sendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Reconnect)
         {
             var recovery = await TryRecoverTransportSendAsync(targetChat, sendOptions, runOptions: runOptions);
             RestoreDisplayedSessionFromCache();
@@ -5641,11 +5559,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         ChatUpdated?.Invoke();
     }
 
-    private async Task<bool> TryReconnectCopilotAsync(CancellationToken ct)
+    private static async Task<bool> TryReconnectAsync(IAgentService service, CancellationToken ct)
     {
         try
         {
-            await _copilotService.ForceReconnectAsync(ct);
+            await service.ForceReconnectAsync(ct);
             return true;
         }
         catch
@@ -5661,9 +5579,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         if (CurrentChat is not { } chat || IsEditingMessage || IsPreparingEditedResend)
             return;
 
-        if (!_copilotService.IsConnected)
+        var service = _agentRuntimes.ForChat(chat).RequireService();
+        if (!service.IsConnected)
         {
-            try { await _copilotService.ConnectAsync(); }
+            try { await service.ConnectAsync(); }
             catch { StatusText = Loc.Status_CheckAccess; return; }
         }
 
@@ -5690,7 +5609,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             if (CurrentChat?.Id == chat.Id)
                 ApplyDisplayedRuntimeState(runtime);
 
-            if (!await TryReconnectCopilotAsync(reconnectCts.Token))
+            if (!await TryReconnectAsync(_agentRuntimes.ForChat(chat).RequireService(), reconnectCts.Token))
                 return (null, Loc.Status_ConnectionRecoveryFailed);
 
             if (!await EnsureSessionAsync(chat, reconnectCts.Token, allowCreateFallback: false))
@@ -5724,7 +5643,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         var (recoveredTurnCts, failureMessage) = await TryRecoverTransportConnectionAsync(chat);
         // Use the session from cache — _activeSession may have been restored to the displayed chat
-        if (recoveredTurnCts is null || !_sessionCache.TryGetValue(chat.Id, out var recoveredSession))
+        if (recoveredTurnCts is null || CachedSession(chat.Id) is not { } recoveredSession)
             return (false, failureMessage ?? Loc.Status_ConnectionRecoveryFailed);
         RestoreDisplayedSessionFromCache();
 
@@ -5738,12 +5657,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             if (CurrentChat?.Id == chat.Id)
                 ApplyDisplayedRuntimeState(pendingRuntime);
 
-            var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                recoveredSession,
-                pendingSessionUserMessageCount,
-                recoveredTurnCts.Token,
-                verifyWithLiveEvents: true);
-            SetPendingSessionUserMessageCount(chat.Id, expectedSessionUserMessageCount);
+            var expected = await recoveredSession.GetExpectedUserMessageCountAsync(
+                pendingSessionUserMessageCount, verifyWithLiveEvents: true, recoveredTurnCts.Token);
+            if (expected is null)
+                return (false, Loc.Status_ConnectionRecoveryFailed);
+            SetPendingSessionUserMessageCount(chat.Id, expected.Value);
             await SendPauseAwareAsync(chat, recoveredSession, sendOptions.Clone(), recoveredTurnCts.Token,
                 useStoredModelOptions: useStoredModelOptions, validateBeforeSubmit: validateBeforeSubmit, runOptions: runOptions);
             return (true, null);
@@ -5780,14 +5698,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// entry. This also repairs a temporarily cleared display pointer without resuming the session.</summary>
     private void RestoreDisplayedSessionFromCache()
     {
-        if (CurrentChat is not null && _sessionCache.TryGetValue(CurrentChat.Id, out var displayedSession))
-        {
-            _activeSession = displayedSession;
-        }
-        else
-        {
-            ClearActiveSessionState();
-        }
+        _activeSession = CurrentChat is { } chat ? CachedSession(chat.Id) : null;
     }
 
     private int CountCompletedAssistantMessages(Chat chat)
@@ -5810,49 +5721,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     private int CountRetainedMessages(Chat chat, List<ChatMessage> tailContext)
         => tailContext.Count + _dataStore.GetTranscriptWindow(chat).HistoryCount;
 
-    private async Task<int> CaptureExpectedSessionUserMessageCountAsync(
-        CopilotSession session,
-        int fallbackExpectedSessionUserMessageCount,
-        CancellationToken ct,
-        bool verifyWithLiveEvents)
-    {
-        var observedSessionUserMessageCount = 0;
-        var foundObservedCount = false;
-
-        var persistedUserMessageCount = await PendingTurnRecoveryAnalyzer.TryCountSessionUserMessagesAsync(
-            session.SessionId,
-            ct);
-        if (persistedUserMessageCount.HasValue)
-        {
-            observedSessionUserMessageCount = persistedUserMessageCount.Value;
-            foundObservedCount = true;
-        }
-
-        // An idle session's persisted log is the authoritative session-local ordinal and avoids
-        // retransferring/deserializing the entire history through GetEventsAsync. Recovery retries
-        // and sends that just aborted an active turn still request the live cross-check because
-        // persistence can lag after the server has already accepted a user message.
-        if (foundObservedCount && !verifyWithLiveEvents)
-            return observedSessionUserMessageCount + 1;
-
-        var liveEvents = await TryGetSessionEventsAsync(session, ct);
-        if (liveEvents is not null)
-        {
-            var liveUserMessageCount = PendingTurnRecoveryAnalyzer.CountUserMessages(liveEvents);
-            if (!foundObservedCount || liveUserMessageCount > observedSessionUserMessageCount)
-            {
-                observedSessionUserMessageCount = liveUserMessageCount;
-                foundObservedCount = true;
-            }
-        }
-
-        return foundObservedCount
-            ? observedSessionUserMessageCount + 1
-            : Math.Max(1, fallbackExpectedSessionUserMessageCount);
-    }
-
     private bool WasCancelledByUser(Guid? chatId)
         => chatId.HasValue && _ctsSources.GetValueOrDefault(chatId.Value)?.IsCancellationRequested == true;
+
+    private async Task PrepareTurnTrackingAsync(Chat chat, IAgentSession session, int userCount,
+        int assistantCount, bool verifyWithLiveEvents, CancellationToken ct, bool retry = false)
+    {
+        var expected = await session.GetExpectedUserMessageCountAsync(userCount, verifyWithLiveEvents, ct);
+        // Take a BYOK rate slot only on the initial send. Transport retries reuse it.
+        if (!retry)
+            await AcquireByokRateSlotAsync(chat, ct);
+        PreparePendingTurnTracking(chat, expected ?? 0, assistantCount);
+    }
 
     private bool CanStartTurnOnReadySession(Chat chat)
         => !chat.IsPaused
@@ -5860,7 +5740,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
            && (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || !runtime.IsStopping)
            && !HasPendingQuestion(chat.Id)
            && !HasPendingPermissionRequest(chat.Id)
-           && _sessionCache.ContainsKey(chat.Id)
+           && CachedSession(chat.Id) is not null
            && IsCachedSessionReadyForUse(chat.Id);
 
     /// <summary>
@@ -5870,18 +5750,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// </summary>
     private bool NeedsSessionSetup(Chat chat)
     {
-        if (string.IsNullOrWhiteSpace(chat.CopilotSessionId)
-            || !_sessionCache.TryGetValue(chat.Id, out var cachedSession))
+        if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId)
+            || CachedSession(chat.Id) is not { } cachedSession)
         {
             return true;
         }
 
         try
         {
-            return !string.Equals(
-                cachedSession.SessionId,
-                chat.CopilotSessionId,
-                StringComparison.Ordinal)
+            return !ReferenceEquals(cachedSession.Service, _agentRuntimes.ForChat(chat).Service)
+                || !cachedSession.IsConnected || cachedSession.SessionId != chat.RuntimeSessionId
                 || !IsCachedSessionReadyForUse(chat.Id);
         }
         catch (ObjectDisposedException)
@@ -5911,16 +5789,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         CancellationToken cancellationToken = default)
     {
         var chatId = chat.Id;
-        if (!_sessionCache.TryGetValue(chatId, out var session))
+        var session = CachedSession(chatId);
+        if (session is null)
         {
-            if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+            if (!CapabilitiesFor(chat).HasBackgroundTasks || string.IsNullOrWhiteSpace(chat.RuntimeSessionId))
                 return false;
 
             var resumed = await EnsureSessionAsync(
                 chat,
                 cancellationToken,
                 allowCreateFallback: false);
-            if (!resumed || !_sessionCache.TryGetValue(chatId, out session))
+            if (!resumed || (session = CachedSession(chatId)) is null)
             {
                 throw new InvalidOperationException(
                     Loc.Status_OriginalSessionUnavailable);
@@ -5928,30 +5807,22 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         SetManualStopRequested(chatId, true);
-#pragma warning disable GHCP001
-        var result = await session.Rpc.AbortAsync(cancellationToken: cancellationToken);
-        if (!result.Success)
-            throw new InvalidOperationException(result.Error ?? Loc.Status_StopRejected);
-#pragma warning restore GHCP001
+        await session.AbortAsync(cancellationToken);
 
         return true;
     }
 
     /// <summary>Returns a cached session only when it is still usable on the current CLI connection.</summary>
-    private async Task<CopilotSession?> TryGetReusableCachedSessionAsync(Chat chat, CancellationToken ct)
+    private async Task<IAgentSession?> TryGetReusableCachedSessionAsync(Chat chat, CancellationToken ct)
     {
-        if (!_sessionCache.TryGetValue(chat.Id, out var cachedSession))
+        if (CachedSession(chat.Id) is not { } cachedSession)
             return null;
-
-        if (!await _copilotService.IsHealthyAsync(TimeSpan.FromSeconds(2)))
-        {
-            InvalidateLocalSessionCache(chat);
-            return null;
-        }
 
         try
         {
-            await _copilotService.ReadSessionPlanAsync(cachedSession, ct);
+            await cachedSession.ValidateAsync(ct);
+            if (!ReferenceEquals(CachedSession(chat.Id), cachedSession))
+                return null;
             GetOrCreateRuntimeState(chat.Id).LastSessionActivityUtc = DateTimeOffset.UtcNow;
             return cachedSession;
         }
@@ -5959,93 +5830,36 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         {
             throw;
         }
-        catch (Exception ex) when (IsSessionNotFoundError(ex))
+        catch (Exception ex)
         {
-            InvalidateLocalSessionCache(chat);
+            Trace.TraceWarning("[Chat] Cannot reuse the session for {0}: {1}", chat.Id, ex.Message);
+            if (ReferenceEquals(CachedSession(chat.Id), cachedSession))
+                InvalidateLocalSessionCache(chat);
             return null;
         }
-        catch (Exception ex) when (IsCopilotTransportError(ex))
-        {
-            InvalidateLocalSessionCache(chat);
-            return null;
-        }
-        catch (ObjectDisposedException)
-        {
-            // The cached CopilotSession handle was disposed (its owning client was replaced on a
-            // reconnect, or the session was torn down out-of-band) but _sessionCache still holds the
-            // stale reference. Reusing it would surface "Cannot access a disposed object" on the next
-            // send. Drop the cache entry and force EnsureSessionAsync to resume/create fresh.
-            InvalidateLocalSessionCache(chat);
-            return null;
-        }
-        catch
-        {
-            // A cached session that throws on a probe RPC is by definition not safely reusable.
-            // Previously this returned the throwing session, which let a disposed/dead handle reach
-            // _activeSession and broke every subsequent send with ObjectDisposedException. Invalidate
-            // instead so the next send rebuilds the session; the persisted CopilotSessionId is kept by
-            // InvalidateLocalSessionCache so the server-side session can still be resumed.
-            InvalidateLocalSessionCache(chat);
-            return null;
-        }
-    }
-
-    /// <summary>Detects a stale cached session (the session ID is unknown to the current CLI process).</summary>
-    internal static bool ShouldCreateSessionFallbackAfterResumeFailure(Exception? error)
-        => error is not null && IsSessionNotFoundError(error);
-
-    private static bool IsSessionNotFoundError(Exception ex)
-        => CopilotService.IsMissingSessionError(
-            errorType: null,
-            message: FlattenExceptionMessages(ex));
-
-    private static bool IsCopilotTransportError(Exception ex)
-    {
-        var message = FlattenExceptionMessages(ex);
-        return message.Contains("JSON-RPC", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("remote party was lost", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("connection lost", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("broken pipe", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("pipe is being closed", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("stream closed", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("connection reset", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("connection aborted", StringComparison.OrdinalIgnoreCase)
-               || message.Contains("transport connection", StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string FlattenExceptionMessages(Exception ex)
-    {
-        var builder = new StringBuilder();
-        for (var current = ex; current is not null; current = current.InnerException)
-        {
-            if (builder.Length > 0)
-                builder.Append(" → ");
-
-            builder.Append(current.Message);
-        }
-
-        return builder.ToString();
     }
 
     /// <summary>Evicts a stale session from the local cache so EnsureSessionAsync will
     /// re-establish it via ResumeSessionAsync, preserving server-side context.</summary>
     private void InvalidateLocalSessionCache(Chat chat)
     {
-        _sessionCache.TryGetValue(chat.Id, out var invalidatedSession);
-        if (invalidatedSession is not null
-            && !_copilotService.TryDetachSessionFromSdkRegistry(invalidatedSession))
+        // A transport without the SDK's same-ID adoption protocol releases its own connection.
+        var invalidatedSession = CachedSession(chat.Id);
+        switch (invalidatedSession?.TryDetachForResume())
         {
-            // Resuming while the SDK still owns the old same-ID handle would fail registration and
-            // route events to the poisoned object. Preserve the current attachment rather than enter
-            // a half-detached state that neither recovery nor cleanup can own safely.
-            return;
+            case null or SessionDetach.Release:
+                ReleaseAttachedSession(chat.Id);
+                return;
+            case SessionDetach.Failed:
+                // The original attachment still owns the ID. A second handle would conflict.
+                return;
         }
 
         _sessionMcpPlans.Remove(chat.Id);
         DisposeSessionSubscription(chat.Id);
 
         if (CurrentChat?.Id == chat.Id
-            || string.Equals(_activeSession?.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
+            || ReferenceEquals(_activeSession, invalidatedSession))
         {
             ClearActiveSessionState();
         }
@@ -6055,9 +5869,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // the old handle from the SDK registry synchronously and retain it under Lumi ownership. A
         // successful same-ID resume adopts the server session; every abandonment path below releases
         // this retained handle and reaps its MCP subprocesses.
-        if (invalidatedSession is null)
-            return;
-
         _sessionCache.Remove(chat.Id);
         if (_sessionsPendingResume.Remove(chat.Id, out var previousCandidate)
             && !ReferenceEquals(previousCandidate, invalidatedSession)
@@ -6087,30 +5898,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     /// <summary>
     /// Releases the cached session handle via <c>session.detach</c> while keeping
-    /// <see cref="Chat.CopilotSessionId"/> and in-flight turn tracking intact, so the next
+    /// <see cref="Chat.RuntimeSessionId"/> and in-flight turn tracking intact, so the next
     /// <see cref="EnsureSessionAsync"/> performs a cold same-ID resume on the requested account.
     /// </summary>
     private void ReleaseCachedSessionForSameIdResume(Chat chat)
     {
         _sessionMcpPlans.Remove(chat.Id);
-        DisposeSessionSubscription(chat.Id);
-
-        if (CurrentChat?.Id == chat.Id
-            || string.Equals(_activeSession?.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
-        {
+        ReleaseAttachedSession(chat.Id);
+        if (CurrentChat?.Id == chat.Id)
             ClearActiveSessionState();
-        }
-
-        if (_sessionCache.Remove(chat.Id, out var session))
-            TrackSessionRelease(chat.Id, session);
-
-        if (_sessionsPendingResume.Remove(chat.Id, out var pendingSession)
-            && (session is null
-                || (!ReferenceEquals(pendingSession, session)
-                    && !string.Equals(pendingSession.SessionId, session.SessionId, StringComparison.Ordinal))))
-        {
-            TrackSessionRelease(chat.Id, pendingSession);
-        }
     }
 
     /// <summary>Clears the in-memory active session pointer.</summary>
@@ -6121,8 +5917,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private void DetachPersistedSession(Chat chat, string? sessionId = null)
     {
-        var detachedSessionId = sessionId ?? chat.CopilotSessionId;
-        if (detachedSessionId is not null
+        var detachedSessionId = sessionId ?? chat.RuntimeSessionId;
+        if (detachedSessionId is not null && CapabilitiesFor(chat).AcceptsAccountModels
             && !_dataStore.Data.Settings.UseBYOKOnly
             && !ByokConfigHelper.IsByokModel(chat.LastModelUsed)
             && chat.CopilotCreditUsage is null)
@@ -6131,8 +5927,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // Best-effort release every matching handle so its MCP subprocesses are reaped rather than
         // orphaned. This includes an invalidated handle retained while same-ID resume was attempted.
-        CopilotSession? releasedSession = null;
-        if (_sessionCache.TryGetValue(chat.Id, out var cachedSession)
+        IAgentSession? releasedSession = null;
+        if (CachedSession(chat.Id) is { } cachedSession
             && (string.IsNullOrWhiteSpace(detachedSessionId)
                 || string.Equals(cachedSession.SessionId, detachedSessionId, StringComparison.Ordinal)))
         {
@@ -6157,13 +5953,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             }
         }
         _sessionMcpPlans.Remove(chat.Id);
-        if (!string.IsNullOrWhiteSpace(detachedSessionId)
-            && string.Equals(_activeSession?.SessionId, detachedSessionId, StringComparison.Ordinal))
+        if (CurrentChat?.Id == chat.Id && _activeSession?.SessionId == detachedSessionId)
         {
             ClearActiveSessionState();
         }
 
-        chat.CopilotSessionId = null;
+        chat.RuntimeSessionId = null;
         ResetContextForSessionInvalidation(chat);
         if (CurrentChat?.Id == chat.Id)
             NotifyCopilotCreditUsageChanged();
@@ -6215,8 +6010,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             builder.Append("\n\n").Append(profileNote);
         if (contextChat is { IsCompanion: true } && TakeCompanionDigest(contextChat) is { Length: > 0 } digest)
             builder.Append("\n\n").Append(digest);
-        if (contextChat is { LocalApiKeyId: null }
-            && _staleBackgroundJobPromptChats.Remove(contextChat.Id))
+        if (contextChat is { LocalApiKeyId: null } && _staleBackgroundJobPromptChats.Remove(contextChat.Id))
         {
             builder.Append(SystemPromptBuilder.BuildBackgroundJobsContext(
                 _dataStore.SnapshotBackgroundJobs(),
@@ -6258,7 +6052,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// transcript render the load the same way an agent-initiated skill load is rendered.
     /// </remarks>
     private async Task<string> ActivateExternalSkillsAsync(
-        CopilotSession? session,
+        IAgentSession? session,
         Chat chat,
         IReadOnlyList<string> skillNames,
         CancellationToken ct)
@@ -6273,10 +6067,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             try
             {
                 var commandId = ResolveSkillCommandId(commandIds, skillName);
-                var result = await session.Rpc.Commands.InvokeAsync(
-                    commandId,
-                    string.Empty,
-                    cancellationToken: ct);
+                var result = await session.InvokeCommandAsync(commandId, string.Empty, ct);
                 if (result is Microsoft.Copilot.Rpc.SlashCommandInvocationResultAgentPrompt { Prompt: { Length: > 0 } directive })
                     builder.Append(directive).Append('\n');
             }
@@ -6284,7 +6075,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             {
                 throw;
             }
-            catch (Exception ex) when (IsSessionNotFoundError(ex) || IsCopilotTransportError(ex))
+            catch (Exception ex) when (session.Service.GetSendRecovery(ex) != SendRecovery.None)
             {
                 // The skill is fine — the session is stale or unreachable. Abandon activation
                 // silently and let the caller's own send recovery recreate the session; that path
@@ -6314,12 +6105,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// activation working for every source without Lumi encoding the CLI's naming rule.
     /// </remarks>
     private static async Task<IReadOnlyList<string>> ResolveSkillCommandIdsAsync(
-        CopilotSession session,
+        IAgentSession session,
         CancellationToken ct)
     {
         try
         {
-            var commands = await session.Rpc.Commands.ListAsync(null, ct).ConfigureAwait(true);
+            var commands = await session.ListCommandsAsync(ct).ConfigureAwait(true);
             return commands?.Commands is { Count: > 0 } list
                 ? list.Where(static command => !string.IsNullOrWhiteSpace(command.Name))
                     .Select(static command => command.Name)
@@ -6391,11 +6182,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// or cancelled turn does not silently lose the activation the composer still advertises.
     /// </remarks>
     private Task<string> ActivateTurnExternalSkillsAsync(
-        CopilotSession? session,
+        IAgentSession? session,
         Chat chat,
         bool sessionLostHistory,
-        CancellationToken ct)
+        CancellationToken ct,
+        ChatMessage? resend = null)
     {
+        if (sessionLostHistory && resend is not null)
+            return ActivateExternalSkillsAsync(session, chat,
+                ResolveSkillSelectionsFromReferences(resend.ActiveSkills).ExternalSkillNames, ct);
         var names = sessionLostHistory ? _activeExternalSkillNames : _pendingExternalSkillInjections;
         if (names.Count == 0)
             return Task.FromResult(string.Empty);
@@ -6453,21 +6248,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // Classify from the raw backend failure. Retryable errors preserve the current session unless
         // history is known to be poisoned or the session is confirmed missing.
-        var flattened = FlattenExceptionMessages(ex);
-        var isTransientServerError = overrideMessage is null
-            && CopilotService.IsTransientServerAuthError(flattened);
+        var flattened = AgentSessionErrors.Message(ex);
+        var service = chat is null ? _agentRuntimes.ForModel(SelectedModel).Service : _agentRuntimes.ForChat(chat).Service;
+        var classification = service?.ClassifySendFailure(null, null, flattened, overrideMessage is not null)
+            ?? new SendFailureClassification(SessionFailureDisposition.Fatal, IsImageError: false);
+        var isTransientServerError = classification.IsTransientServerError;
         if (isTransientServerError && chat is not null)
             InvalidateLocalSessionCache(chat);
 
-        var classification = isTransientServerError
-            ? new SendFailureClassification(
-                SessionFailureDisposition.RetrySameSession,
-                IsImageError: false)
-            : CopilotService.ClassifySendFailure(
-                statusCode: null,
-                errorType: null,
-                message: flattened,
-                hasTerminalOverride: overrideMessage is not null);
         var isImageError = classification.IsImageError;
         var message = overrideMessage ?? flattened;
         var display = isTransientServerError
@@ -6492,6 +6280,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 _pendingSessionInvalidations.Add(chat.Id);
                 SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             }
+            // A failed follow-up is about to become the last user bubble, not the submitted prompt.
+            // Persist that this card cannot safely offer Retry: delivery badges do not survive a reload.
+            if (classification.RetryOriginalMessage && HasPendingSends(chat.Id))
+                classification = classification with { Disposition = SessionFailureDisposition.Fatal };
             // No session.idle/abort event will follow. Only a resumable reply can keep its queue.
             FailQueuedBusySends(chat.Id);
 
@@ -6675,8 +6467,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             {
                 // The main loop can be interrupted without aborting agents, stopping shells or
                 // retiring their cards. As with assistant.idle, session.idle owns their lifetime.
-                var interrupted = _sessionCache.TryGetValue(chatId, out var active)
-                    && (await active.Rpc.InterruptMainTurnAsync()).Interrupted;
+                var interrupted = CachedSession(chatId) is { Capabilities.HasBackgroundTasks: true } active
+                    && await active.InterruptMainTurnAsync();
                 ClearPendingTurnTracking(chatId);
                 if (interrupted || runtime.HasPendingBackgroundWork || runtime.ActiveSubagentExecutionDepth > 0
                     || runtime.RunningBackgroundShells.Count > 0)
@@ -6689,17 +6481,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 ScheduleQueuedBusySendDrain(chatId, afterExplicitStop: true);
                 return null;
             }
-            if (resumeForAbort || _sessionCache.ContainsKey(chatId))
+            if (resumeForAbort || CachedSession(chatId) is not null)
                 await AbortCachedTurnAsync(chat);
             MarkAssistantIdle(runtime);
-            if (_sessionCache.TryGetValue(chatId, out var session))
+            if (CachedSession(chatId) is { Capabilities.HasBackgroundTasks: true } session)
             {
                 keptShells = await StopRemainingSessionTasksAsync(session, runtime, confirmStopped: preservePause);
                 if (!preservePause && chat.IsPaused)
                 {
-#pragma warning disable GHCP001
-                    await session.Rpc.Queue.SetDrainPausedAsync(false);
-#pragma warning restore GHCP001
+                    await session.SetDrainPausedAsync(false);
                 }
             }
         }
@@ -6708,7 +6498,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             Trace.TraceWarning($"[Chat] Abort failed for {chatId}: {ex}");
             var error = Loc.Get(nameof(Loc.Status_StopFailed), ex.Message);
             SetManualStopRequested(chatId, false);
-            if (IsCopilotTransportError(ex))
+            if (_agentRuntimes.ForChat(chat).Service?.GetSendRecovery(ex) == SendRecovery.Reconnect)
             {
                 HandleSendError(ex, wasCancelledByUser: false, chat: chat);
                 return error;
@@ -6841,7 +6631,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private void QueueGeneratedChatTitle(Chat chat, string firstUserMessage)
     {
-        if (!_dataStore.Data.Settings.AutoGenerateTitles || string.IsNullOrWhiteSpace(firstUserMessage))
+        if (!_dataStore.Data.Settings.AutoGenerateTitles || string.IsNullOrWhiteSpace(firstUserMessage) || _copilotService is null)
             return;
 
         var provisionalTitle = chat.Title;
@@ -6860,7 +6650,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         {
             try
             {
-                var generatedTitle = await _copilotService.GenerateTitleAsync(firstUserMessage).ConfigureAwait(false);
+                var generatedTitle = await CopilotIntegration.GenerateTitleAsync(firstUserMessage).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(generatedTitle))
                 {
                     Dispatcher.UIThread.Post(() =>
@@ -6964,6 +6754,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     // is only in storage.
     private async Task ProcessMemoryCheckpointAsync(Chat chat, MemoryAgentCheckpoint checkpoint)
     {
+        if (_memoryAgentService is null)
+            return;
         const int recentMessages = 8;
         if (checkpoint.RecentConversation.Count < recentMessages && _dataStore.GetTranscriptWindow(chat).HasHistory)
         {
@@ -7170,7 +6962,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 UsualReplies = await RankUsualRepliesAsync(chat, context)
             };
             var suggestions = await (FollowUpSuggestionGenerator?.Invoke(request)
-                ?? _copilotService.GenerateSuggestionsAsync(request));
+                ?? CopilotIntegration.GenerateSuggestionsAsync(request));
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -7527,6 +7319,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     internal static string? FormatModelDisplay(string? modelId)
     {
         if (string.IsNullOrWhiteSpace(modelId)) return null;
+        if (AgentRuntimeRegistry.IsAgentModel(modelId))
+            return ModelNames.FromId(AgentRuntimeRegistry.ModelId(modelId) ?? AgentRuntimeRegistry.RuntimeId(modelId)!);
 
         if (CopilotModelCatalog.FormatAutoTierName(modelId) is { } autoTierName)
             return autoTierName;
@@ -7575,10 +7369,20 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // ── Non-BYOK block ──
         // Enforce before doing any transcript/session work, independent of session caching.
         var resendModel = ResolveSelectedModelForChat(CurrentChat);
+        if (RuntimeBlockReason(targetChat, userMessage.Model ?? resendModel, userMessage.RunOptions) is { } block)
+        {
+            StatusText = block;
+            OnPropertyChanged(nameof(AgentNotice));
+            if (wasEdited && onAccepted is null)
+                ReturnEditToComposer(userMessage);
+            return;
+        }
         if (IsModelBlockedByByokOnlyFlag(resendModel))
         {
             StatusText = Loc.Byok_Error_ByokOnly;
             AppendSendBlockedMessage(CurrentChat, Loc.Byok_Error_ByokOnly);
+            if (wasEdited && onAccepted is null)
+                ReturnEditToComposer(userMessage);
             return;
         }
         if (BlockComposerResearchForModel(CurrentChat, userMessage.RunOptions, resendModel))
@@ -7600,8 +7404,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             OnPropertyChanged(nameof(IsPreparingEditedResend));
         }
 
-        // Regenerate/edit shares the same completed interruption as Stop and Send now.
-        if (IsChatRuntimeActive(targetChat.Id))
+        // Regenerate/edit shares the same completed interruption as Stop and Send now. An edit can replace the session, but
+        // regenerating leaves commands that run on their own alone, as any send does.
+        if (wasEdited ? IsChatRuntimeActive(targetChat.Id) : HasWorkSendsWaitFor(targetChat.Id))
         {
             var stopError = await StopGenerationInternal(
                 targetChat,
@@ -7627,7 +7432,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
-        // A regeneration from stored history also needs to keep other sends out while it cuts history.
         var needsHistoryReservation = !wasEdited && (editsStoredHistory || onAccepted is not null);
         using var historyReservation = needsHistoryReservation ? TryReserveExternalSend(targetChat.Id) : null;
         var resendReservation = editReservation ?? historyReservation;
@@ -7789,10 +7593,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         // Resend
-        if (!_copilotService.IsConnected)
+        var owner = _agentRuntimes.ForChat(targetChat);
+        var service = owner.RequireService();
+        if (!service.IsConnected)
         {
             StatusText = Loc.Status_NotConnected;
-            try { await _copilotService.ConnectAsync(); }
+            try { await service.ConnectAsync(); }
             catch
             {
                 StatusText = Loc.Status_ConnectionFailedShort;
@@ -7852,7 +7658,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // fallback InvalidateCurrentSession() (which disposes any CTS still tracked in
             // _ctsSources) can never dispose this turn's CTS.
             var shouldReplayPrompt = wasEdited;
-            var previousSessionId = CurrentChat.CopilotSessionId;
+            var previousSessionId = resendChat.RuntimeSessionId;
 
             var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
@@ -7895,25 +7701,22 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             if (needsSessionSetup)
             {
                 var ok = await EnsureSessionAsync(
-                    CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
+                    resendChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
 
                 if (!ok)
                 {
-                    AppendResendSessionUnavailable(CurrentChat);
+                    AppendResendSessionUnavailable(resendChat);
                     return;
                 }
 
-                var sessionWasReplaced = !string.Equals(
-                    previousSessionId,
-                    CurrentChat.CopilotSessionId,
-                    StringComparison.Ordinal);
-                if (sessionWasReplaced)
+                // Not the chat's own id: another agent's is saved there only once the message is sent.
+                if (SessionForTurn(resendChat).SessionId is var openedSessionId && previousSessionId != openedSessionId)
                 {
                     shouldReplayPrompt = ShouldReplayTranscriptAfterSessionReset(
                         chatWasCreatedThisTurn: false,
                         previousSessionId,
-                        CurrentChat.CopilotSessionId,
-                        CountRetainedMessages(CurrentChat, retainedContext));
+                        openedSessionId,
+                        CountRetainedMessages(resendChat, retainedContext));
                     if (wasEdited)
                         historyRewound = false;
                 }
@@ -7953,9 +7756,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             }
 
             RestoreDisplayedSessionFromCache();
-            var runtime = GetOrCreateRuntimeState(CurrentChat.Id);
+            var agent = SessionForTurn(resendChat);
+            var runtime = GetOrCreateRuntimeState(resendChat.Id);
             MarkRuntimeActive(runtime, Loc.Status_Thinking);
-            ApplyDisplayedRuntimeState(runtime);
+            if (CurrentChat == resendChat)
+                ApplyDisplayedRuntimeState(runtime);
             // The existing reply lifecycle owns the chat from here.
             resendReservation?.Dispose();
             if (WorktreePath is { Length: > 0 } wtPath && attachments.Count > 0)
@@ -7967,36 +7772,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 // the corrected paths (the earlier save ran before this rebase).
                 var effectiveWorktreeDir = GitService.ResolveWorktreeWorkingDirectory(wtPath, projDir);
                 RebaseAttachmentPaths(attachments, newUserMsg, projDir, effectiveWorktreeDir);
-                QueueSaveChat(CurrentChat, saveIndex: false);
+                QueueSaveChat(resendChat, saveIndex: false);
             }
 
             // After a successful rewind the edit is a normal fresh turn; only the fallback
             // path replays the retained transcript as text.
-            //
             // Skills are one-shot per session. A rewind truncates the resent turn (and with it its
             // skill load), and the fallback recreates the session outright — both need the turn's own
             // skills activated again, resolved from the message being resent rather than from the live
             // composer selection, which may have moved on. A plain regenerate keeps the session and its
             // history intact, so the original load still applies and only newly queued skills are sent.
-            var sessionLostSkillLoads = historyRewound
-                || !string.Equals(previousSessionId, CurrentChat.CopilotSessionId, StringComparison.Ordinal);
-            skillDirectives = sessionLostSkillLoads
-                ? await ActivateExternalSkillsAsync(
-                    _activeSession,
-                    CurrentChat,
-                    ResolveSkillSelectionsFromReferences(newUserMsg.ActiveSkills).ExternalSkillNames,
-                    cts.Token)
-                : await ActivateTurnExternalSkillsAsync(
-                    _activeSession,
-                    CurrentChat,
-                    sessionLostHistory: false,
-                    cts.Token);
+            skillDirectives = await ActivateTurnExternalSkillsAsync(agent, resendChat,
+                historyRewound || previousSessionId != agent.SessionId, cts.Token, newUserMsg);
 
             // The resent turn reads the chats it brings in again, as they are now.
             modelPrompt += await BuildReferencedChatsContextAsync(newUserMsg, cts.Token);
             resendPrompt = BuildResendPrompt(
                 (wasEdited && !historyRewound) || shouldReplayPrompt
-                    ? await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token)
+                    ? await WithStoredHistoryAsync(resendChat, retainedContext, cts.Token)
                     : retainedContext,
                 modelPrompt,
                 wasEdited && !historyRewound,
@@ -8006,27 +7799,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
             ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
 
-            localUserMessageCount = _dataStore.CountUserMessages(CurrentChat);
-            localAssistantMessageCount = CountCompletedAssistantMessages(CurrentChat);
-            var resendSession = _activeSession
-                ?? throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
-            var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                resendSession,
-                localUserMessageCount,
-                cts.Token,
-                verifyWithLiveEvents: abortedPreviousTurn);
-            await AcquireByokRateSlotAsync(CurrentChat, cts.Token);
-            PreparePendingTurnTracking(
-                CurrentChat,
-                expectedSessionUserMessageCount,
-                localAssistantMessageCount);
-            await SendPauseAwareAsync(CurrentChat, resendSession, resendOptions, cts.Token,
-                runOptions: newUserMsg.RunOptions);
+            localUserMessageCount = _dataStore.CountUserMessages(resendChat);
+            localAssistantMessageCount = CountCompletedAssistantMessages(resendChat);
+            await PrepareTurnTrackingAsync(resendChat, agent, localUserMessageCount,
+                localAssistantMessageCount, abortedPreviousTurn, cts.Token);
+            await SendPauseAwareAsync(resendChat, agent, resendOptions, cts.Token,
+                runOptions: newUserMsg.RunOptions, startingMessage: newUserMsg);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex)
-            || CopilotService.IsManagedPolicySettlementRace(ex)
-            || ex is CopilotAccountReloadRequiredException) && CurrentChat is not null)
+        catch (Exception ex) when (CurrentChat == targetChat && service.GetSendRecovery(ex) == SendRecovery.Resume)
         {
             // Stale session cache — evict and resume
             try
@@ -8034,98 +7815,82 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 var cts = _ctsSources.GetValueOrDefault(CurrentChat.Id);
                 if (cts is null) return;
                 StatusText = Loc.Status_Reconnecting;
-                var previousSessionId = CurrentChat.CopilotSessionId;
-                EvictSessionHandleForSameIdResume(CurrentChat, ex);
+                var previousSessionId = targetChat.RuntimeSessionId;
+                EvictSessionHandleForSameIdResume(targetChat, ex);
                 var ok = await EnsureSessionAsync(
-                    CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
+                    targetChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
                 if (!ok)
                 {
-                    ClearPendingTurnTracking(CurrentChat.Id);
+                    ClearPendingTurnTracking(targetChat.Id);
                     HandleSendError(
                         new InvalidOperationException(Loc.Status_OriginalSessionUnavailable),
                         wasCancelledByUser: false,
-                        overrideMessage: Loc.Status_OriginalSessionUnavailable);
+                        overrideMessage: Loc.Status_OriginalSessionUnavailable,
+                        chat: targetChat);
                     return;
                 }
-                var sessionWasReplaced = !string.Equals(
-                    previousSessionId, CurrentChat.CopilotSessionId, StringComparison.Ordinal);
+                var recovered = SessionForTurn(targetChat);
+                RestoreDisplayedSessionFromCache();
+                var sessionWasReplaced = previousSessionId != recovered.SessionId;
+                skillDirectives = await ActivateTurnExternalSkillsAsync(recovered, targetChat,
+                    sessionWasReplaced || resendOptions is null, cts.Token, userMessage);
                 if (sessionWasReplaced || resendOptions is null)
                 {
                     resendPrompt = BuildResendPrompt(
                         sessionWasReplaced
-                            ? await WithStoredHistoryAsync(CurrentChat, retainedContext, cts.Token)
+                            ? await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token)
                             : retainedContext,
                         modelPrompt,
                         wasEdited: sessionWasReplaced && wasEdited,
                         shouldReplayPrompt: sessionWasReplaced && !wasEdited,
                         promptAdditions);
-                    skillDirectives = await ActivateExternalSkillsAsync(
-                        _activeSession,
-                        CurrentChat,
-                        ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills).ExternalSkillNames,
-                        cts.Token);
                     resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
                     ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
                 }
                 else
                 {
-                    skillDirectives = await ActivateTurnExternalSkillsAsync(
-                        _activeSession, CurrentChat, sessionLostHistory: false, cts.Token);
                     resendOptions.Prompt = skillDirectives + resendPrompt;
                 }
 
-                var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
-                    _activeSession!,
-                    localUserMessageCount,
-                    cts.Token,
-                    verifyWithLiveEvents: true);
-                PreparePendingTurnTracking(
-                    CurrentChat,
-                    expectedSessionUserMessageCount,
-                    localAssistantMessageCount);
-                await SendPauseAwareAsync(CurrentChat, _activeSession!, resendOptions, cts.Token,
-                    runOptions: newUserMsg.RunOptions);
+                await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
+                    verifyWithLiveEvents: true, cts.Token, retry: true);
+                await SendPauseAwareAsync(targetChat, recovered, resendOptions, cts.Token,
+                    runOptions: newUserMsg.RunOptions, startingMessage: newUserMsg);
                 ClearPendingExternalSkillInjections();
             }
             catch (Exception retryEx)
             {
-                if (CurrentChat is not null && resendOptions is not null && IsCopilotTransportError(retryEx))
+                if (resendOptions is not null && service.GetSendRecovery(retryEx) == SendRecovery.Reconnect)
                 {
-                    var recovery = await TryRecoverTransportSendAsync(CurrentChat, resendOptions,
+                    var recovery = await TryRecoverTransportSendAsync(targetChat, resendOptions,
                         runOptions: newUserMsg.RunOptions);
                     if (recovery.Recovered)
                         return;
 
-                    ClearPendingTurnTracking(CurrentChat.Id);
-                    HandleSendError(retryEx, WasCancelledByUser(CurrentChat?.Id), recovery.FailureMessage);
+                    HandleSendError(retryEx, WasCancelledByUser(targetChat.Id), recovery.FailureMessage, targetChat);
                     return;
                 }
 
-                ClearPendingTurnTracking(CurrentChat!.Id);
-                HandleSendError(retryEx, WasCancelledByUser(CurrentChat?.Id));
+                HandleSendError(retryEx, WasCancelledByUser(targetChat.Id), chat: targetChat);
             }
         }
-        catch (Exception ex) when (CurrentChat is not null && resendOptions is not null && IsCopilotTransportError(ex))
+        catch (Exception ex) when (resendOptions is not null && service.GetSendRecovery(ex) == SendRecovery.Reconnect)
         {
-            var recovery = await TryRecoverTransportSendAsync(CurrentChat, resendOptions,
+            var recovery = await TryRecoverTransportSendAsync(targetChat, resendOptions,
                 runOptions: newUserMsg.RunOptions);
             if (recovery.Recovered)
                 return;
 
-            ClearPendingTurnTracking(CurrentChat.Id);
-            HandleSendError(ex, WasCancelledByUser(CurrentChat?.Id), recovery.FailureMessage);
+            HandleSendError(ex, WasCancelledByUser(targetChat.Id), recovery.FailureMessage, targetChat);
         }
         catch (OperationCanceledException)
         {
             // Cancelled by StopGeneration — expected
-            if (CurrentChat is not null)
-                ClearPendingTurnTracking(CurrentChat.Id);
+            ClearPendingTurnTracking(targetChat.Id);
         }
         catch (Exception ex)
         {
-            if (CurrentChat is not null)
-                ClearPendingTurnTracking(CurrentChat.Id);
-            HandleSendError(ex, WasCancelledByUser(CurrentChat?.Id));
+            HandleSendError(ex, WasCancelledByUser(targetChat.Id), chat: targetChat);
         }
 
         void RejectCompetingSend()
@@ -8179,8 +7944,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var notRewound = new SessionRewindResult(false,
             restoreFiles is null ? null : RewindFilesOutcome.NotRestored(RewindFilesStatus.Unavailable));
 
-        // No persisted session means there is nothing server-side to rewind.
-        if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+        // Without a persisted session, or a runtime that rewinds one, there is nothing server-side to rewind.
+        if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId) || !CapabilitiesFor(chat).CanRewind)
             return notRewound;
 
         try
@@ -8201,7 +7966,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // Rewinding to the target user event drops it and everything after, leaving exactly
             // the retained history; the edit is then resent as a normal turn. The files go back only
             // as the edit bar previewed them: for this same turn of this same session.
-            return await SessionRewind.RewindAsync(session, target, restoreFiles, ct);
+            return await session.RewindAsync(target, restoreFiles, ct);
         }
         catch (Exception ex)
         {

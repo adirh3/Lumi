@@ -61,14 +61,11 @@ public static class ApprovalPolicy
     public static string? GroupOf(string toolName)
         => ToolGroups.FirstOrDefault(pair => pair.Value.Contains(toolName, StringComparer.Ordinal)).Key;
 
-    /// <summary>
-    /// The native mode for a choice. Auto-review's reviewer is a Copilot request, which "Use only
-    /// your own accounts" rules out, so there it asks like Ask first.
-    /// </summary>
-    public static PermissionMode ToNativeMode(ApprovalMode mode, bool ownAccountsOnly = false) => mode switch
+    /// <summary>The native mode for a choice. Auto-review asks like Ask first where its reviewer can't be used.</summary>
+    public static PermissionMode ToNativeMode(ApprovalMode mode, bool withoutReviewer = false) => mode switch
     {
         ApprovalMode.AskFirst => PermissionMode.Manual,
-        ApprovalMode.AutoReview => ownAccountsOnly ? PermissionMode.Manual : PermissionMode.Assisted,
+        ApprovalMode.AutoReview => withoutReviewer ? PermissionMode.Manual : PermissionMode.Assisted,
         _ => PermissionMode.AllowAll,
     };
 

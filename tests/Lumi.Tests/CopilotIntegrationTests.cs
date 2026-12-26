@@ -350,28 +350,34 @@ public class CopilotIntegrationTests : IAsyncLifetime
         using var vm = new ChatViewModel(new DataStore(data), _service);
         var handler = SessionConfigBuilder.BuildPermissionHandler(() => ApprovalPolicy.ResolveMode(chat, null, data.Settings).Mode);
 
-        var created = await _service.CreateSessionAsync(SessionConfigBuilder.Build(
+        var creation = SessionConfigBuilder.Build(
             "Permission integration fixture. No inference is needed.", null, null, null,
             [], [], [tool], null, null, handler, ChatViewModel.BuildSessionHooks(),
-            enableCapabilityDiscovery: false), ct);
+            enableCapabilityDiscovery: false);
+        creation.Permissions.Mode = PermissionMode.Assisted;
+        var created = await _service.CreateSessionAsync(creation, ct);
         var sessionId = created.SessionId;
         try
         {
+            // The mode a session is opened with holds from its start, and what the chat applies next replaces it.
+            Assert.Equal(PermissionMode.Assisted, (await created.Rpc.Permissions.GetModeAsync(ct)).Mode);
+
             // Full access, the default, still refuses what the user said Never to, without asking.
-            await vm.PrepareSessionPermissionsAsync(created, chat, null, ct);
+            var agent = _service.AttachSession(created);
+            await vm.PrepareSessionPermissionsAsync(agent, chat, null, ct);
             Assert.Equal(PermissionMode.AllowAll, (await created.Rpc.Permissions.GetModeAsync(ct)).Mode);
             Assert.Null(await RunAsync(created, chat, "never", answer: null));
             Assert.Equal(0, executions);
 
             // Auto-review is the runtime's native assisted mode, which Lumi's CLI environment turns on.
             chat.ApprovalMode = ApprovalMode.AutoReview;
-            await vm.PrepareSessionPermissionsAsync(created, chat, null, ct);
+            await vm.PrepareSessionPermissionsAsync(agent, chat, null, ct);
             Assert.Equal(PermissionMode.Assisted, (await created.Rpc.Permissions.GetModeAsync(ct)).Mode);
 
             // Ask first: the request waits for a person, and runs once allowed.
             data.Settings.ApprovalRules.Clear();
             chat.ApprovalMode = ApprovalMode.AskFirst;
-            await vm.PrepareSessionPermissionsAsync(created, chat, null, ct);
+            await vm.PrepareSessionPermissionsAsync(agent, chat, null, ct);
             Assert.Equal(PermissionMode.Manual, (await created.Rpc.Permissions.GetModeAsync(ct)).Mode);
             Assert.NotNull(await RunAsync(created, chat, "ask-allow", ApproveOnce()));
             Assert.Equal(1, executions);
@@ -385,13 +391,13 @@ public class CopilotIntegrationTests : IAsyncLifetime
             Assert.True((await created.Rpc.Permissions.ConfigureAsync(rules: ApprovalPolicy.BuildSessionRules([]), cancellationToken: ct)).Success);
             Assert.Null(await RunAsync(created, chat, "session-remembered", answer: null));
             Assert.Equal(3, executions);
-            await vm.PrepareSessionPermissionsAsync(created, chat, null, ct);
+            await vm.PrepareSessionPermissionsAsync(agent, chat, null, ct);
             Assert.NotNull(await RunAsync(created, chat, "session-forgotten", Deny()));
             Assert.Equal(3, executions);
 
             // A remembered Allow rule runs it without asking.
             chat.ApprovalRules.Add(ProbeRule(ApprovalRuleAction.Allow));
-            await vm.PrepareSessionPermissionsAsync(created, chat, null, ct);
+            await vm.PrepareSessionPermissionsAsync(agent, chat, null, ct);
             Assert.Null(await RunAsync(created, chat, "allowed", answer: null));
             Assert.Equal(4, executions);
         }
@@ -401,16 +407,20 @@ public class CopilotIntegrationTests : IAsyncLifetime
         }
 
         // After a resume Lumi installs the chat's mode and rules again.
-        await using var resumed = await _service.ResumeSessionAsync(sessionId, SessionConfigBuilder.BuildForResume(
+        var resumption = SessionConfigBuilder.BuildForResume(
             "Permission integration fixture. No inference is needed.", null, null, null,
             [], [], [tool], null, null, handler, ChatViewModel.BuildSessionHooks(),
-            enableCapabilityDiscovery: false), ct);
-        await vm.PrepareSessionPermissionsAsync(resumed, chat, null, ct);
+            enableCapabilityDiscovery: false);
+        resumption.Permissions.Mode = PermissionMode.AllowAll;
+        await using var resumed = await _service.ResumeSessionAsync(sessionId, resumption, ct);
+        Assert.Equal(PermissionMode.AllowAll, (await resumed.Rpc.Permissions.GetModeAsync(ct)).Mode);
+        var resumedAgent = _service.AttachSession(resumed);
+        await vm.PrepareSessionPermissionsAsync(resumedAgent, chat, null, ct);
         Assert.Equal(PermissionMode.Manual, (await resumed.Rpc.Permissions.GetModeAsync(ct)).Mode);
         Assert.Null(await RunAsync(resumed, chat, "resume-allowed", answer: null));
         Assert.Equal(5, executions);
         chat.ApprovalRules.Clear();
-        await vm.PrepareSessionPermissionsAsync(resumed, chat, null, ct);
+        await vm.PrepareSessionPermissionsAsync(resumedAgent, chat, null, ct);
         Assert.NotNull(await RunAsync(resumed, chat, "resume-deny", Deny()));
         Assert.Equal(5, executions);
 
@@ -441,7 +451,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
             ChatViewModel.BuildSessionHooks(), enableCapabilityDiscovery: false);
         askConfig.Policy.ManagedSettings = askLayer;
         await using var asking = await _service.CreateSessionAsync(askConfig, ct);
-        await vm.PrepareSessionPermissionsAsync(asking, alwaysAsk, askLayer, ct);
+        await vm.PrepareSessionPermissionsAsync(_service.AttachSession(asking), alwaysAsk, askLayer, ct);
         Assert.Equal(PermissionMode.AllowAll, (await asking.Rpc.Permissions.GetModeAsync(ct)).Mode);
         var managed = await RunAsync(asking, alwaysAsk, "always-ask", ApproveOnce());
         Assert.True(managed?.PermissionRequest?.ManagedApprovalRequired);
@@ -532,7 +542,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
             var sessionId = created.SessionId;
             try
             {
-                await vm.PrepareSessionPermissionsAsync(created, chat, null, ct);
+                await vm.PrepareSessionPermissionsAsync(_service.AttachSession(created), chat, null, ct);
                 Assert.True(await WritesAsync(created, Path.Combine(projectDir, "inside.txt")));
                 Assert.False(await WritesAsync(created, Path.Combine(outside, "contained.txt")));
 
@@ -579,12 +589,12 @@ public class CopilotIntegrationTests : IAsyncLifetime
                 [], [], [], null, null, handler, ChatViewModel.BuildSessionHooks(), enableCapabilityDiscovery: false);
             resume.Permissions.Sandbox = Policy();
             await using var resumed = await _service.ResumeSessionAsync(sessionId, resume, ct);
-            await vm.PrepareSessionPermissionsAsync(resumed, chat, null, ct);
+            await vm.PrepareSessionPermissionsAsync(_service.AttachSession(resumed), chat, null, ct);
             Assert.False(await WritesAsync(resumed, Path.Combine(outside, "after-resume.txt")));
             Assert.True(await WritesAsync(resumed, Path.Combine(projectDir, "after-resume.txt")));
 
             Task UpdateAsync(CopilotSession session, bool reenable = false)
-                => ChatViewModel.ApplyNativeSandboxPolicyAsync(session, Policy(),
+                => ChatViewModel.ApplyNativeSandboxPolicyAsync(_service.AttachSession(session), Policy(),
                     SandboxPolicy.SourceOf(data.Settings, project, chat.SandboxDisabled), reenable, ct);
         }
         finally
@@ -1104,7 +1114,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
                 var idleTimeout = TimeSpan.FromMinutes(store.Data.Settings.IdleSessionTimeoutMinutes);
                 viewModel.ReleaseIdleSessionRuntimes(
                     DateTimeOffset.UtcNow + idleTimeout + TimeSpan.FromSeconds(1), idleTimeout);
-                Assert.False(viewModel.HasLiveCopilotRuntimeForCurrentChat());
+                Assert.False(viewModel.HasLiveRuntimeForCurrentChat());
                 Assert.Equal(sessionId, chat.CopilotSessionId);
             }
             else
@@ -1143,9 +1153,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
                     var switched = (Task<bool>)typeof(ChatViewModel).GetMethod("SwitchModelMidSessionAsync",
                         BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(viewModel, [alternate.Id, null, null, deadline.Token])!;
                     Assert.False(await switched);
-                    var detachedCache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
-                        .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(viewModel)!;
-                    Assert.False(detachedCache.ContainsKey(chat.Id));
+                    Assert.Null(viewModel.CachedSession(chat.Id));
                     Assert.Null(typeof(ChatViewModel).GetField(
                         "_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(viewModel));
                     Assert.Equal(sessionId, chat.CopilotSessionId);
@@ -1166,10 +1174,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
                 Assert.Equal(sessionId, chat.CopilotSessionId);
                 if (sendKind != "resend")
                 {
-                    var cache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
-                        .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .GetValue(viewModel)!;
-                    var nativeUsers = (await cache[chat.Id].GetEventsAsync(deadline.Token))
+                    var nativeUsers = (await viewModel.CachedSession(chat.Id)!.GetEventsAsync(deadline.Token))
                         .OfType<UserMessageEvent>().ToList();
                     Assert.Equal(2, nativeUsers.Count);
                     Assert.DoesNotContain(word, nativeUsers[^1].Data.Content, StringComparison.OrdinalIgnoreCase);
@@ -1253,9 +1258,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
             await vm.SendMessageCommand.ExecuteAsync(null);
             while (vm.IsBusy || vm.IsSessionActive)
                 await Task.Delay(25, deadline.Token);
-            var cache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel).GetField(
-                "_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
-            var actualModel = (await cache[chat.Id].Rpc.Model.GetCurrentAsync(deadline.Token)).ModelId;
+            var actualModel = (await vm.CachedSession(chat.Id)!.GetCurrentModelAsync(deadline.Token)).ModelId;
             Assert.Equal(model, vm.SelectedModel);
             Assert.Equal(model, actualModel);
             Assert.Equal(originalId, chat.CopilotSessionId);
@@ -1336,7 +1339,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
                 var idleTimeout = TimeSpan.FromMinutes(store.Data.Settings.IdleSessionTimeoutMinutes);
                 viewModel.ReleaseIdleSessionRuntimes(
                     DateTimeOffset.UtcNow + idleTimeout + TimeSpan.FromSeconds(1), idleTimeout);
-                Assert.False(viewModel.HasLiveCopilotRuntimeForCurrentChat());
+                Assert.False(viewModel.HasLiveRuntimeForCurrentChat());
             }
             else
             {
@@ -1356,10 +1359,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
             await WaitForReplyAsync();
 
             Assert.Equal(sessionId, chat.CopilotSessionId);
-            var cache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
-                .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .GetValue(viewModel)!;
-            var nativeUsers = (await cache[chat.Id].GetEventsAsync(deadline.Token))
+            var nativeUsers = (await viewModel.CachedSession(chat.Id)!.GetEventsAsync(deadline.Token))
                 .OfType<UserMessageEvent>().ToList();
             Assert.Contains(skillName, nativeUsers[^1].Data.Content);
             Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
@@ -3782,7 +3782,7 @@ public class CopilotIntegrationTests : IAsyncLifetime
         var forkedId = await ChatViewModel.ForkSessionAtTurnAsync(
             _service,
             original.SessionId,
-            original,
+            _service.AttachSession(original),
             sessionForkCutUserTurns: null,
             name: "integration whole fork");
 

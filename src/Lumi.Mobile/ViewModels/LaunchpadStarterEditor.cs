@@ -482,7 +482,7 @@ public sealed partial class LaunchpadStarterEditor : ObservableObject, ILaunchpa
         LaunchpadModelChoice[] models =
         [
             new(this, null, Strings.Get("Launchpad_StarterDefaultModel"), _owner.DefaultModelName, model is null),
-            .. Chat.PickerModels().Select(row => new LaunchpadModelChoice(this, row, Chat.PickerModelName(row), "", Chat.IsPickerModel(row, model)))
+            .. Chat.PickerModels().Select(row => new LaunchpadModelChoice(this, row, Chat.PickerModelName(row), Chat.PickerModelAgent(row), Chat.IsPickerModel(row, model)))
         ];
         if (!models.Select(static choice => choice.Look).SequenceEqual(Models.Select(static choice => choice.Look)))
             Models = models;

@@ -25,8 +25,7 @@ public partial class ChatViewModel
     private readonly Dictionary<ChatMessage, EmbeddedAppItem> _appItems = [];
 
 #if DEBUG
-    internal CopilotSession? DebugAppSession => CurrentChat is { } chat
-        && _sessionCache.TryGetValue(chat.Id, out var session) ? session : null;
+    internal CopilotAgentSession? DebugAppSession => CurrentChat is { } chat ? CachedSession(chat.Id) as CopilotAgentSession : null;
 #endif
 
     /// <summary>The chat's apps, newest first (the Workspace's "Apps &amp; canvases").</summary>
@@ -147,7 +146,7 @@ public partial class ChatViewModel
         if (app.Kind == EmbeddedAppKind.Canvas)
         {
             await WaitForCanvasAsync(session, app, cancellationToken);
-            var opened = await session.Rpc.Canvas.OpenAsync(app.CanvasId!, app.InstanceId!, app.ExtensionId,
+            var opened = await session.OpenCanvasAsync(app.CanvasId!, app.InstanceId!, app.ExtensionId,
                 EmbeddedAppData.ParseJson(app.InputJson), cancellationToken);
             EmbeddedAppData.RecordOpenCanvas(chat, _dataStore.GetAppMessages(chat), session.SessionId, opened);
             QueueSaveChat(chat, saveIndex: false);
@@ -158,7 +157,7 @@ public partial class ChatViewModel
 
         if (app.Html is null)
         {
-            var resource = await session.Rpc.Mcp.Apps.ReadResourceAsync(app.ServerName!, app.ResourceUri!, cancellationToken);
+            var resource = await session.ReadAppResourceAsync(app.ServerName!, app.ResourceUri!, cancellationToken);
             var content = resource.Contents.FirstOrDefault(content => content.Uri == app.ResourceUri)
                 ?? throw new InvalidOperationException(Loc.Apps_ConnectorNoInterface);
             app.MetadataJson = content.Meta is null ? null : EmbeddedAppData.ToJsonObject(content.Meta).ToJsonString();
@@ -172,12 +171,12 @@ public partial class ChatViewModel
     /// The chat's session for an app: its saved session, resumed if needed (never a new one). An open
     /// app's requests take the live session as it is; opening an app checks that it still answers.
     /// </summary>
-    private async Task<CopilotSession> GetAppSessionAsync(Chat chat, ChatMessage message,
+    private async Task<IAgentSession> GetAppSessionAsync(Chat chat, ChatMessage message,
         CancellationToken cancellationToken, bool reuseLive = false)
     {
         if (_isDisposed || !HoldsApp(chat, message))
             throw new InvalidOperationException(Loc.Apps_Unavailable);
-        if (reuseLive && _sessionCache.TryGetValue(chat.Id, out var live) && live.SessionId == chat.CopilotSessionId)
+        if (reuseLive && CachedSession(chat.Id) is { } live && live.SessionId == chat.RuntimeSessionId)
         {
             GetOrCreateRuntimeState(chat.Id).LastSessionActivityUtc = DateTimeOffset.UtcNow;
             return live;
@@ -190,10 +189,10 @@ public partial class ChatViewModel
     /// A resumed session starts its extensions in the background, and a canvas opens only once its
     /// extension has registered it.
     /// </summary>
-    private static async Task WaitForCanvasAsync(CopilotSession session, EmbeddedApp app, CancellationToken cancellationToken)
+    private static async Task WaitForCanvasAsync(IAgentSession session, EmbeddedApp app, CancellationToken cancellationToken)
     {
         var waited = Stopwatch.StartNew();
-        while (!(await session.Rpc.Canvas.ListAsync(cancellationToken)).Canvases
+        while (!(await session.ListCanvasesAsync(cancellationToken)).Canvases
                    .Any(canvas => canvas.CanvasId == app.CanvasId && canvas.ExtensionId == app.ExtensionId))
         {
             if (waited.Elapsed > CanvasRegistrationTimeout)
@@ -230,8 +229,7 @@ public partial class ChatViewModel
                     : null;
                 var session = await GetAppSessionAsync(chat, message, cancellationToken, reuseLive: true);
                 // The app cannot choose which connector it speaks for, including for its app-only tools.
-                var result = await session.Rpc.Mcp.Apps.CallToolAsync(
-                    serverName, name, serverName, arguments, null, cancellationToken);
+                var result = await session.CallAppToolAsync(serverName, name, arguments, cancellationToken);
                 return EmbeddedAppData.ToJsonObject(result);
             }
             case "resources/read":
@@ -240,7 +238,7 @@ public partial class ChatViewModel
                     ?? throw new FormatException(Loc.Apps_ResourceNameMissing);
                 var session = await GetAppSessionAsync(chat, message, cancellationToken, reuseLive: true);
                 return EmbeddedAppData.ToResourceResult(
-                    await session.Rpc.Mcp.Apps.ReadResourceAsync(serverName, uri, cancellationToken));
+                    await session.ReadAppResourceAsync(serverName, uri, cancellationToken));
             }
             case "ui/message":
             {
@@ -282,12 +280,12 @@ public partial class ChatViewModel
     /// Keeps the app a completed connector tool supplied on its message and, in the chat on screen,
     /// shows it. Without Copilot's MCP Apps support, the tool's text result stands in for it.
     /// </summary>
-    private void RecordMcpApp(Chat chat, CopilotSession session, ChatMessage toolMessage,
+    private void RecordMcpApp(Chat chat, IAgentSession session, ChatMessage toolMessage,
         ToolExecutionCompleteData completed, string? serverName, bool isDisplayed)
     {
         try
         {
-            if (session.Capabilities.Ui?.McpApps != true)
+            if (!session.SupportsMcpApps)
             {
                 if (completed.Result?.UiResource is not null || completed.ToolDescription?.Meta?.Ui?.ResourceUri is not null)
                 {
@@ -346,16 +344,16 @@ public partial class ChatViewModel
     }
 
     /// <summary>Picks up the canvases a resumed session reopened (their extensions serve new addresses).</summary>
-    private async Task ReconcileOpenCanvasesAsync(CopilotSession session, Chat chat)
+    private async Task ReconcileOpenCanvasesAsync(IAgentSession session, Chat chat)
     {
         if (!_dataStore.GetAppMessages(chat).Any(static message => message.EmbeddedApp?.Kind == EmbeddedAppKind.Canvas))
             return;
         try
         {
-            var open = await session.Rpc.Canvas.ListOpenAsync();
+            var open = await session.ListOpenCanvasesAsync();
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                if (_isDisposed || !_sessionCache.TryGetValue(chat.Id, out var current) || !ReferenceEquals(current, session))
+                if (_isDisposed || !ReferenceEquals(CachedSession(chat.Id), session))
                     return;
                 foreach (var canvas in open.OpenCanvases)
                     OnCanvasOpened(chat, session.SessionId, canvas, show: false);
@@ -376,7 +374,7 @@ public partial class ChatViewModel
         try
         {
             var session = await GetAppSessionAsync(chat, item.Message, CancellationToken.None);
-            await session.Rpc.Canvas.CloseAsync(instanceId);
+            await session.CloseCanvasAsync(instanceId);
             OnCanvasClosed(chat, instanceId);
         }
         catch (Exception error)

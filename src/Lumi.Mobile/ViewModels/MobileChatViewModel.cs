@@ -1071,21 +1071,24 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private bool _isListingModels;
     private long _modelCatalogRevision;
-    private (long Revision, string? SelectedModel, bool CanPin, string Language) _lastBuiltModelRowsKey = (-1, null, false, "");
+    private (long Revision, string? SelectedModel, bool CanPin, string Language, bool IsStarted) _lastBuiltModelRowsKey = (-1, null, false, "", false);
 
     private void RefreshPickerOptions()
     {
         SyncOptions(QualityOptions, QualityLevels, Quality, EffortDisplay);
         SyncOptions(ContextTierOptions, ContextWindowTiers, ContextWindowTier, ContextDisplay);
 
-        var nextKey = (Revision: _modelCatalogRevision, SelectedModel: Model, CanPin: CanPinModels, Language: Strings.Language);
+        var isStarted = !HasConfirmedEmptyHistory;
+        var nextKey = (Revision: _modelCatalogRevision, SelectedModel: Model, CanPin: CanPinModels, Language: Strings.Language, IsStarted: isStarted);
         if (_lastBuiltModelRowsKey == nextKey && (ModelRows.Count > 0 || AvailableModels.Count == 0))
             return;
 
         _lastBuiltModelRowsKey = nextKey;
         var sections = StrataModelPicker.GetModelSections(
             OrderPinnedFirst(AvailableModels
-                .Where(model => FindModelRow(model) is not { } row || row.Model == model).ToArray())
+                .Where(model => FindModelRow(model) is not { } row || row.Model == model)
+                // A started chat stays with the agent that runs it.
+                .Where(model => !isStarted || AgentOf(model) == AgentOf(Model)).ToArray())
                 .Select(CreateModelRow).ToList(), Strings.Get("PinnedModels"));
         var rows = sections.SelectMany(section => section.Models).Cast<ModelPickerOption>().ToList();
         // Handed models while it shows none, the composer's picker takes the first. That fills a gap in the view and is
@@ -1197,6 +1200,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>A picker row's name, as the model sheet shows it.</summary>
     internal string PickerModelName(string model)
         => _modelRows.TryGetValue(model, out var row) && row.DisplayName is { Length: > 0 } name ? name : DisplayModel(model) ?? model;
+
+    /// <summary>The agent an agent's model runs on, where a list of models doesn't head it; empty for the PC's own accounts.</summary>
+    internal string PickerModelAgent(string model) => AgentOf(model) is null ? "" : FindModelRow(model)?.ProviderName ?? "";
 
     /// <summary>Whether a picker row is the one <paramref name="model"/> selects: Copilot Fusion's for any of its tiers.</summary>
     internal bool IsPickerModel(string row, string? model)
@@ -1723,6 +1729,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 _pendingConfiguration.RemoveScalar("quality");
         }
         PushConfiguration("model", value);
+        if (AgentOf(value) is not null && !_applyingServerState && !_restoringDraftState)
+            ApplyUserRunOptions([]);
         RefreshPickerOptions();
     }
 

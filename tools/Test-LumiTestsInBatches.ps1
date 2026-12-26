@@ -111,7 +111,13 @@ $isolatedClasses = @(
     "Lumi.Tests.ChatArchiveTests",
     # Tests of what a phone gets of a chat's header and of Lumi's work run in their own hosts for the same reason.
     "Lumi.Tests.RemoteChatHeaderTests",
-    "Lumi.Tests.RemoteWorkCardsTests"
+    "Lumi.Tests.RemoteWorkCardsTests",
+    # Agent runtime tests run in their own hosts for the same reason as the capability ones.
+    "Lumi.Tests.AcpAgentTests",
+    "Lumi.Tests.AcpConnectorTests",
+    "Lumi.Tests.AcpSessionTests",
+    "Lumi.Tests.AcpSubagentTests",
+    "Lumi.Tests.CopilotAcpIntegrationTests"
 ) | Where-Object { $classes -contains $_ }
 $batchedClasses = @($classes | Where-Object { $_ -notin $isolatedClasses })
 $batchCount = [Math]::Ceiling($batchedClasses.Count / $BatchSize)

@@ -55,8 +55,7 @@ public partial class ChatViewModel
         var chatId = activeChat.Id;
         var isCurrent = CurrentChat?.Id == chatId;
 
-        if (!_sessionCache.TryGetValue(chatId, out var session) && isCurrent)
-            session = _activeSession;
+        var session = CachedSession(chatId);
 
         _runtimeStates.TryGetValue(chatId, out var runtime);
 
@@ -77,9 +76,9 @@ public partial class ChatViewModel
             && !hasQueuedSends
             && (!IsCachedSessionReadyForUse(chatId)
                 || (runtime is not null && HasRunningTurnProviderMismatch(activeChat, runtime))
-                || _copilotService.WouldChangeGitHubAccount(session, ResolveSelectedModelForChat(activeChat)));
+                || session.WouldChangeAccount(ResolveSelectedModelForChat(activeChat)));
 
-        if (hasQueuedSends || session is null || runtime is null || !CanSteerImmediately(runtime) || sessionNeedsRefresh)
+        if (hasQueuedSends || session?.Capabilities.CanSteer != true || runtime is null || !CanSteerImmediately(runtime) || sessionNeedsRefresh)
         {
             // This surface can send into an off-screen runtime, but it can only drain its displayed chat's queue.
             if (!isCurrent)
@@ -213,15 +212,15 @@ public partial class ChatViewModel
             // configuration change, UseBYOKOnly toggle, GitHub account switch, or cross-provider
             // model switch could have occurred while we waited. If so, do NOT inject into the old
             // provider or account; requeue instead.
-            bool CanSubmitToSession() => CanSteerImmediately(runtime)
+            bool CanSubmitToSession() => session.IsConnected && CanSteerImmediately(runtime)
                 && IsCachedSessionReadyForUse(chatId)
                 && !HasRunningTurnProviderMismatch(activeChat, runtime)
-                && !_copilotService.WouldChangeGitHubAccount(session, ResolveSelectedModelForChat(activeChat));
+                && !session.WouldChangeAccount(ResolveSelectedModelForChat(activeChat));
 
             // If the reply ended during preparation, this send can start a new turn while background
             // work continues. Apply the latest tool setting only in that case, not to an active steer.
             if (!IsAssistantBusy(chatId) && CanSubmitToSession())
-                await _copilotService.ApplyProgrammaticToolCallingForTurnAsync(session, token);
+                await session.ApplyTurnOptionsAsync(token);
 
             if (!CanSubmitToSession())
             {
@@ -460,12 +459,13 @@ public partial class ChatViewModel
     /// </summary>
     private bool IsCachedSessionReadyForUse(Guid chatId)
     {
-        // A ready background session can apply a same-ID refresh before the next send.
+        // A ready background session can apply a same-ID refresh before the next send, unless its work would end with it.
         // Busy turns and pending invalidations must wait.
         if (HasPendingSessionRefresh(chatId)
             && (_pendingSessionInvalidations.Contains(chatId)
                 || IsAssistantBusy(chatId)
-                || !IsChatRuntimeActive(chatId)))
+                || !IsChatRuntimeActive(chatId)
+                || CachedSession(chatId) is { Capabilities.KeepsWorkOnReopen: false }))
             return false;
 
         var chat = CurrentChat;

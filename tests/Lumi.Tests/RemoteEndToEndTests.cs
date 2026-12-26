@@ -90,7 +90,8 @@ public sealed class RemoteEndToEndTests
         IDesktopPresenceProbe? presence = null,
         WebPushSender? webPush = null,
         ChatStore? chatStore = null,
-        RemoteTailscaleServe? tailscaleServe = null)
+        RemoteTailscaleServe? tailscaleServe = null,
+        AgentRuntime? agent = null)
     {
         using var session = HeadlessTestSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -117,7 +118,7 @@ public sealed class RemoteEndToEndTests
             Rig? rig = null;
             try
             {
-                rig = CreateRig(seed, tailscaleAddressProvider, presence, webPush, chatStore, tailscaleServe);
+                rig = CreateRig(seed, tailscaleAddressProvider, presence, webPush, chatStore, tailscaleServe, agent);
                 await body(rig);
             }
             finally
@@ -158,7 +159,8 @@ public sealed class RemoteEndToEndTests
         IDesktopPresenceProbe? presence = null,
         WebPushSender? webPush = null,
         ChatStore? chatStore = null,
-        RemoteTailscaleServe? tailscaleServe = null)
+        RemoteTailscaleServe? tailscaleServe = null,
+        AgentRuntime? agent = null)
     {
         var data = new AppData
         {
@@ -184,10 +186,14 @@ public sealed class RemoteEndToEndTests
         var dataStore = chatStore is null
             ? new DataStore(data, skillsDirectory)
             : new DataStore(data, chatStore, skillsDirectory);
+        var surfaces = agent is null ? null : new ChatSurfaceRegistry();
         var main = new MainViewModel(
             dataStore,
             TestCopilot.Shared,
             new UpdateService(),
+            chatSurfaceRegistry: surfaces,
+            chatSessionStore: surfaces is null ? null : new ChatSessionStore(dataStore, TestCopilot.Shared, surfaces, static (vm, chat) => vm.LoadChatAsync(chat),
+                agentRuntimes: new AgentRuntimeRegistry(TestCopilot.Shared, agent!)),
             initializeCopilotOnStartup: false);
         var server = tailscaleAddressProvider is null && presence is null && webPush is null && tailscaleServe is null
             ? new LumiRemoteServer(dataStore, main)
@@ -6228,6 +6234,26 @@ public sealed class RemoteEndToEndTests
         Assert.NotNull(hello);
         Assert.True(hello!.IsPaired);
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task APhonesNewChatOffersAnAgentsModelsThatNobodyLookedAtHere(bool connectsOnIt) => RunAsync(async rig =>
+    {
+        Assert.DoesNotContain("agent:local:pro", rig.Main.ChatVM.NewChatModels);
+        await PairAsync(rig);
+        await WaitAsync(() => rig.Shell.Chat.ModelOptions.Any(option => option.Label == "Local"), "the agent to reach the phone");
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var connects = new HttpRequestMessage(HttpMethod.Get, rig.BaseUrl + RemoteProtocol.Routes.Events + "?scoped=true&launchpad=true");
+        connects.Headers.Add(RemoteProtocol.DeviceIdHeader, rig.Client.DeviceId);
+        connects.Headers.Add(RemoteProtocol.DeviceTokenHeader, rig.Client.Token);
+        if (connectsOnIt)
+            (await http.SendAsync(connects, HttpCompletionOption.ResponseHeadersRead)).EnsureSuccessStatusCode();
+        else
+            rig.Shell.CloseDrawerCommand.Execute(null);
+        await WaitAsync(() => rig.Shell.Chat.ModelOptions.Any(option => option.Label == "Pro"), "the agent's models to reach the phone");
+        Assert.DoesNotContain(rig.Shell.Chat.ModelOptions, option => option.Label == "Local");
+    }, agent: new AgentRuntime("local", "Local", new Lumi.Services.Acp.AcpAgentService("must-not-start") { Catalog = AcpAgentTests.ProCatalog() }));
 
     [Fact]
     public Task IdleWebKitStreamFollowsTheSnapshotWithAPing() => RunAsync(async rig =>

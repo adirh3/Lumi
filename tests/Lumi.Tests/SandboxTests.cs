@@ -756,8 +756,8 @@ public sealed class SandboxTests
             plan.AttachProxyLease(new McpProxySessionLease([new McpProxyRuntime.SessionRegistrationLease(
                 () => released = true, new McpHttpServerConfig { Url = "http://127.0.0.1/mcp/files" })]));
             Field<Dictionary<Guid, McpSessionPlan>>(vm, "_sessionMcpPlans")[chat.Id] = plan;
-            await StartTurnAsync(vm, chat, project, At("site"), live.Session);
-            Field<Dictionary<CopilotSession, McpProxySessionLease>>(vm, "_mcpProxyLeasesBySession")[live.Session] = plan.DetachProxyLease()!;
+            var session = await StartTurnAsync(vm, chat, project, At("site"), live.Session);
+            Field<Dictionary<IAgentSession, McpProxySessionLease>>(vm, "_mcpProxyLeasesBySession")[session] = plan.DetachProxyLease()!;
 
             project.Sandbox.Enabled = true;
             Assert.True(await vm.ApplySandboxPolicyAsync(chat));
@@ -766,7 +766,7 @@ public sealed class SandboxTests
             // the turn goes on and the session starts again, without the proxy, once it ends.
             Assert.Equal([true], live.SandboxUpdates);
             Assert.True(released);
-            Assert.Same(live.Session, Field<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id]);
+            Assert.Same(session, vm.CachedSession(chat.Id));
             Assert.Contains(chat.Id, Field<HashSet<Guid>>(vm, "_pendingSessionReconfigurations"));
         }, CancellationToken.None);
     }
@@ -783,7 +783,7 @@ public sealed class SandboxTests
             data.Projects.Add(project);
             using var live = new LiveSession();
             using var vm = new ChatViewModel(new DataStore(data), TestCopilot.Shared) { CurrentChat = chat };
-            await StartTurnAsync(vm, chat, null, At("home"), live.Session);
+            var session = await StartTurnAsync(vm, chat, null, At("home"), live.Session);
 
             vm.SetProjectId(project.Id);
 
@@ -791,7 +791,7 @@ public sealed class SandboxTests
             await live.SandboxUpdated.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal([true], live.SandboxUpdates);
             Assert.True(vm.IsSandboxOn);
-            Assert.Same(live.Session, Field<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id]);
+            Assert.Same(session, vm.CachedSession(chat.Id));
         }, CancellationToken.None);
     }
 
@@ -888,13 +888,14 @@ public sealed class SandboxTests
         => (T)typeof(ChatViewModel).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!;
 
     /// <summary>Leaves the chat mid-turn in a live session that started with its sandbox, as a send does.</summary>
-    private static async Task StartTurnAsync(ChatViewModel vm, Chat chat, Project? project, string workingDirectory, CopilotSession session)
+    private static async Task<IAgentSession> StartTurnAsync(ChatViewModel vm, Chat chat, Project? project, string workingDirectory, CopilotSession session)
     {
         chat.CopilotSessionId = session.SessionId;
-        Field<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = session;
+        var agent = TestCopilot.CacheSession(vm, chat.Id, session);
         Field<Dictionary<Guid, CancellationTokenSource>>(vm, "_ctsSources")[chat.Id] = new CancellationTokenSource();
         await (Task)typeof(ChatViewModel).GetMethod("PrepareSessionSandboxAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(vm, [chat, project, workingDirectory, (IReadOnlyList<string>)[], CancellationToken.None])!;
+        return agent;
     }
 
     /// <summary>A session whose runtime runs in memory and takes the approval and sandbox updates a chat sends it.</summary>

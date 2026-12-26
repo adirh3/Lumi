@@ -86,8 +86,8 @@ public partial class ChatViewModel
         try
         {
             var tail = chat.Messages.Where(IsUnsettledSubagent).ToArray();
-            var session = _sessionCache.GetValueOrDefault(chat.Id);
-            var sessionId = chat.CopilotSessionId;
+            var session = CachedSession(chat.Id) is { Capabilities.HasBackgroundTasks: true } live ? live : null;
+            var sessionId = chat.RuntimeSessionId;
             var rows = HasTranscriptHistory
                 ? await ReadWorkspaceHistoryRowsAsync(chat, _dataStore.GetTranscriptWindow(chat).TailStartSeq)
                     .WaitAsync(load.Token)

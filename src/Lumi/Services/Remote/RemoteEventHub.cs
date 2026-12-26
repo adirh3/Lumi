@@ -224,7 +224,10 @@ internal sealed class RemoteEventHub : IDisposable
                 var latest = change.Client.SnapshotSubscription();
                 if (change.Client.UsesScopedPayloads && change.Client.WantsNewChatExperience
                     && !(change.Previous.IsForeground && change.Previous.IncludeLaunchpad))
+                {
                     SendLaunchpad(change.Client, LaunchpadFrame());
+                    _ = _main.ChatVM.RefreshAgentModelsAsync();
+                }
                 if (LatestWantsList(latest) && !LatestWantsList(change.Previous))
                 {
                     var page = RemoteProjector.BuildChatPage(_dataStore, _main, 0, RemoteProtocol.ChatPageSize, null, null);
