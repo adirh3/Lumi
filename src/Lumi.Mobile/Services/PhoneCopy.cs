@@ -519,6 +519,8 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
         window.Status.AvailableMcps = [];
         window.Status.AvailableProjects = [];
         window.Status.RunOptions = [];
+        // What waits for approval is only ever the PC's to say.
+        window.Status.Approvals = null;
         lock (_gate)
         {
             if (isAhead && _scope is null)

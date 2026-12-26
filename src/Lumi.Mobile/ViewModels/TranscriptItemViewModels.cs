@@ -905,6 +905,17 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
         }
     }
 
+    private IReadOnlyList<ApprovalItemViewModel> _approvals = [];
+
+    /// <summary>What waits for approval in this turn, or got its answer here.</summary>
+    internal void ShowApprovals(IReadOnlyList<ApprovalItemViewModel> approvals)
+    {
+        if (_approvals.Count == 0 && approvals.Count == 0)
+            return;
+        _approvals = approvals;
+        RefreshDisplayItems();
+    }
+
     /// <summary>The turn's rows with those an opened fold shows.</summary>
     public IEnumerable<TranscriptItemViewModel> AllItems =>
         Items.Concat(Items.OfType<WorkSummaryItemViewModel>().SelectMany(static fold => fold.InnerItems));
@@ -1117,6 +1128,23 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
             desired.AddRange(files);
         if (_fileChanges is not null)
             desired.Add(_fileChanges);
+        foreach (var approval in _approvals)
+        {
+            // Until it is answered the work waits there, at the end of what it did.
+            if (approval.IsPending)
+            {
+                approval.Follows = desired.LastOrDefault(Items.Contains)?.Id;
+                desired.Add(approval);
+                continue;
+            }
+
+            var place = desired.FindLastIndex(row => row.Id == approval.Follows) + 1;
+            if (place == 0)
+                continue;
+            while (place < desired.Count && desired[place] is ApprovalItemViewModel)
+                place++;
+            desired.Insert(place, approval);
+        }
         if (PlanCard is not null)
             desired.Add(PlanCard);
         Synchronize(DisplayItems, desired);

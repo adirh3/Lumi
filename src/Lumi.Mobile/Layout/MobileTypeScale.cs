@@ -88,6 +88,9 @@ public static class MobileTypeScale
         "Font.SizeBarDetail",
         "Font.SizeBarSmall",
         "Font.SizeBarCount",
+        "Font.SizeApprovalDetail",
+        "Font.SizeApprovalHint",
+        "Font.SizeApprovalNote",
         "Mobile.Sheet.TitleSize",
         "Mobile.Place.TitleSize",
         "Mobile.Place.NameSize"

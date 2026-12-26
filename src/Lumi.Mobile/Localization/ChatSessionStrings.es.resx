@@ -1250,4 +1250,17 @@
   <data name="NeedsYou_Title" xml:space="preserve"><value>Te necesita</value></data>
   <data name="ChatFilter_Unread" xml:space="preserve"><value>Sin leer</value></data>
   <data name="ChatFilter_Read" xml:space="preserve"><value>Leídos</value></data>
+  <data name="Approval_Reviewer" xml:space="preserve"><value>Revisor:</value></data>
+  <data name="Approval_Details" xml:space="preserve"><value>Detalles</value></data>
+  <data name="Approval_FeedbackPlaceholder" xml:space="preserve"><value>¿Qué debería hacer Lumi en su lugar?</value></data>
+  <data name="Approval_DenyAndSend" xml:space="preserve"><value>Denegar y enviar</value></data>
+  <data name="Approval_Cancel" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="Approval_AllowChat" xml:space="preserve"><value>Permitir para este chat</value></data>
+  <data name="Approval_SandboxTurnOff" xml:space="preserve"><value>Desactivar el entorno aislado en este chat</value></data>
+  <data name="Approval_Deny" xml:space="preserve"><value>Denegar</value></data>
+  <data name="Approval_DenyWithNote" xml:space="preserve"><value>Denegar y decir a Lumi qué hacer en su lugar</value></data>
+  <data name="Approval_Review" xml:space="preserve"><value>Mostrar</value></data>
+  <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi está esperando tu aprobación</value></data>
+  <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} acciones esperan tu aprobación</value></data>
+  <data name="Approval_AllowAll" xml:space="preserve"><value>Permitir las {0}</value></data>
 </root>

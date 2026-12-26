@@ -61,6 +61,21 @@ public interface IContinuation : INotifyPropertyChanged
     ICommand? SkipConnectorStartupCommand { get; }
 }
 
+/// <summary>What waits for the user's approval in the chat, though its cards may be out of view.</summary>
+public interface IApprovalsWaiting : INotifyPropertyChanged
+{
+    bool HasPendingPermissionRequests { get; }
+    string ApprovalsWaitingText { get; }
+
+    /// <summary>Brings the cards into view.</summary>
+    ICommand ReviewPendingApprovalsCommand { get; }
+
+    /// <summary>Several wait that one tap may allow, each this once.</summary>
+    bool CanAllowAllPendingApprovals { get; }
+    string AllowAllApprovalsLabel { get; }
+    ICommand AllowAllPendingApprovalsCommand { get; }
+}
+
 /// <summary>A model picked while Lumi works: when it takes over.</summary>
 public interface IModelSwitchNotice : INotifyPropertyChanged
 {

@@ -196,6 +196,7 @@ public partial class ChatViewModel
         foreach (var chatId in _permissionRequests.Keys.Select(key => key.ChatId).Distinct().ToList())
             CancelPermissionRequests(chatId);
         _retiredPermissionRequests.Clear();
+        _answeredPermissionRequests.Clear();
         ClearPendingQuestionTracking();
         _queuedBusySendPrompts.Clear();
         _inProgressMessages.Clear();
@@ -965,6 +966,7 @@ public partial class ChatViewModel
     {
         CancelPermissionRequests(chatId);
         _retiredPermissionRequests.RemoveWhere(key => key.ChatId == chatId);
+        _answeredPermissionRequests.Remove(chatId);
         if (_runtimeStates.TryGetValue(chatId, out var runtime))
             runtime.PauseGate.CancelWaiters();
         // Drop any still-pending steer confirmations for this chat. Without this a chat deleted / released

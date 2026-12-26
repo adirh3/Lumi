@@ -288,6 +288,19 @@
   <!-- A paused chat can stay open for hours, and nothing in it is worth a battery. -->
   <x:Boolean x:Key="Motion.PausedMark">False</x:Boolean>
 
+  <!-- An approval's answers, whose gaps make them 48dp targets, and the note a refusal can carry. -->
+  <x:Double x:Key="Font.SizeApprovalDetail">13</x:Double>
+  <x:Double x:Key="Font.SizeApprovalHint">13</x:Double>
+  <x:Double x:Key="Font.SizeApprovalNote">16</x:Double>
+  <x:Double x:Key="Size.ApprovalNote">48</x:Double>
+  <x:Double x:Key="Size.ApprovalAnswer">44</x:Double>
+  <Thickness x:Key="Padding.ApprovalAnswer">14,0</Thickness>
+  <Thickness x:Key="Padding.ApprovalAllow">20,0</Thickness>
+  <CornerRadius x:Key="Radius.ApprovalAnswer">14</CornerRadius>
+  <x:Double x:Key="Size.ApprovalExplain">48</x:Double>
+  <x:Double x:Key="Size.ApprovalExplainHeight">44</x:Double>
+  <x:Double x:Key="Size.ApprovalExplainGlyph">18</x:Double>
+
   <!-- Pause meets the microphone and Stop as they meet each other: whole targets, side by side. -->
   <x:Double x:Key="Size.ComposerPause">48</x:Double>
   <Thickness x:Key="Margin.ComposerPause">0</Thickness>

@@ -673,11 +673,15 @@ internal sealed class RemoteEventHub : IDisposable
         // observable message collection. Its answer or cancellation can settle in place too.
         if (attention.Kind is ChatAttentionKind.Question or ChatAttentionKind.Input)
             MarkTranscriptDirty(attention.ChatId);
+        // An approval is never a message: it travels with the chat's status, also when another one already waits there.
+        else if (attention.Kind is ChatAttentionKind.Approval)
+            MarkStatusDirty(attention.ChatId);
     }
 
     private void OnAttentionResolved(Guid chatId, string requestId)
     {
         MarkNeedsYouDirty();
+        MarkStatusDirty(chatId);
         var chat = _dataStore.Data.Chats.Find(candidate => candidate.Id == chatId);
         if (chat?.Messages.FindLast(message => message.QuestionId == requestId) is not null)
             MarkTranscriptDirty(chatId);

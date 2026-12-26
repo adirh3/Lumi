@@ -1,7 +1,8 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:sc="using:StrataTheme.Controls"
-        xmlns:sa="using:StrataTheme.Animation">
+        xmlns:sa="using:StrataTheme.Animation"
+        xmlns:lc="using:Lumi.Views.Controls">
 
     <!-- ── What surrounds the words of a message ──
          Chips, files, quotes, errors, agents and job wakes, on the same glass as Lumi's work (WorkCards), and
@@ -207,6 +208,50 @@
     </Style>
     <Style Selector="#Transcript sc|StrataChatMessage:user Button.transcript-chip:pointerover sc|StrataLineIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.ChatUserBubbleText}" />
+    </Style>
+
+    <!-- ── The answers an approval card takes ──
+         What allows it from the start edge, wrapping as it needs, and Deny at the other end. A command behind its
+         details wraps, so all of it can be read. -->
+    <Style Selector="#Transcript sc|StrataApprovalCard.text-details">
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+    <Style Selector="#Transcript Button.approval-answer">
+      <Setter Property="MinHeight" Value="{DynamicResource Size.ApprovalAnswer}" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.ApprovalAnswer}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.ApprovalAnswer}" />
+    </Style>
+    <Style Selector="#Transcript Button.approval-answer.approval-allow">
+      <Setter Property="Padding" Value="{DynamicResource Padding.ApprovalAllow}" />
+    </Style>
+    <Style Selector="#Transcript lc|AnswersPanel.approval-answers > Button.approval-answer">
+      <Setter Property="Margin" Value="0,0,6,4" />
+    </Style>
+    <Style Selector="#Transcript Button.approval-explain">
+      <Setter Property="Width" Value="{DynamicResource Size.ApprovalExplain}" />
+      <Setter Property="Height" Value="{DynamicResource Size.ApprovalExplainHeight}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.ApprovalAnswer}" />
+    </Style>
+    <Style Selector="#Transcript Button.approval-explain sc|StrataLineIcon">
+      <Setter Property="Width" Value="{DynamicResource Size.ApprovalExplainGlyph}" />
+      <Setter Property="Height" Value="{DynamicResource Size.ApprovalExplainGlyph}" />
+    </Style>
+    <Style Selector="#Transcript TextBox.approval-note-field">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeApprovalNote}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.ApprovalNote}" />
+      <Setter Property="Padding" Value="11,7" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.ApprovalAnswer}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassWell}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassDivider}" />
+    </Style>
+    <Style Selector="#Transcript Button.approval-note-send">
+      <Setter Property="Grid.Column" Value="1" />
+    </Style>
+    <Style Selector="#Transcript Button.approval-note-cancel">
+      <Setter Property="Grid.Column" Value="2" />
+      <Setter Property="Padding" Value="10,6" />
     </Style>
 
     <!-- ── Sub-agent runs ──────────────────────────────────────────────

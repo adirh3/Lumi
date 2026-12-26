@@ -2023,9 +2023,10 @@ public partial class QuestionItem : TranscriptItem
 /// A native permission request shown where the work waits for it. Once answered it stays as a
 /// receipt of the decision.
 /// </summary>
-public sealed class ApprovalItem : TranscriptItem
+public sealed class ApprovalItem : TranscriptItem, IApprovalCard
 {
     public PermissionRequestViewModel Request { get; }
+    IApprovalRequest IApprovalCard.Request => Request;
 
     public ApprovalItem(PermissionRequestViewModel request)
         : base($"approval:{request.SessionId}:{request.RequestId}")

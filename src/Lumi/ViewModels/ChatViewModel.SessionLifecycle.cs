@@ -3520,6 +3520,7 @@ public partial class ChatViewModel
         foreach (var chatId in _permissionRequests.Keys.Select(key => key.ChatId).Distinct().ToList())
             CancelPermissionRequests(chatId);
         _retiredPermissionRequests.Clear();
+        _answeredPermissionRequests.Clear();
         // ChatSessionStore reset the shared catalog before surfaces receive this reconnect event.
         RefreshCapabilities();
 

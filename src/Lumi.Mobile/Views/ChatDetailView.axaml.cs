@@ -1465,6 +1465,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.CopyTextRequested += OnCopyTextRequested;
         shell.Chat.PageRequested += OnPageRequested;
         shell.Chat.MessageRequested += OnMessageRequested;
+        shell.Chat.ReviewApprovalsRequested += OnReviewApprovalsRequested;
         shell.Launchpad.PropertyChanged += OnLaunchpadPropertyChanged;
         shell.Launchpad.StarterApplied += OnStarterApplied;
         shell.Launchpad.Editor.NameFocusRequested += OnStarterNameFocusRequested;
@@ -1497,6 +1498,7 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.CopyTextRequested -= OnCopyTextRequested;
         _shell.Chat.PageRequested -= OnPageRequested;
         _shell.Chat.MessageRequested -= OnMessageRequested;
+        _shell.Chat.ReviewApprovalsRequested -= OnReviewApprovalsRequested;
         _shell.Launchpad.PropertyChanged -= OnLaunchpadPropertyChanged;
         _shell.Launchpad.StarterApplied -= OnStarterApplied;
         _shell.Launchpad.Editor.NameFocusRequested -= OnStarterNameFocusRequested;
@@ -1684,6 +1686,12 @@ public partial class ChatDetailView : UserControl
     {
         if (_shell?.Chat.ChatId == chatId)
             Shell?.JumpToLatest();
+    }
+
+    private void OnReviewApprovalsRequested()
+    {
+        _shell?.ReturnToLatestCommand.Execute(null);
+        Shell?.JumpToLatest();
     }
 
     private void RememberReadingPlace(StrataChatShell shell)
@@ -2414,6 +2422,14 @@ public partial class ChatDetailView : UserControl
                     selected?.Focus();
                 },
                 DispatcherPriority.Loaded);
+            return;
+        }
+
+        // A card that waits for the user comes into view like any new row, unless the reader is elsewhere.
+        if (e.PropertyName == nameof(MobileChatViewModel.HasPendingPermissionRequests)
+            && _shell?.Chat is { IsLatestWindow: true, HasPendingPermissionRequests: true })
+        {
+            RequestFollow(newContent: true);
             return;
         }
 

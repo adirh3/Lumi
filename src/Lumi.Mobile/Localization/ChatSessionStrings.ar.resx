@@ -2444,4 +2444,17 @@
   <data name="NeedsYou_Title" xml:space="preserve"><value>بانتظارك</value></data>
   <data name="ChatFilter_Unread" xml:space="preserve"><value>غير مقروءة</value></data>
   <data name="ChatFilter_Read" xml:space="preserve"><value>مقروءة</value></data>
+  <data name="Approval_Reviewer" xml:space="preserve"><value>المراجع:</value></data>
+  <data name="Approval_Details" xml:space="preserve"><value>التفاصيل</value></data>
+  <data name="Approval_FeedbackPlaceholder" xml:space="preserve"><value>ما الذي ينبغي أن يفعله Lumi بدلًا من ذلك؟</value></data>
+  <data name="Approval_DenyAndSend" xml:space="preserve"><value>رفض وإرسال</value></data>
+  <data name="Approval_Cancel" xml:space="preserve"><value>إلغاء</value></data>
+  <data name="Approval_AllowChat" xml:space="preserve"><value>السماح لهذه المحادثة</value></data>
+  <data name="Approval_SandboxTurnOff" xml:space="preserve"><value>إيقاف البيئة المعزولة لهذه المحادثة</value></data>
+  <data name="Approval_Deny" xml:space="preserve"><value>رفض</value></data>
+  <data name="Approval_DenyWithNote" xml:space="preserve"><value>ارفض وأخبر Lumi بما يفعله بدلًا من ذلك</value></data>
+  <data name="Approval_Review" xml:space="preserve"><value>أرني</value></data>
+  <data name="Approval_WaitingOne" xml:space="preserve"><value>ينتظر Lumi موافقتك</value></data>
+  <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} من الإجراءات تنتظر موافقتك</value></data>
+  <data name="Approval_AllowAll" xml:space="preserve"><value>السماح بكل {0}</value></data>
 </root>

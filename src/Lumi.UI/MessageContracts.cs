@@ -147,6 +147,76 @@ public interface IErrorMessage : INotifyPropertyChanged
     bool ShowRetryButton { get; }
 }
 
+/// <summary>A card where the work waits for the user to allow something.</summary>
+public interface IApprovalCard
+{
+    IApprovalRequest Request { get; }
+}
+
+/// <summary>What Lumi wants to do and the answers it takes. Once it has one, the card is a line that says how it went.</summary>
+public interface IApprovalRequest : INotifyPropertyChanged
+{
+    string Title { get; }
+    string? IconKey { get; }
+
+    /// <summary>The pill while it waits.</summary>
+    string StatusText { get; }
+
+    /// <summary>Why, in Lumi's words.</summary>
+    string? Intention { get; }
+
+    /// <summary>The exact thing to allow: a command, a file, a page.</summary>
+    string? Subject { get; }
+    bool IsCommand { get; }
+
+    /// <summary>What the automatic reviewer made of it.</summary>
+    string? ReviewerReason { get; }
+    string? CardWarning { get; }
+
+    /// <summary>It asks to go past the sandbox.</summary>
+    bool IsEscalation { get; }
+
+    /// <summary>There is more to read before answering: an edit's diff, or a tool's arguments.</summary>
+    bool HasAnyDetail { get; }
+    bool AreDetailsOpen { get; set; }
+    string? Diff { get; }
+    bool HasDiff { get; }
+    string? Detail { get; }
+
+    string AllowLabel { get; }
+    bool ShowAllowOnce { get; }
+    bool ShowAllowForChat { get; }
+    bool ShowAllowForProject { get; }
+    string AllowForProjectShortLabel { get; }
+
+    /// <summary>Allowing lets the sandbox reach one more folder, so that answer leads.</summary>
+    bool IsSandboxGrant { get; }
+    bool CanTurnOffSandbox { get; }
+
+    /// <summary>What remembering the answer covers.</summary>
+    string? RememberHint { get; }
+    bool HasRememberHint { get; }
+
+    ICommand AllowOnceCommand { get; }
+    ICommand AllowForChatCommand { get; }
+    ICommand AllowForProjectCommand { get; }
+    ICommand TurnOffSandboxCommand { get; }
+    ICommand DenyCommand { get; }
+
+    /// <summary>Denying with a note, which tells Lumi what to do instead.</summary>
+    bool IsFeedbackOpen { get; }
+    string Feedback { get; set; }
+    ICommand OpenFeedbackCommand { get; }
+    ICommand CancelFeedbackCommand { get; }
+    ICommand SendFeedbackCommand { get; }
+
+    StrataApprovalStatus CardStatus { get; }
+    string? ReceiptText { get; }
+
+    /// <summary>Why an answer didn't go through.</summary>
+    string? Error { get; }
+}
+
 /// <summary>Lumi made or changed a plan.</summary>
 public interface IPlanCard : INotifyPropertyChanged
 {

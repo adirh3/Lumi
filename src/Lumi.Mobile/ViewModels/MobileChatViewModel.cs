@@ -223,6 +223,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingOperation
         || HasPendingConfiguration
         || HasPendingReplay
+        || _approvals.Exists(static approval => approval.HasNote)
         || Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>()
             .Any(question => question.HasAnswerDraft && question.IsPending)
         || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasWorkOutsideWebResume);
@@ -595,6 +596,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             OnPropertyChanged(nameof(CanAnswerRequests));
             OnPropertyChanged(nameof(CanNavigateTranscript));
             RefreshMessageActions();
+            RefreshApprovalActions();
             if (value)
                 return;
             // Pictures the phone didn't have when it showed the chat can be read now.
@@ -2487,6 +2489,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             SupportsQueuedSends = false;
             QueuedMessages.Clear();
             SyncQueuedMessages(null);
+            ResetApprovals();
             Header.Reset();
             IsUploading = HasAttachmentUpload;
             _revision = -1;
@@ -2824,6 +2827,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         ApplyTranscriptStatus(transcript.Status, statusVersionAtRequest, copilotUsageVersionAtRequest);
         PlacePlan();
+        PlaceApprovals();
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(CanChooseWorktree));
         RefreshWorktreeChoice();
@@ -3078,6 +3082,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         HasBrowser = status.HasBrowser && ChatId != Guid.Empty && _sink is ILiveBrowserSink { SupportsLiveBrowser: true };
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
+        SyncApprovals(status.Approvals);
         IsPaused = status.IsPaused;
         (Continuation, ContinuationDetail) = (status.Continuation, status.ContinuationDetail);
         Header.ApplyRunning(status.Running);

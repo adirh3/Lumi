@@ -365,6 +365,36 @@
     <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
   </Style>
 
+  <!-- ── What waits for approval ── -->
+  <Style Selector="Border#ApprovalsWaitingBar">
+    <Setter Property="Margin" Value="4,0,4,8" />
+    <Setter Property="Padding" Value="12,6,8,6" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BoxShadow" Value="{DynamicResource Shadow.GlassChip}" />
+  </Style>
+  <Style Selector="Border#ApprovalsWaitingBar sc|StrataLineIcon.approvals-glyph">
+    <Setter Property="Width" Value="15" />
+    <Setter Property="Height" Value="15" />
+    <Setter Property="StrokeThickness" Value="1.8" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border#ApprovalsWaitingBar TextBlock#ApprovalsWaitingText">
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarNotice}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="Border#ApprovalsWaitingBar Button.approvals-action">
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="FontSize" Value="{DynamicResource Font.SizeBarLabel}" />
+  </Style>
+
   <!-- ── A model picked while Lumi works ── -->
   <Style Selector="Border#ModelSwitchBar">
     <Setter Property="Margin" Value="4,0,4,8" />

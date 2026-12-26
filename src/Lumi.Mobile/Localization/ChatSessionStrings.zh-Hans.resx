@@ -1250,4 +1250,17 @@
   <data name="NeedsYou_Title" xml:space="preserve"><value>需要你处理</value></data>
   <data name="ChatFilter_Unread" xml:space="preserve"><value>未读</value></data>
   <data name="ChatFilter_Read" xml:space="preserve"><value>已读</value></data>
+  <data name="Approval_Reviewer" xml:space="preserve"><value>审核智能体：</value></data>
+  <data name="Approval_Details" xml:space="preserve"><value>详情</value></data>
+  <data name="Approval_FeedbackPlaceholder" xml:space="preserve"><value>你希望 Lumi 改为做什么？</value></data>
+  <data name="Approval_DenyAndSend" xml:space="preserve"><value>拒绝并发送</value></data>
+  <data name="Approval_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Approval_AllowChat" xml:space="preserve"><value>对此聊天允许</value></data>
+  <data name="Approval_SandboxTurnOff" xml:space="preserve"><value>为此聊天关闭沙箱</value></data>
+  <data name="Approval_Deny" xml:space="preserve"><value>拒绝</value></data>
+  <data name="Approval_DenyWithNote" xml:space="preserve"><value>拒绝并告诉 Lumi 改为做什么</value></data>
+  <data name="Approval_Review" xml:space="preserve"><value>查看</value></data>
+  <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi 正在等待你的批准</value></data>
+  <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} 项操作正在等待你的批准</value></data>
+  <data name="Approval_AllowAll" xml:space="preserve"><value>允许全部 {0} 项</value></data>
 </root>

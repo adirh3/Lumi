@@ -1483,8 +1483,8 @@ stay on that computer. So do the chat's projects, agents, models, workspaces and
 uploaded files. Select **This PC** to return to local settings such as appearance
 and device connectivity. Drafts stay with each computer, work keeps running,
 and an unavailable computer never redirects your message to another one.
-If a chat there needs a [tool approval](#tool-approvals), give it on that
-computer; from here the chat only shows that it waits for you.
+If a chat there needs a [tool approval](#tool-approvals), its card is here too: answer it
+on either computer or on your phone, and it is settled on all of them.
 
 Another computer's chats look and work as this one's do: the same new chat, header,
 composer, menus and keys, and My Lumi's own setup. Its files, Git changes, plan and agents'
@@ -2769,9 +2769,11 @@ and data, other chats). Never wins even in Full access. **Always ask** becomes t
 managed-settings Ask layer, which requires a person even in Full access; it is fixed when a session
 starts, so changing one rebuilds that chat's session before its next turn.
 
-**Approval cards** appear in the chat that owns the request: the exact command, the file and its
-diff, the connector with its arguments, or the Lumi ability. **Allow**, **Allow for this chat**,
-**Always in _project_**, **Deny**, or Deny with a note that reaches Lumi as feedback. Remembering
+**Approval cards** appear in the chat that owns the request, on the PC and on every phone or computer
+that shows the chat: the exact command, the file and its diff, the connector with its arguments, or the
+Lumi ability. A command too long for the card is whole under **Details**. **Allow**, **Allow for this chat**,
+**Always in _project_**, **Deny**, or Deny with a note that reaches Lumi as feedback. The first answer
+settles the request everywhere. Remembering
 uses Copilot's native session approval and saves an Allow rule only after the runtime accepts the
 answer; every open chat takes it on at once. **Settings → Permissions → Remembered** lists and
 forgets them: each time Lumi applies a chat's policy it clears the session's own approvals and

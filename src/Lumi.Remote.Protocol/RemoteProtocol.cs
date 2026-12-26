@@ -90,6 +90,10 @@ public static class RemoteProtocol
     public const int MobileTerminalTextLimit = 24 * 1024;
     public const int MobileToolInputLimit = 8 * 1024;
     public const int MobileToolOutputLimit = 24 * 1024;
+    /// <summary>What an approval's card shows of a command. A longer one is read whole with its details.</summary>
+    public const int MobileApprovalSubjectLimit = 1024;
+    /// <summary>What a denial can tell Lumi to do instead.</summary>
+    public const int MobileApprovalNoteLimit = 8 * 1024;
     public const int MobileQuestionTextLimit = 8 * 1024;
     public const int MobileQuestionOptionLimit = 4 * 1024;
     public const int MobileQuestionAnswerLimit = 8 * 1024;
@@ -613,6 +617,16 @@ public static class RemoteProtocol
     /// <summary>Largest produced file the phone will download into its app cache.</summary>
     public const long MaxDownloadBytes = 64L * 1024 * 1024;
 
+    /// <summary>The answers an approval card can offer.</summary>
+    public static class ApprovalAnswers
+    {
+        public const string Allow = "allow";
+        public const string AllowForChat = "allow_chat";
+        public const string AllowForProject = "allow_project";
+        public const string TurnOffSandbox = "sandbox_off";
+        public const string Deny = "deny";
+    }
+
     /// <summary>Command verbs accepted by <see cref="Routes.Command"/>.</summary>
     public static class Actions
     {
@@ -670,6 +684,14 @@ public static class RemoteProtocol
         public const string StopGeneration = "stop_generation";
         public const string RevokeDevice = "revoke_device";
         public const string AnswerQuestion = "answer_question";
+        /// <summary>
+        /// Answers what waits for approval (<c>approvalId</c>) with one of the <see cref="ApprovalAnswers"/> its card offers
+        /// (<c>answer</c>). A denial can carry a <c>note</c> that tells Lumi what to do instead. How the request stands then
+        /// comes back in <see cref="RemoteCommandResult.Approval"/>; one that already has an answer fails.
+        /// </summary>
+        public const string AnswerApproval = "answer_approval";
+        /// <summary>Returns an approval's details (<c>approvalId</c>) in <see cref="RemoteCommandResult.Text"/>.</summary>
+        public const string GetApprovalDetails = "get_approval_details";
         public const string UpdateInteraction = "update_interaction";
 
         /// <summary>

@@ -306,6 +306,91 @@
       </Button>
     </DataTemplate>
 
+    <!-- ── Something Lumi wants to do, where the work waits for the answer ── -->
+    <DataTemplate DataType="ui:IApprovalCard">
+      <sc:StrataApprovalCard x:Name="ApprovalCard" Classes.text-details="{Binding !Request.HasDiff}"
+                             Icon="{Binding Request.IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
+                             Title="{Binding Request.Title}"
+                             StatusText="{Binding Request.StatusText}"
+                             Intention="{Binding Request.Intention}"
+                             Subject="{Binding Request.Subject}"
+                             IsSubjectCode="{Binding Request.IsCommand}"
+                             NoteLabel="{ui:Str Approval_Reviewer}"
+                             Note="{Binding Request.ReviewerReason}"
+                             Warning="{Binding Request.CardWarning}"
+                             IsEscalation="{Binding Request.IsEscalation}"
+                             DetailsLabel="{ui:Str Approval_Details}"
+                             ShowDetails="{Binding Request.HasAnyDetail}"
+                             IsDetailsExpanded="{Binding Request.AreDetailsOpen, Mode=TwoWay}"
+                             Error="{Binding Request.Error}"
+                             Status="{Binding Request.CardStatus}"
+                             Receipt="{Binding Request.ReceiptText}"
+                             Margin="0,4">
+        <sc:StrataApprovalCard.Details>
+          <Panel>
+            <sc:StrataDiffView UnifiedDiffText="{Binding Request.Diff}"
+                               FilePath="{Binding Request.Subject}"
+                               IsVisible="{Binding Request.HasDiff}" />
+            <SelectableTextBlock Text="{Binding Request.Detail}"
+                                 IsVisible="{Binding !Request.HasDiff}"
+                                 FontFamily="{DynamicResource Font.FamilyMono}"
+                                 FontSize="{DynamicResource Font.SizeApprovalDetail}"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource Brush.TextSecondary}" />
+          </Panel>
+        </sc:StrataApprovalCard.Details>
+        <sc:StrataApprovalCard.Actions>
+          <StackPanel Spacing="8">
+            <!-- Deny with a note: the agent reads it and changes course. -->
+            <Grid Classes="approval-note" ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="6"
+                  IsVisible="{Binding Request.IsFeedbackOpen}">
+              <TextBox x:Name="ApprovalFeedbackBox" Classes="approval-note-field"
+                       Text="{Binding Request.Feedback}"
+                       PlaceholderText="{ui:Str Approval_FeedbackPlaceholder}" />
+              <Button x:Name="ApprovalSendFeedbackButton" Classes="accent approval-answer approval-note-send"
+                      Content="{ui:Str Approval_DenyAndSend}" Command="{Binding Request.SendFeedbackCommand}" />
+              <Button Classes="subtle approval-answer approval-note-cancel"
+                      Content="{ui:Str Approval_Cancel}" Command="{Binding Request.CancelFeedbackCommand}" />
+            </Grid>
+            <lc:AnswersPanel Classes="approval-answers" IsVisible="{Binding !Request.IsFeedbackOpen}">
+              <!-- "Allow", or what allowing a sandbox escape does: run outside it, or retry with fewer limits. -->
+              <Button x:Name="ApprovalAllowButton" Classes="accent approval-answer approval-allow"
+                      Content="{Binding Request.AllowLabel}" Command="{Binding Request.AllowOnceCommand}"
+                      IsVisible="{Binding Request.ShowAllowOnce}" />
+              <!-- A folder the sandbox may reach leads, since the request then runs inside it. -->
+              <Button x:Name="ApprovalAllowChatButton" Classes="approval-answer"
+                      Classes.accent="{Binding Request.IsSandboxGrant}"
+                      Classes.subtle="{Binding !Request.IsSandboxGrant}"
+                      Content="{ui:Str Approval_AllowChat}" Command="{Binding Request.AllowForChatCommand}"
+                      IsVisible="{Binding Request.ShowAllowForChat}" />
+              <Button x:Name="ApprovalAllowProjectButton" Classes="subtle approval-answer"
+                      Content="{Binding Request.AllowForProjectShortLabel}" Command="{Binding Request.AllowForProjectCommand}"
+                      IsVisible="{Binding Request.ShowAllowForProject}" />
+              <Button x:Name="ApprovalTurnOffSandboxButton" Classes="subtle approval-answer"
+                      Content="{ui:Str Approval_SandboxTurnOff}" Command="{Binding Request.TurnOffSandboxCommand}"
+                      IsVisible="{Binding Request.CanTurnOffSandbox}" />
+              <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
+                <Button x:Name="ApprovalDenyButton" Classes="subtle approval-answer"
+                        Content="{ui:Str Approval_Deny}" Command="{Binding Request.DenyCommand}" />
+                <Button x:Name="ApprovalExplainButton" Classes="subtle approval-explain"
+                        Command="{Binding Request.OpenFeedbackCommand}"
+                        ToolTip.Tip="{ui:Str Approval_DenyWithNote}"
+                        ToolTip.Placement="Top"
+                        AutomationProperties.Name="{ui:Str Approval_DenyWithNote}">
+                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" StrokeThickness="1.8"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Button>
+              </StackPanel>
+            </lc:AnswersPanel>
+            <TextBlock Text="{Binding Request.RememberHint}"
+                       IsVisible="{Binding Request.HasRememberHint}"
+                       FontSize="{DynamicResource Font.SizeApprovalHint}" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Brush.TextTertiary}" />
+          </StackPanel>
+        </sc:StrataApprovalCard.Actions>
+      </sc:StrataApprovalCard>
+    </DataTemplate>
+
     <!-- ── Lumi made or changed a plan ── -->
     <DataTemplate DataType="ui:IPlanCard">
       <Button Classes="transcript-chip" Command="{Binding OpenCommand}" Margin="0,2">

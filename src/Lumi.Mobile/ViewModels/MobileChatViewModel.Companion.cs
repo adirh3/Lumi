@@ -75,8 +75,12 @@ public sealed partial class MobileChatViewModel
     /// <summary>My Lumi looks like it is typing back.</summary>
     public bool IsCompanionTyping => IsCompanion && IsWorking && _awaitingCompanionReply;
 
-    /// <summary>The working indicator under the transcript: in My Lumi only while it types back, and never for a quiet job run.</summary>
-    public bool ShowsWorkingIndicator => IsCompanion ? IsCompanionTyping : IsWorking && !IsQuietJobRun;
+    /// <summary>
+    /// The working indicator under the transcript: in My Lumi only while it types back, and never for a quiet job run or while
+    /// the work waits for approval, which the bar on the composer says.
+    /// </summary>
+    public bool ShowsWorkingIndicator => !HasPendingPermissionRequests
+        && (IsCompanion ? IsCompanionTyping : IsWorking && !IsQuietJobRun);
 
     public string ComposerPlaceholder => _voicePhase == VoicePhase.Transcribing ? Strings.Get("VoiceTranscribing")
         : IsRecording ? Strings.Get("VoiceListening")

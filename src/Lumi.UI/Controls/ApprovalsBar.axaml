@@ -1,0 +1,21 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.ApprovalsBar"
+        x:DataType="ui:IApprovalsWaiting"
+        TextOptions.TextRenderingMode="Antialias"
+        Classes.several="{Binding CanAllowAllPendingApprovals}"
+        IsVisible="{Binding HasPendingPermissionRequests}">
+  <!-- Lumi is waiting on the user: one line above the composer, even when the card scrolled away. -->
+  <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+    <sc:StrataLineIcon Classes="approvals-glyph" Data="{x:Static sc:StrataIcons.Shield}" />
+    <TextBlock x:Name="ApprovalsWaitingText" Grid.Column="1" Text="{Binding ApprovalsWaitingText}"
+               AutomationProperties.LiveSetting="Polite" />
+    <Button x:Name="ApprovalsReviewButton" Grid.Column="2" Classes="subtle approvals-action"
+            Content="{ui:Str Approval_Review}" Command="{Binding ReviewPendingApprovalsCommand}" />
+    <Button x:Name="ApprovalsAllowAllButton" Grid.Column="3" Classes="accent approvals-action"
+            Content="{Binding AllowAllApprovalsLabel}" Command="{Binding AllowAllPendingApprovalsCommand}"
+            IsVisible="{Binding CanAllowAllPendingApprovals}" />
+  </Grid>
+</Border>

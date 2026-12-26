@@ -1093,13 +1093,13 @@ would be styled and bound in every row.
 | Piece | Contract | Drawn by |
 |---|---|---|
 | Lumi's work: thoughts, steps, groups, plans, changed files, "Worked for" | `WorkContracts` | `WorkCardTemplates`, `WorkRowTemplates` |
-| Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes | `MessageContracts` | `MessageTemplates` |
+| Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes, what asks for approval | `MessageContracts` | `MessageTemplates` |
 | My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |
 | Chat rows and their state | `IChatRow`, `ChatStates` | `ChatRowContent`, `ChatStateMark` |
 | The list of chats: its mark, folds and motion, and what a mouse, a finger and the keys do | `IChatGroup`, `IChatListHost` | `ChatGroups`, `ChatList` |
 | What waits for the user, and what narrows that list: in cards beside it (`SidebarCard`), or in a phone's sheets | `IChatInbox`, `IChatFilter` | `InboxPanel`, `ChatFilterPanel`; `ChatFilterShelf` |
 | The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
-| The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
+| The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `ApprovalsBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
 | A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |
 | Beside a chat: the changes, an agent's run, a page's header | `GitChangesViewModel`, `IAgentRunBrief` | `GitChangeList`, `AgentRunBrief`, `Styles/WorkspaceHeader`, `WorkspaceMotion` |
 
@@ -1139,6 +1139,7 @@ Three rules hold for every piece:
 | A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |
 | An agent at work | Its line, again when that says something else. Its steps, its model calls and what it writes meanwhile cost nothing (`RemoteEventHub.TellOfAgentWork`) |
 | My Lumi, with the card of a chat it started | How that chat stands, again when it stands differently. Nothing of the rest of the list |
+| A chat that waits for approval | What it asks, with the chat's status, at once. Its diff, arguments or whole command only when **Details** opens |
 
 A phone is told of a change as it happens, so the save that follows is no news to it. Only a change it wasn't told of is
 (`ChatContentChange.Revision`), such as the output a command leaves behind.
@@ -1147,6 +1148,11 @@ A phone reads such work once, when it opens. From then on its text comes from th
 sends a phone what it missed whenever it opens the work or comes back to it. Of a long console only the end travels. It
 goes on from what the phone has and starts over once that is twice as long as a console shows (`RemoteWorkCards.EndOf`),
 so a command costs about twice what it prints, however long it runs.
+
+**Approvals** are how a chat stands, not something said in it, so they travel in its status (`RemoteChatStatus.Approvals`)
+and no phone stores them. The PC lists what waits and what this turn got an answer to, so a card shown elsewhere folds to
+how it went. An answer (`answer_approval`) names one the card offers and gets the request back as it stands by then: the
+first answer counts, wherever it was given.
 
 `RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
 Phones from before cards get the rows they always got, and a phone with cards shows an older PC's

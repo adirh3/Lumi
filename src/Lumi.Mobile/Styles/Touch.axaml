@@ -143,4 +143,9 @@
     <Setter Property="TouchMode" Value="True" />
     <Setter Property="CodeFontSize" Value="14" />
   </Style>
+
+  <!-- An approval's Details is drawn smaller than the 48dp it answers to. -->
+  <Style Selector="sc|StrataApprovalCard:touch /template/ ToggleButton.approval-disclosure /template/ Border#PART_Surface">
+    <Setter Property="Margin" Value="0,8" />
+  </Style>
 </Styles>

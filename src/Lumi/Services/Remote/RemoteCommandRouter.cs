@@ -84,6 +84,8 @@ internal sealed partial class RemoteCommandRouter
             RemoteProtocol.Actions.EditMessage => await EditMessageAsync(command, cancellationToken),
             RemoteProtocol.Actions.StopGeneration => await StopGenerationAsync(command),
             RemoteProtocol.Actions.AnswerQuestion => await AnswerQuestionAsync(command),
+            RemoteProtocol.Actions.AnswerApproval => await AnswerApprovalAsync(command),
+            RemoteProtocol.Actions.GetApprovalDetails => GetApprovalDetails(command),
             RemoteProtocol.Actions.UpdateInteraction => await UpdateInteractionAsync(command, cancellationToken),
             RemoteProtocol.Actions.ConfigureChat => await ConfigureChatAsync(command),
             RemoteProtocol.Actions.SwitchModelNow => await SwitchModelNowAsync(command),

@@ -1250,4 +1250,17 @@
   <data name="NeedsYou_Title" xml:space="preserve"><value>צריך אותך</value></data>
   <data name="ChatFilter_Unread" xml:space="preserve"><value>לא נקראו</value></data>
   <data name="ChatFilter_Read" xml:space="preserve"><value>נקראו</value></data>
+  <data name="Approval_Reviewer" xml:space="preserve"><value>הבודק:</value></data>
+  <data name="Approval_Details" xml:space="preserve"><value>פרטים</value></data>
+  <data name="Approval_FeedbackPlaceholder" xml:space="preserve"><value>מה Lumi צריך לעשות במקום?</value></data>
+  <data name="Approval_DenyAndSend" xml:space="preserve"><value>לדחות ולשלוח</value></data>
+  <data name="Approval_Cancel" xml:space="preserve"><value>ביטול</value></data>
+  <data name="Approval_AllowChat" xml:space="preserve"><value>לאשר לצ'אט הזה</value></data>
+  <data name="Approval_SandboxTurnOff" xml:space="preserve"><value>לכבות את ארגז החול לצ'אט הזה</value></data>
+  <data name="Approval_Deny" xml:space="preserve"><value>לדחות</value></data>
+  <data name="Approval_DenyWithNote" xml:space="preserve"><value>לדחות ולהגיד ל-Lumi מה לעשות במקום</value></data>
+  <data name="Approval_Review" xml:space="preserve"><value>הצג לי</value></data>
+  <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi ממתין לאישור שלך</value></data>
+  <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} פעולות ממתינות לאישור שלך</value></data>
+  <data name="Approval_AllowAll" xml:space="preserve"><value>לאשר את כל {0}</value></data>
 </root>

@@ -1250,4 +1250,17 @@
   <data name="NeedsYou_Title" xml:space="preserve"><value>Нужно ваше участие</value></data>
   <data name="ChatFilter_Unread" xml:space="preserve"><value>Непрочитанные</value></data>
   <data name="ChatFilter_Read" xml:space="preserve"><value>Прочитанные</value></data>
+  <data name="Approval_Reviewer" xml:space="preserve"><value>Рецензент:</value></data>
+  <data name="Approval_Details" xml:space="preserve"><value>Детали</value></data>
+  <data name="Approval_FeedbackPlaceholder" xml:space="preserve"><value>Что Lumi должна сделать вместо этого?</value></data>
+  <data name="Approval_DenyAndSend" xml:space="preserve"><value>Отклонить и отправить</value></data>
+  <data name="Approval_Cancel" xml:space="preserve"><value>Отмена</value></data>
+  <data name="Approval_AllowChat" xml:space="preserve"><value>Одобрить для этого чата</value></data>
+  <data name="Approval_SandboxTurnOff" xml:space="preserve"><value>Отключить песочник для этого чата</value></data>
+  <data name="Approval_Deny" xml:space="preserve"><value>Отклонить</value></data>
+  <data name="Approval_DenyWithNote" xml:space="preserve"><value>Отклонить и сообщить Lumi, что делать вместо этого</value></data>
+  <data name="Approval_Review" xml:space="preserve"><value>Показать</value></data>
+  <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi ждет вашего одобрения</value></data>
+  <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} действий ожидают вашего одобрения</value></data>
+  <data name="Approval_AllowAll" xml:space="preserve"><value>Одобрить все {0}</value></data>
 </root>

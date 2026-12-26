@@ -1250,4 +1250,17 @@
   <data name="NeedsYou_Title" xml:space="preserve"><value>Du bist gefragt</value></data>
   <data name="ChatFilter_Unread" xml:space="preserve"><value>Ungelesen</value></data>
   <data name="ChatFilter_Read" xml:space="preserve"><value>Gelesen</value></data>
+  <data name="Approval_Reviewer" xml:space="preserve"><value>Prüfinstanz:</value></data>
+  <data name="Approval_Details" xml:space="preserve"><value>Details</value></data>
+  <data name="Approval_FeedbackPlaceholder" xml:space="preserve"><value>Was soll Lumi stattdessen tun?</value></data>
+  <data name="Approval_DenyAndSend" xml:space="preserve"><value>Ablehnen und senden</value></data>
+  <data name="Approval_Cancel" xml:space="preserve"><value>Abbrechen</value></data>
+  <data name="Approval_AllowChat" xml:space="preserve"><value>Für diesen Chat erlauben</value></data>
+  <data name="Approval_SandboxTurnOff" xml:space="preserve"><value>Sandbox für diesen Chat ausschalten</value></data>
+  <data name="Approval_Deny" xml:space="preserve"><value>Ablehnen</value></data>
+  <data name="Approval_DenyWithNote" xml:space="preserve"><value>Ablehnen und Lumi sagen, was es stattdessen tun soll</value></data>
+  <data name="Approval_Review" xml:space="preserve"><value>Anzeigen</value></data>
+  <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi wartet auf deine Freigabe</value></data>
+  <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} Aktionen warten auf deine Freigabe</value></data>
+  <data name="Approval_AllowAll" xml:space="preserve"><value>Alle {0} erlauben</value></data>
 </root>

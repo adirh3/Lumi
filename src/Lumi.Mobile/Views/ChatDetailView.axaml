@@ -994,7 +994,7 @@
       a button is drawn smaller than the 48 dp it answers to. The PC owns the queue: a row only asks it to act.
     -->
     <Style Selector="StackPanel#ComposerStack:not(.desktop)">
-      <Style Selector="^ Border#QueuedSendsPanel, ^ Border#ChatPauseStatusPanel, ^ Border#ModelSwitchBar">
+      <Style Selector="^ Border#QueuedSendsPanel, ^ Border#ChatPauseStatusPanel, ^ Border#ModelSwitchBar, ^ Border#ApprovalsWaitingBar">
         <Setter Property="CornerRadius" Value="22" />
         <Setter Property="Margin" Value="0,0,0,8" />
         <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
@@ -1041,9 +1041,34 @@
         <Setter Property="Margin" Value="0,6" />
         <Setter Property="CornerRadius" Value="18" />
       </Style>
-      <Style Selector="^ Border#ModelSwitchBar TextBlock#ModelSwitchText">
+      <Style Selector="^ Border#ModelSwitchBar TextBlock#ModelSwitchText, ^ Border#ApprovalsWaitingBar TextBlock#ApprovalsWaitingText">
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="MaxLines" Value="3" />
+      </Style>
+      <Style Selector="^ Border#ApprovalsWaitingBar">
+        <Setter Property="Padding" Value="13,0,6,0" />
+      </Style>
+      <Style Selector="^ Border#ApprovalsWaitingBar TextBlock#ApprovalsWaitingText">
+        <Setter Property="Margin" Value="0,8" />
+      </Style>
+      <!-- Here too, two buttons beside the words would leave them no room. -->
+      <Style Selector="^ Border#ApprovalsWaitingBar.several TextBlock#ApprovalsWaitingText">
+        <Setter Property="Grid.ColumnSpan" Value="3" />
+        <Setter Property="Margin" Value="0,12,8,0" />
+      </Style>
+      <Style Selector="^ Border#ApprovalsWaitingBar.several sc|StrataLineIcon.approvals-glyph">
+        <Setter Property="Margin" Value="0,12,0,0" />
+      </Style>
+      <Style Selector="^ Border#ApprovalsWaitingBar.several Button.approvals-action">
+        <Setter Property="Grid.Row" Value="1" />
+      </Style>
+      <Style Selector="^ Border#ApprovalsWaitingBar Button.approvals-action">
+        <Setter Property="MinHeight" Value="{DynamicResource Size.BarAction}" />
+        <Setter Property="Padding" Value="10,0" />
+      </Style>
+      <Style Selector="^ Border#ApprovalsWaitingBar Button.approvals-action /template/ Border#PART_Surface">
+        <Setter Property="Margin" Value="0,6" />
+        <Setter Property="CornerRadius" Value="18" />
       </Style>
     </Style>
     <!--
@@ -1567,6 +1592,26 @@
     </Style>
     <Style Selector="#Transcript:not(.desktop) sc|StrataQuestionCard">
       <Setter Property="TouchMode" Value="True" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataApprovalCard">
+      <Setter Property="TouchMode" Value="True" />
+    </Style>
+    <!-- The answers that allow an approval take the whole width, and Deny the end of their last line. A note is written
+         over its buttons. -->
+    <Style Selector="#Transcript:not(.desktop) Button.approval-answer">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) lc|AnswersPanel.approval-answers">
+      <Setter Property="WrapsFullWidth" Value="True" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) TextBox.approval-note-field">
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+      <Setter Property="Padding" Value="14,12" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) Button.approval-note-send, #Transcript:not(.desktop) Button.approval-note-cancel">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Margin" Value="0,8,0,0" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.ApprovalAnswer}" />
     </Style>
     <!-- A wake opens an exchange as the user's message does, with the same gap before it. -->
     <Style Selector="#Transcript:not(.desktop) Border#JobWakeCard.job-wake">
@@ -2207,6 +2252,11 @@
           <StackPanel x:Name="ComposerStack" Classes.desktop="{Binding IsDesktopHub}"
                       Classes.welcome="{Binding IsWelcomeVisible}"
                       Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
+          <!-- What waits for approval, over the rest as on the desktop's composer. -->
+          <Panel IsVisible="{Binding Chat.HasPendingPermissionRequests}">
+            <sc:StrataBackdropBlur Classes="floating-frost" IsVisible="{Binding !IsDesktopHub}" CornerRadius="{Binding #ApprovalsWaitingBar.CornerRadius}" Margin="{Binding #ApprovalsWaitingBar.Margin}" />
+            <lc:ApprovalsBar x:Name="ApprovalsWaitingBar" DataContext="{Binding Chat}" />
+          </Panel>
           <!-- Where a new chat starts, in a desktop's window as the desktop's own row. A phone has it in its welcome. -->
           <ContentControl Content="{Binding DesktopShell}">
             <ContentControl.ContentTemplate>

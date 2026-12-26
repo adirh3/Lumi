@@ -235,6 +235,13 @@ public sealed class RemoteChatStatus
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<RemoteQueuedMessage>? QueuedMessages { get; set; }
+    /// <summary>
+    /// What waits for the user's approval, oldest first, after what this turn already got an answer to. They are the
+    /// PC's live state rather than messages, so they travel here and the phone puts their cards in the conversation.
+    /// Null when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RemoteApproval>? Approvals { get; set; }
     /// <summary>Desktop-owned read state. Null when connected to a host predating read-state status.</summary>
     public bool? HasUnreadMessages { get; set; }
     /// <summary>A manual mark from either device that a background transcript refresh must not acknowledge.</summary>
@@ -320,6 +327,84 @@ public enum RemoteModelSwitchState
     NextMessage,
     Switching,
     Applied
+}
+
+public enum RemoteApprovalState
+{
+    /// <summary>It waits for an answer.</summary>
+    Waiting,
+    Allowed,
+    Denied,
+    /// <summary>Set aside, since nobody was there to answer.</summary>
+    Skipped,
+    /// <summary>No longer needed, as after a stop.</summary>
+    Ended
+}
+
+/// <summary>What <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> has to read about an approval.</summary>
+public enum RemoteApprovalDetails
+{
+    None,
+    /// <summary>A tool's arguments, a new file's contents, or a command too long for the status.</summary>
+    Text,
+    /// <summary>An edit, as a unified diff.</summary>
+    Diff
+}
+
+/// <summary>An action that needs the user's approval, in the words of the PC's card.</summary>
+public sealed record RemoteApproval
+{
+    public string Id { get; set; } = "";
+    public RemoteApprovalState State { get; set; }
+
+    /// <summary>What Lumi wants to do ("Run a command"), and the glyph for it.</summary>
+    public string Title { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IconKey { get; set; }
+
+    /// <summary>
+    /// The exact thing to allow. One longer than <see cref="RemoteProtocol.MobileApprovalSubjectLimit"/> is cut here and
+    /// whole in its <see cref="Details"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Subject { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsCommand { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Intention { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ReviewerReason { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Warning { get; set; }
+
+    /// <summary>It asks to go past the sandbox.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsEscalation { get; set; }
+    /// <summary>The pill while it waits.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StatusText { get; set; }
+    /// <summary>What there is to read before answering, asked for only once the user opens it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemoteApprovalDetails Details { get; set; }
+
+    /// <summary>The answers it takes (<see cref="RemoteProtocol.ApprovalAnswers"/>). Empty once it has one.</summary>
+    public List<string> Answers { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AllowLabel { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AllowForProjectLabel { get; set; }
+    /// <summary>Allowing lets the sandbox reach one more folder.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsSandboxGrant { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RememberHint { get; set; }
+    /// <summary>One tap may allow it together with the others that wait.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanAllowInBulk { get; set; }
+
+    /// <summary>How it went, once it has an answer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Receipt { get; set; }
 }
 
 /// <summary>A message the desktop holds to send once the current reply finishes.</summary>

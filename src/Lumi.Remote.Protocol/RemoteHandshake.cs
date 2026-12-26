@@ -356,7 +356,8 @@ public sealed class RemoteCommandResult
     public bool? HasUnreadMessages { get; set; }
     /// <summary>
     /// Text the command hands back to the phone: the whole queued message that
-    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns.
+    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns, or what
+    /// <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> reads.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }
@@ -370,6 +371,13 @@ public sealed class RemoteCommandResult
     /// <summary>The saved agent after an agent configure, including a refusal during a desktop edit.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteAgentSelection? AgentSelection { get; set; }
+
+    /// <summary>
+    /// The request <see cref="RemoteProtocol.Actions.AnswerApproval"/> named, as it stands after the answer. One that came
+    /// too late fails and shows here how the request went.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteApproval? Approval { get; set; }
 
     /// <summary>The PC's speech model, for <see cref="RemoteProtocol.Actions.VoiceStatus"/> and its download.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
