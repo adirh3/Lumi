@@ -128,8 +128,18 @@ internal sealed class RemoteWorkCards(DataStore dataStore)
         }
 
         var exchange = new Exchange(messages, 0, messages.Count);
-        foreach (var (item, _) in Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: stepId != cardId))
+        foreach (var (item, summary) in Build(exchange, isWorking, runningBackgroundToolCallIds, wholeRuns: stepId != cardId))
         {
+            // A quote can name an update that has since folded. Asked for its row, point to that one fold
+            // instead of listing every update's id on every refresh of the transcript.
+            if (stepId == cardId && item is AssistantMessageItem && exchange.RowIdOf(item) == cardId)
+            {
+                var location = new RemoteActivityDetails { ChatId = chatId, ActivityId = cardId };
+                if (summary?.InnerItems.Select(exchange.RowIdOf).FirstOrDefault(id => id is not null) is { } first)
+                    location.Rows = [FoldRow(summary, first, exchange)];
+                return location;
+            }
+
             if (exchange.CardIdOf(item) != cardId)
                 continue;
 

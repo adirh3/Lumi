@@ -166,9 +166,30 @@ public sealed partial class MobileChatViewModel
         IsSavingMessageEdit = true;
         ShowMessageEditError(null);
 
-        var result = await SendMessageEditAsync(chatId, user.Id, text, requestId);
-        if (!IsCurrentHost(host) || _surfaceActivationGeneration != activation
-            || version != _messageActionsVersion || ChatId != chatId)
+        // Unlike a new message, an edit uses the PC's current selections. Don't overtake a picker change
+        // or rewind the conversation with a selection the PC didn't accept.
+        var usesChatSettings = IsComposerEditing && !IsCompanion;
+        if (usesChatSettings)
+            await _configurationGate.WaitAsync();
+        RemoteCommandResult result;
+        try
+        {
+            if (!StillEditing())
+                return;
+            if (usesChatSettings && HasPendingConfiguration)
+            {
+                IsSavingMessageEdit = false;
+                ShowMessageEditError(ErrorText ?? Strings.Get("MessageEditFailed"));
+                return;
+            }
+            result = await SendMessageEditAsync(chatId, user.Id, text, requestId);
+        }
+        finally
+        {
+            if (usesChatSettings)
+                _configurationGate.Release();
+        }
+        if (!StillEditing())
             return;
 
         IsSavingMessageEdit = false;
@@ -183,6 +204,9 @@ public sealed partial class MobileChatViewModel
         CloseMessageActions();
         ChatActivitySubmitted?.Invoke(chatId, text);
         MessageEditAccepted?.Invoke(chatId);
+
+        bool StillEditing() => IsCurrentHost(host) && _surfaceActivationGeneration == activation
+            && version == _messageActionsVersion && ChatId == chatId;
     }
 
     private void ShowMessageEditError(string? error)

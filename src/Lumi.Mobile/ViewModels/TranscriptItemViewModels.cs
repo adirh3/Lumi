@@ -965,6 +965,25 @@ public sealed partial class TranscriptTurnViewModel : ObservableObject, IDisposa
     public IEnumerable<TranscriptItemViewModel> AllItems =>
         Items.Concat(Items.OfType<WorkSummaryItemViewModel>().SelectMany(static fold => fold.InnerItems));
 
+    internal bool ContainsRow(string id) =>
+        AllItems.Any(item => item.Id == id) || _foldedHere?.Rows.Exists(row => row.Id == id) == true;
+
+    /// <summary>A message may be behind a fold made here, a fold made on the PC, or both.</summary>
+    internal async Task<TranscriptItemViewModel?> RevealMessageAsync(string messageId, string rowId)
+    {
+        if (Items.FirstOrDefault(item => item.Id == messageId) is { } visible)
+            return visible;
+        if (_foldedHere is { } local && local.Rows.Exists(row => row.Id == rowId))
+            await Items.OfType<WorkSummaryItemViewModel>().First(line => line.Id == local.Id).ExpandAsync();
+
+        var fold = AllItems.OfType<WorkSummaryItemViewModel>()
+            .FirstOrDefault(line => line.Id == rowId || line.InnerItems.Any(item => item.Id == messageId));
+        if (fold is null)
+            return null;
+        await fold.ExpandAsync();
+        return fold.InnerItems.FirstOrDefault(item => item.Id == messageId);
+    }
+
     public ObservableCollection<TranscriptItemViewModel> DisplayItems { get; } = [];
     private bool _applying;
 

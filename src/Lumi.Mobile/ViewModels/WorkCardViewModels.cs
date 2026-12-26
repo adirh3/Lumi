@@ -59,7 +59,7 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
     private long _askedVersion;
     private long? _heldVersion;
     private bool _readFailed;
-    private bool _isReading;
+    private Task? _reading;
     private bool _isDisposed;
     private bool _isOpenOnPc;
     private bool _openedItself;
@@ -198,13 +198,20 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
 
     private protected void ReadIfOpen(bool again = false)
     {
-        if (IsExpanded && HoldsMore && Source is not null && !_isReading && !_isDisposed && (again || _heldVersion != _version))
-            _ = ReadAsync();
+        if (IsExpanded && HoldsMore && Source is not null && _reading is not { IsCompleted: false }
+            && !_isDisposed && (again || _heldVersion != _version))
+            _reading = ReadAsync();
+    }
+
+    /// <summary>Navigation into a fold needs its rows, including when a read is already on its way.</summary>
+    internal Task ExpandAsync()
+    {
+        IsExpanded = true;
+        return _reading ?? Task.CompletedTask;
     }
 
     private async Task ReadAsync()
     {
-        _isReading = true;
         _askedVersion = _version;
         // What it showed before stays until there is something newer.
         var note = _heldVersion is null && !_readFailed
@@ -222,7 +229,7 @@ public abstract partial class WorkCardViewModel : TranscriptItemViewModel
         finally
         {
             note?.Dispose();
-            _isReading = false;
+            _reading = null;
         }
 
         // Closed meanwhile, it is read when it opens again.

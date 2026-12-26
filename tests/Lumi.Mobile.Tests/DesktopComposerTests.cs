@@ -65,6 +65,31 @@ public sealed class DesktopComposerTests
         Assert.Equal(("Something else", "Busy"), (chat.ComposerText, chat.ErrorText));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditWaitsForThePcToTakeTheComposersSelection(bool accepted)
+    {
+        var pc = new Pc { Configuration = new() };
+        var chat = Open(pc, "First");
+        chat.Turns[0].Items.OfType<UserTurnItemViewModel>().Single().BeginEditCommand!.Execute(null);
+        chat.ComposerText = "Corrected";
+        chat.Quality = "High";
+        var saving = chat.SaveMessageEditCommand.ExecuteAsync(null);
+        Assert.Equal(RemoteProtocol.Actions.ConfigureChat, Assert.Single(pc.Commands).Action);
+
+        pc.Configuration.SetResult(new RemoteCommandResult { Ok = accepted, Error = accepted ? null : "Unavailable" });
+        await saving;
+        Assert.Equal(!accepted, chat.IsComposerEditing);
+        if (accepted)
+            Assert.Equal(RemoteProtocol.Actions.EditMessage, pc.Commands[1].Action);
+        else
+        {
+            Assert.Single(pc.Commands);
+            Assert.Equal(("Corrected", "Unavailable"), (chat.ComposerText, chat.ErrorText));
+        }
+    }
+
     [Fact]
     public async Task TheLatestChatsAreOfferedAtOnce_AndOnlyASearchAsksThePc()
     {
@@ -277,6 +302,7 @@ public sealed class DesktopComposerTests
         public List<RemoteCommand> Commands { get; } = [];
         public List<(string Name, string Content)> Uploads { get; } = [];
         public RemoteCommandResult Answer { get; set; } = new() { Ok = true };
+        public TaskCompletionSource<RemoteCommandResult>? Configuration { get; init; }
         public int Searches { get; private set; }
         public IReadOnlyList<ChatListItemViewModel> KnownRecentChats { get; set; } = [];
         public bool ShowsLikePc => true;
@@ -293,6 +319,8 @@ public sealed class DesktopComposerTests
         public Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command)
         {
             Commands.Add(command);
+            if (command.Action == RemoteProtocol.Actions.ConfigureChat && Configuration is not null)
+                return Configuration.Task;
             return Task.FromResult(Answer);
         }
 

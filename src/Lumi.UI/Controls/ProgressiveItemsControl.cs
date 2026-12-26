@@ -83,7 +83,7 @@ public sealed class ProgressiveItemsControl : ItemsControl
     /// </summary>
     internal Task ShowThroughAsync(object item) => ShowThroughAsync(item, static () => true);
 
-    internal async Task ShowThroughAsync(object item, Func<bool> stillWanted)
+    public async Task ShowThroughAsync(object item, Func<bool> stillWanted)
     {
         while (_isAttached && stillWanted() && Source is { } source && source.IndexOf(item) is var index and >= 0 && index >= _shown.Count)
         {

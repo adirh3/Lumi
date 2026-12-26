@@ -58,27 +58,20 @@ public partial class RemoteChatHost
 
         var dropped = DroppedFileMaterializer.CollectDrop(e.DataTransfer);
         e.DragEffects = dropped.HasAnyWork ? DragDropEffects.Copy : DragDropEffects.None;
-        var materialized = DroppedFileMaterializer.MaterializeStorageFilesAsync(dropped.VirtualFiles);
-        var draft = chat.AttachHere();
-        // An app that only promises its files is asked for them once the drop has returned to it.
-        Dispatcher.UIThread.Post(() => _ = TakeDropAsync(draft, dropped, materialized), DispatcherPriority.Background);
+        if (dropped.HasAnyWork)
+            _ = chat.AttachHere().AddAsync(CollectFilesAsync(dropped));
     }
 
-    private async Task TakeDropAsync(
-        MobileChatViewModel.AttachmentTarget draft, DroppedFileMaterializer.CollectedDrop dropped, Task<List<string>> materialized)
+    private async Task<IEnumerable<AttachmentSource>> CollectFilesAsync(DroppedFileMaterializer.CollectedDrop dropped)
     {
-        try
-        {
-            FocusComposer();
-            await draft.AddAsync(dropped.LocalPaths);
-            await draft.AddAsync(await materialized);
-            if (dropped.AsyncFallback is { } fetch)
-                await draft.AddAsync(await fetch());
-        }
-        catch (Exception ex)
-        {
-            Trace.TraceWarning($"[Devices] Dropped files couldn't be read: {ex.Message}");
-        }
+        var materialized = DroppedFileMaterializer.MaterializeStorageFilesAsync(dropped.VirtualFiles);
+        // OLE needs the drop to return to the source app before we ask for the files it promised.
+        await Dispatcher.UIThread.InvokeAsync(FocusComposer, DispatcherPriority.Background);
+        var paths = dropped.LocalPaths;
+        paths.AddRange(await materialized);
+        if (dropped.AsyncFallback is { } fetch)
+            paths.AddRange(await fetch());
+        return paths.Select(AttachmentSource.FromPath);
     }
 
     private async void OnPasteRequested(object? sender, RoutedEventArgs e)

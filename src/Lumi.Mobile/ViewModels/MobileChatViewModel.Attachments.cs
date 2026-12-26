@@ -39,12 +39,15 @@ public sealed partial class MobileChatViewModel
         /// Uploads files one after another, and the draft's Send waits for the last of them. Never throws: one that can't
         /// be read says so in its chat.
         /// </summary>
-        public async Task AddAsync(IEnumerable<AttachmentSource> files)
+        public Task AddAsync(IEnumerable<AttachmentSource> files) => AddAsync(Task.FromResult(files));
+
+        /// <summary>A drop belongs to the draft from the moment it is accepted, even while its source exports the files.</summary>
+        public async Task AddAsync(Task<IEnumerable<AttachmentSource>> files)
         {
             _chat.BeginUpload(_host, _surface);
             try
             {
-                foreach (var file in files)
+                foreach (var file in await files)
                 {
                     try
                     {
@@ -57,6 +60,11 @@ public sealed partial class MobileChatViewModel
                         Trace.TraceWarning($"[Mobile] {file.Name} couldn't be attached: {ex.Message}");
                     }
                 }
+            }
+            catch (Exception ex)
+            {
+                ReportError(Strings.Get("AttachFileFailed"));
+                Trace.TraceWarning($"[Mobile] Files couldn't be collected: {ex.Message}");
             }
             finally
             {

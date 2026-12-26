@@ -1136,6 +1136,7 @@ Three rules hold for every piece:
 |---|---|
 | A closed card, or a closed "Worked for" line | Its words and state, and what a card at work is doing. What it holds stays on the PC |
 | One opened | What it holds, and again only when its `DetailVersion` changed. Of an open "Worked for" line, only what folded since |
+| A jump from a quote to a folded update | If the phone hasn't read it, the row that now holds the update (`activityId` and `step` both name the message), then that fold alone |
 | A thought or a console open while Lumi is at it | What it says by then, then its text as it grows (`RemoteEventSubscription.OpenWork`) |
 | The same, closed | One refresh for its first line, then nothing until it ends |
 | A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |

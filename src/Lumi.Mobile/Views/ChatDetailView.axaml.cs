@@ -244,6 +244,9 @@ public partial class ChatDetailView : UserControl
             || _transcript.GetVisualDescendants().OfType<StrataChatMessage>()
                 .FirstOrDefault(message => (message.DataContext as TranscriptItemViewModel)?.Id == id) is not { } target)
             return;
+        if (target.FindAncestorOfType<WorkScroller>()?.Presenter is ScrollContentPresenter inner
+            && inner.BringDescendantIntoView(target, new Rect(target.Bounds.Size)))
+            UpdateLayout();
         if (Shell is { } shell && _transcript.ItemsPanelRoot is { } panel
             && shell.GetUnobscuredTranscriptBounds(panel, panel) is { Height: > 0 } area
             && target.TranslatePoint(default, panel) is { } top)
@@ -259,25 +262,53 @@ public partial class ChatDetailView : UserControl
         if (_shell is not { } shell)
             return false;
         var chatId = shell.Chat.ChatId;
-        while (!shell.Chat.Turns.Any(turn => turn.AllItems.Any(item => item.Id == messageId))
-            && shell.Chat.HasEarlierMessages && shell.Chat.CanNavigateTranscript)
+        var version = _chatEntranceVersion;
+        bool Current() => _shell == shell && shell.Chat.ChatId == chatId && _chatEntranceVersion == version;
+        var rowId = shell.Chat.Turns.Any(turn => turn.ContainsRow(messageId))
+            ? messageId : await shell.RowOfMessageAsync(messageId);
+        TranscriptTurnViewModel? FindTurn() => shell.Chat.Turns.FirstOrDefault(turn => turn.ContainsRow(rowId));
+        while (Current() && FindTurn() is null && shell.Chat.HasEarlierMessages && shell.Chat.CanNavigateTranscript)
         {
             var start = shell.Chat.WindowStartMessageIndex;
             await shell.LoadEarlierActivityCommand.ExecuteAsync(null);
-            if (_shell != shell || shell.Chat.ChatId != chatId || shell.Chat.WindowStartMessageIndex >= start)
+            if (shell.Chat.WindowStartMessageIndex >= start)
                 break;
         }
-        if (_shell != shell || shell.Chat.ChatId != chatId)
+        if (!Current())
             return false;
-        if (shell.Chat.Turns.FirstOrDefault(turn => turn.AllItems.Any(item => item.Id == messageId)) is not { } found)
+        var found = FindTurn();
+        var item = found is null ? null : await found.RevealMessageAsync(messageId, rowId);
+        if (!Current())
+            return false;
+        if (found is null || item is null)
         {
             shell.Chat.ErrorText = unavailable;
             return false;
         }
 
-        _transcript.GetVisualDescendants().OfType<TranscriptTurnView>()
-            .FirstOrDefault(view => ReferenceEquals(view.DataContext, found))?.BringIntoView();
+        UpdateLayout();
+        var host = TranscriptHosts().FirstOrDefault(view => ReferenceEquals(view.DataContext, found));
+        if (host is null)
+        {
+            shell.Chat.ErrorText = unavailable;
+            return false;
+        }
+        host.BringIntoView();
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        if (!Current())
+            return false;
+        if (!found.Items.Contains(item))
+        {
+            host.Realize(anywhere: true);
+            UpdateLayout();
+            var list = host.GetVisualDescendants().OfType<ProgressiveItemsControl>()
+                .FirstOrDefault(control => control.Source?.Contains(item) == true);
+            if (list is not null)
+                await list.ShowThroughAsync(item, Current);
+            if (!Current())
+                return false;
+            UpdateLayout();
+        }
         return true;
     }
 

@@ -5068,6 +5068,16 @@ public sealed partial class MobileShellViewModel :
         return await Client.GetSourcesAsync(chatId, messageId, linked.Token);
     }
 
+    /// <summary>A quote's source is not in view. Ask for its row once, not the contents of each closed fold.</summary>
+    internal async Task<string> RowOfMessageAsync(string messageId)
+    {
+        if (IsConnected && Client.SupportsWorkCards
+            && (await GetActivityDetailsAsync(Chat.ChatId, messageId, messageId))?.Rows
+                is [{ Cards: [{ Kind: RemoteProtocol.WorkCardKinds.Fold } fold] }])
+            return fold.Id;
+        return messageId;
+    }
+
     public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
     {
 #if DEBUG
@@ -5080,7 +5090,7 @@ public sealed partial class MobileShellViewModel :
             var details = await Client.GetActivityDetailsAsync(chatId, cardId, stepId, request.Token);
             return details is null || Client.SupportsWorkCards ? details : WorkWithoutCards.WithSteps(details);
         }
-        catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
             return null;
         }

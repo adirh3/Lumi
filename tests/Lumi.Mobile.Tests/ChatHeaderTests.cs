@@ -189,6 +189,45 @@ public sealed class ChatHeaderTests : IDisposable
         Assert.False(chat.Header.ShowHeaderRunning);
     }
 
+    [Fact]
+    public async Task AnOpenContextCardReadsTheNewCountsAfterCompaction()
+    {
+        var pc = new Pc { Context = new() { CanCompact = true }, Compaction = new() };
+        var chat = Open(pc);
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId });
+        chat.IsContextSheetOpen = true;
+        var compacting = chat.Header.CompactContextCommand.ExecuteAsync(null);
+        pc.Context = new() { CurrentTokens = 20, TokenLimit = 100 };
+        pc.Compaction.SetResult(new RemoteCommandResult { Ok = true });
+        await compacting;
+        await Until(() => chat.Header.ContextUsagePercent == 20);
+        Assert.False(chat.Header.IsContextPanelBusy);
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ALateCompactionLeavesAClosedCardAndTheNextChatAlone(bool changeChat, bool accepted)
+    {
+        var pc = new Pc { Context = new() { CanCompact = true }, Compaction = new() };
+        var chat = Open(pc);
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = chat.ChatId });
+        chat.IsContextSheetOpen = true;
+        Assert.True(chat.Header.CanCompactContext);
+        var compacting = chat.Header.CompactContextCommand.ExecuteAsync(null);
+        Assert.True(chat.Header.IsContextPanelBusy);
+        chat.IsContextSheetOpen = false;
+        if (changeChat)
+            chat.Reset(Guid.NewGuid(), "Another");
+        pc.Asked.Clear();
+        pc.Compaction.SetResult(new RemoteCommandResult { Ok = accepted, Error = accepted ? null : "Too late" });
+        await compacting;
+        await Task.Delay(100);
+
+        Assert.Empty(pc.Asked);
+        Assert.Null(chat.Header.ContextDetailsError);
+    }
+
     /// <summary>A pause holds the work on the PC: nothing is on its way, so nothing says so and there is nothing to stop.</summary>
     [Theory]
     [InlineData(RemoteContinuation.Pausing, true)]
@@ -235,6 +274,7 @@ public sealed class ChatHeaderTests : IDisposable
         /// <summary>Each part that was asked for, with the tasks shown open.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<(string Part, string Open)> Asked { get; } = [];
         public RemoteContextWindow? Context { get; set; }
+        public TaskCompletionSource<RemoteCommandResult>? Compaction { get; init; }
         public TaskCompletionSource? Late { get; set; }
         public bool IsHeld { get; private set; }
 
@@ -275,7 +315,9 @@ public sealed class ChatHeaderTests : IDisposable
             };
         }
 
-        public Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command) => Task.FromResult(new RemoteCommandResult { Ok = true });
+        public Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command) =>
+            command.Action == RemoteProtocol.Actions.CompactContext && Compaction is not null
+                ? Compaction.Task : Task.FromResult(new RemoteCommandResult { Ok = true });
         public Task<RemoteUploadResponse> UploadAsync(string fileName, ReadOnlyMemory<byte> content) => throw new NotSupportedException();
     }
 }

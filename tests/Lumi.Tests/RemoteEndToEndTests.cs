@@ -1513,6 +1513,95 @@ public sealed class RemoteEndToEndTests
         }
     });
 
+    [Fact]
+    public Task AnotherComputersComposerWaitsForTheAppExportingADrop() => RunAsync(async viewer =>
+    {
+        await using var host = CreateRig(null, null);
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var remote = new RemoteChatHost { DataContext = shell };
+        var window = new Window { Width = 1100, Height = 800, DataContext = viewer.Main, Content = remote };
+        var export = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "the other computer");
+            shell.Chat.PromptText = "Read this";
+            Assert.True(shell.Chat.SendCommand.CanExecute(null));
+            var file = DroppedFileMaterializerTests.FakeStorageFileProxy.Create(
+                "notes.txt", new Uri("virtual-file:///notes.txt"), null, out var state);
+            state.DeferredRead = export.Task;
+            using var transfer = new DataTransfer();
+            transfer.Add(DataTransferItem.CreateFile(file));
+            remote.RaiseEvent(new DragEventArgs(DragDrop.DropEvent, transfer, remote, new Point(100, 100), KeyModifiers.None));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.True(shell.Chat.IsUploading);
+            Assert.False(shell.Chat.SendCommand.CanExecute(null));
+
+            export.SetResult(new MemoryStream("Notes"u8.ToArray()));
+            await WaitAsync(() => !shell.Chat.IsUploading, "the file to reach the other computer");
+            Assert.Equal("notes.txt", Assert.Single(shell.Chat.PendingAttachmentItems).FileName);
+            Assert.True(shell.Chat.SendCommand.CanExecute(null));
+        }
+        finally
+        {
+            export.TrySetCanceled();
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task AQuoteInDevicesRevealsTheUpdateInsideAClosedWorkRow() => RunAsync(async viewer =>
+    {
+        var chat = new Chat { Title = "Build" };
+        chat.Messages.Add(new() { Role = "user", Content = "Check the build." });
+        for (var i = 1; i <= 24; i++)
+            chat.Messages.Add(new() { Role = "assistant", Content = $"Checking step {i}.", IsProgress = true });
+        var source = chat.Messages[^1];
+        chat.Messages.Add(new() { Role = "assistant", Content = "All done.", IsProgress = false });
+        chat.Messages.Add(new() { Role = "user", Content = "What happened here?", ReplyTo = new() { MessageId = source.Id, Quote = source.Content } });
+        chat.MessageCount = chat.Messages.Count;
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var window = new Window { Width = 1100, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "the other computer");
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => Quote() is not null, "the reply's quote");
+            var fold = Assert.Single(shell.Chat.Turns[0].Items.OfType<WorkSummaryItemViewModel>());
+            Assert.False(fold.IsExpanded);
+            Assert.Empty(fold.InnerItems);
+
+            var reads = Reads();
+            ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(Quote()!)).Invoke();
+            await WaitAsync(() => Target() is not null || shell.Chat.ErrorText is not null, "the quoted update");
+            Assert.Null(shell.Chat.ErrorText);
+            Assert.True(fold.IsExpanded);
+            var target = Target()!;
+            var scroller = target.FindAncestorOfType<WorkScroller>()!;
+            Assert.InRange(target.TranslatePoint(default, scroller)!.Value.Y, -1, scroller.Viewport.Height - 1);
+            Assert.Equal(reads + 2, Reads()); // The row that took the update, then its contents.
+
+            fold.IsExpanded = false;
+            window.UpdateLayout();
+            ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(Quote()!)).Invoke();
+            await WaitAsync(() => fold.IsExpanded && Target() is not null, "the same update without another read");
+            Assert.Equal(reads + 2, Reads());
+
+            int Reads() => shell.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Activity);
+            Button? Quote() => window.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "ReplyQuote" && b.IsEffectivelyVisible);
+            StrataChatMessage? Target() => window.GetVisualDescendants().OfType<StrataChatMessage>().FirstOrDefault(message =>
+                message.DataContext is AssistantItemViewModel answer && answer.Id == source.Id.ToString("N") && message.Classes.Contains("reply-flash"));
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
     /// <summary>In a window, another computer's bell opens the card this one's does, never the phone's sheet.</summary>
     [Fact]
     public Task AnotherComputersBellOpensTheWindowsOwnCard() => RunAsync(async viewer =>

@@ -264,7 +264,10 @@ public sealed partial class ChatHeaderViewModel : ObservableObject, IChatFacts, 
         ContextDetailsError = null;
         context.IsBusy = true;
         NotifyContextActions();
-        if (await _chat.CompactContextAsync() is not { } error)
+        var error = await _chat.CompactContextAsync();
+        if (!_contextCard.IsOpen || !ReferenceEquals(_context, context))
+            return;
+        if (error is null)
         {
             _contextCard.Open(askFirst: false);
             return;
@@ -345,12 +348,14 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
     private CancellationTokenSource? _open;
     private bool _isSuspended;
 
-    public bool IsOpen => _open is not null;
+    // A card can still be on screen after the PC has finished answering it.
+    public bool IsOpen { get; private set; }
 
     /// <summary>Asks at once, also when it was open already. <paramref name="askFirst"/> false waits first.</summary>
     public async void Open(bool askFirst = true)
     {
         Close();
+        IsOpen = true;
         using var open = _open = new CancellationTokenSource();
         try
         {
@@ -391,6 +396,7 @@ internal sealed class OpenCard(Func<CancellationToken, Task<bool>> read)
 
     public void Close()
     {
+        IsOpen = false;
         _isSuspended = false;
         _open?.Cancel();
         _open = null;
