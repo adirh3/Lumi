@@ -621,6 +621,44 @@ public sealed class AcpAgentTests
     });
 
     [SkippableFact]
+    public Task MyLumiKeepsAnAcceptedSendWhenTheNextAgentChangesDuringStartup() => WithMyLumiAsync(async (vm, companion) =>
+    {
+        companion.RuntimeCanPause = true; // The previous Copilot session is gone.
+        bool? couldPause = null;
+        await vm.SendExternalMessageAsync(companion, "js{say(state.model)}js", "Phone", onAccepted: () =>
+        {
+            couldPause = companion.CanPause;
+            TalkOn(vm, companion, "agent:two:pro");
+        });
+        await SettleAsync(vm);
+        Assert.Equal("flash", companion.Messages.Last().Content);
+        Assert.False(couldPause);
+        Assert.Equal(("one", "agent:two:pro"), (companion.AgentRuntimeId, companion.LastModelUsed));
+        Assert.Equal("pro", await SendAsync(vm, "And now?"));
+    });
+
+    [SkippableFact]
+    public Task MyLumiKeepsTheAgentOfADeferredExternalSendWithoutChangingTheNextPick() => WithMyLumiAsync(async (vm, companion) =>
+    {
+        vm.PromptText = """
+            js{if(state.model==='pro') say(state.model+':'+state.effort);
+            else {await call('task',{description:'Watch',mode:'background',prompt:"js{await sleep(2000); say('Done.')}js"}); say('Started.')}}js
+            """;
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        await WaitFor(() => !vm.IsBusy && vm.RunningSessionActivities.Count == 1);
+        companion.LastReasoningEffortUsed = "xhigh";
+        TalkOn(vm, companion, "agent:two:pro");
+        await vm.SendExternalMessageAsync(companion, "Next", "Phone");
+        Assert.Equal(MessageSteerState.Queued, companion.Messages.Last(message => message.Role == "user").SteerDelivery);
+        companion.LastReasoningEffortUsed = "low";
+        TalkOn(vm, companion, "agent:one:flash");
+        await SettleAsync(vm);
+        Assert.Equal("pro:xhigh", companion.Messages.Last().Content);
+        Assert.Equal(("two", "agent:one:flash", "low"), (companion.AgentRuntimeId, companion.LastModelUsed, companion.LastReasoningEffortUsed));
+        Assert.Equal("agent:one:flash", vm.SelectedModel);
+    });
+
+    [SkippableFact]
     public Task MyLumiFinishesItsReplyBeforeItTalksOnAnotherAgent() => WithMyLumiAsync(async (vm, companion) =>
     {
         vm.PromptText = "js{ if (state.model === 'pro') say('Moved.'); else { say('Still here.'); await sleep(700); } }js";

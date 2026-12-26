@@ -206,7 +206,8 @@ option, event and result types.
   and paired phones (`ChatViewModel.NewChatModels`). They are read when one of those
   is about to show them (`RefreshAgentModelsAsync`).
 - An agent without a model queue uses the model and effort of the accepted message,
-  including when another device sends it. A later pick is for the next message. Pause
+  even when a phone's send waits for background work or session setup. A later pick
+  is for the next message. Pause
   and Steer now follow the running session (`RemoteChatStatus.RuntimeCanPause`,
   `RemoteQueuedMessage.CanSteerNow`), not the next pick.
 - New chats can start on an agent too (`UserSettings.DefaultAgentModel`, chosen in

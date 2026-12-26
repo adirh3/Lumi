@@ -431,7 +431,7 @@ public class ChatMessage
     [JsonIgnore]
     public RewindFilesOutcome? FileRewind { get; set; }
 
-    /// <summary>An explicit external send selection belongs to its queued message, not later composer edits.</summary>
+    /// <summary>An external send's accepted selection belongs to its queued message, not later composer edits.</summary>
     [JsonIgnore]
     internal bool HasExternalModelSelection { get; set; }
 

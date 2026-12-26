@@ -153,8 +153,9 @@ internal sealed class AgentRuntimeRegistry
     public static bool CanChoose(Chat? chat) => chat is null or { IsCompanion: true } or
         { AgentRuntimeId: null, AgentSessionId: null, CopilotSessionId: null, MessageCount: 0, Messages.Count: 0 };
 
-    /// <summary>My Lumi's model is another agent's than the one it last talked on.</summary>
-    public static bool Moves(Chat chat) => chat.IsCompanion && chat.AgentRuntimeId != RuntimeId(chat.LastModelUsed);
+    /// <summary>My Lumi's next message goes to a different agent than the one it last talked on.</summary>
+    public static bool Moves(Chat chat, string? model = null) =>
+        chat.IsCompanion && chat.AgentRuntimeId != RuntimeId(model ?? chat.LastModelUsed);
 
     public static bool CanSelect(Chat? chat, string? selection) =>
         CanChoose(chat) || chat?.AgentRuntimeId == RuntimeId(selection);

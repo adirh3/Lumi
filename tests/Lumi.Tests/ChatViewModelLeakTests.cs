@@ -305,7 +305,7 @@ public sealed class ChatViewModelLeakTests
             Assert.True(InvokePrivate<bool>(vm, "HasPendingSessionRefresh", chat.Id));
             runtime.IsBusy = false;
             runtime.IsSessionActive = false;
-            Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+            Assert.True(vm.ConsumePendingSessionInvalidation(chat));
         }
 
         Assert.Null(vm.CachedSession(chat.Id));
@@ -722,10 +722,10 @@ public sealed class ChatViewModelLeakTests
             SessionDisableGitHubCapi = dataStore.Data.Settings.UseBYOKOnly
         };
 
-        Assert.False(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
+        Assert.False(viewModel.NeedsSessionSetup(chat));
         model.LongContextWindowTokens = 800_000;
         viewModel.OnByokConfigurationChanged();
-        Assert.True(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
+        Assert.True(viewModel.NeedsSessionSetup(chat));
     }
 
     [Fact]
@@ -746,7 +746,7 @@ public sealed class ChatViewModelLeakTests
         var agent = TestCopilot.CacheSession(viewModel, chat.Id, session);
         SetPrivateField(viewModel, "_activeSession", null);
 
-        Assert.False(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
+        Assert.False(viewModel.NeedsSessionSetup(chat));
 
         InvokePrivate(viewModel, "RestoreDisplayedSessionFromCache");
 
@@ -3238,7 +3238,7 @@ public sealed class ChatViewModelLeakTests
         vm.CurrentChat = displayed;
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", target, target.Messages.Take(3).ToList());
-        Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", target));
+        Assert.True(vm.ConsumePendingSessionInvalidation(target));
 
         Assert.Null(target.CopilotSessionId);
         Assert.Equal(originalMessages, target.Messages);
@@ -3272,7 +3272,7 @@ public sealed class ChatViewModelLeakTests
         vm.CurrentChat = chat;
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, chat.Messages.ToList());
-        Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.True(vm.ConsumePendingSessionInvalidation(chat));
 
         // Session setup completed, but Stop canceled the turn before its replay was sent.
         chat.CopilotSessionId = "empty-replacement-session";
@@ -3284,7 +3284,7 @@ public sealed class ChatViewModelLeakTests
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, retainedContext);
 
-        Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.True(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Null(chat.CopilotSessionId);
         Assert.Equal(originalMessages, chat.Messages);
         var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(retainedContext, nextPrompt.Content);
@@ -3311,7 +3311,7 @@ public sealed class ChatViewModelLeakTests
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, new List<ChatMessage> { tail });
 
-        Assert.False(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.False(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Equal("healthy-session", chat.CopilotSessionId);
     }
 
@@ -3338,7 +3338,7 @@ public sealed class ChatViewModelLeakTests
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, retainedContext);
 
-        Assert.False(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.False(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Equal("healthy-session", chat.CopilotSessionId);
     }
 
@@ -3780,7 +3780,7 @@ public sealed class ChatViewModelLeakTests
         vm.CurrentChat = otherChat;
         InvokePrivate(vm, "ApplyFeatureChangeUiState", result, chat.Id);
 
-        Assert.False(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.False(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Equal("sid-warm-job", chat.CopilotSessionId);
         Assert.Same(agent, vm.CachedSession(chat.Id));
         var otherPromptAdditions = InvokePrivate<string>(vm, "BuildSendPromptAdditions", false, otherChat);

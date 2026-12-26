@@ -527,7 +527,8 @@ public partial class ChatViewModel
         if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
             return false;
 
-        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current))
+        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault();
+        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current, AcceptedAgentModel(next)))
             return false;
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.

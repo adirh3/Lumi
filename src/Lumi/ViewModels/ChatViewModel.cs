@@ -2283,9 +2283,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         return true;
     }
 
-    private bool BlockComposerSend(Chat? chat, string prompt, ChatRunOptions runOptions, bool consumeComposerPrompt)
+    private bool BlockComposerSend(Chat? chat, string prompt, ChatRunOptions runOptions, bool consumeComposerPrompt,
+        string? model = null)
     {
-        var model = chat is null ? SelectedModel : ResolveSelectedModelForChat(chat);
+        model ??= chat is null ? SelectedModel : ResolveSelectedModelForChat(chat);
         if (BlockSendForByokOnly(chat, model, prompt, consumeComposerPrompt))
             return true;
         if (chat is not null && _dataStore.Data.Settings.MyLumi.IsAsleep(chat))
@@ -3428,9 +3429,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
     }
 
-    private bool ConsumePendingSessionInvalidation(Chat chat)
+    internal bool ConsumePendingSessionInvalidation(Chat chat, string? requestedModel = null)
     {
-        var moves = AgentRuntimeRegistry.Moves(chat);
+        var moves = AgentRuntimeRegistry.Moves(chat, requestedModel);
         if (_pendingSessionInvalidations.Remove(chat.Id) || moves)
         {
             _pendingSessionReconfigurations.Remove(chat.Id);
@@ -3450,7 +3451,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
             if (moves)
             {
-                chat.AgentRuntimeId = AgentRuntimeRegistry.RuntimeId(chat.LastModelUsed);
+                chat.AgentRuntimeId = AgentRuntimeRegistry.RuntimeId(requestedModel ?? chat.LastModelUsed);
                 // One it had there before hasn't heard what was said since.
                 chat.RuntimeSessionId = null;
             }
@@ -3470,7 +3471,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedModel = null)
         => HasWorkSendsWaitFor(chat.Id)
-           && (_pendingSessionInvalidations.Contains(chat.Id) || AgentRuntimeRegistry.Moves(chat)
+           && (_pendingSessionInvalidations.Contains(chat.Id) || AgentRuntimeRegistry.Moves(chat, requestedModel)
                || (_pendingSessionReconfigurations.Contains(chat.Id) && (IsAssistantBusy(chat.Id) || !CapabilitiesFor(chat).KeepsWorkOnReopen))
                || (_runtimeStates.TryGetValue(chat.Id, out var runtime)
                    && HasRunningTurnProviderMismatch(chat, runtime, requestedModel))
@@ -3937,7 +3938,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ReferencedChats = WithParentOnFirstMessage(targetChat, referencedChats),
             ReplyTo = replyTo,
             Comments = comments is { Count: > 0 } ? comments : null,
-            HasExternalModelSelection = hasModelOverride || hasEffortOverride,
+            HasExternalModelSelection = captureModel,
             Model = captureModel ? modelRoute.SelectionToken : null,
             ReasoningEffort = captureModel
                 ? ResolveReasoningEffortForModel(targetChat.LastReasoningEffortUsed, modelRoute.SelectionToken)
@@ -4026,6 +4027,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // A queued message joins work already running, so its run can't be told apart from it.
             if (jobRun?.Run is { } queuedRun)
                 NotifyJobRun(targetChat, queuedRun);
+            userMsg.RequiresFreshTurn = !service.Capabilities.HasModelQueue;
             userMsg.SteerDelivery = MessageSteerState.Queued;
             if (ResolveQueuedViewModel(userMsg) is { } queuedViewModel)
                 queuedViewModel.SteerState = MessageSteerState.Queued;
@@ -4056,11 +4058,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             _ctsSources.Remove(chatId);
 
             var runtime = GetOrCreateRuntimeState(chatId);
-            var needsSessionSetup = NeedsSessionSetup(targetChat);
+            var acceptedModel = AcceptedAgentModel(userMsg);
+            var needsSessionSetup = NeedsSessionSetup(targetChat, acceptedModel);
             ScheduleStoredSessionRecovery(targetChat, retainedContext);
-            if (ConsumePendingSessionInvalidation(targetChat))
+            if (ConsumePendingSessionInvalidation(targetChat, acceptedModel))
                 needsSessionSetup = true;
 
+            targetChat.RuntimeCanPause = service.Capabilities.CanPause;
             BeginChatLifecycleTurn(targetChat);
             if (jobRun?.Run is { } startedRun)
                 startedRun.TurnSequence = runtime.LifecycleTurnSequence;
@@ -5023,9 +5027,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         var prompt = promptText?.Trim() ?? "";
         var guardChat = CurrentChat;
+        var acceptedModel = AcceptedAgentModel(queuedMessage);
+        var requestedModel = acceptedModel ?? (guardChat is null ? SelectedModel : ResolveSelectedModelForChat(guardChat));
         var runOptions = queuedMessage?.RunOptions
             ?? (consumeComposerPrompt ? DraftRunOptions : ChatRunOptions.None);
-        if (BlockComposerSend(guardChat, prompt, runOptions, consumeComposerPrompt))
+        if (BlockComposerSend(guardChat, prompt, runOptions, consumeComposerPrompt, requestedModel))
         {
             if (guardChat is not null && queuedMessage is not null)
             {
@@ -5051,7 +5057,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         if (CurrentChat is { } activeChat
             && HasWorkSendsWaitFor(activeChat.Id)
-            && (!CanStartTurnOnReadySession(activeChat)
+            && (!CanStartTurnOnReadySession(activeChat, acceptedModel)
                 || (queuedMessage is null && _queuedBusySendPrompts.ContainsKey(activeChat.Id))))
         {
             if (isSilentRetry)
@@ -5081,7 +5087,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         var owner = AgentRuntimeRegistry.CanChoose(guardChat)
-            ? _agentRuntimes.ForModel(guardChat is null ? SelectedModel : ResolveSelectedModelForChat(guardChat))
+            ? _agentRuntimes.ForModel(requestedModel)
             : _agentRuntimes.ForChat(guardChat);
         var service = owner.RequireService();
         if (!service.IsConnected)
@@ -5115,8 +5121,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 return;
         }
 
-        if (owner.Id != AgentRuntimeRegistry.RuntimeId(SelectedModel)
-            || !AgentRuntimeRegistry.CanSelect(CurrentChat, SelectedModel) || CurrentChat?.Id != guardChat?.Id)
+        var turnModel = acceptedModel ?? SelectedModel;
+        if (owner.Id != AgentRuntimeRegistry.RuntimeId(turnModel)
+            || !AgentRuntimeRegistry.CanSelect(CurrentChat, turnModel) || CurrentChat?.Id != guardChat?.Id)
         {
             // The composer still has its draft, but a queued message has nobody left to send it.
             if (queuedMessage is not null)
@@ -5210,13 +5217,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var targetChat = CurrentChat!;
         if (!targetChat.IsCompanion)
             targetChat.AgentRuntimeId ??= owner.Id;
-        targetChat.RuntimeCanPause = CapabilitiesFor(targetChat).CanPause;
+        targetChat.RuntimeCanPause = service.Capabilities.CanPause;
         if (consumeComposerPrompt && !createdChat)
             SetDraftRunOptions(ChatRunOptions.None);
         MarkTurnAttended(targetChat.Id);
         ClearPersistedSuggestions(targetChat);
-        targetChat.LastModelUsed = SelectedModel;
-        ApplyResolvedModelSelectionToChat(targetChat, selectedReasoningEffort, selectedContextTier);
+        if (acceptedModel is null)
+        {
+            targetChat.LastModelUsed = SelectedModel;
+            ApplyResolvedModelSelectionToChat(targetChat, selectedReasoningEffort, selectedContextTier);
+        }
 
         // Add user message immediately so it appears before async worktree creation.
         ChatMessage? userMsg = null;
@@ -5232,9 +5242,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
             // Reuse the bubble the user already saw and clear its pill, so delivery never duplicates it.
             userMsg = queuedMessage;
-            userMsg.Model = SelectedModel;
-            userMsg.ReasoningEffort = selectedReasoningEffort;
-            userMsg.ContextWindowTier = selectedContextTier;
+            if (acceptedModel is null)
+            {
+                userMsg.Model = SelectedModel;
+                userMsg.ReasoningEffort = selectedReasoningEffort;
+                userMsg.ContextWindowTier = selectedContextTier;
+            }
             if (attachments is { Count: > 0 })
                 userMsg.Attachments = attachments.OfType<AttachmentFile>().Select(a => a.Path).ToList();
 
@@ -5322,9 +5335,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // The per-chat cache owns session identity. _activeSession is only the displayed-session
             // pointer and can be temporarily null or point elsewhere while the cached session is still
             // valid. Using it here unnecessarily resumed healthy sessions and reconnected their MCPs.
-            var needsSessionSetup = NeedsSessionSetup(targetChat);
+            var needsSessionSetup = NeedsSessionSetup(targetChat, acceptedModel);
             ScheduleStoredSessionRecovery(targetChat, retainedContext);
-            if (ConsumePendingSessionInvalidation(targetChat))
+            if (ConsumePendingSessionInvalidation(targetChat, acceptedModel))
                 needsSessionSetup = true;
 
             MarkRuntimeActive(
@@ -5739,26 +5752,26 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     {
         var expected = await session.GetExpectedUserMessageCountAsync(userCount, verifyWithLiveEvents, ct);
         // Take a BYOK rate slot only on the initial send. Transport retries reuse it.
-        if (!retry)
+        if (!retry && session.Capabilities.AcceptsAccountModels)
             await AcquireByokRateSlotAsync(chat, ct);
         PreparePendingTurnTracking(chat, expected ?? 0, assistantCount);
     }
 
-    private bool CanStartTurnOnReadySession(Chat chat)
+    internal bool CanStartTurnOnReadySession(Chat chat, string? requestedModel = null)
         => !chat.IsPaused
            && !IsAssistantBusy(chat.Id)
            && (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || !runtime.IsStopping)
            && !HasPendingQuestion(chat.Id)
            && !HasPendingPermissionRequest(chat.Id)
            && CachedSession(chat.Id) is not null
-           && IsCachedSessionReadyForUse(chat.Id);
+           && IsCachedSessionReadyForUse(chat.Id, requestedModel);
 
     /// <summary>
     /// The per-chat cache, not <see cref="_activeSession"/>, determines whether a session must be
     /// created or resumed. The active pointer is presentation state and may be temporarily cleared
     /// even while the chat still owns a valid cached session.
     /// </summary>
-    private bool NeedsSessionSetup(Chat chat)
+    internal bool NeedsSessionSetup(Chat chat, string? requestedModel = null)
     {
         if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId)
             || CachedSession(chat.Id) is not { } cachedSession)
@@ -5770,7 +5783,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         {
             return !ReferenceEquals(cachedSession.Service, _agentRuntimes.ForChat(chat).Service)
                 || !cachedSession.IsConnected || cachedSession.SessionId != chat.RuntimeSessionId
-                || !IsCachedSessionReadyForUse(chat.Id);
+                || !IsCachedSessionReadyForUse(chat.Id, requestedModel);
         }
         catch (ObjectDisposedException)
         {

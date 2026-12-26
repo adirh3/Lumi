@@ -1043,6 +1043,8 @@ public sealed class ProviderConnectionTests
     [Fact]
     public async Task DisconnectingTheDefaultHandsItBackToSignedInGitHub()
     {
+        // This account's models come from CopilotModels, not a catalog another test loaded.
+        TestCopilot.SimulatedConnection.ResetAccountCatalog();
         var data = new AppData();
         var model = new ByokModel { EndpointId = "endpoint", ModelId = "model", DisplayName = "OpenRouter · Model" };
         data.Settings.ByokEndpoints.Add(new()

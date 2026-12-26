@@ -131,7 +131,8 @@ public partial class ChatViewModel : IContinuation
                     continue;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!IsCachedSessionReadyForUse(chat.Id))
+                var appliedModel = session.Capabilities.HasModelQueue ? null : runtime.ActiveModelId;
+                if (!IsCachedSessionReadyForUse(chat.Id, appliedModel))
                     throw new InvalidOperationException(Loc.Get("ModelSwitch_CannotUse", DescribeModelSelection(chat)));
                 if (selection?.Model is { Length: > 0 } model)
                     runtime.ActiveModelId = model;

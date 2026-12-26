@@ -15,9 +15,15 @@ public partial class ChatViewModel
     // UI-thread only. Entries remain pending until the agent consumes the steer or the turn terminates.
     private readonly Dictionary<Guid, List<ChatMessageViewModel>> _pendingSteerConfirmations = new();
 
+    // Unlike a Copilot override, an agent pick travels with the turn without moving the picker back.
+    private static string? AcceptedAgentModel(ChatMessage? message) =>
+        message is { HasExternalModelSelection: true } && AgentRuntimeRegistry.IsAgentModel(message.Model)
+            ? message.Model : null;
+
     private void RestoreQueuedExternalModelSelection(Chat chat, ChatMessage? message)
     {
-        if (message is not { HasExternalModelSelection: true } || !chat.Messages.Contains(message))
+        if (message is not { HasExternalModelSelection: true } || AcceptedAgentModel(message) is not null
+            || !chat.Messages.Contains(message))
             return;
 
         chat.LastModelUsed = message.Model;
@@ -457,7 +463,7 @@ public partial class ChatViewModel
     /// Verifies that the chat's cached session has no pending invalidation/reconfiguration blocking
     /// reuse and that the chat's selected model is allowed under the current <c>UseBYOKOnly</c> policy.
     /// </summary>
-    private bool IsCachedSessionReadyForUse(Guid chatId)
+    internal bool IsCachedSessionReadyForUse(Guid chatId, string? requestedModel = null)
     {
         // A ready background session can apply a same-ID refresh before the next send, unless its work would end with it.
         // Busy turns and pending invalidations must wait.
@@ -471,10 +477,10 @@ public partial class ChatViewModel
         var chat = CurrentChat;
         if (chat is null || chat.Id != chatId)
             chat = _dataStore.Data.Chats.FirstOrDefault(c => c.Id == chatId);
-        if (chat is null || AgentRuntimeRegistry.Moves(chat))
+        if (chat is null || AgentRuntimeRegistry.Moves(chat, requestedModel))
             return false;
 
-        var selectedModel = ResolveSelectedModelForChat(chat);
+        var selectedModel = requestedModel ?? ResolveSelectedModelForChat(chat);
         if (_runtimeStates.TryGetValue(chatId, out var runtime))
         {
             if (runtime.ProviderSettingsVersion is { } version && (version != _providerSettingsVersion

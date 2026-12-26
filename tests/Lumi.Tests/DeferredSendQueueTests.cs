@@ -6065,7 +6065,7 @@ public sealed partial class DeferredSendQueueTests
             => (Task<string?>)Invoke("StopGenerationInternal", Chat, true, null)!;
 
         public bool CanStartTurnOnReadySession()
-            => (bool)Invoke("CanStartTurnOnReadySession", Chat)!;
+            => ViewModel.CanStartTurnOnReadySession(Chat);
 
         public bool ReleasePreviousTurnCancellation()
             => (bool)Invoke("ReleasePreviousTurnCancellation", Chat.Id)!;
@@ -6081,7 +6081,7 @@ public sealed partial class DeferredSendQueueTests
             => (bool)Invoke("HasActiveSessionConfigurationConflict", Chat, null)!;
 
         public bool ConsumeSessionRefresh()
-            => (bool)Invoke("ConsumePendingSessionInvalidation", Chat)!;
+            => ViewModel.ConsumePendingSessionInvalidation(Chat);
 
         public IAgentSession? SessionPendingResume()
             => GetField<Dictionary<Guid, IAgentSession>>("_sessionsPendingResume").GetValueOrDefault(Chat.Id);
@@ -6274,7 +6274,7 @@ public sealed partial class DeferredSendQueueTests
         }
 
         public bool IsSessionReadyForUse()
-            => (bool)Invoke("IsCachedSessionReadyForUse", Chat.Id)!;
+            => ViewModel.IsCachedSessionReadyForUse(Chat.Id);
 
         public void MarkRuntimeTerminal()
             => typeof(ChatViewModel)

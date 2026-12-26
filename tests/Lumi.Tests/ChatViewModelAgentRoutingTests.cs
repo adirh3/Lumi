@@ -448,17 +448,9 @@ public sealed class ChatViewModelAgentRoutingTests
         GetPrivateField<HashSet<Guid>>(
             harness.ViewModel,
             "_pendingSessionReconfigurations").Add(currentChat.Id);
-        var session = CreateDetachedSession(currentChat.CopilotSessionId!);
+        TestCopilot.CacheSession(harness.ViewModel, currentChat.Id, CreateDetachedSession(currentChat.CopilotSessionId!));
 
-        var method = typeof(ChatViewModel).GetMethod(
-            "IsCachedSessionReadyForUse",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        var consistent = Assert.IsType<bool>(method!.Invoke(
-            harness.ViewModel,
-            [currentChat.Id]));
-
-        Assert.False(consistent);
+        Assert.False(harness.ViewModel.IsCachedSessionReadyForUse(currentChat.Id));
     }
 
     [Fact]

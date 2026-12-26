@@ -863,11 +863,8 @@ public sealed class ChatTokenUsageDisplayTests
                 "_pendingSessionInvalidations",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(viewModel)!;
             pending.Add(background.Id);
-            var consume = typeof(ChatViewModel).GetMethod(
-                "ConsumePendingSessionInvalidation",
-                BindingFlags.Instance | BindingFlags.NonPublic)!;
 
-            var consumed = (bool)consume.Invoke(viewModel, [background])!;
+            var consumed = viewModel.ConsumePendingSessionInvalidation(background);
 
             Assert.True(consumed);
             Assert.Null(background.CopilotSessionId);
