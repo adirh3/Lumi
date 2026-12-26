@@ -2115,11 +2115,13 @@ adb shell am start -n com.lumi.mobile/crc6470d511f2159c9bd9.MainActivity --ez lu
 
 ### Use the PC’s browser from your phone
 
-On a Windows PC, open **Settings → Devices → Access this computer** and enable **Allow viewing and controlling
-signed-in browser tabs** under the paired device you trust. This gives that device access to
-the websites and accounts open in Lumi, not to the rest of the desktop. Use Tailscale
-or a private Microsoft Dev Tunnel in either phone app. The option isn’t available
-over unencrypted local Wi-Fi.
+When you first pair the Android app or web app with a Windows PC over Tailscale or a private
+Microsoft Dev Tunnel, browser access is on by default. The device can view and control signed-in
+tabs in Lumi, not the rest of the desktop. Browser access isn’t available over unencrypted local Wi-Fi.
+
+Already paired devices keep their setting. To change it on the PC, open **Settings → Devices →
+Access this computer** and switch **Allow viewing and controlling signed-in browser tabs** on or
+off for that device.
 
 When a chat has a browser, tap the **globe** in its header, or open a running browser
 step and tap **Live browser**. Nothing streams until you ask.

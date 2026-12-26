@@ -362,7 +362,9 @@ For code ownership and maintenance invariants, see [Embedded browser maintenance
 `live-browser-v1` is optional. On a protected connection to a Windows host, `RemoteChatStatus.HasBrowser`
 advertises an existing chat browser without creating one or sending page data. Only tapping the globe
 requests a short-lived one-use grant (`POST /lumi/browser/ticket`) with the normal device header and
-the device’s separate browser permission. The client offers the grant alongside `lumi-browser-v1`
+the device’s separate browser permission. New phone and web app pairings default to allowed when
+`RemoteProjector.OffersLiveBrowser` is true. Pairing the same device again preserves its setting;
+computer pairings never get access. The client offers the grant alongside `lumi-browser-v1`
 during the same-origin `/lumi/browser/live` WebSocket upgrade. It never puts the pairing token in a URL.
 The desktop binds the grant to its origin, pairing and chat and retains the existing owner rather than
 opening the chat. Revocation, changing networks and closing the view release the stream.
