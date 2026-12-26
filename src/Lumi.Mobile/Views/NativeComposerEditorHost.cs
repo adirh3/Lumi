@@ -129,6 +129,16 @@ public sealed class NativeComposerEditorHost
         Height = bounded;
     }
 
+    internal void CollapseAfterSend()
+    {
+        // The platform reports the empty editor on a later layout. Commit its single
+        // line now, without a second height animation racing the keyboard dismissal.
+        var transitions = Transitions;
+        Transitions = null;
+        SetContentHeightFromNative(MinimumEditorHeight);
+        Transitions = transitions;
+    }
+
     public int CaretIndex => Factory.GetCaretIndex(this);
 
     public void FocusAt(int caretIndex) => Factory.FocusAt(this, caretIndex);

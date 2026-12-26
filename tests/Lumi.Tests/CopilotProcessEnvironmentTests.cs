@@ -58,6 +58,7 @@ public sealed class CopilotProcessEnvironmentTests
         Assert.Equal("1", environment["MSBUILDDISABLENODEREUSE"]);
         Assert.Equal("0", environment["DOTNET_CLI_USE_MSBUILD_SERVER"]);
         Assert.Equal("false", environment["UseSharedCompilation"]);
+        Assert.False(string.IsNullOrWhiteSpace(environment[CopilotService.IntegrationIdVariable]));
         Assert.False(string.IsNullOrWhiteSpace(environment[CopilotService.SkillListingBudgetVariable]));
         Assert.Contains(CopilotService.AutoReviewFeatureFlag,
             environment[CopilotService.FeatureFlagsVariable].Split(','));
@@ -65,6 +66,21 @@ public sealed class CopilotProcessEnvironmentTests
             environment[CopilotService.FeatureFlagsVariable].Split(','));
         Assert.Contains("HYDRAFUSION_PLAN_V2",
             environment[CopilotService.FeatureFlagsVariable].Split(','));
+    }
+
+    [Fact]
+    public void IntegrationIdentity_DefaultsToCopilotDeveloperCliUnlessOverridden()
+    {
+        var defaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        CopilotService.ApplyIntegrationIdentity(defaults);
+        Assert.Equal("copilot-developer-cli", defaults[CopilotService.IntegrationIdVariable]);
+
+        var custom = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [CopilotService.IntegrationIdVariable] = "custom-host"
+        };
+        CopilotService.ApplyIntegrationIdentity(custom);
+        Assert.Equal("custom-host", custom[CopilotService.IntegrationIdVariable]);
     }
 
     [Fact]

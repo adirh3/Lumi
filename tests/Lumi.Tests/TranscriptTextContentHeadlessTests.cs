@@ -157,7 +157,7 @@ public sealed class TranscriptTextContentHeadlessTests
                 var changed = Assert.Single(row.GetVisualDescendants().OfType<StrataThink>());
                 Assert.NotSame(sources, changed);
                 Assert.False(changed.IsExpanded);
-                Assert.Same(other.Items[0], changed.DataContext);
+                Assert.Same(((AssistantMessageItem)other.Items[0]).DisplaySourcesSection, changed.DataContext);
                 changed.IsExpanded = true;
                 window.UpdateLayout();
                 Assert.Contains(changed.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "Other");
@@ -275,6 +275,25 @@ public sealed class TranscriptTextContentHeadlessTests
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AMessageWithOnlyAList_ShowsItsBullets()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var control = new TranscriptTextContent { Text = "Shopping:\n- milk\n- eggs" };
+            var window = new Window { Width = 500, Height = 220, Content = control };
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                var block = Assert.Single(control.GetVisualDescendants().OfType<SelectableTextBlock>());
+                Assert.Equal("Shopping:\n\n• milk\n• eggs", StrataTextSelection.GetSelectableText(block).ReplaceLineEndings("\n"));
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 

@@ -1,6 +1,8 @@
 using System.Diagnostics;
+using System.Net.WebSockets;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -8,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Behaviors;
@@ -586,15 +589,18 @@ public sealed class MobileFilePreviewTests
         chat.IsPlanOpen = true;
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
         Assert.False(chat.IsPlanOpen);
-        chat.IsSourcesSheetOpen = true;
+        chat.IsAgentSheetOpen = true;
         Assert.False(chat.IsFilePreviewOpen);
 
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
-        chat.IsGitChangesOpen = true;
+        chat.OpenGitChangesCommand.Execute(null);
         Assert.False(chat.IsFilePreviewOpen);
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
         Assert.False(chat.IsGitChangesOpen);
         Assert.True(chat.IsFilePreviewOpen);
+        chat.OpenGitChangesCommand.Execute(null);
+        chat.IsPlanOpen = true;
+        Assert.False(chat.HasPreview);
     }
 
     // ── Where the pane goes ─────────────────────────────────────────────────────────────────────
@@ -1112,6 +1118,267 @@ public sealed class MobileFilePreviewTests
         failure?.Throw();
     }
 
+    [Theory]
+    [InlineData(344, 882, false)]
+    [InlineData(984, 1092, true)]
+    [InlineData(852, 393, false)]
+    public Task LiveBrowserIsOnDemandUsesThePreviewPaneAndNeverRestoresAutomatically(int width, int height, bool beside) =>
+        RunShellAsync(width, height, async (shell, view, window, logs) =>
+        {
+            await using var desktop = new FakeLumiDesktop();
+            desktop.Start();
+            var globe = Find<Button>(view, "LiveBrowserButton");
+            var status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true };
+            await shell.Client.HelloAsync(desktop.BaseUrl, CancellationToken.None);
+            shell.Chat.ApplyStatus(status);
+            Assert.False(globe.IsEffectivelyVisible);
+
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.LiveBrowserV1);
+            await shell.Client.HelloAsync(desktop.BaseUrl, CancellationToken.None);
+            Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", CancellationToken.None)).Ok);
+            shell.Chat.ApplyStatus(status);
+            await SettleAsync(window);
+            AssertTouchTarget(globe, window);
+            AssertTouchTarget(Find<Button>(view, "HeaderDetailsButton"), window);
+            AssertTouchTarget(Find<Button>(view, "NewChatButton"), window);
+            Assert.False(shell.Client.Stats.Snapshot().Requests.ContainsKey(RemoteProtocol.Routes.BrowserTicket));
+            Assert.Empty(view.GetVisualDescendants().OfType<LiveBrowserView>());
+            shell.Chat.PromptText = "Unsent";
+            Tap(window, globe);
+            // This fixture has no live tab endpoint. The failure must stay in the pane, with Retry and Close.
+            await SettleAsync(window, () => shell.Chat.LiveBrowser is { HasError: true } && !shell.IsFilePreviewMoving);
+            Assert.Equal(1, shell.Client.Stats.Snapshot().Requests[RemoteProtocol.Routes.BrowserTicket].Count);
+            Assert.Equal(beside, shell.IsFilePreviewBeside);
+            Assert.Equal(!beside, shell.IsFilePreviewCoveringChat);
+            Assert.Equal(beside ? 4 : 2, Grid.GetColumn(Find<Panel>(view, "FilePreviewHost")));
+            Assert.False(shell.CanDragDrawer);
+            AssertTouchTarget(Find<Button>(view, "BrowserRetry"), window);
+            AssertTouchTarget(Find<Button>(view, "BrowserDismiss"), window);
+            AssertNoBindingErrors(logs);
+            if (beside)
+                Assert.True(X(Assert.Single(view.GetVisualDescendants().OfType<LiveBrowserView>()), window) >= shell.FilePreviewChatWidth);
+            Tap(window, Find<Button>(view, "BrowserDismiss"));
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Assert.Null(shell.Chat.LiveBrowser);
+            Assert.Empty(view.GetVisualDescendants().OfType<LiveBrowserView>());
+            Assert.Equal("Unsent", shell.Chat.PromptText);
+            shell.Chat.ApplyStatus(status);
+            Assert.Null(shell.Chat.LiveBrowser);
+            Assert.Equal(1, shell.Client.Stats.Snapshot().Requests[RemoteProtocol.Routes.BrowserTicket].Count);
+        });
+
+    [Fact]
+    public Task LiveBrowserUsesTheDisplayedFrameForTouchAndReleasesItOnBackground() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var token = timeout.Token;
+            await using var desktop = new FakeLumiDesktop
+            {
+                BrowserSocket = new(TaskCreationOptions.RunContinuationsAsynchronously),
+                ProducedFileBytes = "test download from desktop"u8.ToArray()
+            };
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.LiveBrowserV1);
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.RepliesCommentsV1);
+            desktop.Start();
+            await shell.Client.HelloAsync(desktop.BaseUrl, token);
+            Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", token)).Ok);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true });
+            await SettleAsync(window);
+            var live = Find<Button>(view, "LiveBrowserButton");
+            AssertTouchTarget(live, window);
+            Assert.False(desktop.BrowserSocket.Task.IsCompleted);
+            Tap(window, live);
+            using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
+            var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            var state = new RemoteBrowserState { TabId = "tab-A", Epoch = 7, Tabs = [new("tab-A", "Sample")] };
+            async Task State(RemoteBrowserState next) => await socket.SendAsync(
+                JsonSerializer.SerializeToUtf8Bytes(next, RemoteJsonContext.Default.RemoteBrowserState).AsMemory(),
+                WebSocketMessageType.Text, true, token);
+            async Task<RemoteBrowserInput> Input()
+            {
+                var buffer = new byte[RemoteBrowser.MaxInputBytes];
+                while (true)
+                {
+                    var (type, length) = await RemoteBrowser.ReceiveAsync(socket, buffer, token);
+                    Assert.Equal(WebSocketMessageType.Text, type);
+                    var input = JsonSerializer.Deserialize(buffer.AsSpan(0, length), RemoteJsonContext.Default.RemoteBrowserInput)!;
+                    if (input.Action is not ("ping" or "size"))
+                        return input;
+                }
+            }
+            await State(state with { TabId = "local", Epoch = 6, Tabs = [new("local", ""), .. state.Tabs], Error = "protected" });
+            await SettleAsync(window, () => viewer.HasError && !shell.IsFilePreviewMoving && !shell.IsModalSheetPresented);
+            Assert.False(Find<Button>(view, "BrowserAddress").IsEnabled);
+            Tap(window, Find<Button>(view, "BrowserTabsButton"));
+            Tap(window, await WaitForSheetButtonAsync(window, b =>
+                b.Command == viewer.ActivateTabCommand && b.CommandParameter is RemoteBrowserTab { Id: "tab-A" }));
+            Assert.False(viewer.TabsOpen);
+            var change = await Input();
+            Assert.Equal(("switch", "tab-A"), (change.Action, change.Value));
+            await State(state);
+            var header = new byte[RemoteBrowser.FrameHeader];
+            var image = ReadAsset("avares://Lumi.Mobile/Assets/lumi-icon.png");
+            RemoteBrowser.WriteFrameHeader(header, 7, 12);
+            await socket.SendAsync(header.AsMemory(), WebSocketMessageType.Binary, false, token);
+            await socket.SendAsync(image.AsMemory(), WebSocketMessageType.Binary, true, token);
+            Assert.Equal("ack", (await Input()).Action);
+            await SettleAsync(window, () => viewer.CanInteract && !shell.IsFilePreviewMoving && !shell.IsModalSheetPresented);
+            var viewport = Find<Panel>(view, "BrowserViewport");
+            var origin = viewport.TranslatePoint(default, window)!.Value;
+            var middle = origin + new Vector(viewport.Bounds.Width / 2, viewport.Bounds.Height / 2);
+            var touch = window.TouchBegin(origin + new Vector(60, 2)); // letterbox above a square picture
+            window.TouchEnd(touch, origin + new Vector(60, 2));
+            touch = window.TouchBegin(middle);
+            window.TouchEnd(touch, middle);
+            var tap = await Input();
+            Assert.Equal(("tap", "tab-A", 7, 12), (tap.Action, tap.TabId, tap.Epoch, tap.Frame));
+            Assert.Equal(0.5, tap.X, 2);
+            Assert.Equal(0.5, tap.Y, 2);
+            await State(state with { Editor = "date", Date = new RemoteBrowserDate(new DateOnly(2027, 1, 16), null, null) });
+            await SettleAsync(window, () => viewer.DateOpen);
+            var calendar = Assert.IsType<Calendar>(Find<ContentControl>(view, "BrowserDateHost").Content);
+            Assert.Equal(new DateTime(2027, 1, 16), calendar.SelectedDate);
+            calendar.SelectedDate = new DateTime(2027, 1, 18);
+            Tap(window, await WaitForSheetButtonAsync(window, b => b.Name == "BrowserDateDone"));
+            Assert.False(viewer.DateOpen);
+            var choice = await Input();
+            Assert.Equal(("date", "2027-01-18"), (choice.Action, choice.Value));
+
+            await State(state);
+            await SettleAsync(window, () => !shell.IsModalSheetPresented);
+            var pageHeight = viewport.Bounds.Height;
+            touch = window.TouchBegin(middle);
+            window.TouchEnd(touch, middle);
+            Assert.Equal("tap", (await Input()).Action);
+            await State(state with { Editor = "select", Options = [] });
+            await SettleAsync(window, () => viewer.OptionsOpen && shell.IsModalSheetPresented);
+            var warning = Find<TextBlock>(view, "BrowserDesktopChoice");
+            Assert.True(warning.IsEffectivelyVisible);
+            Assert.Equal(Lumi.Mobile.Localization.ChatSessionStrings.Get("LiveBrowserChooseOnPc"), warning.Text);
+            Assert.Equal(pageHeight, viewport.Bounds.Height);
+            shell.GoBackCommand.Execute(null);
+            await SettleAsync(window, () => !viewer.OptionsOpen && !shell.IsModalSheetPresented);
+
+            Tap(window, Find<Button>(view, "BrowserComment"));
+            await SettleAsync(window);
+            var page = LiveBrowserView.DisplayBounds(viewport.Bounds.Size, viewer.Picture!.Size, 1, default);
+            var start = viewport.TranslatePoint(new Point(page.Left + 60, page.Top + 30), window)!.Value;
+            var end = start + new Vector(80, -75);
+            var drag = window.TouchBegin(start);
+            window.TouchMove(drag, end);
+            var highlight = Find<Border>(view, "BrowserSelection");
+            Assert.Equal(30, highlight.Height, 1);
+            window.TouchEnd(drag, end);
+            var comment = await Input();
+            Assert.Equal("comment", comment.Action);
+            Assert.Equal(0, comment.Y, 3);
+            Assert.Equal(highlight.Height, comment.Dy * page.Height, 1);
+            Tap(window, Find<Button>(view, "BrowserComment"));
+
+            var download = new RemoteBrowserDownload(Guid.NewGuid(), "fixture.txt", desktop.ProducedFileBytes.Length);
+            await State(state with { Download = download });
+            await SettleAsync(window, () => viewer.IsDownload);
+            byte[]? saved = null;
+            await viewer.SaveFileAsync(async (path, name) =>
+            {
+                Assert.Equal(download.Name, name);
+                saved = await File.ReadAllBytesAsync(path, token);
+            });
+            Assert.Equal(desktop.ProducedFileBytes, saved);
+            AssertNoBindingErrors(logs);
+            await shell.NotifyApplicationDeactivatedAsync();
+            Assert.Null(viewer.Picture);
+            Assert.Null(shell.Chat.LiveBrowser);
+        });
+
+    [Fact]
+    public Task LiveBrowserSuspendsForTheSystemPickerButClosesDuringTheTransfer() =>
+        RunShellAsync(412, 892, async (shell, view, window, _) =>
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            var token = timeout.Token;
+            await using var desktop = new FakeLumiDesktop
+            {
+                BrowserSocket = new(TaskCreationOptions.RunContinuationsAsynchronously),
+                ProducedFileBytes = "file"u8.ToArray(),
+                Snapshot = new RemoteSnapshot { IsConnected = true }
+            };
+            desktop.Capabilities.AddRange([RemoteProtocol.Capabilities.LiveBrowserV1, RemoteProtocol.Capabilities.ResumePingV1]);
+            desktop.Start();
+            await shell.Client.HelloAsync(desktop.BaseUrl, token);
+            Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", token)).Ok);
+            await shell.Client.StartEventStreamAsync();
+            await desktop.SubscriberConnected.WaitAsync(token);
+            await SettleAsync(window, () => shell.Client.State == RemoteLinkState.Connected);
+            shell.Chat.Reset(Guid.NewGuid(), "Picker");
+            var status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true };
+            desktop.Transcript = new RemoteTranscript { ChatId = status.ChatId, Status = status };
+            shell.Chat.ApplyStatus(status);
+            shell.Chat.OpenLiveBrowserCommand.Execute(null);
+            using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
+            var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
+            var state = new RemoteBrowserState
+                { TabId = "A", Tabs = [new("A", "Form")], Epoch = 1, Download = new(Guid.NewGuid(), "notes.txt", 4) };
+            async Task Publish(RemoteBrowserState next)
+            {
+                await socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(next, RemoteJsonContext.Default.RemoteBrowserState)
+                    .AsMemory(), WebSocketMessageType.Text, true, token);
+                await SettleAsync(window, () => viewer.State.Epoch == next.Epoch);
+            }
+            await Publish(state);
+            await viewer.SaveFileAsync(async (_, _) =>
+            {
+                using var destination = await viewer.ChooseFileAsync(async () =>
+                {
+                    await shell.NotifyApplicationDeactivatedAsync();
+                    return null;
+                });
+                Assert.Null(destination);
+            });
+            Assert.Same(viewer, shell.Chat.LiveBrowser);
+            var resume = shell.NotifyApplicationActivatedAsync();
+            await desktop.PushAsync(RemoteProtocol.Events.Ping, "{}");
+            await resume.WaitAsync(token);
+            Assert.Equal(state.Download, viewer.State.Download);
+
+            var field = state with { Epoch = 2, Download = null, FileField = Guid.NewGuid() };
+            await Publish(field);
+            await viewer.PickFileAsync(() => throw new IOException("File unavailable"));
+            await Publish(field with { Epoch = 3, FileField = null });
+            Assert.False(string.IsNullOrEmpty(viewer.FileError));
+
+            await Publish(field with { Epoch = 4 });
+            var header = new byte[RemoteBrowser.FrameHeader];
+            RemoteBrowser.WriteFrameHeader(header, 4, 1);
+            await socket.SendAsync(header.AsMemory(), WebSocketMessageType.Binary, false, token);
+            await socket.SendAsync(ReadAsset("avares://Lumi.Mobile/Assets/lumi-icon.png").AsMemory(),
+                WebSocketMessageType.Binary, true, token);
+            await SettleAsync(window, () => viewer.CanInteract);
+            Assert.True(viewer.CanManageTabs);
+            using var files = new TempFiles();
+            var source = await window.StorageProvider.TryGetFileFromPathAsync(files.Write("upload.txt", "hello"u8.ToArray()));
+            Assert.NotNull(source);
+            desktop.HoldUpload = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var transfer = viewer.PickFileAsync(() => Task.FromResult<IStorageFile?>(source));
+            try
+            {
+                await WaitUntilAsync(() => desktop.UploadedBytes is not null);
+                Assert.False(transfer.IsCompleted);
+                Assert.False(viewer.CanInteract);
+                Assert.False(viewer.CanNavigate);
+                Assert.False(Find<Button>(view, "BrowserTabsButton").IsEnabled);
+                Assert.True(Find<Button>(view, "BrowserDismiss").IsEffectivelyEnabled);
+                await shell.NotifyApplicationDeactivatedAsync();
+                Assert.Null(shell.Chat.LiveBrowser);
+            }
+            finally
+            {
+                desktop.HoldUpload.TrySetResult();
+                await transfer.WaitAsync(token);
+            }
+        });
+
     [Fact]
     public Task OnAPhoneTheFileCoversTheChatAndBackSlidesItAway() =>
         RunShellAsync(412, 892, async (shell, view, window, logs) =>
@@ -1173,6 +1440,90 @@ public sealed class MobileFilePreviewTests
             Assert.Equal(conversation.Bounds, host.Bounds);
             AssertNoBindingErrors(logs);
         });
+
+#if DEBUG
+    /// <summary>
+    /// The diff of a step, or of a file a turn changed, opens where files do. It is read as it opens and sized for a finger,
+    /// and there is no file to hand to another app.
+    /// </summary>
+    [Fact]
+    public Task WhatChangedInAFileOpensWhereFilesDo() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            var asked = new List<FileDiffSource>();
+            RemoteFileDiff? answer = null;
+            shell.DesignPreviewDiff = source =>
+            {
+                asked.Add(source);
+                return answer;
+            };
+            var turn = new RemoteTranscriptTurn
+            {
+                Id = "turn-0", HasWorkCards = true, IsSettled = true, FileChangeCount = 2, FileChangesId = "files-1",
+                FileChanges =
+                [
+                    new() { Path = "src/Lumi/Views/a.cs", FileName = "a.cs", LinesAdded = 1, LinesRemoved = 1 },
+                    new() { Path = "b.cs", FileName = "b.cs", LinesAdded = 1 }
+                ],
+                Items =
+                [
+                    new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Fix it" },
+                    new()
+                    {
+                        Id = "row", Kind = RemoteProtocol.ItemKinds.Activity,
+                        Cards = [new() { Id = "edit", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Edited a.cs", Icon = "edit", EditedFile = "a.cs" }]
+                    }
+                ]
+            };
+            Apply(revision: 1);
+            await SettleAsync(window);
+
+            // The PC doesn't answer: the pane says so and asks again.
+            Tap(window, Shown<Button>("TranscriptAction").Single());
+            await SettleAsync(window, () => !shell.IsFilePreviewMoving && shell.Chat.FilePreview!.HasError);
+            await SettleAsync(window);
+            var pane = Find<FilePreviewView>(view, "FilePreviewPane");
+            AssertShows(pane, "PreviewErrorState");
+            Assert.Single(pane.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("preview-state-action") && button.IsEffectivelyVisible);
+            answer = new() { Path = "src/Lumi/Views/a.cs", UnifiedDiff = "@@ \n-old\n+new\n", IsTruncated = true };
+            Tap(window, Find<Button>(pane, "PreviewRetryButton"));
+            await SettleAsync(window);
+            AssertShows(pane, "PreviewDiff");
+            var diff = pane.GetVisualDescendants().OfType<StrataDiffView>().Single();
+            Assert.Equal((true, "+1"), (diff.TouchMode, diff.GetVisualDescendants().OfType<TextBlock>().First(text => text.Name == "StatsText").Text![..2]));
+            Assert.Equal("a.cs", Find<TextBlock>(pane, "PreviewTitle").Text);
+            Assert.Equal("Modified · …/Lumi/Views", Find<TextBlock>(pane, "PreviewSubtitle").Text);
+            Assert.False(Find<Control>(pane, "PreviewActionsBar").IsEffectivelyVisible);
+            Assert.True(Find<Control>(pane, "PreviewLimitNotice").IsEffectivelyVisible);
+            Assert.Equal([new("a.cs", "edit", null, 0), new("a.cs", "edit", null, 0)], asked);
+
+            // One of the files the turn changed, by its place in the list.
+            Tap(window, Find<Button>(pane, "PreviewBackButton"));
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Tap(window, Shown<StrataThink>().Single(card => card.Label == "2 files changed").GetVisualDescendants().OfType<Border>().First(border => border.Name == "PART_Header"));
+            await SettleAsync(window);
+            Tap(window, Shown<Button>("TranscriptRow")[1]);
+            await SettleAsync(window, () => !shell.IsFilePreviewMoving && shell.Chat.FilePreview?.ShownDiff is not null);
+            Assert.Equal(new FileDiffSource("b.cs", "files-1", null, 1), asked[^1]);
+            AssertNoBindingErrors(logs);
+
+            // An older PC has none to send, so its files are only listed.
+            shell.Chat.CloseFilePreviewCommand.Execute(null);
+            turn.FileChangesId = null;
+            turn.FileChanges = [.. turn.FileChanges];
+            Apply(revision: 2);
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Assert.All(Shown<Button>("TranscriptRow"), row => Assert.False(row.IsHitTestVisible));
+
+            void Apply(long revision) => shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, Revision = revision, IsLatestWindow = true, Status = new() { ChatId = shell.Chat.ChatId }, Turns = [turn]
+            });
+
+            List<T> Shown<T>(string? name = null) where T : Control => Find<Control>(view, "Transcript").GetVisualDescendants().OfType<T>()
+                .Where(control => (name is null || control.Name == name) && control.IsEffectivelyVisible).ToList();
+        });
+#endif
 
     [Fact]
     public Task HtmlPreviewKeepsWrappedActionFeedbackOutsideItsNativeSurface() =>
@@ -1394,7 +1745,7 @@ public sealed class MobileFilePreviewTests
     [
         "PreviewHtml", "PreviewMedia", "PreviewImage", "PreviewMarkdownScroll", "PreviewCodeScroll", "PreviewTextScroll",
         "PreviewCsvScroll", "PreviewPdfScroll", "PreviewLoadingState", "PreviewEmptyState", "PreviewErrorState",
-        "PreviewUnsupportedState"
+        "PreviewUnsupportedState", "PreviewDiff"
     ];
 
     /// <summary>Exactly one of the pane's states shows.</summary>
@@ -1426,12 +1777,31 @@ public sealed class MobileFilePreviewTests
     private static T Find<T>(Visual root, string name) where T : Control =>
         root.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 
+    // The first layout can hit before the compositor starts moving the sheet. Require consecutive hits.
+    private static async Task<Button> WaitForSheetButtonAsync(Window window, Func<Button, bool> match)
+    {
+        Button? button = null;
+        var hits = 0;
+        await SettleAsync(window, () =>
+        {
+            button = window.GetVisualDescendants().OfType<Button>().SingleOrDefault(match);
+            hits = button is not null && TapCentre(window, button) is not null ? hits + 1 : 0;
+            return hits >= 3;
+        });
+        return button!;
+    }
+
+    private static Point? TapCentre(Window window, Control control)
+    {
+        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window);
+        return centre is { } point && window.InputHitTest(point) is Visual hit
+            && hit.GetSelfAndVisualAncestors().Contains(control) ? point : null;
+    }
+
     /// <summary>A real tap at the control's centre, so hit testing decides what receives it.</summary>
     private static void Tap(Window window, Control control)
     {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(centre));
-        Assert.True(ReferenceEquals(hit, control) || hit.GetVisualAncestors().Contains(control), $"{control.Name} is covered");
+        var centre = TapCentre(window, control) ?? throw new Xunit.Sdk.XunitException($"{control.Name} is covered");
         window.MouseDown(centre, MouseButton.Left);
         window.MouseUp(centre, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();

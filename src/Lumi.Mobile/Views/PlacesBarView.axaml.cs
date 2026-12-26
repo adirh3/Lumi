@@ -25,9 +25,9 @@ public partial class PlacesBarView : UserControl
 {
     private const int PlaceCount = 4;
 
-    // The open place's name sits 8 dp after its icon and 2 dp before the end of its target.
-    private const double NameLead = 8;
-    private const double NameTrail = 2;
+    // How far the open place's name sits after its icon and before the end of its target (Mobile.Place.NameLead/Trail).
+    private double _nameLead;
+    private double _nameTrail;
 
     /// <summary>How long the highlight takes to glide to another place.</summary>
     internal static readonly TimeSpan GlideDuration = TimeSpan.FromMilliseconds(380);
@@ -237,7 +237,7 @@ public partial class PlacesBarView : UserControl
             var name = _names[i];
             // An auto column measures the full name once; reveal its slot without reshaping text each frame.
             _nameSlots[i].MaxWidth = _nameWidths[i] * openness;
-            _nameSlots[i].Margin = new Thickness(NameLead * openness, 0, NameTrail * openness, 0);
+            _nameSlots[i].Margin = new Thickness(_nameLead * openness, 0, _nameTrail * openness, 0);
             // The name follows the room opening for it: it fades in once there is space and drifts out of the icon.
             name.Opacity = Math.Clamp((openness - 0.35) / 0.65, 0, 1);
             _nameOffsets[i].X = -4 * (1 - openness);
@@ -275,7 +275,7 @@ public partial class PlacesBarView : UserControl
     }
 
     private double PlaceWidth(int index)
-        => ClosedPlaceWidth(index) + (NameLead + NameTrail + _nameWidths[index]) * _openness[index];
+        => ClosedPlaceWidth(index) + (_nameLead + _nameTrail + _nameWidths[index]) * _openness[index];
 
     private double ClosedPlaceWidth(int index)
     {
@@ -290,6 +290,8 @@ public partial class PlacesBarView : UserControl
         if (_namesMeasured)
             return;
 
+        _nameLead = this.TryFindResource("Mobile.Place.NameLead", out var lead) && lead is double leading ? leading : 0;
+        _nameTrail = this.TryFindResource("Mobile.Place.NameTrail", out var trail) && trail is double trailing ? trailing : 0;
         var probe = _measureProbe ??= new TextBlock { TextWrapping = TextWrapping.NoWrap };
         for (var i = 0; i < PlaceCount; i++)
         {
@@ -308,7 +310,7 @@ public partial class PlacesBarView : UserControl
         // The pill can resize inside a steady footprint, without remeasuring its entire page every frame.
         var surface = this.FindControl<Border>("PlacesSurface")!;
         Width = Enumerable.Range(0, PlaceCount).Sum(ClosedPlaceWidth)
-            + _row.Spacing * (PlaceCount - 1) + NameLead + NameTrail + _nameWidths.Max()
+            + _row.Spacing * (PlaceCount - 1) + _nameLead + _nameTrail + _nameWidths.Max()
             + surface.Padding.Left + surface.Padding.Right
             + surface.BorderThickness.Left + surface.BorderThickness.Right;
         _namesMeasured = true;

@@ -1,4 +1,6 @@
+using CommunityToolkit.Mvvm.Input;
 using Lumi.Models;
+using Lumi.Services;
 
 namespace Lumi.ViewModels;
 
@@ -85,6 +87,7 @@ internal sealed class ChatRuntimeState
     public bool IsPreparingModelForTurn { get; set; }
 
     public string StatusText { get; set; } = string.Empty;
+    public IRelayCommand? SkipConnectorStartup { get; set; }
 
     public long TotalInputTokens { get; set; }
 
@@ -109,6 +112,9 @@ internal sealed class ChatRuntimeState
     public string? ActiveModelId { get; set; }
 
     public long? ProviderSettingsVersion { get; set; }
+
+    /// <summary>The version of the sources this chat's session was last told about.</summary>
+    public long? SourcesVersion { get; set; }
 
     public bool SessionDisableGitHubCapi { get; set; }
 
@@ -163,8 +169,17 @@ internal sealed class ChatRuntimeState
 
     public long LifecycleTurnSequence { get; set; }
 
+    public Services.LocalApi.LocalChatTurn? LocalTurn { get; set; }
+
     /// <summary>The quiet-delivery job run the chat's current turn belongs to, if any.</summary>
     public JobRunState? JobRun { get; set; }
+
+    /// <summary>
+    /// A completed assistant reply waiting for <c>session.idle</c> (no attached background work or
+    /// queued follow-up sends) before notifying the user. Cleared on the next turn or terminal stop/error.
+    /// </summary>
+    public ChatAttention? PendingReplyAttention { get; set; }
+
     public Guid? InteractionReceiptMessageId { get; set; }
 
     public CancellationTokenSource? PostToolReconciliationCts { get; set; }
@@ -218,6 +233,9 @@ internal sealed class ChatRuntimeState
     /// <summary>True when the user explicitly clicked Stop for the current turn.
     /// Unexpected SDK aborts must not be mistaken for this state.</summary>
     public bool ManualStopRequested { get; set; }
+
+    /// <summary>A main-turn interrupt leaves the session's background agents and commands running.</summary>
+    public bool StopMainTurnOnly { get; set; }
 
     /// <summary>Copilot reported the session idle after the last stop's abort, so a turn it starts now is its
     /// own (to report a command it kept running, say), not the stopped one.</summary>

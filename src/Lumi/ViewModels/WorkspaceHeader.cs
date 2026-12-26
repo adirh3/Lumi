@@ -42,5 +42,5 @@ public sealed partial class WorkspaceHeader : ObservableObject
     public bool IsFilePreview => Page == WorkspacePage.FilePreview;
     public bool IsApp => Page == WorkspacePage.App;
     public bool HasSubtitle => !string.IsNullOrWhiteSpace(Subtitle);
-    public Geometry Icon => WorkspaceIcons.For(Page);
+    public Geometry Icon => WorkspaceIconMap.For(Page);
 }

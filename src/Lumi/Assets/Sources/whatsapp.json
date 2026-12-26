@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "id": "whatsapp",
+  "name": "WhatsApp",
+  "origin": "https://web.whatsapp.com",
+  "icon": "chat",
+  "restricted": true,
+  "operations": {
+    "messages": {
+      "type": "query",
+      "description": "The recent messages others sent, newest first. No chat is opened, so nobody sees them as read. People have the names the user gave them, maybe in another language, so find the chat with chats first. A job sees each new one.",
+      "input": {
+        "chat": { "type": "string", "description": "Only from chats with this in their name, phone number or key, as chats lists them" },
+        "unread": { "type": "boolean", "description": "true for only what the user hasn't read" }
+      },
+      "output": {
+        "type": "collection",
+        "fields": {
+          "chat": { "type": "string" },
+          "sender": { "type": "string" },
+          "text": { "type": "string" },
+          "kind": { "type": "string", "description": "text, photo, video, voice message, audio, document, sticker, location, contact or poll" },
+          "date": { "type": "datetime" },
+          "unread": { "type": "boolean" },
+          "group": { "type": "boolean" },
+          "muted": { "type": "boolean", "description": "The user muted the chat" },
+          "phone": { "type": "string", "description": "Of a chat with one person" }
+        }
+      },
+      "watch": ["created"]
+    },
+    "chats": {
+      "type": "query",
+      "description": "The chats, latest first, with how many unread messages each has.",
+      "input": {
+        "name": { "type": "string", "description": "Only chats with this in their name or phone number. Archived chats need it" },
+        "unread": { "type": "boolean", "description": "true for only chats with unread messages" }
+      },
+      "output": {
+        "type": "collection",
+        "fields": {
+          "name": { "type": "string" },
+          "unread": { "type": "integer" },
+          "date": { "type": "datetime", "description": "Of the latest message" },
+          "group": { "type": "boolean" },
+          "muted": { "type": "boolean" },
+          "phone": { "type": "string", "description": "Of a chat with one person" }
+        }
+      }
+    },
+    "draft": {
+      "type": "action",
+      "description": "Write a message to one person and leave it open for the user to review and send. This opens the chat, which marks it as read. It can't write to groups.",
+      "path": "/send?phone={phone}&text={text}",
+      "input": {
+        "phone": { "type": "string", "required": true, "description": "With its country code. chats has it" },
+        "text": { "type": "string", "required": true }
+      },
+      "output": { "type": "boolean" }
+    }
+  }
+}

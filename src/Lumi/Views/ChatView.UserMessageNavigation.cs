@@ -28,6 +28,8 @@ public partial class ChatView
     private TranscriptTarget? _userNavTarget;
     private long _userNavGeneration;
     private bool _userNavInFlight;
+    private Button? _backToMessageButton;
+    private TranscriptTarget? _backToMessage;
 
     /// <summary>Returns -1/+1 for the previous/next user message shortcut, or 0 when the key is not one.</summary>
     internal static int GetUserMessageNavigationDirection(Key key, KeyModifiers modifiers, bool isMac)
@@ -61,10 +63,57 @@ public partial class ChatView
 
     private void ResetUserMessageNavigation()
     {
+        SetBackToMessage(null);
         _userNavTarget = null;
         _userNavGeneration = -1;
         _userNavInFlight = false;
     }
+
+    private void UpdateBackToMessage()
+    {
+        if (_transcript is { ReadingUp: true, Surface: { } surface } viewport
+            && _chatShell is { IsFollowingTail: false } shell && !IsChatSurfaceLoading
+            && _searchBar?.Classes.Contains("open") != true)
+        {
+            // Use the exchange occupying the middle of the reading area. A sliver of a
+            // previous answer above a visible prompt shouldn't offer the wrong message.
+            var top = viewport.Offset.Y - viewport.ContentTop;
+            var height = viewport.Viewport.Height - shell.ReadingLineInset - viewport.ChromeInsets.Bottom;
+            if (height > 0 && surface.Document.AtOffset(top + shell.ReadingLineInset + height / 2) is { } middle
+                && surface.Document.FindLandmark(middle.Index, -1, TranscriptLandmark.User) is { } row
+                && row.Top < top)
+            {
+                if (_backToMessage is { } current && surface.IndexOf(current) == row.Index) return;
+                SetBackToMessage(row.Slot is { } slot ? TranscriptTarget.Mark(surface[slot]) : surface.Address(row));
+                return;
+            }
+        }
+        SetBackToMessage(null);
+    }
+
+    private void SetBackToMessage(TranscriptTarget? target)
+    {
+        if (_backToMessageButton is not { } button || _backToMessage == target) return;
+        _backToMessage = target;
+        ToolTip.SetTip(button, target switch
+        {
+            { Segment: { } segment } => TranscriptRailMarks.Preview(segment.FirstMessageStart),
+            { Turn: { } turn } => TranscriptRailMarks.Describe(turn)?.Text,
+            _ => null
+        });
+        button.IsVisible = target is not null;
+    }
+
+    private void OnBackToMessageClick(object? sender, RoutedEventArgs e)
+    {
+        if (_backToMessage is not { } target) return;
+        var keyboard = _backToMessageButton?.Classes.Contains(":focus-visible") == true;
+        _transcriptScrollViewer?.Focus(keyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified);
+        _ = JumpToTargetAsync(target);
+    }
+
+    private void OnBackToMessageWheel(object? sender, PointerWheelEventArgs e)
+        => e.Handled = _chatShell?.ForwardWheelToTranscript(e) == true;
 
     private void AttachChatNavigation(TopLevel? topLevel)
     {

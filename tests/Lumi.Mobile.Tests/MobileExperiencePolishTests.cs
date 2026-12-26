@@ -21,6 +21,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme;
 using StrataTheme.Controls;
 using StrataTheme.Animation;
@@ -293,34 +294,91 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
 
             // One line, as the desktop's rows: the title alone at a thumb's height. The date groups say
             // when a chat last moved, so the row carries no time.
-            var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("drawer-conversation"));
-            Assert.Contains("selected", row.Classes);
+            var row = Assert.Single(Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>());
+            Assert.True(row.IsSelected);
             Assert.InRange(row.Bounds.Height, 48, 52);
-            var title = row.GetVisualDescendants().OfType<TextBlock>()
-                .Single(text => text.Classes.Contains("conversation-title"));
+            var title = Required<TextBlock>(row, "ChatTitleText");
             Assert.Equal("A useful conversation", title.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, title.TextTrimming);
             Assert.Equal(new[] { title }, row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible));
             Assert.InRange(title.TranslatePoint(new Point(0, title.Bounds.Height / 2), row)!.Value.Y
                            - row.Bounds.Height / 2, -1, 1);
             // The open chat wears the desktop's neutral wash and its short accent pipe, not an accent fill.
-            var pipe = Required<Border>(row, "ChatRowMarker");
+            var pipe = Required<Border>(row, "PART_SelectedPipe");
             Assert.True(pipe.IsEffectivelyVisible);
             Assert.Equal(16, pipe.Bounds.Height, precision: 1);
             Assert.Equal(3, pipe.Bounds.Width, precision: 1);
-            var wash = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(row.Background).Color;
+            var wash = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(Required<Border>(row, "LayoutRoot").Background).Color;
             Assert.True(Math.Abs(wash.R - wash.G) <= 2 && Math.Abs(wash.G - wash.B) <= 2,
                 $"the selected row is a neutral wash, not tinted: {wash}");
 
             // Picking the chat shows it; on a phone the list steps aside.
-            Tap(window, row);
+            TouchTap(window, Middle(window, row));
             Assert.False(shell.IsDrawerOpen);
         }, setup: shell => shell.Projects.Add(
             new ProjectPickViewModel { Id = Guid.NewGuid(), Name = "Lumi" }));
 
+    // The list is the desktop's, where a press opens a chat. A finger's press may be the start of a scroll or a hold.
+    [Theory]
+    [InlineData(360)]
+    [InlineData(984)]
+    public Task AFingerOpensAChatByTappingIt(double width) => RunUiAsync(width, async (shell, view, window) =>
+    {
+        var open = shell.Chat.ChatId;
+        var idea = new RemoteChat { Id = Guid.NewGuid(), Title = "An idea", ParentChatId = open };
+        shell.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats =
+        [
+            new RemoteChat { Id = open, Title = "First", SubChatCount = 1 }, idea,
+            .. Enumerable.Range(0, 30).Select(index => new RemoteChat { Id = Guid.NewGuid(), Title = $"Chat {index}" })
+        ] }]);
+        shell.ChatList.SelectedChatId = open;
+        shell.IsNavigationOpen = true;
+        await Task.Delay(320);
+        PumpFrame(window);
+        var list = Required<ItemsControl>(view, "DrawerChatGroups");
+        ListBoxItem Row(string title) => list.GetVisualDescendants().OfType<ListBoxItem>()
+            .Single(row => row.IsEffectivelyVisible && row.DataContext is ChatListItemViewModel chat && chat.Title == title);
+        var isDocked = shell.IsDrawerDocked;
+
+        var at = Middle(window, Row("Chat 3"));
+        Touch(window, [at, at - new Point(0, 8), at - new Point(0, 30), at - new Point(0, 60)]);
+        PumpFrame(window);
+        Assert.True(Required<ScrollViewer>(view, "DrawerScroll").Offset.Y > 0);
+        Assert.Equal(open, shell.Chat.ChatId);
+
+        var finger = window.TouchBegin(Middle(window, Row("Chat 3")));
+        await Task.Delay(700);
+        PumpFrame(window);
+        Assert.Equal("Chat 3", shell.ActionChat?.Title);
+        window.TouchEnd(finger, Middle(window, Row("Chat 3")));
+        PumpFrame(window);
+        Assert.Equal(open, shell.Chat.ChatId);
+        shell.IsChatActionsOpen = false;
+        Required<ScrollViewer>(view, "DrawerScroll").Offset = default;
+        await Task.Delay(320);
+        PumpFrame(window);
+
+        // On the open chat: beside it, as on the desktop, a tap folds its sub-chats; over it, the list steps aside.
+        TouchTap(window, Middle(window, Row("First")), at: 5000);
+        PumpFrame(window);
+        Assert.Equal(isDocked, !shell.ChatList.Groups[0].Chats[0].IsSubChatsExpanded);
+        Assert.Equal(isDocked, shell.IsNavigationOpen);
+        Assert.Equal(open, shell.Chat.ChatId);
+
+        shell.IsNavigationOpen = true;
+        await Task.Delay(320);
+        PumpFrame(window);
+        TouchTap(window, Middle(window, Row("Chat 0")), at: 9000);
+        PumpFrame(window);
+        Assert.Equal("Chat 0", shell.Chat.Title);
+        Assert.Equal(isDocked, shell.IsNavigationOpen);
+    });
+
+    private static Point Middle(Window window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
     [Fact]
-    public Task MyLumiStaysBelowTheProjectPickerAndOpensOnTap()
+    public Task MyLumiStaysAboveTheChatHeadingAndOpensOnTap()
     {
         var companion = new RemoteChat
         {
@@ -336,12 +394,13 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var shortcut = Required<Button>(view, "DrawerMyLumi");
             var picker = Required<Button>(view, "DrawerProjectButton");
             Assert.True(shortcut.Bounds.Height >= 48);
-            Assert.True(picker.TranslatePoint(new Point(0, picker.Bounds.Height), shortcut)!.Value.Y < 0);
+            Assert.True(shortcut.TranslatePoint(new Point(0, shortcut.Bounds.Height), picker)!.Value.Y < 0);
+            Assert.Equal(companion.Preview, Required<TextBlock>(shortcut, "MyLumiRowPreview").Text);
             Tap(window, picker);
             await Task.Delay(260);
             Pump(window);
-            var project = Required<ItemsControl>(view, "ProjectPickerList").GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext == shell.Projects[0]);
+            var project = Required<ItemsControl>(view, "ProjectFilterResults").GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, project);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
             Pump(window);
@@ -444,23 +503,27 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
 
             // Meeting it: the sheet rises over the list, says what it is for, and ends in hello.
-            var invite = Required<Button>(view, "DrawerMeetMyLumi");
+            var invite = Required<Button>(view, "MyLumiInviteButton");
             Assert.True(Required<Button>(view, "DrawerProjectButton")
-                .TranslatePoint(default, invite)!.Value.Y < 0);
+                .TranslatePoint(default, invite)!.Value.Y >= invite.Bounds.Height);
             Tap(window, invite);
             await SheetShown();
-            Assert.Equal(ChatSessionStrings.Get("CompanionSayHello"), Required<Button>(view, "MyLumiSetupSave").Content);
+            Assert.Equal(ChatSessionStrings.Get("MyLumi_SetupStart"), AutomationProperties.GetName(Required<Button>(view, "MyLumiSetupSave")));
             Assert.False(Required<Button>(view, "MyLumiModelButton").IsEffectivelyVisible);
             Assert.True(FaceButton(face => face.IsPhoto).Bounds.Height >= 48);
             var name = Required<TextBox>(view, "MyLumiNameBox");
             name.Text = "Nova";
             Pump(window);
             Assert.Contains("Nova", Required<TextBlock>(view, "MyLumiSetupSample").Text);
+            AssertLightAroundTheFace();
+            Required<ScrollViewer>(view, "MyLumiSetupScroll").Offset = new Vector(0, 30);
+            Pump(window);
+            AssertLightAroundTheFace();
             using var picture = new SkiaSharp.SKBitmap(320, 240);
             picture.Erase(SkiaSharp.SKColors.CornflowerBlue);
             using var png = picture.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
             await shell.PickMyLumiPhotoAsync(() => Task.FromResult<Stream?>(png.AsStream()));
-            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Assert.True(shell.MyLumiDraft?.HasImage);
             Pump(window);
             Assert.Contains("selected", FaceButton(face => face.IsPhoto).Classes);
             PumpFrame(window);
@@ -468,12 +531,25 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             await Settle(() => !shell.IsMyLumiSetupOpen && shell.Chat.ChatId == id && shell.Chat.IsCompanion);
             Assert.False(shell.ShowMyLumiInvite);
             Assert.Equal("Nova", shell.ChatList.CompanionChat?.Title);
-            var meet = Assert.Single(desktop.ReceivedCommands, command =>
-                command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            var meet = Assert.Single(SetupCommands());
             Assert.Equal("meet", meet.Get("operation"));
             Assert.Equal("Nova", meet.Get("name"));
             Assert.InRange(Convert.FromBase64String(meet.Get("photo")!).Length, 1, RemoteMyLumiSettings.PhotoBytesLimit);
             Assert.IsType<Avalonia.Media.Imaging.Bitmap>(shell.MyLumiMarkOrPhoto);
+
+            // Just met, its chat waits for its hello rather than offering a new chat's ideas.
+            Assert.False(shell.IsWelcomeVisible);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id, IsBusy = true });
+            Pump(window);
+            Assert.True(shell.Chat.IsCompanionTyping);
+            Assert.True(shell.Chat.ShowsWorkingIndicator);
+            // At work its face wears a ring, which nothing around it cuts.
+            var ring = Required<ContentControl>(view, "HeaderCompanionFace").GetVisualDescendants().OfType<Control>()
+                .Single(part => part is { Name: "PART_Ring", IsEffectivelyVisible: true });
+            Assert.All(ring.GetVisualAncestors().OfType<Control>().Where(static around => around.ClipToBounds), around =>
+                Assert.True(new Rect(around.Bounds.Size).Contains(new Rect(ring.TranslatePoint(default, around)!.Value, ring.Bounds.Size)),
+                    $"{around.GetType().Name} {around.Name} cuts it"));
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id });
 
             // Its header opens its sheet over the chat, with the model it talks on right under its name.
             shell.Chat.PromptText = "Keep my draft";
@@ -502,7 +578,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
             Tap(window, Required<Button>(view, "MyLumiSetupSave"));
             await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
-            var edit = desktop.ReceivedCommands.Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            var edit = SetupCommands()[^1];
             Assert.Equal("edit", edit.Get("operation"));
             Assert.Equal("claude-opus-5.5", edit.Get("model"));
             Assert.False(edit.Arguments.ContainsKey("name"));
@@ -515,8 +591,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             Tap(window, Required<Button>(view, "HeaderDetailsButton"));
             await Settle(() => shell.IsMyLumiSetupOpen);
+            // What changed in it goes with it, and holds nobody on this computer.
+            shell.MyLumiDraft!.Name = "Someone else";
+            Assert.False(shell.CanSwitchComputer);
             shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsMyLumiSetupOpen);
+            Assert.True(shell.CanSwitchComputer);
             Assert.Equal(id, shell.Chat.ChatId);
             Assert.Equal("Keep my draft", shell.Chat.PromptText);
 
@@ -527,7 +607,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "SettingsMyLumiRow"));
             await SheetShown();
             Assert.True(shell.MyLumiDraft?.IsEditing);
-            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Assert.True(shell.MyLumiDraft?.HasImage);
             Assert.Equal("Nova", Required<TextBox>(view, "MyLumiNameBox").Text);
             Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
             window.Width = 380;
@@ -539,7 +619,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.False(shell.IsMyLumiSetupOpen);
             Assert.True(drawer.IsDragEnabled);
             Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
-            Assert.Equal(2, desktop.ReceivedCommands.Count(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi));
+            Assert.Equal(2, SetupCommands().Length);
 
             // Turning it off from Settings leaves the user in Settings, where it can be met again.
             await Settle(() => !shell.IsModalSheetPresented);
@@ -551,15 +631,34 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             Tap(window, turnOff);
             await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
-            Assert.Equal(RemoteProtocol.MyLumiOperations.TurnOff, desktop.ReceivedCommands
-                .Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi).Get("operation"));
+            Assert.Equal(RemoteProtocol.MyLumiOperations.TurnOff, SetupCommands()[^1].Get("operation"));
             Assert.Equal(MobilePage.Settings, shell.Page);
             Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
             Assert.True(shell.ShowMyLumiInvite);
 
+            RemoteCommand[] SetupCommands()
+            {
+                lock (desktop.ReceivedCommands)
+                    return [.. desktop.ReceivedCommands.Where(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi)];
+            }
+
             Button FaceButton(Func<MyLumiChoice, bool> match) =>
                 Required<ItemsControl>(view, "MyLumiFaces").GetVisualDescendants().OfType<Button>()
                     .Single(button => button.DataContext is MyLumiChoice face && match(face));
+
+            // Its light falls from the sheet's very top, inside its edge, and stands around the face wherever that scrolls.
+            void AssertLightAroundTheFace()
+            {
+                var sheet = Required<StrataBottomSheet>(view, "MyLumiSheet").GetVisualDescendants().OfType<Border>()
+                    .Single(static part => part.Name == "PART_Sheet");
+                var light = Required<Border>(view, "MyLumiSetupLightArea");
+                Assert.Equal(default, light.TranslatePoint(default, sheet)!.Value);
+                Assert.Equal(sheet.Bounds.Width, light.Bounds.Width, 1);
+                var face = Required<StrataAvatar>(view, "MyLumiSetupAvatar");
+                var halo = Required<Avalonia.Controls.Shapes.Ellipse>(view, "MyLumiSetupHalo");
+                var (at, from) = (face.TranslatePoint(face.Bounds.Center, sheet)!.Value, halo.TranslatePoint(new Rect(halo.Bounds.Size).Center, sheet)!.Value);
+                Assert.True(Point.Distance(at, from) < 1, $"its face is at {at}, its light at {from}");
+            }
 
             // The sheet has risen and a frame shows it, so a finger lands where it is drawn.
             async Task SheetShown()
@@ -581,6 +680,288 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             }
         });
 
+    /// <summary>The PC says how long ago a chat was only when something about it changes, which can be hours before the bell opens.</summary>
+    [Fact]
+    public Task AWaitingChatsTimeGoesOnWithoutThePc() => RunUiAsync(320, (shell, _, _) =>
+    {
+        shell.ChatList.Apply(new RemoteChatPage
+        {
+            Inbox = new(0, 2,
+            [
+                new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), TimeLabel = "just now", At = DateTimeOffset.Now.AddHours(-2) },
+                new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), TimeLabel = "from an older PC" }
+            ])
+        });
+        var refreshed = 0;
+        shell.DrawerInbox!.Chats[0].PropertyChanged += (_, e) => refreshed += e.PropertyName == nameof(LaunchpadChatItem.TimeLabel) ? 1 : 0;
+        shell.OpenDrawerInboxCommand.Execute(null);
+        Assert.Equal(["2h ago", "from an older PC"], shell.DrawerInbox.Chats.Select(chat => chat.TimeLabel));
+        Assert.Equal(1, refreshed);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
+    [InlineData(320)]
+    [InlineData(984)]
+    public Task DrawerBellOpensTheAllProjectInboxAndFollowsItWithoutMovingTheList(double width) =>
+        RunUiAsync(width, async (shell, view, window) =>
+        {
+            shell.IsNavigationOpen = true;
+            var waiting = new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), Title = "Review", IsWaiting = true, Meta = "Which build?" };
+            var reply = new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), Title = "Travel", Meta = "Trip" };
+            var original = shell.Chat.ChatId;
+            var bell = Required<Button>(view, "DrawerInboxButton");
+            Assert.False(bell.IsVisible);
+            shell.ChatList.Apply(new RemoteChatPage
+            {
+                Inbox = new(1, 2, [waiting, reply]),
+                Groups = [new RemoteChatGroup { Label = "Pinned", Chats = [new RemoteChat { Id = original, Title = "First", IsPinned = true }] }]
+            });
+            await Task.Delay(280);
+            PumpFrame(window);
+            var list = Required<ItemsControl>(view, "DrawerChatGroups");
+            var origin = list.TranslatePoint(default, window);
+            Assert.DoesNotContain(list.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Pinned");
+            Assert.True(Required<Button>(list, "ChatPinButton").IsEffectivelyVisible);
+            Assert.True(bell.Bounds.Height >= 48 && bell.Bounds.Width >= 48);
+            Assert.False(Required<StackPanel>(bell, "NotificationActivity").IsEffectivelyVisible);
+            Assert.Equal("1 needs you", Required<TextBlock>(bell, "UnreadSummaryLabel").Text);
+            Assert.Contains("pending", Required<Border>(bell, "NotificationStatusDot").Classes);
+            TouchTap(window, HitPoint(window, bell, null));
+            await Task.Delay(280);
+            PumpFrame(window);
+            var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
+            Assert.True(sheet.IsPresented);
+            Assert.False(Required<Button>(sheet, "InboxPauseAllButton").IsEffectivelyVisible);
+            Assert.False(Required<Button>(sheet, "InboxResumeAllButton").IsEffectivelyVisible);
+            Assert.False(shell.CanDragDrawer);
+            Assert.Equal(origin, list.TranslatePoint(default, window));
+            var surface = Required<Border>(sheet, "PART_Sheet");
+            var bounds = new Rect(surface.Bounds.Size).TransformToAABB(surface.TransformToVisual(view)!.Value);
+            if (shell.CanDockDrawer)
+                Assert.True(bounds.Left >= shell.DrawerWidth);
+            else
+                Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
+            var rows = Required<ItemsControl>(sheet, "NotificationList");
+            Assert.Equal([waiting.ChatId, reply.ChatId], rows.Items.Cast<LaunchpadChatItem>().Select(c => c.ChatId));
+            shell.GoBackCommand.Execute(null);
+            Assert.False(shell.IsNeedsYouSheetOpen);
+            Assert.True(shell.IsNavigationOpen);
+            Assert.Equal(original, shell.Chat.ChatId);
+            await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(40));
+
+            shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 1, [reply]) });
+            shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true });
+            PumpFrame(window);
+            Assert.Equal("1 unread", Required<TextBlock>(bell, "UnreadSummaryLabel").Text);
+            TouchTap(window, HitPoint(window, bell, null));
+            await Task.Delay(280);
+            PumpFrame(window);
+            var choice = Assert.Single(rows.GetVisualDescendants().OfType<Button>());
+            Assert.True(choice.Bounds.Height >= 48);
+            TouchTap(window, HitPoint(window, choice, null));
+            Assert.False(shell.IsNeedsYouSheetOpen);
+            Assert.Equal(reply.ChatId, shell.Chat.ChatId);
+        });
+
+    [Fact]
+    public Task DrawerActivityActionsAreTouchReachableAndSendExplicitPauseIntent() =>
+        RunUiAsync(320, async (shell, view, window) =>
+        {
+            await using var desktop = new FakeLumiDesktop
+            {
+                CommandResultFactory = _ => new RemoteCommandResult { Error = "Could not change chat state." }
+            };
+            desktop.Capabilities.Add(RemoteProtocol.Capabilities.BulkChatPauseV1);
+            desktop.Start();
+            await PairAsync(shell, desktop);
+            shell.IsNavigationOpen = true;
+            shell.ChatList.ApplyLive(new RemoteChatPage
+            {
+                IsPatch = true, Inbox = new(0, 0, []) { RunningCount = 2, PausedCount = 1 }
+            });
+            await Task.Delay(280);
+            PumpFrame(window);
+            var bell = Required<Button>(view, "DrawerInboxButton");
+            Assert.True(Required<StackPanel>(bell, "NotificationActivity").IsEffectivelyVisible);
+            Assert.Equal("2", Required<TextBlock>(bell, "NotificationActivityCount").Text);
+            Assert.Contains("2 active · 1 paused", AutomationProperties.GetName(bell));
+            TouchTap(window, HitPoint(window, bell, null));
+            // The first rendered frame starts the slide. Hit-test once the handle has reached its resting place.
+            PumpFrame(window);
+            await Task.Delay(StrataBottomSheet.OpenDuration + TimeSpan.FromMilliseconds(40));
+            PumpFrame(window);
+            var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
+            Assert.False(Required<TextBlock>(sheet, "NotificationEmpty").IsEffectivelyVisible);
+            Assert.Equal("2", Required<TextBlock>(sheet, "InboxPauseAllCount").Text);
+            Assert.Equal("1", Required<TextBlock>(sheet, "InboxResumeAllCount").Text);
+            foreach (var name in new[] { "InboxPauseAllButton", "InboxResumeAllButton" })
+            {
+                var button = Required<Button>(sheet, name);
+                Assert.True(button.Bounds.Width >= 48 && button.Bounds.Height >= 48);
+                TouchTap(window, HitPoint(window, button, null));
+                await (name == "InboxPauseAllButton" ? shell.PauseAllChatsCommand : shell.ResumeAllChatsCommand).ExecutionTask!
+                    .WaitAsync(TimeSpan.FromSeconds(5));
+                PumpFrame(window);
+                Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(),
+                    text => text.IsEffectivelyVisible && text.Text == "Could not change chat state.");
+            }
+            Assert.Equal([true, false], desktop.ReceivedCommands
+                .Where(command => command.Action == RemoteProtocol.Actions.SetAllChatsPaused)
+                .Select(command => command.GetBool("paused")));
+
+            var resume = Required<Button>(view, "InboxResumeAllButton");
+            var splitWidth = resume.Bounds.Width;
+            shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 0, []) { PausedCount = 3 } });
+            PumpFrame(window);
+            Assert.Equal("3", Required<TextBlock>(bell, "NotificationActivityCount").Text);
+            Assert.Equal("3", Required<TextBlock>(resume, "InboxResumeAllCount").Text);
+            Assert.False(Required<Button>(view, "InboxPauseAllButton").IsEffectivelyVisible);
+            Assert.True(resume.Bounds.Width > splitWidth);
+        });
+
+#if DEBUG
+    [Theory]
+    [InlineData(360)]
+    [InlineData(984)]
+    public Task ChatFiltersAreTouchReachableAndCombineWithoutChangingTheOpenChat(double width) =>
+        RunUiAsync(width, async (shell, view, window) =>
+        {
+            shell.IsNavigationOpen = true;
+            var current = shell.Chat.ChatId;
+            await Task.Delay(260);
+            PumpFrame(window);
+            Tap(window, Required<Button>(view, "DrawerProjectButton"));
+            await Task.Delay(290);
+            PumpFrame(window);
+            var sheet = Required<StrataBottomSheet>(view, "ProjectPickerSheet");
+            var surface = Required<Border>(sheet, "PART_Sheet");
+            var bounds = new Rect(surface.Bounds.Size).TransformToAABB(surface.TransformToVisual(view)!.Value);
+            if (width == 984)
+            {
+                Assert.True(bounds.Left >= shell.DrawerWidth);
+                Assert.InRange(bounds.Width, 500, 560);
+                Assert.True(bounds.Top >= shell.SafeAreaSheetMargin.Top - 1);
+            }
+            else
+            {
+                Assert.Equal(shell.SafeAreaSheetMargin.Left, bounds.Left, 1);
+                Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
+            }
+            var tags = Required<WrapPanel>(view, "ShelfTagFilters");
+            var states = Required<Avalonia.Controls.Primitives.UniformGrid>(view, "ShelfStatusFilters");
+            Avalonia.Controls.Primitives.ToggleButton Choice(Panel host, string label) =>
+                host.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                    .Single(b => b.Tag is ChatFilterOption choice && choice.Name == label);
+            void Pick(Button button)
+            {
+                Assert.True(button.Bounds.Height >= 48 && button.Bounds.Width >= 48, $"{button} {button.Bounds}");
+                button.BringIntoView();
+                PumpFrame(window);
+                TouchTap(window, HitPoint(window, button, null));
+                PumpFrame(window);
+            }
+
+            var search = Required<TextBox>(view, "ProjectFilterSearchBox");
+            // A phone's keyboard covers half the choices, so it waits until the search is tapped.
+            Assert.False(search.IsFocused);
+            Assert.Equal(width == 984 ? "Search projects and tags…" : "Search…", search.PlaceholderText);
+            search.Text = "rev";
+            PumpFrame(window);
+            Assert.Empty(Required<ItemsControl>(view, "ProjectFilterResults").Items);
+            Assert.True(Required<Button>(view, "ShelfClearSearchButton").IsEffectivelyVisible);
+            Pick(Choice(tags, "Review"));
+            Assert.Equal("", search.Text);
+            Assert.False(search.IsFocused);
+            Pick(Choice(tags, "Bug"));
+            Assert.Equal(2, tags.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>().Count(tag => tag.IsChecked == true));
+            var working = Choice(states, "Working");
+            Assert.Contains("· 1", AutomationProperties.GetName(working));
+            Pick(working);
+            Assert.False(shell.DraftGroupByStatus);
+            Pick(Required<ToggleSwitch>(view, "GroupByStatusToggleButton"));
+            Assert.True(shell.IsProjectPickerOpen);
+            Assert.False(shell.ChatList.HasChatFilters);
+            Assert.Equal("Show 1 chat", shell.ShowFilteredChatsLabel);
+            Pick(Required<Button>(view, "ShowFilteredChatsButton"));
+            Assert.False(shell.IsProjectPickerOpen);
+            Assert.Equal(current, shell.Chat.ChatId);
+            var group = Assert.Single(shell.ChatList.Groups);
+            Assert.Equal("Working", group.Label);
+            Assert.Equal("Mobile glass redesign", Assert.Single(group.Chats).Title);
+            Assert.Equal("Review · Bug · Working", shell.ChatScopeDescription);
+            Assert.NotNull(shell.ChatList.CompanionChat);
+            await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
+            PumpFrame(window);
+            Assert.Equal("+2", Required<TextBlock>(view, "DrawerProjectMeta").Text);
+            var clear = Required<Button>(view, "DrawerClearScopeButton");
+            Assert.True(clear.Bounds.Width >= 48 && clear.Bounds.Height >= 48);
+            TouchTap(window, HitPoint(window, clear, null));
+            Assert.Equal("All chats", shell.ProjectSwitcherTitle);
+            Assert.Equal(current, shell.Chat.ChatId);
+        }, setup: DesignPreview.Apply);
+
+    [Fact]
+    public Task ShortDrawerShowsSearchMatchesAndNewResultsEvenAfterScrollingToTheEnd() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            window.Height = 374;
+            shell.IsNavigationOpen = true;
+            await Task.Delay(260);
+            PumpFrame(window);
+            var history = Required<ScrollViewer>(view, "DrawerScroll");
+            history.ScrollToEnd();
+            PumpFrame(window);
+            Assert.True(history.Offset.Y > 0);
+
+            Tap(window, Required<Button>(view, "DrawerProjectButton"));
+            await Task.Delay(290);
+            PumpFrame(window);
+            var choices = Required<ScrollViewer>(view, "ShelfFiltersScroller");
+            choices.ScrollToEnd();
+            PumpFrame(window);
+            Assert.True(choices.Offset.Y > 0);
+            Required<TextBox>(view, "ProjectFilterSearchBox").Text = "fluent";
+            PumpFrame(window);
+
+            var project = Assert.Single(Required<ItemsControl>(view, "ProjectFilterResults")
+                .GetVisualDescendants().OfType<Button>());
+            Tap(window, project);
+            await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
+            PumpFrame(window);
+            Assert.Equal("Fluent Search", shell.ActiveProject);
+            Assert.Equal(0, history.Offset.Y);
+            Assert.NotEmpty(shell.ChatList.Groups);
+        }, setup: DesignPreview.Apply);
+#endif
+
+    [Fact]
+    public Task NeedsYouStaysOnTheConversationSideOfTheHingeWhenTheListIsCollapsed() =>
+        RunUiAsync(884, async (shell, view, window) =>
+        {
+            view.Posture = FoldPosture.BookVerticalHinge;
+            view.HingeSize = 24;
+            view.HingePosition = 430;
+            shell.IsSidebarCollapsed = true;
+            shell.Chat.Reset(Guid.Empty, "New chat");
+            shell.ApplyNewChatExperience(new RemoteNewChatExperience
+            {
+                NeedsYou = "1 chat needs you",
+                NeedsYouChats = [new() { ChatId = Guid.NewGuid(), Title = "Review" }]
+            });
+            await Task.Delay(280);
+            PumpFrame(window);
+            Assert.False(shell.IsDrawerDocked);
+            Tap(window, Required<Button>(view, "WelcomeNeedsYou"));
+            await Task.Delay(280);
+            PumpFrame(window);
+            var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
+            Assert.True(sheet.IsPresented);
+            var surface = Required<Border>(sheet, "PART_Sheet");
+            var bounds = new Rect(surface.Bounds.Size).TransformToAABB(surface.TransformToVisual(view)!.Value);
+            Assert.InRange(bounds.Left, 454, view.Bounds.Width - surface.Bounds.Width);
+        });
+
     [Fact]
     public Task ProjectPickerKeepsLargeCatalogsVirtualizedAndAvoidsTheBookHinge() =>
         RunUiAsync(884, async (shell, view, window) =>
@@ -595,10 +976,16 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
             var sheet = Required<StrataBottomSheet>(view, "ProjectPickerSheet");
             var surface = Required<Border>(sheet, "PART_Sheet");
-            Assert.True(surface.TranslatePoint(new Point(surface.Bounds.Width, 0), view)!.Value.X <= 430);
-            var list = Required<ItemsControl>(sheet, "ProjectPickerList");
+            Assert.True(surface.TranslatePoint(default, view)!.Value.X >= 430 + 24);
+            Assert.True(surface.TranslatePoint(new Point(surface.Bounds.Width, 0), view)!.Value.X <= view.Bounds.Width);
+            var list = Required<ItemsControl>(sheet, "ProjectFilterResults");
             var realized = list.GetVisualDescendants().OfType<Button>().Count();
             Assert.InRange(realized, 1, 40);
+            Assert.False(Required<Button>(sheet, "ShowFilteredChatsButton").IsEffectivelyVisible);
+            Required<TextBox>(sheet, "ProjectFilterSearchBox").Text = "399";
+            Pump(window);
+            var result = Assert.Single(list.GetVisualDescendants().OfType<Button>());
+            Assert.Equal("Project 399", Assert.IsType<ChatFilterOption>(result.Tag).Name);
             Assert.True(shell.IsModalSheetPresented);
             shell.GoBackCommand.Execute(null);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
@@ -633,9 +1020,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.True(shell.IsProjectPickerOpen);
             Assert.True(shell.CanGoBack);
             Assert.False(shell.CanDragDrawer);
-            var list = Required<ItemsControl>(view, "ProjectPickerList");
+            var list = Required<ItemsControl>(view, "ProjectFilterResults");
             Button ProjectRow() => list.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext == shell.Projects[0]);
+                .Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, ProjectRow());
             Assert.False(shell.IsProjectPickerOpen);
             Assert.True(shell.IsNavigationOpen);
@@ -647,9 +1034,15 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, pickerButton);
             await Task.Delay(260);
             Pump(window);
+            // As on the desktop, the chosen project again takes it back.
             Tap(window, ProjectRow());
-            Assert.Equal(shell.Projects[0].Id, shell.ActiveProjectId);
+            Assert.Null(shell.ActiveProjectId);
             Assert.False(shell.IsProjectPickerOpen);
+            await Task.Delay(240);
+            Tap(window, pickerButton);
+            await Task.Delay(260);
+            Pump(window);
+            Tap(window, ProjectRow());
 
             await Task.Delay(240);
             Tap(window, pickerButton);
@@ -673,7 +1066,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, pickerButton);
             await Task.Delay(260);
             Pump(window);
-            Tap(window, Required<Button>(view, "AllProjectsButton"));
+            Tap(window, Required<Button>(view, "ShelfClearAllButton"));
             Assert.Null(shell.ActiveProjectId);
             Assert.Null(shell.ChatList.ProjectFilterId);
             Assert.Null(shell.Chat.ProjectValue);
@@ -695,9 +1088,10 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "DrawerProjectButton"));
             await Task.Delay(260);
             Pump(window);
-            Assert.Empty(Required<ItemsControl>(view, "ProjectPickerList")
+            Assert.Empty(Required<ItemsControl>(view, "ProjectFilterResults")
                 .GetVisualDescendants().OfType<Button>());
-            Tap(window, Required<Button>(view, "AllProjectsButton"));
+            Assert.False(Required<Button>(view, "ShelfClearAllButton").IsEffectivelyVisible);
+            shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsProjectPickerOpen);
             Assert.Equal("All chats", shell.ProjectSwitcherTitle);
             shell.OpenProjectPickerCommand.Execute(null);
@@ -1221,9 +1615,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             await Task.Delay(260);
             PumpFrame(window);
-            Assert.Contains("selected", Required<Button>(view, "AllProjectsButton").Classes);
-            var project = Required<ItemsControl>(view, "ProjectPickerList").GetVisualDescendants()
-                .OfType<Button>().Single(button => button.DataContext == shell.Projects[0]);
+            var project = Required<ItemsControl>(view, "ProjectFilterResults").GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, project);
             Assert.Equal(shell.Projects[0].Id, shell.ActiveProjectId);
             Assert.False(shell.IsProjectPickerOpen);
@@ -1414,6 +1807,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
             Assert.Equal(26, sheets.Length);
+            Assert.Contains(sheets, sheet => sheet.Name == "RunningSheet");
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
@@ -1422,6 +1816,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Contains(sheets, sheet => sheet.Name == "ChatDefaultSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "NotificationsPromptSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "WebAppInstallSheet");
+            Assert.Contains(sheets, sheet => sheet.Name == "KeepChatsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadSetupSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "LaunchpadNeedsYouSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "CompanionCardSheet");
@@ -1435,8 +1830,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 PumpFrame(window);
                 await Task.Delay(260);
                 PumpFrame(window);
-                // Beside a two-pane chat the plan, sources and activity are a side panel with margins of their own.
-                Assert.Equal(sheet.Name == "ProjectPickerSheet" ? shell.ProjectPickerSheetMargin
+                // Beside a two-pane chat the plan and sources are a side panel with margins of their own.
+                Assert.Equal(sheet.Name is "ProjectPickerSheet" or "LaunchpadNeedsYouSheet" ? shell.ProjectPickerSheetMargin
                     : sheet.Classes.Contains("side-panel") ? shell.SidePanelSheetMargin
                     : shell.SafeAreaSheetMargin, sheet.SheetMargin);
                 var surface = Required<Border>(sheet, "PART_Sheet");
@@ -1445,16 +1840,21 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(bounds.Left >= sheet.SheetMargin.Left - 0.1, sheet.Name);
                 Assert.True(bounds.Right <= sheet.Bounds.Width - sheet.SheetMargin.Right + 0.1, sheet.Name);
                 Assert.True(bounds.Top >= sheet.SheetMargin.Top - 0.1, sheet.Name);
-                Assert.Equal(sheet.Bounds.Height - sheet.SheetMargin.Bottom, bounds.Bottom, precision: 1);
+                Assert.True(bounds.Bottom <= sheet.Bounds.Height - sheet.SheetMargin.Bottom + 0.1, sheet.Name);
+                if (sheet.Name is "ProjectPickerSheet" or "LaunchpadNeedsYouSheet" && shell.IsDrawerDocked)
+                    Assert.Equal(sheet.SheetMargin.Top, bounds.Top, precision: 1);
+                else
+                    Assert.Equal(sheet.Bounds.Height - sheet.SheetMargin.Bottom, bounds.Bottom, precision: 1);
                 Assert.InRange(surface.Bounds.Width, 1, 560);
                 // A panel beside the chat shares its islands' curve; a sheet keeps its own.
                 Assert.Equal(new CornerRadius(sheet.Classes.Contains("side-panel") ? 24 : 28), surface.CornerRadius);
                 Assert.Equal(new Thickness(1), surface.BorderThickness);
-                Assert.True(Required<Border>(sheet, "PART_Handle").Bounds.Height >= 48);
+                var handle = Required<Border>(sheet, "PART_Handle");
+                Assert.True(handle.Bounds.Height >= 48, $"{sheet.Name} handle: {handle.Bounds}, sheet open: {sheet.IsOpen}");
                 Assert.Equal(sheet.Bounds.Size, scrim.Bounds.Size);
                 var close = Required<Button>(sheet, "PART_CloseButton");
-                Assert.True(close.IsEffectivelyVisible);
-                Assert.True(close.Bounds.Width >= 48 && close.Bounds.Height >= 48);
+                Assert.True(close.IsEffectivelyVisible, $"{sheet.Name} close button is hidden, sheet open: {sheet.IsOpen}");
+                Assert.True(close.Bounds.Width >= 48 && close.Bounds.Height >= 48, $"{sheet.Name} close: {close.Bounds}");
                 Assert.Equal("Close", AutomationProperties.GetName(close));
                 // Glass belongs to the popup only: the frost matches the sheet, not the screen.
                 var backdrop = Required<StrataBackdropBlur>(sheet, "PART_Backdrop");
@@ -2208,7 +2608,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
 
             var controls = new List<Control>
             {
-                Required<Button>(view, "DrawerSearchButton"),
+                Required<TextBlock>(view, "DrawerTitle"),
                 Required<Button>(view, "MenuButton"),
                 Required<Button>(view, "HeaderDetailsButton"),
                 // New chat is the top right of the chat's bar in every layout.
@@ -2257,14 +2657,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var sendSurface = Required<Border>(send, "PART_Surface");
             Assert.Equal(38, sendSurface.Bounds.Width, precision: 1);
             Assert.Equal(48, send.Bounds.Width, precision: 1);
-            var foreground = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(send.Foreground).Color;
-            foreach (var name in new[] { "PART_SendIcon", "PART_StopIcon" })
-                Assert.Equal(foreground, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(
-                    Required<Avalonia.Controls.Shapes.Path>(send, name).Fill).Color);
-            // The desktop's orb: its line glyphs, and while Lumi works a dark disc with a stop square
-            // ringed by a breath that hugs the disc rather than the whole target.
-            Assert.True(Required<Panel>(send, "PART_OrbGlyphs").IsEffectivelyVisible);
-            Assert.False(Required<Viewbox>(send, "PART_SendGlyphs").IsEffectivelyVisible);
+            // While Lumi works, a quiet disc with a stop square, ringed by a breath that hugs the disc rather than the
+            // whole target.
             Assert.True(Required<Border>(send, "PART_OrbStopIcon").IsEffectivelyVisible);
             var halo = Required<Border>(composer, "PART_SendHalo");
             Assert.True(halo.IsEffectivelyVisible);
@@ -2392,6 +2786,32 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         });
 
     [Fact]
+    public Task SendStaysQuietUntilThePcConfirmsTheChatAndLeavesTheKeyboardOpen() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            var composer = Required<StrataChatComposer>(view, "Composer");
+            var editor = Assert.IsType<NativeComposerEditorHost>(composer.EditorContent);
+            shell.Chat.IsConfirmingTranscript = true;
+            shell.Chat.PromptText = "Book the tram";
+            editor.FocusAtEnd();
+            await Task.Delay(340);
+            PumpFrame(window);
+            var send = Required<Button>(composer, "PART_SendButton");
+            var disc = Required<Border>(send, "PART_Surface");
+            Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(disc.Background);
+
+            Tap(window, send);
+            Assert.True(editor.IsInputFocused);
+            Assert.Equal("Book the tram", shell.Chat.PromptText);
+            Assert.Null(shell.Chat.SendCommand.ExecutionTask);
+
+            shell.Chat.IsConfirmingTranscript = false;
+            await Task.Delay(340);
+            PumpFrame(window);
+            Assert.IsAssignableFrom<Avalonia.Media.IGradientBrush>(disc.Background);
+        }, nativeFactory: new FocusEditorFactory());
+
+    [Fact]
     public Task FirstSendFromBlankChatBlursNativeEditorBeforeCreatedChatArrives() =>
         RunUiAsync(360, async (shell, view, window) =>
         {
@@ -2415,16 +2835,19 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var editor = Assert.IsType<NativeComposerEditorHost>(composer.EditorContent);
             shell.Chat.PromptText = "Start a new conversation";
             editor.FocusAtEnd();
+            editor.SetContentHeightFromNative(108);
             await Task.Delay(340);
             Pump(window);
             Assert.Equal(Guid.Empty, shell.Chat.ChatId);
             Assert.True(editor.IsInputFocused);
+            Assert.Equal(108, editor.Height);
 
             try
             {
                 Tap(window, Required<Button>(composer, "PART_SendButton"));
                 Assert.False(editor.IsInputFocused);
                 Assert.True(composer.IsCompact);
+                Assert.Equal(NativeComposerEditorHost.MinimumEditorHeight, editor.Height);
                 var command = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Assert.True(command.GetBool("newChat"));
                 Assert.Null(command.Get("chatId"));
@@ -3031,6 +3454,27 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
     }
 
     [Fact]
+    public void ThereAreNoChatsOnlyOnceThePcHasSaidSo()
+    {
+        using var list = new ChatListViewModel(new PageSink());
+        Assert.False(list.ShowEmptyState);
+        list.Apply(new RemoteChatPage());
+        Assert.True(list.ShowEmptyState);
+
+        // Another PC's chats aren't known until it answers either, also for what follows the rows as they go.
+        bool? knownAsTheyWent = null;
+        list.Rebuilt += Note;
+        list.Clear();
+        list.Rebuilt -= Note;
+        Assert.False(knownAsTheyWent);
+        Assert.False(list.ShowEmptyState);
+        list.Apply(new RemoteChatPage());
+        Assert.True(list.ShowEmptyState);
+
+        void Note() => knownAsTheyWent = list.HasFirstPage;
+    }
+
+    [Fact]
     public async Task SearchAcknowledgesTypingBeforeDebounceAndSeparatesNoResultsFromAnEmptyLibrary()
     {
         var sink = new PageSink
@@ -3292,7 +3736,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
 
             var topBar = Required<Grid>(view, "TopBar");
-            Assert.Equal(3, topBar.GetVisualDescendants().OfType<Button>().Count());
+            Assert.Equal(["MenuButton", "HeaderDetailsButton", "NewChatButton"],
+                topBar.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible)
+                    .Select(button => button.Name));
             var details = Required<Button>(view, "HeaderDetailsButton");
             // The title pill takes the bar between back and New chat.
             Assert.InRange(details.Bounds.Width, 48, width - 140);
@@ -3671,7 +4117,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         {
             await RunUiAsync(360, async (shell, view, window) =>
             {
-                shell.Chat.ApplyTranscript(new RemoteTranscript
+                var transcript = new RemoteTranscript
                 {
                     ChatId = shell.Chat.ChatId, Revision = 1,
                     TotalRawMessageCount = 1, WindowEndMessageIndex = 1,
@@ -3688,7 +4134,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                             }
                         }]
                     }]
-                });
+                };
+                shell.Chat.ApplyTranscript(transcript);
                 Pump(window);
                 var card = view.GetVisualDescendants().OfType<StrataQuestionCard>().Single();
                 var input = Required<TextBox>(card, "PART_FreeTextBox");
@@ -3719,6 +4166,26 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.False(signaledSafety);
                 signaledSafety = null;
                 Tap(window, option);
+                Assert.True(shell.CanApplyWebAppUpdate);
+                Assert.True(signaledSafety);
+
+                input.Text = "Unsubmitted when the desktop stopped the question";
+                Pump(window);
+                var presence = view.GetVisualDescendants().OfType<StrataPresence>().Single();
+                Assert.Equal(PresenceState.Attention, presence.State);
+                Assert.False(shell.CanApplyWebAppUpdate);
+                signaledSafety = null;
+                transcript.Turns[0].Items[0].Status = "Expired";
+                transcript.Revision++;
+                shell.Chat.ApplyTranscript(transcript);
+                Pump(window);
+                Assert.True(card.IsExpired);
+                Assert.False(card.IsAnswered);
+                Assert.False(input.IsEnabled);
+                Assert.False(Required<Button>(card, "PART_FreeTextSubmit").IsEnabled);
+                Assert.All(card.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("question-option")),
+                    button => Assert.False(button.IsEnabled));
+                Assert.NotEqual(PresenceState.Attention, presence.State);
                 Assert.True(shell.CanApplyWebAppUpdate);
                 Assert.True(signaledSafety);
             });
@@ -3795,13 +4262,20 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             else
             {
                 question.IsAnswered = true;
-                question.Answer = expected;
+                question.Answer = $"User answered: {expected}";
                 transcript.Revision = 2;
                 shell.Chat.ApplyTranscript(transcript);
                 Pump(window);
             }
 
             Assert.True(item.IsAnswered);
+            if (answerKind == "desktop")
+            {
+                var rows = card.GetVisualDescendants().OfType<Button>()
+                    .Where(b => b.Classes.Contains("question-option")).ToList();
+                Assert.Equal(question.Options, rows.Select(b => (string)b.Tag!));
+                Assert.Equal(expected, Assert.Single(rows, b => b.Classes.Contains("selected")).Tag);
+            }
             Assert.Equal(expected, item.Answer);
             Assert.True(Required<DockPanel>(card, "PART_AnsweredRow").IsEffectivelyVisible);
             Assert.Equal(expected, Required<TextBlock>(card, "PART_AnswerText").Text);
@@ -3816,6 +4290,75 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal(expected, Required<TextBlock>(restored, "PART_AnswerText").Text);
             Assert.True(Required<DockPanel>(restored, "PART_AnsweredRow").IsEffectivelyVisible);
             Assert.False(Required<StackPanel>(restored, "PART_Body").IsEffectivelyVisible);
+        });
+
+    [Fact]
+    public Task RequestsShownBeforeTheDesktopConfirmsTheChatAreAnsweredOnlyOnceItDoes() =>
+        RunUiAsync(390, async (shell, view, window) =>
+        {
+            RemoteTranscriptItem Question(string id, bool answered) => new()
+            {
+                Id = $"{id}-row", Kind = RemoteProtocol.ItemKinds.Question,
+                Question = new RemoteQuestion
+                {
+                    QuestionId = id, Text = "Which option?", Options = ["First", "Second"],
+                    IsAnswered = answered, Answer = answered ? "First" : null
+                }
+            };
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, Revision = 1,
+                TotalRawMessageCount = 1, WindowEndMessageIndex = 1,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "requests-turn",
+                    Items =
+                    [
+                        Question("answered", answered: true),
+                        Question("open", answered: false),
+                        new RemoteTranscriptItem
+                        {
+                            Id = "input", Kind = RemoteProtocol.ItemKinds.Input,
+                            InputRequest = new() { Kind = "form", Status = "Waiting",
+                                Definition = """{"id":"form","title":"Form","fields":[{"id":"name","label":"Name"}]}""" }
+                        }
+                    ]
+                }]
+            });
+            // As an open shows the read made while the chat's subscription is on its way.
+            shell.Chat.IsConfirmingTranscript = true;
+            Pump(window);
+            await Task.Delay(80);
+            Pump(window);
+            var cards = view.GetVisualDescendants().OfType<StrataQuestionCard>().ToArray();
+            var answered = cards.Single(card => card.DataContext is QuestionItemViewModel { QuestionId: "answered" });
+            var open = cards.Single(card => card.DataContext is QuestionItemViewModel { QuestionId: "open" });
+            var item = Assert.IsType<QuestionItemViewModel>(open.DataContext);
+            var form = view.GetVisualDescendants().OfType<StrataInteractiveBlock>().Single();
+            Button Option(string label) => open.GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Classes.Contains("question-option") && (string?)button.Tag == label);
+
+            Assert.True(answered.IsEnabled);
+            Assert.False(open.IsEnabled);
+            Assert.False(form.CanSubmit);
+            var second = Option("Second");
+            var point = second.TranslatePoint(new Point(second.Bounds.Width / 2, second.Bounds.Height / 2), window);
+            Assert.NotNull(point);
+            // The tap lands on the option itself, which is disabled rather than covered.
+            var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point.Value, enabledElementsOnly: false));
+            Assert.True(ReferenceEquals(hit, second) || hit.GetVisualAncestors().Contains(second));
+            window.MouseDown(point.Value, MouseButton.Left);
+            window.MouseUp(point.Value, MouseButton.Left);
+            Pump(window);
+            Assert.False(item.IsAnswered);
+
+            shell.Chat.IsConfirmingTranscript = false;
+            Pump(window);
+            Assert.True(open.IsEnabled);
+            Assert.True(form.CanSubmit);
+            Tap(window, Option("Second"));
+            Assert.True(item.IsAnswered);
+            Assert.Equal("Second", item.Answer);
         });
 
     [Fact]
@@ -3917,6 +4460,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                     .Single(card => card.Classes.Contains("transcript-file"));
                 try
                 {
+                    // An update also waits for the PC to answer which chat was opened.
+                    for (var waited = 0; waited < 2000 && !shell.CanApplyWebAppUpdate; waited += 20)
+                    {
+                        await Task.Delay(20);
+                        Pump(window);
+                    }
                     Assert.True(shell.CanApplyWebAppUpdate);
                     // The chip opens the file's preview, which fetches the file at once.
                     file.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(
@@ -4051,6 +4600,87 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             return Task.CompletedTask;
         });
 
+    [Theory]
+    [InlineData(360, false)]
+    [InlineData(884, true)]
+    public Task BackToMessage_TouchLandsTheCurrentPromptWithoutRepinning(double width, bool companion) =>
+        RunUiAsync(width, (shell, view, window) =>
+        {
+            shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, IsCompanion = companion, IsLatestWindow = true,
+                Turns = [new RemoteTranscriptTurn
+                {
+                    Id = "earlier",
+                    Items = [new() { Id = "previous", Kind = RemoteProtocol.ItemKinds.User, Text = "First question" },
+                             new() { Id = "short", Kind = RemoteProtocol.ItemKinds.Assistant, Text = "Earlier answer" }]
+                }, new RemoteTranscriptTurn
+                {
+                    Id = "current",
+                    Items = [new() { Id = "prompt", Kind = RemoteProtocol.ItemKinds.User, Text = "Tell me more" },
+                             new() { Id = "long", Kind = RemoteProtocol.ItemKinds.Assistant,
+                                 Text = string.Join("\n\n", Enumerable.Repeat("A paragraph of the long reply.", 65)) }]
+                }]
+            });
+            var chat = Required<StrataChatShell>(view, "ChatShell");
+            var scroll = chat.TranscriptScrollViewer!;
+            var button = Required<Button>(view, "BackToMessageButton");
+            var frost = Required<Panel>(view, "TopEdgeMaterial");
+            chat.JumpToLatest();
+            PumpFrame(window);
+            Assert.False(button.IsVisible);
+            var restingFrost = frost.Bounds.Height;
+            var readingLine = chat.ReadingLineInset;
+
+            var center = scroll.TranslatePoint(new Rect(scroll.Bounds.Size).Center, window)!.Value;
+            Touch(window, [center, center + new Vector(0, 40), center + new Vector(0, 110)]);
+            PumpFrame(window);
+            Assert.True(button.IsEffectivelyVisible);
+            Assert.True(button.Bounds.Height >= 48);
+            Assert.Equal(readingLine, chat.ReadingLineInset);
+            Assert.True(frost.Bounds.Height >= button.Bounds.Bottom);
+            var point = AssertReaches(window, button, new Rect(button.Bounds.Size).Center);
+            // A drag isn't a tap. A tap while the transcript is still gliding ends that fling.
+            Touch(window, [point, point + new Vector(1, 14)], at: 3000);
+            Assert.True(button.IsVisible);
+            TouchTap(window, point, at: 5000);
+            PumpFrame(window);
+
+            Assert.False(button.IsVisible);
+            Assert.Equal(restingFrost, frost.Bounds.Height);
+            Assert.False(chat.IsFollowingTail);
+            var turn = Required<ItemsControl>(view, "Transcript").ContainerFromIndex(1)!;
+            Assert.InRange(turn.TranslatePoint(default, scroll)!.Value.Y, chat.ReadingLineInset - 1, chat.ReadingLineInset + 1);
+            Assert.Contains(turn.GetVisualDescendants(), child => child is Control c && c.Classes.Contains("reply-flash"));
+
+            scroll.Offset = scroll.Offset.WithY(scroll.Offset.Y + 350);
+            PumpFrame(window);
+            Assert.False(button.IsVisible);
+            scroll.Offset = scroll.Offset.WithY(scroll.Offset.Y - 50);
+            PumpFrame(window);
+            Assert.True(button.IsVisible);
+
+            // A swipe beginning on the pill scrolls the reply, even when reversing hides the pill.
+            var before = scroll.Offset.Y;
+            point = AssertReaches(window, button, new Rect(button.Bounds.Size).Center);
+            Touch(window, [point, point + new Vector(0, 40), point + new Vector(0, 150)], at: 7000);
+            PumpFrame(window);
+            Assert.InRange(before - scroll.Offset.Y, 100, 190);
+            Assert.True(button.IsVisible);
+            before = scroll.Offset.Y;
+            Touch(window, [point, point - new Vector(0, 20), point - new Vector(0, 70)], at: 9000);
+            PumpFrame(window);
+            Assert.InRange(scroll.Offset.Y - before, 50, 90);
+            Assert.False(button.IsVisible);
+
+            scroll.Offset = scroll.Offset.WithY(scroll.Offset.Y - 30);
+            PumpFrame(window);
+            Assert.True(button.IsVisible);
+            shell.Chat.Reset(Guid.NewGuid(), "Another chat");
+            Assert.False(button.IsVisible);
+            return Task.CompletedTask;
+        });
+
     [Fact]
     public Task ReapplyingAnUnchangedTranscriptDoesNotInventUnreadContent() =>
         RunUiAsync(360, (shell, view, window) =>
@@ -4102,6 +4732,26 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.True(chatShell.HasNewContent);
             Assert.Equal(0, scroll.Offset.Y);
             return Task.CompletedTask;
+        });
+
+    [Fact]
+    public Task PickingAnotherChatUsesTheConversationEntranceInsteadOfTwoTransitions() =>
+        RunUiAsync(360, async (shell, view, window) =>
+        {
+            shell.IsDrawerOpen = true;
+            await Task.Delay(240);
+            PumpFrame(window);
+            var drawer = Required<StrataNavigationDrawer>(view, "NavDrawer");
+            Assert.Equal(1, drawer.Progress);
+
+            shell.OpenListedChatCommand.Execute(new ChatListItemViewModel(new RemoteChat
+            {
+                Id = Guid.NewGuid(), Title = "Another chat"
+            }));
+            Assert.Equal(0, drawer.Progress);
+            var surface = Required<Border>(view, "ChatTranscriptSideInset");
+            Assert.False(surface.IsHitTestVisible);
+            Assert.Equal(0, surface.Opacity);
         });
 
     [Fact]
@@ -4459,7 +5109,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var chat = new RemoteChat
             {
                 Id = shell.Chat.ChatId,
-                Title = "A long conversation title that must not draw over its actions"
+                Title = "Compare the outbound and return flights for our Lisbon weekend, including checked luggage, "
+                    + "airport transfers and the price of changing the return date",
+                ProjectName = "Travel", Tag = new RemoteChatTag(Guid.NewGuid(), "Review", "#A78BFA")
             };
             shell.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats = [chat] }]);
             shell.IsDrawerOpen = true;
@@ -4469,21 +5121,31 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var drawer = Required<MobileDrawerView>(view, "DrawerContent");
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetName(button)?.StartsWith("Actions for ") == true);
-            var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("drawer-conversation"));
+            var row = Assert.Single(Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>());
             Assert.True(row.Bounds.Width >= drawer.Bounds.Width - 26);
-            Assert.True(InputElement.GetIsHoldingEnabled(row));
-            var center = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
-            window.MouseDown(center, MouseButton.Left);
-            var held = (HoldingRoutedEventArgs)Activator.CreateInstance(
-                typeof(HoldingRoutedEventArgs),
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                binder: null, [HoldingState.Started, new Point(20, 20), PointerType.Touch, null], culture: null)!;
-            row.RaiseEvent(held);
-            window.MouseUp(center, MouseButton.Left);
+            var finger = window.TouchBegin(Middle(window, row));
+            await Task.Delay(700);
+            Pump(window);
+            window.TouchEnd(finger, Middle(window, row));
             await Task.Delay(320);
             Pump(window);
             Assert.True(shell.IsChatActionsOpen);
+            Assert.Equal(chat.Title, Required<TextBlock>(view, "ChatActionTitle").Text);
+            var details = Required<TextBlock>(view, "ChatActionScope");
+            Assert.True(details.IsEffectivelyVisible);
+            Assert.Equal("Travel · Review", details.Text);
+            Assert.DoesNotContain(details.TextLayout.TextLines, line => line.HasCollapsed);
+
+            chat.Title = "Lisbon flights";
+            chat.ProjectName = "Holiday";
+            chat.Tag = new RemoteChatTag(Guid.NewGuid(), "Idea", "#35C2A8");
+            shell.ChatList.ApplyLive(new RemoteChatPage
+            {
+                IsPatch = true, TotalCount = 1, Groups = [new RemoteChatGroup { Label = "Today", Chats = [chat] }]
+            });
+            Pump(window);
+            Assert.Equal(chat.Title, Required<TextBlock>(view, "ChatActionTitle").Text);
+            Assert.Equal("Holiday · Idea", details.Text);
 
             Tap(window, Required<Button>(view, "SheetRenameButton"));
             Pump(window);

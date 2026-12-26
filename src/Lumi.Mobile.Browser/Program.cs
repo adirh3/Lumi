@@ -7,6 +7,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
+using Lumi.Remote.Protocol;
 using System.Runtime.InteropServices.JavaScript;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -21,13 +22,17 @@ internal static class Program
             && url.Query.Split('&', '?').Contains("smoothness=1", StringComparer.Ordinal));
 #endif
         var entry = new Uri(args[0], UriKind.Absolute);
+        var invitation = entry.Fragment.StartsWith(RemoteProtocol.InvitationFragment, StringComparison.Ordinal)
+            ? entry.Fragment[RemoteProtocol.InvitationFragment.Length..] : null;
         var hostAssets = new Uri(entry, ".").AbsolutePath;
 #if LUMI_PWA_RENDER_WORKER
         BrowserRenderWorker.ConfigureSkia();
         var assets = args.Length > 1 ? new Uri(entry, args[1]).AbsoluteUri : hostAssets;
 #endif
-        await JSHost.ImportAsync("./browserHost.js", hostAssets + "browserHost.js");
-        await JSHost.ImportAsync("./pwaHost.js", hostAssets + "pwaHost.js");
+        await Task.WhenAll(
+            JSHost.ImportAsync("./browserHost.js", hostAssets + "browserHost.js"),
+            JSHost.ImportAsync("./pwaHost.js", hostAssets + "pwaHost.js"),
+            JSHost.ImportAsync(BrowserPhoneCopyStore.Module, hostAssets + "phoneCopyStore.js"));
         // The pre-runtime page and Strata/theme XAML must use the same startup language.
         Strings.Load(BrowserInterop.GetLanguage());
         var host = new BrowserHostEnvironment(BrowserInterop.GetOrigin());
@@ -39,6 +44,7 @@ internal static class Program
         MobilePlatformServices.MediaPreviewPlayer = new BrowserMediaPlayer();
         // A long press that selects words ticks where the browser can (Android's, not iOS's).
         MobilePlatformServices.LongPressFeedback = () => BrowserInterop.Vibrate(12);
+        MobilePlatformServices.IsMotionReduced = BrowserInterop.IsMotionReduced;
         MobilePlatformServices.TextInputOverlayPresenter = nativeTextInputOverlayPresenter;
         MobilePlatformServices.Notifications = new BrowserPhoneNotificationPlatform();
         MobilePlatformServices.PhotoCapture = new BrowserPhotoCapture();
@@ -54,6 +60,11 @@ internal static class Program
             if (BrowserInterop.NetworkMonitor.IsNetworkAvailable)
                 scriptFonts?.ResetRetryCooldowns();
         };
+        // Browser storage answers only later, so the phone's copy is opened before the app starts and is there for its
+        // first frame, as it is in the Android app.
+        var store = new BrowserMobileSettingsStore(host.FixedBaseUrl!);
+        var settings = store.Load();
+        var phoneCopy = await PhoneCopy.OpenAsync(store, settings);
         App.ShellFactory = () =>
         {
             Dispatcher.UIThread.UnhandledException += (_, error) =>
@@ -61,8 +72,6 @@ internal static class Program
                 if (!error.Handled)
                     BrowserInterop.ShowRuntimeRecovery();
             };
-            var store = new BrowserMobileSettingsStore(host.FixedBaseUrl!);
-            var settings = store.Load();
             var downloads = new BrowserRemoteDownloadStore();
             var client = new LumiRemoteClient(
                 settings.DeviceId,
@@ -75,10 +84,16 @@ internal static class Program
             var shell = new MobileShellViewModel(
                 client,
                 new BrowserDiscoveryClient(),
-                store)
+                store,
+                post: null,
+                connection: null,
+                phoneCopy)
             {
                 RecoverToChatList = entry.Query.Split('?', '&').Contains("lumi-home=1", StringComparer.Ordinal)
             };
+            if (!shell.IsPaired && invitation is not null)
+                shell.Connect.SetWebInvitation(invitation);
+            invitation = null;
             scriptFonts?.EnsureLoadedForLanguage(shell.Language);
             var lastTheme = (Theme: shell.Theme, Elevated: shell.UsesElevatedTopChrome);
             BrowserInterop.SetTheme(lastTheme.Theme.ToString(), lastTheme.Elevated);
@@ -125,7 +140,7 @@ internal static class Program
         };
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         if (smoothness)
-            App.ShellFactory = Mobile.Smoothness.MobileSmoothnessFixture.CreateShell;
+            App.ShellFactory = () => Mobile.Smoothness.MobileSmoothnessFixture.CreateShell(entry.Query);
 #endif
 
         await AppBuilder.Configure<App>()

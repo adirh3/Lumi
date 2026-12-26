@@ -18,14 +18,16 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 
 - **Streaming chat** — Real-time streamed responses with tool call visualization, reasoning display, and typing indicators
 - **Separate chat windows** — Open a chat in its own window from its title menu or the sidebar's right-click menu. Separate windows use the main window's glass chat surface and full header: title, context, running work, coding checkout and Workspace controls. An open browser follows the chat into its new window; one you closed stays closed. Rename, pin, tag and move the chat there; renaming and worktree-deletion choices stay in that window. Forking a chat or managing tags opens the main window.
-- **Result-first replies** — While Lumi works, its progress updates stay in view, without the answer's actions, model and time, and only finished tool steps compact between them. Once the answer arrives, the updates fold with the rest of the work (tool calls, loaded skills, answered questions, finished agents) into one "Worked for 1m 42s" row above it, where they read in a quieter gray, while a linked chat or a plan card stays in view; a turn that ends without an answer folds its work the same way but keeps its last update in view. Open the row to see every step in order: it glides open (unless animations are off), and long work scrolls inside a bounded area that builds its steps a screen ahead as you scroll, so even hours of work open at once; in-chat search and reply jumps open it for you. Lumi tells updates from answers using the model's own labels (GPT) or the tool calls a message started (other models), and older chats read the same evidence from their history: a message followed by tool calls or by a later message was an update, so a turn stopped mid-work never shows its last update as the answer
+- **Result-first replies** — While Lumi works, its two latest progress updates stay in view, without the answer's actions, model and time. Older updates and finished steps fold into **Earlier work**, even when you reopen a running chat. Once the answer arrives, the updates fold with the rest of the work (tool calls, loaded skills, answered questions, finished agents) into one "Worked for 1m 42s" row above it, where they read in a quieter gray, while a linked chat or a plan card stays in view; a turn that ends without an answer folds its work the same way but keeps its last update in view. Open the row to see every step in order: it glides open (unless animations are off), and long work scrolls inside a bounded area that builds its steps a screen ahead as you scroll, so even hours of work open at once; in-chat search and reply jumps open it for you. Lumi tells updates from answers using the model's own labels (GPT) or the tool calls a message started (other models), and older chats read the same evidence from their history: a message followed by tool calls or by a later message was an update, so a turn stopped mid-work never shows its last update as the answer
   You don’t have to stay in a chat for its work to fold. Reasoning closes when it finishes streaming, and a plan row Lumi held open closes when the turn ends. Background commands can stay visible past the answer and fold when they finish. Finishing work doesn't close details you opened to inspect.
 - **Reply actions** — A compact footer below each answer groups its model name with copy, Share prompt, reply, and a more-actions menu for formatted copying and branching. The quiet actions stay discoverable without moving the answer; hovering over its timestamp shows the full date, time, and UTC offset. Missing snippet models use the recorded model for that turn; genuinely missing historical metadata is marked "Model not recorded" rather than guessed from the current model picker
 - **Select and copy** — Drag across paragraphs, lists, tables, code and adjacent messages, with edge scrolling and Shift-click extension. Right-click keeps the selection highlighted. Ctrl+C (Cmd+C on macOS) supplies both readable text and rich formatting; the context menu has one **Copy as** group for Plain text, Markdown and Rich text, each copying the selection or the message when nothing is selected. The footer's copy button always copies its whole message, and **Select message** / Ctrl+A selects that message. On desktop and mobile, **Copy** at the top of a quoted draft copies just that draft as plain text, without the quote markers. Cards, comparisons, charts, confidence, sources and interactive blocks become ordinary headings, lists and tables with current values instead of raw widget JSON; Markdown keeps Mermaid fences, while rich copying includes the rendered diagram when available. File and skill context still travels when pasted into Lumi
 - **Reply to** — Ask about a specific part of an answer: select any words in Lumi's reply and tap the floating **Reply** pill (or hover a message and choose **Reply**). The quote rides along above your message, and clicking it jumps back to the highlighted source
+- **Ask Lumi** — On desktop, select words in an answer and choose **Ask** beside **Reply** and **Comment**. You can also right-click selected text, a message, a table or empty space and choose **Ask Lumi**. A temporary side chat opens above the composer. You can ask about an answer while Lumi is still writing it, without interrupting the reply. The down chevron minimizes the side chat to an **Ask Lumi** button that brings back your questions and draft. Closing it (× or Esc) or switching chats clears it. The chat title menu also offers **Ask Lumi**.
 - **Comments** — Note several parts of an answer at once: select words in Lumi's reply and choose **Comment** beside **Reply**, then write your note right there (**Enter** saves, **Shift+Enter** starts a new line, **Esc** cancels). Commented words stay highlighted; click them to change or remove the note. Your comments gather above the message box as "2 comments · Sent with your next message", where you can change any of them in place, remove one, clear them all or click an excerpt to jump back to it. They all go with your next message, even when you type nothing else
-- **Glass composer** — The composer is a floating glass card over a pane of clear frost the width of the conversation: messages blur softly as they slide beneath it, and nothing else changes as you scroll. No tinted band switches on, nothing peeks out beside it, and Lumi's glow always shines through. Focusing it draws Lumi's Strata line under what you write. **+** holds everything a message can bring in: files and photos, your three most recent chats (or **All chats**), skills, agents, connectors and a project. **Skills** and **Connectors** stay one click away beside it. **+ → Agents** lists your agents; the one you choose answers and shows as a chip. The microphone beside send dictates, and the send button stops Lumi while it works. Chats you bring in are read when you send (their recent messages) and show as pills on your message that open the chat; type `#` for chats and files, `/` for skills or `@` for agents without leaving the keyboard
+- **Glass composer** — The composer is a floating glass card over a pane of clear frost the width of the conversation: messages blur softly as they slide beneath it, and nothing else changes as you scroll. No tinted band switches on, nothing peeks out beside it, and Lumi's glow always shines through. Focusing it draws Lumi's Strata line under what you write. **+** holds everything a message can bring in: files and photos, your three most recent chats (or **All chats**), skills, agents, connectors and a project. **Skills** and **Connectors** stay one click away beside it. **+ → Agents** lists your agents; the one you choose answers and shows as a chip. The microphone beside send dictates, and the send button stops Lumi while it works. Chats you bring in are read when you send (their recent messages) and show as pills on your message that open the chat; type `#` for chats and files, `/` for skills or `@` for agents without leaving the keyboard. Start a line with `1.` or `-` and each new line (**Shift+Enter**) goes on with the list, numbering it for you; a new line on an empty item ends it
 - **Agents** — Create custom agent personas with their own system prompts, skills, and tools
+- **Sub-agent status** — When you reopen a chat, Lumi checks Copilot's records for work that still looks active. If there is no matching live task or recorded outcome, its badge shows **Stopped** without recording a cancellation. A confirmed outcome can replace that badge later. Opening the chat never starts or restarts work. Paired phones use **Stopped** for interrupted, idle, or unverified runs.
 - **Skills** — Reusable capability definitions in markdown that teach the assistant new abilities
 - **Customize & Discover** — One place to set up agents, skills, connectors (MCP servers) and projects, plus Discover: browse and install GitHub Copilot plugins from plugin marketplaces and add connectors from MCP registries
 - **Sharing** — Share reusable prompts, skills, agents and MCP servers as readable files or compact chat codes; preview what travels, personalize prompts for your own setup, and review capabilities before importing
@@ -42,7 +44,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 - **MCP Apps & canvases** — Connector-provided interactive apps and Copilot canvas extensions open in Workspace, with lightweight reopen cards in the transcript. App tool calls reuse the chat's Copilot connection; canvas behavior and data stay with the extension.
 - **CSV previews** — Preview CSV and TSV files as clean, themed, read-only tables with sortable/resizable columns, row search, footer stats, full-value tooltips, and row copying
 - **Localization** — English, Hebrew, Spanish, Brazilian Portuguese, Simplified Chinese, German, French, Japanese, Korean, Arabic and Russian. Choose a language in Settings and restart to apply it; Hebrew and Arabic use right-to-left layouts.
-- **Make it yours** — Settings → Appearance: a Light, Dark or System theme that spreads across the window from where you pick it, eight accent palettes that recolor buttons, selection, your messages, Lumi's glow and Lumi's icon in the app and the tray, the window material, text size, density and how brightly the presence glows — each shown at once in a live preview, with **Restore default look** one click away
+- **Make it yours** — Settings → Appearance: a Light, Dark or System theme that spreads across the window from where you pick it, eight accent palettes that recolor buttons, selection, your messages, Lumi's glow and Lumi's icon in the app and the tray, the window material, text size (**Ctrl** and the mouse wheel, or **Ctrl** with **+** and **−**, change it from anywhere; **Cmd** on macOS), density and how brightly the presence glows — each shown at once in a live preview, with **Restore default look** one click away
 - **Voice input** — Local, multilingual dictation on Windows, Linux and macOS: asks once before its one-time download, listens instantly with a live waveform, and shows your words as you speak
 - **Desktop notifications** — Toast notifications when responses complete in the background
 - **Phone notifications** — The Android app and the mobile web app hear about finished replies and questions only while you're away from the PC; tapping one opens the chat, and a finished reply offers Lumi's suggestions to send right from the notification ([details](#phone-notifications))
@@ -186,10 +188,11 @@ Changes to your accounts or their model lists apply before the chat's next turn.
 The model picker shows just **GitHub Copilot** or **ChatGPT** when you have one
 account with that provider. If you add another, the headings identify each account,
 even when both offer the same model. Pick from the account you want to use in that
-chat. A change to another GitHub Copilot account takes effect on the next turn
-without starting a new chat.
+chat. Two chats can use different GitHub Copilot accounts at the same time.
+Changing accounts in a chat takes effect on the next turn without starting a new chat.
 If the selected GitHub account becomes unavailable, Lumi stops before sending and
-asks you to sign in or pick another. Pinned models stay at the top and show their
+asks you to sign in or pick another. Even if only one account remains, the picker
+names it so you can choose it explicitly. Pinned models stay at the top and show their
 account's name.
 
 The picker opens with search focused: type any combination of model name, ID or
@@ -202,6 +205,7 @@ pins or unpins it, and Escape closes the picker. Reasoning effort and context
 window choices sit in a compact footer under the list; hover either for its name.
 An existing chat keeps its selected model when Lumi reconnects. Lumi checks the
 active named Copilot model before each new turn, including on an already-open chat.
+If you pick another model during that check, Lumi checks your latest choice before sending.
 If the runtime hasn't applied the selection, Lumi tries to apply it and shows an error
 instead of sending on the previous model. The reply footer uses the model reported for
 that reply when available.
@@ -518,9 +522,9 @@ The bar at the bottom of the sidebar has five places: **Chats**, **Library**, **
 and **Settings** (`Ctrl+1`–`Ctrl+5`, `⌘1`–`⌘5` on macOS; `Ctrl+,` / `⌘,` also opens Settings). The open
 place is highlighted and named when the sidebar is wide enough; a narrower sidebar shows icons only,
 and the collapsed sidebar shows the same places as a rail.
-Only the translucent navigation pill blurs the chats beneath its rounded bounds; the surrounding
-sidebar stays clear. Chats still scroll underneath it, with enough space at the end to bring the last
-chat fully above the navigation.
+Only the translucent navigation pill blurs the chats beneath its rounded bounds; around it they stay
+sharp and fade out toward the sidebar's bottom edge. There is enough space at the end of the list to
+bring the last chat fully above the navigation.
 
 Mouse **Back** and **Forward** (also `Alt+Left` / `Alt+Right` or the keyboard's browser keys)
 follow navigation throughout the desktop app: chats and project filters, the places in the bar,
@@ -529,15 +533,22 @@ Library filters and previews, and Jobs. A new destination replaces forward histo
 are skipped. History keeps the latest 200 destinations rather than retaining every visit throughout
 a long session. These navigate pages, not undo edits. The embedded browser keeps its own history.
 
-If you type an unsent prompt in **New Chat** and open an existing conversation, **New Chat** or
-**Back** brings your text back in the same window, separate from the conversation's draft.
+If you open an existing conversation while drafting in **New Chat**, **New Chat** or **Back**
+brings your text, attachments and referenced chats back in the same window, separate from the
+conversation's draft.
+
+On desktop, switching back to a chat in the same window returns you to your place in the message.
+Leave a chat at the bottom to keep following new messages.
 
 **Keyboard navigation in Chats.** Press **F6** to cycle between the chat list, conversation, and
 message box; **Shift+F6** goes the other way. Hidden areas are skipped. In the list, **↑/↓** move
 across date groups and **Home/End** move to the first or last loaded row without opening it.
 Press **Enter** to open the focused chat and start typing. **Ctrl+Shift+I** (**⌘⇧I** on macOS)
-opens or closes the unread inbox when there are unread chats; **Tab** reaches its replies and
-**Esc** closes it.
+opens or closes notifications, expanding the sidebar if necessary. **Tab** reaches the waiting
+chats and the available actions. **Esc** closes the card and returns focus to the bell.
+
+Scroll up through a long reply and **↑ Back to your message** appears below the chat header.
+Hover to preview what you wrote, or click to read from there. Scroll down and the button disappears.
 
 In the conversation or an empty message box, **Page Up/Down** page through the transcript.
 With a draft, use **Alt+Page Up/Down** (**⌥Page Up/Down**) to keep typing where you left off.
@@ -546,6 +557,8 @@ box, to jump to the beginning or the latest reply. **↑/↓** in an empty messa
 small step; **Ctrl+↑/↓** (**⌥⌘↑/↓**) jump between your messages. **Ctrl+L** (**⌘L**) returns
 focus to the message box. See **Settings → General → Keyboard** for the shortcut reference.
 The chat title menu also shows the shortcuts for **Duplicate chat** and **Open in new window**.
+To start a separate conversation, right-click the **New Chat** pencil in the sidebar and choose
+**New Chat in New Window**.
 
 Grayscale text antialiasing is scoped to exposed and floating glass surfaces: every sidebar section,
 the navigation bar and collapsed rail, the chat header and composer, follow-up chips and the paused bar,
@@ -557,19 +570,42 @@ This changes only glyph smoothing, not font hinting, baseline alignment or text 
 look slightly softer than LCD subpixel antialiasing at small sizes on low-DPI displays, so it is not a
 window-wide default. Chip and selection fills still provide contrast independently of text rendering.
 
-- **Projects** keep related chats together. The project switcher at the top of the chat list narrows
-  the list to a project, shown by its initial in its own color; while it shows every chat it says how
-  many projects you have, and each chat names its project beside a folder in that color.
-  Opened, it grows over the chat list into a scrollable list of up to 100 projects. Search to narrow
-  the list and reach projects beyond the first 100.
-  If the sidebar is on **All projects**, choosing a project in the new-chat composer sets the
-  project for that chat without narrowing the list.
-  Projects are set up in **Customize → Projects**: in that list the project you're in keeps its gear in
-  view and every other project shows one on hover, and its **New project** and **Manage projects** open
-  the section too.
-- **Chat tags** label individual chats without changing their project. Use **Tag → Manage tags** in a
-  chat's menu, or ask Lumi to create a tag and apply it to the chats you choose. Each chat can have
-  one tag.
+- **All chats** above the chat list opens one shelf for projects, tags and status. Search and
+  **New chat** sit beside the heading. If you've set up **My Lumi**, its face, last message and
+  time stay above the heading, whichever project you're viewing.
+  Recent projects stay at the top. Scroll to browse, or search projects and tags and press Enter.
+  In a short window, scroll the tags and statuses separately below the projects.
+  For a quick look, hold the button and slide over a choice. The list previews matching chats
+  without opening them or marking replies read. Release over a choice to pick it, or outside to
+  cancel. Clicking outside the shelf, moving focus away or pressing Esc closes it.
+- **Combine filters.** Pick *Review* and *Bug* to see chats with either tag across projects.
+  Add **Working** to see only the ones in progress, or choose a project to narrow the list further.
+  You can select several tags, one status and one project. Counts update as chats change. Click
+  a selected tag again to remove just that tag. The **×** in the sidebar clears tags and status
+  first, then the project. **Clear filters** in the shelf returns straight to **All chats**.
+  Clicking a project name or tag on a chat row opens the chat without filtering.
+- **Chat list density.** In **Settings → Appearance**, choose **Comfortable** to see the project
+  and tag below the title, or **Compact** for one line per chat. Hover over a chat or move
+  keyboard focus to it in Compact to see the details. Pinned chats show a pin on the right, and
+  the mark at the end of a row says the chat is working, waiting for you, unread or paused.
+- **Group by status** replaces the date headings with **Needs you**, **Working** (including paused
+  and background work), **Unread** and **Read**. Pinned chats stay first and sub-chats stay with
+  their parent. With the **Unread** filter on, opening a chat updates the count but keeps its row
+  in place until you switch chats. Lumi remembers the grouping, not your temporary filters.
+- **Projects** keep related chats together. The shelf remembers your chat and scroll position in
+  each project. Choosing a project in the new-chat composer sets it for that chat without narrowing
+  **All chats**.
+  Set up projects in **Customize → Projects**. A project's gear on the shelf opens its settings;
+  **New project** and **Manage projects** open that section too.
+- **Archive chats.** Right-click a chat or open its title menu and choose **Archive**.
+  It moves with its parent and sub-chats into **Archived**, below the active chats.
+  This section starts collapsed and follows the same project, tag and status filters.
+  Choose **Unarchive** to bring the family back, preserving its pins and history.
+  Archived chats remain searchable and their running sessions and jobs continue.
+  Opening an archived search result expands the section without unarchiving it.
+- **Chat tags** are colored tag icons with a name. In Comfortable, narrowing the list to a project
+  hides the repeated project name but keeps the tag. Right-click a chat and choose **Tag** to apply or remove a tag,
+  or **Tag → Manage tags** to edit your tags. Each chat can have one tag.
 - **Memories** is a Settings page, listed under **Profile**. Settings reopens on the page used last,
   so it reopens Memories if that is where you left it. Its **Briefs** group, with its own chip beside the
   categories, holds Lumi's own account of where each project stands, and one across projects, which new
@@ -586,7 +622,8 @@ window-wide default. Chip and selection fills still provide contrast independent
 ### Customize and Discover
 
 **Customize** (the fourth place in the bar, `Ctrl+4`, `⌘4` on macOS) gathers everything that sets up how
-Lumi works: **Discover**, **Agents**, **Skills**, **Connectors** and **Projects**, listed at the top of its
+Lumi works: **Discover**, **Agents**, **Skills**, **Connectors**, [**Sources**](#sources-windows)
+(Windows) and **Projects**, listed at the top of its
 sidebar with how many of each you have. What you pick while chatting (an agent, skills, connectors) or
 switch to in the chat list (a project) is set up here. It reopens on the section used last; choosing the
 open section again returns to its overview. Connectors are MCP (Model Context Protocol) servers: Lumi's UI
@@ -679,6 +716,11 @@ tooltip says so in words. It opens the chat's connector list, in the window like
 - **Find more** opens Discover's connectors, and **Manage** opens Customize > Connectors. Without any
   connectors the list invites you to find some, and while Lumi is still discovering them it says so.
 
+If **Starting connectors…** is taking a while, choose **Skip remaining** beside it to continue the
+reply. Lumi stops the pending connections for this session without changing your saved choices.
+Ready connectors stay connected, though Copilot may not offer their tools until your next message.
+To retry a skipped connector now, switch it off and back on in **Connectors**.
+
 ### When a connector can't start
 
 A connector that fails in a chat never interrupts the conversation. The composer's connector button gets
@@ -736,8 +778,7 @@ things you already have, and can be turned off under **Settings › General › 
 on macOS, which warns when apps read the clipboard). On Windows, this automatic check reads plain
 text in the background, so a slow clipboard owner cannot freeze Lumi when you switch back.
 
-**Share prompt** (above a completed assistant result, in its context menu, or under the sidebar's
-chat-actions `…` as **Share prompt from this chat**) turns the visible
+**Share prompt** (on a completed reply or in its context menu) turns the visible
 conversation through that result into an editable, standalone task. It uses the configured background
 model in a separate tool-free helper session, respecting BYOK routing and rate limits; it never sends in,
 forks, or changes the source chat. Final refinements, quoted context and answered questions are
@@ -761,7 +802,7 @@ Existing skill/Lumi/MCP packs remain version 1 and their sharing/import behavior
 **Settings > AI Features** is the one place for every way Lumi uses AI on its own. Each feature says
 what it does, when it runs and what it reads, and carries its switch and its model. Features that run
 by themselves (chat titles, follow-up suggestions, automatic memories and daily briefs)
-can be turned off one by one, or all at once from the summary at the top; Share prompt drafts and the
+can be turned off one by one, or all at once from the summary at the top; Ask Lumi, Share prompt drafts and the
 welcome tour run only when asked, so they have no switch. Every feature runs on the **Default model**
 unless you choose a model for it in its row. The page also lists the AI that is set up where it is
 used: Auto-review (an approval mode, in **Permissions**) and on-device dictation. **AI & Models** and
@@ -779,6 +820,7 @@ and tool selections are updated on startup; older tool calls keep their transcri
 | Daily briefs | Once a night at 05:00 (or at the first chance after it), for each project with chats that day and then once across projects, when Daily Briefs is on; or on **Update now** | Reads the day's chats with read-only chat tools (for a project you've used in the last two weeks, also chats where you name it: one outside projects can start its review, one in another project only adds to a review that happens anyway), rewrites the project's brief as a few short paragraphs on where it stands and is heading, keeps up to three of your own plans from it as the project's new-chat starters, and repairs, merges or removes memories with evidence from the chats (only with automatic memories on). A missed night is caught up a day at a time, three days on the first run and at most a week |
 | Onboarding personalization | The first-run getting-to-know-you step, prefetched once the user allows a look around (or skips it) | Turns a short local summary of projects, known apps, top sites and recent-file counts — never paths or document contents — into Lumi's first words, three tailored questions and three first tasks in one tool-free call; built-in fallbacks apply when it is unavailable |
 | Reusable prompt drafts | You choose Share prompt on a completed reply | Turns the bounded, redacted conversation snapshot into a portable task |
+| Ask Lumi | You send a side question | Answers from recent chat messages, any selected text and recent exchanges in the popup. It uses no tools and doesn't add the question or answer to the chat. |
 
 The default is **Auto**, including for existing profiles. It selects the lowest estimated
 Copilot AI-credit cost for a standard **1K input + 1K output** token sample, normalizing each model's
@@ -825,7 +867,7 @@ still apply. Changes take effect on the next turn without interrupting ongoing w
 
 ### Copilot telemetry and idle sessions
 
-Lumi disables the bundled Copilot CLI's optional client telemetry, including during sign-in, and
+Lumi disables the bundled Copilot runtime's optional client telemetry, including during sign-in, and
 sets `EnableSessionTelemetry = false` on created, resumed and helper sessions. This is separate from
 local session journals, chat persistence, model requests and provider-side usage/accounting.
 Lumi does not configure an OpenTelemetry exporter.
@@ -856,15 +898,21 @@ If Lumi finishes a reply while the card is open, the card updates in place.
 
 ### Needs you
 
-The existing notification area below the project selector has one list: **Needs you** requests
-come first, followed by unread replies, with a quiet divider between them. The notification area
-keeps the sidebar's neutral surface: a small amber dot marks pending requests and an accent dot
-marks unread replies. Each row has a chat title and at most one line of secondary text. Pending
+The bell at the top of the Chats sidebar shows how many chats need you, or how many are unread
+when nothing needs an answer. Open it to see **Needs you** requests first, followed by unread
+replies, without moving your chat list. An amber dot marks pending requests and an accent dot
+marks unread replies. **Mark all as read** clears unread marks, never pending requests.
+Each row has a chat title and at most one line of secondary text. Pending
 requests show a short hint about the ask (not the full command for an approval); screen readers
 also receive the full title, project, request kind and state. They cover every project, even when
 the chat list is filtered.
 A chat with both a pending request and an unread reply appears once, as Needs you.
 The unread-only row limit and overflow count are applied after those overlaps are removed.
+
+Lumi's icon on the **Windows taskbar** and **Mac Dock** shows this too. A blue count shows chats
+with new replies, and an orange one takes its place with how many chats need an answer. Both stop
+at **9+**. Work in progress leaves the icon plain, so a badge always means there's something for
+you. Press **Ctrl+Shift+I** (**⌘⇧I** on macOS) in Lumi to open the inbox.
 
 Open a row to continue in its original chat and answer with the conversation in view.
 Opening or reading a chat clears its unread state, not its pending request. Only an answer,
@@ -922,16 +970,19 @@ composer without sending, ready to edit. This replaces any text already in the c
 
 ### Reuse a prompt
 
-Start typing a short, single-line prompt you've sent more than once. Lumi can show the rest in muted text
-right after the caret, using recent chat history from the same project (or from chats outside projects if you're not in one).
-Press **Tab** on desktop or tap **Use** inside the message field on your phone. The full prompt goes into your
-draft so you can edit it before sending. Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
+Lumi can finish a phrase from a short, single-line prompt you've sent more than once in the same project
+(or outside projects if you're not in one). You can start in the middle or use your own opening. For example,
+if you often send “Review the current changes”, typing “Please check the curr” suggests “ent changes” in muted text.
+Press **Tab** on desktop or tap **Use** on your phone to append just the suggested text without sending.
+Keep typing to ignore it, or press **Esc** on desktop to dismiss it.
 Matching runs on your PC without an AI model; your paired phone asks the PC for a match.
 
 ### Chat header and coding chats
 
 The floating header shows the chat's state; the composer holds what your next message can still
-change, its project included.
+change, its project included. If you scroll up while Lumi works, click the live step to jump back.
+When space is tight, the step becomes a down arrow (hover for details), and the tools move below
+the title if they can't fit beside it.
 
 - **Title pill** — the chat's mark, title and project open the chat menu. Once the chat has
   context, the pill's second half is a ring that fills with the context window; it turns amber
@@ -961,10 +1012,12 @@ line runs along its foot while it is still pausing. Your draft stays editable.
 Messages submitted while paused are visibly queued until the chat resumes, and so
 are messages queued above the composer before the pause (see below).
 That queue survives app restarts, retaining message order, attachments, and replies.
-The **… Chat actions** menu beside **New Chat** offers **Pause all chats** when
-chats are active and **Resume all chats** when chats are paused, across projects
-and detached windows. These are menu actions, not a standing sidebar toolbar.
-New chats are not automatically paused.
+
+The small wave beside the notification bell counts active chats, including chats with work still
+running in the background. When only paused chats remain, a pause symbol shows their count instead.
+Open the bell for **Pause all chats** or **Resume all chats**. The number beside each action
+shows how many chats it affects across all projects and windows, regardless of your filters.
+You can also right-click **New Chat** for these actions. New chats are not automatically paused.
 
 Pause interrupts the SDK's current turn, cancels its attached shell/agent tasks,
 and confirms they are no longer running before showing **Chat paused**.
@@ -987,8 +1040,9 @@ with a clear paused-chat message until resumed.
 If a reply started but did not finish, opening the chat on desktop shows
 **Reply interrupted** above the composer, including after a restart. Choose
 **Resume** to continue in the original session, or send a new message instead.
-Lumi never resumes an interrupted reply automatically. Stopping only background
-work after a completed reply does not show this notice.
+Lumi never resumes an interrupted reply automatically. The notice clears when
+Lumi finishes a follow-up or recovers the completed answer after reconnecting.
+Stopping only background work after a completed reply does not show this notice.
 
 ### Steer or queue while Lumi works
 
@@ -1004,7 +1058,15 @@ on mobile, the send button becomes **Stop & send** to start a fresh turn, and **
 its menu queues the draft as the desktop does. You can still stop the running session and keep
 the draft from the mobile send menu.
 
-While Lumi is replying, **Enter** steers the message into the running reply. **Ctrl+Enter**
+Before asking you to decide, Lumi should explain why the choice matters and what each option
+changes, unless that’s already clear. If you ask for clarification in the card or in chat, Lumi
+should answer in the conversation before asking again.
+
+When Lumi is waiting for one choice or form, you can type in the composer instead. Sending
+closes the card and starts a new turn without submitting it. If several requests are open,
+sending a message won’t dismiss them. Approvals still require an explicit decision.
+
+While Lumi is otherwise replying, **Enter** steers the message into the running reply. **Ctrl+Enter**
 (**Cmd+Enter** on macOS; **Ctrl+Shift+Enter** when Ctrl+Enter is the send key) queues it
 instead, and right-clicking the send button offers **Send to steer**, **Add to queue** and
 **Stop & send** (**Alt+Enter**). The menu lists each choice with its shortcut. Queued messages wait,
@@ -1069,6 +1131,118 @@ or exact title and does not switch the chat you're viewing.
 - `edit` moves an existing chat with `project` (ID or exact name), or removes it from its project
   with `clearProject: true`. It keeps the same chat and conversation, and updates the sidebar
   without resetting the pages you've already loaded.
+
+### Programmatic access
+
+Keep Lumi Desktop running. [ACP editors](#from-an-editor-or-acp-client) can ask to connect
+directly in Lumi. For a script or HTTP client, go to **Settings → Permissions → Programmatic
+access**, choose **No project** (text by default) or a project with a working folder, then
+**Create & copy key**. Save the value securely; Lumi keeps only its digest. Use a separate
+key for each integration.
+
+Each connection or key can start and continue only its own chats, using your configured
+model and account (normal usage charges apply). They appear in Lumi without switching your
+open chat. **Revoke** in Programmatic access stops that integration’s current requests and
+leaves its chats in Lumi. Without a key or a connected editor, the local HTTP listener stays
+closed. Phone pairing is independent.
+
+The client can select a Lumi agent and its linked skills. Project access also shares project
+instructions and enables coding tools. API chats start in **Ask first**, with the existing
+rules and project sandbox. A folder is **not** a sandbox. These chats do not get your personal
+memories, other chats, desktop or browser controls. Only use trusted clients; a client can
+continue a conversation even after you've added to it in Lumi.
+
+#### From the command line
+
+Use the Lumi executable (full path if not on `PATH`). Set `LUMI_API_TOKEN` in the client
+process, not on the command line. For example, in PowerShell immediately after copying a key:
+
+```powershell
+$env:LUMI_API_TOKEN = Get-Clipboard -Raw
+lumi ask "Give me three names for a podcast"
+$reply = lumi ask --json "Explain event sourcing in one sentence" | ConvertFrom-Json
+lumi ask --session $reply.sessionId "Show a small example"
+git diff --staged | lumi ask --jsonl --project Demo --agent "Coding Lumi" "Suggest a commit message"
+```
+
+`--project` checks the key's project by name or ID. `--agent` is for new chats. Plain output
+is the complete final answer; `--json` includes `sessionId`, `text` and `stopReason`.
+`--jsonl` streams updates and ends with a `result` record. Errors go to stderr with a nonzero
+exit status. Pass `--wait` to answer a question or approval in Lumi; otherwise a blocking
+request stops the turn with `interaction_required`.
+
+#### From an editor or ACP client
+
+Configure the editor to launch `lumi acp` on the same computer, under the same OS account
+as Lumi Desktop. For example, add a [custom agent in Zed](https://zed.dev/docs/ai/external-agents):
+
+```json
+{ "agent_servers": { "Lumi": { "type": "custom", "command": "lumi", "args": ["acp"] } } }
+```
+
+Choose **Connect to Lumi** in the editor. Approve only a request you just started: the
+client can supply a display name, but Lumi checks the launching program independently.
+Choose the project to share, or leave **No project**
+selected. **Allow once** covers this connection and its chats until the editor disconnects.
+**Allow and remember** also lets the same program reconnect and resume those chats. Lumi
+offers it only when it can identify a matching launcher. It remembers the app’s executable
+path and fingerprint, not a reusable key. Moving or updating the program can require a new
+approval. If several versions are listed in **Programmatic access**, **Connected** marks
+the grant currently in use. A script or an unidentified launcher can still use **Allow once**.
+
+Lumi speaks [Agent Client Protocol v1](https://agentclientprotocol.com/protocol/v1/overview)
+over stdio. After `initialize`, try `session/new` or `session/resume` (without replay).
+On `-32000` (authentication required), offer the `lumi` method from `authMethods`. Call
+[`authenticate`](https://agentclientprotocol.com/protocol/v1/authentication) with
+`{"methodId":"lumi"}` and retry after success. Only this explicit request opens the desktop
+prompt. The editor never receives a Lumi key. For unattended clients or clients without a login
+UI, setting `LUMI_API_TOKEN` in the agent process still works.
+
+Use an absolute local directory as `cwd`. **No project** works across folders without
+enabling built-in tools or workspace discovery. Project access requires the exact project
+folder, with no automatic checkout or fallback. Use `session/prompt` to send, `session/update`
+to receive streamed updates and `session/cancel` to interrupt the current reply. Prompts
+accept text and `resource_link` references. Links are not automatically fetched. Answers and
+tool status stream back; respond to approvals in Lumi, not in the client.
+
+Send `mcpServers: []` unless you need a client-supplied stdio connector. On `session/resume`
+you can also omit `mcpServers` for no connectors. On the first prompt
+and each subsequent turn that uses these connectors, Lumi asks before starting their programs.
+Check the absolute executable, arguments, working folder and environment variable names.
+Approving runs code on your computer, even without a project. Environment **values**
+are not displayed. The client supplies this configuration again on resume; it is never
+installed in Customize. An agent with its own connector allowlist cannot take client connectors.
+
+#### From any local HTTP client
+
+Use the address shown in Permissions (normally `http://127.0.0.1:8250`; set `LUMI_API_PORT`
+for CLI or ACP clients if different). No browser access, remote binding or phone token is
+needed or supported. Send UTF-8 `application/json` with a `Content-Length` (up to 1 MiB)
+and `Authorization: Bearer <key>`. A single request can create a chat and run its first turn:
+
+```python
+import os, requests
+
+headers = {"Authorization": "Bearer " + os.environ["LUMI_API_TOKEN"]}
+url = "http://127.0.0.1:8250/chats"
+reply = requests.post(url, headers=headers, json={"message": "What is a closure?"}, timeout=120)
+reply.raise_for_status()
+print(reply.json()["text"])
+```
+
+- `POST /chats`: send `message`, optionally `sessionId` to continue, `agent` for a new chat,
+  `project` to check the project, and `waitForInput: true` to wait for a person in Lumi.
+- `POST /sessions`: create a session without sending a message, or supply `sessionId` to
+  reconnect. Returns `sessionId`. Supports the same setup options and `cwd`. Client
+  connectors require `waitForInput: true` and must be supplied with each `/chats` request.
+- For streaming, send `Accept: text/event-stream` on `/chats`. Each `data:` record is JSON:
+  `started` includes `turnId`, then `text` deltas, `tool` status and `input` notices, followed
+  by `result` (the authoritative answer) or `error`. `POST /cancel` with `{"turnId":"…"}`
+  stops that turn only. The original request reports `stopReason: "cancelled"`.
+
+Only one prompt can run in a chat at a time. An HTTP 409 can mean `session_busy` or
+`interaction_required`. A disconnected client may already have started work: check the chat
+before retrying. Completion means the assistant has answered, not that all background work has ended.
 
 ### Edit an earlier message
 
@@ -1139,6 +1313,46 @@ that also counts as UTF-8 is read as UTF-8.
 Each line is read in a single encoding, so a line that mixes encodings comes out partly
 garbled, such as one the script starts in UTF-8 and a console command it runs finishes in
 another encoding. End the line before running such a command.
+
+### Sources (Windows)
+
+A source lets Lumi work with a website directly, in any chat: “Check my Gmail”, “What's on my calendar tomorrow?”,
+“What did Noy write on WhatsApp?”, “Draft a reply to Casey”. Just ask; you don't need to name the source. Lumi comes
+with Gmail, Outlook.com, Google Calendar, YouTube and WhatsApp, and can add others for you.
+
+**Accounts.** Lumi first looks for a sign-in in its own browser. If there is none, it asks in the chat, and
+**Sign In** opens the site's own page beside it. Sign in there and choose **Use this account**; your request then
+continues. Never put a password in a chat. **Customize → Sources** lists your accounts, what each source can do and
+the jobs that watch it. Disconnecting an account pauses those jobs; it doesn't sign the website out.
+
+**What a chat sees.** Counting keeps contents out of the chat. Asking for the items, or to read one, shares them
+with that chat's model, and a mail Lumi opens may be marked as read. New emails, replies, events and WhatsApp messages
+are left open for you to review, unless you ask Lumi to send an email from Gmail without review. If Lumi can't tell
+whether an action went through, it says so instead of repeating it.
+
+**Watching.** Say “Whenever Noy emails me, tell me the subject”, or choose **Create job** on a source's page. Under
+**Jobs**, a source job says which lists it watches, their inputs, whether new or updated items matter, and
+conditions such as *subject contains Lumi*. **Match by meaning** adds a yes/no question (“Is this a bug report?”)
+that Copilot's decision model answers for each item from its fields; an item it can't judge from those counts as a
+match. This may use credits and needs GitHub Copilot.
+**Preview** shows what matches now without waking anything. The first check only notes what is already there. Checks
+run on your PC while Lumi is running, at least three minutes apart, so something that appears and disappears between
+checks can be missed. In Gmail, every new message counts, also in a conversation you know, but your own replies don't.
+In Google Calendar, a repeating event counts once, when it is added.
+
+**WhatsApp.** Scan the code with your phone to connect. Lumi reads the recent messages without opening a chat, so nobody
+sees them as read or sees you online. It leaves out locked chats, and archived ones unless you name them. It never sends
+a message; you do. WhatsApp's terms don't allow unofficial automation, and it can block numbers for it. Lumi says so
+before you connect, so connect it only if you accept that.
+
+**Adding a website.** When you open a useful list in Lumi's browser, such as another inbox, Lumi can offer to save it
+as a source. You can also ask (“Save this directory so I can find people by office”) or use **Customize → Sources →
+New source**. Lumi writes the integration and tries it. It runs as JavaScript in your signed-in browser, so only use
+code and sites you trust, and only where the site permits it. Some sites block the built-in browser or draw their
+content in ways it can't read. When a site changes, ask Lumi to fix its source.
+
+On your phone, **Customize → Sources** shows what the PC has connected, and **Jobs** what each job watches. You can
+ask, choose accounts and pause jobs there; signing in happens on the PC.
 
 ### My Lumi
 
@@ -1230,7 +1444,96 @@ install starts with the welcome tour instead, and builds you run from source nev
 (`--whats-new`, or `--whats-new-from 1.0.1` to start from a version, previews it without changing what
 you've seen).
 
+### Devices
+
+Open **Settings → Devices** on each computer and choose the same network.
+This choice applies both to finding computers and to incoming access,
+including from phones. Looking for other computers doesn't turn on incoming access.
+
+**Device name** is how this computer appears in Lumi on your other devices.
+Give it a name like “Office PC”, or clear the field to follow the system name.
+Renaming it in Lumi doesn't rename the computer itself or require pairing again.
+
+- **Tailscale:** connect both computers to the same tailnet. Lumi checks online
+  computers on its default port, 47653.
+- **Dev Tunnel:** use the same Microsoft account on both computers and keep the
+  tunnel private. On a computer you only use to connect, select **Dev Tunnel:
+  install if needed and sign in** below the connection choice or in the
+  switcher if prompted. This doesn't start a second tunnel. If you start several
+  computers together, leave Devices open while they come online. The list checks
+  again after setup. You can also use **Refresh** in the switcher.
+- **Local Wi-Fi:** use only a trusted private network. Traffic is unencrypted.
+
+Turn on **Make this computer available** on the computer you want to reach.
+This both lists it and lets other devices request a connection. Turn it off
+to stop incoming connections, including phones, without forgetting pairings.
+You can still use this PC to connect to others. Choosing **Off** instead of a network
+also stops discovery and removes the switcher. Switching a shared PC to another
+network asks first, disconnects its devices and leaves sharing off on the new network.
+
+If you already allowed phone access before Devices, your paired devices can
+still connect privately. Choose **Make this computer available** to list it or
+**Pause incoming access** to disconnect them. Neither choice deletes the pairings.
+
+Choose the destination under **My computers** or open **This PC** in the
+title bar. Only computers on the selected network appear. Saved connections stay
+available even when the computer is hidden or offline. For a direct connection
+on Tailscale or Wi-Fi, **Can’t find a computer?** accepts the address and port.
+
+The first time you select a computer, its main Lumi window shows a **Connection request**.
+You can switch windows or use Remote Desktop to approve it without losing
+the pairing screen. Use **Cancel** or **Esc** to stop pairing.
+Compare the four digits on both screens. Only if you started the connection
+and the numbers match, choose **Allow & remember** on the destination. You don't
+type this number. Rejecting, dismissing, or letting the request expire after
+two minutes grants nothing. Discovery by itself never asks for access.
+
+If needed, choose **Use a code instead** and enter the six-digit code from
+**Access this computer → Pair a computer → Show pairing code** on the destination. The code is
+single-use and expires after five minutes. Either method grants access to
+chats, jobs, customization, memories and chat defaults.
+
+The title bar shows the selected computer. **Jobs**, **Customize** and **Settings**
+stay on that computer. So do the chat's projects, agents, models, workspaces and
+uploaded files. Select **This PC** to return to local settings such as appearance
+and device connectivity. Drafts stay with each computer, work keeps running,
+and an unavailable computer never redirects your message to another one.
+If a chat there needs a [tool approval](#tool-approvals), its card is here too: answer it
+on either computer or on your phone, and it is settled on all of them.
+
+Another computer's chats look and work as this one's do: the same new chat, header,
+composer, menus and keys, and My Lumi's own setup. Its files, Git changes, plan and agents'
+runs open beside the chat, and hiding the chat list on one computer hides it on the other.
+A few things need that computer itself: its Library, the Workspace's overview, an agent's
+own steps, and chat actions such as **Fork**, **Share** and **Archive**.
+
+On Android, keep your existing pairing or use the Android setup below. Tap the
+computer name above your chats to switch. Choose **Tailscale**, **Dev Tunnel** or **Local Wi-Fi**
+in the picker. A connected Tailscale or Dev Tunnel PC with Devices enabled can
+suggest other available Lumi computers on the same network. On Tailscale,
+select a computer and approve there once, or scan its own phone invitation.
+For a new Dev Tunnel computer, choose **Android setup** for instructions,
+then scan that computer's **Android app** QR and sign in. Once paired, tap
+its name to switch directly.
+Notifications follow the selected PC.
+Removing a saved connection from the switcher only forgets it on this device.
+To revoke access, expand **Access this computer** on the computer you connected
+to and choose **Revoke** beside the device.
+
+In the **web app**, tap the computer name above the chats. The connected
+computer looks for other available Lumi web apps on its selected network.
+Tap **Refresh** to look again, or **Can’t find a computer?** to enter its
+Lumi web address. Choosing a computer opens its own web app. A Home Screen
+installation may open it in a browser tab. The new computer handles its own
+sign-in and pairing; the browser reuses a pairing saved at that address.
+The first computer doesn't relay chats or need to stay online afterwards.
+Your current text draft stays with the computer you left. Finish actions or
+clear work the browser can't restore, such as unsent attachments, before switching.
+
 ### Mobile conversations
+
+On Android and the mobile web app, scroll up through a long reply and tap **↑ Back to your message**
+below the header to read from the start. The button disappears when you reach your message or scroll down.
 
 When My Lumi is on, its avatar, name, and latest message sit just below the project picker,
 above chat history. It stays there whichever project you choose. Tap it to open your
@@ -1241,7 +1544,8 @@ up from your phone. Choose its name, face (Lumi's mark, an emoji and color, or a
 manner, then tap **Say hello**. Afterward, tap its name at the top of its chat (or open
 **Settings → My Lumi**) to change its face, name, manner, or the model it talks on; the model sits
 right under its name. Tap **Save** when you're done. You can also turn it off there without
-deleting its conversation. Your choices are shared with the PC and other paired devices.
+deleting its conversation. Your choices are shared with the PC and other paired devices. In a
+desktop window that shows another computer, the same choices open in the desktop's own dialog.
 
 In the mobile app or web app, **Settings → Send with Enter** lets Enter send a message on
 that device; it is off by default. When it is on, Shift+Enter inserts a new line. This
@@ -1250,7 +1554,8 @@ choice is independent of the desktop's send-key setting.
 Sending in an older chat brings it back to the top of your recent chats, below pinned chats.
 While the list is open, replies and background activity update rows without continually reordering them.
 
-While Lumi is replying, tap the arrow with a draft to steer the reply. Press and hold the
+If Lumi is waiting for just one choice or form, tapping the arrow sends your message immediately
+instead of submitting the card. Otherwise, tap the arrow while Lumi is replying to steer it. Press and hold the
 arrow instead (or right-click it with a mouse) for a menu that opens from it, above your draft:
 **Send to steer**, **Add to queue**, **Stop & send** and **Stop session**. While a starter still
 has blanks, the arrow moves to the next blank and the menu waits until they're filled in; Back
@@ -1309,10 +1614,20 @@ text selection.
 
 Lumi's native Android app is distributed as an official APK on
 [GitHub Releases](https://github.com/adirh3/Lumi/releases/latest), not through Google Play
-or any other app store. In **Settings > Mobile**, choose **Android app** and scan the
-setup code to download the APK matching your desktop release. Install it, return to
-the setup page, and tap **Open Lumi**. If the app is not installed, **Open Lumi**
-falls back to the official APK download, never an app-store listing.
+or any other app store. In **Settings > Devices**, make the PC available, choose
+**Android app** and scan the QR on a phone you trust. Install the matching APK
+if needed, return to the setup page and tap **Open Lumi**. Check the address
+and continue in Lumi. On local Wi-Fi, confirm you trust the network first.
+The invitation pairs the phone without entering a code or approving a second
+time on the PC. **Open Lumi** falls back to the official APK download if the
+app isn't installed, never an app-store listing.
+
+The QR expires after five minutes. If installation takes longer, show a new QR.
+For **Dev Tunnel**, use the QR, not a typed address. Tap **Sign in with Microsoft**
+in Lumi, use the computer owner's account in your browser, then tap **Open Lumi**.
+On Tailscale and local Wi-Fi, the QR and fallback code work only once between them.
+The copied setup link contains only the address, not the invitation. On these
+networks you can also enter the PC's address manually and approve the request on the PC.
 
 From another Android app, choose **Share > Lumi** to bring one or more files, a link,
 or text into Lumi. Choose an existing conversation from the list (or search for it),
@@ -1390,7 +1705,13 @@ five seconds in total; if the old stream can't be restored, Lumi replaces it wit
 interrupting a reconnect that's already underway. Reopening later starts a fresh
 stream without waiting on the old connection. It skips the handshake, and the startup
 snapshot omits the chat list, library and settings the phone already holds.
-Reopening a chat whose transcript has not changed returns no transcript body. Sends
+On Android, if the PC doesn't start answering the first connection request within
+two seconds, Lumi retries after about a second. A response already arriving and
+the next attempt keep their normal time limits, even on a slow network.
+Reopening a chat whose transcript has not changed returns no transcript body. Opening a
+chat reads its latest messages while the phone subscribes to it, so they appear without
+waiting for the subscription; sending, answering, the message actions and loading earlier
+or newer messages wait the moment it takes the PC to confirm they are up to date. Sends
 and uploads finish even if the app is backgrounded mid-request. Answers stream to the
 phone at most every 150 ms, with each batch written in one network flush, and status
 and chat-list pushes leave out unchanged plans, pickers and rows. Streamed text is merged
@@ -1404,8 +1725,9 @@ where they are (running, unread, title, preview); new chats appear at the top, p
 moves a chat, and the desktop's most-recent-first order returns when the list is opened
 again, filtered or reloaded after a reconnect. Like the desktop sidebar, a chat you send to
 moves up. A running chat no longer updates the list at every agent step: the phone hears
-when it starts and finishes, or when something its row shows changes, and filtered lists
-and search results update their rows instead of downloading the list again.
+when it starts and finishes, or when something its row shows changes. When a chat can enter
+or leave a tag or status filter, Lumi refreshes the pages you have loaded, keeping chats
+that stay in the same group in place.
 
 The phone app is laid out like the desktop, in its calm graphite. The desktop's text is Segoe UI,
 which may not ship outside Windows, so the phone bundles **Inter 4** (rsms/inter, SIL Open Font
@@ -1423,22 +1745,48 @@ Appearance → Text size** makes Lumi's text smaller or larger on top of it, on 
 name. Moving to another place glides the highlight over to it while the names trade places, as the
 desktop's bar does. The glide sets off with its first frame and eases in over the next few, so a page
 building the first time it shows can't make it jump. The new place's page takes over in place: the
-chat list no longer slides across the screen for it. The chat list is titled **Lumi**, with the title bar's glass search and
-**New chat** buttons at its top right, then the project switcher, a glass pill built as a chat's
-title pill is: the project's mark, its name, how many projects there are and a chevron. The chat list
+chat list no longer slides across the screen for it. The chat list is titled **Lumi**. My Lumi's last message
+sits above the **All chats** heading, with search and **New chat** beside the heading. When the list
+is docked, **New chat** stays in the conversation's title bar. The chat list
 is home: it opens first, a chat opens over it, and Back or a swipe from anywhere returns to it.
-The project switcher filters history without moving the open chat, and stays available while a
-message is sending. For a blank chat it also selects the destination until the first send starts;
+
+The bell beside **Lumi** shows waiting requests, or the unread count if nothing needs an answer.
+Tap it for the first eight chats across all projects, requests first, then unread replies. Tap a
+row to open that chat. Like the filters, the list opens beside a docked chat list. The bell needs
+a PC that sends the notification list; it doesn't depend on phone push notifications.
+With a PC that supports it, the bell also shows the same active or paused count as on the PC.
+Open it to pause or resume all chats across projects, not just the ones loaded on the phone.
+
+Tap **All chats** to search projects and tags. On a phone the filters open from the bottom.
+On an unfolded Fold or tablet they open to the right of the chat list, leaving it in view.
+Tap a project to switch straight to its chats,
+or choose several tags and one status, then **Show chats**. **Bug** and **Review** match either
+tag; adding **Working** narrows those matches to chats doing work, paused or running in the
+background. Counts cover the whole project, not just what the phone has loaded. Close the sheet
+without applying to keep the current list, or tap **Clear filters** to return to **All chats**.
+Search follows the current filters, even when you return to your search with Back.
+**Group by status** is off by default. Turning it on replaces dates
+with status headings, keeping pins first and sub-chats with their parent. The phone remembers
+this choice separately from the PC. Tap **×** by the heading to return to **All chats**.
+With an older PC the heading still switches projects.
+
+Switching projects filters history without moving the open chat, even while a message is
+sending. For a blank chat it also selects the destination until the first send starts;
 choosing **All projects** clears that destination. A chat with no project uses no project's
 instructions, even if the PC's sidebar is viewing one. Its own saved checkout is kept independently
 of the project.
-Each row is the desktop's: the chat's title, led by a dot that pulses while Lumi works and stays
-while a reply waits, with a ring while background work runs and a quiet pin on pinned chats; the
-date groups say when. The open chat wears the desktop's neutral wash and short accent pipe.
-Search results keep a second line with the chat's project and last reply, to recognise a
+Each chat title gets a line to itself. Hold a chat to see its project and tag with its actions.
+A dot pulses while Lumi works and
+stays while a reply waits, a ring marks background work and a pause sign marks paused chats.
+The open chat wears the desktop's neutral wash and short accent pipe.
+Search results keep a second line with the chat's project, tag and last reply, to recognise a
 match by. A chat's header is the desktop's: a glass title pill with the chat's mark, its title and,
 in the room the title leaves, its project, which opens its details sheet (it also pins, renames
-and deletes the chat). The pill fills the bar between Back (or the list's toggle) and **New chat**,
+and deletes the chat). There **Context window** says how full it is and opens the desktop's card,
+with what fills it and **Compact now**. When Lumi is ready but something it started still runs, a
+pill under the bar says what; tap it to follow each command and agent, or to stop them. **Pause**
+sits beside Stop while Lumi works, and a paused chat waits for **Resume** on any of your devices.
+The title pill fills the bar between Back (or the list's toggle) and **New chat**,
 which is always the bar's top right: beside a docked list, New chat leaves the list for the chat's
 bar, so the bar stays symmetrical. A chat that takes a moment to load breathes its outline over
 the canvas, with no box of its own over Lumi's glow. Customize lists its sections, with counts, on one card above the section's
@@ -1455,7 +1803,7 @@ list and island; the list's header shares its line with the island's. Alone (on 
 Fold, or with the chat list hidden) it is the whole screen in the island's colour, and hiding or
 showing the list settles the chat into the screen, or lifts it out again, as the list slides. A
 book-posture fold splits at the crease, and a phone held sideways keeps one pane with one-line chrome.
-Where the chat keeps 480 dp beside it, the plan, sources and activity open as a panel on the right, one
+Where the chat keeps 480 dp beside it, the plan, an agent's run and sources open as a panel on the right, one
 gap from the chat's island, with the chat and composer still live; below 1200 dp the chat list steps
 aside while the panel is open.
 With a keyboard, Ctrl+K searches, Ctrl+N starts a chat, Ctrl+B shows or hides the list,
@@ -1479,26 +1827,36 @@ suggestions on or off. These settings are shared with the connected PC. The mode
 defaults apply to new chats; existing chats keep their model. You can still pick a different
 model for an individual chat in its composer.
 
-A conversation on the phone wears the desktop's transcript glass at touch size. Lumi's work
-shows as line-icon glass chips, with the desktop's icon for each tool, that say what it is doing
-and then how long it took, how many actions it ran and the lines it added and removed; a turn's
-finished work folds behind **Worked for … · N actions**, updates included, as on the desktop: once
+A conversation on the phone wears the desktop's transcript glass at touch size, and so does one
+with another computer in a desktop window, at the desktop's own size. Lumi's work is the desktop's own
+cards: thinking, steps and groups are line-icon glass chips that say what Lumi is doing, then what it
+did and how long it took, and a card at work lists the steps under way or the plan as it advances. While
+Lumi goes on, earlier steps fold behind **Earlier work**, except a card you have open, which stays where it is. A
+turn's finished work folds behind **Worked for …**, updates included, as on the desktop: once
 Lumi stops, a turn without an answer (steered, stopped or cut off) folds up to its last update,
 work still running in the background stays in view, and the thinking behind an answer folds with
 the work even when it was recorded after it. Among assistant messages, only progress updates fold;
 every recorded part of an answer stays visible, even when a turn contains several assistant messages.
-A chip opens a sheet with every
-step, file change and technical detail. An answer ends with its sources as one chip, the files
-it made as file chips, and its model and time beside copy and share, whose glyphs sit a short
+A chip opens where it stands, onto its steps, and each step onto its details or its console output;
+work scrolls with the page, so a finger that starts a scroll on a card opens nothing. What a chip or a
+**Worked for …** line holds comes from the PC when you open it, and a thought or a console follows along
+live only while it is open, which keeps chats quick to open and easy on battery and data. In a desktop
+window, another computer's chat also opens by itself a thought while it is being written and a command
+left running, as that computer's Lumi does. The files a turn
+changed are listed under it, with the lines each gained and lost. With a PC that hasn't been updated yet,
+the phone shows the same cards from what that PC sends. An agent's line opens onto what it was asked and what
+it answered; its own steps stay on the PC. Open an answer's sources chip to see the pages and their
+excerpts. The phone asks for the excerpts only when you open the list. Files appear as chips too,
+with the chat's plan after the last answer and its model and time beside copy and share, whose glyphs sit a short
 step apart as the desktop's do while each keeps a full touch target. A question Lumi asks is the
 desktop's question card in touch mode: each option, the reply field and its send button are full
 touch targets at the body size. Your messages carry their
 time as the desktop's bubbles do and use the width beside a narrow gutter. Every place's list
 scrolls under the floating places, as the chat list does. The pill is the desktop's navigation pill
 in the desktop's materials: the surface at 40% under an unbroken hairline and a small shadow, with the
-open place's accent glow inset concentrically. On mobile, the band beneath it frosts
-the rows passing under the places with no tint of its own, fading in 40 dp above them, so they show
-through as softened shape and colour, never as words. Every popup is glass as the desktop's
+open place's accent glow inset concentrically. On mobile, only the pill frosts the rows passing beneath
+it, so they show through as softened shape and colour; around it they stay sharp and fade out toward
+the screen's edge. Every popup is glass as the desktop's
 menus are: the page shows through the sheet as frosted colour and light, behind a light dim.
 
 The composer shows what the next message carries, as the desktop's does: the chat's project,
@@ -1541,8 +1899,9 @@ keyboard toolbar. Android browsers resize the app above the keyboard, as Android
 apps do, instead of panning the whole page up to the editor.
 Pairing and other browser fields scroll into view when the keyboard reduces their
 available space, keeping the keyboard open and the caret in place.
-Native browser editors use at least 16 CSS pixels to avoid Safari's automatic focus zoom
-and horizontal panning.
+When you reply, comment or edit a message, the browser keeps the caret in the visible
+editor. Text fields use at least 16 CSS pixels to avoid Safari's automatic focus zoom
+without disabling pinch zoom.
 Browser chrome and startup backgrounds follow the selected Light, Dark, or System theme.
 The .NET 11 PWA needs a browser with
 [WebAssembly exception references](https://caniuse.com/mdn-webassembly_exceptionsfinal):
@@ -1553,13 +1912,18 @@ On Android, the native app does not have this browser requirement.
 The Release PWA uses ahead-of-time compiled WebAssembly. The mobile transcript realizes
 only turns near the viewport while retaining the full loaded page and offscreen streaming
 updates, avoiding eager layout of every markdown answer when opening a conversation. Turns
-about to be seen are built at once; turns up to a viewport further out are prepared ahead of
-scrolling one per frame, so a fling meets ready turns instead of building several in one
-frame. Past a viewport and a half, a prepared turn stays attached but hidden at its reserved
+about to be seen are built at once. Just beyond them, Lumi prepares one item or part of a
+Markdown answer at a time. When you pause to read, it can prepare the next two turns in the
+direction you're scrolling, within the same loaded page. Past a viewport and a half, a
+prepared turn stays attached but hidden at its reserved
 height: returning reuses its styles and templates instead of attaching them again. Hidden
 markdown defers updates until it becomes visible, and leaving the bounded transcript page
 releases its turn controls.
-In the browser everything (layout, rendering and .NET) shares one thread, so per-frame work
+When you switch chats, Lumi shows what the phone already has while the PC confirms or
+replaces it (see [Chats on your phone](#chats-on-your-phone)). Nothing is sent, answered or
+marked read on the strength of the phone's own copy.
+
+The ordinary browser renderer shares a thread with layout and .NET, so per-frame work
 is kept small: native browser editors are only updated when their position, text or options
 actually change (open sheets are tracked rather than searched for after every layout pass),
 code blocks lay out highlighted code as one text with colour ranges instead of one element per
@@ -1606,9 +1970,11 @@ history selection remains instantaneous to avoid a previous-row highlight flash.
 Sending still shows the local bubble and Thinking before network I/O; motion never delays
 send, Stop, steering, or the native keyboard.
 Entrances run on the render thread, so queued UI work cannot consume their playback time or
-shift scroll anchors. Chat switches finish closing the drawer before realizing heavy markdown,
-then reveal the settled viewport; the animation does not run unseen behind the drawer or during
-the initial layout. Rendered-pixel tests check partial-opacity frames and visible travel.
+shift scroll anchors. Picking a different chat from the full-screen list goes straight
+to the conversation's entrance, without waiting for a second slide. Swiping the list
+and returning to the chat already on screen keep their usual movement. The new
+conversation appears when its visible messages are ready. Rendered-pixel tests check
+partial-opacity frames and visible travel.
 Chat details and the model picker live in the shell's modal overlay, alongside the project picker,
 not inside the conversation's clipping and layout subtree. The overlay follows the conversation
 pane's bounds, including docked navigation and foldable insets, while keeping the chat's native
@@ -1695,7 +2061,7 @@ so sheets carry no redundant Done buttons. Rows are calm and consistent: an opti
 icon, a trailing check for the current choice, a chevron with the current value for
 navigation, and red only for destructive actions; confirmations use pill buttons. Chat details
 is titled by its chat ("New chat" before the first message). Projects, models, chat
-preferences/actions, Library confirmations, job details, plans, sources, activity and
+preferences/actions, Library confirmations, job details, plans, sources and
 interactive-answer pickers share this light/dark-aware design. Sheets retain their system-bar
 and keyboard insets, project choices stay in the navigation pane on hinged Fold layouts, and
 project lists remain virtualized. Date pickers use readable, rounded day cells with 48-DIP row
@@ -1738,7 +2104,9 @@ offers another app instead.
 On a phone the preview covers the chat and Back returns to it. Where two panes fit (the
 Galaxy Z Fold7's unfolded screen, a tablet) the chat moves into the chat list's place and the
 file opens beside it, the two meeting at the fold or either side of a hinge; the composer stays
-usable, and ✕, Back or showing the chats closes the file and brings the list back. A floating
+usable, and ✕, Back or showing the chats closes the file and brings the list back. The chat's **Git changes**
+(from its title) open in the same place: its folder, branch and submodules, and the changed files as the
+desktop's tree. Tap a file for its diff, and use the arrows at the top to go through the rest. A floating
 bar offers **Open with** another app, **Share** on Android and **Save** a copy; in the browser
 app, **Download** saves the original file and **Share** appears when the browser supports sharing
 that file type. Some browsers disallow sharing HTML; use **Download** there. HTML previews use
@@ -1783,6 +2151,43 @@ typeface can differ from the simulator's), for example on an emulator; add
 adb shell am start -n com.lumi.mobile/crc6470d511f2159c9bd9.MainActivity --ez lumi.design_preview true --es lumi.theme Dark
 ```
 
+### Use the PC’s browser from your phone
+
+When you first pair the Android app or web app with a Windows PC over Tailscale or a private
+Microsoft Dev Tunnel, browser access is on by default. The device can view and control signed-in
+tabs in Lumi, not the rest of the desktop. Browser access isn’t available over unencrypted local Wi-Fi.
+
+Already paired devices keep their setting. To change it on the PC, open **Settings → Devices →
+Access this computer** and switch **Allow viewing and controlling signed-in browser tabs** on or
+off for that device.
+
+When a chat has a browser, tap the **globe** in its header, or open a running browser
+step and tap **Live browser**. Nothing streams until you ask.
+The page fills the phone, or opens beside the conversation on a tablet or unfolded phone.
+It’s the same tab on the PC, not a copy: changing a form, following a link or closing a tab
+affects the PC too. Only one device can view that chat’s browser at a time.
+
+- Tap, swipe, pinch to zoom, or hold and drag. Use the keyboard button to enter text;
+  the return button inserts what you typed, or presses Enter if the input is empty.
+  Standard dropdowns and date fields open a picker on the phone. If a list is too
+  large to send, Lumi asks you to choose on the PC rather than showing a partial list.
+- Tap the address to copy it or go somewhere else. The tab count opens the tab switcher.
+  If the PC is showing the page, its layout wins. Otherwise, switch between the device and
+  desktop layouts with the phone/monitor button.
+- While Lumi works, choose **Take control** to let the current browser action finish first.
+  **Let Lumi continue** releases the browser. A browser action waiting on you won’t be
+  blindly repeated on the changed page.
+- **Comment** lets you tap an element or outline a region for your next message. Send it
+  before leaving the browser session on the PC. For a file field, choose a file on the phone.
+  The site receives the file's name, with unsafe characters removed or replaced.
+  A completed download on the PC offers a copy on the phone, in the tab it came from.
+
+Close the view to return to chat without closing the PC’s tab. Leaving the chat or putting the
+app in the background stops viewing. The PC can **Stop sharing** in the browser toolbar or
+withdraw the device’s permission in Settings. If the view disconnects, check the page before
+repeating an action. Operating-system prompts, some protected pages and browser audio aren’t
+streamed; continue on the PC for those. You can still switch tabs from a protected page.
+
 ### Dictation on your phone
 
 The Android app and the mobile web app have a microphone beside send, and your PC does the
@@ -1811,6 +2216,36 @@ were spoken; without it, the simulator records the PC's own microphone. A Remote
 has one only when its client sends it along (Remote Desktop Connection: **Local Resources → Remote
 audio → Settings → Record from this computer**, then reconnect).
 
+### Chats on your phone
+
+The Android app and the mobile web app work the same way: they show what the phone already has,
+and your PC then confirms or updates it. After pairing, Lumi asks once whether to **keep your chats
+on this phone**. The switch stays in the phone's **Settings → Connection**, with how much is stored.
+
+- **With it on.** Lumi opens straight on the chat you left, messages included, before it reaches the
+  PC. The phone keeps your chat list, your 20 most recent chats and every chat you open, with the
+  earlier pages you read and the pictures in answers. When the PC can't be reached you can still read
+  them, search and filter the list, and write drafts.
+- **What waits for the PC.** Sending, answering a question or approval, editing, and anything else
+  that changes something. Send stays quiet until the PC has confirmed the chat on screen. A chat the
+  phone doesn't have says so, and opens by itself once the PC answers.
+- **What it doesn't keep.** Files Lumi shared, the pictures My Lumi sends you, and what a step, a thought
+  or a **Worked for …** line opens onto, which comes from the PC. A reply still being written when you left
+  shows as it stood until the PC says how it went.
+- **For how long.** Up to 64 MB of conversations and 64 MB of pictures; the chats you left alone
+  longest go first. A chat you delete goes with its pictures. One deleted on the PC while the phone was
+  away goes when you next open it, or within seven days.
+- **Where.** In the app's own storage: a private folder on Android, left out of its backups and phone
+  transfers, or the browser's storage, which the browser may clear. Lumi sends it nowhere, and adds no
+  encryption beyond your device's own. Turning the switch off, disconnecting the PC, or removing the
+  phone on the PC deletes it.
+- **With several computers.** The switch is for all of them, and the limits are for each. The Android app
+  keeps every computer's chats apart: switching deletes nothing, and a computer you remove from the phone
+  takes only its own.
+
+Either way, the app reopens on the screen, chat and reading position you left, with the text of every
+unsent draft. With the switch off, a chat's messages wait for the PC after each start.
+
 ### Phone notifications
 
 The Android app and the mobile web app tell you about the same moments the desktop notifies
@@ -1823,7 +2258,7 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   they're on but not allowed — as for a web app installed from the browser, which the browser
   may treat as a new app — Lumi asks again with one tap each time it opens, or, when they're
   blocked, says where to allow them. The phone's Settings also says when the PC can't send them:
-  its own switch is off, or its Lumi is too old. On the PC, **Settings → Mobile → Phone
+  its own switch is off, or its Lumi is too old. On the PC, **Settings → Devices → Phone
   notifications** turns them off for every phone, sets **Away after** (1, 2, 5 or 10 minutes
   without keyboard or mouse; 2 by default) and sends a test; a paired phone that can hear them
   shows **Notifications on** in the device list.
@@ -1852,8 +2287,9 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   phone. Android's own generated replies are left out, so the suggestions are Lumi's. In the web app on
   Android, the first two are buttons; picking one opens Lumi on the chat with it in the composer
   and sends it as soon as the chat has loaded (changing it first keeps it from going, and a draft
-  you left in that chat stays as it is instead). Safari's notifications have no buttons, so on
-  iPhone and iPad a tap opens the chat.
+  you left in that chat stays as it is instead); if the chat can't load, it stays in the composer
+  for you to send. Safari's notifications have no buttons, so on iPhone and iPad a tap opens the
+  chat.
 - **In the Android app.** There is no cloud service: while notifications are on, the app keeps
   one quiet connection to the PC over the same private link (Tailscale or local Wi-Fi), as
   Android's remote-messaging foreground service with a silent **Connected to** notice you can
@@ -1870,7 +2306,7 @@ the PC, the way Teams and Slack hold mobile notifications while you're active at
   standard Web Push: encrypted so only that browser can read it, signed with a key the PC keeps,
   and delivered even with Lumi closed. Nothing runs on the phone meanwhile, and Lumi runs no
   server or account of its own. Browsers allow this only on secure (https) addresses, so it needs
-  either **Tailscale HTTPS** (opt-in from **Settings → Mobile → Web app** when using Tailscale) or
+  either **Tailscale HTTPS** (opt-in from **Settings → Devices → Web app** when using Tailscale) or
   **Microsoft Dev Tunnel** (plain Wi-Fi addresses are http); on
   iPhone and iPad, Lumi must first be added to the Home Screen. **Settings → Notifications** says
   which applies. Turning notifications off forgets the browser on the PC. Some browsers accept a
@@ -1885,32 +2321,59 @@ settings and run the real stream, writing what a phone would show to
 `LUMI_DEBUG_PRESENCE=away|locked|present` to stand in for leaving the desk.
 ### Lumi tool availability
 
-Lumi preloads its own tool definitions for new, resumed, and helper sessions,
-including background-job chats. This bypasses Copilot's deferred-tool discovery
-state getting stuck after an earlier successful lookup. The policy is applied
-centrally when building session configurations, after platform checks and agent
-tool restrictions. Tool names, schemas, handlers, and permission behavior are
-unchanged.
+You can ask Lumi to manage its own preferences and plugins. For example:
 
-External MCP tools retain Copilot's existing loading policy; tool search is not
-globally disabled. Preloading Lumi's tools adds their schemas to the model's
-context, trading some prompt size for reliable access. Website sign-in
-requirements are unchanged.
+- **“Switch Lumi to the system theme and turn off follow-up suggestions.”**
+  `manage_settings` lists supported keys, searches by familiar terms like
+  “font size” or “reply length”, and shows current values, defaults and choices.
+  Model choices identify the account when the same model is available through
+  multiple Copilot accounts. You can change or reset one preference at a time.
+  With **Use only your own accounts** on, resetting the default model selects
+  the first usable model from those accounts, or leaves the setting alone if
+  none is available. The tool covers appearance,
+  chat, notifications, default models and automatic AI features, not credentials,
+  permissions, sandbox rules or remote access.
+- **“Find a plugin for calendar planning and tell me what it adds.”**
+  `manage_plugins` searches ten results at a time, shows which plugins are
+  installed and can filter by that status. Even a direct Copilot installation
+  or a plugin no longer listed by a marketplace can be found and inspected.
+  Ask **“Which plugin marketplaces do I have?”**
+  (`marketplaces`) or **“Add github/copilot-plugins and show me its plugins”**
+  (`add_marketplace`, then `search`). A source can be a GitHub `owner/repo`,
+  a credential-free HTTPS Git URL, or an absolute path to a marketplace folder.
+  Adding a source doesn't turn on its plugins. `remove_marketplace` won't
+  remove default or managed sources or force-uninstall dependent plugins.
+  `refresh_marketplaces` refreshes one or all sources and checks installed
+  marketplace plugins for newer versions without installing updates. If a
+  version can't be verified, Lumi reports that rather than assuming it's current.
+  You can also ask to
+  install, update, enable, disable or uninstall a specific plugin. Plugins are
+  shared with Copilot CLI and can run code. Only install ones you trust.
+  Managed plugins are read-only; folder-backed plugins can be turned on or off
+  rather than updated or uninstalled. Copilot checks the chat's project or
+  worktree when listing plugins and deciding whether they can be turned on or off.
+
+Both tools follow the agent's tool selection and **Lumi's settings and data**
+approval rules. Approval cards show the action and target, including the
+requested value when changing a setting. Their definitions load on demand through Copilot tool search,
+not in the initial chat prompt. Chats offering either tool use search even for
+small tool sets, so eligible connector tools can also load on demand. Lumi
+still preloads its everyday tools on creation and resume, and helper sessions
+keep their own restricted tool lists.
 
 ### Private mobile web app with Microsoft Dev Tunnels
 
-The existing Avalonia mobile PWA also works over a **private Microsoft Dev
-Tunnel**, without Tailscale on the phone. In **Settings > Mobile**, turn on phone
-access and select **Microsoft Dev Tunnel**, then **Web app**.
+The Android app and the mobile web app both work over a **private Microsoft
+Dev Tunnel**, without Tailscale on the phone. In **Settings > Devices**, choose
+**Dev Tunnel** and make the computer available.
 
-Setup presents the three connection methods as matching choices: Tailscale,
-Dev Tunnel (Microsoft sign-in), and local Wi-Fi. They share one row on wider
-windows and all stack together on narrow windows. Each choice identifies its
-supported apps; Dev Tunnel explains the web-only restriction, and Retry appears
-only when a private tunnel actually needs attention.
+The connection selector has **Off**, **Tailscale**, **Dev Tunnel** (Microsoft
+sign-in) and **Local Wi-Fi**. Retry appears only when a private tunnel actually needs attention.
 
-With **Tailscale → Web app**, scan the QR code or copy the link and pair right
-away. The default HTTP link travels inside Tailscale's encrypted connection;
+With **Tailscale → Web app**, scan the single-use QR code to pair. A copied
+link opens Lumi without granting access: tap **Request approval** and compare
+the numbers, or choose **Use a code instead**.
+The default HTTP link travels inside Tailscale's encrypted connection;
 both devices need Tailscale. If Tailscale isn't ready when Lumi starts, Lumi
 retries detection in the background without changing existing pairings.
 If Lumi finds a private HTTPS route already serving it, it uses that instead.
@@ -1962,22 +2425,31 @@ Desktop setup is guided after selecting **Dev Tunnel**:
    The visible sign-in flow allows up to 15 minutes for account selection and MFA,
    rather than canceling a still-valid Microsoft code after five minutes.
    **Cancel setup** cancels the owned operation without closing your browser.
-3. Setup continues automatically and displays the verified account, HTTPS link,
-   and QR code. The Web app setup opens automatically when you select Dev Tunnel.
-   Lumi generates its separate pairing code only once the link is ready.
-4. Open that link on your phone, sign in with **the same account**, and enter the
-   separate, single-use Lumi pairing code displayed on the PC.
+3. When the tunnel is ready, choose **Android app** or **Web app** under **Connect your phone**
+   to issue a single-use invitation for the phone.
+4. Scan the QR and sign in with **the same account**. If sign-in returns you to the
+   plain address, scan a fresh QR. In the web app you can also request approval
+   on the PC or use the fallback code.
+5. For Android, tap **Open Lumi** after installation. Check the address in Lumi,
+   tap **Sign in with Microsoft**, then **Open Lumi** in the browser. Keep the
+   browser and the app in the same Android profile. After setup you use the
+   native app, including its offline copy, notifications and file picker.
+   If you were away long enough for access to expire, tap **Sign in again**
+   in Lumi. This reconnects the same pairing; it doesn't require a new QR.
+   If the computer revoked the phone while it was offline, scan a fresh Android
+   QR and confirm pairing again. Canceling or failing sign-in keeps the old
+   local copy. Successful replacement clears only that computer's local chats
+   and drafts, not the chats on the computer or any other pairing.
 
 Only the current setup step is shown. Browser fallbacks and error details stay
-collapsed until needed. Once connected, the setup card is replaced by the phone
-QR code and pairing code; the redundant Web/Android chooser is hidden for this
-web-only transport. This handoff is automatic on startup and when phone access
+collapsed until needed. Once connected, the setup card is replaced by the
+available phone apps. This happens on startup and when remote access
 is re-enabled, not only when the connection method is first selected.
-The open Mobile settings page brings the QR and pairing-code panel into view
+The open Devices settings page brings the QR and pairing-code panel into view
 when it is ready; background setup does not navigate away from another page.
-If the web assets are missing, setup shows that error rather than hiding the
-panel behind a connected relay state. Installation and connection tips are
-available on demand.
+If the web assets are missing, setup says that the tunnel is connected but
+browser access needs the web app package. Desktop switching still works.
+Installation and connection tips are available on demand.
 
 Downloads use fixed HTTPS URLs from Microsoft's official Dev Tunnel distribution
 account, with redirects disabled, size/time limits, and an executable-format check.
@@ -1987,7 +2459,7 @@ security module, not inherited PowerShell Core or user module paths.
 Other platforms authenticate the distribution
 through Microsoft's HTTPS endpoint; they do not claim Windows signature verification.
 The executable is published only after verification; canceled or failed downloads
-are discarded. Turning off phone access cancels download/sign-in, without closing
+are discarded. Turning off remote access cancels download/sign-in, without closing
 the user's browser. Credentials remain in the CLI's standard platform credential
 store, not Lumi settings. Existing installed versions are not silently upgraded.
 Automatic acquisition supports Microsoft's Windows x64 binary (including Windows
@@ -2001,9 +2473,12 @@ Lumi creates or reuses only its own profile-specific tunnel and verifies that
 hosting**. Unexpected ports, protocols, permissions, account changes, or cluster
 relocation stop setup rather than silently changing the access policy.
 It never enables anonymous or organization/tenant-wide access or reuses a
-tunnel with unknown permissions. Pairing also lets that browser remember a
-short-lived Microsoft **connect-only** credential for the PC's private tunnel.
-The PC issues it only to a currently paired device at the active tunnel origin.
+tunnel with unknown permissions. The phone can remember a short-lived Microsoft
+**connect-only** credential for the PC's private tunnel. The PC issues it only
+on the active tunnel to a paired phone or, during Android setup, to the holder
+of a current QR invitation. Android protects it with the system Keystore and
+renews it through the PC while connected. The browser does not share its cookies
+with the Android app.
 An already-paired browser gets it on its next successful connection; no new code
 or separate setting is needed.
 It authorizes reaching the tunnel, not reading chats or running commands: those
@@ -2029,24 +2504,33 @@ it were full-bleed artwork. Installed launchers can cache old icons; remove the
 old PWA shortcut and install again from the current `/app/` link if the icon has
 not refreshed after updating Lumi.
 
-Published PWAs cache their static app shell and WebAssembly runtime locally after
-the first successful load. Later icon launches can open the app without waiting
-for those assets to cross the tunnel again. Chats, pairing responses, event
-streams, commands, and downloaded files are **not** service-worker cached; the PC,
-tunnel sign-in, and device pairing are still required for live use. Plain HTTP
-LAN addresses do not support service workers; HTTPS and localhost do.
+On HTTPS or localhost, Lumi automatically saves the web app on your device the
+first time you open each version. It prioritizes the renderer and language you're
+using, then downloads the backup renderer and remaining fonts in the background.
+This can take a few hundred MB of browser storage. If interrupted, Lumi can
+finish the download next time you open it or reconnect. The browser can reclaim
+this space. Plain HTTP LAN addresses don't support this cache.
+
+Once saved, the app can start locally without downloading WebAssembly again.
+Refreshing still starts the runtime and reconnects to the PC. The loading screen
+shows no conversation or editor. The app cache never includes chat history,
+pairing responses, event streams, commands or downloaded files. Your chats are kept
+apart from it, and only if you agree: see [Chats on your phone](#chats-on-your-phone).
 
 On a fresh launch through a private Dev Tunnel, the installed app opens its
 verified local shell first. If the browser has lost its tunnel session, one
 same-origin background request presents the remembered connect credential
-before the runtime loads. Normal API and event-stream requests still use the
+while a verified local runtime starts, or before a runtime download. A slow
+tunnel or a sleeping PC doesn't hold back an app that is saved on your phone: it
+opens and connects when it can.
+Normal API and event-stream requests still use the
 device's Lumi pairing. The browser renews its credential while it can reach
 the PC (Microsoft currently issues it for about 24 hours). If both the browser
 session and the credential have expired, or site data was removed, Microsoft's
 normal sign-in is needed again. An unavailable PC is not a reason to sign in.
 With browser storage available, Lumi restores the last
-screen, chat, reading position, and current message draft. Chat history is
-fetched from the PC, not saved in that checkpoint.
+screen, chat, reading position, and the text of your message drafts. The chat's
+messages come from the copy on your phone if you keep one, or else from the PC.
 Returning to a running app does not repeat the launch check. If Android reclaims
 the browser's graphics context in the background or during a fold change, Lumi
 reloads automatically on return behind its splash screen and restores your chat
@@ -2073,11 +2557,11 @@ Lumi's topmost page or sheet without reloading. From the chat list, Lumi lets
 the browser or Android handle Back normally.
 
 The PWA checks for content-versioned updates on launch, resume and network recovery.
-New builds download and integrity-check their
-static assets before activation. Downloads use individual integrity-checked cache
+New builds download and integrity-check their startup files before activation.
+Downloads use individual integrity-checked cache
 adds, with at most four in flight: Safari can reject a multi-file cache operation
-even when every asset can be downloaded and cached individually. Every asset must
-succeed before the worker can activate. A retry creates a fresh registration if
+even when every asset can be downloaded and cached individually. Every startup file
+must succeed before the worker can activate. A retry creates a fresh registration if
 a failed first installation left the previous registration without a worker;
 it does not clear pairing or existing caches. An **Update ready** banner keeps
 the current app usable. The browser applies the update after its old app pages
@@ -2131,15 +2615,18 @@ cookies. Lumi keeps those assets private; it does not expose the tunnel publicly
 to force an install icon. Reinstall from the current signed-in `/app/` page after
 updating, but do not treat that as a guaranteed fix for Edge's Recents icon.
 
-This mode binds Lumi's listener to **127.0.0.1 only**, disables LAN discovery, and
+This mode binds Lumi's listener to **loopback only** (`127.0.0.1` and, when
+available, `::1`). Both addresses reach the same Lumi window, even with a
+separate Debug profile running alongside the installed app. It disables LAN discovery and
 does not fall back to LAN or Tailscale if setup or hosting fails. Browser requests
 are restricted to their original origin and do not follow authentication
 redirects with Lumi credentials. Host-header validation is not relaxed to allow
 arbitrary public hostnames.
 
 The URL is reachable at Microsoft's public gateway, but Lumi is **not publicly
-accessible**: Microsoft requires the owner's browser session or the short-lived
-connect credential issued for a paired browser.
+accessible**: Microsoft requires the owner's browser session or a short-lived
+connect credential. The desktop app obtains its own credential through the owner's
+Microsoft CLI sign-in; it doesn't use a browser's session.
 HTTPS terminates at Microsoft's gateway and the relay connection to the PC is
 encrypted; this is not Tailscale's device-to-device WireGuard trust model.
 Do not manually broaden the managed tunnel's access rules or issue/share tunnel
@@ -2152,7 +2639,7 @@ conflict is shown explicitly instead of silently publishing a different URL.
 Lumi enables the access link only after saving the route and port. A local save
 failure asks you to check disk space and folder access; it is not treated as a
 relay outage, and a manual retry saves again before hosting.
-Turning off phone access or switching transport stops the owned relay immediately
+Turning off remote access or switching transport stops the owned relay immediately
 but retains the private tunnel resource for reuse. Its idle expiration is configured
 to 30 days. Microsoft automatically extends this inactivity window with activity;
 Lumi does not run a separate renewal timer. If the PC remains inactive long enough
@@ -2194,8 +2681,7 @@ An app update stays ready until the old app has closed or you choose **Update no
 Long-lived web requests use the CLI's disabled relay request timeout; Lumi's own
 request/body limits and SSE silence deadlines remain in force.
 
-Dev Tunnels is a Microsoft preview service without a production SLA. This mode
-is for the **PWA**, not the native Android transport. Existing Tailscale and
+Dev Tunnels is a Microsoft preview service without a production SLA. Tailscale and
 explicit local-network connections are unchanged and remain available separately.
 Developer builds need the browser assets published to the desktop executable's
 `remote-web` directory (or `LUMI_REMOTE_WEB_ROOT`); release packages include them.
@@ -2277,7 +2763,7 @@ fail explicitly; startup failures include the recent captured output.
 ## Tool approvals
 
 How much Lumi does on its own is one choice, enforced by GitHub Copilot's native permission
-controls (Microsoft.Copilot.SDK **2.0.11**, runtime **1.0.124**), never by asking the
+controls (Microsoft.Copilot.SDK **2.0.14**, runtime **1.0.127**), never by asking the
 model to check first. Lumi only chooses them and installs them again on every session create and
 resume, because the runtime keeps neither rules nor session approvals across a resume.
 
@@ -2301,9 +2787,11 @@ and data, other chats). Never wins even in Full access. **Always ask** becomes t
 managed-settings Ask layer, which requires a person even in Full access; it is fixed when a session
 starts, so changing one rebuilds that chat's session before its next turn.
 
-**Approval cards** appear in the chat that owns the request: the exact command, the file and its
-diff, the connector with its arguments, or the Lumi ability. **Allow**, **Allow for this chat**,
-**Always in _project_**, **Deny**, or Deny with a note that reaches Lumi as feedback. Remembering
+**Approval cards** appear in the chat that owns the request, on the PC and on every phone or computer
+that shows the chat: the exact command, the file and its diff, the connector with its arguments, or the
+Lumi ability. A command too long for the card is whole under **Details**. **Allow**, **Allow for this chat**,
+**Always in _project_**, **Deny**, or Deny with a note that reaches Lumi as feedback. The first answer
+settles the request everywhere. Remembering
 uses Copilot's native session approval and saves an Allow rule only after the runtime accepts the
 answer; every open chat takes it on at once. **Settings → Permissions → Remembered** lists and
 forgets them: each time Lumi applies a chat's policy it clears the session's own approvals and

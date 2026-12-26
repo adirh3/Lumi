@@ -1,29 +1,58 @@
+using System.Collections;
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 using Lumi.Localization;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
-public partial class MainViewModel
+/// <param name="Badge">How many chats need the user or, when none does, how many have new replies.</param>
+internal readonly record struct TaskbarStatus(bool NeedsYou, string? Badge, string? Description);
+
+public partial class MainViewModel : IChatInbox
 {
     private readonly AttentionInboxViewModel _attentionInbox;
     internal AttentionInboxViewModel AttentionInbox => _attentionInbox;
     public ObservableCollection<UnreadChatEntry> NotificationChats { get; } = [];
     public bool HasPendingNotifications => _attentionInbox.Requests.Count > 0;
     public bool HasNotifications => HasPendingNotifications || HasUnreadChats;
-    public string NotificationSummaryText
+    public bool IsNotificationInboxEmpty => !HasNotifications && !HasChatActivity;
+    public string NotificationButtonText { get; private set; } = Loc.Get("NeedsYou_Inbox");
+    public string NotificationSummaryText => !HasUnreadChats ? NotificationButtonText
+        : HasPendingNotifications ? NotificationButtonText + " · " + Loc.Get("NeedsYou_Unread", UnreadChatCount)
+        : UnreadSummaryText;
+    public string NotificationTooltipText => HasChatActivity ? $"{ChatActivitySummary}\n{InboxTooltip}" : InboxTooltip;
+    IEnumerable IChatInbox.NotificationChats => NotificationChats;
+    ICommand IChatInbox.OpenUnreadChatCommand => OpenUnreadChatCommand;
+    ICommand IChatInbox.MarkAllChatsReadCommand => MarkAllChatsReadCommand;
+    ICommand IChatInbox.PauseAllChatsCommand => PauseAllChatsCommand;
+    ICommand IChatInbox.ResumeAllChatsCommand => ResumeAllChatsCommand;
+    private string InboxTooltip => HasPendingNotifications || !HasUnreadChats
+        ? $"{Loc.Get("NeedsYou_Description")} ({Loc.AdaptKeyboardHint("Ctrl+Shift+I")})"
+        : UnreadTooltipText;
+
+    internal TaskbarStatus TaskbarStatus
     {
         get
         {
-            var count = _attentionInbox.Requests.Select(entry => entry.Chat.Id).Distinct().Count();
-            if (count == 0)
-                return UnreadSummaryText;
-            var pending = count == 1 ? Loc.Get("NeedsYou_CountOne") : Loc.Get("NeedsYou_Count", count);
-            return HasUnreadChats ? pending + " · " + Loc.Get("NeedsYou_Unread", UnreadChatCount) : pending;
+            // Work in progress isn't shown: Lumi is usually working on something, and a sign that is always on says nothing.
+            var waiting = _attentionInbox.Requests.DistinctBy(static request => request.Chat.Id).Count();
+            return new(waiting > 0,
+                waiting > 0 ? BadgeText(waiting) : HasUnreadChats ? UnreadBadgeText : null,
+                HasNotifications ? NotificationButtonText : null);
         }
     }
-    public string NotificationTooltipText => HasPendingNotifications
-        ? $"{Loc.Get("NeedsYou_Description")} ({Loc.AdaptKeyboardHint("Ctrl+Shift+I")})"
-        : UnreadTooltipText;
+
+    // A second main window can add or remove chats. The app-wide icon follows them even after that
+    // window closes, without changing the original window's filter or pagination.
+    internal void RefreshSharedChatActivity()
+    {
+        if (_isDisposed || _runningStateSubscriptions.SetEquals(_dataStore.Data.Chats))
+            return;
+
+        SubscribeChatRunningState();
+        RefreshUnreadState();
+    }
 
     /// <summary>Answers a waiting question from outside its chat (the sidebar's hover card), as its card would.</summary>
     internal bool AnswerPendingQuestion(string questionId, string answer) =>
@@ -57,12 +86,21 @@ public partial class MainViewModel
             });
         }
         desired.AddRange(UnreadChats);
+        // An intentionally opened empty inbox stays open; a list that just emptied closes.
+        if (NotificationChats.Count > 0 && desired.Count == 0 && !HasChatActivity)
+            IsUnreadPanelOpen = false;
         SynchronizeCollection(NotificationChats, desired);
+        NotificationButtonText = pendingChats.Count switch
+        {
+            0 => HasUnreadChats ? Loc.Get("NeedsYou_Unread", UnreadChatCount) : Loc.Get("NeedsYou_Inbox"),
+            1 => Loc.Get("NeedsYou_CountOne"),
+            _ => Loc.Get("NeedsYou_Count", pendingChats.Count)
+        };
         OnPropertyChanged(nameof(HasPendingNotifications));
         OnPropertyChanged(nameof(HasNotifications));
+        OnPropertyChanged(nameof(IsNotificationInboxEmpty));
+        OnPropertyChanged(nameof(NotificationButtonText));
         OnPropertyChanged(nameof(NotificationSummaryText));
         OnPropertyChanged(nameof(NotificationTooltipText));
-        if (!HasNotifications)
-            IsUnreadPanelOpen = false;
     }
 }

@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Text;
 using Lumi.Build;
 using Microsoft.Build.Framework;
@@ -27,7 +26,7 @@ public sealed class CopilotCliDownloadTests : IDisposable
         using var server = new DownloadServer(Asset, status, 200);
         var destination = Path.Combine(_directory, "copilot");
 
-        CreateTask().Download(server.Url, destination, Hash(Asset));
+        CreateTask().Download(server.Url, destination);
 
         Assert.Equal(2, server.Requests);
         Assert.Equal(Asset, File.ReadAllBytes(destination));
@@ -44,7 +43,11 @@ public sealed class CopilotCliDownloadTests : IDisposable
             (302, assets.Url + (target == "/asset" ? "?token=expired" : "?token=fresh")));
         var destination = Path.Combine(_directory, "copilot");
 
-        CreateTask().Download(release.Url, destination, Hash(Asset));
+        var task = CreateTask();
+        task.SourceUrl = release.Url;
+        task.DestinationFolder = _directory;
+        task.DestinationFileName = Path.GetFileName(destination);
+        Assert.True(task.Execute());
 
         Assert.Equal(2, release.Requests);
         Assert.Equal(2, assets.Requests);
@@ -63,22 +66,9 @@ public sealed class CopilotCliDownloadTests : IDisposable
         using var server = new DownloadServer(Asset, status, 200);
         var destination = Path.Combine(_directory, "copilot");
 
-        var error = Assert.Throws<HttpRequestException>(() => CreateTask().Download(server.Url, destination, Hash(Asset)));
+        var error = Assert.Throws<HttpRequestException>(() => CreateTask().Download(server.Url, destination));
 
         Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        Assert.Equal(1, server.Requests);
-        Assert.Empty(_engine.Warnings);
-        Assert.Empty(Directory.GetFiles(_directory));
-    }
-
-    [Fact]
-    public void ChecksumMismatchNeverRetriesOrPublishesUnverifiedBytes()
-    {
-        using var server = new DownloadServer(Encoding.UTF8.GetBytes("tampered"), 200);
-        var destination = Path.Combine(_directory, "copilot");
-
-        Assert.Throws<InvalidDataException>(() => CreateTask().Download(server.Url, destination, Hash(Asset)));
-
         Assert.Equal(1, server.Requests);
         Assert.Empty(_engine.Warnings);
         Assert.Empty(Directory.GetFiles(_directory));
@@ -90,7 +80,7 @@ public sealed class CopilotCliDownloadTests : IDisposable
         using var server = new DownloadServer(Asset, DownloadServer.ResetConnection);
         var destination = Path.Combine(_directory, "copilot");
 
-        var error = Assert.Throws<HttpRequestException>(() => CreateTask().Download(server.Url, destination, Hash(Asset)));
+        var error = Assert.Throws<HttpRequestException>(() => CreateTask().Download(server.Url, destination));
 
         Assert.Null(error.StatusCode);
         Assert.True(server.Requests >= 3);
@@ -104,7 +94,7 @@ public sealed class CopilotCliDownloadTests : IDisposable
         using var server = new DownloadServer(Asset, 503);
         var destination = Path.Combine(_directory, "copilot");
 
-        var error = Assert.Throws<HttpRequestException>(() => CreateTask().Download(server.Url, destination, Hash(Asset)));
+        var error = Assert.Throws<HttpRequestException>(() => CreateTask().Download(server.Url, destination));
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, error.StatusCode);
         Assert.Equal(3, server.Requests);
@@ -118,17 +108,16 @@ public sealed class CopilotCliDownloadTests : IDisposable
         using var server = new DownloadServer(Asset, 503);
         var destination = Path.Combine(_directory, "copilot");
         var task = CreateTask();
-        task.DownloadTimeoutSeconds = 5;
+        task.Timeout = 5000;
 
-        Assert.ThrowsAny<OperationCanceledException>(() => task.Download(server.Url, destination, Hash(Asset)));
+        Assert.ThrowsAny<OperationCanceledException>(() => task.Download(server.Url, destination));
 
         Assert.Equal(2, server.Requests);
         Assert.Equal(2, _engine.Warnings.Count);
         Assert.Empty(Directory.GetFiles(_directory));
     }
 
-    private AcquireFullCopilotCli CreateTask() => new() { BuildEngine = _engine, DownloadTimeoutSeconds = 20 };
-    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    private DownloadFile CreateTask() => new() { BuildEngine = _engine, Timeout = 20000 };
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 

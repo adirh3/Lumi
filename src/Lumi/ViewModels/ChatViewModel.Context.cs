@@ -77,8 +77,14 @@ public partial class ChatViewModel
         try
         {
             if (enabled)
+            {
+                if (CurrentChat is { } current && _mcpProxyLeasesBySession.TryGetValue(_activeSession, out var lease)
+                    && ResolveMcpConfig(current.Id, runtimeKey) is McpHttpServerConfig config)
+                    lease.SetStartupSkipped(config, false);
                 await _activeSession.Rpc.Mcp.EnableAsync(runtimeKey);
-            else
+            }
+            // Skip already disabled it. A second disable can race the user's retry.
+            else if (CurrentChat is not { } owner || !IsMcpSkipped(owner.Id, runtimeKey))
                 await _activeSession.Rpc.Mcp.DisableAsync(runtimeKey);
         }
         catch { /* best effort — the next session is still built from the persisted selection */ }
@@ -365,10 +371,15 @@ public partial class ChatViewModel
 
     public void RemoveMcpByName(string name)
     {
-        ActiveMcpServerNames.Remove(name);
         var chip = ActiveMcpChips.OfType<StrataTheme.Controls.StrataComposerChip>()
             .FirstOrDefault(c => c.Name == name);
-        if (chip is not null) ActiveMcpChips.Remove(chip);
+        if (chip is not null)
+        {
+            ActiveMcpChips.Remove(chip);
+            if (!IsLoadingChat && !_suppressActiveMcpCollectionSync)
+                return; // OnActiveMcpChipsCollectionChanged already applied the change.
+        }
+        ActiveMcpServerNames.Remove(name);
         SyncActiveMcpsToChat();
         _ = SetMcpEnabledOnSessionAsync(name, enabled: false);
     }

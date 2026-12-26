@@ -243,6 +243,7 @@ public sealed partial class MobileChatViewModel
                     RefreshContextOptions();
                 break;
         }
+        NotifyComposer(e.PropertyName);
     }
 
     private void OnRunOptionsChanged(object? sender, NotifyCollectionChangedEventArgs e)

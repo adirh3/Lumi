@@ -138,6 +138,7 @@ public sealed partial class MobileShellViewModel
         {
             PhoneNotificationLinkState.Connected => Strings.Get("NotificationConnected", HostDisplayName),
             PhoneNotificationLinkState.Connecting => Strings.Get("NotificationConnecting", HostDisplayName),
+            PhoneNotificationLinkState.SignInRequired => Strings.Get("MicrosoftSignInAttention"),
             PhoneNotificationLinkState.Unsupported => Strings.Get("NotificationsPcUpdateNeeded", HostDisplayName),
             _ => Strings.Get("NotificationWaiting", HostDisplayName)
         };
@@ -161,6 +162,9 @@ public sealed partial class MobileShellViewModel
 
     /// <summary>The permission sheet came up once in this run; it does not come back until the next.</summary>
     private bool _notificationsPermissionPrompted;
+
+    /// <summary>This run already brought notifications up, so it suggests nothing else.</summary>
+    private bool _notificationsSuggested;
 
     private enum NotificationsPromptMode
     {
@@ -529,8 +533,9 @@ public sealed partial class MobileShellViewModel
 
     partial void OnIsNotificationsPromptOpenChanged(bool value)
     {
-        // A sheet closed by dragging it down is an answer too.
-        if (!value && !_settings.NotificationsPromptAnswered)
+        _notificationsSuggested |= value;
+        // A sheet closed by dragging it down is an answer too; one that went with its PC isn't.
+        if (!value && IsPaired && !_settings.NotificationsPromptAnswered)
         {
             _settings.NotificationsPromptAnswered = true;
             _store.Save(_settings);
@@ -645,9 +650,10 @@ public sealed partial class MobileShellViewModel
 
     /// <summary>
     /// Sends a suggestion picked in a browser's notification in its chat, as if typed there. It shows in
-    /// the composer at once and goes as soon as the PC is connected and the chat has loaded; editing it,
-    /// or opening another chat, first keeps it from going. A draft the user left in the chat stays as it
-    /// is, and then the suggestion only opens the chat.
+    /// the composer at once and goes as soon as the PC is connected and the desktop has confirmed the chat
+    /// it shows; editing it, or opening another chat, first keeps it from going, and a chat that cannot be
+    /// read, before or while it waits, leaves it in the composer as a draft. A draft the user left in the chat
+    /// stays as it is, and then the suggestion only opens the chat.
     /// </summary>
     public void SendFromNotification(Guid chatId, string text)
     {
@@ -661,7 +667,13 @@ public sealed partial class MobileShellViewModel
         if (Chat.HasAttachments || Chat.PromptText.Trim() is { Length: > 0 } draft && draft != suggestion)
             return;
 
-        _notificationSend = (chatId, suggestion);
+        // The tap opens the chat before the suggestion arrives: if by then the chat could not be read and
+        // shows nothing, or only the phone's copy of it, the suggestion stays a draft, as when a read fails while it
+        // waits. An error over turns the PC confirmed, such as from a failed refresh or older messages, doesn't hold
+        // it back.
+        var couldNotBeRead = Chat.ChatId == chatId && !Chat.IsLoading && Chat.TranscriptErrorText is not null
+            && (Chat.Turns.Count == 0 || Chat.IsConfirmingTranscript);
+        _notificationSend = couldNotBeRead ? null : (chatId, suggestion);
         Chat.PromptText = suggestion;
         SendFromNotificationWhenReady();
     }
@@ -677,7 +689,7 @@ public sealed partial class MobileShellViewModel
             return;
         }
 
-        if (!IsConnected || !Client.HasCompatibleBootstrap || Chat.IsLoading)
+        if (!IsConnected || !Client.HasCompatibleBootstrap || Chat.IsLoading || Chat.IsConfirmingTranscript)
             return;
 
         _notificationSend = null;
@@ -685,5 +697,12 @@ public sealed partial class MobileShellViewModel
             Chat.SendCommand.Execute(null);
     }
 
-    partial void OnIsConnectedChanged(bool value) => SendFromNotificationWhenReady();
+    /// <summary>The chat a picked suggestion waits for could not be read: it no longer goes by itself.</summary>
+    private void KeepNotificationSendAsDraft(Guid chatId)
+    {
+        if (_notificationSend?.ChatId == chatId)
+            _notificationSend = null;
+    }
+
+    partial void OnIsConnectedChanged(bool value) => OnConnectionChanged(value);
 }

@@ -10,25 +10,15 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services.MyLumi;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
-
-/// <summary>A colour an emoji face can sit on.</summary>
-public sealed record MyLumiAvatarColor(string Id, Color From, Color To)
-{
-    public IBrush Brush { get; } = new LinearGradientBrush
-    {
-        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-        GradientStops = [new GradientStop(From, 0), new GradientStop(To, 1)],
-    };
-}
 
 /// <summary>A way the companion can talk, as the setup and Settings offer it, with an emoji that shows it at a glance.</summary>
 public sealed record MyLumiPersonality(string Id, string Title, string Description, string Sample, string Emoji);
 
 /// <summary>One option on the setup sheet (a face, a colour, a manner), lit while it is the chosen one.</summary>
-public sealed partial class MyLumiChoice : ObservableObject
+public sealed partial class MyLumiChoice : ObservableObject, ICompanionChoice
 {
     public MyLumiChoice(string id, string label, string? detail = null, IBrush? brush = null, string? emoji = null)
     {
@@ -53,14 +43,14 @@ public sealed partial class MyLumiChoice : ObservableObject
 /// Who My Lumi is to look at: its name, its face (Lumi's mark, an emoji on a colour, or a photo) and its
 /// manner. The sidebar row, the chat header, Settings and the setup sheet all show the same profile.
 /// </summary>
-public sealed partial class MyLumiProfile : ObservableObject
+public sealed partial class MyLumiProfile : ObservableObject, ICompanionProfile
 {
     /// <summary>The companion as the user set it up; every window and chat surface shows this one.</summary>
     public static MyLumiProfile Current { get; } = new();
 
     // The phone draws the same colours, so they live with the remote protocol.
-    public static IReadOnlyList<MyLumiAvatarColor> Colors { get; } = Lumi.Remote.Protocol.RemoteCompanionProfile.Colors
-        .Select(static color => new MyLumiAvatarColor(color.Id, Color.Parse(color.From), Color.Parse(color.To)))
+    public static IReadOnlyList<CompanionColor> Colors { get; } = Lumi.Remote.Protocol.RemoteCompanionProfile.Colors
+        .Select(static color => new CompanionColor(color.Id, Color.Parse(color.From), Color.Parse(color.To)))
         .ToArray();
 
     public static IReadOnlyList<string> Glyphs { get; } =
@@ -143,10 +133,10 @@ public sealed partial class MyLumiProfile : ObservableObject
     public IBrush AvatarBackground => AvatarColor.Brush;
 
     /// <summary>The colour an emoji face sits on.</summary>
-    public MyLumiAvatarColor AvatarColor => Colors.FirstOrDefault(color => color.Id == ColorId) ?? Colors[0];
+    public CompanionColor AvatarColor => Colors.FirstOrDefault(color => color.Id == ColorId) ?? Colors[0];
 
     /// <summary>The photo the user chose, while its file can be read.</summary>
-    public Bitmap? Image
+    public IImage? Image
     {
         get
         {

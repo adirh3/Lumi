@@ -62,10 +62,39 @@ public sealed class MobileSmoothnessFixtureTests
         var transcript = MobileSmoothnessFixture.Transcript(MobileSmoothnessFixture.ChatId(3), 48);
         var kinds = transcript.Turns.SelectMany(turn => turn.Items).Select(item => item.Kind).ToHashSet();
         foreach (var kind in new[] { RemoteProtocol.ItemKinds.Question, RemoteProtocol.ItemKinds.Input,
-                     RemoteProtocol.ItemKinds.ToolGroup, RemoteProtocol.ItemKinds.Terminal,
                      RemoteProtocol.ItemKinds.File, RemoteProtocol.ItemKinds.Activity })
             Assert.Contains(kind, kinds);
+        var cards = transcript.Turns.SelectMany(turn => turn.Items).SelectMany(item => item.Cards ?? []).Select(card => card.Kind).ToHashSet();
+        foreach (var kind in new[] { RemoteProtocol.WorkCardKinds.Reasoning, RemoteProtocol.WorkCardKinds.Step,
+                     RemoteProtocol.WorkCardKinds.Group })
+            Assert.Contains(kind, cards);
         Assert.Equal(48, transcript.Turns.Sum(turn => turn.Items.Count));
+    }
+
+    [Fact]
+    public void OnlyTheLatestWindowIsVersionedAndAKnownVersionIsAnsweredWithoutTurns()
+    {
+        var chat = MobileSmoothnessFixture.ChatId(5);
+        var latest = MobileSmoothnessFixture.Transcript(chat, 48);
+        Assert.False(string.IsNullOrEmpty(latest.TranscriptVersion));
+        Assert.Equal(latest.TranscriptVersion, MobileSmoothnessFixture.Transcript(chat, 48).TranscriptVersion);
+        Assert.NotEqual(latest.TranscriptVersion,
+            MobileSmoothnessFixture.Transcript(MobileSmoothnessFixture.ChatId(6), 48).TranscriptVersion);
+        Assert.Null(MobileSmoothnessFixture.Transcript(chat, 48, latest.WindowStartMessageIndex).TranscriptVersion);
+
+        var unchanged = MobileSmoothnessFixture.Transcript(chat, 48, known: latest.TranscriptVersion);
+        Assert.True(unchanged.IsUnchanged);
+        Assert.True(unchanged.IsLatestWindow);
+        Assert.Empty(unchanged.Turns);
+        Assert.Equal(latest.TranscriptVersion, unchanged.TranscriptVersion);
+        Assert.Equal(latest.RevisionEpoch, unchanged.RevisionEpoch);
+        Assert.Equal(latest.Status!.ChatId, unchanged.Status!.ChatId);
+
+        Assert.False(MobileSmoothnessFixture.Transcript(chat, 48, known: "stale").IsUnchanged);
+        Assert.False(MobileSmoothnessFixture.Transcript(chat, 48, latest.WindowStartMessageIndex,
+            latest.TranscriptVersion).IsUnchanged);
+        Assert.Contains(RemoteProtocol.Capabilities.ConditionalTranscriptV1,
+            MobileSmoothnessFixture.Snapshot().Capabilities);
     }
 
     [Fact]

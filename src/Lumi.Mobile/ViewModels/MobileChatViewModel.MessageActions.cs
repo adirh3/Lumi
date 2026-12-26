@@ -21,12 +21,13 @@ public sealed partial class MobileChatViewModel
 
     /// <summary>A message's actions are in use: its menu, or the editor its Edit opened.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen),
+        nameof(IsComposerEditing))]
     [NotifyCanExecuteChangedFor(nameof(SaveMessageEditCommand))]
     private bool _isMessageActionsOpen;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen))]
+    [NotifyPropertyChangedFor(nameof(IsMessageMenuOpen), nameof(IsMessageEditorOpen), nameof(IsComposerEditing))]
     [NotifyCanExecuteChangedFor(nameof(SaveMessageEditCommand))]
     private bool _isEditingMessage;
 
@@ -52,8 +53,9 @@ public sealed partial class MobileChatViewModel
         _ => null
     };
 
-    /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu leads with reactions.</summary>
-    public bool CanReactToSelectedMessage => SelectedMessage is CompanionBubbleItemViewModel { CanReact: true };
+    /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu leads with reactions, once the desktop confirms it.</summary>
+    public bool CanReactToSelectedMessage =>
+        SelectedMessage is CompanionBubbleItemViewModel { CanReact: true } && !IsConfirmingTranscript;
 
     /// <summary>A bubble of Lumi's in My Lumi is pressed: its menu offers Reply, as a messaging app's does.</summary>
     public bool CanReplyToSelectedMessage => SelectedMessage is CompanionBubbleItemViewModel && ReplyTarget(SelectedMessage) is not null;
@@ -77,7 +79,7 @@ public sealed partial class MobileChatViewModel
     /// <summary>The editor sheet; dismissing it ends the message's actions.</summary>
     public bool IsMessageEditorOpen
     {
-        get => IsMessageActionsOpen && IsEditingMessage;
+        get => IsMessageActionsOpen && IsEditingMessage && !ShowsLikePc;
         set
         {
             if (!value && IsMessageEditorOpen)
@@ -87,11 +89,12 @@ public sealed partial class MobileChatViewModel
 
     public bool HasMessageEditUnavailableReason => MessageEditUnavailableReason is not null;
 
-    public bool CanEditSelectedMessage => SelectedUserMessage is { } user
-        && _sink.SupportsMessageEditing
-        && Guid.TryParse(user.Id, out _)
-        && !user.Text.Contains(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
-        && !IsLoading && !IsSavingMessageEdit;
+    public bool CanEditSelectedMessage => SelectedUserMessage is { } user && CanEdit(user.Id, user.Text);
+
+    private bool CanEdit(string messageId, string text) => _sink.SupportsMessageEditing
+        && Guid.TryParse(messageId, out _)
+        && !text.Contains(RemoteProtocol.MobileTruncationMarker, StringComparison.Ordinal)
+        && !IsLoading && !IsConfirmingTranscript && !IsSavingMessageEdit;
 
     public string? MessageEditUnavailableReason => SelectedUserMessage is not { } user ? null
         : !_sink.SupportsMessageEditing ? Strings.Get("MessageEditUnavailable")
@@ -104,7 +107,7 @@ public sealed partial class MobileChatViewModel
     private void OpenMessageActions(TranscriptItemViewModel item)
     {
         if (item is not (UserTurnItemViewModel or AssistantItemViewModel or CompanionBubbleItemViewModel) || HasOpenSheet
-            || !Turns.Any(turn => turn.Items.Contains(item)))
+            || !Turns.Any(turn => turn.AllItems.Contains(item)))
             return;
 
         SelectedMessage = item;
@@ -135,7 +138,11 @@ public sealed partial class MobileChatViewModel
     }
 
     [RelayCommand]
-    private void CancelMessageEdit() => CloseMessageActions();
+    private void CancelMessageEdit()
+    {
+        CloseMessageActions();
+        ReturnToComposer();
+    }
 
     private bool CanSaveMessageEdit() => IsMessageActionsOpen && IsEditingMessage
         && CanEditSelectedMessage && EditedMessageText.Trim().Length > 0;
@@ -157,24 +164,37 @@ public sealed partial class MobileChatViewModel
         _messageEditRequestId = requestId;
         _submittedMessageEditText = text;
         IsSavingMessageEdit = true;
-        MessageActionError = null;
+        ShowMessageEditError(null);
 
+        // Unlike a new message, an edit uses the PC's current selections. Don't overtake a picker change
+        // or rewind the conversation with a selection the PC didn't accept.
+        var usesChatSettings = IsComposerEditing && !IsCompanion;
+        if (usesChatSettings)
+        {
+            // A pending pick with no writer left is a failed write. An explicit retry can send it again.
+            if (HasPendingConfiguration && _configurationGate.CurrentCount > 0)
+                await FlushPendingConfigurationAsync();
+            await _configurationGate.WaitAsync();
+        }
         RemoteCommandResult result;
         try
         {
-            result = await _sink.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.EditMessage)
+            if (!StillEditing())
+                return;
+            if (usesChatSettings && HasPendingConfiguration)
             {
-                RequestId = requestId
-            }.With("chatId", chatId.ToString()).With("messageId", user.Id).With("message", text));
+                IsSavingMessageEdit = false;
+                ShowMessageEditError(ErrorText ?? Strings.Get("MessageEditFailed"));
+                return;
+            }
+            result = await SendMessageEditAsync(chatId, user.Id, text, requestId);
         }
-        catch (Exception ex)
+        finally
         {
-            Trace.TraceWarning($"[Mobile] Message edit failed: {ex}");
-            result = new RemoteCommandResult { Error = Strings.Get("MessageEditFailed"), IsOutcomeUnknown = true };
+            if (usesChatSettings)
+                _configurationGate.Release();
         }
-
-        if (!IsCurrentHost(host) || _surfaceActivationGeneration != activation
-            || version != _messageActionsVersion || ChatId != chatId)
+        if (!StillEditing())
             return;
 
         IsSavingMessageEdit = false;
@@ -182,13 +202,45 @@ public sealed partial class MobileChatViewModel
         {
             if (!IsAmbiguousFailure(result))
                 _messageEditRequestId = null;
-            MessageActionError = result.Error ?? Strings.Get("MessageEditFailed");
+            ShowMessageEditError(result.Error ?? Strings.Get("MessageEditFailed"));
             return;
         }
 
         CloseMessageActions();
         ChatActivitySubmitted?.Invoke(chatId, text);
         MessageEditAccepted?.Invoke(chatId);
+
+        bool StillEditing() => IsCurrentHost(host) && _surfaceActivationGeneration == activation
+            && version == _messageActionsVersion && ChatId == chatId;
+    }
+
+    private void ShowMessageEditError(string? error)
+    {
+        if (IsComposerEditing)
+            ErrorText = error;
+        else
+            MessageActionError = error;
+    }
+
+    private async Task<RemoteCommandResult> SendMessageEditAsync(Guid chatId, string messageId, string text, string requestId)
+    {
+        try
+        {
+            var command = new RemoteCommand(RemoteProtocol.Actions.EditMessage)
+            {
+                RequestId = requestId
+            }.With("chatId", chatId.ToString()).With("messageId", messageId).With("message", text);
+            // The composer shows the model, agent and tools the chat has now, so the edit goes with those, as it would on
+            // the PC. From a sheet, which shows none, it goes with what the message was first sent with.
+            if (IsComposerEditing)
+                command.With("settings", "chat");
+            return await _sink.SendCommandAsync(command);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Mobile] Message edit failed: {ex}");
+            return new RemoteCommandResult { Error = Strings.Get("MessageEditFailed"), IsOutcomeUnknown = true };
+        }
     }
 
     partial void OnIsMessageActionsOpenChanged(bool value)

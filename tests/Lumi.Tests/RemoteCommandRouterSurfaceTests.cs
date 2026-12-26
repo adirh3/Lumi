@@ -105,6 +105,22 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal("Low", Assert.Single(projected.ModelDefaults).Quality);
     });
 
+    /// <summary>The reply ends while a phone's Pause is on its way. A chat left paused would refuse the next message.</summary>
+    [Fact]
+    public Task PausingAChatThatJustFinishedLeavesItReady() => RunAsync(async () =>
+    {
+        var chat = new Chat { Messages = [new() { Role = "user", Content = "Go" }, new() { Role = "assistant", Content = "Done" }] };
+        var store = new DataStore(new AppData { Settings = TestSettings(), Chats = [chat] });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+
+        var result = await new RemoteCommandRouter(store, main).ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SetChatPaused).With("chatId", chat.Id.ToString()).With("paused", "true"),
+            CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.False(chat.IsPaused);
+    });
+
     [Theory]
     [InlineData(null)]
     [InlineData("not-a-guid")]
@@ -2383,6 +2399,35 @@ public sealed class RemoteCommandRouterSurfaceTests
     });
 
     [Fact]
+    public Task HubSendUsesAnOffscreenOwnerWithoutChangingTheHostsDraftOrDefaults() => RunAsync(async () =>
+    {
+        var settings = TestSettings();
+        settings.PreferredModel = "gpt-6.1-sol";
+        var store = new DataStore(new AppData { Settings = settings });
+        using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+        main.ChatVM.PromptText = "Visible draft";
+        var originalModel = settings.PreferredModel;
+        var router = new RemoteCommandRouter(store, main, (owner, chat, message, _, _, _) =>
+        {
+            Assert.NotSame(main.ChatVM, owner);
+            Assert.Same(chat, owner.CurrentChat);
+            Assert.False(owner.IsDisplayedSurface);
+            Assert.Equal("Remote message", message);
+            return Task.FromResult<string?>(null);
+        });
+        var command = new RemoteCommand(RemoteProtocol.Actions.SendMessage) { KeepHostInBackground = true };
+        var result = await router.ExecuteAsync(command.With("newChat", "true").With("message", "Remote message")
+            .With("model", "gpt-6-luna"), default);
+        Assert.True(result.Ok, result.Error);
+        Assert.Null(main.ChatVM.CurrentChat);
+        Assert.Equal("Visible draft", main.ChatVM.PromptText);
+        Assert.Equal(originalModel, settings.PreferredModel);
+        var ambiguous = new RemoteCommand(RemoteProtocol.Actions.SendMessage) { KeepHostInBackground = true };
+        Assert.False((await router.ExecuteAsync(ambiguous.With("message", "No destination"), default)).Ok);
+        Assert.Single(store.Data.Chats);
+    });
+
+    [Fact]
     public Task InvalidProjectDefaultDoesNotBreakTheFirstSend() => RunAsync(async () =>
     {
         MainViewModel? main = null;
@@ -3389,6 +3434,70 @@ public sealed class RemoteCommandRouterSurfaceTests
         Assert.Equal(["Other"], rig.MainChat.ActiveMcpServerNames);
         Assert.Equal(["New"], rig.DetachedSurface.ActiveMcpServerNames);
         Assert.Equal(["New"], rig.DetachedChat.ActiveMcpServerNames);
+    });
+
+    private static Task<ChatViewModel.PendingQuestionAnswer> AddPendingChoice(DetachedRig rig)
+    {
+        var pending = new TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        GetPrivateField<Dictionary<string, TaskCompletionSource<ChatViewModel.PendingQuestionAnswer>>>(
+            rig.DetachedSurface, "_pendingQuestions").Add("choice", pending);
+        rig.DetachedChat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "ask_question", ToolStatus = "InProgress", QuestionId = "choice" });
+        return pending.Task;
+    }
+
+    [Fact]
+    public Task OptionalPhoneSubmissionKeepsEditsWithoutInterruptingANewerQuestion() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var chat = rig.DetachedChat;
+        var answer = new ChatMessage
+        {
+            Role = "assistant",
+            Content = """
+                ```checklist
+                {"id":"prep","title":"Prep","items":[{"id":"one","label":"First step"},{"id":"two","label":"Second step"}]}
+                ```
+                """
+        };
+        chat.Messages.Add(answer);
+        var pending = AddPendingChoice(rig);
+        var beforeSubmission = chat.Messages.ToArray();
+        var state = new StrataTheme.Controls.InteractiveState { CheckedIds = ["one"] }.ToJson();
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+        var result = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.UpdateInteraction)
+            .With("chatId", chat.Id.ToString()).With("messageId", answer.Id.ToString())
+            .With("blockId", "prep").With("state", state).With("action", "remaining"), CancellationToken.None);
+
+        Assert.False(result.Ok);
+        Assert.Equal(Loc.Remote_ChatAlreadyRunning, result.Error);
+        Assert.False(pending.IsCompleted);
+        Assert.Equal(state, answer.InteractionStates!["prep"]);
+        Assert.Equal(beforeSubmission, chat.Messages);
+    });
+
+    [Fact]
+    public Task PhoneComposerSendInterruptsThePendingQuestionInItsOwnChat() => RunAsync(async () =>
+    {
+        using var rig = await DetachedRig.CreateAsync();
+        var chat = rig.DetachedChat;
+        MarkBusy(rig.DetachedSurface, chat);
+        var pending = AddPendingChoice(rig);
+        var router = new RemoteCommandRouter(rig.DataStore, rig.Main);
+
+        var result = await router.ExecuteAsync(
+            new RemoteCommand(RemoteProtocol.Actions.SendMessage) { AuthenticatedDeviceId = "phone", RequestId = "clarification" }
+                .With("chatId", chat.Id.ToString()).With("steer", "true").With("message", "What is the difference?"),
+            CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.True(pending.IsCanceled);
+        Assert.Single(chat.Messages, message => message.RemoteRequestId == "clarification");
+
+        var staleAnswer = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.AnswerQuestion)
+            .With("chatId", chat.Id.ToString()).With("questionId", "choice").With("answer", "Too late"), CancellationToken.None);
+        Assert.False(staleAnswer.Ok);
+        Assert.Equal(Loc.Remote_InputRequestEnded, staleAnswer.Error);
+        Assert.Same(rig.MainChat, rig.Main.ChatVM.CurrentChat);
     });
 
     [Fact]

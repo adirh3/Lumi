@@ -4,9 +4,11 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Xunit;
 using Xunit.Abstractions;
@@ -308,6 +310,94 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
         }, CancellationToken.None);
     }
 
+    /// <summary>While the user reads, the next turns up are made ready, whether or not the app moves things.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APauseInReadingPreparesTheTurnsFurtherUp(bool motionIsOff)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            await using var model = new MobileShellViewModel(store: session.NewStore(), post: action => action());
+            var view = new ChatDetailView { DataContext = model };
+            var window = new Window { Width = 412, Height = 892, Content = view };
+            UIMotion.SetIsOff(window, motionIsOff);
+            window.Show();
+            try
+            {
+                var chatId = Guid.NewGuid();
+                model.Chat.Reset(chatId, "A pause", isLoading: true);
+                model.Chat.ApplyTranscript(Transcript(chatId));
+                model.Chat.IsLoading = false;
+                await PumpAsync();
+                var shell = view.FindControl<StrataChatShell>("ChatShell")!;
+                var scroll = shell.TranscriptScrollViewer!;
+                var transcript = view.FindControl<ItemsControl>("Transcript")!;
+
+                shell.PreserveViewport();
+                shell.ScrollToVerticalOffset(scroll.Offset.Y - 2 * scroll.Viewport.Height);
+                for (var i = 0; i < 40 && FurtherUp() == 0; i++)
+                {
+                    await Task.Delay(50);
+                    await PumpAsync();
+                }
+                Assert.NotEqual(0, FurtherUp());
+
+                // Beyond the next screen, whose turns are made ready while scrolling.
+                int FurtherUp() => transcript.GetVisualDescendants().OfType<TranscriptTurnView>().Count(turn =>
+                    turn.IsRealized && DistanceFromViewport(scroll, turn) > scroll.Viewport.Height
+                    && turn.TranslatePoint(default, scroll)!.Value.Y < 0);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task OffscreenAnswersYieldBetweenGroupsAndAreWholeWhenReached()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            await using var model = new MobileShellViewModel(store: session.NewStore(), post: action => action());
+            var view = new ChatDetailView { DataContext = model };
+            var window = new Window { Width = 412, Height = 892, Content = view };
+            try
+            {
+                window.Show();
+                var transcript = view.FindControl<ItemsControl>("Transcript")!;
+                var scroll = view.FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
+                var chat = Transcript(Guid.NewGuid());
+                foreach (var turn in chat.Turns)
+                    turn.Items[^1].Text += "\n\n```csharp\nreturn true;\n```\n\nAfter the code.";
+                TranscriptTurnView? sliced = null;
+                void Observe(object? sender, EventArgs args)
+                {
+                    if (sliced is not null)
+                        return;
+                    sliced = transcript.GetVisualDescendants().OfType<TranscriptTurnView>().FirstOrDefault(turn =>
+                        turn.IsPreparing && DistanceFromViewport(scroll, turn) > 0
+                        && turn.GetVisualDescendants().OfType<TranscriptMarkdown>().Any(markdown => markdown.HasUnbuiltGroups));
+                    sliced?.BringIntoView();
+                }
+                view.LayoutUpdated += Observe;
+                model.Chat.Reset(chat.ChatId, chat.Title, isLoading: true);
+                model.Chat.ApplyTranscript(chat);
+                model.Chat.IsLoading = false;
+                for (var i = 0; i < 10 && sliced is null; i++)
+                    await PumpAsync();
+                view.LayoutUpdated -= Observe;
+                Assert.NotNull(sliced);
+                await PumpAsync();
+                Assert.Equal(0, DistanceFromViewport(scroll, sliced));
+                Assert.True(sliced.IsRealized);
+                Assert.False(Assert.Single(sliced.GetVisualDescendants().OfType<TranscriptMarkdown>()).HasUnbuiltGroups);
+                AssertOnlyNearbyTurnsRealized(view.FindControl<StrataChatShell>("ChatShell")!, transcript);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task PreparingTurnsAheadWaitsForAMovingDrawer()
     {
@@ -437,6 +527,7 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
                 var shell = view.FindControl<StrataChatShell>("ChatShell")!;
                 var scroll = shell.TranscriptScrollViewer!;
                 AssertAtBottom(shell, "before reading");
+                var initial = CaptureReaderAnchor(view);
                 var bottomOffset = shell.VerticalOffset;
                 var generation = shell.ScrollGeneration;
                 shell.NotifyTranscriptLayoutChanged();
@@ -464,7 +555,15 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
                 await PumpAsync();
                 Assert.True(shell.ScrollGeneration > generation);
                 Assert.False(shell.IsFollowingTail);
-                Assert.True(shell.VerticalOffset < bottomOffset - 10);
+                var initialY = ReaderAnchorY(view, initial.TurnId);
+                output.WriteLine($"Input moved {initial.TurnId} by {initialY - initial.Y:F1} DIP, " +
+                    $"offset changed by {shell.VerticalOffset - bottomOffset:F1}, tail gap {shell.CurrentDistanceFromBottom:F1}");
+                // Finishing turns above the viewport can increase the absolute offset even
+                // on a swipe up. Check what moved on screen and how far we left the tail.
+                Assert.True(initialY > initial.Y + 10);
+                Assert.True(shell.CurrentDistanceFromBottom > 10);
+                if (input == "touch")
+                    Assert.InRange(shell.CurrentDistanceFromBottom, 119, 121);
                 var readerAnchor = CaptureReaderAnchor(view);
 
                 var composer = view.FindControl<StrataChatComposer>("Composer")!;
@@ -586,6 +685,60 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task StartupHandsOffToALaidOutChatOrReleasesTheOfflineScreen()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var network = new PushedNetworkMonitor();
+            await using var model = new MobileShellViewModel(store: session.NewStore(), post: action => action(),
+                connection: new RemoteConnectionOptions { Network = network });
+            model.IsPaired = true;
+            var view = new ChatDetailView { DataContext = model };
+            var window = new Window { Width = 412, Height = 892, Content = view };
+            try
+            {
+                window.Show();
+                var id = Guid.NewGuid();
+                model.Chat.Reset(id, "Restored chat", isLoading: true);
+                var ready = view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10));
+                Assert.False(ready.IsCompleted);
+                model.Chat.ApplyTranscript(Transcript(id));
+                model.Chat.IsLoading = false;
+                Assert.False(ready.IsCompleted);
+                await ready.WaitAsync(TimeSpan.FromSeconds(5));
+                AssertAtBottom(view.FindControl<StrataChatShell>("ChatShell")!, "first frame");
+                var transcript = view.FindControl<Border>("ChatTranscriptSideInset")!;
+                Assert.True(transcript.IsHitTestVisible);
+                Assert.Equal(1, transcript.Opacity);
+                Assert.False(StrataTheme.Animation.SlideFadeEntrance.IsCompositedRunning(transcript));
+
+                model.Chat.Reset(Guid.NewGuid(), "No connection", isLoading: true);
+                var offline = view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10));
+                Assert.False(offline.IsCompleted);
+                model.IsConnectionOffline = true;
+                await offline.WaitAsync(TimeSpan.FromSeconds(1));
+                // Nothing is on its way: the chat isn't on this phone, and says so instead of loading for ever.
+                Assert.False(model.Chat.IsLoading);
+                Assert.True(model.Chat.IsWaitingForPc);
+
+                // What the phone keeps needs no PC, only its layout; what it doesn't keep isn't waited for.
+                var kept = Guid.NewGuid();
+                model.IsConnectionOffline = false;
+                network.Report(false);
+                model.Chat.Reset(kept, "On this phone", isLoading: true);
+                Assert.True(view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10)).IsCompleted);
+                model.Chat.ShowFromCopy(Transcript(kept));
+                var local = view.WaitForStartupChatAsync(TimeSpan.FromSeconds(10));
+                Assert.False(local.IsCompleted);
+                await local.WaitAsync(TimeSpan.FromSeconds(5));
+                AssertAtBottom(view.FindControl<StrataChatShell>("ChatShell")!, "first frame without the PC");
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 
@@ -822,14 +975,20 @@ public sealed class ChatInitialBottomTests(ITestOutputHelper output)
         return (id, anchor.Y);
     }
 
-    private void AssertReaderAnchor(ChatDetailView view, (string TurnId, double Y) expected)
+    private static double ReaderAnchorY(ChatDetailView view, string turnId)
     {
         var scroll = view.FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
         var anchor = view.FindControl<ItemsControl>("Transcript")!.GetRealizedContainers()
-            .Single(control => control.DataContext is TranscriptTurnViewModel turn && turn.Id == expected.TurnId);
+            .Single(control => control.DataContext is TranscriptTurnViewModel turn && turn.Id == turnId);
+        return anchor.TranslatePoint(default, scroll)!.Value.Y;
+    }
+
+    private void AssertReaderAnchor(ChatDetailView view, (string TurnId, double Y) expected)
+    {
+        var scroll = view.FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
         // Estimated heights outside a virtualized viewport may change its numeric offset.
         // The reader's actual message must stay at the same screen position.
-        var y = anchor.TranslatePoint(default, scroll)!.Value.Y;
+        var y = ReaderAnchorY(view, expected.TurnId);
         output.WriteLine($"Reader {expected.TurnId}: y={y:F1} (was {expected.Y:F1}), offset={scroll.Offset.Y:F1}, " +
             $"extent={scroll.Extent.Height:F1}, anchor={(scroll.CurrentAnchor?.DataContext as TranscriptTurnViewModel)?.Id}");
         Assert.InRange(Math.Abs(y - expected.Y), 0, 1);

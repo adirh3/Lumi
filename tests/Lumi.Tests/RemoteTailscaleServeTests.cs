@@ -7,8 +7,28 @@ namespace Lumi.Tests;
 
 public sealed class RemoteTailscaleServeTests
 {
+    [Fact]
+    public void HubDiscoversOnlyOnlineTailscaleComputerPeers()
+    {
+        const string status = """
+            {"BackendState":"Running","Self":{"Online":true,"TailscaleIPs":["100.90.1.1"]},"Peer":{
+             "a":{"Online":true,"OS":"windows","TailscaleIPs":["192.168.1.1","100.90.1.2"]},
+             "b":{"Online":false,"TailscaleIPs":["100.90.1.3"]},
+             "c":{"Online":true,"OS":"android","TailscaleIPs":["100.90.1.4"]},
+             "d":{"Online":true,"TailscaleIPs":["192.168.2.5"]}}}
+            """;
+        var peers = HubDiscovery.TailscalePeers(status);
+        Assert.NotNull(peers);
+        Assert.Equal($"http://100.90.1.2:{Lumi.Remote.Protocol.RemoteProtocol.DefaultPort}", Assert.Single(peers));
+        // Devices previews can share this machine, so they look here too.
+        Assert.Equal(["http://100.90.1.1:54751", "http://100.90.1.1:54752", "http://100.90.1.2:54751", "http://100.90.1.2:54752"],
+            HubDiscovery.TailscalePeers(status, 54751, 54752)!.Order());
+        Assert.Null(HubDiscovery.TailscalePeers("""{"BackendState":"Stopped","Peer":{}}"""));
+        Assert.Empty(HubDiscovery.TailscalePeers("""{"BackendState":"Running","Peer":{}}""")!);
+    }
+
     private const string Node = """
-        {"BackendState":"Running","Self":{"DNSName":"desktop.example.ts.net."},
+        {"Version":"1.104.0","BackendState":"Running","Self":{"DNSName":"desktop.example.ts.net."},
          "CertDomains":["desktop.example.ts.net"]}
         """;
     private const string Port443 = """
@@ -40,7 +60,7 @@ public sealed class RemoteTailscaleServeTests
         {
             Assert.Equal("status", args[0]);
             return Task.FromResult("""
-                {"BackendState":"Running","Self":{"DNSName":"desktop.example.ts.net."},"CertDomains":[]}
+                {"Version":"1.104.0","BackendState":"Running","Self":{"DNSName":"desktop.example.ts.net."},"CertDomains":[]}
                 """);
         }, (_, _, _) => throw new Xunit.Sdk.XunitException("The CLI must not manage the tailnet prerequisite."));
 
@@ -262,7 +282,6 @@ public sealed class RemoteTailscaleServeTests
     {
         string[] keys =
         [
-            "Remote_SetupUsingTailscaleHttps",
             "Remote_TailscaleHttpsOptional",
             "Remote_TailscaleHttpsPrompt",
             "Remote_TailscaleHttpsEnableButton",

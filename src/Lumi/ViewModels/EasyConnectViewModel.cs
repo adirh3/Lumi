@@ -335,7 +335,8 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
     public bool HasGitHubError => !string.IsNullOrWhiteSpace(GitHubError);
     public bool IsGitHubDefault => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly
         && !ByokConfigHelper.IsByokModel(_store.Data.Settings.PreferredModel)
-        && (CopilotAccountSelection.AccountOf(_store.Data.Settings.PreferredModel) is not { } account
+        && ((CopilotAccountSelection.AccountOf(_store.Data.Settings.PreferredModel)
+                ?? _store.Data.Settings.CopilotPrimaryAccount?.Id) is not { } account
             || account == _gitHubCatalog?.DefaultAccountId);
     public bool CanMakeGitHubDefault => IsGitHubSignedIn && !_store.Data.Settings.UseBYOKOnly && !IsGitHubDefault
         && PickCopilotDefault() is not null;
@@ -1334,9 +1335,10 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
                 else
                     await _store.SaveAsync();
             }
-            else if (_copilot.CachedModelCatalog is { Accounts.Count: <= 1, DefaultAccountId: { } remainingAccount }
+            else if (_copilot.CachedModelCatalog is { Accounts.Count: <= 1, DefaultAccountId: { } remainingAccount } catalog
                 && CopilotAccountSelection.AccountOf(settings.PreferredModel) == remainingAccount
-                && CopilotAccountSelection.ModelOf(settings.PreferredModel) is { } bareModel)
+                && CopilotAccountSelection.ModelOf(settings.PreferredModel) is { } bareModel
+                && catalog.Models.Any(model => model.Id == bareModel))
             {
                 await SetGitHubDefaultAsync(bareModel);
             }
@@ -1367,6 +1369,10 @@ public partial class EasyConnectViewModel : ObservableObject, IDisposable
 
     private string? PickCopilotDefault(string? accountId = null)
     {
+        if (accountId is null && _store.Data.Settings.CopilotPrimaryAccount is { } pinned
+            && _gitHubCatalog?.DefaultAccountId is { } available && available != pinned.Id)
+            accountId = available;
+
         IEnumerable<string>? source = accountId is null
             ? (_copilot.CachedModelCatalog is { Models.Count: > 0 } cached
                 ? cached.Models.Select(model => model.Id)

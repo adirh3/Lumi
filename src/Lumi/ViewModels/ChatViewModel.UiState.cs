@@ -16,6 +16,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -30,6 +31,8 @@ public partial class ChatViewModel
     private Chat? _currentChatTitleSource;
 
     public bool AreAnimationsEnabled => _dataStore.Data.Settings.ShowAnimations;
+
+    internal void NotifyAnimationsChanged() => OnPropertyChanged(nameof(AreAnimationsEnabled));
 
     [ObservableProperty] private bool _sendWithEnter = true;
     [ObservableProperty] private bool _showAmbientPresence = true;
@@ -131,13 +134,7 @@ public partial class ChatViewModel
         : IsRefreshingGitStatus
             ? Loc.Git_Refreshing
             : "Git";
-    public string GitChangesLabel => GitChangedFileCount switch
-    {
-        _ when IsRefreshingGitStatus => Loc.Git_Refreshing,
-        0 => Loc.Git_NoChanges,
-        1 => Loc.Git_OneChange,
-        _ => string.Format(Loc.Git_NChanges, GitChangedFileCount)
-    };
+    public string GitChangesLabel => IsRefreshingGitStatus ? Loc.Git_Refreshing : HeaderWords.Changes(GitChangedFileCount);
 
     /// <summary>
     /// Where the checkout shows. Before the first message it is a choice for that message, on the composer;
@@ -158,7 +155,7 @@ public partial class ChatViewModel
     public bool ShowCheckoutChanges => HasWorkspaceGit && !IsWorktreePending;
 
     /// <summary>"Local" or "Worktree": where the chat's files are.</summary>
-    public string GitCheckoutModeLabel => IsWorktreeMode ? Loc.Git_Worktree : Loc.Git_Local;
+    public string GitCheckoutModeLabel => HeaderWords.Checkout(IsWorktreeMode);
 
     /// <summary>The folder the chat works in, as the git card names it.</summary>
     public string? GitFolderName
@@ -1344,6 +1341,7 @@ public partial class ChatViewModel
         }
         RefreshPermissionRequests(showInTranscript: false);
         NotifyPermissionPropertiesChanged();
+        RefreshWorkspaceJobs();
         OnPropertyChanged(nameof(IsAwaitingInput));
         _launchpadBaseline = null;
         ResetContextDetailsForChatChange(value);
@@ -1351,8 +1349,7 @@ public partial class ChatViewModel
         IsSessionActive = value?.IsSessionActive == true;
         NotifyChatPausePropertiesChanged();
         SyncQueuedSends();
-        // A message waiting for a connector sign-in belongs to its own chat.
-        ApplyMcpSignInWaitAction();
+        ApplyMcpWaitAction();
         BackgroundActivityText = Loc.Get("Chat_BackgroundActivity");
         ResetBackgroundActivityItems();
 
@@ -1619,28 +1616,22 @@ public partial class ChatViewModel
         if (args.Action == NotifyCollectionChangedAction.Remove && args.OldItems is not null)
         {
             var removed = args.OldItems.OfType<StrataComposerChip>().Select(chip => chip.Name).ToList();
-            ForgetMcpIssues(removed);
-            foreach (var item in args.OldItems)
+            foreach (var name in removed)
             {
-                if (item is StrataComposerChip chip)
-                {
-                    ActiveMcpServerNames.Remove(chip.Name);
-                    // Unchecking in the picker removes the chip directly rather than going through
-                    // RemoveMcpByName, so the live session has to be told here too — a resume cannot
-                    // stop a server that is already running.
-                    _ = SetMcpEnabledOnSessionAsync(chip.Name, enabled: false);
-                }
+                ActiveMcpServerNames.Remove(name);
+                _ = SetMcpEnabledOnSessionAsync(name, enabled: false);
             }
+            ForgetMcpIssues(removed);
             SyncActiveMcpsToChat();
             return;
         }
 
         if (args.Action == NotifyCollectionChangedAction.Reset)
         {
-            ForgetMcpIssues(null);
             foreach (var name in ActiveMcpServerNames.ToList())
                 _ = SetMcpEnabledOnSessionAsync(name, enabled: false);
 
+            ForgetMcpIssues(null);
             ActiveMcpServerNames.Clear();
             SyncActiveMcpsToChat();
         }
@@ -2003,11 +1994,14 @@ public partial class ChatViewModel
                 return;
             }
 
+            if (_isDisposed || token.IsCancellationRequested)
+                return;
+
             // Marshal back to the UI thread so the synchronous prefix of the refresh
             // (which mutates bound observable state) does not run off-thread.
             Dispatcher.UIThread.Post(() =>
             {
-                if (token.IsCancellationRequested)
+                if (_isDisposed || token.IsCancellationRequested)
                     return;
                 _lastLiveGitRefreshUtc = DateTime.UtcNow;
                 QueueRefreshCodingProjectState();

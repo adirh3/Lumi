@@ -7,7 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Lumi.ViewModels;
-using StrataTheme.Animation;
+using Lumi.Views.Controls;
 
 namespace Lumi.Views;
 
@@ -17,41 +17,24 @@ namespace Lumi.Views;
 /// </summary>
 public partial class ChatView
 {
-    /// <summary>
-    /// Below this width the pills take less room: the title and live pill narrow, the running pill shows
-    /// only its faces, and the git pill only its branch and counts.
-    /// </summary>
-    private const double CompactHeaderWidth = 760;
-
-    private Panel? _chatHeaderLayer;
     private Button? _headerRunningButton;
 
     private void InitializeHeader()
     {
-        _chatHeaderLayer = this.FindControl<Panel>("ChatHeaderLayer");
-        SizeChanged += (_, e) => UpdateHeaderDensity(e.NewSize.Width);
+        _backToMessageButton = this.FindControl<Button>("BackToMessageButton");
+        ChatHeaderLayout.Attach(this, this.FindControl<Panel>("ChatHeaderLayer")!,
+            this.FindControl<DockPanel>("ChatHeaderBar")!, this.FindControl<WrapPanel>("HeaderActions")!);
 
         _headerRunningButton = this.FindControl<Button>("HeaderRunningButton");
         if (_headerRunningButton is not null && FlyoutBase.GetAttachedFlyout(_headerRunningButton) is { } runningCard)
             runningCard.Opened += OnRunningCardOpened;
 
-        // Pills that appear mid-chat drop in rather than pop.
-        foreach (var name in new[] { "HeaderLiveStatusButton", "HeaderRunningButton", "HeaderGitPill" })
+        foreach (var name in new[] { "HeaderLiveStatusButton", "HeaderRunningButton", "HeaderGitPill", "BackToMessageButton" })
         {
-            if (this.FindControl<Control>(name) is not { } pill)
-                continue;
-
-            pill.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == IsVisibleProperty && pill.IsVisible
-                    && _subscribedVm?.AreAnimationsEnabled != false)
-                    SlideFadeEntrance.Play(pill, offsetY: -6);
-            };
+            if (this.FindControl<Control>(name) is { } pill)
+                ChatHeaderLayout.DropIn(pill, () => _subscribedVm?.AreAnimationsEnabled != false);
         }
     }
-
-    private void UpdateHeaderDensity(double width)
-        => _chatHeaderLayer?.Classes.Set("compact", width > 0 && width < CompactHeaderWidth);
 
     private void OnHeaderLiveStatusClick(object? sender, RoutedEventArgs e) => JumpToLatest(focusComposer: false);
 
@@ -104,6 +87,12 @@ public partial class ChatView
         {
             switch (item.Name)
             {
+                case "ChatTitlePauseJobsItem":
+                    ChatMenuBuilder.UpdateJobItems(item, null, main, chat);
+                    break;
+                case "ChatTitleResumeJobsItem":
+                    ChatMenuBuilder.UpdateJobItems(null, item, main, chat);
+                    break;
                 case "ChatTitleRenameItem":
                     Bind(item, detached?.StartRenameChatCommand ?? main.StartRenameChatCommand);
                     break;
@@ -115,6 +104,9 @@ public partial class ChatView
                 case "ChatTitleNewSubChatItem":
                     item.IsVisible = !chat.IsCompanion;
                     Bind(item, detached?.CreateSubChatCommand ?? main.CreateSubChatCommand);
+                    break;
+                case "ChatTitleArchiveItem":
+                    ChatMenuBuilder.UpdateArchiveItem(item, main, chat);
                     break;
                 case "ChatTitlePromoteSubChatItem":
                     item.IsVisible = chat.IsSubChat;
@@ -148,6 +140,24 @@ public partial class ChatView
             item.Command = command;
             item.CommandParameter = chat;
         }
+    }
+
+    private void OnCompanionMenuOpening(object? sender, EventArgs e)
+    {
+        var windowContext = TopLevel.GetTopLevel(this)?.DataContext;
+        var detached = windowContext as ChatWindowViewModel;
+        var main = windowContext as MainViewModel ?? detached?.ChatActions;
+        if (sender is not MenuFlyout menu
+            || _subscribedVm?.CurrentChat is not { } chat
+            || main is null)
+            return;
+
+        var pauseItem = menu.Items.OfType<MenuItem>().FirstOrDefault(static item => item.Name == "CompanionPauseJobsItem");
+        var resumeItem = menu.Items.OfType<MenuItem>().FirstOrDefault(static item => item.Name == "CompanionResumeJobsItem");
+        ChatMenuBuilder.UpdateJobItems(pauseItem, resumeItem, main, chat);
+
+        if (menu.Items.OfType<Separator>().FirstOrDefault(static separator => separator.Name == "CompanionJobsSeparator") is { } divider)
+            divider.IsVisible = pauseItem?.IsVisible == true || resumeItem?.IsVisible == true;
     }
 
     private Geometry? FindIconGeometry(string resourceKey)

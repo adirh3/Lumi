@@ -170,6 +170,8 @@ public sealed class TranscriptBuilderToolGroupTests
     [Theory]
     [InlineData("Failed", "External tool request received no response within 1800 seconds.", false)]
     [InlineData("Stopped", null, false)]
+    [InlineData("Stopped", "The operation was canceled.", false)]
+    [InlineData("Stopped", "User answered: Yes", true)]
     [InlineData("Completed", "User answered: Yes", true)]
     [InlineData("Completed", "Yes", true)]
     public void Rebuild_QuestionFailureIsExpired_NotAnAnswer(string status, string? output, bool answered)
@@ -186,6 +188,24 @@ public sealed class TranscriptBuilderToolGroupTests
         Assert.Equal(answered, question.IsAnswered);
         Assert.Equal(!answered, question.IsExpired);
         Assert.Equal(answered ? "Yes" : null, question.SelectedAnswer);
+    }
+
+    [Fact]
+    public void Rebuild_TheSdkStartIsNotASecondQuestionOrRailMark()
+    {
+        var answered = new ChatMessage
+        {
+            Role = "tool", ToolName = "ask_question", ToolStatus = "InProgress",
+            QuestionId = "choice", QuestionText = "Which theme?", ToolOutput = "User answered: Dark"
+        };
+        var sdk = CreateToolVm("call-1", "ask_question", "Completed", """{"question":"Which theme?","options":["Dark","Light"]}""");
+
+        var turns = CreateBuilder().Rebuild([new ChatMessageViewModel(answered), sdk]);
+
+        var question = Assert.Single(turns.SelectMany(turn => turn.EnumerateItems()).OfType<QuestionItem>());
+        Assert.Equal("Dark", question.SelectedAnswer);
+        Assert.NotNull(TranscriptRailMarks.Describe(answered));
+        Assert.Null(TranscriptRailMarks.Describe(sdk.Message));
     }
 
     [Fact]

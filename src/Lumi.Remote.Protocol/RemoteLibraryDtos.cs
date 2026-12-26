@@ -65,6 +65,8 @@ public sealed class RemoteJob
     public Guid ChatId { get; set; }
     public Guid? SourceChatId { get; set; }
     public string? SourceChatTitle { get; set; }
+    /// <summary>The names of the sources a source job watches.</summary>
+    public string? WatchedSources { get; set; }
     public string TriggerType { get; set; } = "";
     public List<string> ChatEventTypes { get; set; } = [];
     public string? ScheduleSummary { get; set; }
@@ -326,6 +328,9 @@ public sealed class RemoteLaunchpadChat
     public Guid ChatId { get; set; }
     public string Title { get; set; } = "";
 
+    /// <summary>The drawer can open a chat outside the phone's loaded pages. Its actions need the row's identity.</summary>
+    public RemoteChat? Summary { get; set; }
+
     /// <summary>It asks the user something; otherwise it has a reply the user hasn't read.</summary>
     public bool IsWaiting { get; set; }
 
@@ -337,6 +342,13 @@ public sealed class RemoteLaunchpadChat
 
     /// <summary>When it last changed ("5m ago").</summary>
     public string TimeLabel { get; set; } = "";
+
+    /// <summary>
+    /// The moment <see cref="TimeLabel"/> tells, to the minute, so that whoever shows it can keep telling it. A chat at
+    /// work would otherwise be news at every step.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? At { get; set; }
 }
 
 /// <summary>The launchpad's words, as the PC's launchpad says them.</summary>
@@ -425,10 +437,17 @@ public sealed class RemoteLibrary
     public List<RemoteProject> Projects { get; set; } = [];
     public List<RemoteSkill> Skills { get; set; } = [];
     public List<RemoteLumi> Lumis { get; set; } = [];
+    /// <summary>Settings can show the count before the user opens Memories and requests the rows.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? CatalogMemoryCount { get; set; }
     public List<RemoteMemory> Memories { get; set; } = [];
     public List<RemoteMcpServer> McpServers { get; set; } = [];
     public List<RemoteJob> Jobs { get; set; } = [];
+    public List<RemoteSourceSummary> Sources { get; set; } = [];
 }
+
+/// <summary>A website the PC's Lumi can work with. A site without sign-in has no accounts to count.</summary>
+public sealed record RemoteSourceSummary(string Id, string Name, string Host, int? Accounts, bool NeedsSignIn);
 
 /// <summary>Full, untruncated content for one editable library resource.</summary>
 public sealed class RemoteLibraryItem

@@ -1,0 +1,202 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mobile="using:Lumi.Mobile.Views"
+             xmlns:layout="using:Lumi.Mobile.Layout"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:views="using:Lumi.Views"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:mvm="using:Lumi.Mobile.ViewModels"
+             xmlns:loc="using:Lumi.Localization"
+             xmlns:ui="using:Lumi.UI"
+             x:Class="Lumi.Views.RemoteChatHost"
+             Classes.compact="{Binding $parent[Window].((vm:MainViewModel)DataContext).IsCompactDensity}"
+             FontFamily="{DynamicResource Font.Family}" FontSize="{DynamicResource Font.SizeBody}"
+             TextOptions.TextRenderingMode="Antialias">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Lumi.Mobile/Styles/Icons.Mobile.axaml" />
+        <!-- Text, controls and accents are the window's own (the phone's are in Palette.Phone); these are only what
+             the shell draws itself. -->
+        <ResourceDictionary>
+          <ResourceDictionary.ThemeDictionaries>
+            <ResourceInclude x:Key="Dark" Source="avares://Lumi.Mobile/Styles/Colors.Mobile.Dark.axaml" />
+            <ResourceInclude x:Key="Light" Source="avares://Lumi.Mobile/Styles/Colors.Mobile.Light.axaml" />
+          </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+      </ResourceDictionary.MergedDictionaries>
+
+      <!-- The shell rests on the window's own material, as the window's own chats do: it paints no canvas,
+           and nothing in the canvas's colour over what scrolls there. -->
+      <SolidColorBrush x:Key="Brush.Canvas" Color="Transparent" />
+      <SolidColorBrush x:Key="Brush.NavigationEdgeTop" Color="Transparent" />
+      <SolidColorBrush x:Key="Brush.NavigationEdgeBottom" Color="Transparent" />
+      <SolidColorBrush x:Key="Brush.PageEdgeTop" Color="Transparent" />
+      <!-- And in its greys. -->
+      <SolidColorBrush x:Key="Brush.ChatCanvas" Color="{DynamicResource Color.Surface1}" />
+      <SolidColorBrush x:Key="Brush.NavigationControl" Color="{DynamicResource Color.ControlDefault}" />
+      <SolidColorBrush x:Key="Brush.ChatRowSelected" Color="{DynamicResource Color.SubtlePressed}" />
+      <BoxShadows x:Key="Shadow.Island">0 18 44 0 #14000000, 0 3 12 0 #0A000000</BoxShadows>
+
+      <!-- Inherit Strata's desktop type, spacing and controls. Only the companion shell's own
+           measurements need desktop values; importing Density.Touch would override both. -->
+      <x:Double x:Key="Font.SizeMeta">12.5</x:Double>
+      <x:Double x:Key="Font.LineHeightBody">18.62</x:Double>
+      <x:Double x:Key="Font.LineHeightMeta">17.5</x:Double>
+      <x:Double x:Key="Touch.MinTarget">38</x:Double>
+      <x:Double x:Key="Touch.RowHeight">38</x:Double>
+      <x:Double x:Key="Touch.IconSize">18</x:Double>
+      <x:Double x:Key="Mobile.Place.TitleSize">17</x:Double>
+      <!-- The places, as the window's own bar has them. -->
+      <x:Double x:Key="Mobile.Place.IconSize">15</x:Double>
+      <x:Double x:Key="Mobile.Place.NameSize">12</x:Double>
+      <x:Double x:Key="Mobile.Place.NameLead">6</x:Double>
+      <x:Double x:Key="Mobile.Place.NameTrail">0</x:Double>
+      <x:Double x:Key="Mobile.Place.Width">31</x:Double>
+      <x:Double x:Key="Mobile.Place.Height">30</x:Double>
+      <x:Double x:Key="Mobile.Place.Spacing">3</x:Double>
+      <Thickness x:Key="Mobile.Place.Padding">8,0</Thickness>
+      <SolidColorBrush x:Key="Brush.PlacesGlass" Color="{DynamicResource Color.Surface1}" Opacity="0.4" />
+      <SolidColorBrush x:Key="Brush.PlacesRim" Color="{DynamicResource Color.TextPrimary}" Opacity="0.06" />
+      <BoxShadows x:Key="Shadow.Places">0 1 6 0 #16000000</BoxShadows>
+      <!-- A message lands clear of the header's fade, as in the window's own chats. -->
+      <x:Double x:Key="Mobile.Chat.EdgeFadeLength">40</x:Double>
+      <Thickness x:Key="Mobile.Page.HeaderMargin">14,10,14,8</Thickness>
+      <Thickness x:Key="Mobile.Page.ContentMargin">14,0,14,14</Thickness>
+      <Thickness x:Key="Mobile.Page.FormContentMargin">14,0,14,18</Thickness>
+      <Thickness x:Key="Mobile.Setup.ContentMargin">18,20,18,18</Thickness>
+      <!-- The sidebar's two lines, as beside local chats: words and glyphs start and end 18 px from its
+           edges, and surfaces 8 px. -->
+      <Thickness x:Key="Mobile.Drawer.HeaderMargin">18,2,18,6</Thickness>
+      <x:Double x:Key="Mobile.Drawer.HeaderRowHeight">34</x:Double>
+      <Thickness x:Key="Mobile.Drawer.ChatHeaderMargin">0,12,-10,0</Thickness>
+      <Thickness x:Key="Mobile.Drawer.RowMargin">8,1</Thickness>
+      <Thickness x:Key="Mobile.Drawer.RowPadding">10,6,8,6</Thickness>
+      <CornerRadius x:Key="Mobile.Island.CornerRadius">18</CornerRadius>
+      <x:Double x:Key="Chat.ReadingColumnWidth">900</x:Double>
+      <!-- The desktop's column has its gutters outside it, so lines break where the desktop's do. -->
+      <x:Double x:Key="Mobile.Chat.TranscriptMaxWidth">932</x:Double>
+      <!-- The composer keeps the distance the window's own does. -->
+      <Thickness x:Key="Mobile.Chat.ComposerHostPadding">12,8,12,10</Thickness>
+      <Thickness x:Key="Mobile.Chat.TranscriptPadding">16,10,16,4</Thickness>
+      <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-12,0,-12,-10</Thickness>
+      <x:Double x:Key="Mobile.Sheet.MaxWidth">460</x:Double>
+      <CornerRadius x:Key="Mobile.Sheet.CornerRadius">16</CornerRadius>
+      <x:Double x:Key="Mobile.Sheet.TitleSize">16</x:Double>
+      <Thickness x:Key="Mobile.Sheet.HeaderMargin">16,12,8,6</Thickness>
+      <x:Double x:Key="Mobile.Sheet.RowHeight">38</x:Double>
+      <Thickness x:Key="Mobile.Sheet.ItemMargin">6,1</Thickness>
+      <Thickness x:Key="Mobile.Sheet.ItemPadding">10,6</Thickness>
+      <Thickness x:Key="Mobile.Sheet.LabelMargin">16,10,16,4</Thickness>
+      <Thickness x:Key="Mobile.Sheet.ContentMargin">16,2,16,6</Thickness>
+    </ResourceDictionary>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <StyleInclude Source="avares://Lumi.Mobile/Styles/MobileStyles.axaml" />
+    <!-- The chat, and a file beside it, are the glass of the window's own chats; what covers something stays
+         solid. Rows dissolve behind the places as the window's own do, instead of under a tint. -->
+    <Style Selector="layout|Island#ChatIsland, layout|Island#FilePreviewSurface.beside">
+      <Setter Property="Background" Value="{DynamicResource Brush.ChatIsland}" />
+    </Style>
+    <Style Selector="ScrollViewer.content-under-footer">
+      <Setter Property="OpacityMask" Value="{DynamicResource Sidebar.ListFade}" />
+    </Style>
+    <!-- Compact rows go without their project, as the window's own do. -->
+    <Style Selector="views|RemoteChatHost.compact lc|FitRowPanel.chat-row-meta">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Button.touch:not(.icon)">
+      <Setter Property="Padding" Value="10,6" />
+    </Style>
+    <!-- A phone's buttons go without the rim that a desktop's have, which would make these a little shorter. -->
+    <Style Selector="Button.approval-answer, Button.approval-explain, Button.approvals-action">
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="sc|StrataLineIcon.header-glyph">
+      <Setter Property="Width" Value="{DynamicResource Touch.IconSize}" />
+      <Setter Property="Height" Value="{DynamicResource Touch.IconSize}" />
+    </Style>
+    <!-- The bar of a list on the canvas waits for the pointer (hover-scroll in MainWindow), and the chats' lies over
+         their rows' ends, as beside local chats. -->
+    <Style Selector="ScrollViewer.mobile-scroll">
+      <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+    <Style Selector="ScrollViewer#DrawerScroll /template/ ScrollContentPresenter#PART_ContentPresenter">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
+    <Style Selector="sc|StrataChatShell.mobile">
+      <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+    </Style>
+    <!-- It lies over the chat's edge, so the conversation keeps to the middle, in line with its composer. -->
+    <Style Selector="sc|StrataChatShell.mobile /template/ ScrollViewer#PART_TranscriptScroll /template/ ScrollContentPresenter#PART_ContentPresenter">
+      <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet.safe-area /template/ Border#PART_Grip">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet Button.sheet-close">
+      <Setter Property="Margin" Value="8,-5,0,0" />
+    </Style>
+  </UserControl.Styles>
+  <Panel>
+    <mobile:MobileShellView x:Name="HubShell" />
+    <!-- With its list hidden, the window's own rail. MainWindow styles both by these names. -->
+    <StackPanel x:DataType="mvm:MobileShellViewModel"
+                HorizontalAlignment="Left" VerticalAlignment="Top" Width="34" Spacing="3" Margin="10,2,0,0">
+      <!-- The search page has a Back of its own, where the rail would be. -->
+      <StackPanel.IsVisible>
+        <MultiBinding Converter="{x:Static BoolConverters.And}">
+          <Binding Path="ShowSidebarRail" />
+          <Binding Path="!IsSearchPage" />
+        </MultiBinding>
+      </StackPanel.IsVisible>
+      <Button x:Name="SidebarToggleButton" Classes="subtle sidebar-toggle collapsed" Command="{Binding ToggleDrawerCommand}"
+              Height="34" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="8"
+              ToolTip.Placement="Right" ToolTip.HorizontalOffset="8" ToolTip.VerticalOffset="0"
+              ToolTip.Tip="{loc:Str Sidebar_ExpandTooltip}" AutomationProperties.Name="{loc:Str Sidebar_ExpandTooltip}">
+        <Panel x:Name="SidebarToggleGlyph" Width="18" Height="15">
+          <Border x:Name="SidebarToggleFrame" BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="1.4" CornerRadius="4" />
+          <Border x:Name="SidebarTogglePanel" Width="4.4" Margin="0,1.4" HorizontalAlignment="Left"
+                  BorderBrush="{DynamicResource Brush.TextSecondary}" BorderThickness="0,0,1.4,0" />
+        </Panel>
+      </Button>
+      <StackPanel x:Name="SidebarRail" Spacing="3" TextOptions.TextRenderingMode="Antialias"
+                  Classes.motion-disabled="{Binding $parent[views:RemoteChatHost].(ui:UIMotion.IsOff)}">
+        <Button Classes="subtle rail-nav-icon active" Command="{Binding SelectPlaceCommand}" CommandParameter="Chats"
+                ToolTip.Tip="{loc:Str NavTip_Chats}" AutomationProperties.Name="{loc:Str NavLabel_Chats}">
+          <Panel>
+            <PathIcon Classes="nav-chat" Width="17" Height="17" />
+            <Border Classes="unread-nav-badge" Margin="0,-6,-8,0"
+                    IsVisible="{Binding DrawerInbox?.UnreadBadge, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Text="{Binding DrawerInbox?.UnreadBadge}" />
+            </Border>
+          </Panel>
+        </Button>
+        <Button Classes="subtle rail-nav-icon" Command="{Binding SelectPlaceCommand}" CommandParameter="Jobs"
+                ToolTip.Tip="{loc:Str NavTip_Jobs}" AutomationProperties.Name="{loc:Str NavLabel_Jobs}">
+          <PathIcon Classes="nav-clock" Width="17" Height="17" />
+        </Button>
+        <Button Classes="subtle rail-nav-icon" Command="{Binding SelectPlaceCommand}" CommandParameter="Customize"
+                ToolTip.Tip="{loc:Str NavLabel_Customize}" AutomationProperties.Name="{loc:Str NavLabel_Customize}">
+          <Panel Classes="nav-tune">
+            <PathIcon Data="{StaticResource Icon.CustomizeTracks}" Width="17" Height="17" />
+            <PathIcon Classes="nav-knob-left" Data="{StaticResource Icon.CustomizeKnobTop}" Width="17" Height="17" />
+            <PathIcon Classes="nav-knob-right" Data="{StaticResource Icon.CustomizeKnobBottom}" Width="17" Height="17" />
+          </Panel>
+        </Button>
+        <Button Classes="subtle rail-nav-icon" Command="{Binding SelectPlaceCommand}" CommandParameter="Settings"
+                ToolTip.Tip="{loc:Str NavLabel_Settings}" AutomationProperties.Name="{loc:Str NavLabel_Settings}">
+          <PathIcon Classes="nav-gear" Width="17" Height="17" />
+        </Button>
+      </StackPanel>
+    </StackPanel>
+    <lc:SidebarCard x:Name="RemoteInboxCard">
+      <Panel>
+        <lc:SidebarCardGlass />
+        <lc:InboxPanel x:Name="RemoteInbox" Margin="10,10,10,11" />
+      </Panel>
+    </lc:SidebarCard>
+    <lc:ChatFilterShelf x:Name="RemoteFilterShelf" />
+  </Panel>
+</UserControl>

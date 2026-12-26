@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -19,13 +20,18 @@ using Lumi.Services.Capabilities;
 using Lumi.Services.Context;
 using Lumi.Services.Discover;
 using Lumi.Services.Sharing;
+using Lumi.Services.Storage;
+using Lumi.UI;
+using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
 
-public class ChatGroup
+public class ChatGroup : IChatGroup
 {
     public string Label { get; set; } = "";
+    public bool HasHeading { get; init; }
     public ObservableCollection<Chat> Chats { get; set; } = [];
+    IEnumerable IChatGroup.Chats => Chats;
 }
 
 public sealed record DetachedChatWindowRequest(
@@ -64,7 +70,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private bool _isRefreshingCopilotState;
     private bool _wasExternalOnly;
     private bool _isSyncingDefaultModelSelectionFromChat;
-    private (string? Prompt, Guid? ProjectId, ChatRunOptions RunOptions)? _parkedNewChat;
+    private sealed record NewChatDraft(string? Prompt, Guid? ProjectId, ChatRunOptions RunOptions,
+        string[] Attachments, StrataComposerChip[] Chats);
+    private NewChatDraft? _parkedNewChat;
 
     private const int ChatPageSize = 50;
     private int _chatLoadLimit = ChatPageSize;
@@ -120,13 +128,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         7 => "7 Settings (#PageSettings)",
         8 => "8 Library (#PageLibrary)",
         9 => "9 Discover (#PageDiscover)",
+        10 => "10 Sources (#PageSources)",
         _ => $"{index} Unknown"
     };
 
     public string AgentDebugMapText =>
         "Debug-only agent map\n" +
         "Nav: #NavChat=0, #NavLibrary=8, #NavJobs=1, #NavCustomize (last section), #NavSettings=7 (or Memories=5)\n" +
-        "Customize: #CustomizeDiscoverTab=9, #CustomizeLumisTab=4, #CustomizeSkillsTab=3, #CustomizeMcpTab=6, #CustomizeProjectsTab=2\n" +
+        "Customize: #CustomizeDiscoverTab=9, #CustomizeLumisTab=4, #CustomizeSkillsTab=3, #CustomizeMcpTab=6, #CustomizeSourcesTab=10, #CustomizeProjectsTab=2\n" +
         "Settings: #SettingsMemoriesItem=5, #SettingsAiFeaturesItem (AI Features) · Chat list project switcher: #ProjectSwitchButton, #ProjectSwitcherManageButton, #ProjectEditButton\n" +
         "Chat controls: #PageChat, #ChatShell, #Transcript, #Composer, #SearchInput\n" +
         "CLI: --skip-onboarding --debug-agent-harness opens fixture, --test-chat-stress checks tools, --test-mcp-native checks SDK MCP";
@@ -157,6 +166,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _ = RefreshExternalCapabilitiesAsync(force: false);
             if (value == DiscoverNavIndex)
                 _ = DiscoverVM.EnsureLoadedAsync();
+
         }
 
         if (value == 1)
@@ -165,6 +175,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _pendingJobSelection = null;
             JobsVM.SetPreferredChat(ChatVM.CurrentChat, jobId);
             JobsVM.RefreshFromStore();
+
         }
         else if (value == LibraryNavIndex)
         {
@@ -184,6 +195,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     /// <summary>Nav index of Customize → Discover. The other Customize sections keep their page indices.</summary>
     public const int DiscoverNavIndex = 9;
+    public const int SourcesNavIndex = 10;
 
     /// <summary>
     /// Nav index of Settings → Memories. Memories is about the user rather than what Lumi can do, so it
@@ -197,7 +209,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// and connectors are picked in a chat and set up here. The indices predate the group, so global
     /// search, the debug bridge and saved shortcuts keep addressing the same pages.
     /// </summary>
-    public static bool IsCustomizeIndex(int index) => index is 2 or 3 or 4 or 6 or DiscoverNavIndex;
+    public static bool IsCustomizeIndex(int index) => index is 2 or 3 or 4 or 6 or DiscoverNavIndex or SourcesNavIndex;
 
     /// <summary>The Customize section the nav button returns to.</summary>
     public int LastCustomizeNavIndex { get; set; } = 4;
@@ -207,6 +219,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public bool IsLumisSection => SelectedNavIndex == 4;
     public bool IsSkillsSection => SelectedNavIndex == 3;
     public bool IsMcpSection => SelectedNavIndex == 6;
+    public bool IsSourcesSection => SelectedNavIndex == SourcesNavIndex;
     public bool IsProjectsSection => SelectedNavIndex == 2;
 
     /// <summary>What the Customize area lists as available everywhere: the same scope as a chat with no project.</summary>
@@ -250,6 +263,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case 3: SkillsVM.CloseDetailCommand.Execute(null); break;
             case 4: AgentsVM.CloseDetailCommand.Execute(null); break;
             case 6: McpServersVM.CloseDetailCommand.Execute(null); break;
+            case SourcesNavIndex: SourcesVM.BackCommand.Execute(null); break;
             case DiscoverNavIndex: DiscoverVM.CloseDetailCommand.Execute(null); break;
         }
     }
@@ -282,6 +296,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsLumisSection));
         OnPropertyChanged(nameof(IsSkillsSection));
         OnPropertyChanged(nameof(IsMcpSection));
+        OnPropertyChanged(nameof(IsSourcesSection));
         OnPropertyChanged(nameof(IsProjectsSection));
     }
 
@@ -329,6 +344,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             _ = RefreshExternalCapabilitiesAsync(force: true);
             _ = SetupsVM.RefreshAsync();
+            _ = DiscoverVM.RefreshInstalledPluginsAsync();
+        });
+
+    private void OnMarketplacesRefreshed(IReadOnlyList<Microsoft.Copilot.Rpc.MarketplaceRefreshEntry> results)
+        => Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isDisposed)
+                _ = DiscoverVM.ApplyMarketplaceRefreshAsync(results);
         });
 
     partial void OnIsConnectedChanged(bool value) => DiscoverVM?.NotifyConnectionChanged(value);
@@ -410,6 +433,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnIsOnboardedChanged(bool value)
     {
         OnPropertyChanged(nameof(ShowSidebarRail));
+        OnPropertyChanged(nameof(ShowHub));
         SetupsVM.IsWelcome = !value;
     }
 
@@ -423,6 +447,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         private set => SetProperty(ref _chatVM, value);
     }
     public BackgroundJobsViewModel JobsVM { get; }
+    public SourcesViewModel SourcesVM { get; }
     public SkillsViewModel SkillsVM { get; }
     public AgentsViewModel AgentsVM { get; }
     public ProjectsViewModel ProjectsVM { get; }
@@ -447,6 +472,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public ChatTagsViewModel ChatTagsVM { get; }
     public LibraryViewModel LibraryVM { get; }
     public SettingsViewModel SettingsVM { get; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CloseAcpApprovalCommand))]
+    private AcpApprovalViewModel? _acpApproval;
+    public IRelayCommand? CloseAcpApprovalCommand => AcpApproval?.DenyCommand;
 
     /// <summary>My Lumi: the companion's row above the chat list, its setup, and turning it on or off.</summary>
     public MyLumiViewModel MyLumi { get; }
@@ -519,6 +548,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _isDarkTheme = settings.IsDarkTheme;
         _isCompactDensity = settings.IsCompactDensity;
         _isSidebarCollapsed = settings.SidebarCollapsed;
+        _chatListGroupByStatus = settings.ChatListGroupByStatus;
         _userName = settings.UserName ?? "";
 #if DEBUG
         _isOnboarded = !forceOnboarding && (settings.IsOnboarded || skipOnboarding);
@@ -544,8 +574,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
         _ownsBackgroundJobService = backgroundJobService is null;
         _chatSessionStore.BackgroundJobs = _backgroundJobService;
+        _backgroundJobService.Sources.Decide = copilotService.DecideAsync;
         JobsVM = new BackgroundJobsViewModel(dataStore, _backgroundJobService);
+        SourcesVM = new SourcesViewModel(dataStore, _backgroundJobService.Sources);
+        JobsVM.ManageSourcesRequested += () => SelectedNavIndex = SourcesNavIndex;
+        SourcesVM.DraftRequested += StartSetupDraft;
+        SourcesVM.JobRequested += id => ShowAutomations(id);
+        SourcesVM.NewJobRequested += account =>
+        {
+            ShowAutomations();
+            JobsVM.NewSourceJob(account);
+        };
         ChatTagsVM = new ChatTagsViewModel(dataStore);
+        _dataStore.ChatTagCatalogChanged += OnFilterTagsChanged;
         SkillsVM = new SkillsViewModel(dataStore);
         AgentsVM = new AgentsViewModel(dataStore);
         ProjectsVM = new ProjectsViewModel(dataStore, projectGitSyncService, copilotService.GetSandboxHostSupportAsync);
@@ -579,7 +620,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         LibraryVM = new LibraryViewModel(
             dataStore,
             async chatId => await OpenChatByIdAsync(chatId));
-        SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore);
+        SettingsVM = new SettingsViewModel(dataStore, copilotService, _settingsBrowserService, updateService, _secureKeyStore)
+        {
+            ProgrammaticAccess = _chatSessionStore.ProgrammaticAccess
+        };
+        Hub = new(new Lumi.Services.Remote.DesktopHubDeviceStore(dataStore, _secureKeyStore, () => SettingsVM.RemoteInstanceId));
+        ConnectHub();
+        _chatSessionStore.SettingsWindows.Add(SettingsVM);
         SettingsVM.LoginVM = LoginVM;
         MyLumi = new MyLumiViewModel(
             dataStore,
@@ -588,7 +635,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
             action => _chatSessionStore.ApplyToSurfaces(action),
             RefreshChatList,
             () => OpenNewChat(restoreDraftProject: false),
-            () => _backgroundJobService.Reschedule());
+            () =>
+            {
+                _backgroundJobService.Reschedule();
+                RefreshFeatureManagementUi(preserveJobsEditor: true);
+                _backgroundJobService.NotifyJobsChanged();
+            });
         SettingsVM.MyLumi = MyLumi;
         // Available even when already onboarded, for the --onboarding flag; someone who has been
         // through it before can leave it early.
@@ -635,6 +687,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 ChatVM.RestoreDefaultModelSelection();
             else if (args.PropertyName == nameof(SettingsViewModel.SendWithEnter))
                 _chatSessionStore.ApplyToSurfaces(surface => surface.SendWithEnter = SettingsVM.SendWithEnter);
+            else if (args.PropertyName == nameof(SettingsViewModel.ShowAnimations))
+                _chatSessionStore.ApplyToSurfaces(static surface => surface.NotifyAnimationsChanged());
             else if (args.PropertyName == nameof(SettingsViewModel.ResponseDetail))
                 _chatSessionStore.ApplyToSurfaces(surface => surface.InvalidateResponseDetailSession());
             else if (args.PropertyName is nameof(SettingsViewModel.ShowTimestamps)
@@ -697,6 +751,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         JobsVM.OpenChatRequested += jobChatId => _ = OpenChatByIdAsync(jobChatId);
         JobsVM.OpenBrowserRequested += OpenJobTargetInBrowserAsync;
         _backgroundJobService.JobsChanged += OnBackgroundJobServiceJobsChanged;
+        _backgroundJobService.Sources.Catalog.Changed += OnBackgroundJobServiceJobsChanged;
         _copilotService.ModelCatalogChanged += OnModelCatalogChanged;
 
         SettingsVM.AmbientPresenceChanged += ApplyAmbientPresenceSetting;
@@ -748,6 +803,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // refresh no matter which surface executed the change.
         _chatSessionStore.SurfaceFeatureManagementStateChanged += OnChatFeatureManagementStateChanged;
         _chatSessionStore.SurfaceApprovalsRemembered += OnChatApprovalsRemembered;
+        _chatSessionStore.SurfaceChatChanged += OnSurfaceChatChanged;
 
         ProjectsVM.ProjectsChanged += () =>
         {
@@ -801,6 +857,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AgentsVM.External.ManageInDiscoverRequested += ManageInDiscover;
         McpServersVM.External.ManageInDiscoverRequested += ManageInDiscover;
         _copilotService.PluginsChanged += OnPluginsChanged;
+        _copilotService.MarketplacesRefreshed += OnMarketplacesRefreshed;
 
         SkillsVM.ShareRequested += ShareVM.OpenFor;
         AgentsVM.ShareRequested += ShareVM.OpenFor;
@@ -888,8 +945,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void ApplyPresenceBrightnessSetting(double brightness)
         => _chatSessionStore.ApplyToSurfaces(surface => surface.PresenceBrightness = brightness);
 
-    private Task<ChatViewModel> AcquireChatSurfaceAsync(Chat chat)
+    internal Task<ChatViewModel> AcquireChatSurfaceAsync(Chat chat)
         => _chatSessionStore.AcquireChatAsync(chat, PrepareChatSurface);
+
+    // A device's view or command keeps the existing surface out of the idle LRU, without selecting or loading a chat.
+    internal void RetainChatSurface(ChatViewModel surface) => _chatSessionStore.Retain(surface);
+    internal void ReleaseChatSurface(ChatViewModel surface) => _chatSessionStore.Release(surface);
 
     internal async Task GreetMyLumiFromPhoneAsync(Chat chat)
     {
@@ -1039,6 +1100,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void ShowChatSurface(ChatViewModel surface)
     {
         var previous = ChatVM;
+        surface.ActiveProjectFilterId = SelectedProjectFilter;
+        KeepOpenedResult(surface.CurrentChat);
         if (ReferenceEquals(previous, surface))
         {
             // Already this window's surface, so it already holds this window's display host.
@@ -1050,19 +1113,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         // The new-chat draft survives its surface, including a project picked independently of the sidebar.
-        if (surface.CurrentChat is null)
-        {
-            surface.PromptText = _parkedNewChat?.Prompt;
-            surface.SetDraftRunOptions(_parkedNewChat?.RunOptions ?? ChatRunOptions.None);
-            _parkedNewChat = null;
-        }
-        else if (previous.CurrentChat is null)
+        if (previous.CurrentChat is null && surface.CurrentChat is not null)
         {
             var prompt = previous.PromptText is { Length: > 0 } text ? text : null;
-            var projectId = SelectedProjectFilter is null ? previous.GetCurrentProject()?.Id : null;
+            var projectId = previous.ActiveProjectFilterId is null ? previous.GetCurrentProject()?.Id : null;
             var runOptions = previous.DraftRunOptions;
-            _parkedNewChat = prompt is not null || projectId.HasValue || runOptions != ChatRunOptions.None
-                ? (prompt, projectId, runOptions)
+            var hasDraft = prompt is not null || projectId.HasValue || runOptions != ChatRunOptions.None
+                || previous.PendingAttachments.Count > 0 || previous.ReferencedChatChips.Count > 0;
+            _parkedNewChat = hasDraft
+                ? new(prompt, projectId, runOptions, [.. previous.PendingAttachments],
+                    previous.ReferencedChatChips.OfType<StrataComposerChip>().ToArray())
                 : null;
         }
 
@@ -1071,8 +1131,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         AttachChatViewModel(surface);
         // Display hosts are counted, so hand this window's host over to the new surface — the old one may
         // still be on screen in another window.
-        surface.AddDisplayHost();
-        previous.RemoveDisplayHost();
+        if (!_isLocalChatCovered)
+        {
+            surface.AddDisplayHost();
+            previous.RemoveDisplayHost();
+        }
         ActiveChatId = surface.CurrentChat?.Id;
         surface.RefreshComposerCatalogs();
         // Cached surfaces are reused without re-running LoadChatAsync, so re-establish the browser panel
@@ -1102,11 +1165,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void SyncDefaultModelSelectionFromChatSurface(string model, string? reasoningEffort, string? contextWindowTier)
         => OnChatDefaultModelSelectionChanged(model, reasoningEffort, contextWindowTier);
 
-    private void OnChatUpdated()
+    private void OnSurfaceChatChanged(Chat chat)
     {
-        SubscribeChatRunningState();
-        RefreshChatList();
+        // A draft in another window just became a chat. Observe its first turn without waiting for a save.
+        if (chat != ChatVM.CurrentChat && !_runningStateSubscriptions.Contains(chat))
+            RefreshLoadedChatList();
     }
+
+    private void OnChatUpdated() => RefreshChatList();
 
     private void OnChatViewModelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
@@ -1218,7 +1284,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         if (!IsOutsideProjectFilter(projectId))
         {
-            if (SelectedProjectFilter is null && ChatVM.CurrentChat is not null)
+            // The composer can move an open chat from outside the filter into the selected project.
+            if (ChatVM.CurrentChat is not null)
                 RefreshLoadedChatList();
             return;
         }
@@ -1244,18 +1311,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await SetupsVM.RefreshAsync();
     }
 
-    private void OnDataStoreChatContentChanged(Guid chatId)
+    private void OnDataStoreChatContentChanged(ChatContentChange change)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => OnDataStoreChatContentChanged(chatId));
+            Dispatcher.UIThread.Post(() => OnDataStoreChatContentChanged(change));
             return;
         }
 
         LibraryVM.MarkDirty();
-        if (!_dataStore.Data.Chats.Any(chat => chat.Id == chatId))
+        if (!_dataStore.Data.Chats.Any(chat => chat.Id == change.ChatId))
             RefreshChatList();
-        else if (MyLumi?.Chat?.Id == chatId)
+        else if (MyLumi?.Chat?.Id == change.ChatId)
             MyLumi.Refresh();
     }
 
@@ -1276,18 +1343,23 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _dataStore.ChatContentChanged -= OnDataStoreChatContentChanged;
         _dataStore.ChatsContentReset -= OnDataStoreChatsContentReset;
         _backgroundJobService.JobsChanged -= OnBackgroundJobServiceJobsChanged;
+        _backgroundJobService.Sources.Catalog.Changed -= OnBackgroundJobServiceJobsChanged;
         if (_contextCuratorService is not null)
             _contextCuratorService.Changed -= OnContextCuratorChanged;
         _copilotService.ModelCatalogChanged -= OnModelCatalogChanged;
         _copilotService.PluginsChanged -= OnPluginsChanged;
+        _copilotService.MarketplacesRefreshed -= OnMarketplacesRefreshed;
         _chatSessionStore.SurfaceFeatureManagementStateChanged -= OnChatFeatureManagementStateChanged;
         _chatSessionStore.SurfaceApprovalsRemembered -= OnChatApprovalsRemembered;
+        _chatSessionStore.SurfaceChatChanged -= OnSurfaceChatChanged;
         _chatOrchestrationService.ChatsChanged -= OnOrchestrationChatsChanged;
         if (_ownsBackgroundJobService)
             _backgroundJobService.Dispose();
         LoginVM.CancelSignIn();
         DetachChatViewModel(ChatVM);
-        ChatVM.RemoveDisplayHost();
+        if (!_isLocalChatCovered)
+            ChatVM.RemoveDisplayHost();
+        DisposeHub();
         _chatSessionStore.Release(ChatVM);
         if (_ownsChatSessionStore)
             _chatSessionStore.Dispose();
@@ -1297,7 +1369,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         _mcpRepairChats.Clear();
         if (_ownsChatSurfaceRegistry)
             _chatSurfaceRegistry.Dispose();
+        _dataStore.ChatTagCatalogChanged -= OnFilterTagsChanged;
         ChatTagsVM.Dispose();
+        _chatSessionStore.SettingsWindows.Remove(SettingsVM);
         SettingsVM.Dispose();
         MyLumi?.Dispose();
         _ = _settingsBrowserService.DisposeAsync();
@@ -1774,6 +1848,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         LoadProjects();
         if (refreshJobs)
             JobsVM.RefreshFromStore(preserveJobsEditor);
+        SourcesVM.Refresh();
         ProjectsVM.RefreshFromStore();
         SkillsVM.RefreshFromStore();
         AgentsVM.RefreshFromStore();
@@ -1789,6 +1864,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         RefreshChatList();
         RefreshProjectRunningState();
+        _chatSessionStore.ApplyToSurfaces(static surface => surface.RefreshWorkspaceJobs());
         NotifyRunningJobs();
     }
 
@@ -1816,6 +1892,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         _runningStateSubscriptions.Clear();
     }
+
 
     private void OnBackgroundJobServiceJobsChanged()
     {
@@ -1861,6 +1938,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_isDisposed)
             return;
 
+        if (e.PropertyName == nameof(Chat.IsArchived))
+        {
+            QueueChatFilterRefresh();
+            return;
+        }
+
+        if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.TagId))
+        {
+            if (e.PropertyName == nameof(Chat.TagId) ? ChatFilter.HasTags
+                : ChatFilter.Status.HasValue || ChatListGroupByStatus)
+                QueueChatFilterRefresh();
+            ChatFilterCountsChanged?.Invoke();
+            return;
+        }
+
         // A family folded, unfolded, gained or lost a sub-chat, possibly from another window: lay the list out again.
         if (e.PropertyName is nameof(Chat.IsSubChatsFolded) or nameof(Chat.ParentChatId))
         {
@@ -1881,7 +1973,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             or nameof(Chat.IsAwaitingInput) or nameof(Chat.IsAwaitingApproval) or nameof(Chat.ReplyAwaitsInput)))
             return;
 
-        RefreshChatPauseCommands();
+        if (e.PropertyName is nameof(Chat.IsRunning) or nameof(Chat.IsSessionActive) or nameof(Chat.IsPaused))
+            RefreshChatPauseCommands();
         if (sender is Chat chat)
         {
             if (_dataStore.FindChat(chat.ParentChatId) is { IsSubChatsExpanded: false } foldedParent)
@@ -1890,29 +1983,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>
-    /// What a folded parent's pill shows for its sub-chats: the most urgent state it can draw, a chat waiting on
-    /// the user before one that works, before one that is unread. Paused chats and background work show nothing.
-    /// </summary>
-    private static ChatListState FoldedSubChatState(IEnumerable<Chat> subChats)
-    {
-        var shown = ChatListState.Idle;
-        foreach (var subChat in subChats)
-        {
-            if (PillUrgency(subChat.ListState) > PillUrgency(shown))
-                shown = subChat.ListState;
-        }
-        return shown;
-
-        static int PillUrgency(ChatListState state) => state switch
-        {
-            ChatListState.NeedsYouNow => 4,
-            ChatListState.ReplyNeedsInput => 3,
-            ChatListState.Working => 2,
-            ChatListState.Unread => 1,
-            _ => 0
-        };
-    }
+    private static ChatListState FoldedSubChatState(IEnumerable<Chat> subChats) =>
+        Lumi.UI.ChatStates.OfFolded(subChats.Select(static subChat => subChat.ListState));
 
     /// <summary>A chat's row changed in place: its activity or read state, or the family it belongs to.</summary>
     public event Action<Guid>? ChatActivityOrReadStateChanged;
@@ -1939,6 +2011,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void RefreshChatList()
     {
         _chatLoadLimit = ChatPageSize;
+        _archivedChatLoadLimit = ChatPageSize;
         RefreshLoadedChatList();
     }
 
@@ -1956,43 +2029,58 @@ public partial class MainViewModel : ObservableObject, IDisposable
         RebuildChatGroups();
     }
 
+    private ChatFamilies SidebarFamilies(Guid? projectId, bool archived = false) =>
+        new(_dataStore.Data.Chats.Where(chat => !chat.IsCompanion
+            && chat.IsArchived == archived
+            && (projectId is null || chat.ProjectId == projectId)).ToList());
+
+    internal static IEnumerable<Chat> OrderedParents(
+        ChatFamilies families, ChatListFilter filter, bool groupByStatus, Guid? retained = null)
+    {
+        if (filter == default && !groupByStatus)
+            return families.Roots.OrderByDescending(PinRank).ThenByDescending(families.LatestActivity);
+
+        return families.Roots.Select(root => (Root: root, Status: FamilyStatus(families, root, filter, retained)))
+            .Where(family => family.Status is not null)
+            .OrderByDescending(family => PinRank(family.Root))
+            .ThenBy(family => groupByStatus && !family.Root.IsPinned ? family.Status : null)
+            .ThenByDescending(family => families.LatestActivity(family.Root))
+            .Select(family => family.Root);
+
+        // The phone also receives My Lumi, ahead of every pinned family.
+        static int PinRank(Chat chat) => chat.IsCompanion ? 2 : chat.IsPinned ? 1 : 0;
+    }
+
     private void RebuildChatGroups()
     {
         MyLumi?.Refresh();
-        var chats = _dataStore.Data.Chats.Where(static chat => !chat.IsCompanion);
+        var families = SidebarFamilies(SelectedProjectFilter);
+        var orderedParents = OrderedParents(families, ChatFilter, ChatListGroupByStatus, _retainedStatusMatch)
+            .Take(_chatLoadLimit + 1).ToList();
+        HasMoreChats = orderedParents.Count > _chatLoadLimit;
+        if (HasMoreChats)
+            orderedParents.RemoveAt(_chatLoadLimit);
 
-        // Filter by project
-        if (SelectedProjectFilter.HasValue)
-            chats = chats.Where(c => c.ProjectId == SelectedProjectFilter.Value);
+        var archivedFamilies = SidebarFamilies(SelectedProjectFilter, archived: true);
+        var matchingArchivedParents = OrderedParents(archivedFamilies, ChatFilter,
+            ChatListGroupByStatus, _retainedStatusMatch).Take(_archivedChatLoadLimit + 1).ToList();
+        HasArchivedChats = matchingArchivedParents.Count > 0;
+        HasMoreArchivedChats = IsArchiveExpanded && matchingArchivedParents.Count > _archivedChatLoadLimit;
+        var archivedParents = IsArchiveExpanded
+            ? matchingArchivedParents.Take(_archivedChatLoadLimit).ToList()
+            : [];
 
-        var visibleList = chats.ToList();
-        var families = new ChatFamilies(visibleList);
-
-        var allOrderedParents = families.Roots
-            .OrderByDescending(c => c.IsPinned)
-            .ThenByDescending(families.LatestActivity)
-            .ToList();
-        HasMoreChats = allOrderedParents.Count > _chatLoadLimit;
-        var orderedParents = allOrderedParents.Take(_chatLoadLimit).ToList();
-
-        // Compute the project folder badge shown under each chat row. Badges only appear in the
-        // "All projects" view (no active project filter). Setting these observable properties lets
-        // the sidebar bind directly to each Chat, so the badge stays correct across virtualization,
-        // container recycling, and group reshuffles (e.g. a chat bumped into "Today" on send).
-        // The folder wears the project's own hue, as the chat header and the launchpad do.
-        var showBadges = !SelectedProjectFilter.HasValue;
-        foreach (var parent in orderedParents)
+        // A project's name is already in the heading when the list is scoped to it.
+        var showProjects = !SelectedProjectFilter.HasValue;
+        foreach (var parent in orderedParents.Concat(archivedParents))
         {
             ChatTagsVM.ResolveTag(parent);
-            var name = showBadges ? GetProjectName(parent.ProjectId) : null;
+            var name = showProjects ? GetProjectName(parent.ProjectId) : null;
             parent.ProjectBadgeText = name;
             parent.ShowProjectBadge = name is not null;
-            parent.ProjectBadgeColor = name is not null && parent.ProjectId is { } projectId
-                ? LaunchpadProjectBadge.HueFor(projectId).ToString()
-                : null;
             parent.IsLastSubChat = false;
 
-            var children = families.SubChatsOf(parent);
+            var children = (parent.IsArchived ? archivedFamilies : families).SubChatsOf(parent);
             if (children.Count > 0)
             {
                 parent.SubChatCount = children.Count;
@@ -2004,7 +2092,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
                     ChatTagsVM.ResolveTag(child);
                     child.ProjectBadgeText = null;
                     child.ShowProjectBadge = false;
-                    child.ProjectBadgeColor = null;
                     child.SubChatCount = 0;
                     child.CollapsedSubChatState = ChatListState.Idle;
                     child.IsLastSubChat = i == children.Count - 1;
@@ -2017,65 +2104,77 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        // Group by time period using each family's latest activity so active sub-chats surface their parent.
+        var rowsChanged = SynchronizeChatGroups(ChatGroups, families, orderedParents);
+        rowsChanged |= SynchronizeChatGroups(ArchivedChatGroups, archivedFamilies, archivedParents);
+        UpdateActiveSubChatParent();
+        OnPropertyChanged(nameof(ShowChatFilterEmpty));
+        ChatFilterCountsChanged?.Invoke();
+        // Retained groups can change their rows without an outer collection notification.
+        if (rowsChanged)
+            ChatSelectionSyncRequested?.Invoke(ActiveChatId);
+    }
+
+    private bool SynchronizeChatGroups(ObservableCollection<ChatGroup> target, ChatFamilies families,
+        IReadOnlyList<Chat> orderedParents)
+    {
+        var groups = new List<ChatGroup>(5);
+        var rowsChanged = false;
+        foreach (var (label, items) in GroupFamilies(families, orderedParents, ChatFilter, _retainedStatusMatch))
+        {
+            if (items.Count == 0)
+                continue;
+
+            var group = target.FirstOrDefault(candidate => candidate.Label == label)
+                ?? new ChatGroup { Label = label, HasHeading = !items[0].IsPinned };
+            rowsChanged |= SynchronizeCollection(group.Chats, items);
+            groups.Add(group);
+        }
+        return SynchronizeCollection(target, groups) || rowsChanged;
+    }
+
+    // A preview uses the same family ordering and folds, without setting any presentation state on a chat.
+    private IEnumerable<(string Label, List<Chat> Chats)> GroupFamilies(
+        ChatFamilies families, IEnumerable<Chat> orderedParents, ChatListFilter filter, Guid? retained = null)
+    {
         var now = DateTimeOffset.Now;
         var today = now.Date;
         var yesterday = today.AddDays(-1);
         var weekAgo = today.AddDays(-7);
 
-        var pinnedChats = new List<Chat>();
-        var todayChats = new List<Chat>();
-        var yesterdayChats = new List<Chat>();
-        var weekChats = new List<Chat>();
-        var olderChats = new List<Chat>();
+        var groups = new List<Chat>[] { [], [], [], [], [] };
 
         foreach (var parent in orderedParents)
         {
-            List<Chat> bucket;
-            if (parent.IsPinned)
+            var index = 0;
+            if (!parent.IsPinned)
             {
-                bucket = pinnedChats;
-            }
-            else
-            {
-                var updatedDate = families.LatestActivity(parent).Date;
-                if (updatedDate == today)
-                    bucket = todayChats;
-                else if (updatedDate == yesterday)
-                    bucket = yesterdayChats;
-                else if (updatedDate < yesterday && updatedDate >= weekAgo)
-                    bucket = weekChats;
+                if (ChatListGroupByStatus)
+                    index = 1 + (int)FamilyStatus(families, parent, filter, retained)!.Value;
                 else
-                    bucket = olderChats;
+                {
+                    var date = families.LatestActivity(parent).Date;
+                    index = date == today ? 1 : date == yesterday ? 2 : date < yesterday && date >= weekAgo ? 3 : 4;
+                }
             }
 
+            var bucket = groups[index];
             bucket.Add(parent);
-            if (parent.IsSubChatsExpanded)
+            if (!parent.IsSubChatsFolded)
                 bucket.AddRange(families.SubChatsOf(parent));
         }
 
-        var groups = new List<ChatGroup>(5);
-        var rowsChanged = false;
-        AddGroup(Loc.ChatGroup_Pinned, pinnedChats);
-        AddGroup(Loc.ChatGroup_Today, todayChats);
-        AddGroup(Loc.ChatGroup_Yesterday, yesterdayChats);
-        AddGroup(Loc.ChatGroup_Previous7Days, weekChats);
-        AddGroup(Loc.ChatGroup_Older, olderChats);
-        SynchronizeCollection(ChatGroups, groups);
-        UpdateActiveSubChatParent();
-        // Retained groups can change their rows without an outer collection notification.
-        if (rowsChanged)
-            ChatSelectionSyncRequested?.Invoke(ActiveChatId);
-
-        void AddGroup(string label, List<Chat> items)
+        yield return (Loc.ChatGroup_Pinned, groups[0]);
+        if (ChatListGroupByStatus)
         {
-            if (items.Count == 0)
-                return;
-
-            var group = ChatGroups.FirstOrDefault(candidate => candidate.Label == label)
-                ?? new ChatGroup { Label = label };
-            rowsChanged |= SynchronizeCollection(group.Chats, items);
-            groups.Add(group);
+            foreach (var status in Enum.GetValues<ChatFilterStatus>())
+                yield return (ChatListFilter.Label(status), groups[1 + (int)status]);
+        }
+        else
+        {
+            yield return (Loc.ChatGroup_Today, groups[1]);
+            yield return (Loc.ChatGroup_Yesterday, groups[2]);
+            yield return (Loc.ChatGroup_Previous7Days, groups[3]);
+            yield return (Loc.ChatGroup_Older, groups[4]);
         }
     }
 
@@ -2117,6 +2216,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ChatSessionStore.SetDraftProjectContext(ChatVM, projectId);
     }
 
+    private void ApplyFilterToCurrentChat()
+    {
+        ChatVM.ActiveProjectFilterId = SelectedProjectFilter;
+        if (ChatVM.CurrentChat is null)
+            SetDraftChatProjectContext(SelectedProjectFilter);
+    }
+
     /// <summary>
     /// The main window shows a new chat's draft: no chat, or one with nothing sent yet. A sub-chat, or its
     /// parent, isn't one even then: it is a chat of its family, in the sidebar before its first message.
@@ -2126,12 +2232,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> LoadChatAndShowAsync(Chat chat)
     {
+        RevealArchivedChat(chat);
         // An opened sub-chat shows under its parent, so a folded family unfolds.
         if (_dataStore.FindChat(chat.ParentChatId) is { } parent)
             parent.IsSubChatsFolded = false;
 
         if (TryFocusDetachedChat(chat))
+        {
+            ChatVM.ActiveProjectFilterId = SelectedProjectFilter;
             return true;
+        }
 
         var visibleSurface = ChatVM;
         var shouldBridgeLoading = visibleSurface.CurrentChat?.Id != chat.Id;
@@ -2202,7 +2312,22 @@ public partial class MainViewModel : ObservableObject, IDisposable
             && _dataStore.Data.Projects.Any(project => project.Id == parkedProjectId))
             projectId = parkedProjectId;
 
-        ShowChatSurface(AcquireDraftChatSurface(projectId));
+        var surface = AcquireDraftChatSurface(projectId);
+        if (_parkedNewChat is { } draft)
+        {
+            surface.PromptText = draft.Prompt;
+            surface.SetDraftRunOptions(draft.RunOptions);
+            // A fresh shared prompt or starter must never take the parked draft's files or chats.
+            if (restoreDraftProject)
+            {
+                foreach (var path in draft.Attachments)
+                    surface.AddAttachment(path);
+                foreach (var chip in draft.Chats)
+                    surface.ReferencedChatChips.Add(chip);
+            }
+            _parkedNewChat = null;
+        }
+        ShowChatSurface(surface);
     }
 
     /// <summary>
@@ -2250,10 +2375,17 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     private async Task<bool> ApplyChatNavigationEntryAsync(ChatNavigationState entry)
     {
-        if (SelectedProjectFilter != entry.ProjectFilterId)
-            SelectedProjectFilter = entry.ProjectFilterId;
-        else
-            ChatVM.ActiveProjectFilterId = entry.ProjectFilterId;
+        var filterChanged = SelectedProjectFilter != entry.ProjectFilterId;
+        var listChanged = ChatFilter != entry.Filter;
+        SetChatFilter(entry.Filter);
+        SelectedProjectFilter = entry.ProjectFilterId;
+        if ((filterChanged || listChanged) && ActiveChatId == entry.ChatId)
+        {
+            if (filterChanged)
+                ApplyFilterToCurrentChat();
+            SelectedNavIndex = 0;
+            return true;
+        }
 
         if (entry.ChatId is not Guid chatId)
         {
@@ -2582,10 +2714,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (deletedActiveChat)
             ClearMainChatSurface();
 
+        var removedJobs = 0;
         foreach (var member in family)
         {
             _dataStore.Data.Chats.Remove(member);
-            _dataStore.RemoveBackgroundJobsForChat(member.Id);
+            removedJobs += _dataStore.RemoveBackgroundJobsForChat(member.Id);
             _navigationHistory.RemoveChat(member.Id);
             _dataStore.MarkChatDeleted(member.Id);
             await _dataStore.DeleteChatFileAsync(member.Id);
@@ -2593,6 +2726,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         _backgroundJobService.Reschedule();
         await _dataStore.SaveAsync();
+        if (removedJobs > 0)
+        {
+            JobsVM.RefreshFromStore(preserveEditorBuffer: true);
+            _chatSessionStore.ApplyToSurfaces(static surface => surface.RefreshWorkspaceJobs());
+            NotifyRunningJobs();
+            _backgroundJobService.NotifyJobsChanged();
+        }
         RefreshChatList();
         foreach (var member in family)
             ChatDeleted?.Invoke(member.Id);
@@ -2672,6 +2812,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CreatedAt = now,
             UpdatedAt = now,
             ParentChatId = rootParent.Id,
+            IsArchived = rootParent.IsArchived,
             ProjectId = rootParent.ProjectId,
             AgentId = rootParent.AgentId,
             SdkAgentName = rootParent.SdkAgentName,
@@ -3369,19 +3510,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedProjectFilterChanged(Guid? value)
     {
         RefreshChatList();
+
+        // A reveal already has a destination. Give it the new filter in ShowChatSurface,
+        // leaving the outgoing draft's own project intact until it is parked.
+        if (_isRevealingChat || _navigationHistory.IsRestoring)
+            return;
+
         ChatVM.ActiveProjectFilterId = value;
-
-        // A reveal moves the filter *to* an already-chosen chat, so the auto-open below would
-        // race it and win. The caller opens the chat itself right after.
-        if (_isRevealingChat)
-            return;
-
-        if (_navigationHistory.IsRestoring)
-        {
-            if (IsDraftOpen)
-                SetDraftChatProjectContext(value);
-            return;
-        }
 
         // If the current chat already belongs to the target project, keep it.
         if (ChatVM.CurrentChat is { } current && !IsDraftOpen && current.ProjectId == value)
@@ -3405,7 +3540,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (value.HasValue)
         {
             var recent = _dataStore.Data.Chats
-                .Where(c => c.ProjectId == value.Value && ChatHasContent(c))
+                .Where(c => c.ProjectId == value.Value && !c.IsArchived && ChatHasContent(c))
                 .OrderByDescending(c => c.UpdatedAt)
                 .FirstOrDefault();
             if (recent is not null)

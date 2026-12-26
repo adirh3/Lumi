@@ -60,6 +60,8 @@ internal static class AppDataSnapshotFactory
                 ApprovalRules = CloneApprovalRules(settings.ApprovalRules),
                 Sandbox = CloneSandbox(settings.Sandbox),
                 AwayApprovalBehavior = settings.AwayApprovalBehavior,
+                LocalApiKeys = [.. settings.LocalApiKeys],
+                AcpGrants = [.. settings.AcpGrants],
                 PreferredModel = settings.PreferredModel,
                 CopilotPrimaryAccount = settings.CopilotPrimaryAccount,
                 BackgroundModel = settings.BackgroundModel,
@@ -135,6 +137,7 @@ internal static class AppDataSnapshotFactory
                 WindowTop = settings.WindowTop,
                 SidebarWidth = settings.SidebarWidth,
                 SidebarCollapsed = settings.SidebarCollapsed,
+                ChatListGroupByStatus = settings.ChatListGroupByStatus,
                 IsMaximized = settings.IsMaximized,
                 HasImportedBrowserCookies = settings.HasImportedBrowserCookies,
                 // Phone companion. This snapshot is field-by-field, so anything omitted here is
@@ -146,6 +149,11 @@ internal static class AppDataSnapshotFactory
                 RemoteUseDevTunnel = settings.RemoteUseDevTunnel,
                 RemoteTailscaleHttpsEnabled = settings.RemoteTailscaleHttpsEnabled,
                 RemoteDevTunnelId = settings.RemoteDevTunnelId,
+                DeviceName = settings.DeviceName,
+                HubEnabled = settings.HubEnabled,
+                HubDiscoverable = settings.HubDiscoverable,
+                RemoteHostId = settings.RemoteHostId,
+                HubComputers = [.. settings.HubComputers],
                 RemotePairedDevices = settings.RemotePairedDevices
                     .Select(CloneRemotePairedDevice)
                     .ToList(),
@@ -232,6 +240,8 @@ internal static class AppDataSnapshotFactory
                     CatalogId = s.CatalogId
                 })
                 .ToList(),
+            Sources = [.. source.Sources],
+            SourceConnections = [.. source.SourceConnections],
             BackgroundJobs = source.BackgroundJobs
                 .Select(CloneBackgroundJob)
                 .ToList(),
@@ -313,12 +323,15 @@ internal static class AppDataSnapshotFactory
             if (!remotePairedDevicesDirty)
             {
                 currentSnapshot.Settings.RemoteAccessEnabled = persistedSnapshot.Settings.RemoteAccessEnabled;
+                currentSnapshot.Settings.HubEnabled = persistedSnapshot.Settings.HubEnabled;
+                currentSnapshot.Settings.HubDiscoverable = persistedSnapshot.Settings.HubDiscoverable;
                 currentSnapshot.Settings.RemoteAccessPort = persistedSnapshot.Settings.RemoteAccessPort;
                 currentSnapshot.Settings.RemoteAllowInsecureLan = persistedSnapshot.Settings.RemoteAllowInsecureLan;
                 currentSnapshot.Settings.RemoteUseDevTunnel = persistedSnapshot.Settings.RemoteUseDevTunnel;
                 currentSnapshot.Settings.RemoteTailscaleHttpsEnabled = persistedSnapshot.Settings.RemoteTailscaleHttpsEnabled;
                 currentSnapshot.Settings.RemoteDevTunnelId = persistedSnapshot.Settings.RemoteDevTunnelId;
                 currentSnapshot.Settings.RemoteWebPushKey = persistedSnapshot.Settings.RemoteWebPushKey;
+                currentSnapshot.Settings.RemoteHostId = persistedSnapshot.Settings.RemoteHostId;
                 currentSnapshot.Settings.RemotePairedDevices = persistedSnapshot.Settings.RemotePairedDevices
                     .Select(CloneRemotePairedDevice)
                     .ToList();
@@ -366,12 +379,15 @@ internal static class AppDataSnapshotFactory
         if (!remotePairedDevicesDirty)
         {
             currentSnapshot.Settings.RemoteAccessEnabled = persistedSnapshot.Settings.RemoteAccessEnabled;
+            currentSnapshot.Settings.HubEnabled = persistedSnapshot.Settings.HubEnabled;
+            currentSnapshot.Settings.HubDiscoverable = persistedSnapshot.Settings.HubDiscoverable;
             currentSnapshot.Settings.RemoteAccessPort = persistedSnapshot.Settings.RemoteAccessPort;
             currentSnapshot.Settings.RemoteAllowInsecureLan = persistedSnapshot.Settings.RemoteAllowInsecureLan;
             currentSnapshot.Settings.RemoteUseDevTunnel = persistedSnapshot.Settings.RemoteUseDevTunnel;
             currentSnapshot.Settings.RemoteTailscaleHttpsEnabled = persistedSnapshot.Settings.RemoteTailscaleHttpsEnabled;
             currentSnapshot.Settings.RemoteDevTunnelId = persistedSnapshot.Settings.RemoteDevTunnelId;
             currentSnapshot.Settings.RemoteWebPushKey = persistedSnapshot.Settings.RemoteWebPushKey;
+            currentSnapshot.Settings.RemoteHostId = persistedSnapshot.Settings.RemoteHostId;
             currentSnapshot.Settings.RemotePairedDevices = persistedSnapshot.Settings.RemotePairedDevices
                 .Select(CloneRemotePairedDevice)
                 .ToList();
@@ -413,7 +429,9 @@ internal static class AppDataSnapshotFactory
         {
             DeviceId = source.DeviceId,
             DeviceName = source.DeviceName,
+            AllowLiveBrowser = source.AllowLiveBrowser,
             Token = source.Token,
+            IsComputer = source.IsComputer,
             PairedAt = source.PairedAt,
             LastSeenAt = source.LastSeenAt,
             WebPush = source.WebPush
@@ -441,6 +459,7 @@ internal static class AppDataSnapshotFactory
             BrowserUrl = source.BrowserUrl,
             BrowserReadySelector = source.BrowserReadySelector,
             BrowserTimeoutSeconds = source.BrowserTimeoutSeconds,
+            Watch = source.Watch,
             SourceChatId = source.SourceChatId,
             ChatEventTypes = [.. source.ChatEventTypes],
             IsEnabled = source.IsEnabled,
@@ -468,6 +487,8 @@ internal static class AppDataSnapshotFactory
         {
             Id = source.Id,
             IsCompanion = source.IsCompanion,
+            LocalApiKeyId = source.LocalApiKeyId,
+            LocalApiWorkingDirectory = source.LocalApiWorkingDirectory,
             Title = source.Title,
             ProjectId = source.ProjectId,
             AgentId = source.AgentId,
@@ -507,6 +528,7 @@ internal static class AppDataSnapshotFactory
             ForkedFromMessage = source.ForkedFromMessage,
             ParentChatId = source.ParentChatId,
             IsPinned = source.IsPinned,
+            IsArchived = source.IsArchived,
             IsPaused = source.IsPaused,
             UnfinishedTurn = source.UnfinishedTurn,
             WaitingSends = includeWaitingSends ? source.WaitingSends.Select(static message => message.Clone()).ToList() : [],

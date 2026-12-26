@@ -28,6 +28,7 @@ using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Appearance;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using Lumi.Views.Management;
 using StrataTheme;
 using StrataTheme.Animation;
@@ -41,10 +42,6 @@ public partial class MainWindow : DpiAwareWindow
     private const double MinSidebarWidth = 240;
     private const double MaxSidebarWidth = 420;
     private const double BaseTitleBarHeight = 38;
-    private static readonly TimeSpan ChatListDoubleClickThreshold = TimeSpan.FromMilliseconds(500);
-    private const double ChatListDoubleClickMaxDistance = 8;
-    private static readonly AttachedProperty<bool> ChatListHandlersAttachedProperty =
-        AvaloniaProperty.RegisterAttached<MainWindow, ListBox, bool>("ChatListHandlersAttached");
 
     // Pill positions, in order. Ctrl+1..5 follow the same order.
     internal const int NavChatButton = 0;
@@ -78,27 +75,8 @@ public partial class MainWindow : DpiAwareWindow
     private Button?[] _railNavButtons = [];
     private Panel? _renameOverlay;
     private TextBox? _renameTextBox;
-    private Panel? _projectSwitcherRoot;
-    private Button? _projectSwitchButton;
-    private Border? _projectSwitchRevealHost;
-    private StackPanel? _projectSwitchPanel;
-    private TextBox? _projectFilterSearchBox;
-    private StackPanel? _projectFilterResults;
-    private TextBlock? _projectSwitchTitleText;
-    private Border? _projectSwitchBadge;
-    private PathIcon? _projectSwitchAllIcon;
-    private TextBlock? _projectSwitchInitial;
-    private TextBlock? _projectSwitchMetaText;
-    private TextBlock? _projectFilterMoreText;
-    private Border? _unreadInboxRoot;
-    private Button? _unreadInboxToggle;
-    private Border? _unreadRevealHost;
-    private Border? _unreadPanel;
     private ScrollViewer? _chatListScroller;
-    private readonly List<(Project Project, PropertyChangedEventHandler Handler)> _projectFilterHandlers = [];
-    private int _projectSwitcherRefreshQueued;
-    private int _chatListSyncQueued;
-    private bool _revealAfterChatListSync;
+    private ChatList _chatList = null!;
     private ChatWorkspaceView? _chatWorkspace;
     private ChatView? _chatView;
     private ContentControl? _jobsHost;
@@ -108,6 +86,7 @@ public partial class MainWindow : DpiAwareWindow
     private ContentControl? _memoriesHost;
     private ContentControl? _mcpServersHost;
     private ContentControl? _discoverHost;
+    private ContentControl? _sourcesHost;
     private ContentControl? _settingsHost;
     private SettingsView? _settingsView;
     private ContentControl? _libraryHost;
@@ -123,14 +102,6 @@ public partial class MainWindow : DpiAwareWindow
     private TextBlock?[] _navLabels = [];
     private CancellationTokenSource? _sidebarAnimCts;
     private CancellationTokenSource? _navHoverIntentCts;
-    private CancellationTokenSource? _projectSwitcherDrawerCts;
-    private CancellationTokenSource? _unreadDrawerCts;
-    private bool _suppressSelectionSync;
-    private bool _isProjectChatListRevealArmed;
-    private bool _isProjectChatListRevealQueued;
-    private bool _isProjectSwitcherOpen;
-    private bool _isUnreadPanelOpen;
-    private int _chatListRevealVersion;
     private int _currentShellIndex = -1;
     private int _currentSidebarIndex = -1;
     private int _activeNavIndex = -1;
@@ -138,15 +109,6 @@ public partial class MainWindow : DpiAwareWindow
     private int _pendingNavHoverIndex = -1;
     private bool _navHoverInitPending;
     private double _expandedSidebarWidth = DefaultSidebarWidth;
-    private Guid? _lastChatListClickChatId;
-    private DateTimeOffset _lastChatListClickAt;
-    private Point _lastChatListClickPosition;
-    // The open parent a click just folded or unfolded, so a double-click can put it back.
-    private Chat? _chatListClickToggledChat;
-    private static readonly TimeSpan SubChatRevealDuration = TimeSpan.FromMilliseconds(240);
-    private static readonly TimeSpan SubChatRevealStagger = TimeSpan.FromMilliseconds(35);
-    private const double SubChatRevealRise = -6;
-    private sealed record ProjectFilterCandidate(Project Project, int ChatCount, DateTimeOffset? LastActivity, double SearchScore);
 
     private MainViewModel? _wiredVm;
     private WindowDisplayLossRecovery? _windowDisplayLossRecovery;
@@ -155,9 +117,23 @@ public partial class MainWindow : DpiAwareWindow
     private const double NavTipResumeDistance = 12;
     private Point? _navTipsPausedAt;
 
-    public bool IsPrimaryWindow { get; set; } = true;
+    public static readonly StyledProperty<bool> IsPrimaryWindowProperty =
+        AvaloniaProperty.Register<MainWindow, bool>(nameof(IsPrimaryWindow), true);
+
+    public bool IsPrimaryWindow
+    {
+        get => GetValue(IsPrimaryWindowProperty);
+        set => SetValue(IsPrimaryWindowProperty, value);
+    }
+
     public int SecondaryWindowCascadeIndex { get; set; }
     public PixelPoint? SecondaryWindowAnchorPosition { get; set; }
+
+    private void OnAcpDenyLoaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button)
+            button.Focus();
+    }
 
     private void OnDevTunnelInstallDialogPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -237,7 +213,11 @@ public partial class MainWindow : DpiAwareWindow
             if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND")
                 _windowDisplayLossRecovery ??= new WindowDisplayLossRecovery(this, Screens);
         };
-        Deactivated += (_, _) => DismissChatHoverPreview();
+        Deactivated += (_, _) =>
+        {
+            DismissChatHoverPreview();
+            SetProjectSwitcherOpen(false);
+        };
     }
 
     public override void Show()
@@ -251,13 +231,11 @@ public partial class MainWindow : DpiAwareWindow
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         DismissChatHoverPreview();
+        SetProjectSwitcherOpen(false);
         base.OnDetachedFromVisualTree(e);
         DisposeCancellationTokenSource(ref _sidebarAnimCts);
         DisposeCancellationTokenSource(ref _navHoverIntentCts);
-        DisposeCancellationTokenSource(ref _titleAnimCts);
-        DisposeCancellationTokenSource(ref _chatListRevealCts);
-        DisposeCancellationTokenSource(ref _projectSwitcherDrawerCts);
-        DisposeCancellationTokenSource(ref _unreadDrawerCts);
+        _chatList.Stop();
         _chatWorkspace?.Dispose();
     }
 
@@ -325,6 +303,7 @@ public partial class MainWindow : DpiAwareWindow
             this.FindControl<Control>("PageSettings"),         // 7
             this.FindControl<Control>("PageLibrary"),          // 8
             this.FindControl<Control>("PageDiscover"),         // 9 = Customize → Discover
+            this.FindControl<Control>("PageSources"),          // 10 = Customize → Sources
         ];
 
         _sidebarPanels =
@@ -339,6 +318,7 @@ public partial class MainWindow : DpiAwareWindow
             this.FindControl<Panel>("SidebarSettings"),        // 7
             this.FindControl<Panel>("SidebarLibrary"),         // 8
             this.FindControl<Panel>("SidebarDiscover"),        // 9
+            this.FindControl<Panel>("SidebarSources"),         // 10
         ];
 
         // Indexed by position in the nav pill, which no longer matches page indices: the Customize
@@ -378,42 +358,26 @@ public partial class MainWindow : DpiAwareWindow
 
         _renameOverlay = this.FindControl<Panel>("RenameOverlay");
         _renameTextBox = this.FindControl<TextBox>("RenameTextBox");
-        _projectSwitcherRoot = this.FindControl<Panel>("ProjectSwitcherRoot");
-        _projectSwitchButton = this.FindControl<Button>("ProjectSwitchButton");
-        _projectSwitchRevealHost = this.FindControl<Border>("ProjectSwitchRevealHost");
-        _projectSwitchPanel = this.FindControl<StackPanel>("ProjectSwitchPanel");
-        _projectFilterSearchBox = this.FindControl<TextBox>("ProjectFilterSearchBox");
-        _projectFilterResults = this.FindControl<StackPanel>("ProjectFilterResults");
-        _projectSwitchTitleText = this.FindControl<TextBlock>("ProjectSwitchTitleText");
-        _projectSwitchBadge = this.FindControl<Border>("ProjectSwitchBadge");
-        _projectSwitchAllIcon = this.FindControl<PathIcon>("ProjectSwitchAllIcon");
-        _projectSwitchInitial = this.FindControl<TextBlock>("ProjectSwitchInitial");
-        _projectSwitchMetaText = this.FindControl<TextBlock>("ProjectSwitchMetaText");
-        _projectFilterMoreText = this.FindControl<TextBlock>("ProjectFilterMoreText");
-        _unreadInboxRoot = this.FindControl<Border>("UnreadInboxRoot");
-        _unreadInboxToggle = this.FindControl<Button>("UnreadInboxToggle");
-        _unreadRevealHost = this.FindControl<Border>("UnreadRevealHost");
-        _unreadPanel = this.FindControl<Border>("UnreadPanel");
+        InitializeProjectShelf();
+        UnreadInboxToggle = this.GetControl<Button>(nameof(UnreadInboxToggle));
+        UnreadRevealHost = this.GetControl<SidebarCard>(nameof(UnreadRevealHost));
+        LocalExperience = this.GetControl<Panel>(nameof(LocalExperience));
+        RemoteExperience = this.GetControl<Panel>(nameof(RemoteExperience));
+        UnreadPanel = this.GetControl<InboxPanel>(nameof(UnreadPanel));
+        UnreadPanel.Bell = UnreadRevealHost.Trigger = UnreadInboxToggle;
+        UnreadRevealHost.Dismissed += CloseUnreadPanel;
+        _mainPanel!.SizeChanged += OnInboxAnchorChanged;
+        _sidebarBorder!.SizeChanged += OnInboxAnchorChanged;
 
-        if (_projectSwitchButton is not null)
-            _projectSwitchButton.Click += (_, _) => ToggleProjectSwitcher();
-        if (_projectFilterSearchBox is not null)
-        {
-            _projectFilterSearchBox.TextChanged += (_, _) =>
-            {
-                if (DataContext is MainViewModel vm)
-                    RefreshProjectSwitcher(vm);
-            };
-            _projectFilterSearchBox.KeyDown += OnProjectFilterSearchKeyDown;
-        }
 
-        _chatListScroller = this.FindControl<ScrollViewer>("ChatListScroller");
-        if (_chatListScroller is not null)
-        {
-            _chatListScroller.ScrollChanged += OnChatListScrollChanged;
-            _chatListScroller.AddHandler(KeyDownEvent, OnChatListKeyDown, RoutingStrategies.Tunnel);
-        }
+        _chatListScroller = this.FindControl<ScrollViewer>("ChatListScroller")!;
+        _chatListScroller.ScrollChanged += OnChatListScrollChanged;
+        _chatListScroller.AddHandler(PointerPressedEvent, (_, _) => DismissChatHoverPreview(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        _chatListScroller.AddHandler(GotFocusEvent, OnChatListFocused, RoutingStrategies.Bubble);
+        _chatList = new ChatList(_chatListScroller, this);
         this.FindControl<ItemsControl>("ChatGroupsHost")?.AddHandler(
+            RequestBringIntoViewEvent, OnChatListBringIntoView);
+        this.FindControl<ItemsControl>("ArchivedChatGroupsHost")?.AddHandler(
             RequestBringIntoViewEvent, OnChatListBringIntoView);
 
         _chatWorkspace = this.FindControl<ChatWorkspaceView>("ChatContentGrid");
@@ -433,6 +397,7 @@ public partial class MainWindow : DpiAwareWindow
         _settingsHost = this.FindControl<ContentControl>("PageSettingsHost");
         _libraryHost = this.FindControl<ContentControl>("PageLibraryHost");
         _discoverHost = this.FindControl<ContentControl>("PageDiscoverHost");
+        _sourcesHost = this.FindControl<ContentControl>("PageSourcesHost");
 
         if (_sidebarResizeThumb is not null)
         {
@@ -477,6 +442,7 @@ public partial class MainWindow : DpiAwareWindow
             ("PageSettings", "Page 7 Settings"),
             ("PageLibrary", "Page 8 Library"),
             ("PageDiscover", "Page 9 Customize Discover"),
+            ("PageSources", "Page 10 Customize Sources"),
             ("AgentDebugMap", "Debug-only agent map and fixture launcher"),
         };
         foreach (var (controlName, name) in pageNames)
@@ -538,6 +504,8 @@ public partial class MainWindow : DpiAwareWindow
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        if (DataContext is MainViewModel { AcpApproval: { } approval })
+            approval.DenyCommand.Execute(null);
         // Shutdown has already disposed services and must not leave a hidden, unusable app.
         if (e.CloseReason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown)
             && IsPrimaryWindow && DataContext is MainViewModel vm && vm.SettingsVM.MinimizeToTray)
@@ -793,12 +761,33 @@ public partial class MainWindow : DpiAwareWindow
         _ = vm.DataStore.SaveAsync();
     }
 
+    protected override bool AdjustUiScale(int delta)
+    {
+        if (base.AdjustUiScale(delta))
+            return true;
+        if (DataContext is not MainViewModel vm)
+            return false;
+
+        vm.SettingsVM.UiScalePercent = UiScaleService.AdjustScalePercent(vm.SettingsVM.UiScalePercent, delta);
+        return true;
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         DismissChatHoverPreview();
         base.OnKeyDown(e);
         if (e.Handled) return;
         if (DataContext is not MainViewModel vm) return;
+
+        if (vm.AcpApproval is { } approval)
+        {
+            if (e.Key == Key.Escape)
+            {
+                approval.DenyCommand.Execute(null);
+                e.Handled = true;
+            }
+            return;
+        }
 
         // Don't intercept shortcuts while recording a global hotkey
         var settingsPage = _settingsView;
@@ -807,17 +796,13 @@ public partial class MainWindow : DpiAwareWindow
         var scaleDelta = UiScaleService.GetShortcutDelta(e.Key, e.KeyModifiers);
         if (scaleDelta != 0)
         {
-            var adjustedByApp = Application.Current is App app && app.TryAdjustUiScale(scaleDelta);
-            if (!adjustedByApp)
-            {
-                vm.SettingsVM.UiScalePercent = UiScaleService.AdjustScalePercent(
-                    vm.SettingsVM.UiScalePercent,
-                    scaleDelta);
-            }
-
+            AdjustUiScale(scaleDelta);
             e.Handled = true;
             return;
         }
+
+        if (TryHandleHubKey(vm, e))
+            return;
 
         if (!vm.IsOnboarded) return;
 
@@ -875,35 +860,25 @@ public partial class MainWindow : DpiAwareWindow
             return;
         }
 
-        if (_isProjectSwitcherOpen && e.Key == Key.Escape && noMods)
-        {
-            SetProjectSwitcherOpen(false);
-            e.Handled = true;
+        if (ProjectSwitchRevealHost.TryDismiss(e))
             return;
-        }
 
-        if (_isUnreadPanelOpen && e.Key == Key.Escape && noMods)
-        {
-            if (IsWithinUnreadInbox(e.Source))
-                _unreadInboxToggle?.Focus(NavigationMethod.Tab);
-            vm.CloseUnreadPanelCommand.Execute(null);
-            e.Handled = true;
+        if (vm.IsUnreadPanelOpen && (UnreadRevealHost.TryDismiss(e) || UnreadPanel.TryMoveFocus(e)))
             return;
-        }
 
         if (CanNavigateChatsWithKeyboard && CanHandleHistoryNavigationInput(vm, e.Source))
         {
-            if (ctrl && shift && !alt && e.Key == Key.I && vm.HasNotifications)
+            if (ctrl && shift && !alt && e.Key == Key.I)
             {
                 if (vm.IsSidebarCollapsed)
                     vm.ToggleSidebarCommand.Execute(null);
-                _unreadInboxToggle?.Focus(NavigationMethod.Tab);
+                UnreadInboxToggle.Focus(NavigationMethod.Tab);
                 vm.ToggleUnreadPanelCommand.Execute(null);
                 e.Handled = true;
                 return;
             }
 
-            if (!_isProjectSwitcherOpen && ChatView.IsFocusCycleGesture(e)
+            if (!ProjectSwitchRevealHost.IsOpen && ChatView.IsFocusCycleGesture(e)
                 && MoveChatFocus(vm, e.Source, backwards: shift))
             {
                 e.Handled = true;
@@ -914,6 +889,7 @@ public partial class MainWindow : DpiAwareWindow
         // ── Ctrl+N — New chat ──
         if (ctrl && !alt && !shift && e.Key == Key.N)
         {
+            SetProjectSwitcherOpen(false);
             vm.NewChatCommand.Execute(null);
             Dispatcher.UIThread.Post(() => _chatView?.FocusComposer(), DispatcherPriority.Input);
             e.Handled = true;
@@ -953,6 +929,8 @@ public partial class MainWindow : DpiAwareWindow
         // ── Ctrl+K — Open search overlay ──
         if (ctrl && !alt && !shift && e.Key == Key.K)
         {
+            SetProjectSwitcherOpen(false);
+            CloseUnreadPanel();
             vm.SearchOverlayVM.Open();
             e.Handled = true;
             return;
@@ -1064,22 +1042,9 @@ public partial class MainWindow : DpiAwareWindow
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.Handled || DataContext is not MainViewModel vm || !CanHandleHistoryNavigationInput(vm, e.Source))
+        if (e.Handled || DataContext is not MainViewModel vm || vm.Hub.IsRemote || vm.Hub.IsOpen
+            || !CanHandleHistoryNavigationInput(vm, e.Source))
             return;
-
-        if (_isProjectSwitcherOpen
-            && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
-            && !IsWithinProjectSwitcher(e.Source))
-        {
-            SetProjectSwitcherOpen(false);
-        }
-
-        if (_isUnreadPanelOpen
-            && e.GetCurrentPoint(this).Properties.IsLeftButtonPressed
-            && !IsWithinUnreadInbox(e.Source))
-        {
-            vm.CloseUnreadPanelCommand.Execute(null);
-        }
 
         var point = e.GetCurrentPoint(this);
         var direction = point.Properties.PointerUpdateKind switch
@@ -1158,20 +1123,18 @@ public partial class MainWindow : DpiAwareWindow
             // Attach ListBox handlers once layout is ready
             Dispatcher.UIThread.Post(() =>
             {
-                AttachListBoxHandlers();
-                SyncListBoxSelection(vm.ActiveChatId);
-                RefreshProjectSwitcher(vm);
+                _chatList.Sync();
+                UpdateProjectSwitcherSummary(vm);
                 if (vm.IsOnboarded && vm.SelectedNavIndex == 0)
                 {
                     // Keep the startup focus animation, but don't take back focus the user moved.
                     var initialFocus = FocusManager?.GetFocusedElement();
                     DispatcherTimer.RunOnce(() =>
                     {
-                        if (IsVisible && ReferenceEquals(DataContext, vm)
-                            && vm.IsOnboarded && vm.SelectedNavIndex == 0
+                        if (IsVisible && ReferenceEquals(DataContext, vm) && vm.IsOnboarded
                             && ReferenceEquals(FocusManager?.GetFocusedElement(), initialFocus))
                         {
-                            _chatView?.FocusComposer();
+                            FocusFirstScreen();
                         }
                     }, TimeSpan.FromMilliseconds(350));
                 }
@@ -1183,10 +1146,16 @@ public partial class MainWindow : DpiAwareWindow
             // Animate sidebar title when chat title changes (no full list rebuild)
             vm.ChatTitleChanged += (chatId, newTitle) =>
             {
-                Dispatcher.UIThread.Post(() => AnimateSidebarTitle(chatId, newTitle));
+                Dispatcher.UIThread.Post(() => _chatList.TypeTitle(chatId, newTitle));
             };
-            vm.ChatSelectionSyncRequested += _ => QueueChatListSync(vm);
-            vm.SubChatsExpanded += RevealSubChats;
+            vm.ChatSelectionSyncRequested += _ => _chatList.QueueSync();
+            vm.SubChatsExpanded += parent => _chatList.RevealSubChats(parent.Id);
+            vm.PropertyChanging += (_, args) =>
+            {
+                if (!vm.HasChatFilters && args.PropertyName is
+                    (nameof(MainViewModel.SelectedProjectFilter) or nameof(MainViewModel.ChatFilter)))
+                    _projectListOffsets[vm.SelectedProjectFilter ?? Guid.Empty] = _chatListScroller!.Offset.Y;
+            };
 
             // Wire search overlay result selection
             vm.SearchOverlayVM.ResultSelected += result => OnSearchResultSelected(vm, result);
@@ -1203,6 +1172,7 @@ public partial class MainWindow : DpiAwareWindow
 
             ApplyUiScaleToChrome(vm.SettingsVM.UiScalePercent);
             AttachChatWorkspace(vm);
+            vm.Hub.SessionChanged += ShowHubSession;
 
             // Sync initial browser theme
             vm.SettingsBrowserService.SetTheme(vm.IsDarkTheme);
@@ -1244,8 +1214,8 @@ public partial class MainWindow : DpiAwareWindow
                         vm.ChatVM.RefreshComposerCatalogs();
                         _chatWorkspace?.RestoreDesktopPanel();
 
-                        QueueChatListSync(vm);
-                        Dispatcher.UIThread.Post(() => _chatView?.FocusComposer(), DispatcherPriority.Loaded);
+                        _chatList.QueueSync();
+                        Dispatcher.UIThread.Post(FocusFirstScreen, DispatcherPriority.Loaded);
                     }
                 }
                 else if (args.PropertyName == nameof(MainViewModel.ActiveChatId))
@@ -1253,12 +1223,12 @@ public partial class MainWindow : DpiAwareWindow
                     // Switching chats closes any Workspace page (the overview follows the preference)
                     _chatWorkspace?.CloseWorkspacePages();
                     _chatWorkspace?.RestoreDesktopPanel();
-                    QueueChatListSync(vm);
+                    _chatList.QueueSync();
                 }
                 else if (args.PropertyName == nameof(MainViewModel.ChatVM))
                 {
                     AttachChatWorkspace(vm);
-                    Dispatcher.UIThread.Post(() => _chatView?.FocusComposer(), DispatcherPriority.Loaded);
+                    Dispatcher.UIThread.Post(FocusFirstScreen, DispatcherPriority.Loaded);
                 }
                 else if (args.PropertyName == nameof(MainViewModel.RenamingChat))
                 {
@@ -1277,12 +1247,18 @@ public partial class MainWindow : DpiAwareWindow
                 {
                     UpdateProjectSwitcherSummary(vm);
                     QueueProjectSwitcherRefresh(vm);
-                    QueueChatListSync(vm);
-                    if (!_isProjectChatListRevealQueued)
-                        QueueProjectChatListReveal();
-                    _isProjectChatListRevealArmed = false;
-                    _isProjectChatListRevealQueued = false;
+                    _chatList.OnScopeChanged();
                 }
+                else if (args.PropertyName == nameof(MainViewModel.ChatFilter))
+                {
+                    DismissChatHoverPreview();
+                    UpdateProjectSwitcherSummary(vm);
+                    RestoreShelfOffset(vm);
+                }
+                else if (args.PropertyName == nameof(MainViewModel.FilterTags))
+                    QueueProjectSwitcherRefresh(vm);
+                else if (args.PropertyName == nameof(MainViewModel.ChatListGroupByStatus))
+                    _chatListScroller!.Offset = default;
                 else if (args.PropertyName == nameof(MainViewModel.IsUnreadPanelOpen))
                 {
                     SetUnreadPanelOpen(vm.IsUnreadPanelOpen);
@@ -1294,30 +1270,14 @@ public partial class MainWindow : DpiAwareWindow
                 }
             };
 
-            // When project list changes, rebuild filter bar
-            vm.Projects.CollectionChanged += (_, _) =>
-            {
-                Dispatcher.UIThread.Post(() => RefreshProjectSwitcher(vm), DispatcherPriority.Loaded);
-            };
+            vm.Projects.CollectionChanged += (_, _) => QueueProjectSwitcherRefresh(vm);
 
-            // Per-project unread pills live in the switcher rows, so keep them live while it is open.
-            vm.UnreadStateChanged += () =>
-            {
-                if (_isProjectSwitcherOpen)
-                    QueueProjectSwitcherRefresh(vm);
-            };
+            // Update marks in place so activity cannot move a target during a gesture.
+            vm.ChatFilterCountsChanged += OnShelfCountsChanged;
+            vm.ProjectRunningStateChanged += OnShelfCountsChanged;
 
-            vm.ChatGroups.CollectionChanged += (_, _) =>
-            {
-                var shouldRevealChats = _isProjectChatListRevealArmed;
-                if (shouldRevealChats)
-                {
-                    _isProjectChatListRevealArmed = false;
-                    _isProjectChatListRevealQueued = true;
-                }
-
-                QueueChatListSync(vm, shouldRevealChats);
-            };
+            vm.ChatGroups.CollectionChanged += (_, _) => _chatList.OnGroupsChanged();
+            vm.ArchivedChatGroups.CollectionChanged += (_, _) => _chatList.QueueSync();
         }
     }
 
@@ -1389,7 +1349,12 @@ public partial class MainWindow : DpiAwareWindow
         var sidebarIndex = SidebarForPage(index);
         var sidebarChanged = _currentSidebarIndex != sidebarIndex;
         if (sidebarChanged)
+        {
             DismissChatHoverPreview();
+            SetProjectSwitcherOpen(false);
+            if (sidebarIndex != 0)
+                CloseUnreadPanel();
+        }
         _currentSidebarIndex = sidebarIndex;
 
         for (int i = 0; i < _pages.Length; i++)
@@ -1477,7 +1442,10 @@ public partial class MainWindow : DpiAwareWindow
     {
         if (_sidebarBorder is null) return;
         if (collapse)
+        {
             DismissChatHoverPreview();
+            CloseUnreadPanel();
+        }
 
         if (_sidebarResizeThumb is not null && !collapse)
             _sidebarResizeThumb.IsVisible = true;
@@ -1979,14 +1947,6 @@ public partial class MainWindow : DpiAwareWindow
         e.Handled = true;
     }
 
-    /// <summary>
-    /// Root for chat-sidebar visual-tree walks. Scoped to the chat-list scroller subtree (just the
-    /// visible chat rows) instead of the whole window — the window tree also contains the entire
-    /// mounted transcript (hundreds of turn controls) and every management page, so walking <c>this</c>
-    /// on every list rebuild/selection was orders of magnitude more work than the sidebar needs.
-    /// </summary>
-    private Visual ChatListWalkRoot => (Visual?)_chatListScroller ?? this;
-
     private bool MoveChatFocus(MainViewModel vm, object? source, bool backwards)
     {
         if (_chatView is not { IsEffectivelyVisible: true } chatView)
@@ -2012,204 +1972,6 @@ public partial class MainWindow : DpiAwareWindow
         return true;
     }
 
-    private bool TryFocusChatList(MainViewModel vm)
-    {
-        if (vm.IsSidebarCollapsed || _chatListScroller is not { IsEffectivelyVisible: true })
-            return false;
-
-        var rows = GetChatListRows();
-        var row = rows.Find(item => item.DataContext is Chat chat && chat.Id == vm.ActiveChatId)
-            ?? rows.FirstOrDefault();
-        return row is not null
-            ? FocusChatListRow(row)
-            : this.FindControl<Button>("SidebarNewChatButton")?.Focus(NavigationMethod.Tab) == true;
-    }
-
-    private List<ListBoxItem> GetChatListRows()
-        => ChatListWalkRoot.GetVisualDescendants().OfType<ListBoxItem>().Where(IsChatListItem).ToList();
-
-    /// <summary>The sub-chats a parent just unfolded slide down into place from under it.</summary>
-    private void RevealSubChats(Chat parent)
-    {
-        if (_chatListScroller is null || !ManagementMotion.IsEnabledFor(this))
-            return;
-
-        // Lay the new rows out now, so they start their entrance hidden instead of showing for a frame first.
-        _chatListScroller.UpdateLayout();
-        var index = 0;
-        foreach (var row in GetChatListRows())
-        {
-            if (row.DataContext is Chat { ParentChatId: { } parentId } && parentId == parent.Id)
-                SlideFadeEntrance.PlayComposited(row, SubChatRevealRise, SubChatRevealDuration, SubChatRevealStagger * index++);
-        }
-    }
-
-    private static bool FocusChatListRow(ListBoxItem row)
-    {
-        // Directional focus would make Avalonia select (and open) the row.
-        if (!row.Focus(NavigationMethod.Tab))
-            return false;
-        row.BringIntoView();
-        return true;
-    }
-
-    private void OnChatListKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Handled || e.KeyModifiers != KeyModifiers.None
-            || e.Key is not (Key.Up or Key.Down or Key.Home or Key.End or Key.Enter or Key.Left or Key.Right)
-            || DataContext is not MainViewModel { IsSidebarCollapsed: false } vm)
-            return;
-
-        var row = e.Source switch
-        {
-            ListBoxItem item when IsChatListItem(item) => item,
-            ListBox list when list.Classes.Contains("chat-list") =>
-                list.ContainerFromIndex(Math.Max(0, list.SelectedIndex)) as ListBoxItem,
-            _ => null,
-        };
-        if (row is null)
-            return;
-
-        if (!CanNavigateChatsWithKeyboard)
-        {
-            // Some in-window dialogs leave focus on the row. Don't fall through to ListBox selection.
-            e.Handled = true;
-            return;
-        }
-
-        if (e.Key == Key.Enter && row.DataContext is Chat chat)
-        {
-            if (vm.ActiveChatId == chat.Id)
-            {
-                if (chat.HasUnreadMessages)
-                    vm.MarkChatReadCommand.Execute(chat);
-                _chatView?.FocusComposer();
-            }
-            else
-                vm.OpenChatCommand.Execute(chat);
-            e.Handled = true;
-            return;
-        }
-
-        if (e.Key is Key.Left or Key.Right && row.DataContext is Chat treeChat)
-        {
-            // As in a tree: → unfolds a parent's sub-chats and ← folds them, or from a sub-chat goes to its parent.
-            var unfold = (e.Key == Key.Right) != (row.FlowDirection == FlowDirection.RightToLeft);
-            if (treeChat.HasSubChats)
-                vm.SetSubChatsExpanded(treeChat, unfold);
-            else if (!unfold && treeChat.ParentChatId is { } parentId
-                     && GetChatListRows().Find(candidate => candidate.DataContext is Chat parent && parent.Id == parentId) is { } parentRow)
-                FocusChatListRow(parentRow);
-            e.Handled = true;
-            return;
-        }
-
-        var rows = GetChatListRows();
-        var index = rows.IndexOf(row);
-        if (index < 0)
-            return;
-
-        var target = e.Key switch
-        {
-            Key.Up => Math.Max(0, index - 1),
-            Key.Down => Math.Min(rows.Count - 1, index + 1),
-            Key.Home => 0,
-            _ => rows.Count - 1,
-        };
-        FocusChatListRow(rows[target]);
-        e.Handled = true;
-    }
-
-    private void AttachListBoxHandlers()
-    {
-        foreach (var lb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-        {
-            if (!lb.Classes.Contains("chat-list")) continue;
-            if (lb.GetValue(ChatListHandlersAttachedProperty)) continue;
-            lb.SetValue(ChatListHandlersAttachedProperty, true);
-            lb.SelectionChanged += OnChatListBoxSelectionChanged;
-            lb.AddHandler(
-                PointerPressedEvent,
-                OnChatListPointerPressed,
-                Avalonia.Interactivity.RoutingStrategies.Tunnel,
-                handledEventsToo: true);
-        }
-    }
-
-    private void OnChatListPointerPressed(object? sender, PointerPressedEventArgs e)
-    {
-        DismissChatHoverPreview();
-        if (e.Source is not Visual source)
-            return;
-
-        var item = source.FindAncestorOfType<ListBoxItem>();
-        if (item is null)
-            return;
-
-        var point = e.GetCurrentPoint(item);
-        if (point.Properties.IsRightButtonPressed)
-        {
-            e.Handled = true;
-            return;
-        }
-
-        if (!IsLeftPointerPress(point.Properties))
-            return;
-
-        // The sub-chats pill folds and unfolds on its own.
-        if (source.FindAncestorOfType<Button>(includeSelf: true)?.Name == "SubChatsToggleButton")
-            return;
-
-        if (item.DataContext is not Chat chat || DataContext is not MainViewModel vm)
-            return;
-
-        if (!IsChatListDoubleClick(chat, point.Position, e))
-        {
-            // A click on the open parent folds or unfolds its sub-chats.
-            _chatListClickToggledChat = vm.TryToggleOpenParent(chat) ? chat : null;
-            return;
-        }
-
-        // A double-click whose first press folded or unfolded the open parent is that parent's, even when the
-        // fold moved another row under the pointer: its family goes back as it was, and it opens.
-        if (_chatListClickToggledChat is { } toggled)
-        {
-            vm.TryToggleOpenParent(toggled);
-            chat = toggled;
-        }
-        _chatListClickToggledChat = null;
-
-        if (vm.OpenChatInNewWindowCommand.CanExecute(chat))
-            vm.OpenChatInNewWindowCommand.Execute(chat);
-        e.Handled = true;
-    }
-
-    private bool IsChatListDoubleClick(Chat chat, Point position, PointerPressedEventArgs e)
-    {
-        var now = DateTimeOffset.UtcNow;
-        var isSameChat = _lastChatListClickChatId == chat.Id;
-        var isRecent = isSameChat && now - _lastChatListClickAt <= ChatListDoubleClickThreshold;
-        var isNearby =
-            Math.Abs(position.X - _lastChatListClickPosition.X) <= ChatListDoubleClickMaxDistance &&
-            Math.Abs(position.Y - _lastChatListClickPosition.Y) <= ChatListDoubleClickMaxDistance;
-        var isDoubleClick = e.ClickCount >= 2 || (isRecent && isNearby);
-
-        _lastChatListClickChatId = chat.Id;
-        _lastChatListClickAt = now;
-        _lastChatListClickPosition = position;
-
-        if (isDoubleClick)
-            _lastChatListClickChatId = null;
-
-        return isDoubleClick;
-    }
-
-    private static bool IsLeftPointerPress(PointerPointProperties properties)
-    {
-        return properties.IsLeftButtonPressed ||
-               properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed;
-    }
-
     private void OnJobRowPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         var properties = e.GetCurrentPoint(this).Properties;
@@ -2220,275 +1982,6 @@ public partial class MainWindow : DpiAwareWindow
         }
 
         e.Handled = true;
-    }
-
-    private void OnChatListBoxSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressSelectionSync) return;
-        if (sender is not ListBox lb) return;
-        if (lb.SelectedItem is not Chat chat) return;
-
-        var vm = DataContext as MainViewModel;
-        if (vm is null) return;
-
-        // Deselect other group ListBoxes
-        _suppressSelectionSync = true;
-        foreach (var otherLb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-        {
-            if (!otherLb.Classes.Contains("chat-list")) continue;
-            if (otherLb != lb)
-                otherLb.SelectedItem = null;
-        }
-        _suppressSelectionSync = false;
-
-        vm.OpenChatCommand.Execute(chat);
-    }
-
-    private void SyncListBoxSelection(Guid? activeChatId)
-    {
-        _suppressSelectionSync = true;
-        try
-        {
-            foreach (var lb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-            {
-                if (!lb.Classes.Contains("chat-list")) continue;
-
-                if (!lb.GetValue(ChatListHandlersAttachedProperty))
-                {
-                    lb.SetValue(ChatListHandlersAttachedProperty, true);
-                    lb.SelectionChanged += OnChatListBoxSelectionChanged;
-                    lb.AddHandler(
-                        PointerPressedEvent,
-                        OnChatListPointerPressed,
-                        Avalonia.Interactivity.RoutingStrategies.Tunnel,
-                        handledEventsToo: true);
-                }
-
-                if (activeChatId is null)
-                {
-                    lb.SelectedItem = null;
-                    continue;
-                }
-
-                Chat? match = null;
-                foreach (var item in lb.Items)
-                {
-                    if (item is Chat c && c.Id == activeChatId.Value)
-                    {
-                        match = c;
-                        break;
-                    }
-                }
-                lb.SelectedItem = match;
-            }
-        }
-        finally
-        {
-            _suppressSelectionSync = false;
-        }
-    }
-
-    private void QueueChatListSync(MainViewModel vm, bool revealChats = false)
-    {
-        _revealAfterChatListSync |= revealChats;
-        if (Interlocked.Exchange(ref _chatListSyncQueued, 1) != 0)
-            return;
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            Interlocked.Exchange(ref _chatListSyncQueued, 0);
-            var shouldReveal = _revealAfterChatListSync;
-            _revealAfterChatListSync = false;
-            if (!ReferenceEquals(DataContext, vm))
-                return;
-
-            SyncListBoxSelection(vm.ActiveChatId);
-            if (shouldReveal)
-                QueueProjectChatListReveal();
-        }, DispatcherPriority.Loaded);
-    }
-
-    private CancellationTokenSource? _titleAnimCts;
-    private CancellationTokenSource? _chatListRevealCts;
-    private const int ChatListRevealDelayMs = 40;
-    private const int ChatListRevealDurationMs = 285;
-    private const int ChatListRevealStaggerMs = 21;
-    private const int ChatListRevealMaxDelayMs = 360;
-    private const double ChatListRevealOffsetY = 10.0;
-    private sealed record ChatListRevealTarget(ListBoxItem Item, Avalonia.Vector3D BaseOffset);
-
-    private void ArmProjectChatListReveal()
-    {
-        _isProjectChatListRevealArmed = true;
-        _isProjectChatListRevealQueued = false;
-    }
-
-    private void QueueProjectChatListReveal()
-    {
-        if (DataContext is not MainViewModel { SelectedNavIndex: 0 })
-            return;
-
-        var cts = ReplaceCancellationTokenSource(ref _chatListRevealCts);
-        Dispatcher.UIThread.Post(async () =>
-        {
-            try
-            {
-                await Task.Delay(ChatListRevealDelayMs, cts.Token);
-                await AnimateChatListRevealAsync(++_chatListRevealVersion, cts.Token);
-            }
-            catch (OperationCanceledException) { }
-            catch (ObjectDisposedException) { }
-        }, DispatcherPriority.Loaded);
-    }
-
-    private async Task AnimateChatListRevealAsync(int revealVersion, CancellationToken ct)
-    {
-        if (_chatListScroller is null)
-            return;
-
-        var items = ChatListWalkRoot.GetVisualDescendants()
-            .OfType<ListBoxItem>()
-            .Where(IsChatListItem)
-            .Select(item => new
-            {
-                Item = item,
-                Top = item.TranslatePoint(default, _chatListScroller)?.Y ?? item.Bounds.Y
-            })
-            .OrderBy(candidate => candidate.Top)
-            .Select(candidate => candidate.Item)
-            .ToList();
-
-        if (items.Count == 0)
-            return;
-
-        var targets = items
-            .Select(item => (Item: item, Visual: ElementComposition.GetElementVisual(item)))
-            .Where(target => target.Visual is not null)
-            .Select(target => new ChatListRevealTarget(target.Item, target.Visual!.Offset))
-            .ToList();
-
-        foreach (var target in targets)
-            PrepareChatListItemReveal(target);
-
-        var animations = targets.Select((target, index) =>
-            AnimateChatListItemRevealAsync(target, revealVersion, Math.Min(index * ChatListRevealStaggerMs, ChatListRevealMaxDelayMs), ct));
-        await Task.WhenAll(animations);
-    }
-
-    private static void PrepareChatListItemReveal(ChatListRevealTarget target)
-    {
-        var visual = ElementComposition.GetElementVisual(target.Item);
-        if (visual is null)
-            return;
-
-        visual.StopAnimation("Opacity");
-        visual.StopAnimation("Offset");
-        visual.Opacity = 0;
-        visual.Offset = target.BaseOffset + new Avalonia.Vector3D(0, ChatListRevealOffsetY, 0);
-    }
-
-    private static bool IsChatListItem(ListBoxItem item)
-    {
-        return item.DataContext is Chat
-            && item.FindAncestorOfType<ListBox>() is { } listBox
-            && listBox.Classes.Contains("chat-list");
-    }
-
-    private async Task AnimateChatListItemRevealAsync(ChatListRevealTarget target, int revealVersion, int delayMs, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(delayMs, ct);
-
-            var visual = ElementComposition.GetElementVisual(target.Item);
-            if (visual is null)
-                return;
-
-            var compositor = visual.Compositor;
-            var startOffset = target.BaseOffset + new Avalonia.Vector3D(0, ChatListRevealOffsetY, 0);
-            var settleOffset = target.BaseOffset + new Avalonia.Vector3D(0, 1, 0);
-
-            var offsetAnim = compositor.CreateStableVector3DKeyFrameAnimation();
-            offsetAnim.Target = "Offset";
-            offsetAnim.InsertKeyFrame(0f, startOffset);
-            offsetAnim.InsertKeyFrame(0.72f, settleOffset);
-            offsetAnim.InsertKeyFrame(1f, target.BaseOffset);
-            offsetAnim.Duration = TimeSpan.FromMilliseconds(ChatListRevealDurationMs);
-
-            var opacityAnim = compositor.CreateStableScalarKeyFrameAnimation();
-            opacityAnim.Target = "Opacity";
-            opacityAnim.InsertKeyFrame(0f, 0f);
-            opacityAnim.InsertKeyFrame(0.45f, 0.88f);
-            opacityAnim.InsertKeyFrame(1f, 1f);
-            opacityAnim.Duration = TimeSpan.FromMilliseconds(ChatListRevealDurationMs);
-
-            visual.StartAnimation("Offset", offsetAnim);
-            visual.StartAnimation("Opacity", opacityAnim);
-
-            await Task.Delay(ChatListRevealDurationMs + 20, ct);
-        }
-        catch (OperationCanceledException) { }
-        catch (ObjectDisposedException) { }
-        catch (InvalidOperationException) { }
-        finally
-        {
-            if (revealVersion == _chatListRevealVersion)
-                ResetChatListItemRevealState(target);
-        }
-    }
-
-    private static void ResetChatListItemRevealState(ChatListRevealTarget target)
-    {
-        try
-        {
-            var visual = ElementComposition.GetElementVisual(target.Item);
-            if (visual is null)
-                return;
-
-            visual.StopAnimation("Opacity");
-            visual.StopAnimation("Offset");
-            visual.Opacity = 1;
-            visual.Offset = target.BaseOffset;
-        }
-        catch (InvalidOperationException) { }
-    }
-
-    private async void AnimateSidebarTitle(Guid chatId, string newTitle)
-    {
-        // Cancel any in-flight title animation
-        var cts = ReplaceCancellationTokenSource(ref _titleAnimCts);
-
-        TextBlock? titleBlock = null;
-        foreach (var lb in ChatListWalkRoot.GetVisualDescendants().OfType<ListBox>())
-        {
-            if (!lb.Classes.Contains("chat-list")) continue;
-            foreach (var container in lb.GetVisualDescendants().OfType<ListBoxItem>())
-            {
-                if (container.DataContext is Chat chat && chat.Id == chatId)
-                {
-                    titleBlock = container.GetVisualDescendants().OfType<TextBlock>()
-                        .FirstOrDefault(tb => tb.Name == "ChatTitleText");
-                    break;
-                }
-            }
-            if (titleBlock is not null) break;
-        }
-
-        if (titleBlock is null) return;
-
-        ToolTip.SetTip(titleBlock, newTitle);
-
-        // Typewriter: reveal characters one by one
-        for (int i = 1; i <= newTitle.Length; i++)
-        {
-            if (cts.Token.IsCancellationRequested) break;
-            titleBlock.Text = newTitle[..i];
-            try { await Task.Delay(30, cts.Token); }
-            catch (OperationCanceledException) { break; }
-        }
-
-        // Ensure final text is complete
-        titleBlock.Text = newTitle;
     }
 
     /// <summary>Swap Strata density resources at runtime.</summary>
@@ -2509,6 +2002,7 @@ public partial class MainWindow : DpiAwareWindow
             app.Resources["Padding.Section"] = new Avalonia.Thickness(12, 8);
             app.Resources["Padding.Card"] = new Avalonia.Thickness(14, 10);
             app.Resources["Font.SizeCaption"] = 11.0;
+            app.Resources["Font.SizeGitRow"] = 11.0;
             app.Resources["Font.SizeBody"] = 13.0;
             app.Resources["Font.SizeBodyStrong"] = 13.0;
             app.Resources["Font.SizeSubtitle"] = 14.0;
@@ -2531,6 +2025,7 @@ public partial class MainWindow : DpiAwareWindow
             app.Resources["Padding.Section"] = new Avalonia.Thickness(16, 12);
             app.Resources["Padding.Card"] = new Avalonia.Thickness(20, 16);
             app.Resources["Font.SizeCaption"] = 12.0;
+            app.Resources["Font.SizeGitRow"] = 12.0;
             app.Resources["Font.SizeBody"] = 14.0;
             app.Resources["Font.SizeBodyStrong"] = 14.0;
             app.Resources["Font.SizeSubtitle"] = 16.0;
@@ -2658,796 +2153,61 @@ public partial class MainWindow : DpiAwareWindow
             vm.LoadMoreChats();
     }
 
-    private void ToggleProjectSwitcher()
+    // The sidebar cards are siblings of the main panel so they never resize or clip the chat list.
+    private void PositionSidebarCard(SidebarCard host, Control trigger, double maxWidth) =>
+        host.Place(_mainPanel!, _sidebarBorder!.Bounds.Width, BaseTitleBarHeight, trigger, maxWidth);
+
+    // Native pages draw over Avalonia. Only make them yield where the open card actually overlaps.
+    private void KeepClearOfNativePage(SidebarCard card, bool isOpen)
     {
-        SetProjectSwitcherOpen(!_isProjectSwitcherOpen);
-    }
-
-    /// <summary>New project / Manage projects leave the chat list, so the drawer closes behind them.</summary>
-    private void OnProjectSwitcherActionClick(object? sender, RoutedEventArgs e)
-        => SetProjectSwitcherOpen(false);
-
-    private void SetProjectSwitcherOpen(bool isOpen)
-    {
-        if (_projectSwitchRevealHost is null || _projectSwitchPanel is null)
-            return;
-
-        // Only one sidebar drawer at a time — see SetUnreadPanelOpen.
-        if (isOpen && _isUnreadPanelOpen && DataContext is MainViewModel unreadVm)
-            unreadVm.CloseUnreadPanelCommand.Execute(null);
-
-        if (_isProjectSwitcherOpen == isOpen && _projectSwitchRevealHost.IsVisible == isOpen)
-        {
-            if (isOpen)
-            {
-                if (DataContext is MainViewModel currentVm)
-                    RefreshProjectSwitcher(currentVm);
-                FocusProjectSwitcherSearch();
-            }
-            return;
-        }
-
-        _isProjectSwitcherOpen = isOpen;
-
-        if (isOpen && DataContext is MainViewModel vm)
-            RefreshProjectSwitcher(vm);
-
-        // The surface changes with it, so it lifts off the chat list as it grows and settles back as it
-        // closes.
-        _projectSwitcherRoot?.Classes.Set("open", isOpen);
-
-        var ct = ReplaceCancellationTokenSource(ref _projectSwitcherDrawerCts).Token;
-        _ = AnimateProjectSwitcherDrawerAsync(isOpen, ct);
-
+        card.LayoutUpdated -= OnSidebarCardLayoutUpdated;
         if (isOpen)
-            Dispatcher.UIThread.Post(FocusProjectSwitcherSearch, DispatcherPriority.Input);
-    }
-
-    private void FocusProjectSwitcherSearch()
-    {
-        _projectFilterSearchBox?.Focus();
-        _projectFilterSearchBox?.SelectAll();
-    }
-
-    private async Task AnimateProjectSwitcherDrawerAsync(bool isOpen, CancellationToken ct)
-    {
-        if (_projectSwitchRevealHost is null || _projectSwitchPanel is null)
-            return;
-
-        var completed = await AnimateRevealDrawerAsync(
-            _projectSwitchRevealHost,
-            isOpen,
-            GetProjectSwitcherTargetHeight,
-            SwitcherMotion,
-            PlayProjectSwitcherCascade,
-            ct);
-
-        if (completed && !isOpen)
-            OnProjectSwitcherClosed();
-    }
-
-    /// <summary>
-    /// As the switcher grows, its parts flow out of its header: each slides down from it and fades in a
-    /// moment after the one above. On the render thread, so building the rows never holds it up.
-    /// </summary>
-    private void PlayProjectSwitcherCascade()
-    {
-        if (_projectSwitchPanel is null || DataContext is MainViewModel { SettingsVM.ShowAnimations: false })
-            return;
-
-        var index = 0;
-        foreach (var part in ProjectSwitcherParts(_projectSwitchPanel))
-        {
-            var delay = SwitcherCascadeStagger * Math.Min(index++, SwitcherCascadeSteps);
-            SlideFadeEntrance.PlayComposited(part, SwitcherCascadeOffset, SwitcherCascadeDuration, delay);
-        }
-    }
-
-    /// <summary>The switcher's visible parts, top to bottom, with its list row by row.</summary>
-    private static IEnumerable<Control> ProjectSwitcherParts(StackPanel panel)
-    {
-        foreach (var part in panel.Children)
-        {
-            if (!part.IsVisible)
-                continue;
-
-            if (part is ScrollViewer { Content: Panel list })
-            {
-                foreach (var row in list.Children)
-                {
-                    if (row.IsVisible)
-                        yield return row;
-                }
-            }
-            else
-            {
-                yield return part;
-            }
-        }
-    }
-
-    /// <summary>How a sidebar drawer opens and closes.</summary>
-    /// <param name="FadesIn">
-    /// Whether the drawer fades in as a whole. A drawer whose parts play their own entrance leaves that to them.
-    /// </param>
-    private sealed record DrawerMotion(
-        TimeSpan Open, TimeSpan Close, Easing OpenEasing, Easing CloseEasing, bool FadesIn);
-
-    // The unread inbox drops open under its pill.
-    private static readonly DrawerMotion InboxMotion = new(
-        TimeSpan.FromMilliseconds(210),
-        TimeSpan.FromMilliseconds(130),
-        new SplineEasing(0.22, 0.08, 0.18, 1.0),
-        new SplineEasing(0.22, 0.08, 0.18, 1.0),
-        FadesIn: true);
-
-    // The project switcher bursts out of its header and settles gently while its parts flow out after it,
-    // then folds back into the header faster than it opened.
-    private static readonly DrawerMotion SwitcherMotion = new(
-        TimeSpan.FromMilliseconds(300),
-        TimeSpan.FromMilliseconds(180),
-        new SplineEasing(0.05, 0.7, 0.1, 1.0),
-        new SplineEasing(0.3, 0.0, 0.8, 0.15),
-        FadesIn: false);
-
-    private const double SwitcherCascadeOffset = -8;
-    private const int SwitcherCascadeSteps = 9;
-    private static readonly TimeSpan SwitcherCascadeDuration = TimeSpan.FromMilliseconds(260);
-    private static readonly TimeSpan SwitcherCascadeStagger = TimeSpan.FromMilliseconds(15);
-
-    /// <summary>
-    /// Height-and-fade reveal of a sidebar drawer, moving as its <paramref name="motion"/> says. Opening,
-    /// it calls <paramref name="revealing"/> once the drawer is shown and measured, so parts with an
-    /// entrance of their own can start it. Returns false when a newer toggle superseded this run.
-    /// </summary>
-    private static async Task<bool> AnimateRevealDrawerAsync(
-        Border host,
-        bool isOpen,
-        Func<double> measureTargetHeight,
-        DrawerMotion motion,
-        Action? revealing,
-        CancellationToken ct)
-    {
-        var openingOpacity = motion.FadesIn ? 0.0 : 1.0;
-        if (isOpen)
-        {
-            host.IsVisible = true;
-            host.Height = 0;
-            host.Opacity = openingOpacity;
-        }
-
-        var startHeight = Math.Max(0, double.IsNaN(host.Height) ? host.Bounds.Height : host.Height);
-        if (!isOpen && startHeight <= 0)
-            startHeight = measureTargetHeight();
-
-        var endHeight = isOpen ? measureTargetHeight() : 0;
-        host.Height = startHeight;
-        if (isOpen)
-            revealing?.Invoke();
-
-        var animation = new Animation
-        {
-            Duration = isOpen ? motion.Open : motion.Close,
-            Easing = isOpen ? motion.OpenEasing : motion.CloseEasing,
-            FillMode = FillMode.Forward,
-            Children =
-            {
-                new KeyFrame
-                {
-                    Cue = new Cue(0),
-                    Setters =
-                    {
-                        new Setter(Layoutable.HeightProperty, startHeight),
-                        new Setter(OpacityProperty, isOpen ? openingOpacity : 1.0),
-                    }
-                },
-                new KeyFrame
-                {
-                    Cue = new Cue(1),
-                    Setters =
-                    {
-                        new Setter(Layoutable.HeightProperty, endHeight),
-                        new Setter(OpacityProperty, isOpen ? 1.0 : 0.0),
-                    }
-                },
-            }
-        };
-
-        try
-        {
-            await animation.RunAsync(host, ct);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-        catch (ObjectDisposedException)
-        {
-            return false;
-        }
-
-        if (ct.IsCancellationRequested)
-            return false;
-
-        if (isOpen)
-        {
-            host.Height = double.NaN;
-            host.Opacity = 1;
-        }
+            card.LayoutUpdated += OnSidebarCardLayoutUpdated;
         else
-        {
-            host.Height = 0;
-            host.Opacity = 0;
-            host.IsVisible = false;
-        }
-
-        return true;
+            _chatWorkspace!.IsPageContentVisible = true;
     }
 
-    private double GetProjectSwitcherTargetHeight()
+    private void OnSidebarCardLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_projectSwitchPanel is null)
-            return 0;
-
-        // The list is as wide as the header it opens under.
-        var width = _projectSwitchButton?.Bounds.Width ?? 0;
-        if (width <= 0 || double.IsNaN(width) || double.IsInfinity(width))
-            width = 250;
-
-        _projectSwitchPanel.Measure(new Size(width, double.PositiveInfinity));
-        var height = _projectSwitchPanel.DesiredSize.Height;
-        if (height <= 0 || double.IsNaN(height) || double.IsInfinity(height))
-            height = _projectSwitchPanel.Bounds.Height;
-        if (height <= 0 || double.IsNaN(height) || double.IsInfinity(height))
-            height = 216;
-
-        // The project list caps its own height; this only guards a runaway measure, and must leave room
-        // for the search box, a full list, the "more" line and the New / Manage footer.
-        return Math.Ceiling(Math.Clamp(height, 1, 360));
+        if (sender is Border card && _chatWorkspace is { } workspace)
+            workspace.IsPageContentVisible = !workspace.NativePageOverlaps(card);
     }
-
-    private void OnProjectSwitcherClosed()
-    {
-        Interlocked.Exchange(ref _projectSwitcherRefreshQueued, 0);
-
-        foreach (var (project, handler) in _projectFilterHandlers)
-            project.PropertyChanged -= handler;
-        _projectFilterHandlers.Clear();
-
-        if (_projectFilterSearchBox is not null && !string.IsNullOrEmpty(_projectFilterSearchBox.Text))
-            _projectFilterSearchBox.Text = "";
-    }
-
-    // ── Unread inbox drawer ──
 
     private void SetUnreadPanelOpen(bool isOpen)
     {
-        if (_unreadRevealHost is null || _unreadPanel is null)
-            return;
-
-        if (_isUnreadPanelOpen == isOpen && _unreadRevealHost.IsVisible == isOpen)
-            return;
-
-        _isUnreadPanelOpen = isOpen;
-
-        if (_unreadInboxToggle is not null)
+        if (!isOpen)
         {
-            if (isOpen && !_unreadInboxToggle.Classes.Contains("open"))
-                _unreadInboxToggle.Classes.Add("open");
-            else if (!isOpen)
-                _unreadInboxToggle.Classes.Remove("open");
-        }
-
-        // Opening the unread drawer while the project drawer is open would stack two panels over
-        // the chat list, so they behave as one exclusive group.
-        if (isOpen && _isProjectSwitcherOpen)
-            SetProjectSwitcherOpen(false);
-
-        var ct = ReplaceCancellationTokenSource(ref _unreadDrawerCts).Token;
-        _ = AnimateUnreadDrawerAsync(isOpen, ct);
-    }
-
-    private async Task AnimateUnreadDrawerAsync(bool isOpen, CancellationToken ct)
-    {
-        if (_unreadRevealHost is null || _unreadPanel is null)
-            return;
-
-        var completed = await AnimateRevealDrawerAsync(
-            _unreadRevealHost,
-            isOpen,
-            GetUnreadDrawerTargetHeight,
-            InboxMotion,
-            revealing: null,
-            ct);
-
-        if (completed && !isOpen)
-            _unreadInboxToggle?.Classes.Remove("open");
-    }
-
-    private double GetUnreadDrawerTargetHeight()
-    {
-        if (_unreadPanel is null)
-            return 0;
-
-        var width = _unreadInboxToggle?.Bounds.Width
-            ?? _unreadInboxRoot?.Bounds.Width
-            ?? 255;
-        if (width <= 0 || double.IsNaN(width) || double.IsInfinity(width))
-            width = 255;
-
-        _unreadPanel.Measure(new Size(width, double.PositiveInfinity));
-        var height = _unreadPanel.DesiredSize.Height;
-        if (height <= 0 || double.IsNaN(height) || double.IsInfinity(height))
-            height = _unreadPanel.Bounds.Height;
-        if (height <= 0 || double.IsNaN(height) || double.IsInfinity(height))
-            height = 240;
-
-        return Math.Ceiling(Math.Clamp(height, 1, 340));
-    }
-
-    private bool IsWithinUnreadInbox(object? source)
-    {
-        if (_unreadInboxRoot is null || source is not Visual visual)
-            return false;
-
-        return IsVisualOrDescendantOf(visual, _unreadInboxRoot);
-    }
-
-    private void OnProjectFilterSearchKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (DataContext is not MainViewModel vm)
-            return;
-
-        if (e.Key == Key.Escape)
-        {
-            SetProjectSwitcherOpen(false);
-            e.Handled = true;
+            UnreadRevealHost.Close();
+            KeepClearOfNativePage(UnreadRevealHost, isOpen: false);
             return;
         }
 
-        if (e.Key != Key.Enter)
-            return;
-
-        var first = GetProjectFilterCandidates(vm, _projectFilterSearchBox?.Text, out _).FirstOrDefault();
-        if (first is null)
-            return;
-
-        ArmProjectChatListReveal();
-        vm.SelectProjectFilterCommand.Execute(first.Project);
+        DismissChatHoverPreview();
         SetProjectSwitcherOpen(false);
-        e.Handled = true;
+        UnreadPanel.ScrollToTop();
+        PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
+        KeepClearOfNativePage(UnreadRevealHost, isOpen: true);
+        UnreadRevealHost.Open(DataContext is MainViewModel { SettingsVM.ShowAnimations: true });
     }
 
-    private bool IsWithinProjectSwitcher(object? source)
+    private void OnInboxAnchorChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_projectSwitcherRoot is null || source is not Visual visual)
-            return false;
-
-        return IsVisualOrDescendantOf(visual, _projectSwitcherRoot);
+        if (UnreadRevealHost.IsVisible)
+            PositionSidebarCard(UnreadRevealHost, UnreadInboxToggle, 370);
     }
 
-    private static bool IsVisualOrDescendantOf(Visual visual, Visual ancestor)
+    private void CloseUnreadPanel()
     {
-        return ReferenceEquals(visual, ancestor)
-            || visual.GetVisualAncestors().Any(candidate => ReferenceEquals(candidate, ancestor));
+        if (DataContext is MainViewModel { IsUnreadPanelOpen: true } vm)
+            vm.CloseUnreadPanelCommand.Execute(null);
     }
 
-    private void RefreshProjectSwitcher(MainViewModel vm)
-    {
-        UpdateProjectSwitcherSummary(vm);
-
-        if (_projectFilterResults is null)
-            return;
-
-        foreach (var (project, handler) in _projectFilterHandlers)
-            project.PropertyChanged -= handler;
-        _projectFilterHandlers.Clear();
-
-        if (!_isProjectSwitcherOpen)
-            return;
-
-        _projectFilterResults.Children.Clear();
-
-        var query = _projectFilterSearchBox?.Text;
-        var candidates = GetProjectFilterCandidates(vm, query, out var totalMatches).ToList();
-        var totalChats = vm.DataStore.Data.Chats.Count;
-
-        var isAll = !vm.SelectedProjectFilter.HasValue;
-        _projectFilterResults.Children.Add(CreateProjectFilterRow(
-            vm,
-            project: null,
-            title: Loc.ProjectSwitcher_AllChats,
-            subtitle: string.Format(Loc.ProjectSwitcher_AllSubtitle, vm.Projects.Count, totalChats),
-            isSelected: isAll,
-            isRunning: false,
-            countText: totalChats > 0 ? totalChats.ToString(Loc.Culture) : "",
-            unreadCount: vm.UnreadChatCount));
-
-        if (candidates.Count == 0)
-        {
-            var empty = new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(query) ? Loc.ProjectSwitcher_NoProjects : Loc.ProjectSwitcher_NoMatches,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                TextAlignment = TextAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(8, 8, 8, 4),
-                FontSize = 11,
-            };
-            empty[!TextBlock.ForegroundProperty] = empty.GetResourceObservable("Brush.TextTertiary").ToBinding();
-            _projectFilterResults.Children.Add(empty);
-        }
-
-        foreach (var candidate in candidates)
-        {
-            var project = candidate.Project;
-            var isActive = vm.SelectedProjectFilter == project.Id;
-            var row = CreateProjectFilterRow(
-                vm,
-                project,
-                project.Name,
-                FormatProjectFilterSubtitle(project, candidate.ChatCount, candidate.LastActivity),
-                isActive,
-                project.IsRunning,
-                candidate.ChatCount > 0 ? candidate.ChatCount.ToString(Loc.Culture) : "",
-                vm.GetProjectUnreadCount(project.Id));
-
-            _projectFilterResults.Children.Add(row);
-
-            var capturedRow = row;
-            PropertyChangedEventHandler handler = (_, args) =>
-            {
-                if (args.PropertyName != nameof(Project.IsRunning))
-                    return;
-
-                if (DataContext is MainViewModel currentVm)
-                    QueueProjectSwitcherRefresh(currentVm);
-                else
-                    Dispatcher.UIThread.Post(() => capturedRow.IsVisible = true);
-            };
-            project.PropertyChanged += handler;
-            _projectFilterHandlers.Add((project, handler));
-
-            if (isActive && _isProjectSwitcherOpen)
-                Dispatcher.UIThread.Post(() => row.BringIntoView(), DispatcherPriority.Loaded);
-        }
-
-        if (_projectFilterMoreText is not null)
-        {
-            var hiddenCount = Math.Max(0, totalMatches - candidates.Count);
-            _projectFilterMoreText.IsVisible = hiddenCount > 0;
-            _projectFilterMoreText.Text = hiddenCount > 0
-                ? string.Format(Loc.ProjectSwitcher_MoreResults, hiddenCount)
-                : "";
-        }
-    }
-
-    private void QueueProjectSwitcherRefresh(MainViewModel vm)
-    {
-        if (!_isProjectSwitcherOpen || Interlocked.Exchange(ref _projectSwitcherRefreshQueued, 1) != 0)
-            return;
-
-        Dispatcher.UIThread.Post(() =>
-        {
-            Interlocked.Exchange(ref _projectSwitcherRefreshQueued, 0);
-            if (_isProjectSwitcherOpen && ReferenceEquals(DataContext, vm))
-                RefreshProjectSwitcher(vm);
-        }, DispatcherPriority.Loaded);
-    }
-
-    /// <summary>
-    /// The switcher names where the chat list is: every chat, with how many projects there are to
-    /// switch to ("All chats" alone never said there were any), or one project on its own hue.
-    /// </summary>
-    private void UpdateProjectSwitcherSummary(MainViewModel vm)
-    {
-        if (_projectSwitchTitleText is null || _projectSwitchMetaText is null || _projectSwitchBadge is null
-            || _projectSwitchAllIcon is null || _projectSwitchInitial is null)
-            return;
-
-        var selectedProject = vm.SelectedProjectFilter.HasValue
-            ? vm.Projects.FirstOrDefault(project => project.Id == vm.SelectedProjectFilter.Value)
-            : null;
-
-        if (selectedProject is null)
-        {
-            _projectSwitchTitleText.Text = Loc.ProjectSwitcher_AllChats;
-            _projectSwitchMetaText.Text = vm.Projects.Count > 0
-                ? ManagementText.Count(vm.Projects.Count, Loc.ProjectSwitcher_CountOne, Loc.ProjectSwitcher_CountMany)
-                : "";
-            _projectSwitchMetaText.IsVisible = vm.Projects.Count > 0;
-            _projectSwitchBadge.ClearValue(Border.BackgroundProperty);
-            _projectSwitchAllIcon.IsVisible = true;
-            _projectSwitchInitial.IsVisible = false;
-            return;
-        }
-
-        var badge = LaunchpadProjectBadge.For(selectedProject);
-        _projectSwitchTitleText.Text = selectedProject.Name;
-        _projectSwitchMetaText.IsVisible = false;
-        _projectSwitchBadge.Background = badge.Background;
-        _projectSwitchInitial.Text = badge.Initial;
-        _projectSwitchInitial.Foreground = badge.Foreground;
-        _projectSwitchAllIcon.IsVisible = false;
-        _projectSwitchInitial.IsVisible = true;
-    }
-
-    private IEnumerable<ProjectFilterCandidate> GetProjectFilterCandidates(
-        MainViewModel vm,
-        string? query,
-        out int totalMatches)
-    {
-        var normalizedQuery = query?.Trim();
-        var hasQuery = !string.IsNullOrWhiteSpace(normalizedQuery);
-
-        var candidates = vm.Projects
-            .Select(project => new ProjectFilterCandidate(
-                project,
-                vm.GetProjectChatCount(project.Id),
-                vm.GetProjectLastActivity(project.Id),
-                hasQuery ? ScoreProjectFilterCandidate(project, normalizedQuery!) : 0))
-            .Where(candidate => !hasQuery || candidate.SearchScore > 0)
-            .ToList();
-
-        totalMatches = candidates.Count;
-        const int maxProjectResults = 100;
-
-        return candidates
-            .OrderByDescending(candidate => vm.SelectedProjectFilter == candidate.Project.Id)
-            .ThenByDescending(candidate => candidate.Project.IsRunning)
-            .ThenByDescending(candidate => hasQuery ? candidate.SearchScore : 0)
-            .ThenByDescending(candidate => candidate.LastActivity ?? candidate.Project.CreatedAt)
-            .ThenBy(candidate => candidate.Project.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(maxProjectResults);
-    }
-
-    private static double ScoreProjectFilterCandidate(Project project, string query)
-        => FuzzySearch.Score(query, project.Name, project.WorkingDirectory, project.Instructions);
-
-    private Button CreateProjectFilterRow(
-        MainViewModel vm,
-        Project? project,
-        string title,
-        string subtitle,
-        bool isSelected,
-        bool isRunning,
-        string countText,
-        int unreadCount)
-    {
-        // The open project's gear comes with its row. Other gears are built on first hover;
-        // an equally sized slot keeps the row stable, while the count stays at the far right.
-        Control? edit = project is null ? null
-            : isSelected ? CreateProjectEditButton(vm, project, isCurrent: true)
-            : new Border { Classes = { "project-switcher-row-edit" } };
-        var content = CreateProjectFilterRowContent(project, title, isRunning, countText, unreadCount, edit);
-        var button = new Button
-        {
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            Content = content,
-        };
-        ToolTip.SetTip(button, unreadCount > 0
-            ? $"{subtitle}\n{string.Format(Loc.Culture, Loc.Unread_ProjectTooltip, unreadCount)}"
-            : subtitle);
-        button.Classes.Add("project-switcher-row");
-        if (isSelected)
-            button.Classes.Add("selected");
-
-        if (project is not null && edit is Border slot)
-        {
-            void BuildGear(object? sender, PointerEventArgs e)
-            {
-                button.PointerEntered -= BuildGear;
-                var gear = CreateProjectEditButton(vm, project, isCurrent: false);
-                DockPanel.SetDock(gear, Dock.Right);
-                content.Children[content.Children.IndexOf(slot)] = gear;
-            }
-
-            button.PointerEntered += BuildGear;
-        }
-
-        button.Click += (_, _) =>
-        {
-            ArmProjectChatListReveal();
-            if (project is null)
-                vm.ClearProjectFilterCommand.Execute(null);
-            else
-                vm.SelectProjectFilterCommand.Execute(project);
-
-            SetProjectSwitcherOpen(false);
-        };
-
-        return button;
-    }
-
-    /// <summary>
-    /// A project row's gear: sets that project up in Customize → Projects instead of switching to it.
-    /// The open project's gear stays in view and is the <c>ProjectEditButton</c> landmark. It has no
-    /// tip of its own: the rows are rebuilt while open, and a tip on a rebuilt item can close after its
-    /// control has left the tree.
-    /// </summary>
-    private Button CreateProjectEditButton(MainViewModel vm, Project project, bool isCurrent)
-    {
-        var edit = new Button { Content = new PathIcon { Data = GetIconGeometry("Icon.Gear") } };
-        if (isCurrent)
-            edit.Name = "ProjectEditButton";
-        edit.Classes.Add("subtle");
-        edit.Classes.Add("project-switcher-row-edit");
-        AutomationProperties.SetName(edit, Loc.ProjectSwitcher_EditTooltip);
-        edit.Click += (_, e) =>
-        {
-            // Handled first, so the row it sits on does not also switch the chat list to the project.
-            e.Handled = true;
-            SetProjectSwitcherOpen(false);
-            vm.EditProjectCommand.Execute(project);
-        };
-        return edit;
-    }
-
-    private DockPanel CreateProjectFilterRowContent(
-        Project? project,
-        string title,
-        bool isRunning,
-        string countText,
-        int unreadCount,
-        Control? edit)
-    {
-        var dock = new DockPanel
-        {
-            LastChildFill = true,
-            Margin = new Thickness(6, 5),
-        };
-
-        // An unread count replaces the chat count: while a project has new replies, "where are they"
-        // matters more than "how big is this project".
-        Control? trailing = unreadCount > 0
-            ? CreateProjectUnreadPill(unreadCount)
-            : string.IsNullOrWhiteSpace(countText)
-                ? null
-                : new TextBlock { Text = countText, Classes = { "project-switcher-row-count" } };
-        if (trailing is not null)
-        {
-            DockPanel.SetDock(trailing, Dock.Right);
-            dock.Children.Add(trailing);
-        }
-
-        if (edit is not null)
-        {
-            DockPanel.SetDock(edit, Dock.Right);
-            dock.Children.Add(edit);
-        }
-
-        var badge = CreateProjectBadge(project, isRunning);
-        DockPanel.SetDock(badge, Dock.Left);
-        dock.Children.Add(badge);
-
-        dock.Children.Add(new TextBlock { Text = title, Classes = { "project-switcher-row-title" } });
-        return dock;
-    }
-
-    /// <summary>
-    /// A row's identity, as on the switcher itself: every chat, or the project's initial on its own hue.
-    /// A dot marks a project whose chats are working.
-    /// </summary>
-    private Border CreateProjectBadge(Project? project, bool isRunning)
-    {
-        var grid = new Grid();
-        IBrush background;
-        if (project is null)
-        {
-            grid.Children.Add(new PathIcon
-            {
-                Data = GetIconGeometry("Icon.Chat"),
-                Width = 10,
-                Height = 10,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Foreground = GetThemeBrush("Brush.AccentDefault", Brushes.DodgerBlue),
-            });
-            background = GetThemeBrush("Brush.AccentGlowSoft", Brushes.Transparent);
-        }
-        else
-        {
-            var identity = LaunchpadProjectBadge.For(project);
-            grid.Children.Add(new TextBlock
-            {
-                Text = identity.Initial,
-                FontSize = 10.5,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = identity.Foreground,
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            });
-            background = identity.Background;
-        }
-
-        if (isRunning)
-        {
-            grid.Children.Add(new Border
-            {
-                Width = 7,
-                Height = 7,
-                CornerRadius = new CornerRadius(4),
-                Background = GetThemeBrush("Brush.AccentDefault", Brushes.DodgerBlue),
-                BorderBrush = GetThemeBrush("Brush.Surface0", Brushes.Black),
-                BorderThickness = new Thickness(1),
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
-                Margin = new Thickness(0, -2, -2, 0),
-            });
-        }
-
-        return new Border
-        {
-            Width = 20,
-            Height = 20,
-            CornerRadius = new CornerRadius(6),
-            Margin = new Thickness(0, 0, 9, 0),
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Background = background,
-            Child = grid,
-        };
-    }
-
-    /// <summary>
-    /// Accent count pill marking a project that has chats with new replies, so the switcher answers
-    /// "which project should I go back to" without opening each one.
-    /// </summary>
-    private Border CreateProjectUnreadPill(int unreadCount)
-    {
-        var label = new TextBlock
-        {
-            Text = unreadCount > 99 ? "99+" : unreadCount.ToString(Loc.Culture),
-            FontSize = 9.8,
-            FontWeight = FontWeight.Bold,
-            Foreground = GetThemeBrush("Brush.TextOnAccent", Brushes.White),
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-        };
-
-        return new Border
-        {
-            MinWidth = 20,
-            Padding = new Thickness(5, 1),
-            CornerRadius = new CornerRadius(999),
-            Background = GetThemeBrush("Brush.AccentDefault", Brushes.DodgerBlue),
-            BorderThickness = new Thickness(0),
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-            Margin = new Thickness(7, 0, 0, 0),
-            Child = label,
-        };
-    }
 
     private Geometry? GetIconGeometry(string resourceKey)
     {
         return this.TryFindResource(resourceKey, ActualThemeVariant, out var resource) && resource is Geometry geometry
             ? geometry
             : null;
-    }
-
-    private IBrush GetThemeBrush(string resourceKey, IBrush fallback)
-    {
-        return this.TryFindResource(resourceKey, ActualThemeVariant, out var resource) && resource is IBrush brush
-            ? brush
-            : fallback;
-    }
-
-    private string FormatProjectFilterSubtitle(Project project, int chatCount, DateTimeOffset? lastActivity)
-    {
-        var countText = chatCount switch
-        {
-            0 => Loc.ProjectSwitcher_NoChats,
-            1 => string.Format(Loc.Project_ChatCount, chatCount),
-            _ => string.Format(Loc.Project_ChatCounts, chatCount),
-        };
-
-        if (lastActivity.HasValue)
-            return string.Format(Loc.ProjectSwitcher_UpdatedSubtitle, countText, lastActivity.Value.ToString("MMM d", Loc.Culture));
-
-        if (!string.IsNullOrWhiteSpace(project.WorkingDirectory))
-            return string.Format(Loc.ProjectSwitcher_WorkspaceSubtitle, countText, Path.GetFileName(project.WorkingDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
-
-        return countText;
     }
 
     /// <summary>
@@ -3479,10 +2239,41 @@ public partial class MainWindow : DpiAwareWindow
         // Chat from the Tag we stashed on DataContextChanged (falling back to DataContext if present).
         if ((menu.Tag as Chat ?? menu.DataContext as Chat) is Chat chat)
         {
+            if (DataContext is MainViewModel vm && menu.Items.OfType<MenuItem>()
+                .FirstOrDefault(item => item.Name == "ToggleArchiveChatMenuItem") is { } archiveItem)
+                ChatMenuBuilder.UpdateArchiveItem(archiveItem, vm, chat);
             UpdateChatPinMenuItem(menu, chat);
+            UpdateChatJobMenuItems(menu, chat);
             TryPopulateChatTagSubmenu(menu, chat);
             TryPopulateMoveToProjectSubmenu(menu, chat);
         }
+    }
+
+    private void OnMyLumiContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        DismissChatHoverPreview();
+        if (sender is not ContextMenu menu
+            || DataContext is not MainViewModel vm
+            || vm.MyLumi.Chat is not { } chat)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        UpdateChatJobMenuItems(menu, chat);
+        if (!menu.Items.OfType<MenuItem>().Any(static item => item.IsVisible))
+            e.Cancel = true;
+    }
+
+    private void UpdateChatJobMenuItems(ContextMenu menu, Chat chat)
+    {
+        if (DataContext is not MainViewModel vm) return;
+
+        var pauseMenu = menu.Items.OfType<MenuItem>()
+            .FirstOrDefault(item => item.Name == "PauseChatJobsMenuItem");
+        var resumeMenu = menu.Items.OfType<MenuItem>()
+            .FirstOrDefault(item => item.Name == "ResumeChatJobsMenuItem");
+        ChatMenuBuilder.UpdateJobItems(pauseMenu, resumeMenu, vm, chat);
     }
 
     private void UpdateChatPinMenuItem(ContextMenu menu, Chat chat)
@@ -3551,7 +2342,7 @@ public partial class MainWindow : DpiAwareWindow
     /// <summary>Handles navigation when a search result is selected from the command palette.</summary>
     private void OnSearchResultSelected(MainViewModel vm, SearchResultItem result)
     {
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(async () =>
         {
             // Navigate to the appropriate tab
             vm.SelectedNavIndex = result.NavIndex;
@@ -3560,7 +2351,10 @@ public partial class MainWindow : DpiAwareWindow
             switch (result.Item)
             {
                 case Chat chat:
-                    vm.OpenChatCommand.Execute(chat);
+                    if (chat.IsArchived)
+                        await vm.RevealChatAsync(chat);
+                    else
+                        vm.OpenChatCommand.Execute(chat);
                     break;
 
                 case Project project:
@@ -3629,6 +2423,7 @@ public partial class MainWindow : DpiAwareWindow
             7 => _settingsView = new SettingsView(),
             8 => new LibraryView(),
             MainViewModel.DiscoverNavIndex => new DiscoverView(),
+            MainViewModel.SourcesNavIndex => new SourcesView(),
             _ => null
         };
         if (view is null)
@@ -3644,14 +2439,14 @@ public partial class MainWindow : DpiAwareWindow
     {
         1 => _jobsHost, 2 => _projectsHost, 3 => _skillsHost, 4 => _agentsHost,
         5 => _memoriesHost, 6 => _mcpServersHost, 7 => _settingsHost, 8 => _libraryHost,
-        MainViewModel.DiscoverNavIndex => _discoverHost, _ => null
+        MainViewModel.DiscoverNavIndex => _discoverHost, MainViewModel.SourcesNavIndex => _sourcesHost, _ => null
     };
 
     private static object? PageDataContext(MainViewModel vm, int index) => index switch
     {
         1 => vm.JobsVM, 2 => vm.ProjectsVM, 3 => vm.SkillsVM, 4 => vm.AgentsVM,
         5 => vm.MemoriesVM, 6 => vm.McpServersVM, 7 => vm.SettingsVM, 8 => vm.LibraryVM,
-        MainViewModel.DiscoverNavIndex => vm.DiscoverVM, _ => null
+        MainViewModel.DiscoverNavIndex => vm.DiscoverVM, MainViewModel.SourcesNavIndex => vm.SourcesVM, _ => null
     };
 
     private static object? PageStateKey(MainViewModel vm, int index) => index switch
@@ -3665,6 +2460,7 @@ public partial class MainWindow : DpiAwareWindow
         7 => vm.SettingsVM.SelectedPageIndex,
         8 => (vm.LibraryVM.CaptureNavigationState(), vm.LibraryVM.SelectedSortIndex),
         MainViewModel.DiscoverNavIndex => (vm.DiscoverVM.OpenCard, vm.DiscoverVM.Filter, vm.DiscoverVM.SourceKey, vm.DiscoverVM.SearchQuery),
+        MainViewModel.SourcesNavIndex => vm.SourcesVM.CaptureNavigationState(),
         _ => null
     };
 

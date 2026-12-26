@@ -40,7 +40,9 @@ The suite drives the real Lumi send path and bundled Copilot runtime with script
 inference and local MCP servers. It checks direct and proxied stdio, HTTP connector
 discovery from a workspace and an installed plugin, invocation arguments and results,
 and whether enabled and opted-out connectors stay that way after an idle session
-is resumed.
+is resumed. If the runtime defers the connector's schema, the scripted model uses
+native tool search, including after opt-out. A search result alone never counts as
+a successful invocation.
 
 For the on-demand Windows desktop memory budget and retention workload:
 
@@ -112,7 +114,8 @@ plain conversation, rich markdown with compact work, and long highlighted code.
 The logical code history is tens of megabytes; it is not constructed in memory.
 
 The catalog covers transcript/chat-list/model-list **touch scrolling and flings**,
-switching to a different plain/rich/code chat, opening model/project/title sheets,
+switching to a different plain/rich/code chat, sending a short or multiline draft,
+opening model/project/title sheets,
 and moving between Chats, Jobs, Customize, and Settings. Setup, warmups and initial
 scroll positioning are excluded. Model opening uses a draft, as the compact
 composer exposes its model while composing. Measured input goes through Chromium's
@@ -124,6 +127,18 @@ coverage checks run after that marker. Multi-stroke content cadence includes
 gesture boundaries, so read it alongside UI-frame gaps and input/readiness
 latency rather than treating every content gap as a UI-thread stall.
 
+On the PWA, `--subscription-ms N` and `--transcript-ms N` make the in-memory PC
+answer a chat's subscription and its transcript reads N ms late (at most 10,000),
+as a PC across a real network would (URL: `?subscription-ms=N&transcript-ms=N`).
+Like the desktop, it answers an unchanged latest window without its turns. A switch
+records two times: `inputToReadyMs`, when the opened chat is shown, and
+`inputToActionableMs`, when the PC has also confirmed that transcript, so sending,
+editing, answering and paging are allowed. A chat shown from the read made alongside its
+subscription is visible before it is actionable; the run settles from the later
+mark. Setup and switching allow for the two network waits, and a send for its
+three successive reads, in addition to the 15-second action budget. The delays
+stay in the measurements. `--compare` rejects reports whose simulated delays differ.
+
 Transcript scrolling uses four consecutive real strokes, including their fling,
 so it crosses turns that were not built during setup rather than only moving within
 one already-built answer. Composer scenarios cover a blank chat and each transcript
@@ -134,9 +149,27 @@ the first keyboard-opening cost. Other composer cases are warmed as configured.
 This is an app-cold tap, not a claim that Android's separate keyboard service or
 the device itself was restarted.
 
+`--filter switch,send,scroll-reveal-cold` targets the conversation path. Switches
+time the selected chat's data, laid-out last turn, uncovered viewport and readiness
+separately. These milestones can overlap. The presentation trace follows the new
+hosts, not just controls that existed when the tap was armed.
+
+`send-plain` and `send-rich` prepare a focused draft at the end of a full page.
+The measured tap hits the production Send button. The in-memory PC confirms the
+request ID after 400 ms, then sends work, a streaming answer, a text delta and
+completion through the event stream at the mobile stream interval. With simulated
+network delays, the fixture also allows for the transcript round trip after
+confirmation and after the first answer, before advancing the script. It drops whole
+exchanges to stay within the page budget and renumbers turns as `RemoteProjector`
+does. The plain case rolls twice. A run needs the optimistic bubble with Thinking,
+confirmation, appended text while streaming and the final answer in order, with
+the keyboard closed and the tail settled. The scripted response time isn't a
+model-speed measurement. Android starts with the real IME open; a desktop browser
+does not simulate an OS keyboard.
+
 `--filter scroll-reveal` specifically measures presentation hitches, not just
 motion within an already-built answer. A mixed, bounded page includes questions,
-submitted forms, tool rows, terminals, file chips and activity cards. Twelve real
+submitted forms, file chips and the cards of Lumi's work. Twelve real
 strokes must cross at least three new turns in `scroll-reveal-cold`; the retained
 case first visits the page and must return to at least three turns with no cold
 builds. Missing coverage fails the action. Each turn's cold/retained activation
@@ -168,9 +201,31 @@ canonical document is isolated, loads its versioned worker assets without
 navigation, and visibly draws the chat. Return from Home and Recents without a
 new document; kill the browser process and reopen to check the chat, scroll
 position and unsent draft. With the gateway cookie missing but the Microsoft
-account still signed in, a fresh launch should go through Microsoft before
-starting WASM, without a second tap. If the gateway is unreachable, the cached
-shell should open promptly. A running page with an expired gateway session
+account still signed in, a fresh launch should restore access before starting
+the paired client. A verified local runtime may start while that check runs.
+If the gateway is unreachable, the cached shell should open promptly.
+After first launch and after an update, compare the automatically populated
+cache to `service-worker-assets.js` by URL and hash. Restart with both the network
+and HTTP cache unavailable. Check the normal renderer and `?renderer=copy-free`
+against the same installed service worker. Neither should request WASM from the PC.
+Reconnect after an offline launch and check for updates. Refresh a paired chat
+with and without a draft. Inspect the first frame and the handoff: no composer or
+conversation should appear over the logo. Measure when the real messages appear,
+not just the splash, runtime download or first input. Check that the real editor
+retains the draft and accepts typing without sending.
+
+For the phone's copy of the PC, check both the native app and the web app with a
+synthetic PC. Nothing may be stored before the user agrees to keep chats. Then
+agree, wait for the recent chats to be read ahead, and end the process rather than
+closing it. Start again with the network off: the same chat, reading position and
+draft should show, other kept chats should open, and an unread one should say that
+it opens once the PC answers. Send must look and be unavailable. Bring the PC back
+without touching the phone: the open chat should be confirmed by version instead of
+downloaded, and send should light up. Turn the setting off and unpair, and check
+the app's data folder (`chats`) or IndexedDB (`lumi.phone-copy.v1`) each time.
+`PhoneCopyTests`, `MobileConnectionEfficiencyTests.LocalFirst.cs` and
+`PhoneCopyStore.test.mjs` cover the same contract without a device.
+A running page with an expired gateway session
 should wait for **Sign in again** without navigating on its own. Exercise the title and model sheets,
 keyboard editing, chooser cancellation and a small upload. Check that a staged
 update does not reload an open page and that a live graphics failure offers
@@ -193,6 +248,13 @@ python tools\mobile-smoothness\benchmark.py --platform pwa `
   --web-root C:\bench\reference-pwa\wwwroot `
   --browser-exe "C:\Program Files\Google\Chrome\Application\chrome.exe" `
   --output C:\bench\pwa-reference
+
+# Opening chats from a PC across a network (compare only reports with the same delays).
+python tools\mobile-smoothness\benchmark.py --platform pwa `
+  --web-root C:\bench\reference-pwa\wwwroot `
+  --browser-exe "C:\Program Files\Google\Chrome\Application\chrome.exe" `
+  --filter switch --subscription-ms 230 --transcript-ms 470 `
+  --output C:\bench\pwa-reference-network
 
 # The APK has its OWN com.lumi.mobile.smoothness package and in-memory settings.
 # Use android-arm64 for a phone, android-x64 for an x64 emulator.
@@ -234,8 +296,8 @@ For style ownership changes, render both the intended control and an unrelated c
 with the same class. The former should keep its styling, including focus or pressed states;
 the latter should keep its default styling. `ChatStyleScopeTests`, `PopulatedTemplateRenderTests`,
 and Strata's `TextBoxFocusVisualTests` cover examples on desktop, mobile, and shared templates.
-For deferred content, check that its controls are absent before use, as the mobile
-activity sheet test does. Keep documented Strata parts in their control's template
+For deferred content, check that its controls are absent before use, as
+`AWorkCardBuildsWhatItHoldsOnlyWhenOpened` does. Keep documented Strata parts in their control's template
 namescope so host `/template/` overrides and `TemplateApplied` handlers still work.
 
 Navigation regression tests also check that the pill resizes within a steady layout footprint,
@@ -246,7 +308,7 @@ The keyboard hide/show regression pauses a glide on Jobs and Settings, checks it
 then verifies that dismissing the keyboard restores the selected place's highlight and label.
 Strata's motion tests also check that the switch-knob bounce changes pixels without remeasuring its row.
 
-`--filter scroll`, `--filter switch`, `--filter popup`, `--filter nav`, and
+`--filter scroll`, `--filter switch`, `--filter send`, `--filter popup`, `--filter nav`, and
 `--filter composer` select
 catalog prefixes (comma-separated). The default is three fresh app/browser runs
 with one unmeasured warmup per action. `--repeats` cannot be less than three.
@@ -256,6 +318,9 @@ The PWA uses an actual headed browser surface with a fixed 390 × 844 CSS/DIP
 app viewport, not emulated browser DPR. `--width`, `--height`, and an optional
 native Chromium `--dpr` override select a form factor. `--workerframes 1` exercises
 bitmap worker presentation separately from the benchmark's normal-renderer default.
+`--cpu-rate 2` applies Chromium's 2× CPU slowdown **after** startup to stress
+main-thread work. This isn't a particular phone's CPU. The measured viewport
+identity includes the slowdown and the renderer where the browser exposes it.
 `--workerframes clock` (URL: `?workerframes=clock`) keeps the worker clock,
 touch resampling and retained drawing buffer, but presents the WebGL canvas
 directly without copying it to the worker. This is the fallback for the bundled
@@ -277,11 +342,27 @@ Adjacent UI observations with the same clock timestamp are coalesced into one in
   It includes the normal loading path, not the setup. It is **not hardware
   input-to-photon latency**; scanout, touch-controller delay and pixel response
   require an external camera or platform presentation trace with content correlation.
-- **Content frame gaps:** changing transcript offsets sampled at UI frame
-  opportunities. A busy UI cannot look smooth merely because an unrelated glow
-  keeps drawing. Scrolling also records travel and the viewport's unbuilt fraction
+- **Content frame gaps:** `contentOffset` tracks the on-screen displacement of a
+  visible transcript turn between UI frame opportunities, switching anchors after
+  measuring each step. It drives scroll latency, travel, cadence and settling.
+  A layout correction above the reader can change the raw `offset` without
+  moving any words. Chat and model lists use their scroll offsets. A busy UI
+  cannot look smooth merely because an unrelated glow
+  keeps drawing. `rateHz` is intervals divided by elapsed seconds for the channel
+  in question. Only for scroll actions is the content channel the rate of moving
+  updates; on taps it records UI opportunities. Scrolling also records travel and
+  the unbuilt fraction of the viewport clear of the floating bars
   (p95, maximum and time-weighted exposure); a short blank interval cannot disappear
   simply because it occupies less than five percent of the samples.
+- **Send motion:** `inputToReadyMs` is the optimistic bubble, not the scripted reply.
+  `historyShift` tracks the previous answer's bottom on screen, subtracting the
+  moving keyboard/safe area. `historyOvershootDip` is its largest reversal after
+  moving up. `largestHistoryStepDip` includes intentional space for new rows too.
+  `tailError` and `bubbleBottom` are relative to the reading edge above the
+  composer. `sendMotion` reports peak absolute tail error, downward backtracking
+  over one DIP, missing bubble samples after its first appearance, and replacements
+  of its visual host. These are layout samples, not compositor-only transforms.
+  A raw offset can change by a whole page while the same words stay still.
 - **Composer/keyboard:** real touch to the first UI frame observing editor focus,
   native IME request and the
   OS-reported keyboard inset are separate timings. The latter is not the first
@@ -333,6 +414,10 @@ The report retains repeatability separately from completion: per-scenario
 content-gap p95 spread exceeding 20% is noisy, not a certified improvement.
 Discrete actions also require repeatable input-to-ready latency; regular frame
 opportunities alone cannot certify highly variable chat switching or keyboard opening.
+For sends, the range of each motion measure must be within 20% of its median
+or one DIP of layout rounding, whichever is larger. Missing bubble frames and
+replacements must match exactly. `unstableSendMetricsByScenario` identifies
+inconsistent measures; `comparison.json` includes worst cases as well as medians.
 Per-action repeatability is retained alongside the overall result.
 Comparisons reject incomplete evidence, mismatched collectors/environments and
 unstable runs. **Exit 0** is a complete, repeatable run; **1** is incomplete or
@@ -341,9 +426,9 @@ controls rather than selecting the fastest trial or relaxing the threshold.
 This host-sensitive development benchmark is not a new required PR/release gate.
 Fixture/build configuration comes from the app that actually ran, not a driver
 label. Warmup settings, geometry, runtime identity and refresh cadence must agree
-across every trial, not only the first. The input-batch marker changes the fixture
-contract to v5: freeze new matching references rather than comparing older reports
-to the reviewed collector.
+across every trial, not only the first. The visible-motion, send, switch and
+conditional read observations require the v12 fixture on both builds. Freeze new matching
+references rather than comparing older reports to the new collector.
 
 Touch moves may be coalesced while the UI is busy. The driver requires a real
 scroll gesture and sufficient travel, not an artificially high delivered-move
@@ -463,6 +548,13 @@ too: rapidly selecting different destinations shares the viewport's two-read lim
 abandoned work without canceling another window. Check the final visual Y, not just the offset.
 Ctrl+F keeps cumulative hit counts per stored exchange; scrolling in and out of results doesn't
 rebuild the hit list. In My Lumi, check that sent bubbles match and hidden cues and progress do not.
+
+When switching desktop chats, compare the message's position relative to the reading line,
+not the scroll offset of the whole transcript. The window keeps just a message ID and a vertical
+offset. Check returning after work folds above the message or its exchange returns to storage.
+Text reflow inside a message can change which words occupy that offset. New input wins over a
+pending restore, and a chat left at the bottom still follows new text. Phones, and another
+computer's chats in a window, come back the same way (`MobileResumePosition`), after a restart too.
 
 The index records which subtrees contain messages, receipts or cards. A dense rail coalesces
 overlapping marks for drawing only. `DenseRail_AnUndrawnMessageCanStillBePreviewedAndClicked`
@@ -679,13 +771,13 @@ After a successful build, independent test steps still run if another suite
 fails, so the same run reports CoreQA, packaging and platform-specific results.
 Any failed suite still fails the required **Validate** check.
 
-Builds make at most three attempts to download the official Copilot CLI within
-the original download deadline. Connection failures, HTTP 408/429 and 5xx
-responses are retried with logged backoff. GitHub's HTTP 618 (`jwt:expired`)
-also retries, using a fresh release URL to avoid replaying a cached signed
-redirect. Other permanent HTTP errors and checksum failures fail immediately.
-Loopback tests exercise the real build task, including stale redirects, request
-counts, deadline, cleanup and checked bytes, as part of CoreQA.
+The Copilot SDK checks the native runtime against the release's SHA-256 manifest.
+CoreQA exercises the desktop download task against loopback servers, including
+expired redirects, permanent errors and a deadline shared across retries.
+The packaging tests start the runtime, check protocol 4 and begin and
+cancel both sign-in methods without contacting GitHub. Requesting an actual
+device code is a separate opt-in integration test (`LUMI_INTEGRATION_TESTS=1`);
+it cancels the flow without authorizing an account.
 Tests and headed UI actions themselves are never retried to obtain a pass.
 Scroll-position regressions settle the chat-open reveal before capturing their
 baseline, rather than relaxing their viewport-preservation assertions.

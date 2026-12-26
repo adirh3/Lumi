@@ -57,6 +57,13 @@ body {
   user-select: none;
 }
 
+/* Safari also checks the font of Avalonia's hidden IME input when deciding whether to zoom. */
+.avalonia-input-element,
+.lumi-native-text-input-overlay {
+  font-size: 16px;
+  touch-action: manipulation;
+}
+
 .lumi-native-text-input-overlay {
   position: fixed;
   z-index: 999;
@@ -69,11 +76,9 @@ body {
   background: transparent;
   color: transparent;
   caret-color: transparent;
-  font-size: 16px;
   -webkit-appearance: none;
   -webkit-text-fill-color: transparent;
   -webkit-user-select: text;
-  touch-action: manipulation;
   user-select: text;
 }
 
@@ -126,8 +131,6 @@ body {
   background: #f5f5f7;
   font: 600 22px/1.2 "Inter", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   letter-spacing: -0.02em;
-  opacity: 1;
-  transition: opacity 180ms ease-out, visibility 0s linear 0s;
 }
 
 .lumi-splash-mark {
@@ -196,10 +199,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lumi-splash {
-    transition: none;
-  }
-
   .lumi-splash-mark::before,
   .lumi-splash-line::after {
     animation: none;
@@ -233,10 +232,7 @@ body {
 }
 
 .lumi-splash.splash-close {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 180ms ease-out, visibility 0s linear 180ms;
+  display: none;
 }
 
 .lumi-startup-fallback {

@@ -54,7 +54,10 @@ public sealed partial class MobileShellViewModel
         var share = IsPaired && (IsSearchPage || IsNavigationOpen) ? PendingShare : null;
         if (share is not null)
             PendingShare = null;
-        OnChatActivated(chatId, title, model);
+        if (IsSearchPage)
+            OnSearchResultActivated(chatId, title, model);
+        else
+            OnChatActivated(chatId, title, model);
         // ActivateChatAsync resets the draft synchronously, before its first network wait.
         if (share is not null)
             _ = StagePickedShareAsync(share);

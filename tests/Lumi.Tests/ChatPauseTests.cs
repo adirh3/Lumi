@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -235,9 +236,9 @@ public sealed class ChatPauseTests
                 Assert.False(vm.IsTranscriptStreaming);
                 Assert.True(vm.IsBusy);
                 Assert.True(vm.IsSessionActive);
-                Assert.True(view.FindControl<Button>("StopPausedChatButton")!.IsVisible);
+                Assert.True(InBar<Button>(view, "StopPausedChatButton").IsVisible);
                 Assert.Equal("Keep my draft", composer.PromptText);
-                var resume = view.FindControl<Button>("ResumeChatButton")!;
+                var resume = InBar<Button>(view, "ResumeChatButton");
                 Assert.True(resume.IsVisible);
                 resume.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs();
@@ -284,8 +285,8 @@ public sealed class ChatPauseTests
                 Dispatcher.UIThread.RunJobs();
 
                 var bar = view.FindControl<Border>("ChatPauseStatusPanel")!;
-                var title = view.FindControl<TextBlock>("ChatPauseStatusTitle")!;
-                var line = view.FindControl<Border>("ChatPauseProgressLine")!;
+                var title = InBar<TextBlock>(view, "ChatPauseStatusTitle");
+                var line = InBar<Border>(view, "ChatPauseProgressLine");
                 Assert.True(bar.IsVisible);
                 Assert.Equal(Loc.Get("Chat_Pausing"), title.Text);
                 Assert.True(line.IsEffectivelyVisible);
@@ -296,9 +297,9 @@ public sealed class ChatPauseTests
                 Assert.False(line.IsEffectivelyVisible);
 
                 // Strata's base TextBlock style gives unsized text body size; the bar's labels keep their own.
-                var cancelText = view.FindControl<Button>("StopPausedChatButton")!
+                var cancelText = InBar<Button>(view, "StopPausedChatButton")
                     .GetVisualDescendants().OfType<TextBlock>().Single();
-                var resumeText = view.FindControl<Button>("ResumeChatButton")!
+                var resumeText = InBar<Button>(view, "ResumeChatButton")
                     .GetVisualDescendants().OfType<TextBlock>().Single();
                 Assert.Equal(12, cancelText.FontSize);
                 Assert.Equal(12, resumeText.FontSize);
@@ -335,11 +336,11 @@ public sealed class ChatPauseTests
             {
                 Dispatcher.UIThread.RunJobs();
                 var bar = view.FindControl<Border>("ChatPauseStatusPanel")!;
-                var title = view.FindControl<TextBlock>("ChatPauseStatusTitle")!;
-                var description = view.FindControl<TextBlock>("ChatPauseStatusDescription")!;
-                var line = view.FindControl<Border>("ChatPauseProgressLine")!;
-                var resumeButton = view.FindControl<Button>("ResumeChatButton")!;
-                var progressIndicator = view.FindControl<StrataTypingIndicator>("ResumeChatProgressIndicator")!;
+                var title = InBar<TextBlock>(view, "ChatPauseStatusTitle");
+                var description = InBar<TextBlock>(view, "ChatPauseStatusDescription");
+                var line = InBar<Border>(view, "ChatPauseProgressLine");
+                var resumeButton = InBar<Button>(view, "ResumeChatButton");
+                var progressIndicator = InBar<StrataTypingIndicator>(view, "ResumeChatProgressIndicator");
 
                 Assert.True(bar.IsVisible);
                 Assert.Equal(Loc.Get("Chat_Interrupted"), title.Text);
@@ -527,12 +528,19 @@ public sealed class ChatPauseTests
             {
                 Dispatcher.UIThread.RunJobs();
                 Assert.Null(window.FindControl<Border>("ChatActivityBar"));
-                var actions = window.FindControl<Button>("ChatActionsButton")!;
-                var menu = Assert.IsType<MenuFlyout>(actions.Flyout);
-                menu.ShowAt(actions);
+                var newChat = window.FindControl<Button>("SidebarNewChatButton")!;
+                var menu = Assert.IsType<ContextMenu>(newChat.ContextMenu);
+                var point = newChat.TranslatePoint(new Point(newChat.Bounds.Width / 2, newChat.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Right);
+                window.MouseUp(point, MouseButton.Right);
                 Dispatcher.UIThread.RunJobs();
+                Assert.True(menu.IsOpen);
+                var newWindow = menu.Items.OfType<MenuItem>().Single(item => item.Name == "NewChatInNewWindowMenuItem");
+                Assert.Same(vm.OpenNewChatInNewWindowCommand, newWindow.Command);
                 var pause = menu.Items.OfType<MenuItem>().Single(item => item.Name == "PauseAllChatsMenuItem");
                 var resume = menu.Items.OfType<MenuItem>().Single(item => item.Name == "ResumeAllChatsMenuItem");
+                Assert.Same(vm.PauseAllChatsCommand, pause.Command);
+                Assert.Same(vm.ResumeAllChatsCommand, resume.Command);
                 Assert.True(pause.IsVisible);
                 Assert.False(resume.IsVisible);
                 pause.Command!.Execute(null);
@@ -550,7 +558,8 @@ public sealed class ChatPauseTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.False(pause.IsVisible);
                 Assert.False(resume.IsVisible);
-                menu.Hide();
+                Assert.Same(newWindow, Assert.Single(menu.Items.OfType<Control>(), item => item.IsVisible));
+                menu.Close();
             }
             finally
             {
@@ -736,4 +745,8 @@ public sealed class ChatPauseTests
         },
         Chats = [.. chats]
     };
+
+    /// <summary>A part of a bar over the composer, which names its parts in a scope of its own.</summary>
+    private static T InBar<T>(ChatView view, string name) where T : Control =>
+        view.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
 }

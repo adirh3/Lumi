@@ -41,9 +41,17 @@
   <x:Double x:Key="Font.LineHeightMeta">20.3</x:Double>
   <!-- A place's title over its list: Lumi, Jobs, Customize, Settings. -->
   <x:Double x:Key="Mobile.Place.TitleSize">24</x:Double>
+  <x:Double x:Key="Mobile.Place.IconSize">22</x:Double>
+  <x:Double x:Key="Mobile.Place.NameSize">14.5</x:Double>
+  <x:Double x:Key="Mobile.Place.NameLead">8</x:Double>
+  <x:Double x:Key="Mobile.Place.NameTrail">2</x:Double>
+  <x:Double x:Key="Mobile.Place.Width">48</x:Double>
+  <x:Double x:Key="Mobile.Place.Height">52</x:Double>
+  <x:Double x:Key="Mobile.Place.Spacing">2</x:Double>
+  <Thickness x:Key="Mobile.Place.Padding">13,0</Thickness>
 
   <!-- ── Surfaces ──────────────────────────────────────────────────────────────────────────────
-    Colours are NOT here. They are per-theme-variant and live in Colors.Mobile.Dark/Light.axaml,
+    Colours are NOT here. They are per-theme-variant and live in Palette.Phone and Colors.Mobile (Dark/Light),
     merged into App.axaml's ThemeDictionaries. They used to be in this file, which is merged
     variant-agnostically at application level — and application resources outrank a theme's
     ThemeDictionaries, so the dark values applied in both variants and light mode did nothing.
@@ -70,6 +78,233 @@
   <x:Double x:Key="Touch.MinTarget">48</x:Double>
   <x:Double x:Key="Touch.IconSize">24</x:Double>
 
+  <!-- ── Lumi's work ───────────────────────────────────────────────────────────────────────────
+    The desktop's own cards (Lumi.UI) at touch size: a chip is a 40dp pill whose gaps make it a 48dp
+    target, and a card's rows are 48dp. Words take this scale's rungs.
+  -->
+  <x:Double x:Key="Font.SizeWorkLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeWorkCardLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeWorkMeta">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkSmall">13</x:Double>
+  <x:Double x:Key="Font.LineHeightWork">20</x:Double>
+  <x:Double x:Key="Font.SizeWorkThought">16</x:Double>
+  <CornerRadius x:Key="Radius.WorkChip">20</CornerRadius>
+  <CornerRadius x:Key="Radius.WorkSummary">24</CornerRadius>
+  <Thickness x:Key="Padding.WorkChip">12,10,13,10</Thickness>
+  <Thickness x:Key="Padding.WorkCardHeader">14,12,13,12</Thickness>
+  <Thickness x:Key="Padding.WorkLiveHeader">14,12,13,12</Thickness>
+  <Thickness x:Key="Padding.WorkRow">8,13,10,13</Thickness>
+  <Thickness x:Key="Padding.WorkRowCompact">8,13,10,13</Thickness>
+  <Thickness x:Key="Padding.WorkRowDetail">33,0,8,8</Thickness>
+  <Thickness x:Key="Padding.WorkRowNote">33,2,0,2</Thickness>
+  <Thickness x:Key="Padding.WorkSummary">10,14,12,14</Thickness>
+  <Thickness x:Key="Padding.WorkSummaryLine">18,2,0,0</Thickness>
+  <Thickness x:Key="Padding.WorkSummaryContent">12,4,0,4</Thickness>
+  <x:Double x:Key="Size.WorkIcon">17</x:Double>
+  <x:Double x:Key="Size.WorkChevron">13</x:Double>
+  <x:Double x:Key="Opacity.WorkChevron">0.7</x:Double>
+  <x:Double x:Key="Size.WorkRowIcon">17</x:Double>
+  <x:Double x:Key="Size.WorkRowChevron">13</x:Double>
+  <x:Double x:Key="Size.WorkPreviewRow">40</x:Double>
+  <x:Double x:Key="Size.WorkPlanStep">40</x:Double>
+  <x:Double x:Key="Size.WorkPlanRing">15</x:Double>
+  <x:Double x:Key="Size.WorkFileRow">48</x:Double>
+  <!-- Long work scrolls with the page: a thumb is never caught in a page within the page. -->
+  <x:Double x:Key="Size.WorkListHeight">Infinity</x:Double>
+  <x:Double x:Key="Size.WorkThoughtHeight">Infinity</x:Double>
+  <x:Double x:Key="Size.WorkConsoleHeight">Infinity</x:Double>
+  <!-- What a step opens to is animated, so these are numbers no step reaches. -->
+  <x:Double x:Key="Size.WorkStepHeight">1000000</x:Double>
+  <x:Double x:Key="Size.WorkCommandHeight">1000000</x:Double>
+  <x:Double x:Key="Size.WorkAction">40</x:Double>
+  <Thickness x:Key="Margin.WorkAction">0,-9</Thickness>
+  <!-- An agent's line, and the card of what woke a chat. -->
+  <x:Double x:Key="Font.SizeWorkAgent">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentMark">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentMeta">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkAgentTime">13</x:Double>
+  <Thickness x:Key="Padding.WorkAgent">9,9,13,9</Thickness>
+  <x:Double x:Key="Size.WorkAgentMark">20</x:Double>
+  <x:Double x:Key="Font.SizeWorkJob">15</x:Double>
+  <x:Double x:Key="Font.LineHeightWorkText">21</x:Double>
+  <Thickness x:Key="Padding.WorkJobHeader">13,12,14,12</Thickness>
+  <x:Double x:Key="Size.WorkJobTile">36</x:Double>
+  <Thickness x:Key="Padding.WorkJobDetails">14,0,14,14</Thickness>
+
+  <!-- ── Messages ──────────────────────────────────────────────────────────────────────────────
+    What surrounds a message's words, as on the desktop (Lumi.UI) at touch size. The user's own keep
+    clear of the other edge, and a gap above them parts one exchange from the next.
+  -->
+  <x:Double x:Key="Font.SizeMessage">16</x:Double>
+  <x:Double x:Key="Font.SizeMessageMeta">13</x:Double>
+  <x:Double x:Key="Font.LineHeightMessageNote">20.3</x:Double>
+  <x:Double x:Key="Font.LineHeightMessageExcerpt">18</x:Double>
+  <x:Double x:Key="Font.SizeMessageFile">14.5</x:Double>
+  <x:Double x:Key="Font.SizeMessageFileMeta">13</x:Double>
+  <x:Double x:Key="Font.SizeMessageMark">13</x:Double>
+  <Thickness x:Key="Padding.Message">48,18,0,0</Thickness>
+  <x:Double x:Key="Size.MessageChip">40</x:Double>
+  <Thickness x:Key="Padding.MessageChip">13,0,14,0</Thickness>
+  <Thickness x:Key="Padding.MessageNote">13,9,14,10</Thickness>
+  <Thickness x:Key="Margin.MessageNoteIcon">0,2,10,0</Thickness>
+  <Thickness x:Key="Margin.MessageRetry">10,-10,-8,-10</Thickness>
+  <x:Double x:Key="Size.MessageMark">22</x:Double>
+  <Thickness x:Key="Padding.MessageFile">8,8,14,8</Thickness>
+  <x:Double x:Key="Size.MessageFileTile">36</x:Double>
+  <x:Double x:Key="Size.MessageFileIcon">22</x:Double>
+  <x:Double x:Key="Size.MessageFileName">240</x:Double>
+  <x:Double x:Key="Size.MessageAction">40</x:Double>
+  <Thickness x:Key="Padding.MessageAction">12,0</Thickness>
+
+  <!-- What waits, My Lumi's row, and the chats under it. The project line, the pin and the pill's target are touch
+       rules of the list itself. -->
+  <x:Double x:Key="Font.SizeInbox">14.5</x:Double>
+  <x:Double x:Key="Size.InboxActivity">19</x:Double>
+  <x:Double x:Key="Size.InboxBell">22</x:Double>
+  <x:Double x:Key="Size.CompanionRow">66</x:Double>
+  <x:Double x:Key="Size.CompanionFace">44</x:Double>
+  <CornerRadius x:Key="Radius.CompanionRow">18</CornerRadius>
+  <x:Double x:Key="Font.SizeCompanionName">16</x:Double>
+  <x:Double x:Key="Font.SizeCompanionTime">13</x:Double>
+  <x:Double x:Key="Font.SizeCompanionPreview">14.5</x:Double>
+  <x:Double x:Key="Size.CompanionInviteFace">44</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteTitle">16</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteText">14.5</x:Double>
+  <Thickness x:Key="Padding.CompanionInvite">10,10,48,10</Thickness>
+  <x:Double x:Key="Size.CompanionInviteClose">48</x:Double>
+  <x:Double x:Key="Size.CompanionInviteCloseGlyph">11</x:Double>
+  <Thickness x:Key="Margin.CompanionInviteClose">-48,0,0,0</Thickness>
+  <x:Double x:Key="Font.SizeChatGroup">13</x:Double>
+  <x:Double x:Key="Font.SizeChatRow">16</x:Double>
+  <x:Double x:Key="Font.SizeChatRowSub">16</x:Double>
+  <x:Double x:Key="Font.SizeSubChatPill">14.5</x:Double>
+  <Thickness x:Key="Margin.ChatGroup">16,16,16,6</Thickness>
+  <Thickness x:Key="Margin.ChatGroups">0</Thickness>
+  <Thickness x:Key="Margin.ChatRow">6,1</Thickness>
+  <Thickness x:Key="Padding.ChatRow">10,6</Thickness>
+  <x:Double x:Key="Size.ChatRow">48</x:Double>
+  <CornerRadius x:Key="Radius.ChatRow">12</CornerRadius>
+  <Thickness x:Key="Margin.ChatRowSub">30,1,6,1</Thickness>
+  <x:Double x:Key="Size.ChatState">14</x:Double>
+  <Thickness x:Key="Margin.ChatState">9,0,0,0</Thickness>
+  <x:Double x:Key="Size.ChatStateGlyph">16</x:Double>
+  <x:Double x:Key="Size.ChatRowPin">14</x:Double>
+  <x:Double x:Key="Size.SubChatPill">24</x:Double>
+  <x:Double x:Key="Size.SubChatPillGlyph">12</x:Double>
+  <x:Double x:Key="Size.SubChatPillChevron">10</x:Double>
+
+  <!-- What runs, on its pill, and what a chat's header opens, in a sheet. -->
+  <x:Double x:Key="Font.SizeHeaderPill">14.5</x:Double>
+  <x:Double x:Key="Size.HeaderFace">26</x:Double>
+  <x:Double x:Key="Font.SizeHeaderFace">13</x:Double>
+  <x:Double x:Key="Font.SizeCardTitle">18.5</x:Double>
+  <x:Double x:Key="Font.SizeCardRow">16</x:Double>
+  <x:Double x:Key="Font.SizeCardDetail">14.5</x:Double>
+  <x:Double x:Key="Font.SizeCardChip">13</x:Double>
+  <x:Double x:Key="Font.SizeCardFigure">33</x:Double>
+  <x:Double x:Key="Font.SizeCardShare">18.5</x:Double>
+  <x:Double x:Key="Font.SizeCardLabel">13</x:Double>
+  <x:Double x:Key="Font.SizeCardSmall">13</x:Double>
+  <x:Double x:Key="Font.SizeCardOutput">13</x:Double>
+  <x:Double x:Key="Font.LineHeightCardOutput">18.5</x:Double>
+  <x:Double x:Key="Size.CardChip">28</x:Double>
+  <CornerRadius x:Key="Radius.CardChip">14</CornerRadius>
+  <x:Double x:Key="Size.CardButton">48</x:Double>
+  <x:Double x:Key="Size.CardRow">56</x:Double>
+  <x:Double x:Key="Size.RunningListHeight">Infinity</x:Double>
+
+  <!-- What narrows the list, in a sheet. -->
+  <x:Double x:Key="Font.SizeFilterSearch">16</x:Double>
+  <x:Double x:Key="Size.FilterSearch">48</x:Double>
+  <x:Double x:Key="Font.SizeFilterHeading">13</x:Double>
+  <x:Double x:Key="Size.FilterHeading">32</x:Double>
+  <x:Double x:Key="Font.SizeFilterAction">13</x:Double>
+  <x:Double x:Key="Size.FilterAction">48</x:Double>
+  <x:Double x:Key="Font.SizeFilterChoice">14.5</x:Double>
+  <x:Double x:Key="Font.LineHeightFilterChoice">18</x:Double>
+  <x:Double x:Key="Font.SizeFilterCount">13</x:Double>
+  <x:Double x:Key="Font.SizeFilterUnread">13</x:Double>
+  <x:Double x:Key="Size.FilterProject">48</x:Double>
+  <x:Double x:Key="Size.FilterProjects">168</x:Double>
+  <x:Double x:Key="Size.FilterFolder">16</x:Double>
+  <x:Double x:Key="Size.FilterState">48</x:Double>
+  <x:Double x:Key="Size.FilterGlyph">18</x:Double>
+  <x:Double x:Key="Size.FilterTag">48</x:Double>
+  <x:Double x:Key="Size.FilterTagWidth">220</x:Double>
+  <Thickness x:Key="Margin.FilterTag">0,0,6,6</Thickness>
+  <x:Double x:Key="Size.FilterTags">108</x:Double>
+
+  <!-- What waits, in a sheet, under a sheet's title. -->
+  <Thickness x:Key="Margin.InboxHeader">16,0,8,4</Thickness>
+  <x:Double x:Key="Font.SizeInboxTitle">20.5</x:Double>
+  <x:Double x:Key="Font.SizeInboxAction">14.5</x:Double>
+  <x:Double x:Key="Size.InboxAction">48</x:Double>
+  <Thickness x:Key="Padding.InboxRow">16,9</Thickness>
+  <CornerRadius x:Key="Radius.InboxRow">16</CornerRadius>
+  <x:Double x:Key="Font.LineHeightInboxRow">22</x:Double>
+  <x:Double x:Key="Font.LineHeightInboxDetail">20</x:Double>
+  <x:Double x:Key="Size.InboxTime">74</x:Double>
+  <x:Double x:Key="Size.InboxListHeight">520</x:Double>
+
+  <!-- A page beside the chat or over it, and the list of Git changes: every row a finger finds. -->
+  <x:Double x:Key="Size.WorkspaceHeader">48</x:Double>
+  <Thickness x:Key="Margin.WorkspaceHeader">12,16,12,10</Thickness>
+  <x:Double x:Key="Size.WorkspaceAction">48</x:Double>
+  <Thickness x:Key="Margin.WorkspaceBack">0,0,12,0</Thickness>
+  <x:Double x:Key="Size.WorkspaceGlyph">22</x:Double>
+  <x:Double x:Key="Size.WorkspaceTile">40</x:Double>
+  <x:Double x:Key="Size.WorkspaceFileIcon">24</x:Double>
+  <CornerRadius x:Key="Radius.WorkspaceTile">11</CornerRadius>
+  <x:Double x:Key="Font.SizeWorkspaceTitle">16</x:Double>
+  <x:Double x:Key="Font.SizeWorkspaceSubtitle">13</x:Double>
+  <x:Double x:Key="Font.SizeGitRow">14.5</x:Double>
+  <x:Double x:Key="Size.GitRow">48</x:Double>
+  <x:Double x:Key="Size.GitSource">48</x:Double>
+  <x:Double x:Key="Size.GitChevron">12</x:Double>
+  <x:Double x:Key="Size.GitFolder">17</x:Double>
+  <x:Double x:Key="Size.GitSourceGlyph">18</x:Double>
+  <x:Double x:Key="Size.GitBadge">24</x:Double>
+  <x:Double x:Key="Size.GitChip">36</x:Double>
+  <Thickness x:Key="Margin.GitChip">0,6,8,6</Thickness>
+  <x:Double x:Key="Size.GitFilter">48</x:Double>
+  <x:Double x:Key="Size.GitClear">44</x:Double>
+  <x:Double x:Key="Size.GitTool">48</x:Double>
+
+  <!-- The bars on the composer: buttons a finger finds, drawn smaller than that. -->
+  <x:Double x:Key="Font.SizeBarTitle">14.5</x:Double>
+  <x:Double x:Key="Font.SizeBarNotice">14.5</x:Double>
+  <x:Double x:Key="Font.SizeBarLabel">14.5</x:Double>
+  <x:Double x:Key="Font.SizeBarDetail">13</x:Double>
+  <x:Double x:Key="Font.LineHeightBarDetail">18</x:Double>
+  <x:Double x:Key="Font.SizeBarSmall">13</x:Double>
+  <x:Double x:Key="Font.SizeBarCount">13</x:Double>
+  <x:Double x:Key="Size.BarGlyph">15</x:Double>
+  <x:Double x:Key="Size.BarCount">20</x:Double>
+  <x:Double x:Key="Size.BarPosition">22</x:Double>
+  <x:Double x:Key="Size.BarAction">48</x:Double>
+  <x:Double x:Key="Size.BarIconAction">48</x:Double>
+  <x:Double x:Key="Size.BarActionGlyph">18</x:Double>
+  <x:Double x:Key="Size.BarQueueHeight">196</x:Double>
+  <!-- A paused chat can stay open for hours, and nothing in it is worth a battery. -->
+  <x:Boolean x:Key="Motion.PausedMark">False</x:Boolean>
+
+  <!-- An approval's answers, whose gaps make them 48dp targets, and the note a refusal can carry. -->
+  <x:Double x:Key="Font.SizeApprovalDetail">13</x:Double>
+  <x:Double x:Key="Font.SizeApprovalHint">13</x:Double>
+  <x:Double x:Key="Font.SizeApprovalNote">16</x:Double>
+  <x:Double x:Key="Size.ApprovalNote">48</x:Double>
+  <x:Double x:Key="Size.ApprovalAnswer">44</x:Double>
+  <Thickness x:Key="Padding.ApprovalAnswer">14,0</Thickness>
+  <Thickness x:Key="Padding.ApprovalAllow">20,0</Thickness>
+  <CornerRadius x:Key="Radius.ApprovalAnswer">14</CornerRadius>
+  <x:Double x:Key="Size.ApprovalExplain">48</x:Double>
+  <x:Double x:Key="Size.ApprovalExplainHeight">44</x:Double>
+  <x:Double x:Key="Size.ApprovalExplainGlyph">18</x:Double>
+
+  <!-- Pause meets the microphone and Stop as they meet each other: whole targets, side by side. -->
+  <x:Double x:Key="Size.ComposerPause">48</x:Double>
+  <Thickness x:Key="Margin.ComposerPause">0</Thickness>
+
   <!-- The composer chips' remove affordances are 16dp on desktop, which is under half a fingertip. -->
   <x:Double x:Key="Size.IconButtonXS">28</x:Double>
 
@@ -86,60 +321,32 @@
 
   <!-- ── Mobile layout rhythm ─────────────────────────────────────────────────────────────────
     Safe-area padding is always applied outside these values. The 16dp page gutter is the shared
-    phone axis; navigation rows sit 10dp in from the edge with a 14dp inner inset, so their text
-    shares the section labels' 24dp axis.
+    phone axis: titles, headings, rows and glyphs all start and end on it. Only surfaces (a row's
+    wash, My Lumi's card) reach past it, 10dp on each side.
   -->
   <Thickness x:Key="Mobile.Page.HeaderMargin">16,16,16,12</Thickness>
   <Thickness x:Key="Mobile.Page.ContentMargin">16,0,16,16</Thickness>
   <Thickness x:Key="Mobile.Page.FormContentMargin">16,0,16,24</Thickness>
   <Thickness x:Key="Mobile.Setup.ContentMargin">24,28,24,24</Thickness>
-  <Thickness x:Key="Mobile.Drawer.RowMargin">10,1</Thickness>
-  <Thickness x:Key="Mobile.Drawer.RowPadding">12,10</Thickness>
-  <Thickness x:Key="Mobile.Drawer.GroupLabelMargin">24,14,24,6</Thickness>
+  <Thickness x:Key="Mobile.Drawer.RowMargin">6,1</Thickness>
+  <Thickness x:Key="Mobile.Drawer.RowPadding">10,10</Thickness>
   <!-- A header sits as far below the top of its surface as it sits in from the side, inside an island
        or on the canvas. Where islands rest beside lists, a list's header starts one island gap lower
        (CanvasHeaderInset), so it shares its line with the island's beside it; on a phone the header row
        stays at one height moving between the list and what it opens. -->
   <Thickness x:Key="Mobile.Navigation.HeaderMargin">16,16,16,8</Thickness>
+  <Thickness x:Key="Mobile.Drawer.HeaderMargin">16,16,16,8</Thickness>
+  <x:Double x:Key="Mobile.Drawer.HeaderRowHeight">48</x:Double>
+  <!-- The chat list's buttons reach past the gutter, so their glyphs end on it. -->
+  <Thickness x:Key="Mobile.Drawer.ChatHeaderMargin">0,8,-15,0</Thickness>
 
   <!-- Mobile-only StrataChatShell overrides consume these named metrics after the desktop theme. -->
   <Thickness x:Key="Mobile.Chat.ComposerHostPadding">12,10,12,12</Thickness>
   <Thickness x:Key="Mobile.Chat.TranscriptPadding">16,12,16,16</Thickness>
 
-  <!--
-    Scroll-edge glass, as on the desktop. Content runs under the floating headers; while it is beneath
-    them it softens under a frost and a light veil that cover the chrome and fade out 28dp beyond it:
-    what passes beneath stays visible, never legible. The desktop's edges use the same blur and the
-    same faint saturation. The places pill is glass of its own instead, with no band around it.
-  -->
-  <Thickness x:Key="Mobile.Chat.TopEdgeMargin">0,0,0,-28</Thickness>
-  <x:Double x:Key="Mobile.Chat.EdgeFadeLength">36</x:Double>
-  <x:Double x:Key="Glass.BlurRadius">12</x:Double>
-  <x:Double x:Key="Glass.Saturation">1.15</x:Double>
-
-  <!--
-    The composer spans the conversation, so beneath it the scroll-edge glass is only a scrim over the
-    gesture area plus a short fade, reaching past the composer host's padding to the screen edges.
-  -->
-  <x:Double x:Key="Mobile.Chat.EdgeScrimExtent">20</x:Double>
+  <!-- The bottom veil reaches past the composer host's padding to the screen edges. -->
   <Thickness x:Key="Mobile.Chat.BottomEdgeMargin">-12,0,-12,-12</Thickness>
-  <!--
-    Floating glass: one frost for everything that floats over moving content (the composer, the top
-    bar's buttons and title pill, the project lens, the places, jump-to-latest, the working and
-    background-work pills, banners and the search field). It is the composer's: enough to soften what
-    passes beneath so no text is legible through it, while its colour, and Lumi's presence settled
-    behind the composer, still glow through. One value, so every surface reads as the same material.
-  -->
-  <x:Double x:Key="Glass.FloatingBlurRadius">8</x:Double>
-  <x:Double x:Key="Glass.FloatingSaturation">1.8</x:Double>
-  <!-- Popups are glass, as the desktop's menus are: a deep frost beneath the sheet only, so the page
-       shows through as colour and light while its text never competes with the sheet's, and the page
-       around it stays sharp. -->
-  <x:Double x:Key="Glass.SheetBlurRadius">28</x:Double>
-  <x:Double x:Key="Glass.SheetSaturation">1.5</x:Double>
   <x:Double x:Key="Mobile.Sheet.MaxWidth">560</x:Double>
-  <!-- With two panes the plan, sources and activity open beside the chat at this width. -->
-  <x:Double x:Key="Mobile.SidePanel.Width">400</x:Double>
   <CornerRadius x:Key="Mobile.Sheet.CornerRadius">28</CornerRadius>
   <!-- An island (an open chat, page or file) and the panels floating beside it share one curve. -->
   <CornerRadius x:Key="Mobile.Island.CornerRadius">24</CornerRadius>
@@ -153,6 +360,8 @@
 
   <!-- The chat column is the full width of a phone; there is no room for a desktop reading column. -->
   <x:Double x:Key="Chat.ReadingColumnWidth">760</x:Double>
+  <!-- The transcript's column with its gutters (Mobile.Chat.TranscriptPadding). -->
+  <x:Double x:Key="Mobile.Chat.TranscriptMaxWidth">760</x:Double>
 
   <Thickness x:Key="Touch.TargetPadding">16,14</Thickness>
   <Thickness x:Key="Touch.ListItemPadding">18,16</Thickness>

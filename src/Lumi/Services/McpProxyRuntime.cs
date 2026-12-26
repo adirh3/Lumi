@@ -121,7 +121,15 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
             var clientToken = registration.AddClient(definition.UseLazyInitialization);
             return new SessionRegistrationLease(
                 () => ReleaseSessionRegistrationAsync(registration, clientToken),
-                BuildServerConfig(definition, registration, _port, clientToken));
+                BuildServerConfig(definition, registration, _port, clientToken))
+            {
+                SetStartupSkipped = skipped =>
+                {
+                    lock (_gate)
+                        if (!_disposed)
+                            registration.SetStartupSkipped(clientToken, skipped);
+                }
+            };
         }
     }
 
@@ -258,7 +266,7 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
         return registration;
     }
 
-    private Task ReleaseSessionRegistrationAsync(McpProxyRegistration registration, string? clientToken)
+    private Task ReleaseSessionRegistrationAsync(McpProxyRegistration registration, string clientToken)
     {
         McpProxyRegistration? staleRegistration = null;
         lock (_gate)
@@ -266,11 +274,11 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
             if (_disposed)
                 return Task.CompletedTask;
 
-            registration.RemoveClient(clientToken);
             registration.SessionLeaseCount--;
             if (registration.SessionLeaseCount < 0)
                 throw new InvalidOperationException("MCP proxy session registration was released more than once.");
 
+            registration.RemoveClient(clientToken);
             if (registration.SessionLeaseCount == 0 && !registration.HasPersistentOwner)
             {
                 RemoveRegistrationLocked(registration);
@@ -361,7 +369,7 @@ public sealed partial class McpProxyRuntime : IAsyncDisposable
             }
 
             var responseJson = await registrationLease.Registration.Connection.HandleClientMessageAsync(
-                registrationLease.Client, body, cancellationToken).ConfigureAwait(false);
+                registrationLease.Client, body, registrationLease.Startup, cancellationToken).ConfigureAwait(false);
             if (responseJson is null)
             {
                 await WriteStatusAsync(context.Response, HttpStatusCode.Accepted, cancellationToken).ConfigureAwait(false);

@@ -10,7 +10,7 @@
              x:Class="Lumi.Mobile.Views.LibraryView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
              x:DataType="vm:LibraryViewModel"
-             Background="{DynamicResource Brush.Surface0}">
+             Background="{DynamicResource Brush.Canvas}">
 
   <UserControl.Styles>
     <StyleInclude Source="avares://Lumi.Mobile/Styles/GroupedListStyles.axaml" />
@@ -173,12 +173,13 @@
     <DataTemplate x:Key="LibraryEntryTile" x:DataType="vm:LibraryEntryViewModel">
       <Border Classes="row-tile"
               Classes.project="{Binding IsProject}" Classes.memory="{Binding IsMemory}"
-              Classes.connector="{Binding IsConnector}" Classes.job="{Binding IsJob}">
+              Classes.connector="{Binding IsConnector}" Classes.source="{Binding IsSource}" Classes.job="{Binding IsJob}">
         <Panel>
           <TextBlock Text="{Binding Glyph}" IsVisible="{Binding UsesGlyph}" />
           <PathIcon IsVisible="{Binding IsProject}" Data="{DynamicResource Mobile.Icon.Folder}" />
           <PathIcon IsVisible="{Binding IsMemory}" Data="{DynamicResource Mobile.Icon.Memory}" />
           <PathIcon IsVisible="{Binding IsConnector}" Data="{DynamicResource Mobile.Icon.Plug}" />
+          <PathIcon IsVisible="{Binding IsSource}" Data="{DynamicResource Mobile.Icon.Globe}" />
           <PathIcon IsVisible="{Binding IsJob}" Data="{DynamicResource Mobile.Icon.Clock}" />
         </Panel>
       </Border>
@@ -251,7 +252,7 @@
 
       <!-- ═══ The list ═══ -->
       <Grid x:Name="LibraryListPane" RowDefinitions="Auto,*,Auto"
-            Background="{DynamicResource Brush.NavigationSurface}">
+            Background="{DynamicResource Brush.Canvas}">
         <!-- The title floats over the list, frosting it only while rows pass beneath, as on Chats. -->
         <Panel x:Name="LibraryHeaderChrome" Grid.Row="0" ZIndex="1" Background="Transparent">
         <Panel Classes="chrome-edge" Margin="{DynamicResource Mobile.Chat.TopEdgeMargin}">
@@ -301,7 +302,7 @@
         <!-- The list runs under the floating title and places; ScrollEdgeChrome keeps it clear of both at rest. -->
         <Border x:Name="LibraryListSideInset" Grid.Row="0" Grid.RowSpan="3"
                 Padding="{Binding #LibrarySafeAreaSidesProxy.Padding}">
-          <ScrollViewer x:Name="LibraryListScroll" Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled"
+          <ScrollViewer x:Name="LibraryListScroll" Classes="mobile-scroll hover-scroll" HorizontalScrollBarVisibility="Disabled"
                         behaviors:ScrollEdgeChrome.Header="{Binding #LibraryHeaderChrome}"
                         behaviors:ScrollEdgeChrome.Footer="{Binding #LibraryFooterChrome}">
             <Border x:Name="LibraryScrollInset">
@@ -321,11 +322,13 @@
                       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="14,9,16,9">
                         <Border Classes="row-tile"
                                 Classes.agent="{Binding IsAgents}" Classes.skill="{Binding IsSkills}"
-                                Classes.connector="{Binding IsConnectors}" Classes.project="{Binding IsProjects}">
+                                Classes.connector="{Binding IsConnectors}" Classes.source="{Binding IsSources}"
+                                Classes.project="{Binding IsProjects}">
                           <Panel>
                             <PathIcon IsVisible="{Binding IsAgents}" Data="{DynamicResource Mobile.Icon.Sparkle}" />
                             <PathIcon IsVisible="{Binding IsSkills}" Data="{DynamicResource Mobile.Icon.Bolt}" />
                             <PathIcon IsVisible="{Binding IsConnectors}" Data="{DynamicResource Mobile.Icon.Plug}" />
+                            <PathIcon IsVisible="{Binding IsSources}" Data="{DynamicResource Mobile.Icon.Globe}" />
                             <PathIcon IsVisible="{Binding IsProjects}" Data="{DynamicResource Mobile.Icon.Folder}" />
                           </Panel>
                         </Border>
@@ -423,6 +426,7 @@
              Memories is a Settings page and steps back instead. -->
         <Panel x:Name="LibraryFooterChrome" Grid.Row="0" Grid.RowSpan="3" VerticalAlignment="Bottom"
                ZIndex="1" Background="Transparent" IsVisible="{Binding ShowPlaces}">
+          <Panel Classes="chrome-edge" Background="{DynamicResource Brush.NavigationEdgeBottom}" />
           <Border x:Name="LibraryListBottomInset"
                   Padding="{Binding #LibrarySafeAreaBottomProxy.Padding}">
             <Border x:Name="LibraryPlacesSideInset"
@@ -439,7 +443,7 @@
 
       <!-- ═══ The open item: an island on the canvas, beside its list or on its own, as the chat is ═══ -->
       <layout:Island x:Name="LibraryDetailIsland"
-                     Frame="{Binding #LibraryIslandShapeProxy.Tag}"
+                     Frame="{Binding #LibraryIslandShapeProxy.Tag, TargetNullValue=0}"
                      Margin="{Binding #LibraryIslandMarginProxy.Padding}"
                      Padding="{Binding #LibraryIslandShapeProxy.Padding}">
       <Grid x:Name="LibraryDetailPane" RowDefinitions="Auto,*"

@@ -476,6 +476,13 @@
     <Style Selector="Border.ws-tile.danger PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
     </Style>
+    <Style Selector="Border.ws-tile.running PathIcon">
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.45" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.4" />
+      <Setter Property="sa:LifecycleOpacityPulse.Easing" Value="SineEaseInOut" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
     <Style Selector="Border.ws-number > TextBlock">
       <Setter Property="FontSize" Value="11" />
       <Setter Property="FontWeight" Value="SemiBold" />
@@ -726,6 +733,36 @@
               <TextBlock Text="{Binding WorkspaceAgents.ShowAllLabel}" />
             </Button>
           </StackPanel>
+
+          <!-- ── Jobs attached to this chat (each jumps straight to the job in Jobs) ── -->
+          <views:WorkspaceSectionView x:Name="WsJobs"
+                                      IsVisible="{Binding WorkspaceJobs.IsShown}"
+                                      Title="{loc:Str Workspace_Jobs}"
+                                      Icon="{x:Static vm:WorkspaceIcons.Clock}"
+                                      Section="{Binding WorkspaceJobs}">
+            <views:WorkspaceSectionView.ItemTemplate>
+              <DataTemplate DataType="vm:WorkspaceJobItem">
+                <Button Classes="ws-row" x:Name="WsJobRow" Command="{Binding OpenCommand}"
+                        AutomationProperties.Name="{Binding Name}"
+                        AutomationProperties.HelpText="{loc:Str JobWake_OpenJob}">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Border Classes="ws-tile"
+                            Classes.accent="{Binding IsActiveTile}"
+                            Classes.danger="{Binding IsFailed}"
+                            Classes.running="{Binding IsRunning}">
+                      <PathIcon Data="{x:Static vm:WorkspaceIcons.Clock}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Classes="ws-row-title" FontWeight="SemiBold" Text="{Binding Name}" />
+                      <TextBlock Classes="ws-meta" Text="{Binding MetaText}"
+                                 IsVisible="{Binding MetaText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                    <PathIcon Grid.Column="2" Classes="ws-trailing" Data="{x:Static vm:WorkspaceIcons.Chevron}" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </views:WorkspaceSectionView.ItemTemplate>
+          </views:WorkspaceSectionView>
 
           <!-- ── Git changes: summary card opens the review page; rows open one file ── -->
           <StackPanel IsVisible="{Binding ShowWorkspaceGit}" Spacing="4">

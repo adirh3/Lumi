@@ -68,7 +68,7 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
         var agents = LoadAgentsAsync(client, projectPaths, token);
         var mcpServers = LoadMcpServersAsync(client, projectPaths, token);
         var skillRoots = LoadSessionSkillRootsAsync(client, projectPaths, personalSkillRoots, token);
-        var pluginRoots = LoadSessionPluginRootsAsync(client, token);
+        var pluginRoots = LoadSessionPluginRootsAsync(client, projectPaths.FirstOrDefault(), token);
 
         try
         {
@@ -112,9 +112,10 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
     /// from a marketplace that is a local folder is never copied into that home: the runtime runs
     /// it where it is and reports that folder as its root.
     /// </remarks>
-    private async Task<IReadOnlyList<string>> LoadSessionPluginRootsAsync(CopilotClient client, CancellationToken cancellationToken)
+    private static async Task<IReadOnlyList<string>> LoadSessionPluginRootsAsync(
+        CopilotClient client, string? workingDirectory, CancellationToken cancellationToken)
     {
-        var result = await client.Rpc.Plugins.ListAsync(cancellationToken).ConfigureAwait(false);
+        var result = await PluginInstallLocator.ListAsync(client, workingDirectory, cancellationToken).ConfigureAwait(false);
         if (result?.Plugins is not { Count: > 0 } plugins)
             return [];
 

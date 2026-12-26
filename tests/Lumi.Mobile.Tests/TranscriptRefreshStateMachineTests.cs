@@ -153,6 +153,8 @@ public sealed class TranscriptRefreshStateMachineTests
 
         await shell.StartAsync();
         await handler.NextEventRequestAsync();
+        shell.UpdateLayout(412, 892);
+        Assert.Equal(0, client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Subscription));
         handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Snapshot, Snapshot(Guid.NewGuid(), "The PC's chat")));
         var request = await handler.NextTranscriptRequestAsync();
         Assert.Equal(chatId, request.ChatId);
@@ -161,8 +163,8 @@ public sealed class TranscriptRefreshStateMachineTests
 
         Assert.Equal("Restored chat", shell.Chat.Title);
         Assert.Equal("Unsent on this phone", shell.Chat.PromptText);
-        Assert.Equal(280, shell.TakeRestoredTranscriptOffset());
-        Assert.Null(shell.TakeRestoredTranscriptOffset());
+        Assert.Equal(280, shell.TakeRestoredTranscriptPosition()?.Offset);
+        Assert.Null(shell.TakeRestoredTranscriptPosition());
         Assert.Equal(1, handler.TranscriptRequestCount);
     }
 
@@ -1122,7 +1124,16 @@ public sealed class TranscriptRefreshStateMachineTests
             }
         };
 
-        await using var shell = CreateConfiguredShell(handler);
+        // Race network completion and CTS disposal with reset, not two writers to the UI's Turns collection.
+        var ui = new object();
+        void OnUi(Action action)
+        {
+            lock (ui)
+                action();
+        }
+
+        await using var shell = CreateShell(handler, OnUi);
+        shell.Client.Configure(BaseUrl, "test-token");
         for (var iteration = 0; iteration < iterations; iteration++)
         {
             var chatId = Guid.NewGuid();
@@ -1162,7 +1173,7 @@ public sealed class TranscriptRefreshStateMachineTests
             var reset = Task.Run(() =>
             {
                 start.Wait();
-                shell.ChatList.NewChatCommand.Execute(null);
+                OnUi(() => shell.ChatList.NewChatCommand.Execute(null));
             });
 
             start.Set();
@@ -1248,7 +1259,7 @@ public sealed class TranscriptRefreshStateMachineTests
     private static void AssertTurnIds(MobileShellViewModel shell, params string[] expected) =>
         Assert.Equal(expected, shell.Chat.Turns.Select(turn => turn.Id));
 
-    private static MobileShellViewModel CreateShell(ControlledRemoteHandler handler)
+    private static MobileShellViewModel CreateShell(ControlledRemoteHandler handler, Action<Action>? post = null)
     {
         var storePath = Path.Combine(
             Path.GetTempPath(),
@@ -1265,7 +1276,7 @@ public sealed class TranscriptRefreshStateMachineTests
             client,
             new LumiDiscoveryClient(),
             new MobileSettingsStore(storePath),
-            action => action());
+            post ?? (action => action()));
     }
 
     private static MobileShellViewModel CreateConfiguredShell(ControlledRemoteHandler handler)
@@ -1731,12 +1742,12 @@ public sealed class TranscriptRefreshStateMachineTests
 [Collection("Headless mobile UI")]
 public sealed class BoundedTranscriptRenderRegressionTests
 {
-    [Fact]
-    public async Task PathologicalMaximumWindow_KeepsViewModelsAndRenderedToolControlsBounded()
-    {
-        Assert.Equal(100, RemoteProtocol.TranscriptWindowRawMessageLimit);
-        Assert.Equal(128 * 1024, RemoteProtocol.TranscriptWindowTextBudgetCharacters);
+    private const int RunLength = 800;
+    private const int LatestSteps = 24;
 
+    [Fact]
+    public async Task ReplacingALongRunOfWork_UpdatesItInPlace()
+    {
         using var session = HeadlessMobileSession.Start();
         ExceptionDispatchInfo? failure = null;
 
@@ -1751,8 +1762,8 @@ public sealed class BoundedTranscriptRenderRegressionTests
                     post: action => action());
                 shell.IsPaired = true;
                 var chatId = Guid.NewGuid();
-                shell.Chat.Reset(chatId, "Maximum bounded window");
-                shell.Chat.ApplyTranscript(PathologicalTranscript(chatId, revision: 1));
+                shell.Chat.Reset(chatId, "A long run of work");
+                shell.Chat.ApplyTranscript(LongRunOfWork(chatId, revision: 1));
 
                 window = new Window
                 {
@@ -1765,24 +1776,21 @@ public sealed class BoundedTranscriptRenderRegressionTests
 
                 // Replacing the same bounded response must update the existing graph, not append a
                 // second set of rows or controls.
-                shell.Chat.ApplyTranscript(PathologicalTranscript(chatId, revision: 2));
+                shell.Chat.ApplyTranscript(LongRunOfWork(chatId, revision: 2));
                 Pump(window);
 
                 var turn = Assert.Single(shell.Chat.Turns);
-                var group = Assert.IsType<ToolGroupItemViewModel>(Assert.Single(turn.Items));
-                Assert.Equal(RemoteProtocol.TranscriptWindowRawMessageLimit, group.Tools.Count);
+                Assert.Equal(LatestSteps, turn.Items.OfType<StepCardViewModel>().Count());
+                Assert.Single(turn.Items.OfType<WorkSummaryItemViewModel>());
 
-                var toolControls = window.GetVisualDescendants()
-                    .OfType<StrataAiToolCall>()
-                    .ToList();
-                Assert.Equal(RemoteProtocol.TranscriptWindowRawMessageLimit, toolControls.Count);
+                var cards = window.GetVisualDescendants().OfType<StrataThink>().ToList();
+                Assert.Equal(LatestSteps, cards.Count);
 
                 var totalControls = window.GetVisualDescendants().OfType<Control>().Count() + 1;
-                var maximumExpectedControls =
-                    RemoteProtocol.TranscriptWindowRawMessageLimit * 20 + 500;
+                var maximumExpectedControls = LatestSteps * 25 + 500;
                 Assert.True(
                     totalControls <= maximumExpectedControls,
-                    $"A 100-message bounded window materialized {totalControls:N0} controls.");
+                    $"A run of {RunLength} steps materialized {totalControls:N0} controls.");
             }
             catch (Exception ex)
             {
@@ -1799,53 +1807,36 @@ public sealed class BoundedTranscriptRenderRegressionTests
         failure?.Throw();
     }
 
-    private static RemoteTranscript PathologicalTranscript(Guid chatId, long revision)
+    private static RemoteTranscript LongRunOfWork(Guid chatId, long revision) => new()
     {
-        var toolCount = RemoteProtocol.TranscriptWindowRawMessageLimit;
-        var sourceTextPerTool = RemoteProtocol.TranscriptWindowTextBudgetCharacters / toolCount;
-        var sourceText = new string('x', sourceTextPerTool);
-        Assert.True(sourceText.Length * toolCount <= RemoteProtocol.TranscriptWindowTextBudgetCharacters);
-
-        return new RemoteTranscript
-        {
-            ChatId = chatId,
-            Title = "Maximum bounded window",
-            Revision = revision,
-            WindowStartMessageIndex = 0,
-            WindowEndMessageIndex = toolCount,
-            TotalRawMessageCount = toolCount,
-            IsLatestWindow = true,
-            Turns =
-            [
-                new RemoteTranscriptTurn
-                {
-                    Id = "tool-turn",
-                    Items =
-                    [
-                        new RemoteTranscriptItem
+        ChatId = chatId,
+        Title = "A long run of work",
+        Revision = revision,
+        IsLatestWindow = true,
+        Turns =
+        [
+            new RemoteTranscriptTurn
+            {
+                Id = "tool-turn",
+                HasWorkCards = true,
+                Items =
+                [
+                    new RemoteTranscriptItem
+                    {
+                        Id = "work",
+                        Kind = RemoteProtocol.ItemKinds.Activity,
+                        Cards = Enumerable.Range(0, RunLength).Select(index => new RemoteWorkCard
                         {
-                            Id = "tool-group",
-                            Kind = RemoteProtocol.ItemKinds.ToolGroup,
-                            Label = $"{toolCount} steps",
-                            Tools =
-                            [
-                                .. Enumerable.Range(0, toolCount).Select(index => new RemoteToolCall
-                                {
-                                    Id = $"tool-{index}",
-                                    Name = "test-tool",
-                                    DisplayName = $"Tool {index}",
-                                    Input = sourceText,
-                                    Status = "Completed"
-                                })
-                            ]
-                        }
-                    ]
-                }
-            ],
-            Status = new RemoteChatStatus { ChatId = chatId }
-        };
-    }
-
+                            Id = $"tool-{index}",
+                            Kind = RemoteProtocol.WorkCardKinds.Step,
+                            Label = $"Tool {index}"
+                        }).ToList()
+                    }
+                ]
+            }
+        ],
+        Status = new RemoteChatStatus { ChatId = chatId }
+    };
     private static void Pump(Window window)
     {
         window.InvalidateMeasure();

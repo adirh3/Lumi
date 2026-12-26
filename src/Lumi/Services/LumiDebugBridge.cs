@@ -395,8 +395,8 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
             index = ResolvePageIndex(page);
         }
 
-        if (index is < 0 or > MainViewModel.DiscoverNavIndex)
-            throw new InvalidOperationException($"Navigation index must be between 0 and {MainViewModel.DiscoverNavIndex}.");
+        if (index is < 0 or > MainViewModel.SourcesNavIndex)
+            throw new InvalidOperationException($"Navigation index must be between 0 and {MainViewModel.SourcesNavIndex}.");
 
         // The Settings page is chosen before navigating: Settings reopens on its last page, and
         // when that is Memories it opens the Memories page instead of the one requested.
@@ -1738,6 +1738,7 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
             "settings" or "setting" => 7,
             "library" => MainViewModel.LibraryNavIndex,
             "discover" or "plugins" or "customize" => MainViewModel.DiscoverNavIndex,
+            "sources" => MainViewModel.SourcesNavIndex,
             _ => throw new InvalidOperationException($"Unknown page '{page}'.")
         };
     }
@@ -1756,6 +1757,7 @@ internal sealed class LumiDebugBridge : IAsyncDisposable
             7 => "Settings",
             MainViewModel.LibraryNavIndex => "Library",
             MainViewModel.DiscoverNavIndex => "Discover",
+            MainViewModel.SourcesNavIndex => "Sources",
             _ => "Unknown"
         };
     }

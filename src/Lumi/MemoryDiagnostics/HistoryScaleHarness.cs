@@ -715,7 +715,7 @@ internal sealed class HistoryScaleHarness
                 messages
                     .Where(static message => message.Role != "assistant" || !string.IsNullOrWhiteSpace(message.Content))
                     .Select(static message => new ChatMessageViewModel(message)),
-                ChatViewModel.GetForkOrigin(chat));
+                ChatViewModel.GetForkOrigin(chat, _dataStore.Data.Chats));
             // The surface shows a chat's saved plan after its transcript, however it was built.
             if (!string.IsNullOrWhiteSpace(chat.PlanContent))
                 builder.AppendPlanCardToLastTurn("Plan", static () => { });
@@ -911,7 +911,7 @@ internal sealed class HistoryScaleHarness
         switch (item)
         {
             case UserMessageItem user:
-                lines.Add($"{indent}user {user.Message.Id} {user.TimestampText} {Digest(user.Content)} {Digest(user.ReplyPreview)} " +
+                lines.Add($"{indent}user {user.Message.Id} {user.TimestampText} {Digest(user.Content)} {Digest(user.DisplayReply?.ReplyPreview)} " +
                     $"{Files(user.Attachments)} {string.Join(',', user.Skills.Select(skill => skill.Name))}");
                 break;
             case AssistantMessageItem answer:

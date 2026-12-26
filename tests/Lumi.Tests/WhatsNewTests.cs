@@ -395,6 +395,43 @@ public sealed class WhatsNewShellTests
     }
 
     [Fact]
+    public async Task The120HighlightsOpenMyLumiAndAiAccountsSettings()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            Loc.Load("en");
+            var v120 = new Version(1, 2, 0);
+
+            using (var shell = Shell(UpdatedProfile(lastSeen: "1.1.0")))
+            {
+                shell.PrepareWhatsNew(isInstalledBuild: true, v120);
+                shell.ShowPendingWhatsNew();
+
+                shell.WhatsNewVM.Highlights.Single(item => item.Destination == WhatsNewDestination.MyLumiSettings)
+                    .ActCommand.Execute(null);
+                Assert.False(shell.WhatsNewVM.IsOpen);
+                Assert.Equal(7, shell.SelectedNavIndex);
+                Assert.Equal(0, shell.SettingsVM.SelectedPageIndex);
+                Assert.Equal("MyLumiGroup", shell.SettingsVM.PendingRevealSetting);
+            }
+
+            using (var shell = Shell(UpdatedProfile(lastSeen: "1.1.0")))
+            {
+                shell.PrepareWhatsNew(isInstalledBuild: true, v120);
+                shell.ShowPendingWhatsNew();
+
+                shell.WhatsNewVM.Highlights.Single(item => item.Destination == WhatsNewDestination.AiAccountsSettings)
+                    .ActCommand.Execute(null);
+                Assert.False(shell.WhatsNewVM.IsOpen);
+                Assert.Equal(7, shell.SelectedNavIndex);
+                Assert.Equal(SettingsViewModel.AiModelsPageIndex, shell.SettingsVM.SelectedPageIndex);
+                Assert.Equal("AiAccountsGroup", shell.SettingsVM.PendingRevealSetting);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task EveryDestinationLeadsSomewhere()
     {
         using var session = HeadlessTestSession.Start();

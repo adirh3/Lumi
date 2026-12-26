@@ -56,6 +56,7 @@ public sealed partial class MobileShellViewModel
 
     internal void ApplyChatDefaults(RemoteSettings? settings)
     {
+        var hadDefaults = HasChatDefaults;
         _chatDefaults = settings;
         if (settings is null)
         {
@@ -69,6 +70,8 @@ public sealed partial class MobileShellViewModel
         }
 
         OnPropertyChanged(nameof(HasChatDefaults));
+        if (IsDesktopHub && hadDefaults != HasChatDefaults)
+            NotifySettingsSectionChanged();
         OnPropertyChanged(nameof(HasChatDefaultModels));
         OnPropertyChanged(nameof(ChatDefaultModel));
         OnPropertyChanged(nameof(HasChatDefaultQuality));

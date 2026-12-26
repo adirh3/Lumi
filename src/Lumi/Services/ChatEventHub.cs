@@ -13,7 +13,7 @@ public sealed record ChatLifecycleEvent(
 
 public enum ChatAttentionKind
 {
-    /// <summary>The main assistant finished a reply.</summary>
+    /// <summary>The chat finished its reply and session work.</summary>
     Reply,
 
     /// <summary>ask_question waits for an answer.</summary>

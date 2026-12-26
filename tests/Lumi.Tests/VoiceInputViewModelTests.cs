@@ -750,13 +750,13 @@ public sealed class VoiceInputViewModelTests
             {
                 await vm.ToggleVoiceCommand.ExecuteAsync(null);
                 window.UpdateLayout();
-                Assert.True(view.FindControl<Border>("VoiceSetupCard")!.IsEffectivelyVisible);
-                var download = view.FindControl<Button>("VoiceSetupDownloadButton")!;
+                Assert.True(view.Named<Border>("VoiceSetupCard").IsEffectivelyVisible);
+                var download = view.Named<Button>("VoiceSetupDownloadButton");
                 new ButtonAutomationPeer(download).Invoke();
                 await WaitUntil(() => vm.IsRecording, "listening should start after the download");
                 window.UpdateLayout();
-                Assert.False(view.FindControl<Border>("VoiceSetupCard")!.IsEffectivelyVisible);
-                Assert.False(view.FindControl<Border>("VoiceDownloadCard")!.IsEffectivelyVisible);
+                Assert.False(view.Named<Border>("VoiceSetupCard").IsEffectivelyVisible);
+                Assert.False(view.Named<Border>("VoiceDownloadCard").IsEffectivelyVisible);
 
                 window.Content = null;
                 await voice.CancelAsync();

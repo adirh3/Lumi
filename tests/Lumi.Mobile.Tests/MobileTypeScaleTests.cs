@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Xunit;
 
@@ -51,34 +52,27 @@ public sealed class MobileTypeScaleTests
             Audit("chat list");
 
             shell.ShowPageCommand.Execute("Chat");
-            foreach (var work in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<WorkSummaryItemViewModel>())
-                work.IsExpanded = true;
             await SettleAsync(window);
             Audit("conversation");
+            foreach (var work in shell.Chat.Turns.SelectMany(turn => turn.DisplayItems).OfType<WorkSummaryItemViewModel>())
+                work.IsExpanded = true;
+            foreach (var card in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<WorkCardViewModel>())
+                card.IsExpanded = true;
+            await SettleAsync(window);
+            foreach (var step in shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<WorkGroupViewModel>().SelectMany(card => card.ToolCalls))
+                step.IsExpanded = true;
+            await SettleAsync(window);
+            Audit("work, all of it open");
 
             await OpenAsync(window, () => shell.Chat.IsAddSheetOpen = true, () => shell.Chat.IsAddSheetOpen = false, "add sheet", Audit);
             await OpenAsync(window, () => shell.Chat.OpenContextPickerCommand.Execute("Skill"), () => shell.Chat.IsContextPickerOpen = false, "skill picker", Audit);
             await OpenAsync(window, () => shell.Chat.IsModelSheetOpen = true, () => shell.Chat.IsModelSheetOpen = false, "model sheet", Audit);
             await OpenAsync(window, () => shell.Chat.IsRunSettingsSheetOpen = true, () => shell.Chat.IsRunSettingsSheetOpen = false, "chat details", Audit);
 
-            var activity = shell.Chat.Turns.SelectMany(turn => turn.Items)
-                .SelectMany(item => item is WorkSummaryItemViewModel work ? work.Items : [item])
-                .OfType<ActivitySummaryItemViewModel>()
-                .First();
-            await OpenAsync(window, () =>
-            {
-                shell.Chat.SelectedActivity = activity;
-                shell.Chat.IsActivitySheetOpen = true;
-            }, () => shell.Chat.IsActivitySheetOpen = false, "activity", Audit);
-
-            var answer = shell.Chat.Turns.SelectMany(turn => turn.Items)
-                .OfType<AssistantItemViewModel>()
-                .First(item => item.HasSources);
-            await OpenAsync(window, () =>
-            {
-                shell.Chat.SelectedSourceAnswer = answer;
-                shell.Chat.IsSourcesSheetOpen = true;
-            }, () => shell.Chat.IsSourcesSheetOpen = false, "sources", Audit);
+            foreach (var sources in window.GetVisualDescendants().OfType<StrataThink>().Where(card => card.DataContext is AnswerSources))
+                sources.IsExpanded = true;
+            await SettleAsync(window);
+            Audit("sources");
 
             foreach (var place in new[] { MobilePlace.Jobs, MobilePlace.Customize, MobilePlace.Settings })
             {
@@ -107,16 +101,18 @@ public sealed class MobileTypeScaleTests
             await SettleAsync(window);
 
             var title = Named<TextBlock>(window, "HeaderTitleText").Single();
-            var footer = Named<TextBlock>(window, "AnswerFooter").First();
+            var footer = window.GetVisualDescendants().OfType<StrataChatMessage>().First(message => message.DataContext is AssistantItemViewModel)
+                .GetVisualDescendants().OfType<TextBlock>().First(text => text.Name == "PART_Timestamp");
             TextBlock AnswerText() => window.GetVisualDescendants().OfType<StrataMarkdown>().First(markdown => markdown.IsEffectivelyVisible)
                 .GetVisualDescendants().OfType<TextBlock>().First(text => text.IsEffectivelyVisible && Words(text).Length > 0);
-            // Your messages keep the desktop's spacing, 1.33 of their size, at every font size.
-            var message = Named<SelectableTextBlock>(window, "UserMessageText").First();
+            // Your messages keep the desktop's spacing at every font size.
+            var message = window.GetVisualDescendants().OfType<StrataChatMessage>().First(bubble => bubble.DataContext is UserTurnItemViewModel)
+                .GetVisualDescendants().OfType<SelectableTextBlock>().First();
             Assert.Equal(16, title.FontSize);
             Assert.Equal(13, footer.FontSize);
             Assert.Equal(16, AnswerText().FontSize);
             Assert.Equal(16, message.FontSize);
-            Assert.Equal(21.28, message.LineHeight);
+            Assert.Equal(16 * 21.3 / 14, message.LineHeight, 2);
 
             // As Android 14 converts at 130%: text by the whole factor, headings by less.
             MobileTypeScale.Apply(application, size => size <= 20 ? size * 1.3 : size * 1.15);
@@ -126,7 +122,7 @@ public sealed class MobileTypeScaleTests
             Assert.Equal(20.8, AnswerText().FontSize);
             Assert.Equal(25.3, application.FindResource("Font.SizeTitle"));
             Assert.Equal(20.8, message.FontSize);
-            Assert.Equal(27.66, message.LineHeight);
+            Assert.Equal(20.8 * 21.3 / 14, message.LineHeight, 2);
             Assert.Equal(18.85, application.FindResource("Font.SizeMeta"));
             Assert.Equal(26.39, application.FindResource("Font.LineHeightMeta"));
 
@@ -138,7 +134,7 @@ public sealed class MobileTypeScaleTests
             await SettleAsync(window);
             Assert.Equal(16, title.FontSize);
             Assert.Equal(16, AnswerText().FontSize);
-            Assert.Equal(21.28, message.LineHeight);
+            Assert.Equal(16 * 21.3 / 14, message.LineHeight, 2);
             Assert.DoesNotContain(MobileTypeScale.Keys, key => application.Resources.ContainsKey(key));
             Assert.DoesNotContain(MobileTypeScale.LineHeightKeys, pair => application.Resources.ContainsKey(pair.LineHeight));
         });

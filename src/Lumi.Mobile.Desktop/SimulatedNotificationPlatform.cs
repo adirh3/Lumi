@@ -60,7 +60,7 @@ internal sealed class SimulatedNotificationPlatform(bool denyPermission)
         }
 
         _client = new LumiRemoteClient(settings.DeviceId, settings.DeviceName);
-        _client.Configure(settings.BaseUrl, settings.Token);
+        _client.Configure(settings.BaseUrl, settings.Token, settings.HostId);
         _listener = new PhoneNotificationListener(_client, this, _ledger, MobilePlatformServices.NetworkMonitor);
         _listener.Start();
     }

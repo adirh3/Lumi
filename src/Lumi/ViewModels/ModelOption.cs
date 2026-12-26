@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -33,7 +34,7 @@ public sealed record ModelOptionMetadata(
 /// and whether the user pinned it. <see cref="ChatViewModel.SelectedModel"/> stays a plain id string —
 /// the picker resolves this option back to <see cref="Id"/> through <see cref="IStrataModelOption"/>.
 /// </summary>
-public sealed partial class ModelOption : ObservableObject, IStrataModelOption
+public sealed partial class ModelOption : ObservableObject, IStrataModelOption, IModelRow
 {
     public ModelOption(string id)
     {
@@ -78,8 +79,11 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
     [ObservableProperty] private bool _supportsReasoning;
 
     /// <summary>True when the model's policy still has to be accepted before it can be used.</summary>
-    [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip))]
+    [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip), nameof(HasStatus))]
     [ObservableProperty] private bool _requiresOptIn;
+
+    public string Status => Localization.Loc.ModelPicker_NeedsEnabling;
+    public bool HasStatus => RequiresOptIn;
 
     [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip), nameof(PinnedProviderSuffix))]
     [ObservableProperty] private bool _isPinned;
@@ -214,11 +218,12 @@ public static class ModelOptionCatalog
     public static Dictionary<string, ModelOptionMetadata> BuildMetadata(IEnumerable<ModelInfo> models,
         IReadOnlyList<CopilotAccountInfo>? accounts = null, string? defaultAccountId = null)
     {
-        // An ambient CI or GitHub CLI identity can offer models without being in the saved-account list.
+        // A bare selection can belong to a missing login. Don't alias it to a different
+        // account: the picker keeps an existing selection when the clicked row has that alias.
+        var hasBareModels = models.Any(model => !string.IsNullOrWhiteSpace(model.Id)
+            && !CopilotAccountSelection.IsQualified(model.Id) && !ByokConfigHelper.IsByokModel(model.Id));
         var qualifyCopilotAccounts = accounts is { Count: > 1 }
-            || (accounts is { Count: 1 } && defaultAccountId is null
-                && models.Any(model => !string.IsNullOrWhiteSpace(model.Id)
-                    && !CopilotAccountSelection.IsQualified(model.Id) && !ByokConfigHelper.IsByokModel(model.Id)));
+            || (accounts is { Count: 1 } && (defaultAccountId is null || !hasBareModels));
         var metadata = new Dictionary<string, ModelOptionMetadata>(StringComparer.OrdinalIgnoreCase);
         foreach (var model in models)
         {
@@ -232,7 +237,7 @@ public static class ModelOptionCatalog
                 facts = facts with
                 {
                     AccountGroup = qualifyCopilotAccounts ? account.PickerGroup : Localization.Loc.Get("EasyConnect_GitHubName"),
-                    DefaultAccountAlias = accountId == defaultAccountId ? CopilotAccountSelection.ModelOf(model.Id) : null,
+                    DefaultAccountAlias = hasBareModels && accountId == defaultAccountId ? CopilotAccountSelection.ModelOf(model.Id) : null,
                 };
             }
             metadata[model.Id] = facts;

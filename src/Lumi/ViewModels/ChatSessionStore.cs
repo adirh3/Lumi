@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
+using Lumi.Services.LocalApi;
 
 namespace Lumi.ViewModels;
 
@@ -102,6 +103,8 @@ public sealed class ChatSessionStore : IDisposable
         // Pass `this`: the service only stores the reference (it makes no store calls during construction).
         _orchestrationService = new ChatOrchestrationService(dataStore, registry, this);
         OrchestrationService = _orchestrationService;
+        var localServer = new LocalChatServer(_orchestrationService, DataStore.UsesIsolatedProfile ? 0 : LocalChatServer.DefaultPort);
+        ProgrammaticAccess = new ProgrammaticAccessViewModel(dataStore, localServer);
         _copilotService.Reconnected += OnCopilotReconnected;
         _copilotService.PluginsChanged += OnPluginsChanged;
         _idleSessionTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
@@ -118,9 +121,12 @@ public sealed class ChatSessionStore : IDisposable
     /// </summary>
     public event Action? SurfaceFeatureManagementStateChanged;
     internal BackgroundJobService? BackgroundJobs { get; set; }
+    internal List<SettingsViewModel> SettingsWindows { get; } = [];
 
     /// <summary>Raised when an approval card in any surface remembered an approval for a chat or project.</summary>
     public event Action? SurfaceApprovalsRemembered;
+
+    internal event Action<Chat>? SurfaceChatChanged;
 
     /// <summary>
     /// The chat-orchestration backend shared with every surface this store creates, so any chat
@@ -129,6 +135,7 @@ public sealed class ChatSessionStore : IDisposable
     /// window that happens to share it; tests may replace it with an instrumented instance.
     /// </summary>
     public ChatOrchestrationService OrchestrationService { get; set; }
+    internal ProgrammaticAccessViewModel ProgrammaticAccess { get; }
     internal ChatEventHub ChatEvents => _chatEvents;
 
     /// <summary>The capability catalog every surface reads; Customize lists external items from it too.</summary>
@@ -209,6 +216,7 @@ public sealed class ChatSessionStore : IDisposable
         }
 
         _hostCounts[surface] = 0;
+        surface.SuspendWorkspaceHistoryLoad();
         CacheOrReleaseIfIdleAndUnhosted(surface);
     }
 
@@ -417,6 +425,7 @@ public sealed class ChatSessionStore : IDisposable
         _idleSessionTimer.Tick -= OnIdleSessionTimer;
         _copilotService.Reconnected -= OnCopilotReconnected;
         _copilotService.PluginsChanged -= OnPluginsChanged;
+        ProgrammaticAccess.Dispose();
         if (_ownsCapabilityCatalog)
             _capabilityCatalog.Dispose();
         foreach (var surface in _surfaces.ToArray())
@@ -449,6 +458,7 @@ public sealed class ChatSessionStore : IDisposable
         {
             SendWithEnter = _dataStore.Data.Settings.SendWithEnter,
             OrchestrationService = OrchestrationService,
+            SettingsWindows = SettingsWindows,
             GetBackgroundJobService = () => BackgroundJobs
         };
         // Seed the model catalog from an already-populated surface. Surfaces acquired without a
@@ -641,7 +651,10 @@ public sealed class ChatSessionStore : IDisposable
         {
             RemoveChatOwner(surface);
             if (surface.CurrentChat is { } chat)
+            {
                 RegisterChatOwner(surface, chat.Id);
+                SurfaceChatChanged?.Invoke(chat);
+            }
         }
 
         if (args.PropertyName == nameof(ChatViewModel.IsSessionActive))

@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.Loader;
 using System.Text.Json;
 using Lumi.Models;
 using Lumi.Services;
@@ -194,6 +196,41 @@ public sealed class UIAutomationTests
         Assert.False(result.RootElement.GetProperty("success").GetBoolean());
         Assert.Equal(0, result.RootElement.GetProperty("completedSteps").GetInt32());
         Assert.Contains("cancel", result.RootElement.GetProperty("error").GetString(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Dispose_WhenUnused_DoesNotLoadFlaUIUia3()
+    {
+        var context = new BlockedFlaUIUia3Context();
+        try
+        {
+            var assembly = context.LoadFromAssemblyPath(typeof(UIAutomationService).Assembly.Location);
+            var serviceType = assembly.GetType(typeof(UIAutomationService).FullName!, throwOnError: true)!;
+            var service = Assert.IsAssignableFrom<IDisposable>(Activator.CreateInstance(serviceType));
+            service.Dispose();
+            service.Dispose();
+            Assert.Equal(0, context.BlockedLoads);
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
+    private sealed class BlockedFlaUIUia3Context() : AssemblyLoadContext(isCollectible: true)
+    {
+        public int BlockedLoads { get; private set; }
+
+        protected override Assembly? Load(AssemblyName assemblyName)
+        {
+            if (assemblyName.Name == "FlaUI.UIA3")
+            {
+                BlockedLoads++;
+                throw new FileNotFoundException("Simulated missing FlaUI.UIA3.", assemblyName.Name);
+            }
+
+            return null;
+        }
     }
 #else
     [Fact]

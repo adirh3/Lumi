@@ -10,8 +10,7 @@ namespace Lumi.Services;
 
 /// <summary>
 /// Shared access to Lumi's application-icon asset plus cross-platform icon integration.
-/// Windows is intentionally left untouched: its taskbar/window icon comes from the embedded
-/// <c>.ico</c> (<c>&lt;ApplicationIcon&gt;</c>) and must stay exactly as it was.
+/// Windows keeps the embedded <c>.ico</c> as its window icon. Taskbar status is a separate shell overlay.
 /// </summary>
 internal static class AppIcon
 {

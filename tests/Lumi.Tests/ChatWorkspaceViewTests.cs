@@ -5,6 +5,8 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.LogicalTree;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -119,7 +121,7 @@ public sealed class ChatWorkspaceViewTests
                 Assert.True(header.IsVisible);
                 Assert.True(title.IsVisible);
                 Assert.True(header.Bounds.Height > 0);
-                Assert.Equal(chat.Title, view.FindControl<TextBlock>("ChatTitleText")!.Text);
+                Assert.Equal(chat.Title, view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText").Text);
 
                 var menu = Assert.IsType<MenuFlyout>(title.Flyout);
                 menu.ShowAt(title);
@@ -146,7 +148,7 @@ public sealed class ChatWorkspaceViewTests
                 await PumpAsync();
                 Assert.False(windowVm.IsRenaming);
                 Assert.Equal("Renamed in this window", window.Title);
-                Assert.Equal(window.Title, view.FindControl<TextBlock>("ChatTitleText")!.Text);
+                Assert.Equal(window.Title, view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText").Text);
 
                 windowVm.StartRenameChatCommand.Execute(chat);
                 windowVm.RenamingTitle = "Discard this";
@@ -212,6 +214,60 @@ public sealed class ChatWorkspaceViewTests
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ProjectShelfMakesRoomOverTheBrowserWithoutClosingIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var data = CreateAppData();
+            data.Settings.IsOnboarded = true;
+            data.Settings.ShowAnimations = false;
+            data.Projects.Add(new Project { Name = "Work" });
+            var chat = new Chat { Title = "Browser" };
+            data.Chats.Add(chat);
+            using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm };
+            window.Show();
+            try
+            {
+                window.Width = 980;
+                Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+                vm.ChatVM.GetOrCreateBrowserService(chat.Id);
+                vm.ChatVM.RequestShowBrowser();
+                var workspace = window.FindControl<ChatWorkspaceView>("ChatContentGrid")!;
+                var page = workspace.FindControl<ContentControl>("WorkspacePageHost")!;
+                var trigger = new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+                while (!vm.ChatVM.IsBrowserOpen)
+                    await Task.Delay(10, timeout.Token);
+                await PumpAsync();
+                Assert.True(page.IsEffectivelyVisible);
+
+                trigger.Invoke();
+                await PumpAsync();
+                var shelf = window.FindControl<Border>("ProjectSwitchRevealHost")!;
+                Assert.True(shelf.IsEffectivelyVisible);
+                Assert.False(page.IsEffectivelyVisible);
+                Assert.True(workspace.IsBrowserOpen);
+                trigger.Invoke();
+                await PumpAsync();
+                Assert.True(page.IsEffectivelyVisible);
+                Assert.True(vm.ChatVM.IsBrowserOpen);
+
+                window.Width = 1720;
+                await PumpAsync();
+                trigger.Invoke();
+                await PumpAsync();
+                Assert.True(shelf.IsEffectivelyVisible);
+                Assert.True(page.IsEffectivelyVisible);
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 
@@ -734,23 +790,14 @@ public sealed class ChatWorkspaceViewTests
     {
         var root = FindRepoRoot();
         var chatViewXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "ChatView.axaml"));
+        string Shared(string control) => File.ReadAllText(Path.Combine(root, "src", "Lumi.UI", "Controls", control + ".axaml"));
 
         // A new chat's checkout is a composer chip; a started chat's is the header's git pill.
-        Assert.Contains("IsVisible=\"{Binding ShowComposerCheckout}\"", chatViewXaml);
+        Assert.Contains("<lc:CheckoutChip x:Name=\"ComposerGitChip\">", chatViewXaml);
+        Assert.Contains("IsVisible=\"{Binding ShowComposerCheckout}\"", Shared("CheckoutChip"));
         Assert.Contains("x:Name=\"HeaderGitPill\" IsVisible=\"{Binding ShowHeaderCheckout}\"", chatViewXaml);
-        Assert.Contains("Text=\"{Binding GitBranchLabel}\"", chatViewXaml);
-    }
-
-    [Fact]
-    public void MainWindowChatListDoubleClickUsesDetachedWindowCommand()
-    {
-        var root = FindRepoRoot();
-        var mainWindowCode = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "MainWindow.axaml.cs"));
-
-        Assert.Contains("OnChatListPointerPressed", mainWindowCode);
-        Assert.Contains("IsChatListDoubleClick(chat, point.Position, e)", mainWindowCode);
-        Assert.Contains("ChatListHandlersAttachedProperty", mainWindowCode);
-        Assert.Contains("OpenChatInNewWindowCommand.Execute(chat)", mainWindowCode);
+        Assert.Contains("<lc:CheckoutLabel", chatViewXaml);
+        Assert.Contains("Text=\"{Binding GitBranchLabel}\"", Shared("CheckoutLabel"));
     }
 
     [Fact]

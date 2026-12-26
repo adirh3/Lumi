@@ -32,20 +32,21 @@ public sealed class ChatPauseControlsTests
         var header = view.Descendants().Single(element => element.Name.LocalName == "StrataChatShell.Header");
         var composer = Named(view, "Composer");
         var sendAccessory = composer.Element(composer.Name.Namespace + "StrataChatComposer.SendAccessoryContent");
-
-        Assert.Equal("{Binding TogglePauseCommand}", Attribute(toggle, "Command"));
-        Assert.Equal("{Binding CanPauseChat}", Attribute(toggle, "IsVisible"));
-        // A quiet tool like the microphone, so Stop stays the one disc beside it.
-        Assert.Contains("composer-tool", Attribute(toggle, "Classes")!.Split(' '));
         Assert.NotNull(sendAccessory);
         Assert.Contains(sendAccessory, toggle.Ancestors());
+
+        var button = LoadView("../../Lumi.UI/Controls/PauseButton.axaml").Root!;
+        Assert.Equal("{Binding PauseChatCommand}", Attribute(button, "Command"));
+        Assert.Equal("{Binding CanPauseChat}", Attribute(button, "IsVisible"));
+        // A quiet tool like the microphone, so Stop stays the one disc beside it.
+        Assert.Contains("composer-tool", Attribute(button, "Classes")!.Split(' '));
         Assert.DoesNotContain(view.Descendants(),
             element => (string?)element.Attribute(Xaml + "Name") == "CodingStrip");
         Assert.DoesNotContain(header.Descendants(),
             element => Attribute(element, "Command") == "{Binding TogglePauseCommand}"
                        || Attribute(element, "Command") == "{Binding ResumeChatCommand}");
-        AssertAccessibleButton(toggle, "{loc:Str Chat_Pause}");
-        Assert.Equal("{loc:Str Chat_PauseTooltip}", Attribute(toggle, "ToolTip.Tip"));
+        AssertAccessibleButton(button, "{ui:Str Chat_Pause}");
+        Assert.Equal("{ui:Str Chat_PauseTooltip}", Attribute(button, "ToolTip.Tip"));
     }
 
     [Fact]
@@ -57,23 +58,24 @@ public sealed class ChatPauseControlsTests
 
         Assert.Same(composer.Parent, notice.Parent);
         Assert.Contains(composer.ElementsBeforeSelf(), element => ReferenceEquals(element, notice));
-        Assert.Equal("{Binding ShowContinuationStatus}", Attribute(notice, "IsVisible"));
-        Assert.Equal("{Binding PauseStatusTitle}", Attribute(Named(view, "ChatPauseStatusTitle"), "Text"));
-        Assert.Equal("{Binding PauseStatusDescription}", Attribute(Named(view, "ChatPauseStatusDescription"), "Text"));
+        var bar = LoadView("../../Lumi.UI/Controls/PauseBar.axaml");
+        Assert.Equal("{Binding ShowContinuationStatus}", Attribute(bar.Root!, "IsVisible"));
+        Assert.Equal("{Binding PauseStatusTitle}", Attribute(Named(bar, "ChatPauseStatusTitle"), "Text"));
+        Assert.Equal("{Binding PauseStatusDescription}", Attribute(Named(bar, "ChatPauseStatusDescription"), "Text"));
 
-        var resume = Named(view, "ResumeChatButton");
+        var resume = Named(bar, "ResumeChatButton");
         Assert.Equal("{Binding ResumeChatCommand}", Attribute(resume, "Command"));
         Assert.Equal("{Binding !IsResumePending}", Attribute(resume, "IsVisible"));
-        AssertAccessibleButton(resume, "{loc:Str Chat_Resume}");
+        AssertAccessibleButton(resume, "{ui:Str Chat_Resume}");
 
-        var resuming = Named(view, "ResumeChatProgressIndicator");
+        var resuming = Named(bar, "ResumeChatProgressIndicator");
         Assert.Equal("{Binding IsResumePending}", Attribute(resuming, "IsVisible"));
-        Assert.Equal("{loc:Str Chat_Resuming}", Attribute(resuming, "AutomationProperties.Name"));
+        Assert.Equal("{ui:Str Chat_Resuming}", Attribute(resuming, "AutomationProperties.Name"));
 
-        var stop = Named(view, "StopPausedChatButton");
+        var stop = Named(bar, "StopPausedChatButton");
         Assert.Equal("{Binding IsPaused}", Attribute(stop, "IsVisible"));
         Assert.Equal("{Binding StopGenerationCommand}", Attribute(stop, "Command"));
-        Assert.Equal("{loc:Str Chat_CancelPausedRun}", Attribute(stop, "Content"));
+        Assert.Equal("{ui:Str Chat_CancelPausedRun}", Attribute(stop, "Content"));
 
         Assert.Equal("{Binding IsComposerBusy}", Attribute(composer, "IsBusy"));
         Assert.Equal("{Binding PromptText, Mode=TwoWay}", Attribute(composer, "PromptText"));
@@ -84,10 +86,11 @@ public sealed class ChatPauseControlsTests
         var editBar = Named(view, "ComposerEditBar");
         Assert.Same(composer.Parent, editBar.Parent);
         Assert.Contains(composer.ElementsBeforeSelf(), element => ReferenceEquals(element, editBar));
-        Assert.Equal("{Binding IsEditingMessage}", Attribute(editBar, "IsVisible"));
-        var cancelEdit = Named(view, "CancelEditButton");
+        var edit = LoadView("../../Lumi.UI/Controls/MessageEditBar.axaml");
+        Assert.Equal("{Binding IsEditingMessage}", Attribute(edit.Root!, "IsVisible"));
+        var cancelEdit = Named(edit, "CancelEditButton");
         Assert.Equal("{Binding CancelComposerEditCommand}", Attribute(cancelEdit, "Command"));
-        Assert.Equal("{loc:Str Chat_EditCancel}", Attribute(cancelEdit, "AutomationProperties.Name"));
+        Assert.Equal("{ui:Str Chat_EditCancel}", Attribute(cancelEdit, "AutomationProperties.Name"));
         // The composer edits as one for an earlier message and for My Lumi's edit of a sent bubble.
         Assert.Equal("{Binding IsComposerEditing}", Attribute(composer, "IsEditing"));
         Assert.Equal("{Binding CancelComposerEditCommand}", Attribute(composer, "CancelEditCommand"));
@@ -97,7 +100,7 @@ public sealed class ChatPauseControlsTests
     }
 
     [Fact]
-    public void SidebarActions_TargetTheirChatAndReplaceRunningIndicator()
+    public void SidebarActions_TargetTheirChat()
     {
         var view = LoadView("MainWindow.axaml");
         var pause = Named(view, "PauseChatMenuItem");
@@ -112,24 +115,22 @@ public sealed class ChatPauseControlsTests
 
         Assert.Equal("{Binding CanPause}", Attribute(pause, "IsVisible"));
         Assert.Equal("{Binding IsPaused}", Attribute(resume, "IsVisible"));
-        Assert.Equal("{Binding IsPaused}", Attribute(Named(view, "PausedChatIndicator"), "IsVisible"));
-        Assert.Equal("{Binding ListShowsWorking}", Attribute(Named(view, "BusyIndicator"), "IsVisible"));
-        Assert.Equal("{Binding ListShowsBackground}", Attribute(Named(view, "BackgroundChatIndicator"), "IsVisible"));
     }
 
     [Fact]
-    public void BulkActions_AreInTheChatActionsMenu_NotAStandingToolbar()
+    public void BulkActions_AreInTheNewChatContextMenu_NotAStandingToolbar()
     {
         var view = LoadView("MainWindow.axaml");
-        var actions = Named(view, "ChatActionsButton");
+        var actions = Named(view, "SidebarNewChatButton").Descendants(Avalonia + "ContextMenu").Single();
         Assert.DoesNotContain(view.Descendants(),
-            element => (string?)element.Attribute(Xaml + "Name") == "ChatActivityBar");
+            element => (string?)element.Attribute(Xaml + "Name") is "ChatActivityBar" or "ChatActionsButton");
         var pause = Named(view, "PauseAllChatsMenuItem");
         Assert.Contains(actions, pause.Ancestors());
         Assert.Equal("{Binding PauseAllChatsCommand}", Attribute(pause, "Command"));
         Assert.Equal("{Binding CanPauseAllChats}", Attribute(pause, "IsVisible"));
 
         var resume = Named(view, "ResumeAllChatsMenuItem");
+        Assert.Contains(actions, resume.Ancestors());
         Assert.Equal("{Binding ResumeAllChatsCommand}", Attribute(resume, "Command"));
         Assert.Equal("{Binding CanResumeAllChats}", Attribute(resume, "IsVisible"));
     }

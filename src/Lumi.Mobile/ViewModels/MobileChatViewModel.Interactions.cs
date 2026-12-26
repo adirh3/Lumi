@@ -22,7 +22,8 @@ public sealed partial class MobileChatViewModel
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     private bool _isAwaitingInput;
     public bool SupportsInteractiveResponses => _sink.SupportsInteractiveResponses;
-    public bool CanSubmitInteractions => SupportsInteractiveResponses && ChatId != Guid.Empty && !IsBusy && !IsLoading;
+    public bool CanSubmitInteractions => SupportsInteractiveResponses && ChatId != Guid.Empty && !IsBusy && !IsLoading
+        && !IsConfirmingTranscript;
     internal void RefreshInteractiveCapabilities()
     {
         OnPropertyChanged(nameof(SupportsInteractiveResponses));
@@ -36,11 +37,15 @@ public sealed partial class MobileChatViewModel
             return new(false, Strings.Get("InteractiveUpdateRequired"));
         var chatId = ChatId;
         var hostGeneration = _hostGeneration;
-        var item = Turns.SelectMany(turn => turn.Items)
+        var item = Turns.SelectMany(turn => turn.AllItems)
             .FirstOrDefault(item => item.Id == messageId && item is AssistantItemViewModel or InputRequestItemViewModel);
         if (chatId == Guid.Empty || item is null)
             return new(false, Strings.Get("AnswerClosed"));
-        if (action is not null && !(item is InputRequestItemViewModel input ? input.CanSubmit : CanSubmitInteractions))
+        // An edit sends the block's whole state. Made on the phone's copy, it could undo what was done there since.
+        if (action is null && AwaitsPc)
+            return new(false, Strings.Get("InteractionSaveFailed"));
+        if (action is not null
+            && !(item is InputRequestItemViewModel input ? input.CanSubmit && CanAnswerRequests : CanSubmitInteractions))
             return new(false, Strings.Get("WaitForReply"));
         try
         {

@@ -47,11 +47,13 @@ $isolatedClasses = @(
     # must not run on it and access controls owned by the assembly UI thread.
     "Lumi.Tests.AvaloniaTextInputTests",
     "Lumi.Tests.AvaloniaTextLayoutTests",
+    "Lumi.Tests.ChatHeaderLayoutTests",
     "Lumi.Tests.RtlTextSelectionTests",
     # Its native STA dispatcher must not reset dispatcher state owned by earlier headless tests.
     "Lumi.Tests.BackdropGpuLifecycleTests",
     "Lumi.Tests.BrowserServiceIntegrationTests",
     "Lumi.Tests.BrowserScriptJobIntegrationTests",
+    "Lumi.Tests.BrowserBackgroundRenderingTests",
     "Lumi.Tests.NativeWindowPlacementTests",
     "Lumi.Tests.ChatViewClipboardTests",
     "Lumi.Tests.ChatViewScrollBehaviorTests",
@@ -94,7 +96,20 @@ $isolatedClasses = @(
     # My Lumi tests run in their own host for the same reason.
     "Lumi.Tests.MyLumiTests",
     # Comment tests run in their own host for the same reason.
-    "Lumi.Tests.MessageCommentTests"
+    "Lumi.Tests.MessageCommentTests",
+    # Source tests run in their own hosts for the same reason. The browser ones also need a native dispatcher.
+    "Lumi.Tests.SourceTests",
+    "Lumi.Tests.SourceWatchTests",
+    "Lumi.Tests.SourceToolTests",
+    "Lumi.Tests.SourcePageTests",
+    "Lumi.Tests.SourceBrowserTests",
+    "Lumi.Tests.BuiltInSourceBrowserTests",
+    "Lumi.Tests.SourceAgentTests",
+    # Archive tests exercise the full themed window and the persistent profile.
+    "Lumi.Tests.ChatArchiveTests",
+    # Tests of what a phone gets of a chat's header and of Lumi's work run in their own hosts for the same reason.
+    "Lumi.Tests.RemoteChatHeaderTests",
+    "Lumi.Tests.RemoteWorkCardsTests"
 ) | Where-Object { $classes -contains $_ }
 $batchedClasses = @($classes | Where-Object { $_ -notin $isolatedClasses })
 $batchCount = [Math]::Ceiling($batchedClasses.Count / $BatchSize)

@@ -153,7 +153,7 @@ public sealed class AiFeatureSettingsTests
     public void FeaturesThatOnlyRunWhenAskedHaveNoSwitch()
     {
         using var vm = CreateVm(new AppData());
-        foreach (var id in new[] { AiFeatureIds.SharedPrompts, AiFeatureIds.Welcome })
+        foreach (var id in new[] { AiFeatureIds.SideQuestions, AiFeatureIds.SharedPrompts, AiFeatureIds.Welcome })
         {
             var feature = Feature(vm, id);
             Assert.False(feature.CanTurnOff);

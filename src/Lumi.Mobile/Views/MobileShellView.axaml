@@ -3,19 +3,20 @@
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
              xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:lc="using:Lumi.Views.Controls"
              xmlns:layout="using:Lumi.Mobile.Layout"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:textInput="using:Avalonia.Input.TextInput"
              x:Class="Lumi.Mobile.Views.MobileShellView"
              x:DataType="vm:MobileShellViewModel"
-             Background="{DynamicResource Brush.Surface0}">
+             Background="{DynamicResource Brush.Canvas}">
 
   <UserControl.Resources>
     <DataTemplate x:Key="CopilotUsageTemplate" x:DataType="vm:MobileChatViewModel">
       <Border Classes="sheet-card">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
           <StackPanel Spacing="3">
-            <TextBlock Text="{loc:Str CopilotUsageTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="{loc:Str Chat_CopilotUsageTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
             <TextBlock Text="{Binding CopilotUsageDetail}" Classes="muted" TextWrapping="Wrap" />
           </StackPanel>
           <TextBlock Grid.Column="1" Text="{Binding CopilotCreditsDisplay}" VerticalAlignment="Center"
@@ -27,6 +28,13 @@
   </UserControl.Resources>
 
   <UserControl.Styles>
+    <!-- Beside the chat, the list is part of the canvas. Sliding over it, the list hides what it covers. -->
+    <Style Selector="Border#DrawerPane">
+      <Setter Property="Background" Value="{DynamicResource Brush.Canvas}" />
+    </Style>
+    <Style Selector="Border#DrawerPane.modal">
+      <Setter Property="Background" Value="{DynamicResource Brush.Surface0}" />
+    </Style>
     <Style Selector="sc|StrataBottomSheet.safe-area">
       <Setter Property="FlowDirection" Value="{x:Static loc:ChatSessionStrings.UiFlowDirection}" />
       <Setter Property="CloseLabel" Value="{loc:Str Close}" />
@@ -37,6 +45,12 @@
     <Style Selector="sc|StrataBottomSheet.safe-area.side-panel">
       <Setter Property="SheetMargin"
               Value="{Binding #SidePanelMarginProxy.Padding}" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet.safe-area.beside-list /template/ Border#PART_SheetMotion">
+      <Setter Property="VerticalAlignment" Value="Top" />
+    </Style>
+    <Style Selector="sc|StrataBottomSheet#HubSheet /template/ Border#PART_SheetMotion">
+      <Setter Property="MaxWidth" Value="450" />
     </Style>
     <Style Selector="PathIcon#OpenChatReadStateIcon, PathIcon#ListChatReadStateIcon">
       <Setter Property="Data" Value="F0 M3.5 3h9A2.5 2.5 0 0 1 15 5.5v5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 10.5v-5A2.5 2.5 0 0 1 3.5 3z M3.5 4A1.5 1.5 0 0 0 2 5.5v.2l6 3.6 6-3.6v-.2A1.5 1.5 0 0 0 12.5 4h-9z M2 6.87v3.63A1.5 1.5 0 0 0 3.5 12h9a1.5 1.5 0 0 0 1.5-1.5V6.87l-5.74 3.44a.5.5 0 0 1-.52 0L2 6.87z" />
@@ -64,11 +78,11 @@
           IsVisible="{Binding !IsPaired}">
       <Border x:Name="ConnectHingeLead"
               Width="{Binding Layout.HingePosition}"
-              Background="{DynamicResource Brush.Surface0}" />
+              Background="{DynamicResource Brush.Canvas}" />
       <Border x:Name="ConnectHingeGap"
               Grid.Column="1"
               Width="{Binding HingeGapWidth}"
-              Background="{DynamicResource Brush.Surface0}" />
+              Background="{DynamicResource Brush.Canvas}" />
       <ContentControl x:Name="ConnectHost"
                       Grid.Column="2"
                       IsVisible="{Binding !IsPaired}">
@@ -90,8 +104,7 @@
                                IsDragEnabled="{Binding CanDragDrawer}"
                                CanOpenFromAnywhere="True">
       <sc:StrataNavigationDrawer.Panel>
-        <Border x:Name="DrawerPane" Classes="navigation-pane"
-                Background="{DynamicResource Brush.NavigationSurface}"
+        <Border x:Name="DrawerPane" Classes="navigation-pane" Classes.modal="{Binding !CanDockDrawer}"
                 ClipToBounds="True">
           <views:MobileDrawerView x:Name="DrawerContent" />
         </Border>
@@ -104,12 +117,12 @@
         <Border x:Name="NavigationSpacer" Grid.Column="0"
                 Width="0"
                 IsHitTestVisible="False"
-                Background="{DynamicResource Brush.Surface0}" />
+                Background="{DynamicResource Brush.Canvas}" />
 
         <!-- Physical hinge gap on a book-posture foldable: never paint underneath it. -->
         <Border x:Name="HingeGap" Grid.Column="1" IsVisible="{Binding ReservesHingeForNavigation}"
                 Width="{Binding HingeGapWidth}"
-                Background="{DynamicResource Brush.Surface0}" />
+                Background="{DynamicResource Brush.Canvas}" />
 
         <!-- ═══ The conversation. Always mounted: this app IS the chat. ═══
              The frame is the conversation's pane; the canvas shows through it around the chat's island. -->
@@ -120,12 +133,12 @@
           <!-- Pages stack OVER the chat rather than replacing it, so coming back never costs a
                transcript rebuild. -->
           <Panel x:Name="LibraryHost" IsVisible="{Binding IsLibraryPage}"
-                 Background="{DynamicResource Brush.Surface0}">
+                 Background="{DynamicResource Brush.Canvas}">
             <views:LibraryView x:Name="LibraryPage" DataContext="{Binding Library}" />
           </Panel>
 
           <views:MobileSettingsView x:Name="SettingsPage" IsVisible="{Binding IsSettingsPage}"
-                                    Background="{DynamicResource Brush.Surface0}" />
+                                    Background="{DynamicResource Brush.Canvas}" />
 
           <views:MobileSearchView x:Name="SearchPage" IsVisible="{Binding IsSearchPage}" />
         </Panel>
@@ -136,20 +149,26 @@
         <Border x:Name="FilePreviewHingeGap" Grid.Column="3"
                 Width="{Binding FilePreviewGapWidth}"
                 IsVisible="{Binding IsFilePreviewBeside}"
-                Background="{DynamicResource Brush.Surface0}" />
+                Background="{DynamicResource Brush.Canvas}" />
 
         <!--
-          A file Lumi made, in a pane of its own. Over the chat on one pane; beside it on two, where it
-          takes the chat list's place and the chat moves to the leading side. The view places the host
-          and plays its motion (MobileShellView.FilePreview), and keeps showing a closing file until the
-          pane is gone.
+          A file Lumi made, or the chat's Git changes, in a pane of its own. Over the chat on one pane; beside
+          it on two, where it takes the chat list's place and the chat moves to the leading side. In a desktop's
+          window the list stays, as beside the window's own Workspace. The view places the host and plays its
+          motion (MobileShellView.FilePreview), and keeps showing what closes until the pane is gone.
         -->
         <Panel x:Name="FilePreviewHost" Grid.Column="4" IsVisible="False" ClipToBounds="True">
           <Border x:Name="FilePreviewFrame" HorizontalAlignment="Left">
             <!-- An island either way: over the chat it lands on the chat's own island; beside it, it is
                  the chat's neighbour, one gap away. -->
             <layout:Island x:Name="FilePreviewSurface" Classes="file-preview-surface">
-              <views:FilePreviewView x:Name="FilePreviewPane" DataContext="{x:Null}" />
+              <Panel>
+                <views:FilePreviewView x:Name="FilePreviewPane" DataContext="{x:Null}" />
+                <views:GitChangesView x:Name="GitChangesPane" DataContext="{x:Null}" IsVisible="False" />
+                <Panel x:Name="LiveBrowserHost" IsVisible="False" />
+                <!-- A desktop window's page for the plan or an agent. A phone never builds one. -->
+                <Panel x:Name="ChatPageHost" IsVisible="False" />
+              </Panel>
             </layout:Island>
           </Border>
         </Panel>
@@ -169,40 +188,6 @@
                             Title="{Binding ChatDetailsTitle}"
                             Description="{Binding Chat.ProjectName}">
         <sc:StrataBottomSheet.Styles>
-          <!--
-            ══ Context window meter ══
-            A capsule holding a slim bar and the percentage. The bar recolours as the window fills so the
-            user notices pressure before a compaction surprises them mid-conversation.
-          -->
-          <Style Selector="Border#ContextMeter.context-meter">
-            <Setter Property="Background" Value="{DynamicResource Brush.SheetControl}" />
-            <Setter Property="CornerRadius" Value="20" />
-            <Setter Property="Padding" Value="10,6" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter ProgressBar">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-            <Setter Property="CornerRadius" Value="2" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.warn ProgressBar">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.warn TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.critical ProgressBar">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.critical TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
-          </Style>
-          <Style Selector="Border#ContextMeter.context-meter.critical">
-            <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
-          </Style>
-
           <!-- Workspace checkout choices inside the glass sheet share the popup's translucent selection tint. -->
           <Style Selector="#RunSettingsWorkspace Button.theme-option">
             <Setter Property="Background" Value="Transparent" />
@@ -238,12 +223,12 @@
             </Button>
             <Button x:Name="GitChangesButton" Classes="sheet-item"
                     IsVisible="{Binding Chat.HasChat}"
-                    AutomationProperties.Name="{loc:Str GitChanges}"
+                    AutomationProperties.Name="{loc:Str Workspace_GitChanges}"
                     Command="{Binding Chat.OpenGitChangesFromRunSettingsCommand}">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                 <PathIcon Classes="sheet-leading"
                           Data="M7 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm10 4a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM6 7v9a3 3 0 1 0 2 0v-2h4a6 6 0 0 0 6-6h-2a4 4 0 0 1-4 4H8V7H6zm1 11a1 1 0 1 1 0 2 1 1 0 0 1 0-2z" />
-                <TextBlock Grid.Column="1" Text="{loc:Str GitChanges}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{loc:Str Workspace_GitChanges}" VerticalAlignment="Center" />
                 <PathIcon Grid.Column="2" Classes="sheet-chevron" Data="M9 5 7.6 6.4 13.2 12 7.6 17.6 9 19l7-7-7-7z" />
               </Grid>
             </Button>
@@ -274,35 +259,15 @@
 
             <Button x:Name="RunSettingsContextButton" Classes="sheet-item"
                     Command="{Binding Chat.OpenContextFromRunSettingsCommand}"
-                    IsEnabled="{Binding Chat.HasContextWindowTiers}">
+                    IsEnabled="{Binding Chat.CanOpenContext}">
               <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12">
                 <PathIcon Classes="sheet-leading"
                           Data="M4 4h16v16H4V4zm2 2v12h12V6H6zm2 2h8v2H8V8zm0 4h8v2H8v-2z" />
                 <TextBlock Grid.Column="1" Text="{loc:Str ContextWindow}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                <TextBlock Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ContextWindowLabel}" />
+                <TextBlock x:Name="ContextText" Grid.Column="2" Classes="sheet-value" Text="{Binding Chat.ContextRowText}" />
                 <PathIcon Grid.Column="3" Classes="sheet-chevron" Data="M9 5 7.6 6.4 13.2 12 7.6 17.6 9 19l7-7-7-7z" />
               </Grid>
             </Button>
-
-            <Border x:Name="ContextMeter" Classes="context-meter"
-                    Classes.warn="{Binding Chat.IsContextWarn}"
-                    Classes.critical="{Binding Chat.IsContextCritical}"
-                    IsVisible="{Binding Chat.HasContextUsage}" Margin="16,12,16,0"
-                    Padding="16,14" CornerRadius="18" HorizontalAlignment="Stretch">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                  <TextBlock Text="{loc:Str ContextUsed}" FontWeight="Medium" />
-                  <TextBlock x:Name="ContextText" Grid.Column="1" Text="{Binding Chat.ContextUsageText}"
-                             FontWeight="SemiBold" />
-                </Grid>
-                <ProgressBar Minimum="0" Maximum="100" Value="{Binding Chat.ContextPercent}" Height="4" />
-                <TextBlock Text="{Binding Chat.ContextDetailText}" Classes="muted" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
-
-            <ContentControl x:Name="RunSettingsCopilotUsage" Margin="16,12,16,0"
-                            IsVisible="{Binding Chat.ShowsCopilotUsage}" Content="{Binding Chat}"
-                            ContentTemplate="{StaticResource CopilotUsageTemplate}" />
 
             <Border x:Name="RunSettingsWorkspace"
                     Classes="sheet-card"
@@ -340,7 +305,7 @@
                       IsVisible="{Binding IsOpenChatSubChat}"
                       Command="{Binding OpenParentChatCommand}">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.SubChat}" />
                   <TextBlock Grid.Column="1" Text="{Binding OpenChatParentLabel}" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis" />
                   <PathIcon Grid.Column="2" Classes="sheet-chevron" Data="{DynamicResource Mobile.Icon.ChevronRight}" />
@@ -378,7 +343,7 @@
                       IsVisible="{Binding CanStartSubChatFromOpenChat}"
                       Command="{Binding StartSubChatFromOpenChatCommand}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.SubChat}" />
                   <TextBlock Grid.Column="1" Text="{loc:Str NewSubChat}" VerticalAlignment="Center" />
                 </Grid>
               </Button>
@@ -386,7 +351,7 @@
                       IsVisible="{Binding CanPromoteOpenChat}"
                       Command="{Binding PromoteOpenChatCommand}">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.MoveUpLeft}" />
+                  <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.MoveUpLeft}" />
                   <TextBlock Grid.Column="1" Text="{loc:Str MoveToTopLevel}" VerticalAlignment="Center" />
                 </Grid>
               </Button>
@@ -427,7 +392,7 @@
         <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,0,12">
             <!-- Its face and name, laid out only while there is a companion to show. -->
-            <ContentControl x:Name="CompanionCardIdentity" Content="{Binding Chat.CompanionFace}">
+            <ContentControl x:Name="CompanionCardIdentity" ClipToBounds="False" Content="{Binding Chat.CompanionFace}">
               <ContentControl.ContentTemplate>
                 <DataTemplate x:DataType="vm:CompanionFace">
                   <StackPanel>
@@ -478,7 +443,7 @@
                     Command="{Binding OpenMyLumiSetupCommand}">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
                 <sc:StrataLineIcon Classes="sheet-leading" Data="{x:Static sc:StrataIcons.Pencil}" />
-                <TextBlock Grid.Column="1" Text="{loc:Str CompanionEdit}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{loc:Str MyLumi_SetupEditTitle}" VerticalAlignment="Center" />
               </Grid>
             </Button>
 
@@ -715,69 +680,67 @@
            HorizontalAlignment="Right" VerticalAlignment="Top">
       <sc:StrataBottomSheet x:Name="MyLumiSheet"
                             Classes="safe-area"
-                            IsOpen="{Binding IsMyLumiSetupOpen, Mode=TwoWay}"
+                            IsOpen="{Binding IsMyLumiSheetOpen, Mode=TwoWay}"
                             AutomationProperties.Name="{Binding MyLumiSetupTitle}">
-        <views:MobileMyLumiSetupView x:Name="MyLumiSetup" />
+        <ContentControl Content="{Binding MyLumiDraft}" HorizontalContentAlignment="Stretch" ClipToBounds="False">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:MyLumiSetupDraft">
+              <views:MobileMyLumiSetupView />
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
       </sc:StrataBottomSheet>
     </Panel>
 
+    <!-- What waits, in the desktop's card, over either the list or a new chat. The sheet owns its heading and close action. -->
+    <sc:StrataBottomSheet x:Name="LaunchpadNeedsYouSheet" Classes="safe-area"
+                          Classes.beside-list="{Binding IsDrawerDocked}"
+                          IsVisible="{Binding $self.IsPresented}"
+                          IsOpen="{Binding IsNeedsYouSheetOpen, Mode=TwoWay}"
+                          SheetMargin="{Binding ProjectPickerSheetMargin}" Title="{Binding NotificationSheetTitle}">
+      <lc:InboxPanel x:Name="InboxPanel" Title="{Binding #LaunchpadNeedsYouSheet.Title}" Margin="8,0" />
+    </sc:StrataBottomSheet>
+    <!-- What narrows the list, in the desktop's panel. The choices apply together: the PC is asked once. -->
     <sc:StrataBottomSheet x:Name="ProjectPickerSheet"
                           Classes="safe-area"
+                          Classes.beside-list="{Binding IsDrawerDocked}"
                           SheetMargin="{Binding ProjectPickerSheetMargin}"
-                          IsOpen="{Binding IsProjectPickerOpen, Mode=TwoWay}"
-                          Title="{loc:Str Projects}">
-      <Grid RowDefinitions="Auto,*" MaxHeight="440" Margin="0,0,0,4"
-            IsEnabled="{Binding CanChangeProjectScope}">
-        <Button x:Name="AllProjectsButton" Classes="sheet-item"
-                Classes.selected="{Binding !HasActiveProject}"
-                Command="{Binding ClearProjectCommand}">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-            <PathIcon Classes="sheet-leading"
-                      Data="M4 4h7v7H4V4zm2 2v3h3V6H6zm7-2h7v7h-7V4zm2 2v3h3V6h-3zM4 13h7v7H4v-7zm2 2v3h3v-3H6zm7-2h7v7h-7v-7zm2 2v3h3v-3h-3z" />
-            <TextBlock Grid.Column="1" Text="{loc:Str AllProjects}" VerticalAlignment="Center" />
-            <PathIcon Grid.Column="2" Classes="sheet-check" IsVisible="{Binding !HasActiveProject}"
-                      Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                          IsOpen="{Binding IsProjectSheetOpen, Mode=TwoWay}"
+                          Title="{Binding FilterSheetTitle}">
+      <DockPanel Margin="4,0,4,6" IsEnabled="{Binding CanChangeProjectScope}">
+        <Panel DockPanel.Dock="Bottom" Margin="12,14,12,0" MinHeight="{DynamicResource Touch.MinTarget}"
+               IsVisible="{Binding SupportsChatFilters}">
+          <ProgressBar Height="2" IsVisible="{Binding FilterOptionsLoading}" IsIndeterminate="True" />
+          <Button x:Name="ShowFilteredChatsButton" Classes="touch accent" CornerRadius="24" Padding="8,5"
+                  HorizontalAlignment="Stretch" IsVisible="{Binding HasFilterOptions}"
+                  Command="{Binding ShowFilteredChatsCommand}" AutomationProperties.Name="{Binding ShowFilteredChatsLabel}">
+            <TextBlock Text="{Binding ShowFilteredChatsLabel}" FontSize="{DynamicResource Font.SizeMeta}" FontWeight="SemiBold"
+                       TextAlignment="Center" TextWrapping="Wrap" />
+          </Button>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding ShowFilterOptionsFailure}">
+            <TextBlock Classes="supporting" Margin="6,0,0,0" VerticalAlignment="Center" Text="{loc:Str UpdateChatsFailed}"
+                       TextWrapping="Wrap" />
+            <Button Grid.Column="1" Classes="touch subtle" Command="{Binding LoadFilterOptionsCommand}" Content="{loc:Str TryAgain}" />
           </Grid>
-        </Button>
-        <ScrollViewer Grid.Row="1" Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
-          <ItemsControl x:Name="ProjectPickerList" ItemsSource="{Binding Projects}">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <VirtualizingStackPanel />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:ProjectPickViewModel">
-                <Button Classes="sheet-item project-scope-option"
-                        Classes.selected="{Binding IsActive}"
-                        AutomationProperties.Name="{Binding Name}"
-                        Command="{Binding $parent[views:MobileShellView].((vm:MobileShellViewModel)DataContext).SelectProjectCommand}"
-                        CommandParameter="{Binding}">
-                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
-                    <PathIcon Classes="sheet-leading"
-                              Data="M10.6 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-7.4l-2-2zM4 9h16v9H4V9z" />
-                    <TextBlock Grid.Column="1" Text="{Binding Name}" TextWrapping="Wrap"
-                               MaxLines="2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <PathIcon Grid.Column="2" Classes="sheet-check" IsVisible="{Binding IsActive}"
-                              Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                  </Grid>
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </ScrollViewer>
-      </Grid>
+        </Panel>
+        <lc:ChatFilterPanel x:Name="ChatFilterPanel" Classes="touch" Filter="{Binding}" IsLive="{Binding IsProjectSheetOpen}" />
+      </DockPanel>
     </sc:StrataBottomSheet>
-
     <!-- ═══ Chat actions, opened by long-pressing a drawer row ═══ -->
     <sc:StrataBottomSheet x:Name="ChatActionsSheet"
                           Classes="safe-area"
                           IsOpen="{Binding IsChatActionsOpen, Mode=TwoWay}"
-                          Title="{Binding ChatActionsTitle}"
-                          Description="{Binding ActionChatTitle}">
+                          Title="{Binding ChatActionsTitle}">
       <Border x:Name="ChatActionsSideInset">
         <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="0,0,0,4">
+          <StackPanel DataContext="{Binding ActionChat}" Margin="24,0,24,8" Spacing="3">
+            <TextBlock x:Name="ChatActionTitle" Classes="sheet-detail" Text="{Binding Title}"
+                       Foreground="{DynamicResource Brush.TextSecondary}" TextWrapping="Wrap" MaxLines="2" />
+            <TextBlock x:Name="ChatActionScope" Classes="sheet-detail" Text="{Binding SidebarDetails}"
+                       IsVisible="{Binding SidebarDetails, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       TextWrapping="Wrap" MaxLines="2" />
+          </StackPanel>
           <StackPanel IsVisible="{Binding ShowChatActionList}">
           <ContentControl Content="{Binding ActionChat}" IsVisible="{Binding SupportsChatReadState}"
                           IsEnabled="{Binding IsConnected}">
@@ -820,7 +783,7 @@
                   IsVisible="{Binding CanStartSubChatFromActionChat}"
                   Command="{Binding StartSubChatFromActionChatCommand}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-              <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.SubChat}" />
+              <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.SubChat}" />
               <TextBlock Grid.Column="1" Text="{loc:Str NewSubChat}" VerticalAlignment="Center" />
             </Grid>
           </Button>
@@ -829,7 +792,7 @@
                   IsVisible="{Binding CanPromoteActionChat}"
                   Command="{Binding PromoteActionChatCommand}">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
-              <PathIcon Classes="sheet-leading" Data="{DynamicResource Mobile.Icon.MoveUpLeft}" />
+              <PathIcon Classes="sheet-leading" Data="{DynamicResource Icon.MoveUpLeft}" />
               <TextBlock Grid.Column="1" Text="{loc:Str MoveToTopLevel}" VerticalAlignment="Center" />
             </Grid>
           </Button>
@@ -963,5 +926,44 @@
         </ScrollViewer>
       </Border>
     </sc:StrataBottomSheet>
+
+    <!-- ═══ Keeping chats on this phone: private conversations are stored here only once the user says so ═══ -->
+    <sc:StrataBottomSheet x:Name="KeepChatsSheet"
+                          Classes="safe-area"
+                          IsOpen="{Binding IsKeepChatsPromptOpen, Mode=TwoWay}"
+                          Title="{loc:Str KeepChatsTitle}">
+      <Border>
+        <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,0,16,8" Spacing="12">
+            <TextBlock x:Name="KeepChatsText" Text="{Binding KeepChatsText}"
+                       Classes="sheet-body" Margin="8,0" TextWrapping="Wrap" />
+            <Button x:Name="KeepChatsButton" Classes="sheet-action primary"
+                    Content="{loc:Str KeepChatsAction}"
+                    Command="{Binding KeepChatsCommand}" />
+            <Button x:Name="KeepChatsNotNowButton" Classes="sheet-action"
+                    Content="{loc:Str NotNow}"
+                    Command="{Binding DismissKeepChatsCommand}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </sc:StrataBottomSheet>
+
+    <ContentControl x:Name="ComputerPickerHost" DataContext="{Binding ComputerPicker}" x:DataType="vm:HubPickerViewModel"
+                    Content="{Binding Picker}" IsVisible="{Binding IsOpen, FallbackValue=False}"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:HubPickerViewModel">
+          <sc:StrataBottomSheet x:Name="HubSheet" Classes="safe-area" Title="{loc:Str HubDevices}"
+                                IsOpen="{Binding IsOpen, Mode=TwoWay}">
+            <ContentControl Content="{Binding}" Margin="14,0,14,16" MaxHeight="520" HorizontalContentAlignment="Stretch">
+              <ContentControl.DataTemplates>
+                <DataTemplate DataType="vm:HubViewModel"><views:HubPickerView /></DataTemplate>
+                <DataTemplate DataType="vm:WebHubViewModel"><views:WebHubPickerView /></DataTemplate>
+              </ContentControl.DataTemplates>
+            </ContentControl>
+          </sc:StrataBottomSheet>
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
   </Panel>
 </UserControl>

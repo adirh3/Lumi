@@ -70,6 +70,11 @@ public static class TestCopilot
             });
             ClientField.SetValue(Shared, _client);
             SetState(ConnectionState.Connected);
+            ResetAccountCatalog();
+        }
+
+        internal static void ResetAccountCatalog()
+        {
             FallbackPrimaryField.SetValue(Shared, null);
             ((ModelCatalogCache)CatalogField.GetValue(Shared)!).Invalidate();
         }

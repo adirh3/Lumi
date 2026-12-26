@@ -16,7 +16,7 @@ public sealed partial class BrowserService
     // is briefly busy isn't reported as unresponsive. The loop can end up to this long after its deadline, but
     // readiness reported after the deadline is only observed: it never starts an action or completes a `wait`
     // action. Choosing a dropdown option clicks it, so that poll keeps its exact deadline.
-    private const int MinPollReplyMs = 250;
+    private const int MinPollReplyMs = 1000;
 
     private static int RemainingMs(long deadline) => (int)Math.Max(0, deadline - Environment.TickCount64);
 

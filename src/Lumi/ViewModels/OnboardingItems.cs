@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services.Onboarding;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -126,7 +127,7 @@ public sealed partial class OnboardingProjectCandidate : ObservableObject
 
     public string Name => Project.Name;
     public string Path => Project.Path;
-    public string Initial => LaunchpadProjectBadge.InitialOf(Project.Name);
+    public string Initial => ChatMark.InitialOf(Project.Name);
     public IBrush BadgeForeground { get; }
     public IBrush BadgeBackground { get; }
     public bool IsFolder => Project.Kind == DiscoveredProjectKind.Folder;

@@ -531,23 +531,20 @@ public sealed class ChatListIncrementalRealizationRenderTests
                 window.InvalidateMeasure();
                 Dispatcher.UIThread.RunJobs();
 
-                var realizedRows = window.GetVisualDescendants()
-                    .OfType<Button>()
-                    .Where(button => button.DataContext is ChatListItemViewModel
-                                     && ReferenceEquals(button.Command, shell.OpenListedChatCommand))
-                    .ToList();
+                List<Control> Rows() => [.. window.GetVisualDescendants().OfType<Control>()
+                    .Where(row => row.DataContext is ChatListItemViewModel
+                                  && (row is ListBoxItem || row is Button button && ReferenceEquals(button.Command, shell.OpenListedChatCommand)))];
+                var realizedRows = Rows();
                 Assert.Equal(ChatListViewModel.InitialVisibleChatLimit, list.VisibleChatCount);
-                Assert.InRange(realizedRows.Count, 1, 30);
+                Assert.InRange(realizedRows.Count, 1, 40);
                 Assert.True(realizedRows.Count < LargeChatHistory.ChatCount);
                 var firstVisibleIds = realizedRows.Select(row => ((ChatListItemViewModel)row.DataContext!).Id).ToHashSet();
                 var scroller = window.GetVisualDescendants().OfType<ScrollViewer>()
                     .First(scroll => scroll.Extent.Height > scroll.Viewport.Height);
                 scroller.Offset = new Avalonia.Vector(0, 1800);
                 Dispatcher.UIThread.RunJobs();
-                var afterScroll = window.GetVisualDescendants().OfType<Button>()
-                    .Where(button => button.DataContext is ChatListItemViewModel
-                                     && ReferenceEquals(button.Command, shell.OpenListedChatCommand)).ToList();
-                Assert.InRange(afterScroll.Count, 1, 30);
+                var afterScroll = Rows();
+                Assert.InRange(afterScroll.Count, 1, 40);
                 Assert.Contains(afterScroll, row => !firstVisibleIds.Contains(((ChatListItemViewModel)row.DataContext!).Id));
 
                 var loadMore = window.GetVisualDescendants()

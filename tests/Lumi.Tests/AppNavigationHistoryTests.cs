@@ -12,11 +12,14 @@ using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Capabilities;
 using Lumi.Services.Discover;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
+using StrataTheme.Controls;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -577,6 +580,201 @@ public sealed class AppNavigationHistoryTests
     });
 
     [Fact]
+    public Task Shelf_RestoresTheNewChatWithItsComposerProjectAndPendingItems() => Run(async (vm, data) =>
+    {
+        var work = data.Projects[0];
+        var personal = new Project { Name = "Personal" };
+        data.Projects.Add(personal);
+        vm.RefreshProjects();
+        Assert.True(await vm.OpenChatByIdAsync(data.Chats[1].Id));
+        vm.SwitchShelfProject(work);
+        await Settle();
+        vm.SwitchShelfProject(null);
+        await Settle();
+
+        vm.NewChatCommand.Execute(null);
+        vm.ChatVM.SelectedProjectName = personal.Name;
+        vm.ChatVM.PromptText = "Compare these";
+        var file = Path.Combine(Path.GetTempPath(), "notes.txt");
+        vm.ChatVM.AddAttachment(file);
+        var link = new StrataComposerChip("First", Value: data.Chats[0].Id.ToString());
+        vm.ChatVM.ReferencedChatChips.Add(link);
+        await Settle();
+
+        vm.SwitchShelfProject(work);
+        await Settle();
+        Assert.Same(data.Chats[1], vm.ChatVM.CurrentChat);
+        Assert.Empty(vm.ChatVM.PendingAttachments);
+        Assert.Empty(vm.ChatVM.ReferencedChatChips);
+        vm.SwitchShelfProject(null);
+        await Settle();
+        Assert.Null(vm.ChatVM.CurrentChat);
+        Assert.Null(vm.SelectedProjectFilter);
+        Assert.Equal("Compare these", vm.ChatVM.PromptText);
+        Assert.Equal(personal.Id, vm.ChatVM.GetCurrentProject()?.Id);
+        Assert.Equal(file, Assert.Single(vm.ChatVM.PendingAttachments));
+        Assert.Equal(file, Assert.Single(vm.ChatVM.PendingAttachmentItems).FilePath);
+        Assert.Equal(link.Value, Assert.IsType<StrataComposerChip>(Assert.Single(vm.ChatVM.ReferencedChatChips)).Value);
+
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Same(data.Chats[1], vm.ChatVM.CurrentChat);
+        Assert.True(await vm.TryNavigateHistoryAsync(1));
+        Assert.Equal(personal.Id, vm.ChatVM.GetCurrentProject()?.Id);
+        Assert.Equal(file, Assert.Single(vm.ChatVM.PendingAttachments));
+    });
+
+    [Fact]
+    public Task Shelf_FilterOnlySwitchLeavesTheOpenChatUnreadAndRecordsHistory() => Run(async (vm, data) =>
+    {
+        var chat = data.Chats[1];
+        Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+        await Settle();
+        vm.SwitchShelfProject(data.Projects[0]);
+        await Settle();
+        vm.MarkChatUnreadCommand.Execute(chat);
+        vm.SwitchShelfProject(null);
+        await Settle();
+
+        Assert.True(chat.HasUnreadMessages);
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(chat.ProjectId, vm.SelectedProjectFilter);
+        Assert.Same(chat, vm.ChatVM.CurrentChat);
+        Assert.True(chat.HasUnreadMessages);
+    });
+
+    [Fact]
+    public Task Shelf_FilteringBeforeSwitchingProjectsPreservesTheChatAndLoadedPage() => Run(async (vm, data) =>
+    {
+        var original = data.Chats[0];
+        original.UpdatedAt = DateTimeOffset.UnixEpoch;
+        data.Chats.AddRange(Enumerable.Range(0, 50).Select(i => new Chat { Title = $"Chat {i}" }));
+        vm.RefreshChatList();
+        Assert.DoesNotContain(original, vm.ChatGroups.SelectMany(g => g.Chats));
+        vm.LoadMoreChats();
+        Assert.True(await vm.OpenChatByIdAsync(original.Id));
+
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Read));
+        vm.SwitchShelfProject(data.Projects[0]);
+        Assert.True(await vm.OpenChatByIdAsync(data.Chats[1].Id));
+        vm.ClearChatFiltersCommand.Execute(null);
+        vm.SwitchShelfProject(null);
+        await Settle();
+
+        Assert.Same(original, vm.ChatVM.CurrentChat);
+        Assert.Contains(original, vm.ChatGroups.SelectMany(g => g.Chats));
+    });
+
+    [Fact]
+    public Task Shelf_MovingTheOpenChatIntoTheSelectedProjectShowsItImmediately() => Run(async (vm, data) =>
+    {
+        var chat = data.Chats[0];
+        var project = data.Projects[0];
+        Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Read));
+        vm.SwitchShelfProject(project);
+        Assert.Same(chat, vm.ChatVM.CurrentChat);
+        Assert.DoesNotContain(chat, vm.ChatGroups.SelectMany(g => g.Chats));
+
+        vm.ChatVM.SelectedProjectName = project.Name;
+        await Settle();
+        Assert.Equal(project.Id, chat.ProjectId);
+        Assert.Contains(chat, vm.ChatGroups.SelectMany(g => g.Chats));
+    });
+
+    [Fact]
+    public Task Shelf_OpeningAnUnreadChatKeepsItsPlaceOnTheGroupedPage() => Run(async (vm, data) =>
+    {
+        var reply = data.Chats[1];
+        reply.HasUnreadMessages = true;
+        data.Chats.AddRange(Enumerable.Range(1, 50).Select(i => new Chat
+        {
+            HasUnreadMessages = true, UpdatedAt = reply.UpdatedAt.AddMinutes(-i)
+        }));
+        vm.RefreshChatList();
+        vm.ChatListGroupByStatus = true;
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Unread));
+        Assert.True(vm.HasMoreChats);
+        Assert.Same(reply, Assert.Single(vm.ChatGroups).Chats[0]);
+
+        Assert.True(await vm.OpenChatByIdAsync(reply.Id));
+        await Settle();
+        Assert.False(reply.HasUnreadMessages);
+        Assert.Same(reply, Assert.Single(vm.ChatGroups).Chats[0]);
+        Assert.Equal(50, vm.GetChatFilterCounts().Statuses[ChatFilterStatus.Unread]);
+    });
+
+    [Fact]
+    public Task Shelf_BackRestoresFiltersAfterTheInboxRevealsTheCurrentChat() => Run(async (vm, data) =>
+    {
+        var chat = data.Chats[0];
+        Assert.True(await vm.OpenChatByIdAsync(chat.Id));
+        await Settle();
+        vm.MarkChatUnreadCommand.Execute(chat);
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Working));
+        await Settle();
+
+        await vm.OpenUnreadChatCommand.ExecuteAsync(Assert.Single(vm.UnreadChats));
+        Assert.False(vm.HasChatFilters);
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(ChatFilterStatus.Working, vm.ChatFilter.Status);
+        Assert.Same(chat, vm.ChatVM.CurrentChat);
+        Assert.True(await vm.TryNavigateHistoryAsync(1));
+        Assert.False(vm.HasChatFilters);
+    });
+
+    [Fact]
+    public Task Shelf_UnreadResultStaysUntilLeaving_AndBackRestoresTheFilter() => Run(async (vm, data) =>
+    {
+        var reply = data.Chats[1];
+        reply.HasUnreadMessages = true;
+        vm.SetChatFilter(new(Status: ChatFilterStatus.Unread));
+        await Settle();
+        Assert.True(await vm.OpenChatByIdAsync(reply.Id));
+        await Settle();
+        Assert.False(reply.HasUnreadMessages);
+        Assert.Same(reply, Assert.Single(vm.ChatGroups.SelectMany(g => g.Chats)));
+        Assert.False(vm.GetChatFilterCounts().Statuses.ContainsKey(ChatFilterStatus.Unread));
+
+        Assert.True(await vm.RevealChatAsync(data.Chats[0]));
+        await Settle();
+        Assert.False(vm.HasChatFilters);
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(reply.Id, vm.ActiveChatId);
+        Assert.Equal(ChatFilterStatus.Unread, vm.ChatFilter.Status);
+        Assert.True(vm.ShowChatFilterEmpty);
+        Assert.True(await vm.TryNavigateHistoryAsync(1));
+        Assert.False(vm.HasChatFilters);
+        Assert.Equal(data.Chats[0].Id, vm.ActiveChatId);
+    });
+
+    [Fact]
+    public Task Shelf_AnEmptyDraftDoesNotDisplaceTheProjectsMostRecentChat() => Run(async (vm, data) =>
+    {
+        var project = data.Projects[0];
+        vm.SwitchShelfProject(project);
+        Assert.Null(vm.ChatVM.CurrentChat);
+        vm.SwitchShelfProject(null);
+        Assert.True(await vm.OpenChatByIdAsync(data.Chats[0].Id));
+
+        vm.SwitchShelfProject(project);
+        await Settle();
+        Assert.Same(data.Chats[1], vm.ChatVM.CurrentChat);
+    });
+
+    [Fact]
+    public Task Shelf_FilterOnlyHistoryPreservesTheDraft() => Run(async (vm, data) =>
+    {
+        vm.ChatVM.PromptText = "Not sent";
+        vm.SwitchShelfProject(data.Projects[0]);
+        await Settle();
+        vm.SwitchShelfProject(null);
+        await Settle();
+        Assert.True(await vm.TryNavigateHistoryAsync(-1));
+        Assert.Equal(data.Projects[0].Id, vm.SelectedProjectFilter);
+        Assert.Equal("Not sent", vm.ChatVM.PromptText);
+    });
+
+    [Fact]
     public Task ProjectFilter_IsRememberedWhenTheSelectedChatDoesNotChange() => Run(async (vm, data) =>
     {
         Assert.True(await vm.OpenChatByIdAsync(data.Chats[1].Id));
@@ -793,6 +991,14 @@ public sealed class AppNavigationHistoryTests
             window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
             await Settle();
             Assert.IsType<UnreadChatEntry>(Assert.IsType<Button>(window.FocusManager?.GetFocusedElement()).CommandParameter);
+
+            window.KeyPress(Key.Tab, RawInputModifiers.Shift, PhysicalKey.None, null);
+            await Settle();
+            Assert.Same(inbox, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            await Settle();
+            Assert.Same(window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("MarkAllReadButton"), window.FocusManager?.GetFocusedElement());
 
             window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
             await Settle();

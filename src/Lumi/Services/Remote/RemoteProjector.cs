@@ -11,6 +11,9 @@ using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.Services.Capabilities;
+using Lumi.Services.Sources;
+using Lumi.UI;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
 
@@ -27,14 +30,21 @@ internal sealed record TranscriptMessageWindow(
     public bool IsLatestWindow => EndMessageIndex == TotalMessageCount;
 
     /// <summary>
-    /// Exchanges inside the window that show nothing on the page (quiet job runs), oldest first. They are
-    /// not in <see cref="Messages"/>, and the pager stepped over them without reading their messages.
+    /// Exchanges inside the window whose messages the pager stepped over without reading them, oldest first. Quiet job runs
+    /// show nothing on the page and are not in <see cref="Messages"/>; of one whose turn is known, only the wake is.
     /// </summary>
     public IReadOnlyList<HiddenExchange> HiddenExchanges { get; init; } = [];
+
+    /// <summary>The exchanges the pager read whole, less quiet job runs and the chat's newest.</summary>
+    public IReadOnlyList<WindowExchange> Exchanges { get; init; } = [];
 }
 
 /// <summary>An exchange a page steps over: positions [Start, End), and its wake (the user message at Start).</summary>
-internal sealed record HiddenExchange(int Start, int End, ChatMessage Wake);
+/// <param name="Turn">What the page shows of it, when an earlier read worked that out.</param>
+internal sealed record HiddenExchange(int Start, int End, ChatMessage Wake, FinishedTurn? Turn = null);
+
+/// <summary>An exchange a page holds: positions [Start, End), and what it counted for.</summary>
+internal sealed record WindowExchange(int Start, int End, int VisibleItems, long TextCharacters);
 
 /// <summary>
 /// Maps Lumi's in-process domain and view-model state onto the wire contract in
@@ -67,9 +77,9 @@ internal static class RemoteProjector
         settings.DefaultModelChoices = [.. main.SettingsVM.AvailableModels];
         return new RemoteSnapshot
         {
-            Capabilities = [.. RemoteProtocol.Capabilities.Server],
+            Capabilities = ServerCapabilities(dataStore),
             IsPartial = isPartial,
-            HostName = Environment.MachineName,
+            HostName = dataStore.Data.Settings.DeviceDisplayName,
             IsConnected = main.IsConnected,
             ConnectionStatus = main.ConnectionStatus,
             ActiveChatId = activeChat?.Id,
@@ -91,13 +101,64 @@ internal static class RemoteProjector
         };
     }
 
+    private static RemoteChatTag ProjectTag(ChatTag tag) =>
+        new(tag.Id, BoundRequired(tag.Name, RemoteProtocol.MobileMetadataTextLimit), tag.Color);
+
+    /// <param name="projectsFor">Counts each project's chats too, those that match this filter.</param>
+    public static RemoteChatFilterOptions BuildChatFilterOptions(DataStore store, Guid? projectId, ChatListFilter? projectsFor = null)
+    {
+        var options = new RemoteChatFilterOptions();
+        var projects = new Dictionary<Guid, (int Chats, int Shown)>();
+        var tags = store.Data.ChatTags.ToDictionary(tag => tag.Id,
+            tag => new RemoteChatTagCounts(ProjectTag(tag), []));
+        var recent = new Dictionary<Guid, DateTimeOffset>();
+        foreach (var chat in store.Data.Chats)
+        {
+            if (chat.IsCompanion)
+                continue;
+            if (chat.ProjectId is { } id)
+            {
+                if (recent.GetValueOrDefault(id) < chat.UpdatedAt)
+                    recent[id] = chat.UpdatedAt;
+                if (projectsFor is { } filter)
+                {
+                    var isShown = !chat.IsArchived && (filter == default ? chat.HasUnreadMessages : filter.Matches(chat));
+                    var counts = projects.GetValueOrDefault(id);
+                    projects[id] = (counts.Chats + 1, counts.Shown + (isShown ? 1 : 0));
+                }
+            }
+            if (chat.IsArchived || projectId.HasValue && chat.ProjectId != projectId)
+                continue;
+
+            var status = ChatListFilter.StatusOf(chat);
+            options.Statuses[status] = options.Statuses.GetValueOrDefault(status) + 1;
+            if (chat.TagId is { } tagId && tags.TryGetValue(tagId, out var tag))
+                tag.Counts[status] = tag.Counts.GetValueOrDefault(status) + 1;
+        }
+        options.Tags = [.. tags.Values.OrderBy(t => t.Tag.Name, StringComparer.CurrentCultureIgnoreCase)];
+        options.RecentProjects = [.. store.Data.Projects.OrderByDescending(p => recent.GetValueOrDefault(p.Id, p.CreatedAt))
+            .Take(8).Select(p => p.Id)];
+        if (projectsFor is not null)
+        {
+            options.Projects = store.Data.Projects.ToDictionary(p => p.Id, p =>
+            {
+                var (chats, shown) = projects.GetValueOrDefault(p.Id);
+                return new RemoteProjectCounts(chats, shown, p.IsRunning);
+            });
+        }
+        return options;
+    }
+
     public static RemoteChatPage BuildChatPage(
         DataStore dataStore,
         MainViewModel main,
         int offset,
         int limit,
         string? query,
-        Guid? projectId)
+        Guid? projectId,
+        ChatListFilter filter = default,
+        bool groupByStatus = false,
+        Guid? retained = null)
     {
         var context = ChatProjectionContext.Create(dataStore, main);
         offset = Math.Max(0, offset);
@@ -105,11 +166,12 @@ internal static class RemoteProjector
         query = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
 
         // My Lumi leads the pinned chats while it is on (off, its conversation waits out of sight, as on the PC).
-        var companionShown = dataStore.Data.Settings.MyLumi.Enabled;
+        var companionShown = dataStore.Data.Settings.MyLumi.Enabled && filter == default;
         var listed = dataStore.Data.Chats
             .Where(chat => !chat.IsCompanion || companionShown && projectId is null)
             .Where(chat => projectId is null || chat.ProjectId == projectId)
-            .Where(chat => query is null || MatchesQuery(chat, query, context))
+            // The PC keeps archived chats in a section of their own. Here, searching finds them.
+            .Where(chat => query is null ? !chat.IsArchived : filter.Matches(chat) && MatchesQuery(chat, query, context))
             .ToList();
         // The list nests sub-chats under their parents as the PC's sidebar does; search results stand alone, as the
         // PC's search lists them. Each entry carries the chat heading its family, which decides its group.
@@ -125,14 +187,11 @@ internal static class RemoteProjector
             ]
             :
             [
-                .. families.Roots
-                    .OrderByDescending(chat => chat.IsCompanion)
-                    .ThenByDescending(chat => chat.IsPinned)
-                    .ThenByDescending(families.LatestActivity)
+                .. MainViewModel.OrderedParents(families, filter, groupByStatus, retained)
                     .SelectMany(root => families.SubChatsOf(root).Prepend(root).Select(chat => (chat, root)))
             ];
         var start = Math.Min(offset, matching.Count);
-        var end = Math.Min(matching.Count, offset + limit);
+        var end = start + Math.Min(matching.Count - start, limit);
         // A family comes whole, so the phone never shows a parent without its sub-chats.
         while (end < matching.Count && !ReferenceEquals(matching[end].Chat, matching[end].Root))
             end++;
@@ -147,14 +206,27 @@ internal static class RemoteProjector
             Loc.ChatGroup_Older
         ];
         var buckets = new List<RemoteChat>?[labels.Length];
-        foreach (var entry in pageChats)
-            (buckets[GroupIndex(entry.Root)] ??= []).Add(BuildChat(entry.Chat, context));
+        var byStatus = groupByStatus && families is not null;
+        var index = 0;
+        Chat? previous = null;
+        foreach (var (chat, root) in pageChats)
+        {
+            if (previous != root)
+                index = GroupIndex(root);
+            (buckets[index] ??= []).Add(BuildChat(chat, context));
+            previous = root;
+        }
 
         var groups = new List<RemoteChatGroup>();
         for (var i = 0; i < labels.Length; i++)
         {
-            if (buckets[i] is { } chats)
-                groups.Add(new RemoteChatGroup { Label = labels[i], Chats = chats });
+            if (buckets[i] is not { } chats)
+                continue;
+            ChatFilterStatus? status = byStatus && i > 0 ? (ChatFilterStatus)(i - 1) : null;
+            groups.Add(new RemoteChatGroup
+            {
+                Label = status is { } key ? ChatListFilter.Label(key) : labels[i], Status = status, Chats = chats
+            });
         }
 
         return new RemoteChatPage
@@ -164,6 +236,9 @@ internal static class RemoteProjector
             HasMore = end < matching.Count,
             Query = query,
             ProjectId = projectId,
+            FilterVersion = context.FilterVersion,
+            Inbox = offset == 0 && query is null && projectId is null && filter == default && !groupByStatus
+                ? BuildChatInbox(main, context) : null,
             PinnedGroupLabel = Loc.ChatGroup_Pinned,
             TodayGroupLabel = Loc.ChatGroup_Today,
             Groups = groups
@@ -174,6 +249,8 @@ internal static class RemoteProjector
         {
             if (root.IsPinned || root.IsCompanion)
                 return 0;
+            if (byStatus)
+                return 1 + (int)MainViewModel.FamilyStatus(families!, root, filter, retained)!.Value;
 
             var date = (families?.LatestActivity(root) ?? root.UpdatedAt).Date;
             return date == today ? 1
@@ -183,10 +260,59 @@ internal static class RemoteProjector
         }
     }
 
+    // The drawer is open while the launchpad is not. Use the PC's existing notification list, not
+    // the phone's first page or a second subscription to all the launchpad's starters and projects.
+    private static RemoteChatInbox BuildChatInbox(MainViewModel main, ChatProjectionContext context)
+    {
+        var waiting = main.NotificationChats.Count - main.UnreadChats.Count;
+        var alsoUnread = main.NotificationChats.Take(waiting).Count(entry => entry.Chat.HasUnreadMessages);
+        return new RemoteChatInbox(waiting, waiting + main.UnreadChatCount - alsoUnread,
+            main.NotificationChats.Take(MaxLaunchpadNeedsYouChats).Select(entry =>
+            {
+                var chat = entry.Chat;
+                var title = BoundRequired(entry.Title, RemoteProtocol.MobileMetadataTextLimit);
+                var parent = chat.ParentChatId is { } parentId ? context.Parents.GetValueOrDefault(parentId) : null;
+                return new RemoteLaunchpadChat
+                {
+                    ChatId = chat.Id,
+                    Title = title,
+                    IsWaiting = entry.NeedsInput,
+                    StateLabel = entry.StateLabel,
+                    Meta = BoundRequired(entry.NeedsInput ? entry.AskHint : entry.ProjectName ?? Loc.Unread_NoProject,
+                        RemoteProtocol.MobileMetadataTextLimit),
+                    TimeLabel = entry.TimeLabel,
+                    At = ToTheMinute(entry.PendingRequest?.RequestedAt ?? chat.UpdatedAt),
+                    // Keep step activity and previews out: they would resend the inbox on every tool call.
+                    Summary = new RemoteChat
+                    {
+                        Id = chat.Id,
+                        Title = title,
+                        ProjectId = chat.ProjectId,
+                        ProjectName = BoundOptional(entry.ProjectName, RemoteProtocol.MobileMetadataTextLimit),
+                        Tag = chat.TagId is { } tagId ? context.Tags.GetValueOrDefault(tagId) : null,
+                        IsPinned = chat.IsPinned,
+                        IsCompanion = chat.IsCompanion,
+                        ParentChatId = parent?.Id,
+                        ParentChatTitle = BoundOptional(parent?.Title, RemoteProtocol.MobileMetadataTextLimit),
+                        SubChatCount = context.SubChatCounts.GetValueOrDefault(chat.Id)
+                    }
+                };
+            }).ToList())
+        {
+            RunningCount = main.RunningChatCount,
+            PausedCount = main.PausedChatCount
+        };
+    }
+
+    private static DateTimeOffset ToTheMinute(DateTimeOffset moment) =>
+        moment.AddTicks(-(moment.Ticks % TimeSpan.TicksPerMinute));
+
     private static bool MatchesQuery(Chat chat, string query, ChatProjectionContext context)
     {
         if (chat.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || (chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false))
+            || (chat.Preview?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false)
+            || chat.TagId is { } tagId && context.Tags.TryGetValue(tagId, out var tag)
+                && tag.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
@@ -219,6 +345,7 @@ internal static class RemoteProjector
             Title = chat.Title,
             ProjectId = chat.ProjectId,
             ProjectName = project?.Name,
+            Tag = chat.TagId is { } tagId ? context.Tags.GetValueOrDefault(tagId) : null,
             AgentId = chat.AgentId,
             AgentName = agent?.Name,
             AgentGlyph = agent?.IconGlyph,
@@ -226,6 +353,7 @@ internal static class RemoteProjector
             UpdatedAt = chat.UpdatedAt,
             IsPinned = chat.IsPinned,
             IsRunning = isRunning,
+            IsPaused = chat.IsPaused,
             IsSessionActive = owner?.IsSessionActive == true
                               || chat.IsSessionActive || chat.IsRunning || isRunning,
             HasUnreadMessages = chat.HasUnreadMessages,
@@ -273,6 +401,8 @@ internal static class RemoteProjector
 
     private sealed record ChatProjectionContext(
         Dictionary<Guid, Project> Projects,
+        Dictionary<Guid, RemoteChatTag> Tags,
+        string FilterVersion,
         Dictionary<Guid, LumiAgent> Agents,
         Dictionary<Guid, ChatViewModel> Owners,
         Dictionary<Guid, Chat> Parents,
@@ -290,11 +420,31 @@ internal static class RemoteProjector
             if (main.ChatVM.CurrentChat is { } current)
                 owners[current.Id] = main.ChatVM;
 
+            // An older chat can enter a filter without changing any first-page row. Ignore
+            // activity timestamps and tool progress: they must not make phones re-read a list.
+            var version = new RemoteContentHash();
+            var tags = dataStore.Data.ChatTags.ToDictionary(tag => tag.Id, ProjectTag);
+            foreach (var tag in tags.Values)
+            {
+                version.Add(tag.Id);
+                version.Add(tag.Name);
+                version.Add(tag.Color);
+            }
             var subChatCounts = new Dictionary<Guid, int>();
             foreach (var chat in dataStore.Data.Chats)
             {
                 if (chat.ParentChatId is { } parentId)
                     subChatCounts[parentId] = subChatCounts.GetValueOrDefault(parentId) + 1;
+                if (chat.IsCompanion)
+                    continue;
+                version.Add(chat.Id);
+                version.Add(chat.Title);
+                version.Add(chat.TagId);
+                version.Add(chat.ProjectId);
+                version.Add(chat.ParentChatId);
+                version.Add(chat.IsPinned);
+                version.Add(chat.IsArchived);
+                version.Add((int)ChatListFilter.StatusOf(chat));
             }
 
             var parents = new Dictionary<Guid, Chat>(subChatCounts.Count);
@@ -309,6 +459,8 @@ internal static class RemoteProjector
 
             return new ChatProjectionContext(
                 dataStore.Data.Projects.ToDictionary(static project => project.Id),
+                tags,
+                RemoteContentHash.Format(version.Value),
                 dataStore.Data.Agents.ToDictionary(static agent => agent.Id),
                 owners,
                 parents,
@@ -331,6 +483,14 @@ internal static class RemoteProjector
             return liveOwner;
         return main.ChatVM.CurrentChat?.Id == chatId ? main.ChatVM : null;
     }
+
+    internal static List<string> ServerCapabilities(DataStore store) =>
+        OffersLiveBrowser(store)
+            ? [.. RemoteProtocol.Capabilities.Server, RemoteProtocol.Capabilities.LiveBrowserV1]
+            : [.. RemoteProtocol.Capabilities.Server];
+
+    internal static bool OffersLiveBrowser(DataStore store) =>
+        OperatingSystem.IsWindows() && !store.Data.Settings.RemoteAllowInsecureLan;
 
     private static string? GetChatPreview(Chat chat, ChatViewModel? owner)
     {
@@ -424,27 +584,34 @@ internal static class RemoteProjector
 
         var isBusy = isActive ? chatVm.IsBusy : chat.IsRunning || chatVm.IsAssistantBusy(chatId);
         var isStreaming = isActive && chatVm.IsStreaming;
+        var (continuation, continuationDetail) = chatVm.DescribeContinuation(chat);
         return BoundStatus(new RemoteChatStatus
         {
             ChatId = chatId,
+            HasBrowser = OffersLiveBrowser(dataStore) && chatVm.HasBrowserService(chatId),
             IsBusy = isBusy,
+            IsPaused = chat.IsPaused,
             IsStreaming = isStreaming,
             // Only while the run works: a run decided quiet stays current until the next message, and an idle
             // frame that still said so would hide Lumi typing the reply to that message.
             IsQuietJobRun = (isBusy || isStreaming) && chatVm.IsJobRunQuiet(chat),
-            IsAwaitingInput = chat.IsAwaitingInput,
+            IsAwaitingInput = chat.IsAwaitingInput || chat.IsAwaitingApproval,
             ReplyAwaitsInput = chat.ReplyAwaitsInput,
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
                               || isActive && (chatVm.IsSessionActive || chatVm.IsBusy || chatVm.IsStreaming),
             SupportsQueuedSends = true,
             QueuedMessages = BuildQueuedMessages(chatVm.GetWaitingSends(chatId), canSteer: isActive),
+            Approvals = RemoteApprovals.Project(chatVm.GetPermissionRequests(chatId)),
             HasUnreadMessages = chat.HasUnreadMessages,
             StatusText = isActive ? chatVm.StatusText : null,
             MobileUnreadMark = chat.MobileUnreadMark,
             Model = model,
             ModelSwitch = chatVm.GetModelSwitchState(chat),
-            ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : 0,
-            ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : 0,
+            Continuation = continuation,
+            ContinuationDetail = continuationDetail,
+            Running = isActive ? RemoteHeaderProjector.Summarize(chatVm) : null,
+            ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : RemoteHeaderProjector.StoredTokens(chat),
+            ContextTokenLimit = isActive ? chatVm.ContextTokenLimit : chat.ContextTokenLimit,
             CopilotUsage = BuildCopilotUsage(dataStore, chat, model),
             PlanContent = RemoteProtocol.TruncateForMobile(
                 isActive ? chatVm.PlanContent : chat.PlanContent,
@@ -485,6 +652,7 @@ internal static class RemoteProjector
             AvailableMcps = isActive ? BuildChips(chatVm.AvailableMcpChips) : [],
             AvailableProjects = isActive ? BuildChips(chatVm.AvailableProjectChips) : [],
             HasComposerCatalogs = isActive,
+            IsWritingSuggestions = chatVm.IsWritingSuggestions(chatId),
             Suggestions = !dataStore.Data.Settings.SuggestFollowUps ? [] : isActive
                 ? new[] { chatVm.SuggestionA, chatVm.SuggestionB, chatVm.SuggestionC }
                     .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion))
@@ -529,7 +697,10 @@ internal static class RemoteProjector
                  Name = BoundRequired(chip.Name, RemoteProtocol.MobileMetadataTextLimit),
                  Glyph = BoundOptional(chip.Glyph, RemoteProtocol.MobileMetadataTextLimit),
                  Description = BoundOptional(chip.SecondaryText, RemoteProtocol.MobileMetadataTextLimit),
-                 Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit)
+                 Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit),
+                 Source = chip.SourceLabel == CapabilityOrigin.Lumi.Label
+                     ? null
+                     : BoundOptional(chip.SourceLabel, RemoteProtocol.MobileMetadataTextLimit)
              })
              .ToList();
 
@@ -579,6 +750,7 @@ internal static class RemoteProjector
     public static RemoteLibrary BuildLibrary(DataStore dataStore, bool catalogOnly = false)
     {
         var data = dataStore.Data;
+        var sources = new SourceCatalog(dataStore);
         return new RemoteLibrary
         {
             Projects = data.Projects.Select(project => new RemoteProject
@@ -608,6 +780,7 @@ internal static class RemoteProjector
                 SkillCount = agent.SkillIds.Count,
                 ToolCount = agent.ToolNames.Count
             }).ToList(),
+            CatalogMemoryCount = catalogOnly ? data.Memories.Count : null,
             Memories = catalogOnly ? [] : data.Memories.Select(memory => new RemoteMemory
             {
                 Id = memory.Id,
@@ -638,12 +811,19 @@ internal static class RemoteProjector
                         data.Chats.FirstOrDefault(chat => chat.Id == sourceChatId)?.Title,
                         RemoteProtocol.MobileMetadataTextLimit)
                     : null,
+                WatchedSources = job.Watch is { } watch ? BoundOptional(sources.Names(watch), RemoteProtocol.MobileMetadataTextLimit) : null,
                 TriggerType = BoundRequired(job.TriggerType, RemoteProtocol.MobileMetadataTextLimit),
                 ChatEventTypes = [.. job.ChatEventTypes],
                 ScheduleSummary = BoundOptional(job.UpcomingRunDisplay, RemoteProtocol.MobileMetadataTextLimit),
                 IsEnabled = job.IsEnabled,
                 LastRunStatus = BoundRequired(job.LifecycleDisplay, RemoteProtocol.MobileMetadataTextLimit),
                 NextRunAt = job.NextRunAt
+            }).ToList(),
+            Sources = catalogOnly || !NativeBrowserLogic.IsBrowserScriptAvailable ? [] : sources.Sources.Select(source =>
+            {
+                var accounts = sources.Connections.Where(connection => connection.Source == source.Id).ToArray();
+                return new RemoteSourceSummary(source.Id, source.Name, source.Host, source.HasAccounts ? accounts.Length : null,
+                    accounts.Any(account => account.NeedsSignIn));
             }).ToList()
         };
     }
@@ -763,7 +943,8 @@ internal static class RemoteProjector
                     StateLabel = state == LaunchpadChatState.Waiting ? Loc.Launchpad_StateWaiting : Loc.Launchpad_StateReply,
                     Meta = BoundRequired(projectName.Length > 0 && preview.Length > 0 ? projectName + " · " + preview : projectName + preview,
                         RemoteProtocol.MobileMetadataTextLimit),
-                    TimeLabel = LibraryViewModel.FormatRelativeTime(chat.UpdatedAt)
+                    TimeLabel = LibraryViewModel.FormatRelativeTime(chat.UpdatedAt),
+                    At = ToTheMinute(chat.UpdatedAt)
                 };
             }).ToList()
         };
@@ -817,7 +998,7 @@ internal static class RemoteProjector
             Id = choice.Pin is { } pin ? pin.Id.ToString("N") : $"{spec.ProjectId:N}:{spec.AgentId:N}:{spec.UseWorktree}:{spec.ModelId}:{spec.Effort}",
             Title = BoundRequired(choice.Title, RemoteProtocol.MobileMetadataTextLimit),
             Description = BoundRequired(choice.Meta, RemoteProtocol.MobileMetadataTextLimit),
-            Glyph = project is not null ? LaunchpadProjectBadge.InitialOf(project.Name) : agent?.IconGlyph ?? "✦",
+            Glyph = project is not null ? ChatMark.InitialOf(project.Name) : agent?.IconGlyph ?? "✦",
             ProjectId = spec.ProjectId,
             ProjectName = project?.Name,
             AgentId = spec.AgentId,
@@ -974,7 +1155,8 @@ internal static class RemoteProjector
         bool compact = false,
         string? workingDirectory = null,
         IReadOnlyList<ChatMessage>? activitySourceMessages = null,
-        IReadOnlySet<string>? runningBackgroundToolCallIds = null)
+        IReadOnlySet<string>? runningBackgroundToolCallIds = null,
+        RemoteWorkCards? workCards = null)
         => BuildTranscript(
             chat,
             new TranscriptMessageWindow(messages, 0, messages.Count, messages.Count),
@@ -986,7 +1168,8 @@ internal static class RemoteProjector
             compact,
             workingDirectory,
             activitySourceMessages ?? messages,
-            runningBackgroundToolCallIds);
+            runningBackgroundToolCallIds,
+            workCards: workCards);
 
     public static RemoteTranscript BuildTranscript(
         Chat chat,
@@ -1002,7 +1185,9 @@ internal static class RemoteProjector
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
         IReadOnlySet<string>? authorizedImagePaths = null,
         IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
-        bool startsInQuietJobRun = false)
+        bool startsInQuietJobRun = false,
+        RemoteWorkCards? workCards = null,
+        RemoteFinishedTurns.Reading? finished = null)
     {
         var transcript = new RemoteTranscript
         {
@@ -1048,11 +1233,13 @@ internal static class RemoteProjector
             if (!compact || compactActivity is not null)
                 return;
 
-            compactActivity = BuildCompactActivityForMessage(
-                compactSource,
-                message.Id,
-                workingDirectory,
-                runningBackgroundToolCallIds);
+            compactActivity = workCards is not null
+                ? RemoteWorkCards.PlaceFor(message)
+                : BuildCompactActivityForMessage(
+                    compactSource,
+                    message.Id,
+                    workingDirectory,
+                    runningBackgroundToolCallIds);
             if (compactActivity is null)
                 return;
 
@@ -1060,6 +1247,7 @@ internal static class RemoteProjector
         }
 
         var inQuietJobRun = startsInQuietJobRun;
+        var shownSkills = new ShownSkills();
         foreach (var message in window.Messages)
         {
             // A quiet job run shows at most as its job's status row, as on the desktop (JobRunVisibility).
@@ -1077,6 +1265,7 @@ internal static class RemoteProjector
                     row.Timestamp = jobRow.At;
                     row.JobRunStatus = jobRow.Status ?? "";
                     row.JobRunChecking = jobRow.IsPending ? true : null;
+                    row.JobRunCount = jobRow.RunCount > 1 ? jobRow.RunCount : null;
                     turn.Items.Add(row);
                 }
 
@@ -1086,6 +1275,7 @@ internal static class RemoteProjector
             if (!IsCompactTechnicalMessage(message))
                 compactActivity = null;
 
+            var skills = shownSkills.Take(message);
             switch (message.Role)
             {
                 case "user":
@@ -1094,14 +1284,18 @@ internal static class RemoteProjector
                     transcript.Turns.Add(turn);
                     toolGroup = null;
                     compactActivity = null;
-                    turn.Items.Add(BuildUserItem(message));
+                    var said = BuildUserItem(message);
+                    said.Skills = skills;
+                    turn.Items.Add(said);
                     break;
 
                 case "assistant" when !string.IsNullOrWhiteSpace(message.Content):
                     toolGroup = null;
-                    EnsureTurn().Items.Add(BuildAssistantItem(
+                    var answered = BuildAssistantItem(
                         message,
-                        imagePaths));
+                        imagePaths);
+                    answered.Skills = skills;
+                    EnsureTurn().Items.Add(answered);
                     break;
 
                 case "reasoning":
@@ -1121,21 +1315,23 @@ internal static class RemoteProjector
                         Text = RemoteProtocol.TruncateForMobile(
                             message.Content,
                             RemoteProtocol.MobileAssistantTextLimit),
-                        Timestamp = message.Timestamp
+                        Timestamp = message.Timestamp,
+                        // As the PC's own card: only where the chat ended, and only what trying again may get past.
+                        CanRetry = window.IsLatestWindow && ReferenceEquals(message, window.Messages[^1])
+                                   && !status.IsBusy && !status.IsStreaming
+                                   && CopilotService.ClassifyPersistedSendFailure(message.FailureDisposition, message.Content).Recoverable
                     });
                     break;
 
                 case "tool":
-                    if (!compact
-                        && !showToolCalls
-                        && !IsQuestion(message)
-                        && !IsAnnouncedFile(message))
+                    if (IsUnboundInput(message)
+                        || !compact && !showToolCalls && !IsInputCard(message) && !IsAnnouncedFile(message))
                     {
                         toolGroup = null;
                         break;
                     }
 
-                    if (compact && !IsQuestion(message) && !IsAnnouncedFile(message))
+                    if (compact && !IsInputCard(message) && !IsAnnouncedFile(message))
                     {
                         EnsureCompactActivity(message);
                         toolGroup = null;
@@ -1173,15 +1369,27 @@ internal static class RemoteProjector
 
         if (compact)
             ProjectCompletedWork(transcript, compactSource, runningBackgroundToolCallIds);
+        if (compact && workCards is not null)
+            workCards.Apply(transcript, compactSource, workingDirectory, runningBackgroundToolCallIds);
+        foreach (var exchange in window.HiddenExchanges)
+        {
+            var wakeId = exchange.Wake.Id.ToString("N");
+            if (exchange.Turn is { } known && transcript.Turns.FindIndex(shown => shown.Items is [var first, ..] && first.Id == wakeId) is >= 0 and var place)
+            {
+                var worked = known.ToTurn();
+                worked.Id = transcript.Turns[place].Id;
+                transcript.Turns[place] = worked;
+            }
+        }
 
         // The plan is chat-level state, not a transcript row. Appending it to the last turn pinned a
         // full-size card to the bottom of every refresh, which pushed the actual conversation up and
         // re-rendered the whole plan on every token. It travels on RemoteChatStatus.PlanContent
         // instead, where the phone can show it on demand.
 
-        return EnforceTranscriptWireLimit(
-            BoundTranscript(transcript),
-            compact ? compactSource : null);
+        BoundTranscript(transcript);
+        finished?.Keep(window, transcript);
+        return EnforceTranscriptWireLimit(transcript, compact ? compactSource : null);
     }
 
     /// <summary>
@@ -1198,7 +1406,7 @@ internal static class RemoteProjector
         return (start, messages[start]);
     }
 
-    // The window's messages: [start, end) less the hidden exchanges, which are given newest first.
+    // The window's messages: [start, end) less the hidden exchanges, which are given newest first. One that shows is there with its wake.
     private static TranscriptMessageWindow WindowExcept(
         IReadOnlyList<ChatMessage> messages,
         int start,
@@ -1213,6 +1421,8 @@ internal static class RemoteProjector
         {
             if (next < hidden.Count && hidden[next].Start == index)
             {
+                if (hidden[next].Turn is not null)
+                    selected.Add(hidden[next].Wake);
                 index = hidden[next++].End - 1;
                 continue;
             }
@@ -1297,10 +1507,23 @@ internal static class RemoteProjector
             => Services.MyLumi.CompanionText.ShownText(message) is not null,
         "tool" => message.ToolName == "manage_chats" && message.LinkedChatId is not null
                   || IsAnnouncedFile(message) && message.ToolStatus == "Completed"
-                  || IsQuestion(message) || message.ToolName == "ask_input",
+                  || IsInputCard(message),
         "error" => true,
         _ => false,
     };
+
+    /// <summary>The cards in My Lumi's transcript that open a chat it started or handed work to.</summary>
+    internal static List<RemoteTranscriptItem> LinkedChatCards(RemoteTranscript transcript) =>
+        transcript.Turns.SelectMany(static turn => turn.Items)
+            .Where(static item => item is { Kind: RemoteProtocol.ItemKinds.Chat, LinkedChatId: not null })
+            .ToList();
+
+    /// <summary>A card shows its chat as it stands now, not as it was when the card was made.</summary>
+    internal static void ShowLinkedChat(RemoteTranscriptItem card, Chat chat)
+    {
+        card.Label = chat.Title;
+        card.LinkedChatState = chat.ListState.ToString();
+    }
 
     /// <summary>
     /// My Lumi as the phone shows it, a chat of bubbles: the user's messages (not the cues Lumi gets in their
@@ -1383,7 +1606,7 @@ internal static class RemoteProjector
 
                 // A file Lumi shared: a message of its own with the file. A question or a form it asks shows as itself.
                 case "tool" when IsAnnouncedFile(message) && message.ToolStatus == "Completed":
-                case "tool" when IsQuestion(message) || message.ToolName == "ask_input":
+                case "tool" when IsInputCard(message):
                 {
                     RemoteTranscriptItem? group = null;
                     AppendToolLike(EnsureTurn(), message, ref group, runningBackgroundToolCallIds);
@@ -1458,12 +1681,8 @@ internal static class RemoteProjector
         for (var index = start; index < end; index++)
         {
             var message = messages[index];
-            if (message.Role == "tool"
-                && !IsQuestion(message)
-                && !IsAnnouncedFile(message))
-            {
+            if (message.Role == "tool" && IsCompactTechnicalMessage(message))
                 technicalMessages.Add(message);
-            }
         }
 
         var toolMessages = technicalMessages
@@ -1568,7 +1787,12 @@ internal static class RemoteProjector
         message.ToolCallId is { Length: > 0 } toolCallId
         && runningBackgroundToolCallIds?.Contains(toolCallId) == true
             ? "InProgress"
-            : message.ToolStatus ?? "Completed";
+            : message.ToolStatus switch
+            {
+                "Interrupted" or "Idle" or "Unknown" => "Stopped",
+                { } status => status,
+                _ => "Completed",
+            };
 
     private static string AggregateActivityStatus(IEnumerable<string> statuses)
     {
@@ -1577,6 +1801,12 @@ internal static class RemoteProjector
             result = MergeActivityStatus(result, status);
         return result;
     }
+
+    /// <summary>Where the work and answer around a message (its id in "N" form) start and end. Null when it isn't there.</summary>
+    internal static (int Start, int End)? FindTurn(IReadOnlyList<ChatMessage> messages, string messageId) =>
+        Guid.TryParseExact(messageId, "N", out var id) && TryFindLogicalTurn(messages, id, out var start, out var end)
+            ? (start, end)
+            : null;
 
     private static bool TryFindLogicalTurn(
         IReadOnlyList<ChatMessage> messages,
@@ -1730,6 +1960,8 @@ internal static class RemoteProjector
         for (var index = start; index < end; index++)
         {
             var message = messages[index];
+            if (IsUnboundInput(message))
+                continue;
             if (message.IsStreaming
                 || message.Role == "tool"
                 && ProjectedToolStatus(message, runningBackgroundToolCallIds) is "InProgress" or "Stopped")
@@ -1746,7 +1978,7 @@ internal static class RemoteProjector
             };
             if (index > answerIndex && !completedFileNotification && message.Role != "reasoning"
                 && (IsCompactTechnicalMessage(message) || message.Role == "error"
-                    || message.Role == "tool" && IsQuestion(message)
+                    || message.Role == "tool" && IsInputCard(message)
                     || message.Role == "assistant" && !string.IsNullOrWhiteSpace(message.Content)))
             {
                 return -1;
@@ -1828,7 +2060,8 @@ internal static class RemoteProjector
         int textBudgetCharacters = RemoteProtocol.CompactTranscriptWindowTextBudgetCharacters,
         RemoteChatStatus? latestStatus = null,
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
-        IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null)
+        IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
+        RemoteFinishedTurns.Reading? finished = null)
     {
         ArgumentNullException.ThrowIfNull(messages);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxVisibleItems, 1);
@@ -1845,12 +2078,16 @@ internal static class RemoteProjector
         var visibleItemCount = 0;
         long visibleTextCharacters = 0;
         var hidden = new List<HiddenExchange>();
+        var exchanges = new List<WindowExchange>();
+        var knowsAny = finished?.HasAny == true;
         var admitted = false;
 
         while (start > 0)
         {
-            // A long silent watch is stepped over unread, through the source's exchange index once one shows up.
-            var (turnStart, wake) = PreviousExchange(messages, start, hidden.Count > 0);
+            // A long silent watch is stepped over unread, through the source's exchange index once one shows up. So is an
+            // exchange an earlier read worked out.
+            var (turnStart, wake) = PreviousExchange(messages, start, hidden.Count > 0 || knowsAny);
+            FinishedTurn? known = null;
             var remainingTextBudget = Math.Max(
                 0,
                 textBudgetCharacters - visibleTextCharacters);
@@ -1863,6 +2100,11 @@ internal static class RemoteProjector
                 turnCost = jobRunRows is null || jobRunRows.ContainsKey(wake.Id)
                     ? (1, wake.JobRun?.Status?.Length ?? 0)
                     : (0, 0);
+            }
+            else if (knowsAny && start < total && finished!.Find(wake.Id, start - turnStart) is { } found)
+            {
+                known = found;
+                turnCost = (found.VisibleItems, found.TextCharacters);
             }
             else
             {
@@ -1895,6 +2137,11 @@ internal static class RemoteProjector
                 hidden.Add(new HiddenExchange(turnStart, start, wake));
             else
                 admitted = true;
+            if (known is not null)
+                hidden.Add(new HiddenExchange(turnStart, start, known.ToWake(wake.Id), known));
+            // Text past the budget wasn't counted to its end.
+            else if (!quiet && start < total && turnCost.TextCharacters <= remainingTextBudget)
+                exchanges.Add(new WindowExchange(turnStart, start, turnCost.VisibleItems, turnCost.TextCharacters));
             start = turnStart;
             visibleItemCount += turnCost.VisibleItems;
             visibleTextCharacters += turnCost.TextCharacters;
@@ -1919,7 +2166,7 @@ internal static class RemoteProjector
 
             hasActivityAnchor = false;
             return true;
-        });
+        }) with { Exchanges = exchanges };
     }
 
     private static int FindCompactTurnStart(
@@ -1990,7 +2237,7 @@ internal static class RemoteProjector
         {
             "user" or "error" => true,
             "assistant" => !string.IsNullOrWhiteSpace(message.Content),
-            "tool" => IsQuestion(message) || IsAnnouncedFile(message),
+            "tool" => IsInputCard(message) || IsAnnouncedFile(message),
             "reasoning" => false,
             _ => !string.IsNullOrWhiteSpace(message.Content)
         };
@@ -2027,7 +2274,7 @@ internal static class RemoteProjector
                 Add(message.Content);
                 break;
 
-            case "tool" when IsQuestion(message):
+            case "tool" when IsInputCard(message):
                 Add(message.QuestionText ?? message.Content);
                 Add(message.QuestionOptions);
                 Add(message.ToolOutput);
@@ -2056,11 +2303,14 @@ internal static class RemoteProjector
     private static bool IsCompactTechnicalMessage(ChatMessage message) =>
         message.Role == "reasoning"
         || message.Role == "tool"
-           && !IsQuestion(message)
+           && message.ToolName is not ("ask_question" or "ask_input")
            && !IsAnnouncedFile(message);
 
     private static long EstimateTranscriptTextCharacters(ChatMessage message, long stopAfter)
     {
+        if (IsUnboundInput(message))
+            return 0;
+
         long total = 0;
         if (Add(message.Content)
             || Add(message.ToolOutput)
@@ -2094,8 +2344,13 @@ internal static class RemoteProjector
 
     private static int TextLength(string? value) => value?.Length ?? 0;
 
-    private static bool IsQuestion(ChatMessage message) =>
-        !string.IsNullOrWhiteSpace(message.QuestionId) || message.ToolName == "ask_question";
+    private static bool IsInputCard(ChatMessage message) =>
+        TranscriptBuilder.IsQuestionCard(message)
+        || message is { ToolName: "ask_input", InputKind: not null, InputDefinition: not null };
+
+    // The SDK start can arrive before the native card. Its raw arguments are not an activity step.
+    private static bool IsUnboundInput(ChatMessage message) =>
+        message is { Role: "tool", ToolName: "ask_question" or "ask_input" } && !IsInputCard(message);
 
     private static bool IsAnnouncedFile(ChatMessage message) =>
         string.Equals(message.ToolName, "announce_file", StringComparison.OrdinalIgnoreCase);
@@ -2122,34 +2377,39 @@ internal static class RemoteProjector
                 {
                     Kind = kind, Definition = definition,
                     StateJson = message.InputAnswer ?? message.InteractionStates?.Values.FirstOrDefault(),
-                    Status = message.InputCanceled ? "Canceled" : message.InputAnswer is not null ? "Submitted"
-                        : message.ToolStatus == "InProgress" ? "Waiting" : "Expired"
+                    Status = InputRequestItem.StatusOf(message)
                 }
             });
             return;
         }
-        if (IsQuestion(message))
+        if (TranscriptBuilder.IsQuestionCard(message))
         {
             toolGroup = null;
+            var stored = TranscriptBuilder.ReadStoredQuestion(message);
+            var text = stored.Question;
+            if (text.Length == 0 && !message.Content.AsSpan().TrimStart().StartsWith("{"))
+                text = message.Content;
+            var question = new RemoteQuestion
+            {
+                QuestionId = stored.Id,
+                Text = RemoteProtocol.TruncateForMobile(text, RemoteProtocol.MobileQuestionTextLimit) ?? "",
+                Options = ParseOptions(message.QuestionOptions),
+                AllowFreeText = message.QuestionAllowFreeText ?? true,
+                AllowMultiSelect = message.QuestionAllowMultiSelect ?? false,
+                IsAnswered = stored.IsAnswered,
+                Answer = stored.IsAnswered
+                    ? RemoteProtocol.TruncateForMobile(message.ToolOutput, RemoteProtocol.MobileQuestionAnswerLimit)
+                    : null
+            };
+            if (string.IsNullOrWhiteSpace(message.QuestionId))
+                ReadLegacyQuestionOptions(message.Content, question);
             turn.Items.Add(new RemoteTranscriptItem
             {
                 Id = message.Id.ToString("N"),
                 Kind = RemoteProtocol.ItemKinds.Question,
                 Timestamp = message.Timestamp,
-                Question = new RemoteQuestion
-                {
-                    QuestionId = message.QuestionId ?? message.Id.ToString("N"),
-                    Text = RemoteProtocol.TruncateForMobile(
-                               message.QuestionText ?? message.Content,
-                               RemoteProtocol.MobileQuestionTextLimit) ?? "",
-                    Options = ParseOptions(message.QuestionOptions),
-                    AllowFreeText = message.QuestionAllowFreeText ?? true,
-                    AllowMultiSelect = message.QuestionAllowMultiSelect ?? false,
-                    IsAnswered = !string.IsNullOrWhiteSpace(message.ToolOutput),
-                    Answer = RemoteProtocol.TruncateForMobile(
-                        message.ToolOutput,
-                        RemoteProtocol.MobileQuestionAnswerLimit)
-                }
+                Status = stored.IsExpired ? "Expired" : null,
+                Question = question
             });
             return;
         }
@@ -2179,7 +2439,8 @@ internal static class RemoteProjector
                             Path = "",
                             FileName = SafeFileName(path!),
                             Extension = SafeExtension(path!),
-                            MessageId = message.Id
+                            MessageId = message.Id,
+                            SizeText = SizeOf(path!)
                         }
                     ]
                 });
@@ -2242,13 +2503,8 @@ internal static class RemoteProjector
         for (var index = start; index < end; index++)
         {
             var candidate = messages[index];
-            if (candidate.Role == "reasoning"
-                || candidate.Role == "tool"
-                   && !IsQuestion(candidate)
-                   && !IsAnnouncedFile(candidate))
-            {
+            if (IsCompactTechnicalMessage(candidate))
                 technicalMessages.Add(candidate);
-            }
         }
 
         if (technicalMessages.Count == 0)
@@ -2420,10 +2676,7 @@ internal static class RemoteProjector
                 message.ToolOutput,
                 RemoteProtocol.MobileToolOutputLimit),
             Category = ClassifyActivityCategory(toolName, message.Content),
-            Status = message.ToolCallId is { Length: > 0 } toolCallId
-                     && runningBackgroundToolCallIds?.Contains(toolCallId) == true
-                ? "InProgress"
-                : message.ToolStatus ?? "Completed",
+            Status = ProjectedToolStatus(message, runningBackgroundToolCallIds),
             DurationMs = message.ToolDurationMs
         };
     }
@@ -2548,11 +2801,25 @@ internal static class RemoteProjector
                || command.Contains(" verify", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<RemoteFileChange> BuildFileChanges(
+    internal static List<RemoteFileChange> BuildFileChanges(
+        IReadOnlyList<ChatMessage> messages,
+        string? workingDirectory) =>
+        CollectFileChanges(messages, workingDirectory).Select(static file => file.Change).ToList();
+
+    /// <param name="IsCreated">Its diff is that of a new file.</param>
+    /// <param name="Edits">What each edit took out and put in. None for a file that changed without Lumi's editing tools.</param>
+    internal sealed record ChangedFile(
+        RemoteFileChange Change,
+        string FullPath,
+        bool IsCreated,
+        List<(string? OldText, string? NewText)> Edits);
+
+    /// <summary>The files of <see cref="BuildFileChanges"/>, in its order, with what was done to each.</summary>
+    internal static List<ChangedFile> CollectFileChanges(
         IReadOnlyList<ChatMessage> messages,
         string? workingDirectory)
     {
-        var changes = new List<RemoteFileChange>();
+        var changes = new List<ChangedFile>();
         var indexes = new Dictionary<string, int>(
             OperatingSystem.IsWindows()
                 ? StringComparer.OrdinalIgnoreCase
@@ -2574,7 +2841,7 @@ internal static class RemoteProjector
                            ?? ToolDisplayHelper.ExtractJsonField(message.Content, "path");
                 var operation = NormalizeFileOperation(
                     ToolDisplayHelper.ExtractJsonField(message.Content, "operation"));
-                AddFileChange(path, operation, 0, 0, authoritative: true);
+                AddFileChange(path, operation, isCreated: operation == "Created", authoritative: true);
                 continue;
             }
 
@@ -2583,9 +2850,7 @@ internal static class RemoteProjector
                 AddFileChange(
                     ToolDisplayHelper.ExtractJsonField(message.Content, "filePath")
                     ?? ToolDisplayHelper.ExtractJsonField(message.Content, "path"),
-                    "Deleted",
-                    0,
-                    0);
+                    "Deleted");
                 continue;
             }
 
@@ -2603,8 +2868,8 @@ internal static class RemoteProjector
                 AddFileChange(
                     diff.FilePath,
                     operation,
-                    CountLines(diff.NewText),
-                    CountLines(diff.OldText));
+                    (diff.OldText, diff.NewText),
+                    TranscriptBuilder.IsCreateDiff(toolName, diff.OldText));
             }
         }
 
@@ -2613,8 +2878,8 @@ internal static class RemoteProjector
         void AddFileChange(
             string? rawPath,
             string operation,
-            int linesAdded,
-            int linesRemoved,
+            (string? OldText, string? NewText)? edit = null,
+            bool isCreated = false,
             bool authoritative = false)
         {
             if (string.IsNullOrWhiteSpace(rawPath))
@@ -2627,29 +2892,33 @@ internal static class RemoteProjector
 
             if (indexes.TryGetValue(canonicalPath, out var existingIndex))
             {
-                var existing = changes[existingIndex];
-                if (authoritative)
-                {
-                    existing.Operation = operation;
-                }
-                else
-                {
-                    existing.Operation = MergeFileOperation(existing.Operation, operation);
-                }
-                existing.LinesAdded += linesAdded;
-                existing.LinesRemoved += linesRemoved;
-                return;
+                var existing = changes[existingIndex].Change;
+                existing.Operation = authoritative ? operation : MergeFileOperation(existing.Operation, operation);
+            }
+            else
+            {
+                existingIndex = indexes[canonicalPath] = changes.Count;
+                changes.Add(new ChangedFile(
+                    new RemoteFileChange
+                    {
+                        Path = displayPath,
+                        FileName = SafeFileName(displayPath),
+                        Operation = operation,
+                    },
+                    canonicalPath,
+                    isCreated,
+                    []));
             }
 
-            indexes[canonicalPath] = changes.Count;
-            changes.Add(new RemoteFileChange
-            {
-                Path = displayPath,
-                FileName = SafeFileName(displayPath),
-                Operation = operation,
-                LinesAdded = linesAdded,
-                LinesRemoved = linesRemoved
-            });
+            if (edit is not { } made)
+                return;
+            // As on the desktop, its first edit says whether it is a new file.
+            var file = changes[existingIndex];
+            if (file.Edits.Count == 0)
+                changes[existingIndex] = file = file with { IsCreated = isCreated };
+            file.Edits.Add(made);
+            file.Change.LinesAdded += CountLines(made.NewText);
+            file.Change.LinesRemoved += CountLines(made.OldText);
         }
     }
 
@@ -2674,7 +2943,7 @@ internal static class RemoteProjector
             _ => "Modified"
         };
 
-    private static string BuildDisplayFileChangePath(string rawPath, string? workingDirectory)
+    internal static string BuildDisplayFileChangePath(string rawPath, string? workingDirectory)
     {
         var path = rawPath.Trim();
         try
@@ -2754,6 +3023,7 @@ internal static class RemoteProjector
             Timestamp = message.Timestamp,
             QuoteAuthor = message.ReplyTo is { } reply ? reply.Author ?? Loc.Author_Lumi : null,
             QuoteText = message.ReplyTo is { } quoted ? MessageReplyFormatter.BuildPreview(quoted) : null,
+            QuoteMessageId = message.ReplyTo?.MessageId,
             Comments = comments is { Count: > 0 } ? comments : null,
             HasOnlyComments = hasOnlyComments,
             InteractionReceipt = message.InteractionReceipt is { } receipt ? new RemoteInteractionReceipt
@@ -2769,6 +3039,10 @@ internal static class RemoteProjector
             CanSendNow = message.SteerDelivery == MessageSteerState.Steering
                          || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
             Attachments = attachments,
+            ReferencedChats = message.ReferencedChats is { Count: > 0 } chats
+                ? chats.Select(static chat => new RemoteChatLink(
+                    chat.ChatId, BoundRequired(chat.Title, RemoteProtocol.MobileTranscriptTitleLimit))).ToList()
+                : null,
             RunOptions = FormatRunOptionsOrNull(message.RunOptions)
         };
     }
@@ -2845,6 +3119,8 @@ internal static class RemoteProjector
         {
             turn.Id = BoundRequired(turn.Id, RemoteProtocol.MobileIdentifierLimit);
             turn.FinalAnswerId = BoundOptional(turn.FinalAnswerId, RemoteProtocol.MobileIdentifierLimit);
+            if (turn.FileChanges is not null)
+                turn.FileChanges = BoundFileChanges(turn.FileChanges);
             foreach (var item in turn.Items)
             {
                 item.Id = BoundRequired(item.Id, RemoteProtocol.MobileIdentifierLimit);
@@ -2941,14 +3217,19 @@ internal static class RemoteProjector
         transcript.Status = new RemoteChatStatus
         {
             ChatId = transcript.Status.ChatId,
+            HasBrowser = transcript.Status.HasBrowser,
             IsBusy = transcript.Status.IsBusy,
+            IsPaused = transcript.Status.IsPaused,
             IsStreaming = transcript.Status.IsStreaming,
             IsQuietJobRun = transcript.Status.IsQuietJobRun,
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
             ReplyAwaitsInput = transcript.Status.ReplyAwaitsInput,
             IsSessionActive = transcript.Status.IsSessionActive,
+            Continuation = transcript.Status.Continuation,
+            Running = transcript.Status.Running,
             SupportsQueuedSends = transcript.Status.SupportsQueuedSends,
             QueuedMessages = transcript.Status.QueuedMessages,
+            Approvals = transcript.Status.Approvals,
             HasUnreadMessages = transcript.Status.HasUnreadMessages,
             MobileUnreadMark = transcript.Status.MobileUnreadMark,
             ContextCurrentTokens = transcript.Status.ContextCurrentTokens,
@@ -3123,6 +3404,9 @@ internal static class RemoteProjector
                     }
                 }
 
+                foreach (var card in item.Cards ?? [])
+                    CompactWorkCard(card, minimumLength, ref changed);
+
                 if (item.FileChanges is { } fileChanges)
                 {
                     foreach (var fileChange in fileChanges)
@@ -3162,20 +3446,7 @@ internal static class RemoteProjector
                 }
 
                 if (item.Sources is { } sources)
-                {
-                    foreach (var source in sources)
-                    {
-                        source.Title = CompactRequired(
-                            source.Title,
-                            minimumLength,
-                            ref changed);
-                        source.Snippet = CompactOptional(
-                            source.Snippet,
-                            minimumLength,
-                            ref changed);
-                        source.Url = CompactOptional(source.Url, minimumLength, ref changed);
-                    }
-                }
+                    CompactSources(sources, minimumLength, ref changed);
 
                 if (item.Question is { } question)
                 {
@@ -3201,6 +3472,25 @@ internal static class RemoteProjector
         }
 
         return changed;
+    }
+
+    private static void CompactWorkCard(RemoteWorkCard card, int minimumLength, ref bool changed)
+    {
+        card.Label = CompactOptional(card.Label, minimumLength, ref changed);
+        card.Meta = CompactOptional(card.Meta, minimumLength, ref changed);
+        foreach (var step in card.Steps ?? [])
+        {
+            step.Name = CompactOptional(step.Name, minimumLength, ref changed);
+            step.Detail = CompactOptional(step.Detail, minimumLength, ref changed);
+            step.Parameters = CompactOptional(step.Parameters, minimumLength, ref changed);
+            step.Result = CompactOptional(step.Result, minimumLength, ref changed);
+            step.Command = CompactOptional(step.Command, minimumLength, ref changed);
+        }
+
+        foreach (var planned in card.Plan ?? [])
+            planned.Title = CompactRequired(planned.Title, minimumLength, ref changed);
+        foreach (var agent in card.Agents ?? [])
+            agent.Title = CompactRequired(agent.Title, minimumLength, ref changed);
     }
 
     private static RemoteChatStatus CompactStatus(
@@ -3261,14 +3551,20 @@ internal static class RemoteProjector
         new()
         {
             ChatId = status.ChatId,
+            HasBrowser = status.HasBrowser,
             IsBusy = status.IsBusy,
+            IsPaused = status.IsPaused,
             IsStreaming = status.IsStreaming,
             IsQuietJobRun = status.IsQuietJobRun,
             IsAwaitingInput = status.IsAwaitingInput,
             ReplyAwaitsInput = status.ReplyAwaitsInput,
             IsSessionActive = status.IsSessionActive,
+            Continuation = status.Continuation,
+            ContinuationDetail = BoundOptional(status.ContinuationDetail, RemoteProtocol.MobileStatusTextLimit),
+            Running = status.Running,
             SupportsQueuedSends = status.SupportsQueuedSends,
             QueuedMessages = BoundQueuedMessages(status.QueuedMessages),
+            Approvals = status.Approvals,
             HasUnreadMessages = status.HasUnreadMessages,
             MobileUnreadMark = status.MobileUnreadMark,
             StatusText = BoundOptional(status.StatusText, RemoteProtocol.MobileStatusTextLimit),
@@ -3280,6 +3576,7 @@ internal static class RemoteProjector
             PlanContent = BoundOptional(status.PlanContent, RemoteProtocol.MobilePlanTextLimit),
             IsPlanOmitted = status.IsPlanOmitted,
             DetailsVersion = status.DetailsVersion,
+            IsWritingSuggestions = status.IsWritingSuggestions,
             Suggestions = BoundStrings(
                 status.Suggestions,
                 RemoteProtocol.MobileMetadataTextLimit),
@@ -3335,7 +3632,8 @@ internal static class RemoteProjector
                 Name = BoundRequired(chip.Name, RemoteProtocol.MobileMetadataTextLimit),
                 Glyph = BoundOptional(chip.Glyph, RemoteProtocol.MobileStatusValueLimit),
                 Description = BoundOptional(chip.Description, RemoteProtocol.MobileMetadataTextLimit),
-                Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit)
+                Value = BoundOptional(chip.Value, RemoteProtocol.MobileIdentifierLimit),
+                Source = BoundOptional(chip.Source, RemoteProtocol.MobileMetadataTextLimit)
             })
             .ToList();
 
@@ -3484,7 +3782,8 @@ internal static class RemoteProjector
                 FileName = entry.DisplayName ?? SafeFileName(path),
                 Extension = SafeExtension(path),
                 MessageId = canPreview ? message.Id : null,
-                AttachmentIndex = canPreview ? index : null
+                AttachmentIndex = canPreview ? index : null,
+                SizeText = SizeOf(path)
             });
         }
 
@@ -3520,7 +3819,8 @@ internal static class RemoteProjector
                     attachment.Extension,
                     RemoteProtocol.MobileFileExtensionLimit),
                 MessageId = attachment.MessageId,
-                AttachmentIndex = attachment.AttachmentIndex
+                AttachmentIndex = attachment.AttachmentIndex,
+                SizeText = attachment.SizeText
             });
         }
 
@@ -3528,6 +3828,25 @@ internal static class RemoteProjector
             bounded.Add(OmittedAttachment(attachments.Count - retainedCount));
 
         return bounded;
+    }
+
+    /// <summary>
+    /// A local file's size, for its chip; empty for one that is gone, as on the desktop. Not asked of a network path,
+    /// which could keep the phone waiting.
+    /// </summary>
+    private static string? SizeOf(string path)
+    {
+        if (!RemoteAttachmentFiles.TryResolveLocalPath(path, out var local))
+            return null;
+        try
+        {
+            var file = new FileInfo(local);
+            return file.Exists ? ToolDisplayHelper.FormatFileSize(file.Length) : "";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return null;
+        }
     }
 
     private static RemoteAttachment OmittedAttachment(int omitted) =>
@@ -3568,6 +3887,36 @@ internal static class RemoteProjector
             bounded.Add(OmittedSource(sources.Count - retainedCount));
 
         return bounded;
+    }
+
+    /// <summary>An opened list gets the same byte budget as a transcript, including JSON escaping.</summary>
+    internal static string SerializeSourceDetails(List<RemoteSource> sources)
+    {
+        var json = JsonSerializer.Serialize(sources, RemoteJsonContext.Default.ListRemoteSource);
+        while (Encoding.UTF8.GetByteCount(json) > RemoteProtocol.MobileTranscriptJsonByteLimit)
+        {
+            var changed = false;
+            CompactSources(sources, RemoteProtocol.MobileTruncationMarker.Length + 1, ref changed);
+            if (!changed)
+                throw new InvalidDataException("Source details exceeded the transcript byte limit.");
+            json = JsonSerializer.Serialize(sources, RemoteJsonContext.Default.ListRemoteSource);
+        }
+        return json;
+    }
+
+    private static void CompactSources(List<RemoteSource> sources, int minimumLength, ref bool changed)
+    {
+        // Shortening a link breaks its destination. Spend the space on links before excerpts.
+        var shortened = false;
+        foreach (var source in sources)
+        {
+            source.Title = CompactRequired(source.Title, minimumLength, ref shortened);
+            source.Snippet = CompactOptional(source.Snippet, minimumLength, ref shortened);
+        }
+        if (!shortened)
+            foreach (var source in sources)
+                source.Url = CompactOptional(source.Url, minimumLength, ref shortened);
+        changed |= shortened;
     }
 
     private static List<RemoteSource>? BoundSources(IReadOnlyList<RemoteSource>? sources)
@@ -3627,6 +3976,33 @@ internal static class RemoteProjector
             Title = Loc.Get("Remote_SourcesOmitted", omitted)
         };
 
+    private static void ReadLegacyQuestionOptions(string content, RemoteQuestion question)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(content);
+            var args = document.RootElement;
+            if (args.ValueKind != JsonValueKind.Object)
+                return;
+
+            if (args.TryGetProperty("options", out var options))
+            {
+                if (options.ValueKind == JsonValueKind.Array)
+                    question.Options = ParseOptions(options.GetRawText());
+                else if (options.ValueKind == JsonValueKind.String)
+                    question.Options = ParseOptions(options.GetString());
+            }
+            if (args.TryGetProperty("allowFreeText", out var free) && bool.TryParse(free.ToString(), out var freeText))
+                question.AllowFreeText = freeText;
+            if (args.TryGetProperty("allowMultiSelect", out var multi) && bool.TryParse(multi.ToString(), out var multiSelect))
+                question.AllowMultiSelect = multiSelect;
+        }
+        catch (JsonException)
+        {
+            // The saved answer is still useful even if its original arguments are missing.
+        }
+    }
+
     private static List<string> ParseOptions(string? optionsJson)
     {
         if (string.IsNullOrWhiteSpace(optionsJson))
@@ -3636,7 +4012,7 @@ internal static class RemoteProjector
         var index = 0;
         SkipWhitespace(source, ref index);
         if (index >= source.Length || source[index++] != '[')
-            return [];
+            return BoundOptions(TranscriptBuilder.ParseOptionsList(optionsJson));
 
         SkipWhitespace(source, ref index);
         if (index < source.Length && source[index] == ']')
@@ -3721,7 +4097,7 @@ internal static class RemoteProjector
         return options;
     }
 
-    private static List<string> BoundOptions(IReadOnlyList<string> options)
+    private static List<string> BoundOptions(IList<string> options)
     {
         var hasOmitted = options.Count > RemoteProtocol.MobileQuestionOptionCountLimit;
         var retainedCount = hasOmitted

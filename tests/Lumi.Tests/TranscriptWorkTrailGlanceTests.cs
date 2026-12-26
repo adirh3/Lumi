@@ -12,6 +12,7 @@ using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using Lumi.Converters;
 using Lumi.Models;
 using Lumi.Services;
@@ -407,7 +408,7 @@ public sealed class TranscriptWorkTrailGlanceTests
     [InlineData("rtings.com", "rtings.com")]
     [InlineData("| ", null)]
     public void SourcesDomains_NameTheFirstTwoSitesAndCountTheRest(string domains, string? expected)
-        => Assert.Equal(expected, AssistantMessageItem.SummarizeDomains(domains.Split('|')));
+        => Assert.Equal(expected, WebSite.Summarize(domains.Split('|')));
 
     [Theory]
     // The row already shows the detail, so the opened step does not repeat it.
@@ -427,7 +428,7 @@ public sealed class TranscriptWorkTrailGlanceTests
     [InlineData(@"src\Views", @"src\Views")]
     [InlineData(null, null)]
     public void ChangedFile_ShowsTheLastTwoFoldersOfItsDirectory(string? directory, string? expected)
-        => Assert.Equal(expected, FileChangeItem.CompactDirectory(directory));
+        => Assert.Equal(expected, FilePaths.CompactDirectory(directory));
 
     [Theory]
     [InlineData("Reasoned · 2 actions", "reasoned · 2 actions")]

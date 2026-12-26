@@ -7,8 +7,10 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -17,9 +19,12 @@ using Avalonia.Rendering.Composition;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Views.Controls;
+using Lumi.UI;
 using Lumi.Converters;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.ViewModels;
 using Lumi.Views;
@@ -182,8 +187,333 @@ public sealed class NavigationBarTests
         Assert.Null(vm.SelectedProjectFilter);
     }
 
+    [Theory]
+    [InlineData("en", 280, 1160)]
+    [InlineData("he", 240, 720)]
+    [InlineData("ru", 280, 1160)]
+    public async Task ProjectShelf_CombinesTagsStatusAndProject_WithoutOpeningAResult(
+        string language, int sidebarWidth, int windowWidth)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var work = new Project { Name = "A long project name for a narrow sidebar" };
+            var tag = new ChatTag { Name = "Review" };
+            var bug = new ChatTag { Name = "Bug" };
+            var reply = new Chat { Title = "New reply", ProjectId = work.Id, TagId = tag.Id, HasUnreadMessages = true };
+            var bugReply = new Chat { Title = "Fix ready", ProjectId = work.Id, TagId = bug.Id, HasUnreadMessages = true };
+            var other = new Chat { Title = "Outside the project", TagId = tag.Id, IsRunning = true };
+            var data = new AppData
+            {
+                Projects = [work], ChatTags = [tag, bug], Chats = [reply, bugReply, other, new Chat { ProjectId = work.Id }],
+                Settings = new UserSettings { SidebarWidth = sidebarWidth, WindowWidth = windowWidth, WindowHeight = 540, ShowAnimations = false }
+            };
+            using var vm = CreateMainViewModel(data);
+            Loc.Load(language);
+            var window = new MainWindow
+            {
+                DataContext = vm, Width = windowWidth, Height = 540,
+                FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+            };
+            window.Show();
+            try
+            {
+                T Find<T>(string name) where T : Control => window.FindControl<T>(name)
+                    ?? window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<T>(name)!;
+                Point Center(Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+                async Task Settle()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                }
+                async Task Click(Control control)
+                {
+                    var at = Center(control);
+                    window.MouseDown(at, MouseButton.Left);
+                    window.MouseUp(at, MouseButton.Left);
+                    await Settle();
+                }
+
+                vm.ChatVM.PromptText = "Unsent";
+                await Settle();
+                var trigger = Find<Button>("ProjectSwitchButton");
+                var shelf = Find<Border>("ProjectSwitchRevealHost");
+                var search = Find<TextBox>("ProjectFilterSearchBox");
+                var statuses = Find<UniformGrid>("ShelfStatusFilters");
+                var tags = Find<WrapPanel>("ShelfTagFilters");
+                ToggleButton Tag(ChatTag choice) => tags.Children.OfType<ToggleButton>().Single(b => b.Tag is ChatFilterOption option && option.Id == choice.Id);
+                ToggleButton Status(ChatFilterStatus status) =>
+                    statuses.Children.OfType<ToggleButton>().Single(b => b.Tag is ChatFilterOption option && option.Kind.ToString() == status.ToString());
+
+                window.MouseDown(Center(trigger), MouseButton.Left);
+                await Settle();
+                Assert.True(shelf.IsEffectivelyVisible);
+                foreach (var status in Enum.GetValues<ChatFilterStatus>())
+                {
+                    var label = Assert.Single(Status(status).GetVisualDescendants().OfType<TextBlock>(),
+                        t => t.Classes.Contains("filter-name"));
+                    Assert.Equal(ChatListFilter.Label(status), label.Text);
+                    Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
+                }
+                var tagPoint = Center(Tag(tag));
+                window.MouseMove(tagPoint);
+                await Settle();
+                var rows = Find<ItemsControl>("ProjectChatPreview").Items.Cast<ProjectChatPreviewRow>().ToArray();
+                Assert.Equal(2, rows.Length);
+                Assert.Contains(rows, row => row.Chat == reply && row.ProjectName == work.Name);
+                Assert.False(vm.HasChatFilters);
+                window.MouseUp(tagPoint, MouseButton.Left);
+                await Settle();
+                Assert.False(shelf.IsVisible);
+                Assert.Equal(tag.Name, Find<TextBlock>("ProjectSwitchTitleText").Text);
+
+                await Click(trigger);
+                await Click(Tag(bug));
+                Assert.True(Tag(tag).IsChecked);
+                Assert.True(Tag(bug).IsChecked);
+                Assert.Equal(3, vm.ChatGroups.Sum(g => g.Chats.Count));
+                Assert.Equal(2, vm.GetChatFilterCounts().Projects[work.Id]);
+                Assert.Equal(2, vm.GetChatFilterCounts().Statuses[ChatFilterStatus.Unread]);
+                Assert.StartsWith(tag.Name, Find<TextBlock>("ProjectSwitchTitleText").Text);
+                await Click(Status(ChatFilterStatus.Unread));
+                Assert.True(shelf.IsVisible);
+                var replies = vm.ChatGroups.SelectMany(g => g.Chats).ToArray();
+                Assert.Equal(2, replies.Length);
+                Assert.Contains(reply, replies);
+                Assert.Contains(bugReply, replies);
+                Assert.True(Status(ChatFilterStatus.Unread).IsChecked);
+                await Click(Find<ItemsControl>("ProjectFilterResults").GetVisualDescendants().OfType<Button>()
+                    .Single(b => b.Tag is ChatFilterOption { Kind: ChatFilterKind.Project }));
+                Assert.Equal(work.Id, vm.SelectedProjectFilter);
+                Assert.Equal("+3", Find<TextBlock>("ChatFilterMore").Text);
+                Assert.True(reply.HasUnreadMessages);
+                Assert.True(bugReply.HasUnreadMessages);
+                Assert.Null(vm.ActiveChatId);
+                Assert.Equal("Unsent", vm.ChatVM.PromptText);
+
+                await Click(trigger);
+                await Click(Tag(bug));
+                Assert.True(Tag(tag).IsChecked);
+                Assert.False(Tag(bug).IsChecked);
+                Assert.Same(reply, Assert.Single(vm.ChatGroups.SelectMany(g => g.Chats)));
+                Assert.True(await vm.TryNavigateHistoryAsync(-1));
+                await Settle();
+                Assert.Equal(new[] { tag, bug }, vm.FilterTags);
+                Assert.True(Tag(bug).IsChecked);
+                Assert.True(await vm.TryNavigateHistoryAsync(1));
+                await Settle();
+                Assert.Same(tag, Assert.Single(vm.FilterTags));
+                await Click(Status(ChatFilterStatus.Working));
+                Assert.True(Find<StackPanel>("ChatFilterEmpty").IsEffectivelyVisible);
+                Assert.False(Status(ChatFilterStatus.Unread).IsChecked);
+                reply.IsRunning = true;
+                await Settle();
+                Assert.False(vm.ShowChatFilterEmpty);
+                Assert.Same(reply, Assert.Single(vm.ChatGroups.SelectMany(g => g.Chats)));
+                Assert.Contains(Status(ChatFilterStatus.Working).GetVisualDescendants().OfType<TextBlock>(),
+                    t => t.Classes.Contains("filter-count") && t.Text == "1");
+                await Click(Find<Button>("ClearProjectFilterButton"));
+                Assert.False(vm.HasChatFilters);
+                Assert.Equal(work.Id, vm.SelectedProjectFilter);
+
+                await Click(trigger);
+                search.Text = "review";
+                search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = search });
+                await Settle();
+                Assert.Same(tag, Assert.Single(vm.FilterTags));
+                Assert.Same(reply, Assert.Single(vm.ChatGroups.SelectMany(g => g.Chats)));
+                await Click(trigger);
+                await Click(Tag(tag));
+                Assert.False(vm.HasChatFilters);
+                Assert.Equal(3, vm.ChatGroups.Sum(g => g.Chats.Count));
+                await Click(Tag(tag));
+                Assert.True(Find<Button>("ShelfClearAllButton").Focus(NavigationMethod.Tab));
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                await Settle();
+                Assert.False(shelf.IsVisible);
+                Assert.False(vm.HasChatFilters);
+                Assert.Null(vm.SelectedProjectFilter);
+                Assert.Equal(4, vm.ChatGroups.Sum(g => g.Chats.Count));
+            }
+            finally
+            {
+                window.Close();
+                Loc.Load("en");
+            }
+        }, CancellationToken.None);
+    }
+
     [Fact]
-    public async Task ProjectSwitcher_ScrollsThroughOneHundredProjects_AndSearchesBeyondThem()
+    public async Task ProjectShelf_FiltersBeforePaging_AndGroupsMatchingFamiliesByPriority()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var tag = new ChatTag { Name = "Review" };
+            var bug = new ChatTag { Name = "Bug" };
+            var pinned = new Chat { IsPinned = true, TagId = tag.Id };
+            var parent = new Chat { TagId = tag.Id, IsSubChatsFolded = true };
+            var child = new Chat { ParentChatId = parent.Id, IsAwaitingApproval = true };
+            var paused = new Chat { TagId = tag.Id, IsPaused = true };
+            var background = new Chat { IsSessionActive = true };
+            var unread = new Chat { HasUnreadMessages = true, UpdatedAt = DateTimeOffset.UnixEpoch, TagId = tag.Id };
+            var form = new Chat { HasUnreadMessages = true, ReplyAwaitsInput = true, TagId = bug.Id };
+            var data = new AppData
+            {
+                ChatTags = [tag, bug],
+                Chats = [pinned, parent, child, paused, background, unread, form, new Chat { IsCompanion = true },
+                    .. Enumerable.Range(0, 60).Select(i => new Chat { Title = $"Chat {i}" })]
+            };
+            using var vm = CreateMainViewModel(data);
+            Assert.True(vm.HasMoreChats);
+            Assert.DoesNotContain(unread, vm.ChatGroups.SelectMany(g => g.Chats));
+            vm.ChatListGroupByStatus = true;
+            Assert.True(AppDataSnapshotFactory.CreateIndexSnapshot(data).Settings.ChatListGroupByStatus);
+            Assert.Equal(new[] { Loc.ChatGroup_Pinned, "Needs you", "Working", "Unread", "Read" },
+                vm.ChatGroups.Select(g => g.Label));
+            Assert.Contains(parent, vm.ChatGroups[1].Chats);
+            Assert.DoesNotContain(child, vm.ChatGroups[1].Chats);
+            Assert.Same(unread, Assert.Single(vm.ChatGroups[3].Chats));
+            var counts = vm.GetChatFilterCounts();
+            Assert.Equal(2, counts.Statuses[ChatFilterStatus.NeedsYou]);
+            Assert.Equal(2, counts.Statuses[ChatFilterStatus.Working]);
+            Assert.Equal(62, counts.Statuses[ChatFilterStatus.Read]);
+
+            // A tagged parent and a waiting child aren't a tagged waiting chat.
+            vm.SetChatFilter(new([tag.Id], ChatFilterStatus.NeedsYou));
+            Assert.True(vm.ShowChatFilterEmpty);
+            Assert.False(vm.HasMoreChats);
+            Assert.Equal(1, vm.GetChatFilterCounts().Statuses[ChatFilterStatus.Unread]);
+            await vm.ChatTagsVM.AssignTagCommand.ExecuteAsync(new ChatTagAssignment(child, tag));
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Same(parent, Assert.Single(vm.ChatGroups.SelectMany(g => g.Chats)));
+            Assert.True(parent.IsSubChatsFolded);
+            Assert.Equal(1, vm.GetChatFilterCounts().Tags[tag.Id]);
+
+            var combined = vm.ChatFilter.Toggle(bug);
+            Assert.Equal(2, vm.PreviewProjectChats(null, combined, 10).Count);
+            Assert.Same(tag, Assert.Single(vm.FilterTags));
+            vm.SetChatFilter(combined);
+            vm.ChatTagsVM.OpenManagerCommand.Execute(null);
+            vm.ChatTagsVM.SelectedTag = tag;
+            await vm.ChatTagsVM.DeleteTagCommand.ExecuteAsync(null);
+            Assert.Same(bug, Assert.Single(vm.FilterTags));
+            Assert.Same(form, Assert.Single(vm.ChatGroups.SelectMany(g => g.Chats)));
+            vm.SetChatFilter(combined);
+            Assert.Same(bug, Assert.Single(vm.FilterTags));
+            await vm.ChatTagsVM.DeleteTagCommand.ExecuteAsync(null);
+            Assert.False(vm.ChatFilter.HasTags);
+            Assert.Equal(ChatFilterStatus.NeedsYou, vm.ChatFilter.Status);
+            Assert.Contains(form, vm.ChatGroups.SelectMany(g => g.Chats));
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(250)]
+    public async Task Devices_LongNamesLeaveTheCaptionClearAndOpenThePickerBelow(int zoom)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            using var vm = CreateMainViewModel(new AppData
+            {
+                Settings = new UserSettings { HubEnabled = true, ShowAnimations = false, WindowWidth = 720, WindowHeight = 480 }
+            });
+            UiScaleService.Apply(zoom);
+            var window = new MainWindow { DataContext = vm, Width = 720, Height = 480 };
+            try
+            {
+                window.Show();
+                var switcher = window.FindControl<HubSwitcher>("HubSwitcher")!;
+                switcher.FindControl<TextBlock>("HubSelectedName")!.Text = "Engineering workstation in the home office";
+                window.UpdateLayout();
+                var button = switcher.FindControl<Button>("HubButton")!;
+                var topLeft = button.TranslatePoint(default, window)!.Value;
+                var bottomRight = button.TranslatePoint(new Point(button.Bounds.Width, button.Bounds.Height), window)!.Value;
+                Assert.True(topLeft.X >= 160 && bottomRight.X <= window.Bounds.Width - 144);
+                var point = new Point((topLeft.X + bottomRight.X) / 2, (topLeft.Y + bottomRight.Y) / 2);
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                window.UpdateLayout();
+                Assert.True(vm.Hub.IsOpen);
+                var choice = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "HubLocalButton");
+                Assert.True(choice.TranslatePoint(default, window)!.Value.Y >= bottomRight.Y);
+                // Its name takes a second line, as the other computers' do. Still no row for a finger.
+                Assert.InRange(choice.Bounds.Height, 24, 47);
+                vm.Hub.ShowAddress = true;
+                window.UpdateLayout();
+                var picker = window.GetVisualDescendants().OfType<Lumi.Mobile.Views.HubPickerView>().Single();
+                Assert.Equal(zoom / 100d, picker.TransformToVisual(window)!.Value.M11, 3);
+                Assert.True(picker.TranslatePoint(new Point(0, picker.Bounds.Height), window)!.Value.Y < window.Bounds.Height);
+                window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
+                Assert.False(vm.Hub.IsOpen);
+            }
+            finally
+            {
+                window.Close();
+                UiScaleService.Apply(100);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ProjectShelf_ZoomedSmallWindowKeepsProjectsAndStatusReachable()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var vm = CreateMainViewModel(new AppData
+            {
+                Projects = Enumerable.Range(1, 36).Select(i => new Project { Name = $"Project {i}" }).ToList(),
+                ChatTags = Enumerable.Range(1, 9).Select(i => new ChatTag { Name = $"Tag {i}" }).ToList(),
+                Settings = new UserSettings { WindowWidth = 720, WindowHeight = 480, ShowAnimations = false }
+            });
+            vm.IsAgentDebugMapDismissed = true;
+            UiScaleService.Apply(150);
+            var window = new MainWindow { DataContext = vm, Width = 720, Height = 480 };
+            window.Show();
+            try
+            {
+                async Task Settle()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                }
+
+                await Settle();
+                new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
+                await Settle();
+                var projects = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ScrollViewer>("ProjectShelfScroller")!;
+                Assert.True(projects.Viewport.Height >= 40, $"Project viewport: {projects.Viewport}");
+                var project = projects.GetVisualDescendants().OfType<Button>().First(b => b.Tag is ChatFilterOption { Kind: ChatFilterKind.Project });
+                AssertReachable(project);
+                var status = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<UniformGrid>("ShelfStatusFilters")!.Children.Last();
+                status.BringIntoView();
+                await Settle();
+                AssertReachable(status);
+
+                void AssertReachable(Control control)
+                {
+                    var center = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+                    var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(center));
+                    Assert.True(hit.GetSelfAndVisualAncestors().Contains(control),
+                        $"Expected {control} at {center}, hit {hit}.");
+                }
+            }
+            finally
+            {
+                window.Close();
+                UiScaleService.Apply(100);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ProjectShelf_ScrollsEveryProjectBelowTheSearchField_AndDismissesOnOutsideFocus()
     {
         using var session = HeadlessTestSession.Start();
 
@@ -202,47 +532,98 @@ public sealed class NavigationBarTests
 
             try
             {
-                var results = window.FindControl<StackPanel>("ProjectFilterResults")!;
-                var search = window.FindControl<TextBox>("ProjectFilterSearchBox")!;
-                var more = window.FindControl<TextBlock>("ProjectFilterMoreText")!;
-                var reveal = window.FindControl<Border>("ProjectSwitchRevealHost")!;
-                new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!).Invoke();
+                var results = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!;
+                var scroll = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ScrollViewer>("ProjectShelfScroller")!;
+                var search = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<TextBox>("ProjectFilterSearchBox")!;
+                var shelf = window.FindControl<Border>("ProjectSwitchRevealHost")!;
+                var trigger = new ButtonAutomationPeer(window.FindControl<Button>("ProjectSwitchButton")!);
+                var manage = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<Button>("ProjectSwitcherManageButton")!;
+                Button[] Pills() => results.GetVisualDescendants().OfType<Button>()
+                    .Where(button => button.Tag is ChatFilterOption { Kind: ChatFilterKind.Project } && button.IsEffectivelyVisible).ToArray();
 
-                Assert.Equal(101, results.Children.OfType<Button>().Count()); // Includes All chats.
-                Assert.True(more.IsVisible);
-
-                search.Text = "Atlas";
+                trigger.Invoke();
                 await Settle();
-                Assert.Equal(101, results.Children.OfType<Button>().Count());
-                Assert.True(more.IsVisible);
-
-                search.Text = "archive";
+                Assert.True(search.IsFocused);
+                Assert.False(window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<StackPanel>("ShelfTagsSection")!.IsVisible);
+                // The loading window's hand-off can finish after the user opens search.
+                window.FocusFirstScreen();
                 await Settle();
-                Assert.Equal(2, results.Children.OfType<Button>().Count());
-                Assert.Contains(results.Children[^1].GetVisualDescendants().OfType<TextBlock>(),
-                    text => text.Text == projects[0].Name);
-                Assert.False(more.IsVisible);
-
-                search.Text = "";
-                await Settle();
-                Assert.Equal(101, results.Children.OfType<Button>().Count());
-                for (var frame = 0; frame < 30 && !double.IsNaN(reveal.Height); frame++)
+                Assert.True(search.IsFocused);
+                var line = search.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "FocusAccentBar");
+                Assert.Equal(Avalonia.Layout.VerticalAlignment.Bottom, line.VerticalAlignment);
+                Assert.Equal(default, line.BorderThickness);
+                var frame = search.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Border");
+                Assert.Equal(default, frame.BorderThickness);
+                Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+                Assert.InRange(Pills().Length, 1, projects.Count - 1);
+                var searchPosition = search.TranslatePoint(default, window);
+                var footerPosition = manage.TranslatePoint(default, window);
+                for (var i = 0; i < 7; i++)
                 {
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    await Task.Delay(20);
+                    search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down, Source = search });
                     await Settle();
                 }
-                Assert.True(double.IsNaN(reveal.Height));
-
-                var scroll = results.FindAncestorOfType<ScrollViewer>()!;
-                var lastRow = Assert.IsType<Button>(results.Children[^1]);
-                Assert.True(lastRow.TranslatePoint(default, scroll)!.Value.Y > scroll.Viewport.Height);
+                var highlighted = Assert.Single(Pills(), button => button.Classes.Contains("hot"));
+                Assert.True(scroll.Offset.Y > 0);
+                Assert.True(new Rect(scroll.Bounds.Size).Contains(highlighted.TranslatePoint(
+                    new Point(highlighted.Bounds.Width / 2, highlighted.Bounds.Height / 2), scroll)!.Value));
+                var beforeWheel = scroll.Offset.Y;
+                // An unrelated job update also reloads the project's catalog.
+                var highlightedId = Assert.IsType<ChatFilterOption>(highlighted.Tag).Id;
+                vm.RefreshProjects();
+                await Settle();
+                Assert.Equal(beforeWheel, scroll.Offset.Y);
+                var afterRefresh = Assert.Single(Pills(), button => button.Classes.Contains("hot"));
+                Assert.Equal(highlightedId, Assert.IsType<ChatFilterOption>(afterRefresh.Tag).Id);
+                var pointInGrid = scroll.TranslatePoint(new Point(scroll.Bounds.Width / 2, 45), window)!.Value;
+                window.MouseWheel(pointInGrid, new Vector(0, -2), RawInputModifiers.None);
+                await Settle();
+                Assert.True(scroll.Offset.Y > beforeWheel);
                 scroll.ScrollToEnd();
                 await Settle();
-                var point = lastRow.TranslatePoint(new Point(lastRow.Bounds.Width / 2, lastRow.Bounds.Height / 2), window)!.Value;
-                window.MouseDown(point, MouseButton.Left);
-                window.MouseUp(point, MouseButton.Left);
-                Assert.Equal(projects[1].Id, vm.SelectedProjectFilter);
+                Assert.True(scroll.Offset.Y > 0);
+                Assert.Equal(searchPosition, search.TranslatePoint(default, window));
+                Assert.Equal(footerPosition, manage.TranslatePoint(default, window));
+                var last = Pills().Single(b => b.Tag is ChatFilterOption item && item.Id == projects[0].Id);
+                var center = last.TranslatePoint(new Point(last.Bounds.Width / 2, last.Bounds.Height / 2), scroll);
+                Assert.True(new Rect(scroll.Bounds.Size).Contains(center!.Value));
+                var lastPoint = scroll.TranslatePoint(center.Value, window)!.Value;
+                window.MouseDown(lastPoint, MouseButton.Left);
+                window.MouseUp(lastPoint, MouseButton.Left);
+                await Settle();
+                Assert.Equal(projects[0].Id, vm.SelectedProjectFilter);
+
+                trigger.Invoke();
+                await Settle();
+                Assert.True(search.IsFocused);
+                Assert.Equal(0, scroll.Offset.Y);
+                scroll.ScrollToEnd();
+                await Settle();
+                search.Text = "archive";
+                await Settle();
+                Assert.Equal(0, scroll.Offset.Y);
+                var archive = Assert.Single(Pills());
+                Assert.Contains(archive.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == projects[0].Name);
+                Assert.True(manage.Focus(NavigationMethod.Tab));
+                Assert.True(shelf.IsVisible);
+                var outside = window.FindControl<Button>("SidebarNewChatButton")!;
+                Assert.True(outside.Focus(NavigationMethod.Tab));
+                await Settle();
+                Assert.False(shelf.IsVisible);
+                Assert.True(outside.IsFocused);
+
+                trigger.Invoke();
+                await Settle();
+                var outsidePoint = new Point(window.Bounds.Width - 80, window.Bounds.Height / 2);
+                window.MouseDown(outsidePoint, MouseButton.Left);
+                window.MouseUp(outsidePoint, MouseButton.Left);
+                Assert.False(shelf.IsVisible);
+
+                trigger.Invoke();
+                await Settle();
+                search.Text = projects[43].Name;
+                search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = search });
+                Assert.Equal(projects[43].Id, vm.SelectedProjectFilter);
 
                 async Task Settle()
                 {
@@ -253,6 +634,118 @@ public sealed class NavigationBarTests
             finally
             {
                 window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("en", 280, 1280, true)]
+    [InlineData("he", 240, 720, false)]
+    public async Task ProjectShelf_PreviewsWithoutNavigating_AndCommitsOnlyOnRelease(
+        string language, double width, int windowWidth, bool animations)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var work = new Project { Name = "Work" };
+            var home = new Project { Name = "Home" };
+            var tag = new ChatTag { Name = "Review" };
+            var current = new Chat { Title = "A draft", ProjectId = home.Id, Messages = [new() { Role = "user", Content = "Hi" }] };
+            var target = new Chat
+            {
+                Title = "Read this later", ProjectId = work.Id, TagId = tag.Id, HasUnreadMessages = true,
+                Messages = [new() { Role = "assistant", Content = "A reply" }]
+            };
+            var data = new AppData { Projects = [work, home], Chats = [current, target], ChatTags = [tag] };
+            data.Settings.SidebarWidth = width;
+            data.Settings.ShowAnimations = animations;
+            using var vm = CreateMainViewModel(data);
+            Loc.Load(language);
+            var window = new MainWindow
+            {
+                Width = windowWidth, Height = 640, DataContext = vm,
+                FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+            };
+            window.Show();
+            try
+            {
+                async Task Settle()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                }
+                Point Center(Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), window)!.Value;
+                Assert.True(await vm.OpenChatByIdAsync(current.Id));
+                vm.ChatVM.PromptText = "Unsent";
+                await Settle();
+                var trigger = window.FindControl<Button>("ProjectSwitchButton")!;
+                var preview = window.FindControl<ItemsControl>("ProjectChatPreview")!;
+                var shelf = window.FindControl<Border>("ProjectSwitchRevealHost")!;
+                var grid = window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!;
+                var origin = Center(trigger);
+
+                async Task<Point> Slide()
+                {
+                    window.MouseDown(origin, MouseButton.Left);
+                    await Settle();
+                    Assert.True(shelf.IsEffectivelyVisible);
+                    var workPill = grid.GetVisualDescendants().OfType<Button>()
+                        .Single(b => b.Tag is ChatFilterOption item && item.Id == work.Id);
+                    var point = Center(workPill);
+                    Assert.InRange(point.X, 0, window.Bounds.Width);
+                    window.MouseMove(point);
+                    await Settle();
+                    Assert.True(preview.IsVisible);
+                    var row = Assert.IsType<ProjectChatPreviewRow>(Assert.Single(preview.Items));
+                    Assert.Same(target, row.Chat);
+                    Assert.Same(tag, row.Tag);
+                    Assert.Same(current, vm.ChatVM.CurrentChat);
+                    Assert.Null(vm.SelectedProjectFilter);
+                    Assert.True(target.HasUnreadMessages);
+                    Assert.True(target.ShowProjectBadge);
+                    return point;
+                }
+
+                await Slide();
+                window.MouseUp(new Point(window.Bounds.Width / 2, window.Bounds.Height - 30), MouseButton.Left);
+                await Settle();
+                Assert.False(shelf.IsVisible);
+                Assert.False(preview.IsVisible);
+                Assert.Null(vm.SelectedProjectFilter);
+                Assert.Equal("Unsent", vm.ChatVM.PromptText);
+                Assert.True(target.HasUnreadMessages);
+
+                var destination = await Slide();
+                window.MouseUp(destination, MouseButton.Left);
+                await Settle();
+                Assert.Equal(work.Id, vm.SelectedProjectFilter);
+                Assert.Same(target, vm.ChatVM.CurrentChat);
+                Assert.False(target.HasUnreadMessages);
+                Assert.False(target.ShowProjectBadge);
+                Assert.True(target.HasTag);
+                Assert.False(shelf.IsVisible);
+                new ButtonAutomationPeer(window.FindControl<Button>("ClearProjectFilterButton")!).Invoke();
+                await Settle();
+                Assert.Null(vm.SelectedProjectFilter);
+                Assert.Same(current, vm.ChatVM.CurrentChat);
+                Assert.Equal("Unsent", vm.ChatVM.PromptText);
+
+                // A project's label in All chats belongs to the row, not the switcher.
+                var badge = window.FindControl<ItemsControl>("ChatGroupsHost")!.GetVisualDescendants()
+                    .OfType<Border>().Single(b => b.Name == "ProjectBadge" && b.DataContext == target);
+                var badgePoint = Center(badge);
+                window.MouseDown(badgePoint, MouseButton.Left);
+                window.MouseUp(badgePoint, MouseButton.Left);
+                if (vm.OpenChatCommand.ExecutionTask is { } opening)
+                    await opening;
+                await Settle();
+                Assert.Same(target, vm.ChatVM.CurrentChat);
+                Assert.Null(vm.SelectedProjectFilter);
+            }
+            finally
+            {
+                window.Close();
+                Loc.Load("en");
             }
         }, CancellationToken.None);
     }
@@ -482,6 +975,29 @@ public sealed class NavigationBarTests
             if (Directory.Exists(skillsDirectory))
                 Directory.Delete(skillsDirectory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task CollapsedSidebar_AlignsTheExpandButtonWithTheNavigationIcons()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            using var vm = CreateMainViewModel(new AppData { Settings = new UserSettings { SidebarCollapsed = true } });
+            var window = new MainWindow { DataContext = vm, Width = 980, Height = 700 };
+            window.Show();
+            try
+            {
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                window.UpdateLayout();
+                double CenterX(Control c) => c.TranslatePoint(new Point(c.Bounds.Width / 2, 0), window)!.Value.X;
+                var toggle = window.FindControl<Panel>("SidebarToggleGlyph")!;
+                var rail = window.FindControl<StackPanel>("SidebarRail")!;
+                Assert.True(rail.IsEffectivelyVisible);
+                Assert.All(rail.Children.OfType<Button>(), button => Assert.Equal(CenterX(toggle), CenterX(button), 1));
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -753,28 +1269,6 @@ public sealed class NavigationBarTests
                     T Named<T>(string name) where T : Control
                         => window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 
-                    void AssertSwitcherCountsAligned()
-                    {
-                        var counts = Named<StackPanel>("ProjectFilterResults").GetVisualDescendants()
-                            .OfType<TextBlock>()
-                            .Where(text => text.Classes.Contains("project-switcher-row-count"))
-                            .ToArray();
-                        Assert.Equal(2, counts.Length);
-                        var right = counts[0].TranslatePoint(new Point(counts[0].Bounds.Width, 0), window)!.Value.X;
-                        Assert.All(counts, count =>
-                        {
-                            Assert.True(count.Bounds.Width > 0);
-                            Assert.Equal(right,
-                                count.TranslatePoint(new Point(count.Bounds.Width, 0), window)!.Value.X, 1);
-                            var content = Assert.IsType<DockPanel>(count.GetVisualParent());
-                            Assert.Equal(content.Bounds.Width, count.Bounds.Right, 1);
-                            var edit = content.Children.SingleOrDefault(child =>
-                                child.Classes.Contains("project-switcher-row-edit"));
-                            if (edit is not null)
-                                Assert.True(edit.Bounds.Right <= count.Bounds.Left);
-                        });
-                    }
-
                     async Task Click(string name)
                     {
                         var button = Named<Button>(name);
@@ -829,13 +1323,10 @@ public sealed class NavigationBarTests
                     Assert.True(Named<Panel>("MemoriesOverview").IsVisible);
                     await Click("NavChat");
 
-                    // The switcher is always in the chat list. It only switches: its drawer's actions open
-                    // Customize → Projects, and the drawer closes behind the page it opens. At rest there
-                    // is nothing beneath it to frost.
                     var switcher = Named<Panel>("ProjectSwitcherRoot");
-                    var surface = switcher.Children.OfType<Border>().Single();
-                    var frost = switcher.Children.OfType<StrataBackdropBlur>().Single();
-                    Assert.Equal(0, frost.BlurRadius);
+                    var shelf = Named<Border>("ProjectSwitchRevealHost");
+                    var frost = Assert.Single(shelf.GetVisualDescendants().OfType<StrataBackdropBlur>());
+                    Assert.False(shelf.IsVisible);
                     Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => button.Name == "ProjectEditButton");
                     await Click("ProjectSwitchButton");
                     Assert.Contains("open", switcher.Classes);
@@ -848,19 +1339,13 @@ public sealed class NavigationBarTests
                     Assert.Contains("selected", Named<Button>("CustomizeProjectsTab").Classes);
                     AssertLit("NavCustomize");
 
-                    // Narrowed to a project, the switcher still spans the list and shows the project's
-                    // initial; the open project's gear waits in the drawer instead of beside it.
                     await Click("NavChat");
                     vm.SelectProjectFilterCommand.Execute(project);
                     await Settle();
                     Assert.Equal(project.Name, Named<TextBlock>("ProjectSwitchTitleText").Text);
-                    Assert.True(Named<TextBlock>("ProjectSwitchInitial").IsVisible);
-                    Assert.Equal(LaunchpadProjectBadge.InitialOf(project.Name), Named<TextBlock>("ProjectSwitchInitial").Text);
-                    Assert.False(Named<TextBlock>("ProjectSwitchMetaText").IsVisible);
-                    Assert.Equal(surface.Bounds.Width - surface.BorderThickness.Left - surface.BorderThickness.Right,
-                        Named<Button>("ProjectSwitchButton").Bounds.Width, 1);
+                    Assert.Contains("scoped", switcher.Classes);
+                    Assert.True(Named<Button>("ClearProjectFilterButton").IsVisible);
                     await Click("ProjectSwitchButton");
-                    AssertSwitcherCountsAligned();
                     new ButtonAutomationPeer(Named<Button>("ProjectEditButton")).Invoke();
                     await Settle();
                     Assert.Equal(2, vm.SelectedNavIndex);
@@ -869,51 +1354,39 @@ public sealed class NavigationBarTests
                     Assert.DoesNotContain("open", switcher.Classes);
                     AssertLit("NavCustomize");
 
-                    // Showing every chat, the switcher says how many projects it holds.
                     await Click("NavChat");
                     vm.ClearProjectFilterCommand.Execute(null);
                     await Settle();
-                    Assert.True(Named<PathIcon>("ProjectSwitchAllIcon").IsVisible);
-                    Assert.True(Named<TextBlock>("ProjectSwitchMetaText").IsVisible);
-                    Assert.Equal(Loc.ProjectSwitcher_CountOne, Named<TextBlock>("ProjectSwitchMetaText").Text);
-
-                    // Open, the switcher grows out of itself over the chat list, which stays where it was:
-                    // its parts flow out of the header one after another, and it turns to frosted glass.
+                    Assert.Equal(Loc.ProjectSwitcher_AllChats, Named<TextBlock>("ProjectSwitchTitleText").Text);
+                    Assert.DoesNotContain("scoped", switcher.Classes);
+                    Assert.False(Named<Button>("ClearProjectFilterButton").IsVisible);
                     vm.ProjectsVM.CloseDetailCommand.Execute(null);
                     var chatList = Named<ScrollViewer>("ChatListScroller");
-                    var chatListTop = chatList.TranslatePoint(default, window)!.Value.Y;
+                    var original = chatList.TranslatePoint(default, window);
                     await Click("ProjectSwitchButton");
-                    var parts = Named<StackPanel>("ProjectSwitchPanel").Children.OfType<Border>()
-                        .Concat(Named<StackPanel>("ProjectFilterResults").Children).ToList();
-                    Assert.All(parts, part => Assert.True(SlideFadeEntrance.IsCompositedRunning(part)));
-                    var revealHost = Named<Border>("ProjectSwitchRevealHost");
-                    for (var frame = 0; frame < 30 && !double.IsNaN(revealHost.Height); frame++)
+                    Assert.Equal(Loc.ProjectSwitcher_CountOne, Named<TextBlock>("ProjectSwitchMetaText").Text);
+                    Assert.Equal(original, chatList.TranslatePoint(default, window));
+                    Assert.True(shelf.TranslatePoint(default, window)!.Value.X >= Named<Border>("SidebarBorder").Bounds.Right);
+                    Assert.True(frost.BlurRadius > 0);
+                    Assert.True(SlideFadeEntrance.IsCompositedRunning(shelf));
+                    // Hover the pill at its resting position.
+                    for (var i = 0; i < 30 && SlideFadeEntrance.IsCompositedRunning(shelf); i++)
                     {
                         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                         await Task.Delay(20);
                         await Settle();
                     }
-                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    Assert.True(double.IsNaN(revealHost.Height), "The drawer finishes opening");
-                    Assert.Equal(chatListTop, chatList.TranslatePoint(default, window)!.Value.Y, 1);
-                    Assert.True(switcher.TranslatePoint(new Point(0, switcher.Bounds.Height), window)!.Value.Y > chatListTop,
-                        "The open switcher lies over the chat list instead of pushing it down");
-                    Assert.True(frost.BlurRadius > 0, "Open, the switcher frosts the chats beneath it");
-                    Assert.InRange(Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background).Opacity, 0.5, 0.9);
-                    AssertSwitcherCountsAligned();
+                    Assert.False(SlideFadeEntrance.IsCompositedRunning(shelf));
 
-                    // Every project in it has a gear that sets it up without switching to it. Like the
-                    // gear's appearance, it waits for the row's first hover.
-                    Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(),
-                        button => button.Classes.Contains("project-switcher-row-edit"));
                     var row = window.GetVisualDescendants().OfType<Button>().Single(button =>
                         button.Classes.Contains("project-switcher-row")
                         && button.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == project.Name));
-                    window.MouseMove(row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value);
+                    var rowPoint = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
+                    window.MouseMove(rowPoint);
                     await Settle();
-                    AssertSwitcherCountsAligned();
                     var gear = row.GetVisualDescendants().OfType<Button>()
                         .Single(button => button.Classes.Contains("project-switcher-row-edit"));
+                    Assert.True(gear.IsEffectivelyVisible);
                     new ButtonAutomationPeer(gear).Invoke();
                     await Settle();
                     Assert.Equal(2, vm.SelectedNavIndex);
@@ -927,7 +1400,7 @@ public sealed class NavigationBarTests
                     await Click("NavChat");
                     await Click("ProjectSwitchButton");
                     Assert.Contains("open", switcher.Classes);
-                    Assert.DoesNotContain(Named<StackPanel>("ProjectFilterResults").Children, SlideFadeEntrance.IsCompositedRunning);
+                    Assert.False(SlideFadeEntrance.IsCompositedRunning(shelf));
                 }
                 finally
                 {

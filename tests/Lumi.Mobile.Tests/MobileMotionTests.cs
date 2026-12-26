@@ -265,6 +265,53 @@ public sealed class MobileMotionTests
         Assert.True(chat.Turns[^1].Items[1].TryConsumeEntranceAnimation());
     }
 
+    [Fact]
+    public async Task PageOrdinalReuseKeepsTheSameMessagesThroughConfirmationReplyAndBackfill()
+    {
+        var sink = new RecordingSink();
+        var chat = new MobileChatViewModel(sink);
+        var id = Guid.NewGuid();
+        chat.Reset(id, "Rolling page");
+        RemoteTranscript Page(long revision, int first, params string[] users) => new()
+        {
+            ChatId = id, Revision = revision, WindowStartMessageIndex = first, Status = new() { ChatId = id },
+            Turns = users.Select((name, i) => new RemoteTranscriptTurn
+            {
+                Id = $"turn-{i}", Items = [new()
+                {
+                    Id = name, Kind = RemoteProtocol.ItemKinds.User, Text = name,
+                    RequestId = name == "sent" ? Assert.Single(sink.Commands).RequestId : null
+                }]
+            }).ToList()
+        };
+
+        chat.ApplyTranscript(Page(1, 0, "one", "two", "three"));
+        var third = chat.Turns[2];
+        chat.PromptText = "sent";
+        await chat.SendCommand.ExecuteAsync(null);
+        var echo = chat.Turns[^1];
+        var bubble = echo.Items[0];
+
+        // The old "three" and the newly confirmed "sent" both occupy turn-2 on different pages.
+        chat.ApplyTranscript(Page(2, 1, "two", "three", "sent"));
+        Assert.Same(third, chat.Turns[1]);
+        Assert.Same(echo, chat.Turns[2]);
+        Assert.Same(bubble, echo.Items[0]);
+        var reply = Page(3, 2, "three", "sent");
+        reply.Turns[^1].Items.Add(Answer("response"));
+        chat.ApplyTranscript(reply);
+        Assert.Same(third, chat.Turns[0]);
+        Assert.Same(echo, chat.Turns[1]);
+        Assert.Equal("turn-1", echo.Id);
+        var restored = Page(4, 1, "two", "three", "sent");
+        restored.Turns[^1].Items.Add(Answer("response"));
+        chat.ApplyTranscript(restored);
+        Assert.Same(third, chat.Turns[1]);
+        Assert.Same(echo, chat.Turns[2]);
+        Assert.Same(bubble, echo.Items[0]);
+        Assert.Equal("turn-2", echo.Id);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

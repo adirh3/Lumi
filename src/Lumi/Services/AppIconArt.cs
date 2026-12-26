@@ -63,6 +63,9 @@ internal static class AppIconArt
     private const float ContactOffset = 8, ContactBlur = 8, ContactOpacity = 0.12f;
     private const float EdgeWidth = 6;
 
+    // The disc under a waiting count: new replies, and chats that need an answer. Both stand clear of the violet tile.
+    private static readonly SKColor UnreadBadge = SKColor.Parse("#0A7DFF"), NeedsYouBadge = SKColor.Parse("#F25C1C");
+
     /// <summary>The icon in <paramref name="palette"/>. Its tile blends the palette's light and dark tones,
     /// so one icon suits both themes; your sparkle is a pale tint of the palette's secondary colour.</summary>
     internal static IconColors ColorsFor(AccentPalettes.Palette palette)
@@ -87,6 +90,51 @@ internal static class AppIconArt
         canvas.Scale(size / Unit);
         Draw(canvas, colors, shape, small ? markScale * SmallCutScale : markScale, shadow: !small);
         return bitmap;
+    }
+
+    /// <summary>
+    /// How many chats are waiting, on a Windows taskbar button and the Mac Dock: blue for new replies, orange when
+    /// Lumi needs an answer. A flat disc that floats like your sparkle, on the same soft shadow.
+    /// </summary>
+    internal static SKBitmap RenderTaskbarBadge(int size, string count, bool needsYou)
+    {
+        var bitmap = new SKBitmap(new SKImageInfo(size, size, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.Transparent);
+
+        // The disc and its digits keep to whole pixels, so they stay sharp in a 16 px badge.
+        float centre = size / 2f, radius = centre - MathF.Round(size / 16f);
+        using var disc = new SKPath();
+        disc.AddCircle(centre, centre, radius);
+        DrawShadow(canvas, disc, Lumi.Shadow, size * 0.02f, size * 0.035f, 0.6f);
+        using var paint = new SKPaint { IsAntialias = true, Color = needsYou ? NeedsYouBadge : UnreadBadge };
+        canvas.DrawPath(disc, paint);
+
+        // The Hebrew overflow count starts with a left-to-right mark. Skia draws raw glyphs, not bidi text.
+        count = count.TrimStart('\u200e');
+        var digitHeight = 2 * MathF.Round(size * (count.Length == 1 ? 0.25f : 0.19f));
+        using var face = SKTypeface.FromFamilyName(OperatingSystem.IsMacOS() ? "Helvetica Neue" : "Segoe UI",
+            SKFontStyleWeight.SemiBold, SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
+        using var font = new SKFont(face, digitHeight / 0.7f) { Subpixel = true }; // Digits are 0.7 em tall in both.
+        paint.Color = SKColors.White;
+        canvas.DrawText(count, centre, centre + digitHeight / 2, SKTextAlign.Center, font, paint);
+        return bitmap;
+    }
+
+    /// <summary>The badge on a transparent layer over the system's Dock icon, or null to return the tile to AppKit.</summary>
+    internal static byte[]? CreateDockOverlay(string? count, bool needsYou)
+    {
+        if (count is null)
+            return null;
+
+        // A 128-point tile at Retina scale. The Dock scales the layer with the app icon.
+        const int side = 256, badgeSize = 88;
+        using var overlay = new SKBitmap(new SKImageInfo(side, side, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(overlay);
+        canvas.Clear(SKColors.Transparent);
+        using var badge = RenderTaskbarBadge(badgeSize, count, needsYou);
+        canvas.DrawBitmap(badge, side - badgeSize, 0);
+        return EncodePng(overlay);
     }
 
     /// <summary>

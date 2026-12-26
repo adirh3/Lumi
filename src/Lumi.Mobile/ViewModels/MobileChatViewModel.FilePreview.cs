@@ -14,7 +14,7 @@ public sealed partial class MobileChatViewModel
     /// otherwise. It belongs to this chat and closes with it.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsFilePreviewOpen))]
+    [NotifyPropertyChangedFor(nameof(IsFilePreviewOpen), nameof(HasPreview))]
     private FilePreviewViewModel? _filePreview;
     private readonly Dictionary<int, FilePreviewViewModel> _imageGalleryPreviews = [];
 
@@ -67,18 +67,29 @@ public sealed partial class MobileChatViewModel
             && current.File.AttachmentIndex == file.AttachmentIndex)
             return;
 
-        var preview = CreateFilePreview(file, ChatId, images, index);
+        ShowFilePreview(CreateFilePreview(file, ChatId, images, index));
+    }
 
+    /// <summary>Opens what changed in a file where a file opens, as the desktop's Workspace shows both.</summary>
+    private void OpenFileDiff(FileDiffSource source)
+    {
+        var chatId = ChatId;
+        if (chatId == Guid.Empty || FilePreview is { } current && current.DiffSource == source && current.ChatId == chatId)
+            return;
+
+        ShowFilePreview(new FilePreviewViewModel(source, chatId, token => _sink is IRemoteActivityDetailSink sink
+            ? sink.GetFileDiffAsync(chatId, source, token)
+            : Task.FromResult<RemoteFileDiff?>(null)));
+    }
+
+    private void ShowFilePreview(FilePreviewViewModel preview)
+    {
         // Beside the chat there is room for one supporting surface, as in the desktop's Workspace: the
         // preview takes the place of a panel or of the chat's changes.
-        if (UseSidePanels)
-        {
-            IsPlanOpen = false;
-            IsSourcesSheetOpen = false;
-            IsActivitySheetOpen = false;
-        }
-        IsGitChangesOpen = false;
         ReplaceFilePreview(preview);
+        CloseLiveBrowser();
+        CloseGitChanges();
+        LeavePages();
         _ = preview.LoadAsync();
         if (preview.HasImageGallery)
             KeepAdjacentImagePreviews(preview);
@@ -116,8 +127,21 @@ public sealed partial class MobileChatViewModel
         }
     }
 
+    /// <summary>Closes whatever the pane shows: a file, the chat's changes, its browser, or a desktop window's page.</summary>
     [RelayCommand]
-    private void CloseFilePreview() => ReplaceFilePreview(null);
+    private void CloseFilePreview()
+    {
+        ClosePane();
+        if (Page is not null)
+            LeavePages();
+    }
+
+    private void ClosePane()
+    {
+        CloseLiveBrowser();
+        CloseGitChanges();
+        ReplaceFilePreview(null);
+    }
 
     private void ReplaceFilePreview(FilePreviewViewModel? preview)
     {

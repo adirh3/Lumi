@@ -7,14 +7,68 @@ using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
+using Microsoft.Copilot;
+using Microsoft.Extensions.AI;
 using Xunit;
+using ChatMessage = Lumi.Models.ChatMessage;
 
 namespace Lumi.Tests;
 
 [Collection("Headless UI")]
 public sealed class RemoteEventHubObserverTests
 {
+    [Fact]
+    public async Task PhoneFiltersCountAndPageTheWholeHistoryWithoutChangingTheDesktop()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var project = new Project { Name = "Work" };
+            var review = new ChatTag { Name = "Review", Color = "#35C2A8" };
+            var bug = new ChatTag { Name = "Bug" };
+            var parent = new Chat { ProjectId = project.Id, UpdatedAt = DateTimeOffset.UnixEpoch };
+            var child = new Chat { ProjectId = project.Id, ParentChatId = parent.Id, TagId = bug.Id,
+                IsAwaitingApproval = true, UpdatedAt = DateTimeOffset.UnixEpoch };
+            var paused = new Chat { ProjectId = project.Id, TagId = review.Id, IsPaused = true };
+            var hidden = new Chat { TagId = bug.Id, HasUnreadMessages = true };
+            var store = new DataStore(new AppData
+            {
+                Projects = [project], ChatTags = [review, bug],
+                Chats = [parent, child, paused, hidden, .. Enumerable.Range(1, 1700)
+                    .Select(_ => new Chat { ProjectId = project.Id })]
+            });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            main.SetChatFilter(new(Status: ChatFilterStatus.Unread));
+            var options = RemoteProjector.BuildChatFilterOptions(store, project.Id);
+            Assert.Equal(1701, options.Statuses[ChatFilterStatus.Read]);
+            Assert.Equal(1, options.Tags.Single(t => t.Tag.Id == bug.Id).Counts[ChatFilterStatus.NeedsYou]);
+            var filter = new ChatListFilter([review.Id, bug.Id]);
+            var first = RemoteProjector.BuildChatPage(store, main, 0, 1, null, project.Id, filter, true);
+            Assert.Equal(3, first.TotalCount);
+            Assert.True(first.HasMore);
+            Assert.Equal(ChatFilterStatus.NeedsYou, Assert.Single(first.Groups).Status);
+            Assert.Equal([parent.Id, child.Id], first.Groups[0].Chats.Select(c => c.Id));
+            var next = RemoteProjector.BuildChatPage(store, main, 2, 1, null, project.Id, filter, true);
+            Assert.False(next.HasMore);
+            Assert.Equal(ChatFilterStatus.Working, Assert.Single(next.Groups).Status);
+            var row = Assert.Single(next.Groups[0].Chats);
+            Assert.True(row.IsPaused);
+            Assert.Equal(review.Color, row.Tag?.Color);
+            var search = RemoteProjector.BuildChatPage(store, main, 0, 5, "bug", project.Id, filter);
+            Assert.Equal(child.Id, Assert.Single(Assert.Single(search.Groups).Chats).Id);
+            Assert.Same(hidden, Assert.Single(main.ChatGroups.SelectMany(g => g.Chats)));
+
+            child.IsAwaitingApproval = false;
+            var changed = RemoteProjector.BuildChatPage(store, main, 0, 1, null, null);
+            Assert.NotEqual(first.FilterVersion, changed.FilterVersion);
+            child.UpdatedAt = DateTimeOffset.Now;
+            Assert.Equal(changed.FilterVersion, RemoteProjector.BuildChatPage(store, main, 0, 1, null, null).FilterVersion);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task TurningMyLumiOffPublishesItsAbsenceWithoutDeletingItOrChangingProjectPaging()
     {
@@ -82,6 +136,226 @@ public sealed class RemoteEventHubObserverTests
                 frame.Split('\n').Single(line => line.StartsWith("data: ", StringComparison.Ordinal))[6..],
                 RemoteJsonContext.Default.RemoteChatPage)!;
         }
+    }
+
+    /// <summary>A phone from before cards lists an agent's steps, so it hears of each. One with cards shows none of them.</summary>
+    [Fact]
+    public async Task AnAgentsStepsAreToldToThePhonesThatListThem()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("Races");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var streams = new[] { new RecordingStream(), new RecordingStream() };
+            using var cancellation = new CancellationTokenSource();
+            var clients = streams.Select((stream, index) => hub.AddClient(stream, $"phone{index}", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, ChatId = chat.Id, CompactTranscript = true, OpenWork = index == 0 ? null : []
+            })).ToArray();
+            var writers = clients.Select(client => client.RunAsync(cancellation.Token)).ToArray();
+            try
+            {
+                Add(new ChatMessage { Role = "tool", ToolName = "task", ToolCallId = "agent", ToolStatus = "InProgress", Content = """{"description":"Look for races"}""" });
+                Step("first");
+                Assert.All(Told(), static told => Assert.True(told > 0));
+                var before = Told();
+                Step("second");
+                // A notice that isn't written out yet merges with the next.
+                Told();
+                Step("third");
+                Assert.Equal([before[0] + 2, before[1]], Told());
+            }
+            finally
+            {
+                cancellation.Cancel();
+                foreach (var writer in writers)
+                    Pump(writer);
+                foreach (var client in clients)
+                    client.Dispose();
+            }
+
+            void Step(string id)
+            {
+                Add(new ChatMessage { Role = "tool", ToolName = "view", ToolCallId = id, ParentToolCallId = "agent", ToolStatus = "InProgress", Content = """{"path":"App.cs"}""" });
+                Flush(hub);
+            }
+
+            void Add(ChatMessage message)
+            {
+                chat.Messages.Add(message);
+                main.ChatVM.Messages.Add(new ChatMessageViewModel(message));
+            }
+
+            int[] Told()
+            {
+                foreach (var stream in streams)
+                    WriteBarrierAndWait(hub, stream);
+                return [.. streams.Select(static stream => stream.Text.Split($"event: {RemoteProtocol.Events.TranscriptInvalidated}\n").Length - 1)];
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>An archived chat leaves a list that is on screen, but isn't deleted there: its drafts and stored messages stay.</summary>
+    [Fact]
+    public async Task ArchivingAChatSendsTheListAnewWithoutIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Chat[] chats = [Chat("Kept"), Chat("Done with")];
+            var store = new DataStore(new AppData { Chats = [.. chats], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var client = hub.AddClient(stream, "phone", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, IncludeChatList = true, ChatRowPatches = true
+            });
+            using var cancellation = new CancellationTokenSource();
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var baseline = stream.Text.Length;
+
+                await main.ToggleChatArchiveCommand.ExecuteAsync(chats[1]);
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var page = Page(stream.Text[baseline..]);
+                Assert.True(page.ReplaceFirstPage);
+                Assert.Empty(page.RemovedChatIds);
+                Assert.Equal(chats[0].Id, Assert.Single(page.Groups.SelectMany(group => group.Chats)).Id);
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+        }, CancellationToken.None);
+
+        static RemoteChatPage Page(string wire) => JsonSerializer.Deserialize(
+            wire.Split("\n\n", StringSplitOptions.RemoveEmptyEntries)
+                .Last(static frame => frame.StartsWith($"event: {RemoteProtocol.Events.Chats}\n", StringComparison.Ordinal))
+                .Split('\n').Single(static line => line.StartsWith("data: ", StringComparison.Ordinal))[6..],
+            RemoteJsonContext.Default.RemoteChatPage)!;
+    }
+
+    [Theory]
+    [InlineData("ask_question", false)]
+    [InlineData("ask_question", true)]
+    [InlineData("ask_input", true)]
+    public async Task OpenPhoneReceivesQuestionAndResolutionAfterReadingSdkStart(string toolName, bool cancel)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var chat = Chat("Theme");
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat], Settings = new() { AutoSaveChats = false, NotificationsEnabled = false }
+            });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(),
+                initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            var stream = new RecordingStream();
+            using var client = hub.AddClient(stream, "question-fixture", subscription: new RemoteEventSubscription
+            {
+                ChatId = chat.Id, IsForeground = true, CompactTranscript = true
+            });
+            using var cancellation = new CancellationTokenSource();
+            var writer = client.RunAsync(cancellation.Token);
+            using var request = new CancellationTokenSource();
+            try
+            {
+                // The phone has already refreshed for the tool start, before Lumi supplies the card.
+                var isForm = toolName == "ask_input";
+                const string form = """{"id":"theme","title":"Which theme?","fields":[{"id":"color","label":"Color"}]}""";
+                var arguments = isForm
+                    ? new AIFunctionArguments { ["kind"] = "form", ["definition"] = form }
+                    : new AIFunctionArguments
+                    {
+                        ["question"] = "Which theme?", ["options"] = new[] { "Light", "Dark" },
+                        ["allowFreeText"] = true, ["allowMultiSelect"] = false
+                    };
+                var sdk = new ChatMessage
+                {
+                    Role = "tool", ToolName = toolName, ToolCallId = "theme", ToolStatus = "InProgress",
+                    Content = JsonSerializer.Serialize(arguments)
+                };
+                chat.Messages.Add(sdk);
+                main.ChatVM.Messages.Add(new ChatMessageViewModel(sdk));
+                var start = Snapshot();
+                Assert.Empty(start.Questions);
+
+                var tool = (AIFunction)typeof(ChatViewModel).GetMethod(isForm ? "BuildAskInputTool" : "BuildAskQuestionTool",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main.ChatVM, [chat.Id])!;
+                var presented = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                main.ChatEvents.AttentionRaised += attention => presented.TrySetResult(attention.RequestId!);
+                arguments.Context = new Dictionary<object, object?>
+                {
+                    [typeof(ToolInvocation)] = new ToolInvocation { ToolCallId = "theme", ToolName = toolName, SessionId = "session" }
+                };
+                var invocation = tool.InvokeAsync(arguments, request.Token).AsTask();
+                var questionId = await presented.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                var pending = Snapshot();
+                if (cancel)
+                {
+                    request.Cancel();
+                    await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation.WaitAsync(TimeSpan.FromSeconds(5)));
+                }
+                else
+                {
+                    main.ChatVM.SubmitQuestionAnswer(questionId, "Dark");
+                    await invocation.WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                var settled = Snapshot();
+
+                var card = Assert.Single(pending.Questions);
+                var receipt = Assert.Single(settled.Questions);
+                Assert.True(pending.Updates > start.Updates, "The phone never received the live card.");
+                Assert.True(settled.Updates > pending.Updates, "The phone never received the resolved card.");
+                if (isForm)
+                {
+                    Assert.Equal("Waiting", card.InputRequest!.Status);
+                    Assert.Equal(form, card.InputRequest.Definition);
+                    Assert.Equal("Expired", receipt.InputRequest!.Status);
+                    return;
+                }
+                Assert.Equal(questionId, card.Question!.QuestionId);
+                Assert.Equal("Which theme?", card.Question.Text);
+                Assert.Equal(["Light", "Dark"], card.Question.Options);
+                Assert.False(card.Question.IsAnswered);
+                Assert.Null(card.Status);
+                Assert.Equal(cancel ? "Expired" : null, receipt.Status);
+                Assert.Equal(cancel ? null : "User answered: Dark", receipt.Question!.Answer);
+            }
+            finally
+            {
+                request.Cancel();
+                cancellation.Cancel();
+                Pump(writer);
+            }
+
+            (int Updates, RemoteTranscriptItem[] Questions) Snapshot()
+            {
+                Dispatcher.UIThread.RunJobs();
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                var transcript = RemoteProjector.BuildTranscript(chat, chat.Messages, new RemoteChatStatus { ChatId = chat.Id },
+                    true, true, hub.Revision, compact: true);
+                return (CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated),
+                    transcript.Turns.SelectMany(turn => turn.Items)
+                        .Where(item => item.Question is not null || item.InputRequest is not null).ToArray());
+            }
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -736,7 +1010,7 @@ public sealed class RemoteEventHubObserverTests
                 detachedChat.Preview = "streamed item changed";
                 typeof(RemoteEventHub)
                     .GetMethod("OnChatContentChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(hub, [detachedChat.Id]);
+                    .Invoke(hub, [new ChatContentChange(detachedChat.Id)]);
                 Flush(hub);
                 WriteBarrierAndWait(hub, mainStream);
                 Assert.Equal(
@@ -756,7 +1030,7 @@ public sealed class RemoteEventHubObserverTests
                 detachedChat.Preview = "another streaming preview";
                 typeof(RemoteEventHub)
                     .GetMethod("OnChatContentChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(hub, [detachedChat.Id]);
+                    .Invoke(hub, [new ChatContentChange(detachedChat.Id)]);
                 Flush(hub);
                 WriteBarrierAndWait(hub, mainStream);
                 Assert.Equal(chatFramesBeforeHiddenContent + 1,
@@ -866,7 +1140,7 @@ public sealed class RemoteEventHubObserverTests
     }
 
     [Fact]
-    public async Task CompactSubscribersNeverReceiveReasoningTextDeltas()
+    public async Task CompactSubscribersHearOnlyWhenAThoughtsFirstLineIsWhole()
     {
         using var session = HeadlessTestSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -920,6 +1194,12 @@ public sealed class RemoteEventHubObserverTests
 
                 Assert.Equal(detailedBefore + 1, detailed.QueuedFrames);
                 Assert.Equal(compactBefore, compact.QueuedFrames);
+
+                // The card is named by that line, so the phone reads the chat again once, not for every word.
+                reasoning.Content += ", all of its first line\n";
+                Assert.Equal(compactBefore + 1, compact.QueuedFrames);
+                reasoning.Content += "and more\nand more";
+                Assert.Equal(compactBefore + 1, compact.QueuedFrames);
             }
             catch (Exception ex)
             {
@@ -934,8 +1214,140 @@ public sealed class RemoteEventHubObserverTests
         failure?.Throw();
     }
 
+    /// <summary>
+    /// A phone can read a chat between a change and its notice. The notice also covers what changed silently after that
+    /// read, so the window the phone has must not pass as current.
+    /// </summary>
     [Fact]
-    public async Task LiveTerminalDetailChangesInvalidateCompactTranscript()
+    public async Task WhatWasReadBeforeANoticeIsOutdatedByIt()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("At work");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            using var client = hub.AddClient(Stream.Null, "phone", subscription: new RemoteEventSubscription { ChatId = chat.Id, IsForeground = true });
+            Dispatcher.UIThread.RunJobs();
+
+            main.ChatVM.Messages.Add(new ChatMessageViewModel(new ChatMessage { Role = "tool", ToolName = "sql", ToolStatus = "Completed" }));
+            var read = hub.GetChatVersion(chat.Id);
+            Flush(hub);
+            Assert.NotEqual(read, hub.GetChatVersion(chat.Id));
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Lumi's last words are the turn's answer once it is done, which only its state says. It stops for a moment between
+    /// steps too, which is no end.
+    /// </summary>
+    [Fact]
+    public async Task APhoneIsToldOnceLumiIsDone()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("At work");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            main.ChatVM.IsBusy = true;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var cancellation = new CancellationTokenSource();
+            // It connects with the chat already open.
+            using var client = hub.AddClient(stream, "phone", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, ChatId = chat.Id, CompactTranscript = true, OpenWork = []
+            });
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                Flush(hub);
+                var before = Told();
+                main.ChatVM.IsBusy = false;
+                main.ChatVM.IsBusy = true;
+                Flush(hub);
+                Assert.Equal(before, Told());
+                main.ChatVM.IsBusy = false;
+                Flush(hub);
+                Assert.Equal(before + 1, Told());
+                main.ChatVM.StatusText = "";
+                main.ChatVM.StatusText = "Ready";
+                Flush(hub);
+                Assert.Equal(before + 1, Told());
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+
+            int Told()
+            {
+                WriteBarrierAndWait(hub, stream);
+                return CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated);
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>A phone told of a thought reads it with its name. Only a name that wasn't whole yet is worth another look.</summary>
+    [Theory]
+    [InlineData("**Looking around**\n", 1)]
+    [InlineData("**Looking", 2)]
+    public async Task AThoughtIsToldOfAgainOnlyForANameItLacked(string first, int told)
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var chat = Chat("Reasoning");
+            var store = new DataStore(new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false } });
+            using var main = new MainViewModel(store, TestCopilot.Shared, new UpdateService(), initializeCopilotOnStartup: false);
+            main.ChatVM.CurrentChat = chat;
+            using var hub = new RemoteEventHub(store, main, () => []);
+            Dispatcher.UIThread.RunJobs();
+            var stream = new RecordingStream();
+            using var cancellation = new CancellationTokenSource();
+            using var client = hub.AddClient(stream, "phone", subscription: new RemoteEventSubscription
+            {
+                Generation = 1, IsForeground = true, ChatId = chat.Id, CompactTranscript = true, OpenWork = []
+            });
+            var writer = client.RunAsync(cancellation.Token);
+            try
+            {
+                var before = Told();
+                var thought = new ChatMessageViewModel(new ChatMessage { Role = "reasoning", Content = first, IsStreaming = true });
+                main.ChatVM.Messages.Add(thought);
+                Flush(hub);
+                Assert.Equal(before + 1, Told());
+                thought.Content = "**Looking around**\nThe parser comes first.";
+                Assert.Equal(before + told, Told());
+            }
+            finally
+            {
+                cancellation.Cancel();
+                Pump(writer);
+            }
+
+            int Told()
+            {
+                WriteBarrierAndWait(hub, stream);
+                return CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated);
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The first words of a command make it something to open. Whatever it prints after them refreshes only a phone
+    /// without cards, which has no other way to hear of it.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARunningCommandWakesAPhoneWithCardsOnlyWithItsFirstWords(bool hasCards)
     {
         using var session = HeadlessTestSession.Start();
         ExceptionDispatchInfo? failure = null;
@@ -977,10 +1389,16 @@ public sealed class RemoteEventHubObserverTests
                     {
                         ChatId = chat.Id,
                         CompactTranscript = true,
-                        IsForeground = true
+                        IsForeground = true,
+                        OpenWork = hasCards ? [] : null
                     });
                 cancellation = new CancellationTokenSource();
                 writer = client.RunAsync(cancellation.Token);
+                // A phone that needs every update must not make its neighbour read the whole chat on every line.
+                using var older = hasCards ? hub.AddClient(Stream.Null, "older", subscription: new RemoteEventSubscription
+                {
+                    ChatId = chat.Id, CompactTranscript = true, IsForeground = true
+                }) : null;
                 typeof(RemoteEventHub)
                     .GetMethod(
                         "ReconcileMessageObservers",
@@ -990,18 +1408,89 @@ public sealed class RemoteEventHubObserverTests
                     stream.Text,
                     RemoteProtocol.Events.TranscriptInvalidated);
 
-                typeof(ChatViewModel)
-                    .GetMethod(
-                        "ApplyTerminalOutputAndNotify",
-                        BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(main.ChatVM, [chat, "terminal-1", "partial output", false]);
-                Flush(hub);
-                WriteBarrierAndWait(hub, stream);
-
+                Print("partial output");
                 Assert.Equal("partial output", toolMessage.ToolOutput);
                 Assert.Equal(
                     invalidationsBefore + 1,
                     CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated));
+                Print("partial output, and more");
+                Assert.Equal(
+                    invalidationsBefore + (hasCards ? 1 : 2),
+                    CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated));
+                Assert.Equal(0, CountEvent(stream.Text, RemoteProtocol.Events.StreamDelta));
+                if (hasCards)
+                {
+                    // One that opens the console gets what it says by now, and one that was away what it missed.
+                    Show(RemoteTranscriptInterest.Latest);
+                    Assert.Equal([(-1, "partial output, and more")], Streamed(stream));
+                    Show(RemoteTranscriptInterest.Covered);
+                    Print("partial output, and more, meanwhile");
+                    Assert.Single(Streamed(stream));
+                    Show(RemoteTranscriptInterest.Latest);
+                    Assert.Equal((24, ", meanwhile"), Streamed(stream)[^1]);
+                    // Coming back to nothing new brings nothing.
+                    Show(RemoteTranscriptInterest.Covered);
+                    Show(RemoteTranscriptInterest.Latest);
+                    Assert.Equal(2, Streamed(stream).Count);
+
+                    // One that connects with it open has it at once.
+                    var reconnected = new RecordingStream();
+                    var again = hub.AddClient(reconnected, "again", subscription: Watching(RemoteTranscriptInterest.Latest));
+                    Dispatcher.UIThread.RunJobs();
+                    var anotherWriter = again.RunAsync(cancellation.Token);
+                    WriteBarrierAndWait(hub, reconnected);
+                    Assert.Equal([(-1, "partial output, and more, meanwhile")], Streamed(reconnected));
+                    hub.RemoveClient(again);
+                    Pump(anotherWriter);
+                }
+
+                // Its call ends, and it goes on in the background, where what it prints is no news either.
+                toolMessage.ToolStatus = "Completed";
+                var runtime = new ChatRuntimeState { Chat = chat };
+                ((Dictionary<Guid, ChatRuntimeState>)typeof(ChatViewModel)
+                    .GetField("_runtimeStates", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main.ChatVM)!)[chat.Id] = runtime;
+                runtime.RunningBackgroundShells["terminal-1"] = DateTimeOffset.Now;
+                Print("In the background");
+                var beforeTheEnd = CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated);
+                Assert.Equal(invalidationsBefore + (hasCards ? 1 : 3), beforeTheEnd);
+                // Its end is news to every phone, whatever it said since that nobody announced.
+                toolMessage.ToolOutput = "Done";
+                runtime.RunningBackgroundShells.Clear();
+                main.ChatVM.Messages[^1].NotifyToolDetailsChanged();
+                Flush(hub);
+                WriteBarrierAndWait(hub, stream);
+                Assert.Equal(beforeTheEnd + 1, CountEvent(stream.Text, RemoteProtocol.Events.TranscriptInvalidated));
+
+                RemoteEventSubscription Watching(RemoteTranscriptInterest interest) => new()
+                {
+                    ChatId = chat.Id,
+                    CompactTranscript = true,
+                    IsForeground = true,
+                    TranscriptInterest = interest,
+                    OpenWork = ["terminal:terminal-1"]
+                };
+
+                void Show(RemoteTranscriptInterest interest)
+                {
+                    Pump(hub.UpdateSubscriptionAsync("compact", Watching(interest)));
+                    WriteBarrierAndWait(hub, stream);
+                }
+
+                static List<(int Offset, string Text)> Streamed(RecordingStream to) => to.Text.Split("event: " + RemoteProtocol.Events.StreamDelta)[1..]
+                    .Select(frame => JsonSerializer.Deserialize(
+                        frame.Split("data: ")[1].Split('\n')[0], RemoteJsonContext.Default.RemoteStreamDelta)!)
+                    .Select(delta => (delta.Offset, delta.Text)).ToList();
+
+                void Print(string output)
+                {
+                    typeof(ChatViewModel)
+                        .GetMethod(
+                            "ApplyTerminalOutputAndNotify",
+                            BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(main.ChatVM, [chat, "terminal-1", output, true]);
+                    Flush(hub);
+                    WriteBarrierAndWait(hub, stream);
+                }
             }
             catch (Exception ex)
             {
@@ -1634,7 +2123,7 @@ public sealed class RemoteEventHubObserverTests
                     background.UpdatedAt = DateTimeOffset.Now.AddSeconds(step);
                     typeof(RemoteEventHub)
                         .GetMethod("OnChatContentChanged", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(hub, [background.Id]);
+                        .Invoke(hub, [new ChatContentChange(background.Id)]);
                     var quiet = Since(mark);
                     Assert.Equal(0, CountEvent(quiet.Phone, RemoteProtocol.Events.Chats));
                     Assert.Equal(0, CountEvent(quiet.Phone, RemoteProtocol.Events.ChatStatus));

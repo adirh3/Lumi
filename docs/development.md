@@ -43,18 +43,24 @@ git submodule update --init --recursive
 ### Build & Run
 
 The Copilot SDK is an official NuGet dependency: `Microsoft.Copilot.SDK`
-`2.0.11`, restored from NuGet.org. Its native skill-provider API is experimental.
+`2.0.14`, restored from NuGet.org. Its native skill-provider API is experimental.
 Avalonia is also restored from NuGet.org;
 no vendored package feed is needed. No SDK submodule, source build, patch step,
 feed credentials, or Node.js installation
 is needed to build Lumi.
 
-Lumi embeds the full Copilot CLI at the version selected by the SDK (`1.0.124`),
-with verified archive and executable hashes for every supported RID. Some history
-cursors issued by this runtime cannot be read by older runtimes after a downgrade.
-Explicitly re-enabling a chat's sandbox clears the runtime's session opt-out;
-ordinary policy updates preserve the opt-out. The runtime still applies managed
-policy to the supplied settings.
+Lumi embeds the official SDK native Copilot runtime at the version selected by
+the SDK (`1.0.127`). `Microsoft.Copilot.SDK`'s build targets select the assets
+for each RID, verify the archive against GitHub's `SHA256SUMS.txt` and extract
+the bundle. The desktop project supplies a local `DownloadFile` task for those
+two requests. It retries transient failures at most twice within the original
+timeout and refreshes expired GitHub redirects (HTTP 618). A permanent HTTP
+error or checksum mismatch still fails the build without retrying. This
+version includes the [managed MCP policy settlement fix](https://github.com/github/copilot-cli/releases/tag/v1.0.127).
+Some history cursors issued by this runtime cannot be read by older runtimes after a
+downgrade. Explicitly re-enabling a chat's sandbox clears the runtime's session
+opt-out; ordinary policy updates preserve the opt-out. The runtime still applies
+managed policy to the supplied settings.
 
 Lumi implements the upstream `ISkillProvider` contract for native, lazy in-memory
 skill loading. The native `skill` tool handles activation alongside file-based
@@ -106,24 +112,35 @@ If a locally built package occupies the same version in the shared NuGet cache,
 restore with a separate `NUGET_PACKAGES` directory first; rebuilding alone will
 reuse the cached package.
 
-**GitHub sign-in and runtime:** [Lumi's CLI acquisition target](../build/Copilot/CopilotCli.targets)
-supplies one checksum-pinned full Copilot CLI through the SDK's
-`CopilotCliBinaryPath` override. The CLI handles both protocol-4 sessions over
-stdio and browser-based authorization via `copilot login --device-code` in the
-sign-in panel; Lumi does not ship
-the SDK's separate runtime bundle. Explicit stdio retains the child-process
-boundary instead of using v2's default in-process runtime. The full CLI pins
-cover all supported RIDs and verify both release archives and extracted
-executables. When switching an already-built worktree from a dual-runtime
-layout, use a fresh `--artifacts-path` for validation.
-The current full CLI does not expose `logout`, so Lumi uses the SDK account API
-to remove only the selected stored user. Existing credential selection and
-storage are unchanged; AI Models refreshes the shared sign-in display.
+**GitHub sign-in and runtime:** Lumi uses the official SDK's bundled native
+runtime (`copilot[.exe]` + `runtime.node` + bundled helpers) over spawned stdio,
+retaining the child-process boundary instead of v2's in-process FFI host.
+[Lumi's Copilot build target](../build/Copilot/CopilotCli.targets) prunes only
+the duplicate in-process FFI library (`copilot_runtime.dll` /
+`libcopilot_runtime.*`) and duplicate wrapper copy (`copilot-runtime[.exe]`) so
+build, test and single-file publish outputs stay lean. Both protocol-4 sessions (with per-session
+GitHub account isolation via `session.account.setActive`) and GitHub sign-in
+(`client.Rpc.Account.Authenticate`, device-code and browser OAuth) run through
+that same bundled runtime, using GitHub's first-party OAuth app and OS
+credential store; `client.Rpc.Account.Logout` removes only the selected stored
+user. A login inherited from the environment or GitHub CLI may be absent from
+`account.list`. Returning to it, or switching accounts with extensions running,
+releases the handle and resumes the same session ID. When the target isn't the
+startup login, Lumi binds the account and waits for its policy before attaching
+extensions on that same native session. Otherwise the runtime can supersede its
+own extension policy update and reject the turn as a managed MCP failure.
+If the pinned login becomes unavailable outside Lumi, bare model choices stay
+bound to it and the picker offers the remaining accounts explicitly, even for
+the same model. Explicitly signing out of the primary in Lumi still clears that
+pin: an older chat with a bare model ID can then use the remaining default login.
+Standalone runtime sessions that enable extensions receive the bundled
+`copilot-sdk` folder through `SessionExtensionOptions.SdkPath`, and Lumi keeps
+`GITHUB_COPILOT_INTEGRATION_ID=copilot-developer-cli` by default so the CAPI
+model catalog matches Copilot CLI.
 No separately installed CLI, OAuth app, token store, or Node.js installation is
-required. Keep the package's runtime version, protocol and reviewed full-CLI
-pins in lockstep; updating only the package reference breaks the build.
-`CopilotSkipCliDownload` and `CopilotCliBinaryPath` remain available for
-controlled builds; the supplied binary must support both protocol 4 and login.
+required. For a mirrored build set `CopilotCliReleaseBaseUrl` to a mirror of
+the SDK's release assets, including `SHA256SUMS.txt`. A path to the runtime
+wrapper alone is not a substitute for the bundle.
 
 Model discovery reads the native `models.list` RPC rather than the SDK's
 connection-lifetime-cached flat helper, so the existing on-demand refresh can
@@ -152,24 +169,14 @@ use a different model; its events must not change the parent's composer or saved
 model preference.
 Image-only entries and the unauthenticated built-in ID inventory are not chat
 models. Provider availability and account policies still apply; Lumi does not
-add unavailable models or override the SDK's client identity.
+add unavailable models.
 
-**Updating Copilot:** choose a specific SDK version and update its `PackageReference`
-in `src/Lumi/Lumi.csproj`, then run the maintainer-only pin updater with Python 3.10+:
-
-```powershell
-python tools\update_copilot_cli_pins.py
-python tools\update_copilot_cli_pins.py --check
-```
-
-The script reads the matching CLI version from the official SDK package, verifies
-all eight platform archives against GitHub's release checksums, and replaces the
-pin file only after every executable passes its layout and hash checks. It reuses
-archives in the normal build cache when available; missing archives are downloaded
-temporarily. Review and commit the SDK reference and generated pins together.
-No SDK is repacked and no CLI binaries are committed. Python is needed only for
-this maintenance step, not for normal restore, build or publish. Focused updater
-tests run with `python -m unittest discover -s tools -p test_update_copilot_cli_pins.py`.
+**Updating Copilot:** choose a specific `Microsoft.Copilot.SDK` version and
+update its `PackageReference` in `src/Lumi/Lumi.csproj`, then rebuild and run
+`CopilotPackagingTests` and `CopilotAccountsIntegrationTests`. The SDK's own
+build targets fetch and SHA-256-verify the matching native runtime bundle for
+each platform automatically; no SDK is repacked and no runtime binaries are
+committed.
 
 Build from the repository root:
 
@@ -201,6 +208,23 @@ Code-block highlighting is optional: Strata defers TextMate state initialization
 until inside its guarded highlighting call, so a dependency-load failure is logged
 and leaves readable plain code rather than failing the control's type initializer.
 The markdown code-block tests exercise missing dependencies in an isolated loader.
+
+Single-file desktop publishes keep managed assemblies in memory inside the host
+binary and place native libraries, the Copilot runtime bundle and Whisper alongside it
+instead of setting `IncludeAllContentForSelfExtract` or
+`IncludeNativeLibrariesForSelfExtract`. Self-extraction writes lazily-loaded
+assemblies into `%TEMP%\.net\Lumi`, where Windows temp cleanup can delete unlocked
+DLLs while Lumi stays running. `LumiKeepRuntimeAssetsOutsideSingleFile` marks
+content copied under `runtimes/` (including `runtime.node`, `copilot-sdk` and
+the search helpers) `ExcludeFromSingleFile` so these files sit in
+`AppContext.BaseDirectory` on every platform without `NETSDK1236`/`NETSDK1244`.
+
+Velopack 0.0.1298 can patch files but does not create missing parent directories
+for new files. The Windows and macOS release jobs compare the publish folders
+with the previous full package (`Set-VelopackDeltaMode.ps1`). When a directory
+is new, such as `runtimes/` on the upgrade from 1.1.0, they offer the full update
+directly rather than making the client download a broken delta first. Compatible
+layouts keep deltas. Linux updates patch the AppImage itself.
 
 Desktop speech content is restricted to the build's runtime identifier (or the
 SDK's native RID for an ordinary build). Its CPU, no-AVX fallback and Vulkan
@@ -254,6 +278,19 @@ and the system WebKit browser on Linux/macOS. Native support is compiled out on
 Windows; the engines keep independent initialization, tab, and disposal code.
 The same browser tools provide navigation, safe element targeting, forms, JavaScript,
 uploads, tabs, and actual page screenshots on all three platforms.
+
+In the chat browser, **Comment** lets you click a page element (wheel up to its
+parent, down to its child) or drag over an area. Enter saves a note, Shift+Enter
+adds a line, and Esc or submitting the draft exits picking. During a capture,
+the outline stays outside the crop and the toolbar shows progress. Numbered
+pins follow the shared Comments tray, including any comments on answers. In the
+live page, a pin follows its element through a reorder or its region inside a
+scrolling panel. A pin edits or removes the note; its
+source in the tray returns to the original tab while that page is open.
+The page handles selection and marks, but the editor belongs to Lumi. Only a
+region carries a PNG: the next message attaches its clean crop as a numbered
+image alongside the page context, not the whole browser screenshot.
+
 Windows also provides browser phase-timing diagnostics and JavaScript promise
 awaiting with a bounded timeout. Windows also bounds individual WebView2 script
 replies (10 seconds by default), including the wait to dispatch them on the UI
@@ -320,6 +357,30 @@ The report's `operationTimings` measures local fixture tool-completion durations
 compare the same host/configuration, not an input-to-pixel or universal website SLA.
 For code ownership and maintenance invariants, see [Embedded browser maintenance](../AGENTS.md#embedded-browser-maintenance).
 
+#### Live browser on mobile
+
+`live-browser-v1` is optional. On a protected connection to a Windows host, `RemoteChatStatus.HasBrowser`
+advertises an existing chat browser without creating one or sending page data. Only tapping the globe
+requests a short-lived one-use grant (`POST /lumi/browser/ticket`) with the normal device header and
+the device’s separate browser permission. New phone and web app pairings default to allowed when
+`RemoteProjector.OffersLiveBrowser` is true. Pairing the same device again preserves its setting;
+computer pairings never get access. The client offers the grant alongside `lumi-browser-v1`
+during the same-origin `/lumi/browser/live` WebSocket upgrade. It never puts the pairing token in a URL.
+The desktop binds the grant to its origin, pairing and chat and retains the existing owner rather than
+opening the chat. Revocation, changing networks and closing the view release the stream.
+The system open/save picker suspends capture until both the picker returns and the app is
+active. Leaving during a transfer closes the view normally. WebView2 intercepts the file
+chooser only for phone gestures, never for the lifetime of the stream.
+
+`BrowserService.LiveView` runs capture and page-only input on the WebView2 dispatcher. The panel wins
+over the offscreen device viewport. A new document, viewport, tab or control handoff invalidates prior
+input. Chrome’s screencast acknowledgement and the phone’s decode acknowledgement are independent:
+`RemoteBrowserSession` retains only the latest waiting picture and allows one in flight. Binary messages
+are a little-endian epoch and frame number (two 32-bit integers) followed by JPEG bytes; text messages
+are bounded `RemoteJsonContext` control DTOs. Neither stream runs over chat SSE. Check the actual
+WebView2 tests in `BrowserBackgroundRenderingTests` in a fresh Windows test process; the shared
+phone/tablet layout tests are in `MobileFilePreviewTests`.
+
 On Windows, the real `BrowserServiceIntegrationTests` fixture can additionally
 require hardware WebGL rendering before and after native window transfers:
 
@@ -347,6 +408,94 @@ headed fixture verifies the surviving chat browser's controller and page state
 without disabling acceleration or supplying a test-only handoff. The native
 regressions also close a real primary window with and without a surviving
 secondary, and overlap a detached close with another browser's new tab.
+
+### Sources (Windows)
+
+A source is a saved integration with a website: a **manifest** that describes its operations and the
+**JavaScript** that implements them. Chats call the operations as tools, and jobs watch its lists. Lumi never
+knows how a website works; only the script does. Everything is in `Services/Sources`:
+
+| Part | What it does |
+| --- | --- |
+| `Source` | The manifest and script, and what a call may take and return |
+| `SourceCatalog` | The saved sources and the accounts connected to them |
+| `SourceBrowser`, [`runtime.js`](../src/Lumi/Assets/Sources/runtime.js) | Runs one operation on the site: queries in the hidden tab browser script jobs use, actions in the chat's own browser |
+| `SourceEngine` | Runs queries for an account, and pages through their lists |
+| `SourceWatcher` | Finds what changed in a job's lists since its last check |
+| `SourceFilter` | `all`, `any` and `not` over fields, plus a yes/no question for Copilot's decision model |
+| `SourceTools`, `SourceAuthoring` | The agent's tools, what every chat is told, and the authoring guide |
+
+The contract for manifests and scripts is the authoring guide itself (`SourceAuthoring.cs`), which agents load as
+the `lumi-source-authoring` skill.
+
+**Built-in sources** are pairs of files in [`Assets/Sources`](../src/Lumi/Assets/Sources). A new one needs no C#,
+only the names of what it can do (`Sources_Can_<operation>`) in the string catalogs. Each was written against the real
+site, whose own words and class names can be in any language or change with every release, so none of them relies on
+those where the site offers something better:
+
+| Source | Where its data comes from |
+| --- | --- |
+| Gmail | The rows of its search page. Its search looks at single messages and rarely says how many it found, but the page's title counts unread mail. Buttons go by the names in Gmail's code: an address counts once Enter confirms it, and Archive only hears the mouse go down and up |
+| Outlook | Its search service, asked with the login of a request the page makes itself. It says how many it found, but counts on only within a session, so the next page starts from the time the last one ended |
+| Google Calendar | Its search page, which says which search it shows and when it is done. At most 200 events at a time |
+| YouTube | The official feed of a channel, and pages it fetches without playing anything. YouTube locks its transcripts |
+| WhatsApp | The chats its page holds in memory. Opening one would mark it as read. The user stays offline to others, but WhatsApp open in Lumi's browser then asks to be used there again |
+
+Before adding one, read the site's terms, and what the site does about it (as of December 2026):
+
+- **Discord** closes accounts that programs use, so it isn't here.
+- **WhatsApp** doesn't allow unofficial automation and can block numbers for it, so its source is `restricted`.
+- **YouTube** doesn't allow automated access without its permission. Its source needs no account, follows a
+  channel by its feed, and loads other pages one at a time, when someone asks.
+- **Google** doesn't allow automated access against a site's robots.txt, which keeps robots out of Gmail and Calendar,
+  and **Microsoft** doesn't allow "impermissible scraping". Neither says whether that covers users reading their own
+  mail and calendar in their own browser, which is all these sources do.
+
+**Tools.** `read_source` runs a query and counts by default, so contents reach the model only when it asks for them.
+`act_on_source` runs an action the user asked for, in a tab of its own. `manage_sources` lists, describes, connects,
+creates, updates and deletes; describing one of the user's gives its manifest and script, so any chat can fix it.
+`manage_jobs` takes `sources: [{provider, operation, args?, event?, filter?}]`. They follow the normal approval
+settings, in the browser group. A chat hears which sources exist with its first message, and again after they change;
+its system prompt stays the same, so its cache does too. Times reach the model in the PC's time zone, whatever the
+site uses.
+
+**Jobs.** A source job is a browser job with a different probe: the schedule, saved state, delivery and retries are
+the ones browser script jobs use. Its `SourceWatch` lists the feeds it follows. The first check only records what is
+there. State holds fingerprints, never contents, and is saved once the chat has the matches, so a failed delivery
+finds them again. A delivery has room for a day's mail; it says how many matches there were when it can't list them
+all. Editing a job without changing what it watches keeps its state. When an item's fields don't tell whether it
+matches a yes/no question, it counts: one item too many beats a missed one. When a list says it isn't complete, items
+after the last known one are older ones that moved up, not news. A list that returns `nextCheckpoint` gets it back in
+`ctx.checkpoint` at the next check and returns only what is new since. Gmail works that way: comparing its lists can't
+tell a new mail from the user's own answer, because Gmail lists a conversation by its last message, whoever wrote it.
+Its search looks at single messages, so `(crash) after:<last check> -from:me` can.
+
+**Accounts.** The page has to show the connected account before anything of the script runs, and again before a
+query's result is used. The source tools give models connection ids, never account names. Choosing an account and
+starting a sign-in are ordinary question cards, so they also work from a phone; the sign-in itself opens the site's
+page on the PC. A manifest says `restricted` when this could cost the user the account: Lumi then never connects on
+its own, even if the browser is signed in, and says so on the sign-in page. An expired login pauses nothing: the job's
+other accounts go on, and that one continues where it was once reconnected. An action that ends without a clear result
+says it may have happened. Lumi never repeats one.
+
+The tests serve their own pages. `SourceBrowserTests.Mailbox` and the pages in `BuiltInSourceBrowserTests` behave as the
+real sites were seen to; when a site changes, change its page there first. Run the browser suites in a process of their own:
+
+```powershell
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~SourceTests|FullyQualifiedName~SourceWatchTests|FullyQualifiedName~SourceToolTests|FullyQualifiedName~SourcePageTests"
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~SourceBrowserTests
+```
+
+`SourceAgentTests` checks how a real model uses sources from what a user would say: answering from the source that
+knows, watching for someone's messages in one source or several, a bug report or a receipt, leaving an event open to
+save, and writing a source for an open inbox once the user agrees. It uses Copilot credits (`gpt-6-luna`) and
+synthetic pages, never an account. Run it before and after changing a tool's description, the guidance or the
+authoring guide:
+
+```powershell
+$env:LUMI_INTEGRATION_TESTS = '1'; $env:LUMI_SOURCE_EVAL = '1'
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~SourceAgentTests --logger "console;verbosity=detailed"
+```
 
 ### Browser script jobs (Windows)
 
@@ -650,8 +799,13 @@ Editor clipboard metadata or a standalone `white-space:pre` editor block preserv
 plain-text source, including indentation, line endings and Markdown punctuation. Rich-document
 conversion respects normal-weight wrappers from Google Docs without removing authored emphasis.
 Ctrl+Shift+V (Cmd+Shift+V on macOS) and the input menu's Paste as plain text bypass conversion
-and host context/attachment imports. The composer remains a Markdown source editor, not a
-WYSIWYG editor; fonts and colours without a Markdown equivalent are intentionally omitted.
+and host context/attachment imports. Desktop enables `StrataChatComposer.HighlightsMarkdown`:
+links, emphasis, strikethrough, headings and code are styled in the editable text itself. A click
+places the caret; Ctrl+click (Cmd+click on macOS) opens a web link. The context menu can open
+or copy the link under the pointer (at the caret for keyboard requests), without its optional
+title. Drafts never fetch previews.
+Punctuation and destinations stay in the source for selection, copying and sending. Fonts and
+colours without a Markdown equivalent are intentionally omitted.
 
 The automatic capability notice has a **Windows-only workaround for clipboard
 retrieval that blocks the UI thread, reproduced with Avalonia 12.1.4**.
@@ -704,7 +858,18 @@ fades overlapping layers together and fades nothing out through a control's comp
 the overlay layer are worked out in the window's own space (`MainWindow.InWindow`), which stays left to right
 in a right-to-left window; mapping through the overlay layer itself goes wrong there, since it mirrors itself
 back. Installed icons (the taskbar, Start menu, Dock, launchers and home
-screens) keep Lumi's own colours. After changing the art, rewrite every installed icon from a Debug build:
+screens) keep Lumi's own colours.
+
+The Windows taskbar and Mac Dock share `TaskbarStatusObserver`, `MainViewModel.TaskbarStatus`
+and `AppIconArt.RenderTaskbarBadge`. A badge is only for what waits for the user. Work in progress isn't
+shown: Lumi is usually working on something, and a sign that is always on says nothing. Windows gives each
+taskbar button a shell overlay, at a corner the shell chooses (top right in Windows 11 build 26300, bottom
+right in Windows 10). macOS has one application `NSDockTile` even when the windows are hidden. `MacOsNative`
+layers `AppIconArt.CreateDockOverlay` over the application's own icon, returning the tile to AppKit when
+nothing waits. Only unbundled launches set a fallback application icon.
+`--debug-needs-you` previews waiting chats and new replies without a model call.
+Changes to the overlay don't require rewriting the installed icons.
+After changing the base art, rewrite every installed icon from a Debug build:
 
 ```powershell
 dotnet run --project src\Lumi\Lumi.csproj -- --write-app-icons
@@ -744,6 +909,18 @@ main-window, scaling and detached-window phases.
 Solid remains opaque. Check the actual transparency level and composited screen
 pixels, not only the requested hint or an Avalonia-rendered screenshot; macOS
 accessibility settings can also suppress the native effect.
+
+### Windows ARM64 rendering
+
+Avalonia defaults to skipping Adreno on ARM64, often leaving the CPU-based
+Microsoft Basic Render Driver (WARP). `Program.WindowsOptions` keeps ANGLE/D3D11
+and Windows composition, but allows Snapdragon X adapters (X1, X2 and the early
+741 name) in DXGI order. The [driver fix for blank windows](https://github.com/AvaloniaUI/Avalonia/issues/10405#issuecomment-2246739914)
+shipped on the X series, not all older devices. Keep Avalonia's fallback for
+other Adreno models. On a Snapdragon X PC, run native `win-arm64` Lumi, check
+that the window paints correctly and watch `Lumi.exe`'s GPU engine in Task
+Manager while scrolling a long chat. ANGLE alone does not prove GPU use:
+WARP runs through it too.
 
 ### Windows Installer
 
@@ -869,18 +1046,200 @@ costs a check on unrelated transcript controls when declared globally. Keep
 overlapping rule order and theme resources intact, and check detached popups at
 their own root before moving their styles.
 
+For the same reason the shell builds a page (`EnsureInitialized`) and a sheet's
+template only when they first open. That is nearly half of the work at start, and about a
+third of the pause when a desktop window switches computers. Test a page on its own by calling
+`EnsureInitialized`, or by opening it as the shell does.
+
 Mobile connection bandwidth is a feature boundary. A foreground subscription names the surfaces
 that need live data: covered chats stop streaming, older history gets a freshness marker, and the
 unfiltered drawer gets its first page and subsequent row patches on the same connection. The
-latest transcript sends changed rows only when the phone can identify its cached rows; otherwise it
-sends a complete bounded window. Keep UI-only plan and picker details versioned, and fetch large
-disclosures (activity inputs/outputs, source excerpts, inline images) only when shown. Changes to
+latest transcript sends only what changed when the phone can say what it holds; otherwise it
+sends a complete bounded window. The phone names each finished turn, the beginning of a long newest
+one and its last rows (`RemoteTranscriptBaseline`), the PC leaves those out (`RemoteTranscriptReuse`), and
+an answer the phone can't put back together is read again whole. Keep UI-only plan and picker details
+versioned, and fetch large disclosures (what a card of Lumi's work holds, the rows it folded, source
+excerpts, inline images) only when shown. Changes to
 these paths must preserve the capability fallback for older peers. Measure compressed HTTP bytes
 and request counts on the same replay and visibility scopes, not the decoded diagnostic counters.
 
 Remote transcript windows combine paged SQLite history and the chat's live records, not the
 desktop view's message list. The latest window can show a streaming reply, but its read
 acknowledgement stops before that reply, even if a queued follow-up has already recorded it.
+
+### UI pieces shared with the desktop
+
+Each app keeps its own view models, scrolling, composer behavior and navigation. What a shared piece
+looks like lives once, in `src/Lumi.UI`, and both draw it. Generic controls belong in Strata.
+
+```mermaid
+flowchart LR
+    Builder[TranscriptBuilder] --> Desktop[Desktop items]
+    Builder --> Cards[RemoteWorkCards]
+    Cards -->|work-cards-v1| Phone[Phone items]
+    Desktop --> Contract[WorkContracts]
+    Phone --> Contract
+    Contract --> Template[Shared templates]
+```
+
+A template never fetches. It asks through its contract, as opening a card sets `IsExpanded`, and the item
+behind it gets the data with a loader it was given: the desktop builds an older exchange's steps from its
+stored messages (`TurnSummaryItem.DeferInnerItems`), and the phone reads them from the PC (`WorkSource`).
+Nor does a template ask whether it is remote: what an app can't do yet is null in its item, and the
+template leaves it out.
+
+A conversation builds many rows, on a phone too. A part few of them have, such as a message's files or an
+error's retry, goes in an `OptionalPart`, which builds it once a row has it. Hidden with `IsVisible`, it
+would be styled and bound in every row.
+
+| Piece | Contract | Drawn by |
+|---|---|---|
+| Lumi's work: thoughts, steps, groups, plans, changed files, "Worked for" | `WorkContracts` | `WorkCardTemplates`, `WorkRowTemplates` |
+| Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes, what asks for approval | `MessageContracts` | `MessageTemplates` |
+| My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |
+| Chat rows and their state | `IChatRow`, `ChatStates` | `ChatRowContent`, `ChatStateMark` |
+| The list of chats: its mark, folds and motion, and what a mouse, a finger and the keys do | `IChatGroup`, `IChatListHost` | `ChatGroups`, `ChatList` |
+| What waits for the user, and what narrows that list: in cards beside it (`SidebarCard`), or in a phone's sheets | `IChatInbox`, `IChatFilter` | `InboxPanel`, `ChatFilterPanel`; `ChatFilterShelf` |
+| The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
+| The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `ApprovalsBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
+| A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |
+| Beside a chat: the changes, an agent's run, a page's header | `GitChangesViewModel`, `IAgentRunBrief` | `GitChangeList`, `AgentRunBrief`, `Styles/WorkspaceHeader`, `WorkspaceMotion` |
+
+To change how a piece looks, edit it there; to change what Lumi's work says, groups or folds, edit
+`TranscriptBuilder`. Every app follows either. Where a card opens is the app's: a flyout on the desktop,
+a sheet on a phone. A size a finger needs different is a token that `Density.Touch.axaml` restates:
+Strata's `*.Work*` for its cards, `Styles/Sizes.axaml` for what Lumi draws itself
+(`EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize`). What a finger does differently is inside the piece
+too, under the class `touch`.
+
+Share the largest part that should behave the same, not its rows with a list of each app's own around them: what
+is left outside is what the other app never gets. Moving in another piece takes three steps, each checked on its own:
+
+1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
+   they were, at 125% and 150% scale too, where a margin split in two rounds differently.
+2. Name the sizes a finger needs different, with the desktop's values as defaults.
+3. Have the phone's items implement the contract, then delete the phone's own drawing of it.
+
+What compiles can still differ after a move. A `TemplatedControl` clips to its bounds, which cuts a shadow
+or a ring that used to reach out; a style in a view reaches a shared control's template only when its
+selector says so; `StaticResource` in `Lumi.UI` finds what the app itself declares, not what a view adds;
+and markup in `src/Lumi` takes its words from `Loc`, while `Lumi.UI` takes them from `UIText`.
+
+Three rules hold for every piece:
+
+1. **On a phone it adapts to the phone:** touch sizes, one column, nothing that needs a pointer.
+2. **In a desktop window showing another computer it is the desktop:** the desktop's sizes, and what the PC's
+   own transcript opens by itself opens there too (`RemoteWorkCard.IsOpen`).
+3. **What travels is what the user looks at,** since a phone pays for the rest in battery and data.
+
+| What the user has | What the PC sends |
+|---|---|
+| A closed card, or a closed "Worked for" line | Its words and state, and what a card at work is doing. What it holds stays on the PC |
+| One opened | What it holds, and again only when its `DetailVersion` changed. Of an open "Worked for" line, only what folded since |
+| A jump from a quote to a folded update | If the phone hasn't read it, the row that now holds the update (`activityId` and `step` both name the message), then that fold alone |
+| A thought or a console open while Lumi is at it | What it says by then, then its text as it grows (`RemoteEventSubscription.OpenWork`) |
+| The same, closed | One refresh for its first line, then nothing until it ends |
+| A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |
+| An agent at work | Its line, again when that says something else. Its steps, its model calls and what it writes meanwhile cost nothing (`RemoteEventHub.TellOfAgentWork`) |
+| My Lumi, with the card of a chat it started | How that chat stands, again when it stands differently. Nothing of the rest of the list |
+| A chat that waits for approval | What it asks, with the chat's status, at once. Its diff, arguments or whole command only when **Details** opens |
+
+A phone is told of a change as it happens, so the save that follows is no news to it. Only a change it wasn't told of is
+(`ChatContentChange.Revision`), such as the output a command leaves behind.
+
+A phone reads such work once, when it opens. From then on its text comes from the stream alone until the work ends: the PC
+sends a phone what it missed whenever it opens the work or comes back to it. Of a long console only the end travels. It
+goes on from what the phone has and starts over once that is twice as long as a console shows (`RemoteWorkCards.EndOf`),
+so a command costs about twice what it prints, however long it runs.
+
+**Approvals** are how a chat stands, not something said in it, so they travel in its status (`RemoteChatStatus.Approvals`)
+and no phone stores them. The PC lists what waits and what this turn got an answer to, so a card shown elsewhere folds to
+how it went. If its row moves into Earlier work, the receipt stays beside the fold until the turn ends. An answer
+(`answer_approval`) names one the card offers and gets the request back as it stands by then: the
+first answer counts, wherever it was given.
+
+`RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
+Phones from before cards get the rows they always got, and a phone with cards shows an older PC's
+rows as cards (`WorkWithoutCards`). Those phones (1.3 and earlier) know a row again by writing it out themselves, so
+a field they don't know would have them read the whole window at every refresh. Whatever a row learns to say is
+therefore cleared for them in `LumiRemoteServer.KeepToOlderRows`
+(`AnOlderPhonesRowsSayOnlyWhatItKnows`). Newer phones take the PC's name for a row as it comes.
+
+**Long replies.** A phone reads a chat's window again with every step of a reply, and a window holds whole exchanges.
+So the PC works out a finished exchange of 100 messages or more once (`RemoteFinishedTurns`) and keeps it until one
+of its messages is written. The phone lays out only the latest rows of a reply that goes on, because each costs it
+about ten milliseconds, and puts the earlier ones behind a line (`TurnRows.WithEarlierFolded`); nothing folds away
+while the user reads back. When the PC still takes longer than a second, the chat says that it is updating
+(`IsChatBehind`), as an older state must not pass for how the chat stands now.
+
+**Motion.** `NewChatMotion` says how a new chat gives way to the conversation, and both apps follow it. The
+desktop's is style rules; the phone, busy with the message at that moment, plays it on the render thread
+(`ChatDetailView.UpdateWelcome`). A shared piece moves unless `UIMotion.IsOff`, which is inherited: a desktop
+window sets it from **Show animations**, for another computer's chats too, and the phone's shell from the
+system's own setting (`MobilePlatformServices.IsMotionReduced`: Android's animations, the browser's
+`prefers-reduced-motion`). `WorkspaceMotion` is how the panel beside a chat comes and goes in a desktop
+window, and how one page there follows another; the desktop's Workspace and another computer's pane both play it.
+
+**What a header's cards read.** The chat's status carries what the pills show (`RemoteChatStatus.Running`),
+and a card reads the rest while it is open (`/lumi/chat-details`: `facts`, `context`, `running`, `checkout`).
+An agent's run is read when it opens (`/lumi/activity`): its task, what it runs on and its answer. Its own
+steps stay on its PC, and so does the index of a chat's agents.
+
+### The phone's copy of the PC
+
+The mobile app is local first on every platform. `PhoneCopy` (`src/Lumi.Mobile/Services`) holds what
+the phone knows about its PC, and screens read it before they ask the PC anything:
+
+```mermaid
+flowchart LR
+    Screens[Screens] -->|read first| Copy[PhoneCopy]
+    Client[LumiRemoteClient] -->|confirms or corrects| Copy
+    Copy --> Store[IPhoneCopyStore]
+    Store --> Files[Files: Android, simulator]
+    Store --> Web[IndexedDB: web app]
+```
+
+- **The PC stays the authority.** The copy only ever says what the PC said last. A chat shown from it is
+  `IsConfirmingTranscript` until the PC answers for it, and until then nothing is sent, answered, edited or
+  marked read. A read that overtakes its own event subscription doesn't count; the one after it does. Keep
+  new actions behind the same check (`MobileChatViewModel.AwaitsPc`).
+- **One copy, not a cache per feature.** It replaced the snapshot-section versions, the recent
+  transcript windows and the client's row baseline. A reconnect names the versions it holds, so
+  unchanged lists, catalogs and transcripts don't travel, and rows a changed transcript shares with the
+  held window are left out. No protocol change was needed.
+- **Exactly what the PC sent.** Lists and catalogs are kept as the PC's own JSON, because rows on screen
+  change in place. A part a live update changed loses its version; work that was unfinished when it was
+  stored is shown as finished, without a version, so the PC sends that window whole.
+- **The platform only stores bytes.** `IPhoneCopyStore` has five methods over named entries, each
+  written with a tag that says what it is a copy of. What exists, how long it stays and when it goes is
+  decided in `PhoneCopy`, never in a host. A new platform implements that interface and returns it from
+  `IMobileSettingsStore.PhoneCopyStore`; where it is null, the copy lasts as long as the app runs.
+- **A scope per pairing.** Entries live under a hash of the pairing token, so another pairing never sees
+  them. Unpairing or being revoked removes the scope; turning the setting off removes every scope. An
+  Android phone can be paired with several computers, so removal always names the scopes that stay
+  (`PhoneCopy.ScopesOf`), and the limits are per computer. The files made for showing pictures, outside the
+  copy, are named by pairing (`PhoneCopy.PictureFilesOf`) and leave with it. Storage is used one operation
+  at a time and in order. The web app of each computer has storage of its own, where the scope that may be
+  written is also named in `localStorage`, so a tab that hasn't heard can't put chats back.
+- **Changing what is stored.** Bump `PhoneCopy.Format` when stored entries stop meaning the same. The old
+  scope is then dropped and read again from the PC; there is nothing to migrate. New protocol fields need
+  nothing: an app that didn't know them stored less than the PC sent, so what another build stored is
+  shown, then asked for whole instead of confirmed by its version.
+
+Storage can be slow, full, refused or cleared by the browser. Every one of those leaves a working app
+that reads from the PC, never one that waits for its own cache, and a removal it cuts short is finished
+at the next start. The web app opens the copy before Avalonia starts, so both platforms have it for
+their first frame. Both keep their splash until that frame is drawn, with the chat the app opens on in
+it (`MobileShellView.WaitForFirstFrameAsync`).
+
+So the screen is built over view models that are already filled, and used before the PC answers. A
+control that picks a default for itself, as a composer does for its model, must not be bound two-way:
+its pick would be sent as the user's. Whatever asks the user something by itself waits for the PC and
+for a closed keyboard (`OfferPhoneSetupIfUseful`).
+
+Read-ahead (`ReadRecentChatsAheadAsync`) reads recent chats one at a time while nothing else needs the
+connection, and asks only about rows that changed. Chats are stored only once the user agrees
+(`MobileConnectionSettings.KeepsChats`): don't store conversation text anywhere else on a phone.
 
 The shared mobile UI and desktop simulator build with the ordinary desktop
 solution. A simulator development run should use its own settings and pairing
@@ -906,10 +1265,34 @@ The Debug-only `--design-preview` and `--popup-preview` fixtures use synthetic
 data without pairing or model calls. See the
 [mobile UI reference](user-guide.md#mobile-conversations) for device and popup
 options. Add `--model-switch-preview` to `--design-preview` to see a queued model change
-in the chat. Omit the preview flag to test an actual paired connection.
+in the chat.
+
+To try **Devices**, start two Debug desktops with `--devices-preview`, each with an isolated
+`LUMI_APPDATA_DIR` and a listener port of its own (`remoteAccessPort` in its `data.json`). It opens
+Settings → Devices without the debug overlay, onboarding or background jobs, and makes a temporary
+profile when none is given. `LUMI_DEBUG_DEVICE_NAME` (such as `Studio`) names the computer, and
+`--debug-needs-you` adds sample chats.
+
+Set `LUMI_DEBUG_DEVICE_PORTS` to the ports of all the previews (such as `54751,54752`), and they and
+the phones paired with them find each other over Tailscale, on this machine and on others running a
+preview on those ports. The normal Lumi port is not accepted. For a private Dev Tunnel test instead,
+set `LUMI_DEBUG_DEVICE_TUNNELS` to a comma-separated list of the test profiles' `remoteDevTunnelId`
+values without the cluster suffix (`lumi-` and 32 hex digits). Only these profiles are probed.
+Use throwaway profiles with distinct ports and their own tunnel IDs, never a working profile's route.
+Release builds ignore these variables. Without an explicit list an isolated profile never searches
+the network; enter the other preview's
+loopback address and port under **Can’t find a computer?** instead.
+
+On both, choose **Tailscale** and turn on **Make this computer available**. Choose the other computer in
+the title bar, compare the four digits and allow it there. For the web app, bundle its assets as
+described below, scan the **Web app** QR of one, tap the computer's name over the chats and
+choose the other; allow the browser there once, then switch back without being asked again.
 
 Mobile sends clear the composer and show the user bubble and Thinking before
-waiting for pending configuration requests. Sending closes the keyboard; on Android
+waiting for pending configuration requests. A send measures the local bubble
+instead of a placeholder and commits the compact toolbar and cleared native
+editor height in that layout. The usual focus and typing transitions remain.
+Sending closes the keyboard; on Android
 the composer and conversation follow the keyboard's own slide frame by frame
 (`InputPaneStateEventArgs` duration and easing) instead of jumping to where it ends.
 An Android composer tap requests the IME as soon as its native editor has focus,
@@ -934,8 +1317,14 @@ the bubble does not construct an invisible desktop toolbar and inline editor.
 The bubble and metadata keep the same role styling; desktop messages keep their
 default theme. Welcome, follow-up and answer-action helper styles are scoped to
 their named surfaces rather than attaching inactive styling to every new card.
-Prefetch always waits for layout and the next frame, including requests that
-arrive while an otherwise empty prefetch queue is being measured.
+Mobile answers use Strata's virtualized Markdown path: text is measured on first
+layout and syntax colours can follow. The old page hides its snapshots before
+detachment, so an inherited theme change doesn't rebuild departing answers.
+Only the visible turns gate the chat entrance. Offscreen prefetch starts after
+the first viewport, prepares one display row per frame with one height reservation
+for the turn, and finishes immediately when it comes near the viewport. Prefetch
+waits for layout and the next frame even if the queue was empty during measure.
+See the [mobile smoothness benchmark](testing.md#mobile-smoothness-benchmark).
 Configuration and send commands still
 share their transport gate; Stop cancels a send still waiting for that gate and
 returns its draft without dispatching it. Status updates received while a composer
@@ -947,8 +1336,10 @@ changing it. Agent command replies and live agent status carry an ordering stamp
 so a queued status from before a confirmed change cannot bring back the old chip.
 The desktop's `RequestId` confirms the optimistic
 bubble in place, preserving its control and render-thread entrance; an older
-in-flight transcript must not detach it. Confirmation removes expired history and
-inserts missing turns around retained controls when the bounded tail rolls forward.
+in-flight transcript must not detach it. Turn numbers are page-relative, not
+message identities. On confirmation and later rolls of the latest window the
+phone aligns surviving turns by their first message IDs, takes their new page
+numbers, and removes or inserts exchanges around the retained controls.
 New visible rows are hidden before their
 first paint and revealed after layout, rather than starting motion in a
 background-priority callback. An idle status received during a transcript fetch
@@ -1003,13 +1394,35 @@ graphics fail repeatedly. The failure-only fallback starts a fresh copy-free doc
 starting a second CLR in the same page. The older `workerframes=clock` fallback
 on Android Chromium is still
 single-threaded rendering; it changes frame scheduling and touch sampling,
-not the thread that renders the app.
+not the thread that renders the app. Serve `workerFramePresenter.js` with the
+shell's `Cross-Origin-Embedder-Policy: require-corp` even though it's outside
+the versioned worker directory. Otherwise Chromium blocks the clock worker.
+
+Once the app starts, `prepareAppCache` asks the service worker to fill gaps in
+its entire versioned inventory. It repairs the active renderer and language
+first, then saves the other renderer and remaining fonts at low priority.
+A late controller claim, reconnect or resume can finish an interrupted fill.
+`startup.js` can start a cached runtime during the private gateway check, which
+then holds the app back only until a second after the launch: a slow link, or a
+PC that just fell asleep, must not keep chats that are on the phone waiting. An
+app that is already open is never navigated to sign in. It restores the tunnel on
+its first challenged read, or offers **Sign in again**. A desktop-site
+foldable can identify as Linux in both its user agent and client hints; the
+page supplies the missing coarse-pointer hint on return. Both renderers take the
+splash down on `BrowserInterop.WaitForFirstFrame`, not on WebGL context creation.
+An open conversation gets up to a second to lay out behind it, whether it comes from
+the PC or from the phone's copy. A slow PC then gets the normal loading UI, and a
+screen with nothing to lay out needn't wait. Only the Avalonia composer owns the
+native text field.
 
 Avalonia's browser modules ship under `_content/Avalonia.Browser/` in both
 publishes, relative to each renderer's own entry page. Keep the .NET
 [worker-pool readiness workaround](https://github.com/dotnet/runtime/issues/136492)
 until a validated runtime no longer needs it: removing it on 11.0.0 leaves the
-threaded build stalled at startup even with Avalonia 12.2. Keep the SkiaSharp
+threaded build stalled at startup even with Avalonia 12.2. The service worker
+answers the runtime's workers with `Cache.matchAll`, never `match`: Chromium 158
+aborted about one in two thousand scripts that `match` handed to a worker, .NET
+doesn't ask again, and one worker short the app stays behind its splash. Keep the SkiaSharp
 handle-lock override in the threaded build as well: startup alone passes with
 SkiaSharp's default lock, but the threaded scroll and popup fixture can stall
 when the override is removed.
@@ -1055,15 +1468,123 @@ destroys the child before releasing the container's JNI peer. Avalonia 12.1.4
 disposes that peer before calling `DestroyNativeControlCore`, so cleanup there
 is too late.
 
-For a source-built desktop serving the PWA, set `LUMI_REMOTE_WEB_ROOT` to the
-published `wwwroot` directory in the terminal that launches the isolated desktop:
+Both phone setup links are served by the desktop: the Android installer needs
+`android.html` and `android-install.js`, and the web app needs the published
+WebAssembly runtime. For a reusable Windows Debug build, stage the browser
+publish next to the app **before** launching it. Use a fresh output folder.
+
+```powershell
+dotnet build src\Lumi\Lumi.csproj -c Debug
+dotnet publish src\Lumi.Mobile.Browser\Lumi.Mobile.Browser.csproj -c Debug -o .mcp-run\pwa-publish
+$desktop = dotnet msbuild src\Lumi\Lumi.csproj -nologo -p:Configuration=Debug -getProperty:TargetDir
+Copy-Item .mcp-run\pwa-publish\wwwroot (Join-Path $desktop 'remote-web') -Recurse
+```
+
+For a single run instead, set `LUMI_REMOTE_WEB_ROOT` to the published `wwwroot`
+in the terminal that launches the isolated desktop. This does not survive
+reopening the executable from Explorer:
 
 ```powershell
 $env:LUMI_REMOTE_WEB_ROOT = (Resolve-Path .mcp-run\pwa-publish\wwwroot).Path
 ```
 
 The shipped desktop packages already include the PWA. Native Android and the PWA
-both need the reachable, running desktop; Microsoft Dev Tunnel remains PWA-only.
+both need the reachable, running desktop for live work. All three clients
+support private Microsoft Dev Tunnels.
+
+### Devices
+
+Devices (`Hub` in code) shows another of the user's computers through the mobile companion: the shell,
+view models and protocol a phone uses. A chat runs on the computer it belongs to, nothing is relayed,
+and there is no second implementation of a chat.
+
+**Choosing a computer.** `HubPickerViewModel` holds what every picker shares: the computers on the
+network, the search and the address field. Choosing one depends on the client:
+
+- `HubViewModel` (desktop and Android) switches in place. Each computer gets a session of its own, a
+  `MobileShellViewModel` with its part in Devices in `MobileShellViewModel.Hub.cs`. Switching replaces the
+  session and keeps only its unsent work for the way back, so no command can reach the wrong computer. A
+  phone also stores each computer's chats, last screen and drafts (`HubDeviceStore.PhoneStorage`), which
+  its session opens from and which leave with its pairing; a desktop window stores none of them.
+- `WebHubViewModel` (web app) saves the page's text drafts and opens the other computer's `/app/`, without
+  a query, fragment or credential: a page only talks to the origin that served it
+  (`BrowserSameOriginHandler`), and every origin keeps its own pairing.
+
+`HubDeviceStore` is where a client keeps its pairings with other computers: `DesktopHubDeviceStore` has
+their tokens in the system's credential store, `PhoneHubDeviceStore` in the phone's settings.
+
+**In a desktop window.** `HubSwitcher` is the title bar's picker. While a session is open,
+`MainWindow.Hub.cs` shows it in `RemoteChatHost` over the window's own chats, which stay as they were.
+`RemoteChatHost` gives the shared shell desktop type and measurements instead of `Density.Touch`, and
+`IsDesktopHub` leaves out what belongs to This PC, such as appearance. The shell rests on the window's own
+material, as local chats do: `Brush.Canvas` is transparent there, and the chat's island is the local one's
+glass (`Brush.ChatIsland`). In the shared views, paint the canvas only with `Brush.Canvas`, and fill what
+slides over something else with `Brush.Surface0`.
+
+There the shell has the desktop's shape, not a tablet's. `ShowsLikePc` gives a chat the desktop's header,
+composer, pickers, menus and launchpad, all from `Lumi.UI`. Beside the chat stands one pane, sized as the
+Workspace is, for a file, the changes, the browser, or a page with the plan or an agent's run
+(`MobileShellView.FilePreview.cs`, `ChatPageView`): what opens is set before what it replaces closes, so the
+pane never stands empty in between. A hidden chat list leaves the window's own slim rail
+(`MobileShellViewModel.ShowSidebarRail`), and hiding it on one computer hides it on the other. The shell
+keeps following the list while it is hidden, for the count on the rail (`FollowsChatList`); a phone doesn't.
+What has no counterpart yet: the Library, the Workspace's overview with its agents and sources, the transcript
+rail, and actions that need a new remote command, such as Fork, Share and Archive.
+`AnotherComputersChatLiesWhereTheWindowsOwnDoes` holds the two layouts to the same places.
+
+Switching never shows a computer half there. The picker closes and the title names the computer at once; its
+view is built behind what the window shows, which stays until that computer's chats have come in, for 700 ms
+at most (`MainWindow.ShowComputer`, `MobileShellView.WaitForChatsAsync`), and then the two cross-fade. The chat
+and its composer rest where the window's own do, so only what they say changes
+(`AnotherComputerShowsOnceItsChatsAreThereAndTheTwoCrossFade`).
+
+**On the computer being used.** `UserSettings.DeviceDisplayName` uses the name set in Devices or
+the system's host name. It travels as `HostName` in discovery, pairing and snapshots, not as an
+address or identifier. An open session receives a rename with the settings frame.
+`UserSettings.DeviceNetwork` is the one network Devices uses, for
+finding computers and for incoming connections. Choosing one sets `HubEnabled`; making the computer
+available sets `HubDiscoverable` and `RemoteAccessEnabled`. Only an available computer answers
+discovery (`HubDiscovery`, which phones reach through `/lumi/computers`) and requests to connect, and being
+found grants nothing. `LumiRemoteServer.Pairing.cs` hands out a token in one of three ways, each once:
+
+- a code typed on the device, or the invitation in a phone's QR, which expire together after five
+  minutes. The invitation is in the link's fragment, so it never reaches a server, and the link to
+  copy doesn't have it.
+- a request the owner allows in `DeviceRequestDialog` after comparing four digits, within two minutes.
+
+A `RemotePairedDevice` with `IsComputer` reaches chats, jobs, the library and chat defaults, but not what
+only a phone uses: its notifications, the live browser and tunnel access. Its commands never change the
+chat this computer's owner has open. Phones paired before Devices keep working, unlisted, until the
+owner shares the computer (`HasLegacyPhoneAccess`).
+
+**Dev Tunnel.** `HubDevTunnel` checks the user's Lumi tunnels in bounded parallel batches, online ones
+first. Microsoft's host count can lag behind a working relay, so a single published port is also a
+candidate. Only a compatible, discoverable Lumi answering on the chosen network is listed. The CLI's
+Microsoft sign-in and owner-only access checks are separate from the pairing token. Each refresh reads
+the current list. A phone has its own shorter scan deadline so a slow desktop scan can't block it, and
+uses the advertised `WebAppOrigin` from the QR rather than the desktop's management-ID alias. The
+desktop needs no web assets for this; only phones do.
+
+On Android, `PhoneDevTunnel` adds the connect grant to `LumiRemoteClient` requests
+for the exact HTTPS origin printed by the CLI (sometimes a short alias, not the
+management ID). The live browser uses the same grant and Origin on its WSS upgrade.
+The first sign-in needs the computer's single-use Android invitation; later ones
+use the existing phone pairing. `RemoteTunnelSignIn` binds a short-lived proof to
+that secret, a fresh challenge and the origin. The external browser authenticates
+with Microsoft, posts the proof to `/lumi/tunnel-sign-in` and returns an encrypted
+reply to the requesting app. It neither reads the native pairing nor hands over
+cookies. The app still pairs through `/lumi/pair` like any phone. A copied URL
+or a six-digit code isn't the shared random secret this handoff requires.
+
+`PhoneTunnelStore` shares the grant between the app, notification service and replies.
+`AndroidTunnelPlatform` stores it under Android Keystore protection per origin and
+pairing. HTTP activity and SSE pings renew it at `/lumi/tunnel-access` in the last
+eight hours of validity. A gateway challenge asks for sign-in without deleting
+the phone's copy or resending the action. A Lumi revocation ends the pairing.
+`AndroidTunnelPairsStreamsSignsInAgainAndHonorsRevocation` uses the real listener
+and a local gateway fixture. `AndroidPhoneOverRealPrivateDevTunnel` also exercises
+Microsoft's relay with the signed-in CLI on `PATH` and its full path in
+`LUMI_DEVTUNNEL_TEST_CLI`; it creates and removes its own tunnel and never starts login.
 
 ## Architecture
 
@@ -1073,6 +1594,7 @@ src/Lumi/
 ├── Services/        — CopilotService, DataStore (JSON + SQLite chats), SystemPromptBuilder
 ├── ViewModels/      — MVVM ViewModels with CommunityToolkit.Mvvm generators
 └── Views/           — Avalonia XAML views + code-behind
+src/Lumi.UI/         — UI pieces drawn once for the desktop and the phone, web and Devices app
 ```
 
 Settings, projects, skills, agents and memories are saved in `%AppData%/Lumi/data.json`. Chats and their

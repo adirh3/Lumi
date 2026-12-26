@@ -38,7 +38,7 @@ public sealed class PromptCompletionInteractionTests
                 Content = composer
             };
             using var completion = new ComposerPromptCompletion(composer, (prefix, _) =>
-                Task.FromResult<string?>(prefix == "review" ? "Review the current changes" : null), touchAccept: accept);
+                Task.FromResult<string?>(prefix == "review" ? "Review api changes" : null), touchAccept: accept);
             window.Show();
             try
             {
@@ -48,8 +48,8 @@ public sealed class PromptCompletionInteractionTests
                 var ghost = composer.GetVisualDescendants().OfType<TextBlock>().Single(box => box.Name == "PromptCompletionGhost");
                 input.Focus();
                 window.KeyTextInput("review");
-                Assert.True(WaitUntil(() => ghost.IsVisible), "The inline completion did not appear.");
-                Assert.Equal(" the current changes", ghost.Text);
+                Assert.True(WaitUntil(() => ghost.IsEffectivelyVisible), "The inline completion did not appear.");
+                Assert.Equal(" api changes", ghost.Text);
                 Assert.Same(input.GetVisualAncestors().First(v => v is Panel { Name: "PART_InputPanel" }),
                     ghost.GetVisualAncestors().First(v => v is Panel { Name: "PART_InputPanel" }));
                 window.UpdateLayout();
@@ -60,20 +60,24 @@ public sealed class PromptCompletionInteractionTests
                 Assert.InRange(ghostStart.Y - caret.Y, -2, 2);
                 Assert.Equal("review", composer.PromptText);
 
-                window.KeyTextInput(" the");
-                Dispatcher.UIThread.RunJobs();
-                Assert.True(ghost.IsVisible, "A match should stay visible as the user types into it.");
-                Assert.Equal(" current changes", ghost.Text);
-
                 if (useKeyboard)
                 {
                     input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
-                    Assert.False(ghost.IsVisible);
+                    Assert.False(ghost.IsEffectivelyVisible);
                     input.SelectAll();
                     window.KeyTextInput("review ");
                     Dispatcher.UIThread.RunJobs();
                     input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Back });
-                    Assert.True(WaitUntil(() => ghost.IsVisible), "Editing should restore completion.");
+                    Assert.True(WaitUntil(() => ghost.IsEffectivelyVisible), "Editing should restore completion.");
+                }
+
+                window.KeyTextInput(" API");
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(ghost.IsEffectivelyVisible, "A match should stay visible as the user types into it.");
+                Assert.Equal(" changes", ghost.Text);
+
+                if (useKeyboard)
+                {
                     input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
                 }
                 else
@@ -90,11 +94,56 @@ public sealed class PromptCompletionInteractionTests
                     window.MouseUp(target, MouseButton.Left);
                 }
 
-                Assert.Equal("review the current changes", composer.PromptText);
-                Assert.False(ghost.IsVisible);
+                Assert.Equal("review API changes", composer.PromptText);
+                Assert.False(ghost.IsEffectivelyVisible);
                 Assert.True(input.IsFocused);
                 Assert.Equal(originalMargin, input.Margin);
                 Assert.Equal(0, sends);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Completion_ReservesTheWholeTabKeyWhenTheSuggestionIsTrimmed()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(() =>
+        {
+            var composer = new StrataChatComposer();
+            using var completion = new ComposerPromptCompletion(composer,
+                (_, _) => Task.FromResult<string?>("Review the current changes and run the full test suite"));
+            var window = new Window { Width = 480, Height = 250, Content = composer };
+            window.Show();
+            try
+            {
+                var input = composer.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "PART_Input");
+                var tab = composer.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PromptCompletionTab");
+                var label = tab.GetVisualDescendants().OfType<TextBlock>().Single();
+                var ghost = composer.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "PromptCompletionGhost");
+                input.Width = 280;
+                label.FontSize = 16;
+                input.Focus();
+                window.KeyTextInput("Review");
+                Assert.True(WaitUntil(() => tab.IsEffectivelyVisible));
+                window.UpdateLayout();
+
+                Assert.True(label.TextLayout.Width <= label.Bounds.Width + 0.5);
+                Assert.Contains(ghost.TextLayout.TextLines, line => line.HasCollapsed);
+                Assert.True(ghost.Bounds.Right < tab.Bounds.Left);
+                var right = tab.TranslatePoint(new Point(tab.Bounds.Width, 0), input)!.Value.X;
+                Assert.True(right <= input.Bounds.Width - input.Padding.Right + 0.5);
+
+                input.Width -= ghost.Bounds.Width;
+                window.UpdateLayout();
+                Assert.False(tab.IsEffectivelyVisible);
+                Assert.False(ghost.IsEffectivelyVisible);
+                input.Width = 280;
+                window.UpdateLayout();
+                Assert.True(tab.IsEffectivelyVisible);
             }
             finally
             {

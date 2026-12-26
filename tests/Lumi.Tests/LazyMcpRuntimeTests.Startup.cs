@@ -6,6 +6,72 @@ namespace Lumi.Tests;
 
 public sealed partial class LazyMcpRuntimeTests
 {
+    [SkippableFact]
+    public async Task SkippedSessionDoesNotKeepAnotherSessionsStartupAlive()
+    {
+        using var fake = new FakeMcp("slow-initialize");
+        await using var runtime = new McpProxyRuntime(fake.CacheDirectory);
+        using var first = runtime.AcquireSessionRegistration(fake.Definition());
+        var firstStart = fake.InitializeAsync(first.ServerConfig.Url);
+        await fake.WaitForMessageCountAsync("initialize", 1);
+        first.SetStartupSkipped!(true);
+        AssertError(await firstStart.WaitAsync(TimeSpan.FromSeconds(5)));
+        await fake.WaitForLatestProcessExitAsync();
+
+        using var second = runtime.AcquireSessionRegistration(fake.Definition());
+        var secondStart = fake.InitializeAsync(second.ServerConfig.Url);
+        await fake.WaitForMessageCountAsync("initialize", 2);
+        second.SetStartupSkipped!(true);
+        try
+        {
+            AssertError(await secondStart.WaitAsync(TimeSpan.FromSeconds(5)));
+            await fake.WaitForLatestProcessExitAsync();
+        }
+        finally
+        {
+            fake.SetBehavior("static");
+        }
+    }
+
+    [SkippableFact]
+    public async Task SkippingBothSessionsStopsSharedStartupIncludingTheQueuedInitialize()
+    {
+        using var fake = new FakeMcp("slow-initialize");
+        await using var runtime = new McpProxyRuntime(fake.CacheDirectory);
+        using var first = runtime.AcquireSessionRegistration(fake.Definition(lazy: false));
+        using var second = runtime.AcquireSessionRegistration(fake.Definition(lazy: false));
+        var starts = Task.WhenAll(fake.InitializeAsync(first.ServerConfig.Url), fake.InitializeAsync(second.ServerConfig.Url));
+        await fake.WaitForMessageCountAsync("initialize", 1);
+        first.SetStartupSkipped!(true);
+        second.SetStartupSkipped!(true);
+        try
+        {
+            Assert.All(await starts.WaitAsync(TimeSpan.FromSeconds(5)), AssertError);
+            await fake.WaitForLatestProcessExitAsync();
+            Assert.Single(fake.Starts);
+        }
+        finally
+        {
+            fake.SetBehavior("static");
+        }
+    }
+
+    [SkippableFact]
+    public async Task SkippingStartupLeavesAnotherSessionsHandshakeAlone()
+    {
+        using var fake = new FakeMcp("slow-initialize");
+        await using var runtime = new McpProxyRuntime(fake.CacheDirectory);
+        using var first = runtime.AcquireSessionRegistration(fake.Definition());
+        using var second = runtime.AcquireSessionRegistration(fake.Definition());
+        var initialize = fake.InitializeAsync(first.ServerConfig.Url);
+        await fake.WaitForMessageCountAsync("initialize", 1);
+        second.SetStartupSkipped!(true);
+        fake.SetBehavior("static");
+        AssertSuccess(await initialize);
+        AssertSuccess(await fake.RequestAsync(first.ServerConfig.Url, "tools/list"));
+        Assert.Single(fake.Starts);
+    }
+
     [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]

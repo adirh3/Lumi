@@ -31,6 +31,8 @@ public partial class MainViewModel
         ObserveNavigation(DiscoverVM, DiscoverNavIndex,
             nameof(DiscoverViewModel.Filter), nameof(DiscoverViewModel.SourceKey),
             nameof(DiscoverViewModel.OpenCard), nameof(DiscoverViewModel.SearchQuery));
+        ObserveNavigation(SourcesVM, SourcesNavIndex,
+            nameof(SourcesViewModel.OpenId), nameof(SourcesViewModel.IsEditing));
         ObserveNavigation(LibraryVM, LibraryNavIndex,
             nameof(LibraryViewModel.SelectedItem), nameof(LibraryViewModel.HasActiveFilters));
         ObserveNavigation(JobsVM, 1, nameof(BackgroundJobsViewModel.SelectedJob), nameof(BackgroundJobsViewModel.IsEditing));
@@ -70,7 +72,7 @@ public partial class MainViewModel
 
     private NavigationState CaptureNavigationState() => SelectedNavIndex switch
     {
-        0 => new ChatNavigationState(ChatVM.CurrentChat?.Id, SelectedProjectFilter),
+        0 => new ChatNavigationState(ChatVM.CurrentChat?.Id, SelectedProjectFilter) { Filter = ChatFilter },
         1 => new JobNavigationState(JobsVM.SelectedJob?.Id, JobsVM.IsEditing),
         2 => new ManagementNavigationState(2, ProjectsVM.SelectedProject?.Id, ProjectsVM.IsEditing),
         3 => new ManagementNavigationState(3, SkillsVM.SelectedSkill?.Id, SkillsVM.IsEditing,
@@ -85,6 +87,7 @@ public partial class MainViewModel
         LibraryNavIndex => LibraryVM.CaptureNavigationState(),
         DiscoverNavIndex => new DiscoverNavigationState(DiscoverVM.Filter, DiscoverVM.SourceKey,
             DiscoverVM.OpenCard, DiscoverVM.SearchQuery),
+        SourcesNavIndex => SourcesVM.CaptureNavigationState(),
         _ => new NavigationState(SelectedNavIndex),
     };
 
@@ -92,6 +95,7 @@ public partial class MainViewModel
     {
         ChatNavigationState { ChatId: { } id } => _dataStore.Data.Chats.Any(chat => chat.Id == id),
         JobNavigationState { JobId: { } id } => _dataStore.Data.BackgroundJobs.Any(job => job.Id == id),
+        SourceNavigationState source => SourcesVM.CanRestore(source),
         ManagementNavigationState { ExternalItemKey: { } key } management =>
             ExternalForPage(management.PageIndex)?.ContainsNavigationItem(key) == true,
         ManagementNavigationState { ItemId: { } id } management => management.PageIndex switch
@@ -139,6 +143,9 @@ public partial class MainViewModel
                 break;
             case DiscoverNavigationState discover:
                 DiscoverVM.RestoreNavigation(discover);
+                break;
+            case SourceNavigationState source:
+                SourcesVM.RestoreNavigation(source);
                 break;
             case LibraryNavigationState library:
                 LibraryVM.RestoreNavigation(library);

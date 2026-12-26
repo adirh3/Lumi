@@ -4174,8 +4174,10 @@ public sealed class ChatViewModelLeakTests
 
     private static async Task DrainSessionReleaseAsync(ChatViewModel vm, Guid chatId)
     {
-        var releaseTasks = GetField<Dictionary<Guid, Task>>(vm, "_sessionReleaseTasks");
-        if (releaseTasks.TryGetValue(chatId, out var release))
+        Task? release;
+        lock (GetField<object>(vm, "_sessionReleaseGate"))
+            GetField<Dictionary<Guid, Task>>(vm, "_sessionReleaseTasks").TryGetValue(chatId, out release);
+        if (release is not null)
             await release.WaitAsync(TimeSpan.FromSeconds(5));
     }
 

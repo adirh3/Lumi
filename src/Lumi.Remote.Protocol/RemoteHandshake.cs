@@ -2,17 +2,33 @@ using System.Text.Json.Serialization;
 
 namespace Lumi.Remote.Protocol;
 
+/// <summary>The private networks the user's devices reach each other over.</summary>
+public enum RemoteNetwork
+{
+    Tailscale,
+    LocalNetwork,
+    DevTunnel
+}
+
 /// <summary>Unauthenticated handshake payload returned by <c>/lumi/hello</c>.</summary>
 public sealed class RemoteHello
 {
     public int ProtocolVersion { get; set; } = RemoteProtocol.Version;
     public List<string> Capabilities { get; set; } = [];
     public string InstanceId { get; set; } = "";
+    /// <summary>Unlike the stream epoch, persists for this desktop profile across restarts.</summary>
+    public Guid? HostId { get; set; }
     public string HostName { get; set; } = "";
     public string UserName { get; set; } = "";
     public string AppVersion { get; set; } = "";
     /// <summary>True when the calling device already holds a valid token.</summary>
     public bool IsPaired { get; set; }
+    /// <summary>Absent for computers that accept paired connections but opted out of discovery.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteNetwork? DiscoveryNetwork { get; set; }
+    /// <summary>The advertised web app's origin, preferring the computer's private HTTPS address.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebAppOrigin { get; set; }
 }
 
 /// <summary>
@@ -22,6 +38,8 @@ public sealed class RemoteHello
 public sealed class RemoteEventSubscription
 {
     public long Generation { get; set; }
+    /// <summary>Which of a desktop client's windows this is. They share one pairing, but not what they show.</summary>
+    public Guid? WindowId { get; set; }
     public Guid? ChatId { get; set; }
     public bool IncludeChatList { get; set; }
     public bool IncludeLibrary { get; set; }
@@ -64,9 +82,17 @@ public sealed class RemoteEventSubscription
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IncludeLaunchpad { get; set; }
 
+    /// <summary>
+    /// The thoughts and commands the phone has open while Lumi is at them, by the id of the card or step. The PC sends
+    /// what they say by then and streams what follows, and the text of a closed one never leaves it. Null from phones
+    /// without cards, which refresh whenever a command prints something.
+    /// </summary>
+    public List<string>? OpenWork { get; set; }
+
     /// <summary>True when every scope that decides what the desktop pushes, or notifies about, matches.</summary>
     public bool HasSameScope(RemoteEventSubscription other) =>
-        ChatId == other.ChatId
+        WindowId == other.WindowId
+        && ChatId == other.ChatId
         && IncludeChatList == other.IncludeChatList
         && IncludeLibrary == other.IncludeLibrary
         && CompactTranscript == other.CompactTranscript
@@ -78,11 +104,13 @@ public sealed class RemoteEventSubscription
         && TranscriptInterest == other.TranscriptInterest
         && ScopedPayloads == other.ScopedPayloads
         && LoadUnfilteredChatList == other.LoadUnfilteredChatList
-        && IncludeLaunchpad == other.IncludeLaunchpad;
+        && IncludeLaunchpad == other.IncludeLaunchpad
+        && (OpenWork is null ? other.OpenWork is null : other.OpenWork is not null && OpenWork.SequenceEqual(other.OpenWork));
 
     public RemoteEventSubscription Copy() => new()
     {
         Generation = Generation,
+        WindowId = WindowId,
         ChatId = ChatId,
         IncludeChatList = IncludeChatList,
         IncludeLibrary = IncludeLibrary,
@@ -95,7 +123,8 @@ public sealed class RemoteEventSubscription
         TranscriptInterest = TranscriptInterest,
         ScopedPayloads = ScopedPayloads,
         LoadUnfilteredChatList = LoadUnfilteredChatList,
-        IncludeLaunchpad = IncludeLaunchpad
+        IncludeLaunchpad = IncludeLaunchpad,
+        OpenWork = OpenWork
     };
 }
 
@@ -109,6 +138,12 @@ public enum RemoteTranscriptInterest
 /// <summary>What a Lumi desktop broadcasts over UDP so phones can find it.</summary>
 public sealed class RemoteBeacon
 {
+    /// <summary>The computer's owner made it available to Devices. A Lumi from before Devices never says so.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Discoverable { get; set; }
+    /// <summary>It serves the web app too, from <see cref="BaseUrl"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasWebApp { get; set; }
     public int ProtocolVersion { get; set; } = RemoteProtocol.Version;
     public string InstanceId { get; set; } = "";
     public string HostName { get; set; } = "";
@@ -119,16 +154,50 @@ public sealed class RemoteBeacon
     public string BaseUrl => $"http://{Address}:{Port}";
 }
 
+/// <summary>How a device asks for its token. All but <see cref="Code"/> need <see cref="RemoteProtocol.Capabilities.DevicesV1"/>.</summary>
+public enum RemotePairMethod
+{
+    /// <summary>It has the code shown on the computer.</summary>
+    Code,
+    /// <summary>It asks the computer's owner, who compares a number.</summary>
+    Request,
+    /// <summary>It waits for the owner's answer to its request.</summary>
+    Wait,
+    /// <summary>It withdraws its request.</summary>
+    Cancel,
+    /// <summary>It has the invitation in a phone's QR.</summary>
+    Invitation
+}
+
 public sealed class RemotePairRequest
 {
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public string Code { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemotePairMethod Method { get; set; }
+    /// <summary>The invitation, or a secret the device made for its request: only who holds it can wait for the answer.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Ticket { get; set; }
+    /// <summary>Another Lumi computer asks to work here, rather than a phone or browser.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsComputer { get; set; }
+}
+
+/// <summary>A connection suggestion, never a pairing or an authorization grant.</summary>
+public sealed record RemoteComputer(string HostName, string BaseUrl)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WebAppOrigin { get; init; }
 }
 
 public sealed class RemotePairResponse
 {
     public bool Ok { get; set; }
+    /// <summary>Present only while waiting. This is for comparison, never a pairing code.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MatchNumber { get; set; }
+    public Guid? HostId { get; set; }
     public string? Token { get; set; }
     public string? Error { get; set; }
     public string HostName { get; set; } = "";
@@ -155,6 +224,9 @@ public sealed class RemoteCommand
     /// <summary>Set by the authenticated desktop endpoint; never accepted from client JSON.</summary>
     [JsonIgnore]
     public string? AuthenticatedDeviceId { get; set; }
+    /// <summary>Run against a chat session without selecting that chat in the host window.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool KeepHostInBackground { get; set; }
     public Dictionary<string, string?> Arguments { get; set; } = new();
     public RemoteChatReference[]? ChatReferences { get; set; }
 
@@ -236,6 +308,9 @@ public sealed class RemoteMessageReply
 /// <summary>A comment on words of an answer: the words, and what the user wrote about them.</summary>
 public sealed class RemoteMessageComment
 {
+    /// <summary>Browser comments name a selection held by this chat on the PC, never a path or a supplied script.</summary>
+    public Guid? BrowserSelectionId { get; set; }
+
     /// <summary>The answer's message.</summary>
     public Guid MessageId { get; set; }
 
@@ -281,7 +356,8 @@ public sealed class RemoteCommandResult
     public bool? HasUnreadMessages { get; set; }
     /// <summary>
     /// Text the command hands back to the phone: the whole queued message that
-    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns.
+    /// <see cref="RemoteProtocol.Actions.GetQueuedMessage"/> returns, or what
+    /// <see cref="RemoteProtocol.Actions.GetApprovalDetails"/> reads.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }
@@ -295,6 +371,13 @@ public sealed class RemoteCommandResult
     /// <summary>The saved agent after an agent configure, including a refusal during a desktop edit.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public RemoteAgentSelection? AgentSelection { get; set; }
+
+    /// <summary>
+    /// The request <see cref="RemoteProtocol.Actions.AnswerApproval"/> named, as it stands after the answer. One that came
+    /// too late fails and shows here how the request went.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RemoteApproval? Approval { get; set; }
 
     /// <summary>The PC's speech model, for <see cref="RemoteProtocol.Actions.VoiceStatus"/> and its download.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

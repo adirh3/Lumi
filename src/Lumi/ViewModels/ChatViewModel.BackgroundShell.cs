@@ -10,6 +10,7 @@ using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -294,6 +295,10 @@ public partial class ChatViewModel
     /// <summary>True while a command Copilot refused to stop keeps the chat's session active.</summary>
     internal bool KeepsDetachedCommands(Guid chatId)
         => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.KeptDetachedShellIds.Count > 0;
+
+    /// <summary>True while only commands Copilot refused to stop keep the chat's session active.</summary>
+    internal bool KeepsOnlyDetachedCommands(Guid chatId)
+        => _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.KeepsOnlyDetachedCommands;
 
     /// <summary>Removes each kept command's newest launch from <paramref name="launches"/>, matching it by
     /// command text as the monitor matches a shell to its card.</summary>
@@ -666,29 +671,7 @@ public partial class ChatViewModel
         if (CurrentChat?.Id != chatId)
             return;
 
-        BackgroundActivityText = RunningSessionActivities.Count == 0
-            ? Loc.Get("Chat_BackgroundActivity")
-            : string.Format(
-                Loc.Status_BackgroundRunning,
-                FormatCompactElapsed(DateTimeOffset.UtcNow - RunningSessionActivities.Min(static item => item.StartedAt)));
-    }
-
-    /// <summary>Compact, human-friendly elapsed readout: "8s", "1m 04s", "1h 12m".</summary>
-    private static string FormatCompactElapsed(TimeSpan elapsed)
-    {
-        var totalSeconds = (long)Math.Max(0, Math.Floor(elapsed.TotalSeconds));
-
-        if (totalSeconds < 60)
-            return Loc.Get(nameof(Loc.Chat_DurationSeconds), totalSeconds);
-
-        var minutes = totalSeconds / 60;
-        var seconds = totalSeconds % 60;
-
-        if (minutes < 60)
-            return Loc.Get(nameof(Loc.Chat_ElapsedMinutesSeconds), minutes, seconds);
-
-        var hours = minutes / 60;
-        minutes %= 60;
-        return Loc.Get(nameof(Loc.Chat_ElapsedHoursMinutes), hours, minutes);
+        BackgroundActivityText = HeaderWords.RunningSince(
+            RunningSessionActivities.Count == 0 ? null : RunningSessionActivities.Min(static item => item.StartedAt), DateTimeOffset.UtcNow);
     }
 }

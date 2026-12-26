@@ -19,9 +19,10 @@ Lumi now references the official `Microsoft.Copilot.SDK` package from NuGet.org.
 The packages below are retained only as historical provenance: they are not
 referenced or source-mapped by Lumi.
 This directory is retained as an archive, not an active package feed.
-`build/Copilot/CopilotCli.targets` supplies the full CLI for both protocol-4
-runtime hosting and sign-in via the SDK's binary-path override. See
-[development.md](../../docs/development.md) for the current layout.
+Lumi uses the SDK's own verified native runtime over spawned stdio (with
+`build/Copilot/CopilotCli.targets` pruning only the unused in-process FFI
+duplicate). See [development.md](../../docs/development.md) for the current
+layout.
 
 `Lumi.Copilot.SDK` is an **unofficial, temporary prerelease build** of the GitHub
 Copilot .NET SDK with the native in-memory skill provider proposed upstream and
@@ -54,8 +55,7 @@ and copied one `copilot[.exe]` plus `.copilot-explicit-cli` to
 stdio startup. Old headless payloads were removed on incremental builds.
 
 That archived package used full-CLI stdio/TCP hosting, not FFI/in-process
-hosting. Current builds use the official SDK's `CopilotCliBinaryPath` override
-with a full CLI that supports protocol 4.
+hosting. Current builds use the official SDK's native runtime over stdio.
 
 ### Reproducing the package
 

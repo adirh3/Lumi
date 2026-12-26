@@ -24,22 +24,27 @@ internal sealed class RemoteDiscoveryResponder : IDisposable
     private readonly string _instanceId;
     private readonly IPAddress _localAddress;
     private readonly Func<int> _portProvider;
+    private readonly Func<string> _deviceNameProvider;
     private readonly Func<string> _userNameProvider;
     private readonly int _discoveryPort;
     private readonly CancellationTokenSource _cts = new();
     private UdpClient? _udp;
     private Task? _loop;
 
+    internal bool HasWebApp { get; init; }
+
     public RemoteDiscoveryResponder(
         string instanceId,
         IPAddress localAddress,
         Func<int> portProvider,
+        Func<string> deviceNameProvider,
         Func<string> userNameProvider,
         int discoveryPort = RemoteProtocol.DiscoveryPort)
     {
         _instanceId = instanceId;
         _localAddress = localAddress;
         _portProvider = portProvider;
+        _deviceNameProvider = deviceNameProvider;
         _userNameProvider = userNameProvider;
         _discoveryPort = discoveryPort;
     }
@@ -100,8 +105,10 @@ internal sealed class RemoteDiscoveryResponder : IDisposable
     {
         var beacon = new RemoteBeacon
         {
+            Discoverable = true,
+            HasWebApp = HasWebApp,
             InstanceId = _instanceId,
-            HostName = Environment.MachineName,
+            HostName = _deviceNameProvider(),
             UserName = _userNameProvider(),
             Address = _localAddress.ToString(),
             Port = _portProvider()

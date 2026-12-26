@@ -68,6 +68,23 @@ public class InteractiveResponseTests
     }
 
     [Fact]
+    public async Task AnEditMadeOnThePhonesCopyIsNotSentUntilTheDesktopConfirmsTheChat()
+    {
+        var sink = new Sink();
+        var (chat, item) = Create(sink);
+        var state = new InteractiveState { CheckedIds = ["one"] }.ToJson();
+        chat.IsConfirmingTranscript = true;
+        // The block's whole state would replace what was ticked elsewhere since the phone last saw it.
+        Assert.False((await chat.RequestInteractionAsync(item.Id, "prep", state, null)).Accepted);
+        Assert.Empty(sink.Commands);
+        Assert.False(item.InteractionStates!.ContainsKey("prep"));
+
+        chat.IsConfirmingTranscript = false;
+        Assert.True((await chat.RequestInteractionAsync(item.Id, "prep", state, null)).Accepted);
+        Assert.Single(sink.Commands);
+    }
+
+    [Fact]
     public void LateServerEchoDoesNotEraseNewerLocalInput()
     {
         var item = new AssistantItemViewModel(new RemoteTranscriptItem { Id = "answer", Text = "Answer" });

@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
@@ -77,6 +78,26 @@ public sealed class LocalizationCoverageTests
         Assert.True(references > 0);
     }
 
+    /// <summary>Both apps draw the shared pieces, each with the words of its own catalogs.</summary>
+    [Fact]
+    public void SharedPiecesReferenceOnlyKeysBothAppsHave()
+    {
+        var source = Path.Combine(RepositoryRoot(), "src");
+        var phone = XDocument.Load(Path.Combine(source, "Lumi.Mobile", "Localization", "ChatSessionStrings.resx"))
+            .Descendants("data").Select(entry => (string)entry.Attribute("name")!).ToHashSet(StringComparer.Ordinal);
+        var library = Path.Combine(source, "Lumi.UI");
+        var shared = Directory.EnumerateFiles(library, "*.*", SearchOption.AllDirectories)
+            .Where(file => Path.GetExtension(file) is ".axaml" or ".cs"
+                && Path.GetRelativePath(library, file).Split(Path.DirectorySeparatorChar)[0] is not ("obj" or "bin"))
+            .SelectMany(file => Regex.Matches(File.ReadAllText(file),
+                @"\{\w+:Str\s+([A-Za-z_]\w*)|UIText\.(?:Lookup|Format)\(""([A-Za-z_]\w*)"""))
+            .Select(match => match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.NotEmpty(shared);
+        Assert.Subset(phone, shared);
+        Assert.Subset(ReadCatalog("en").Keys.ToHashSet(StringComparer.Ordinal), shared);
+    }
+
     [Fact]
     public void DesktopCodeReferencesOnlyExistingLiteralTranslationKeys()
     {
@@ -107,6 +128,9 @@ public sealed class LocalizationCoverageTests
             Assert.Equal("ניהול הפרויקטים של Lumi",
                 ToolDisplayHelper.GetFriendlyToolDisplay("manage_projects", null, """{"action":"list"}""").Name);
             Assert.Equal("ניהול הפרויקטים של Lumi", ToolDisplayHelper.FormatToolStatusName("manage_projects"));
+            Assert.Equal("ניהול תוספים", ToolDisplayHelper.FormatToolStatusName("manage_plugins"));
+            Assert.Equal(("ניהול הגדרות", "get: ShowTimestamps"),
+                ToolDisplayHelper.GetFriendlyToolDisplay("manage_settings", null, """{"action":"get","key":"ShowTimestamps"}"""));
             Assert.Equal("ברקע", ToolDisplayHelper.GetSubagentModeLabel("""{"mode":"background"}"""));
 
             var job = new BackgroundJob { ScheduleType = BackgroundJobScheduleTypes.Daily, DailyTime = "08:15" };

@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 using Xunit;
 using Xunit.Abstractions;
@@ -148,7 +149,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         {
             ChatId = id, IsBusy = true, Model = "claude-sonnet-5", ModelSwitch = RemoteModelSwitchState.AfterReply
         });
-        Assert.Equal("Claude Sonnet 5 takes over after this reply", chat.ModelSwitchText);
+        Assert.Equal("Claude Sonnet 5 takes over after this reply", chat.ModelSwitchNoticeText);
 
         var response = new TaskCompletionSource<RemoteCommandResult>();
         sink.Respond = _ => response.Task;
@@ -162,7 +163,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         response.SetResult(new RemoteCommandResult { Error = "The original reply ended." });
         await switching;
 
-        Assert.False(chat.ShowModelSwitch);
+        Assert.False(chat.HasModelSwitchNotice);
         Assert.False(chat.SwitchModelNowCommand.CanExecute(null));
         Assert.Null(chat.ModelSwitchError);
     }
@@ -185,7 +186,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         chat.PickModelCommand.Execute("gpt-6.1-sol");
         chat.ApplyStatus(older);
 
-        Assert.False(chat.ShowModelSwitch);
+        Assert.False(chat.HasModelSwitchNotice);
         Assert.False(chat.SwitchModelNowCommand.CanExecute(null));
         response.SetResult(new RemoteCommandResult { Ok = true });
         await chat.FlushPendingConfigurationAsync();
@@ -194,7 +195,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
             ChatId = id, IsBusy = true, Model = "gpt-6.1-sol", ModelSwitch = RemoteModelSwitchState.AfterReply
         });
         Assert.True(chat.SwitchModelNowCommand.CanExecute(null));
-        Assert.Contains("GPT-6.1 Sol", chat.ModelSwitchText);
+        Assert.Contains("GPT-6.1 Sol", chat.ModelSwitchNoticeText);
     }
 
     [Fact]
@@ -214,7 +215,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
 
         Assert.False(chat.IsModelSheetOpen);
         Assert.Equal("The PC rejected the effort.", chat.ModelSwitchError);
-        Assert.False(chat.ShowModelSwitch);
+        Assert.False(chat.HasModelSwitchNotice);
     }
 
     [Fact]
@@ -255,7 +256,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
 
         SetState(RemoteModelSwitchState.AfterReply, true);
         await SettleAsync(window);
-        var bar = Named<Panel>(window, "ModelSwitchBar");
+        var bar = Named<ModelSwitchBar>(window, "ModelSwitchBar");
         var action = Named<Button>(window, "SwitchModelNowButton");
         var label = Named<TextBlock>(window, "ModelSwitchText");
         Assert.True(bar.IsEffectivelyVisible);
@@ -541,6 +542,31 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
     });
 
     /// <summary>
+    /// The screen can be built over a chat the phone already shows from its copy. Given models and none selected, the
+    /// composer selects the first one for itself. In a chat whose model the PC never recorded, that isn't a choice the
+    /// user made: sent, it would change the chat's model.
+    /// </summary>
+    [Fact]
+    public Task BuildingTheScreenOverAChatWithoutAModelChoosesNone() => RunUiAsync((shell, window) =>
+    {
+        window.Content = null;
+        shell.Chat.ApplyCatalogs(Catalog());
+        var chat = Guid.NewGuid();
+        shell.Chat.Reset(chat, "From before models were recorded");
+        shell.Chat.ApplyTranscript(new RemoteTranscript { ChatId = chat, Status = new RemoteChatStatus { ChatId = chat } });
+
+        window.Content = new MobileShellView { DataContext = shell };
+        Pump(window);
+
+        Assert.NotNull(Named<StrataChatComposer>(window, "Composer").SelectedModel);
+        Assert.Null(shell.Chat.Model);
+        Assert.False(shell.Chat.HasPendingConfiguration);
+        Assert.False(shell.Chat.HasUnsentWork);
+        Assert.Null(shell.Chat.ErrorText);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>
     /// A new chat starts on the PC's preferred model. Handed its first models with nothing selected,
     /// the composer selects the first one ("auto"): that fills a gap in the view and is not the user's
     /// choice, so it must neither outrank the PC's preference nor leave the untouched chat holding
@@ -576,7 +602,7 @@ public sealed class MobileModelPickerTests(ITestOutputHelper output)
         Assert.Equal("auto", shell.Chat.Model);
         Assert.True(shell.Chat.HasPendingConfiguration);
 
-        // A PC without a preference leaves the chat on the model the composer shows.
+        // A PC without a preference starts it on the first model it offers.
         shell.Chat.ResetHostState();
         var noPreference = Catalog();
         noPreference.PreferredModel = "";

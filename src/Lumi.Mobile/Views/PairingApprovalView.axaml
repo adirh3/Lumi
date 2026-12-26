@@ -1,0 +1,24 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Lumi.Mobile.ViewModels"
+             xmlns:loc="using:Lumi.Mobile.Localization"
+             x:Class="Lumi.Mobile.Views.PairingApprovalView"
+             x:DataType="vm:PairingApprovalViewModel">
+  <StackPanel Spacing="12">
+    <TextBlock Text="{Binding Message}" FontWeight="SemiBold" TextWrapping="Wrap" />
+    <Border Background="{DynamicResource Brush.AccentSubtle}" CornerRadius="{DynamicResource Radius.Interactive}" Padding="12"
+            IsVisible="{Binding MatchNumber, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <StackPanel Spacing="6">
+        <TextBlock x:Name="PairMatchNumber" Text="{Binding MatchNumber}" LetterSpacing="5"
+                   FontWeight="SemiBold" FontSize="{DynamicResource Font.SizeTitle}"
+                   FlowDirection="LeftToRight" HorizontalAlignment="Center" />
+        <TextBlock Text="{loc:Str PairCompare}" TextWrapping="Wrap" TextAlignment="Center"
+                   Foreground="{DynamicResource Brush.TextSecondary}" />
+      </StackPanel>
+    </Border>
+    <ProgressBar IsIndeterminate="{Binding IsWaiting}" Height="2" MinHeight="2" />
+    <Button x:Name="PairUseCodeButton" Classes="subtle" Command="{Binding UseCodeCommand}"
+            Content="{loc:Str PairUseCode}" HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Center" MinHeight="{DynamicResource Size.ControlHeightS}" />
+  </StackPanel>
+</UserControl>

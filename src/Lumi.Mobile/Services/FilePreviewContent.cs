@@ -20,6 +20,9 @@ public enum FilePreviewKind
     /// <summary>Audio or video, played in the preview where the host has a player for it.</summary>
     Media,
 
+    /// <summary>What Lumi changed in a file, rather than the file.</summary>
+    Diff,
+
     /// <summary>Nothing to draw here (Office documents, archives): it opens in another app.</summary>
     Unsupported
 }

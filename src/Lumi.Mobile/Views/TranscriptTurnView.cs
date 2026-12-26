@@ -5,6 +5,7 @@ using System.Diagnostics;
 #endif
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -19,7 +20,7 @@ namespace Lumi.Mobile.Views;
 /// </summary>
 /// <remarks>
 /// Turns about to be seen are built at once. Turns further out are prepared ahead of the viewport,
-/// one per frame and nearest first (see <see cref="ChatDetailView.RequestRealization"/>), so a
+/// one item or Markdown group at a time (see <see cref="ChatDetailView.RequestRealization"/>), so a
 /// fling meets built turns instead of building several in one frame. Content is hidden well past
 /// the band it is built in, and released when its bounded transcript page leaves the tree.
 /// </remarks>
@@ -30,8 +31,13 @@ internal sealed class TranscriptTurnView : Decorator
     private const double RealizeBand = 1;
     private const double RetainBand = 1.5;
 
+    // A turn's rows are as far apart as the desktop's. My Lumi's bubbles space themselves.
+    private static readonly FuncTemplate<Panel?> Rows = new(static () => new StackPanel { Spacing = 8 });
+    private static readonly FuncTemplate<Panel?> Bubbles = new(static () => new StackPanel());
+
     private TranscriptTurnViewModel? _turn;
     private ItemsControl? _items;
+    private TranscriptMarkdown? _preparingAnswer;
     private ScrollViewer? _scroll;
     private ChatDetailView? _chat;
     private Rect _viewport;
@@ -43,7 +49,8 @@ internal sealed class TranscriptTurnView : Decorator
     private int _version;
     private Action? _updateAction;
 
-    internal bool IsRealized => _items?.IsVisible == true;
+    internal bool IsPreparing { get; private set; }
+    internal bool IsRealized => !IsPreparing && _items?.IsVisible == true;
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
     internal static event Action<TranscriptTurnView, string, double>? PresentationMeasured;
 #endif
@@ -55,7 +62,19 @@ internal sealed class TranscriptTurnView : Decorator
     private bool HasViewport =>
         _viewport.Width > 0 && _viewport.Height > 0 && double.IsFinite(_viewport.Height);
 
-    private bool IsNearViewport => IsWithin(EntranceBand);
+    private bool IsNearViewport => IsWithin(_chat?.IsAwaitingChatEntrance == true ? 0 : EntranceBand);
+
+    internal bool CanWarm(bool readingUp) =>
+        (_items is null || IsPreparing) && IsWithin(RetainBand) && !IsWithin(RealizeBand)
+        && (readingUp ? _viewport.Top > 0 : _viewport.Bottom < 0);
+
+    internal void PrepareAnswer(TranscriptMarkdown answer)
+    {
+        if (!IsPreparing || _preparingAnswer is not null)
+            return;
+        _preparingAnswer = answer;
+        answer.PrepareFirstGroupOnly = true;
+    }
 
     /// <summary>How far this turn is from the viewport, for building the nearest turns first.</summary>
     internal double ViewportDistance
@@ -102,7 +121,7 @@ internal sealed class TranscriptTurnView : Decorator
             return;
         }
 
-        if (IsWithin(RealizeBand))
+        if (IsWithin(RealizeBand) || (IsPreparing && _items?.IsVisible == true && !IsWithin(RetainBand)))
             QueueUpdate();
     }
 
@@ -112,6 +131,8 @@ internal sealed class TranscriptTurnView : Decorator
         _updateAction = null;
         _updateQueued = false;
         _itemsDirty = false;
+        IsPreparing = false;
+        _preparingAnswer = null;
         _chat?.CancelRealization(this);
         if (_attached && _turn is not null)
             _turn.DisplayItems.CollectionChanged -= OnItemsChanged;
@@ -134,6 +155,10 @@ internal sealed class TranscriptTurnView : Decorator
         _chat = this.FindAncestorOfType<ChatDetailView>();
         if (_turn is not null)
             _turn.DisplayItems.CollectionChanged += OnItemsChanged;
+        // A local send always reveals the tail. Measure its bubble on the very first
+        // layout instead of scrolling to an estimate and correcting it on the next one.
+        if (_turn?.Id == MobileChatViewModel.EchoTurnId)
+            Realize();
         QueueUpdate();
     }
 
@@ -144,6 +169,8 @@ internal sealed class TranscriptTurnView : Decorator
         _updateAction = null;
         _updateQueued = false;
         _itemsDirty = false;
+        IsPreparing = false;
+        _preparingAnswer = null;
         _chat?.CancelRealization(this);
         _chat = null;
         if (_turn is not null)
@@ -157,26 +184,47 @@ internal sealed class TranscriptTurnView : Decorator
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (!IsRealized)
+        if (_items?.IsVisible != true)
             return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : 0, _reservedHeight);
 
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         var started = PresentationMeasured is null ? 0 : Stopwatch.GetTimestamp();
 #endif
         var measured = base.MeasureOverride(availableSize);
-        _reservedHeight = measured.Height;
+        // ItemCount can include a newly appended answer before its template attaches.
+        // Don't end the turn's preparation on that earlier layout.
+        var waitingForAnswer = IsPreparing && _preparingAnswer is null
+            && _turn?.DisplayItems.LastOrDefault() is AssistantItemViewModel { IsStreaming: false };
+        if (_preparingAnswer is { IsMeasureValid: true } answer)
+        {
+            answer.PrepareFirstGroupOnly = false;
+            if (!answer.HasUnbuiltGroups)
+                _preparingAnswer = null;
+        }
+        if (IsPreparing && !waitingForAnswer && !_itemsDirty && _preparingAnswer is null
+            && _items.ItemCount == _turn?.DisplayItems.Count)
+            IsPreparing = false;
+        // Keep one reservation until the whole turn is ready. A partial measurement
+        // above the reader must not pull the page up and down between slices.
+        if (!IsPreparing)
+            _reservedHeight = measured.Height;
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         if (started != 0)
             PresentationMeasured?.Invoke(this, "measure", Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 #endif
-        return measured;
+        return measured.WithHeight(_reservedHeight);
     }
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         _itemsDirty = true;
-        if (IsRealized)
-            QueueUpdate();
+        if (_items?.IsVisible != true)
+            return;
+        QueueUpdate();
+        // Disposal clears the rows before their logical parent goes away. Hide the snapshot
+        // now so inherited theme changes on detach don't reparse/highlight the outgoing chat.
+        if (e.Action == NotifyCollectionChangedAction.Reset && _turn?.DisplayItems.Count == 0)
+            _items.IsVisible = false;
     }
 
     internal void QueueUpdate()
@@ -223,7 +271,7 @@ internal sealed class TranscriptTurnView : Decorator
             if (_itemsDirty)
                 RefreshItems();
         }
-        else if (chat is null || IsWithin(EntranceBand))
+        else if (chat is null || IsNearViewport)
         {
             // Content about to be seen appears at once, never one turn per frame.
             Realize();
@@ -235,36 +283,56 @@ internal sealed class TranscriptTurnView : Decorator
         chat?.QueueChatEntrance();
     }
 
+
     /// <summary>Builds or restores this turn's content; false when there was nothing to do.</summary>
-    internal bool Realize()
+    internal bool Realize(bool ahead = false, bool anywhere = false)
     {
-        if (!_attached || _turn is null || IsRealized || !IsWithin(RealizeBand)
+        if (!_attached || _turn is null || IsRealized
+            || (!anywhere && _turn.Id != MobileChatViewModel.EchoTurnId && !IsWithin(RealizeBand)
+                && !(ahead && _chat?.CanWarm(this) == true))
             || _chat?.ShouldDeferTranscriptRealization == true)
             return false;
 
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         var started = PresentationMeasured is null ? 0 : Stopwatch.GetTimestamp();
-        var cold = _items is null;
+        var phase = _items is null ? "cold" : IsPreparing ? "slice" : "retained";
 #endif
         if (_items is null)
         {
+            IsPreparing = ahead && _turn.DisplayItems.Count > 0;
             _items = new ItemsControl
             {
                 DataContext = _turn,
-                ItemsSource = new ObservableCollection<TranscriptItemViewModel>(_turn.DisplayItems),
-                IsVisible = false
+                ItemsPanel = _turn.IsCompanion ? Bubbles : Rows,
+                ItemsSource = IsPreparing
+                    ? new ObservableCollection<TranscriptItemViewModel> { _turn.DisplayItems[0] }
+                    : new ObservableCollection<TranscriptItemViewModel>(_turn.DisplayItems),
+                IsVisible = false,
+                // A message rises in from below its place, whole. The transcript's viewport clips what leaves it.
+                ClipToBounds = false
             };
             _items.ContainerPrepared += OnContainerPrepared;
             Child = _items;
             _itemsDirty = false;
         }
-        else if (_itemsDirty)
+        else if (IsPreparing && ahead && !_itemsDirty
+                 && _items.ItemsSource is ObservableCollection<TranscriptItemViewModel> snapshot)
+        {
+            if (_preparingAnswer is { HasUnbuiltGroups: true } answer)
+                answer.PrepareNextGroup();
+            else if (snapshot.Count < _turn.DisplayItems.Count)
+                snapshot.Add(_turn.DisplayItems[snapshot.Count]);
+            else
+                IsPreparing = false;
+            InvalidateMeasure();
+        }
+        else if (_itemsDirty || IsPreparing)
             RefreshItems();
         _items.IsVisible = true;
         _chat?.QueueChatEntrance();
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
         if (started != 0)
-            PresentationMeasured?.Invoke(this, cold ? "cold" : "retained",
+            PresentationMeasured?.Invoke(this, phase,
                 Stopwatch.GetElapsedTime(started).TotalMilliseconds);
 #endif
         return true;
@@ -277,13 +345,24 @@ internal sealed class TranscriptTurnView : Decorator
     private void RefreshItems()
     {
         _itemsDirty = false;
+        IsPreparing = false;
+        if (_preparingAnswer is { } answer)
+        {
+            // A fling reached the turn between slices. The next layout must show it whole.
+            answer.PrepareFirstGroupOnly = false;
+            while (answer.HasUnbuiltGroups && answer.IsAttachedToVisualTree())
+                answer.PrepareNextGroup();
+            _preparingAnswer = null;
+            InvalidateMeasure();
+        }
         if (_items is null || _turn is null)
             return;
 
         // A hidden host keeps its last item snapshot; collection changes are applied on return.
         // Existing item properties remain live, while retained markdown defers offscreen rebuilding.
         if (_items.ItemsSource is ObservableCollection<TranscriptItemViewModel> snapshot)
-            TranscriptTurnViewModel.SynchronizeDisplayItems(snapshot, _turn.DisplayItems);
+            TranscriptTurnViewModel.Synchronize(snapshot, _turn.DisplayItems);
+        InvalidateMeasure();
     }
 
     private void OnContainerPrepared(object? sender, ContainerPreparedEventArgs e)
@@ -342,7 +421,7 @@ internal sealed class TranscriptTurnView : Decorator
         Dispatcher.UIThread.Post(() => Reveal(null, EventArgs.Empty), DispatcherPriority.Loaded);
     }
 
-    private void SetAnchor(bool active)
+    internal void SetAnchor(bool active)
     {
         if (_registeredAnchor == active || _scroll is null)
             return;
@@ -362,9 +441,9 @@ internal sealed class TranscriptTurnView : Decorator
         return turn.DisplayItems.Sum(item => item switch
         {
             AssistantItemViewModel answer => 10 + Math.Ceiling(answer.Text.Length / 44d) * 25
-                                                + (answer.ShowAnswerActions ? 40 : 0),
+                                                + (answer.ShowsActions ? 40 : 0),
             UserTurnItemViewModel user => 66 + Math.Ceiling(user.Text.Length / 42d) * 24,
-            ActivitySummaryItemViewModel or WorkSummaryItemViewModel => 48,
+            WorkCardViewModel or FileChangesItemViewModel => 48,
             _ => 64d
         });
     }

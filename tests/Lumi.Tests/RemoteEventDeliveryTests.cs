@@ -123,6 +123,41 @@ public sealed class RemoteEventDeliveryTests
     }
 
     [Fact]
+    public async Task WebKitBootstrapPingFlushesSeparatelyOnceAndSkipsBackgroundStreams()
+    {
+        var time = new ManualTimeProvider();
+        var visible = new RecordingStream();
+        var hidden = new RecordingStream();
+        using var foreground = new RemoteEventClient(visible, "foreground", time: time);
+        using var background = new RemoteEventClient(hidden, "background", time: time);
+        using var cancellation = new CancellationTokenSource();
+        var snapshot = new RemoteEventFrame(RemoteProtocol.Events.Snapshot, "{}");
+        foreground.Enqueue(snapshot);
+        background.Enqueue(snapshot);
+        var writers = Task.WhenAll(
+            foreground.RunAsync(cancellation.Token, pingAfterBootstrap: true),
+            background.RunAsync(cancellation.Token, pingAfterBootstrap: true));
+        try
+        {
+            await WaitUntilAsync(() => foreground.FlushCount == 1 && background.FlushCount == 1);
+            Assert.Equal(snapshot.ToWire(), visible.Text);
+            background.TryUpdateSubscription(new() { IsForeground = false }, out _, out _);
+            time.Advance(TimeSpan.FromSeconds(3));
+            await WaitUntilAsync(() => foreground.FlushCount == 2);
+            time.Advance(TimeSpan.FromMinutes(1));
+            await BarrierAsync(foreground, visible);
+            await BarrierAsync(background, hidden);
+            Assert.Single(Frames(visible.Text, RemoteProtocol.Events.Ping));
+            Assert.Empty(Frames(hidden.Text, RemoteProtocol.Events.Ping));
+        }
+        finally
+        {
+            cancellation.Cancel();
+            await writers;
+        }
+    }
+
+    [Fact]
     public async Task PhoneCadenceSendsEachBatchWithOneFlush()
     {
         var chatId = Guid.NewGuid();
@@ -358,6 +393,42 @@ public sealed class RemoteEventDeliveryTests
     }
 
     [Fact]
+    public async Task DrawerInboxTravelsOnlyWhenChangedIncludingOutsideTheFirstPage()
+    {
+        var stream = new RecordingStream();
+        using var client = new RemoteEventClient(stream, "phone",
+            new RemoteEventSubscription { IncludeChatList = true, ChatRowPatches = true });
+        using var cancellation = new CancellationTokenSource();
+        var writer = client.RunAsync(cancellation.Token);
+        try
+        {
+            var first = new RemoteChat { Id = Guid.NewGuid(), Title = "Here" };
+            var outside = new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), Title = "Another project", IsWaiting = true };
+            var inbox = new RemoteChatInbox(1, 1, [outside]);
+            Assert.True(client.EnqueueChatPage(PageFrames([first], inbox), replace: true));
+            await BarrierAsync(client, stream);
+            Assert.Equal(outside.ChatId, Assert.Single(Assert.Single(ChatPages(stream.Text)).Inbox!.Chats).ChatId);
+
+            var renamed = Copy(first, "New title");
+            Assert.True(client.EnqueueChatPage(PageFrames([renamed], inbox)));
+            await BarrierAsync(client, stream);
+            Assert.Null(ChatPages(stream.Text)[1].Inbox);
+
+            Assert.True(client.EnqueueChatPage(PageFrames([renamed], new(0, 0, []))));
+            await BarrierAsync(client, stream);
+            var cleared = ChatPages(stream.Text)[2];
+            Assert.True(cleared.IsPatch);
+            Assert.Empty(cleared.Groups);
+            Assert.Empty(cleared.Inbox!.Chats);
+        }
+        finally
+        {
+            cancellation.Cancel();
+            await writer;
+        }
+    }
+
+    [Fact]
     public async Task QueuedDeletionsSurviveACoalescedRowPatch()
     {
         var rows = Enumerable.Range(0, 3)
@@ -417,11 +488,12 @@ public sealed class RemoteEventDeliveryTests
         MessageCount = chat.MessageCount
     };
 
-    private static RemoteChatPageFrames PageFrames(IReadOnlyList<RemoteChat> chats)
+    private static RemoteChatPageFrames PageFrames(IReadOnlyList<RemoteChat> chats, RemoteChatInbox? inbox = null)
     {
         var page = new RemoteChatPage
         {
             TotalCount = chats.Count,
+            Inbox = inbox,
             Groups = [new RemoteChatGroup { Label = "Today", Chats = [.. chats] }]
         };
         return RemoteEventHub.BuildChatPageFrames(

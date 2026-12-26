@@ -499,6 +499,7 @@ public sealed class ContextCuratorService : IAsyncDisposable
         }
 
         var candidates = chats
+            .Where(chat => chat.LocalApiKeyId is null)
             .Where(chat => project is null ? Outside(chat) : chat.ProjectId == project.Id || mention is not null)
             .Where(chat => chat.UpdatedAt > from.AddMinutes(-1))
             .ToList();

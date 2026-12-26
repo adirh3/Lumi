@@ -78,8 +78,9 @@ public sealed class RemoteTransportTests
             "selected-interface",
             IPAddress.Loopback,
             () => 47653,
+            () => "Studio",
             () => "Adir",
-            discoveryPort);
+            discoveryPort) { HasWebApp = true };
         responder.Start();
         var responderSocket = Assert.IsType<UdpClient>(
             typeof(RemoteDiscoveryResponder)
@@ -105,6 +106,9 @@ public sealed class RemoteTransportTests
             text[RemoteProtocol.DiscoveryBeacon.Length..],
             RemoteJsonContext.Default.RemoteBeacon);
         Assert.NotNull(beacon);
+        Assert.True(beacon.Discoverable);
+        Assert.True(beacon.HasWebApp);
+        Assert.Equal("Studio", beacon.HostName);
         Assert.Equal(IPAddress.Loopback.ToString(), beacon.Address);
         Assert.Equal(47653, beacon.Port);
     }
@@ -543,6 +547,17 @@ public sealed class RemoteTransportTests
         Assert.True(client.WantsChat(firstChat));
         Assert.False(client.WantsChat(staleChat));
         Assert.False(client.WantsChatList);
+    }
+
+    [Fact]
+    public void LearningThatThePcSupportsWorkCardsChangesTheSubscriptionEvenWithNothingOpen()
+    {
+        var first = new RemoteEventSubscription { ChatId = Guid.NewGuid(), IsForeground = true };
+        var next = first.Copy();
+        next.OpenWork = [];
+        Assert.False(first.HasSameScope(next));
+        Assert.False(next.HasSameScope(first));
+        Assert.True(next.HasSameScope(new RemoteEventSubscription { ChatId = first.ChatId, IsForeground = true, OpenWork = [] }));
     }
 
     [Fact]

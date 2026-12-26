@@ -14,7 +14,7 @@ namespace Lumi.ViewModels;
 public partial class ChatViewModel
 {
     private static readonly TimeSpan McpProxyLeaseReleaseGracePeriod = TimeSpan.FromSeconds(30);
-    private bool _isDisposed;
+    private volatile bool _isDisposed;
     internal event Action<Guid, Task>? McpProxyReleaseStarted;
     private readonly Dictionary<Guid, HashSet<PendingMcpProxyPlanTracker>> _pendingMcpProxyPlanTrackers = [];
 
@@ -146,6 +146,7 @@ public partial class ChatViewModel
             return;
 
         _isDisposed = true;
+        ResetWorkspaceHistory();
         _gitRefreshCts.Cancel();
         _gitRefreshCts.Dispose();
         _modelSwitchAppliedCts?.Cancel();
@@ -195,6 +196,7 @@ public partial class ChatViewModel
         foreach (var chatId in _permissionRequests.Keys.Select(key => key.ChatId).Distinct().ToList())
             CancelPermissionRequests(chatId);
         _retiredPermissionRequests.Clear();
+        _answeredPermissionRequests.Clear();
         ClearPendingQuestionTracking();
         _queuedBusySendPrompts.Clear();
         _inProgressMessages.Clear();
@@ -581,23 +583,33 @@ public partial class ChatViewModel
 
     private void TrackMcpProxyRelease(Guid chatId, Task releaseTask)
     {
-        var barrierTask = _mcpProxyReleaseTasks.TryGetValue(chatId, out var pendingTask)
-            ? Task.WhenAll(pendingTask, releaseTask)
-            : releaseTask;
-        _mcpProxyReleaseTasks[chatId] = barrierTask;
+        Task barrierTask;
+        lock (_sessionReleaseGate)
+        {
+            barrierTask = _mcpProxyReleaseTasks.TryGetValue(chatId, out var pendingTask)
+                ? Task.WhenAll(pendingTask, releaseTask)
+                : releaseTask;
+            _mcpProxyReleaseTasks[chatId] = barrierTask;
+        }
+
         McpProxyReleaseStarted?.Invoke(chatId, barrierTask);
         _ = barrierTask.ContinueWith(
-            completedTask => Dispatcher.UIThread.Post(() =>
+            completedTask =>
             {
                 if (!completedTask.IsCompletedSuccessfully)
                     return;
 
-                if (_mcpProxyReleaseTasks.TryGetValue(chatId, out var trackedTask)
-                    && ReferenceEquals(trackedTask, barrierTask))
+                lock (_sessionReleaseGate)
                 {
-                    _mcpProxyReleaseTasks.Remove(chatId);
+                    if (_mcpProxyReleaseTasks.TryGetValue(chatId, out var trackedTask)
+                        && ReferenceEquals(trackedTask, barrierTask))
+                    {
+                        _mcpProxyReleaseTasks.Remove(chatId);
+                    }
                 }
-            }),
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
     }
 
@@ -657,7 +669,8 @@ public partial class ChatViewModel
         // behind these instead of overtaking them.
         while (TryDequeueBusySend(chatId, out var message))
         {
-            if (CurrentChat is not { } chat || chat.Id != chatId || message.RunOptions != ChatRunOptions.None)
+            if (CurrentChat is not { } chat || chat.Id != chatId
+                || message.RequiresFreshTurn || message.RunOptions != ChatRunOptions.None)
             {
                 QueueBusySendPrompt(chatId, message.Content, message);
                 return;
@@ -714,11 +727,9 @@ public partial class ChatViewModel
         var chat = CurrentChat?.Id == chatId
             ? CurrentChat
             : _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
-        chat?.Messages.Remove(message);
-
-        var viewModel = ResolveQueuedViewModel(message);
-        if (viewModel is not null)
-            Messages.Remove(viewModel);
+        // Removing a message from Messages alone doesn't remove its rendered turn.
+        if (chat is not null && chat.Messages.Remove(message) && CurrentChat?.Id == chatId)
+            SynchronizeDisplayedMessagesFromChat(chat);
     }
 
     private void ReleaseChatCancellation(Guid chatId, bool cancel)
@@ -810,8 +821,8 @@ public partial class ChatViewModel
     /// </summary>
     private bool CancelPendingQuestions(Chat chat)
     {
-        List<TaskCompletionSource<PendingQuestionAnswer>> pendingQuestions;
-        List<(Guid ChatId, string QuestionId)> settled;
+        List<(string QuestionId, TaskCompletionSource<PendingQuestionAnswer> Completion)> pendingQuestions = [];
+        List<(Guid ChatId, string QuestionId)> settled = [];
         lock (_pendingQuestionsSync)
         {
             var pendingQuestionIds = chat.Messages
@@ -823,27 +834,29 @@ public partial class ChatViewModel
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
-            pendingQuestions = [];
-            settled = [];
             foreach (var questionId in pendingQuestionIds)
             {
-                if (_pendingQuestions.TryGetValue(questionId, out var completion))
-                    pendingQuestions.Add(completion);
-
-                _pendingQuestions.Remove(questionId);
+                if (_pendingQuestions.Remove(questionId, out var completion))
+                    pendingQuestions.Add((questionId, completion));
                 if (_pendingQuestionChatIds.Remove(questionId, out var chatId))
                     settled.Add((chatId, questionId));
             }
         }
 
-        foreach (var pendingQuestion in pendingQuestions)
-            pendingQuestion.TrySetCanceled();
+        var recordedAnswer = false;
+        foreach (var (questionId, completion) in pendingQuestions)
+        {
+            // Stop can run after the answer was accepted but before the tool's UI continuation records it.
+            if (!completion.TrySetCanceled() && completion.Task.IsCompletedSuccessfully)
+                recordedAnswer |= PersistQuestionAnswer(chat.Id, questionId, completion.Task.Result);
+        }
 
+        var expired = ExpireUnansweredQuestions(chat);
         RefreshInputWaitingState(chat);
         // The question tool's own cleanup finds nothing left to settle, so phones hear it here.
         foreach (var (chatId, questionId) in settled)
             _chatEvents.ResolveAttention(chatId, questionId);
-        return ExpireUnansweredQuestions(chat);
+        return recordedAnswer || expired;
     }
 
     /// <summary>Expires unanswered questions in persistence and the live transcript.</summary>
@@ -899,41 +912,28 @@ public partial class ChatViewModel
     /// and are saved, as running forever. An unanswered question or form is left to expire through its tool.
     /// </summary>
     private void StopAbandonedToolCalls(Chat chat, string? parentToolCallId = null)
-    {
-        // A question or form the user already resolved has returned its result; only its completion was lost.
-        var finishedAt = DateTimeOffset.UtcNow;
-        foreach (var message in chat.Messages)
-        {
-            if (message.ToolName is not ("ask_question" or "ask_input")
-                || message.ToolStatus != "InProgress"
-                || string.IsNullOrEmpty(message.ToolOutput)
-                || (parentToolCallId is not null && message.ParentToolCallId != parentToolCallId))
-                continue;
-
-            message.MarkToolFinished(finishedAt);
-            message.ToolStatus = "Completed";
-            if (CurrentChat?.Id == chat.Id)
-                Messages.LastOrDefault(vm => ReferenceEquals(vm.Message, message))?.NotifyToolStatusChanged();
-        }
-
-        MarkToolsStopped(chat, EmptyRunningBackgroundShells, parentToolCallId, includeInputRequests: false);
-    }
+        => MarkToolsStopped(chat, EmptyRunningBackgroundShells, parentToolCallId, includeUnansweredInputs: false);
 
     private bool MarkToolsStopped(Chat chat, IReadOnlyDictionary<string, DateTimeOffset> runningBackgroundShells,
-        string? parentToolCallId = null, bool includeInputRequests = true)
+        string? parentToolCallId = null, bool includeUnansweredInputs = true)
     {
-        List<Guid>? stoppedMessageIds = null;
+        HashSet<Guid>? settledIds = null;
         var stoppedAt = DateTimeOffset.UtcNow;
 
         foreach (var message in chat.Messages)
         {
-            if ((parentToolCallId is not null && message.ParentToolCallId != parentToolCallId)
-                || (!includeInputRequests && message.ToolName is "ask_question" or "ask_input"))
+            if (parentToolCallId is not null && message.ParentToolCallId != parentToolCallId)
                 continue;
             DateTimeOffset shellStartedAt = default;
             var isRunningShell = message.ToolCallId is { } toolCallId
                                  && runningBackgroundShells.TryGetValue(toolCallId, out shellStartedAt);
             if ((message.ToolStatus != "InProgress" && !isRunningShell) || string.IsNullOrWhiteSpace(message.ToolName))
+                continue;
+
+            // Stop or idle can arrive after the native result but before the SDK completion.
+            var isInput = message.ToolName is "ask_question" or "ask_input";
+            var resolvedInput = isInput && !string.IsNullOrEmpty(message.ToolOutput);
+            if (isInput && !resolvedInput && !includeUnansweredInputs)
                 continue;
 
             if (isRunningShell)
@@ -943,20 +943,19 @@ public partial class ChatViewModel
             }
             else
                 message.MarkToolFinished(stoppedAt);
-            message.ToolStatus = "Stopped";
-            if (CurrentChat?.Id == chat.Id && message.ToolCallId is { } stoppedToolCallId)
+            message.ToolStatus = resolvedInput ? "Completed" : "Stopped";
+            if (!isInput && CurrentChat?.Id == chat.Id && message.ToolCallId is { } stoppedToolCallId)
                 _transcriptBuilder.SetTerminalRunningInBackground(
                     stoppedToolCallId, false, message.ToolDurationMs, finalStatus: message.ToolStatus);
-            (stoppedMessageIds ??= []).Add(message.Id);
+            (settledIds ??= []).Add(message.Id);
         }
 
-        if (stoppedMessageIds is null)
+        if (settledIds is null)
             return false;
 
         if (CurrentChat?.Id == chat.Id)
         {
-            var stoppedIds = stoppedMessageIds.ToHashSet();
-            foreach (var vm in Messages.Where(vm => stoppedIds.Contains(vm.Message.Id)))
+            foreach (var vm in Messages.Where(vm => settledIds.Contains(vm.Message.Id)))
                 vm.NotifyToolStatusChanged();
         }
 
@@ -967,6 +966,7 @@ public partial class ChatViewModel
     {
         CancelPermissionRequests(chatId);
         _retiredPermissionRequests.RemoveWhere(key => key.ChatId == chatId);
+        _answeredPermissionRequests.Remove(chatId);
         if (_runtimeStates.TryGetValue(chatId, out var runtime))
             runtime.PauseGate.CancelWaiters();
         // Drop any still-pending steer confirmations for this chat. Without this a chat deleted / released
@@ -1010,7 +1010,7 @@ public partial class ChatViewModel
     /// <summary>
     /// Starts an asynchronous release of a dropped Copilot session and tracks the in-flight task
     /// per chat. This is the single choke point for handing a session to disposal: releasing sends
-    /// <c>session.destroy</c>, which reaps the session's host process and its MCP subprocesses.
+    /// <c>session.detach</c>, which releases the session and its MCP subprocesses.
     /// Simply dropping a session reference instead orphans those MCP subprocesses forever, because
     /// <c>CopilotSession</c>'s finalizer only removes it from the client dictionary and never sends
     /// destroy. Recording the task in <see cref="_sessionReleaseTasks"/> lets a subsequent
@@ -1036,16 +1036,23 @@ public partial class ChatViewModel
     /// </summary>
     private void TrackPendingSessionRelease(Guid chatId, Task releaseTask)
     {
-        _sessionReleaseTasks[chatId] = releaseTask;
+        lock (_sessionReleaseGate)
+            _sessionReleaseTasks[chatId] = releaseTask;
+
         _ = releaseTask.ContinueWith(
-            _ => Dispatcher.UIThread.Post(() =>
+            _ =>
             {
-                if (_sessionReleaseTasks.TryGetValue(chatId, out var trackedTask)
-                    && ReferenceEquals(trackedTask, releaseTask))
+                lock (_sessionReleaseGate)
                 {
-                    _sessionReleaseTasks.Remove(chatId);
+                    if (_sessionReleaseTasks.TryGetValue(chatId, out var trackedTask)
+                        && ReferenceEquals(trackedTask, releaseTask))
+                    {
+                        _sessionReleaseTasks.Remove(chatId);
+                    }
                 }
-            }),
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
     }
 
@@ -1276,7 +1283,10 @@ public partial class ChatViewModel
                 pendingPlan.RequestCleanup();
         }
 
-        var hasPendingRelease = _mcpProxyReleaseTasks.TryGetValue(chatId, out var pendingRelease);
+        Task? pendingRelease;
+        bool hasPendingRelease;
+        lock (_sessionReleaseGate)
+            hasPendingRelease = _mcpProxyReleaseTasks.TryGetValue(chatId, out pendingRelease);
         var hasProxyLease =
             (_sessionCache.TryGetValue(chatId, out var cachedSession)
              && _mcpProxyLeasesBySession.ContainsKey(cachedSession))
@@ -1297,14 +1307,23 @@ public partial class ChatViewModel
     }
 
     internal Task AwaitPendingMcpProxyReleaseAsync(Guid chatId)
-        => _mcpProxyReleaseTasks.TryGetValue(chatId, out var releaseTask)
-            ? releaseTask
-            : Task.CompletedTask;
+    {
+        lock (_sessionReleaseGate)
+        {
+            return _mcpProxyReleaseTasks.TryGetValue(chatId, out var releaseTask)
+                ? releaseTask
+                : Task.CompletedTask;
+        }
+    }
 
     private async Task AwaitPendingSessionReleaseAsync(Guid chatId, CancellationToken ct)
     {
-        if (!_sessionReleaseTasks.TryGetValue(chatId, out var releaseTask))
-            return;
+        Task? releaseTask;
+        lock (_sessionReleaseGate)
+        {
+            if (!_sessionReleaseTasks.TryGetValue(chatId, out releaseTask))
+                return;
+        }
 
         try
         {
@@ -1318,12 +1337,6 @@ public partial class ChatViewModel
         {
             Debug.WriteLine($"[Lumi] Failed while waiting for released session for chat {chatId}: {ex.Message}");
         }
-
-        // Do NOT remove from _sessionReleaseTasks here: after ConfigureAwait(false) this runs on a
-        // thread-pool thread, and _sessionReleaseTasks is a plain Dictionary mutated everywhere else
-        // on the UI thread — touching it here would be a cross-thread mutation that can corrupt it.
-        // Removal is already owned by TrackSessionRelease's completion continuation, which marshals
-        // back to the UI thread and drops the entry (guarded by the same ReferenceEquals check).
     }
 
     internal void ReleaseIdleCachedChatRuntime()

@@ -14,7 +14,7 @@ public sealed record PhoneAwayChoice(int Minutes, string Label)
 }
 
 /// <summary>
-/// Settings → Mobile → Phone notifications: whether paired phones hear about replies and questions
+/// Settings → Devices → Phone notifications: whether paired phones hear about replies and questions
 /// while the user is away from this PC, and when the user counts as away.
 /// </summary>
 public partial class SettingsViewModel

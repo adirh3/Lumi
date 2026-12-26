@@ -317,9 +317,10 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Theory]
-    [InlineData("claude-opus-5.5")]
-    [InlineData("auto")]
-    public async Task PickDuringTheModelCheck_UsesTheNewSelectionBeforeSending(string model)
+    [InlineData("gpt-6.2-sol", "gpt-6.2-sol", "claude-opus-5.5")]
+    [InlineData("gpt-6.2-sol", "gpt-6.2-sol", "auto")]
+    [InlineData("claude-opus-5.5", "gpt-6.3-astra", "claude-opus-5.5")]
+    public async Task PickDuringTheModelCheck_UsesTheNewSelectionBeforeSending(string live, string previousPick, string model)
     {
         using var ui = HeadlessTestSession.Start();
         await ui.Dispatch(async () =>
@@ -327,9 +328,9 @@ public sealed partial class DeferredSendQueueTests
             await TestCopilot.Shared.ConnectAsync();
             using var host = DeferredSendHost.Create();
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using var rpc = new AbortRpc { LiveModel = "gpt-6.2-sol", HoldNextModelRead = release };
-            host.Chat.LastModelUsed = rpc.LiveModel;
-            host.ViewModel.ApplyModelSelection(rpc.LiveModel, null);
+            using var rpc = new AbortRpc { LiveModel = live, HoldNextModelRead = release };
+            host.Chat.LastModelUsed = previousPick;
+            host.ViewModel.ApplyModelSelection(previousPick, null);
             host.AttachSession(rpc);
 
             var sending = host.SendCoreAsync("follow-up");
@@ -338,6 +339,7 @@ public sealed partial class DeferredSendQueueTests
             release.TrySetResult();
             await sending.WaitAsync(TimeSpan.FromSeconds(5));
 
+            Assert.DoesNotContain($"model:{previousPick}", rpc.Operations);
             Assert.Equal(1, rpc.SendCount);
             Assert.Equal(model, rpc.ModelAtSend);
         }, CancellationToken.None);

@@ -160,6 +160,16 @@ public sealed class BatteryAnimationTests
                 Assert.False(follow.IsEnabled);
                 Assert.False(typingTimer.IsEnabled);
                 Assert.False(controller.Visual.HasContinuousAnimationForTest);
+
+                // A paused chat can stay open for hours: its mark, which breathes on the desktop, rests here.
+                model.Chat.ApplyStatus(new RemoteChatStatus
+                {
+                    ChatId = model.Chat.ChatId, IsPaused = true, Continuation = RemoteContinuation.Paused
+                });
+                Pump(window);
+                var mark = Assert.Single(chat.GetVisualDescendants().OfType<Border>(), border => border.Classes.Contains("pause-badge-rim"));
+                Assert.True(mark.IsEffectivelyVisible);
+                Assert.False(LifecycleOpacityPulse.GetIsActive(mark));
             }
             finally { window.Close(); }
         }, CancellationToken.None);

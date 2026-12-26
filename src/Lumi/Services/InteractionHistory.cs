@@ -20,7 +20,9 @@ internal static class InteractionHistory
                 receipt.Error = InterruptedReceiptError;
                 changed = true;
             }
-            if (message.ToolName == "ask_input" && message.ToolStatus == "InProgress" && message.InputAnswer is null && !message.InputCanceled)
+            if (message.ToolStatus == "InProgress"
+                && (message.ToolName == "ask_question" && string.IsNullOrEmpty(message.ToolOutput)
+                    || message.ToolName == "ask_input" && message.InputAnswer is null && !message.InputCanceled))
             {
                 message.ToolStatus = "Stopped";
                 message.MarkToolFinished(DateTimeOffset.UtcNow);

@@ -344,8 +344,12 @@ public sealed class NativeTextInputOverlay
 
         private void OnGotFocus(object? sender, FocusChangedEventArgs e)
         {
-            if (_session is not null)
-                _session.FocusAt(_textBox.CaretIndex);
+            if (_session is null || _shown is null || e.Source != _textBox)
+                return;
+
+            // Avalonia's browser root would focus the canvas as this event bubbles past the editor.
+            _session.FocusAt(_textBox.CaretIndex);
+            e.Handled = true;
         }
 
         private void OnTextBoxPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

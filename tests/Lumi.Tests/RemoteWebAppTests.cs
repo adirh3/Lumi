@@ -203,7 +203,7 @@ public sealed class RemoteWebAppTests
     {
         using var fixture = new WebFixture();
         var worker = $"render-worker/{new string('a', 64)}";
-        foreach (var file in new[] { "index.html", "service-worker.js", "render-worker-entry.json",
+        foreach (var file in new[] { "index.html", "service-worker.js", "render-worker-entry.json", "workerFramePresenter.js",
                      $"{worker}/index.html", $"{worker}/_framework/dotnet.worker.js" })
             fixture.Write(file, file);
 
@@ -225,6 +225,10 @@ public sealed class RemoteWebAppTests
                 Assert.DoesNotContain("Cross-Origin-Embedder-Policy:", response.Headers);
             }
         }
+
+        var frameClock = await fixture.RequestAsync("GET", "/app/workerFramePresenter.js");
+        Assert.Equal("require-corp", frameClock.Header("Cross-Origin-Embedder-Policy"));
+        Assert.Equal("no-cache", frameClock.Header("Cache-Control"));
 
         foreach (var path in new[] { "/app/", "/app/index.html", "/app/?lumi-signin=1" })
         {

@@ -137,6 +137,17 @@ test('a different pairing cannot borrow remembered access; sign-in never loops',
     assert.deepEqual(navigations, ['sign-in']);
 });
 
+test('an app that opened without waiting for the gateway is not sent away to sign in', async () => {
+    const { app, ctx, navigations } = browser();
+    app.gate = false;
+    const opened = new AbortController();
+    const launch = ctx.prepareTunnelLaunch(opened.signal);
+    opened.abort();
+    assert.equal(await launch, undefined);
+    assert.deepEqual(navigations, []);
+    assert.equal(await ctx.prepareTunnelLaunch(new AbortController().signal), 'navigating', 'the next launch still does');
+});
+
 test('expired credentials are not sent, and an offline PC does not start sign-in', async () => {
     const { app, ctx, records, navigations, requests } = browser();
     await ctx.maintainTunnelAccess();

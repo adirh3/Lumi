@@ -118,7 +118,17 @@ public sealed partial class LazyMcpRuntimeTests
                         $pendingCall = $null
                         continue
                     }
+                    if ($msg.method -eq "server/discover") {
+                        Write-Json @{ jsonrpc = "2.0"; id = $msg.id; error = @{ code = -32601; message = "Method not found" } }
+                        continue
+                    }
                     if ($msg.method -eq "initialize") {
+                        if ($mode -eq "slow-initialize") {
+                            $until = [DateTime]::UtcNow.AddSeconds(30)
+                            while ((Read-Behavior) -eq "slow-initialize" -and [DateTime]::UtcNow -lt $until) {
+                                Start-Sleep -Milliseconds 25
+                            }
+                        }
                         if ($mode -eq "startup-logs-timeout") { continue }
                         if ($mode -eq "initialize-error") {
                             Write-Json @{ jsonrpc = "2.0"; id = $msg.id; error = @{ code = -32000; message = "Synthetic startup failure" } }

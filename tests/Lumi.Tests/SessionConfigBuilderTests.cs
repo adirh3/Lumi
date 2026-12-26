@@ -353,6 +353,8 @@ public sealed class SessionConfigBuilderTests
 #pragma warning disable GHCP001
         Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable
             && CopilotExtensionLaunchProvider.NodePath is not null, config.Extensions.Enabled);
+        Assert.Equal(config.Extensions.Enabled == true ? CopilotService.BundledExtensionSdkPath : null,
+            config.Extensions.SdkPath);
         Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, config.Mcp.EnableApps);
         Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, config.Canvases.RequestRenderer);
 #pragma warning restore GHCP001
@@ -388,6 +390,8 @@ public sealed class SessionConfigBuilderTests
         Assert.False(config.EnableConfigDiscovery);
         Assert.False(config.Skills.Enabled);
         Assert.Null(config.Skills.Directories);
+        Assert.False(config.Extensions.Enabled);
+        Assert.Null(config.Extensions.SdkPath);
     }
 
     [Fact]
@@ -410,6 +414,8 @@ public sealed class SessionConfigBuilderTests
         Assert.False(config.EnableConfigDiscovery);
         Assert.False(config.Skills.Enabled);
         Assert.Null(config.Skills.Directories);
+        Assert.False(config.Extensions.Enabled);
+        Assert.Null(config.Extensions.SdkPath);
     }
 
     [Fact]
@@ -439,6 +445,8 @@ public sealed class SessionConfigBuilderTests
 #pragma warning disable GHCP001
         Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable
             && CopilotExtensionLaunchProvider.NodePath is not null, config.Extensions.Enabled);
+        Assert.Equal(config.Extensions.Enabled == true ? CopilotService.BundledExtensionSdkPath : null,
+            config.Extensions.SdkPath);
         Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, config.Mcp.EnableApps);
         Assert.Equal(NativeBrowserLogic.IsEmbeddedBrowserAvailable, config.Canvases.RequestRenderer);
 #pragma warning restore GHCP001

@@ -79,6 +79,7 @@ public partial class ChatViewModel
 
     private void NotifyQuestionAsked(ChatAttention attention)
     {
+        _runtimeStates.GetValueOrDefault(attention.ChatId)?.LocalTurn?.NeedsInput(attention);
         // A job run that needs the user is news.
         NotifyJobRunNeedsUser(attention.ChatId);
         _chatEvents.PublishAttention(attention);
@@ -87,6 +88,27 @@ public partial class ChatViewModel
 
         var chatTitle = _dataStore.Data.Chats.FirstOrDefault(c => c.Id == attention.ChatId)?.Title;
         NotificationService.ShowQuestion(attention.Text, chatTitle, attention.ChatId);
+    }
+
+    private void PublishFinishedReplyAttention(Chat chat, ChatAttention replyAttention, string? agentName = null)
+    {
+        if (!DesktopPresence.IsViewingChat(chat.Id, _dataStore.Data.Settings.PhoneNotificationAwayMinutes))
+            chat.HasUnreadMessages = true;
+        if (_dataStore.Data.Settings.NotificationsEnabled)
+        {
+            var senderName = agentName
+                ?? (chat.AgentId.HasValue
+                    ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)?.Name
+                    : null)
+                ?? Localization.Loc.Author_Lumi;
+            var body = string.IsNullOrWhiteSpace(chat.Title)
+                ? Localization.Loc.Notification_ResponseReady
+                : $"{chat.Title} — {Localization.Loc.Notification_ResponseReady}";
+            NotificationService.ShowIfInactive(senderName, body, chat.Id);
+        }
+
+        _chatEvents.PublishAttention(replyAttention);
+        PublishReplySuggestionsStatus(chat);
     }
 
     /// <summary>The words that ended the latest exchange, or null when it ended without any.</summary>

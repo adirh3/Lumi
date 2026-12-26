@@ -8,6 +8,7 @@ using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Xunit;
 
@@ -578,7 +579,7 @@ public sealed class ChatTokenUsageDisplayTests
                 CurrentChat = foreground
             };
             viewModel.ContextBreakdownItems.Add(
-                new ContextTokenBreakdownItem("conversation", "Conversation", 100, "100", 100, "100%"));
+                new ContextShare("Chat_ContextWindow_Conversation", 100, 100));
 
             var generationField = typeof(ChatViewModel).GetField(
                 "_contextDetailsGeneration",
@@ -618,7 +619,7 @@ public sealed class ChatTokenUsageDisplayTests
         Assert.Equal("88K available", viewModel.ContextRemainingDisplay);
         Assert.Equal("12K of 100K used", viewModel.ContextUsageDetailDisplay);
         Assert.Equal("Plenty of room", viewModel.ContextHealthDisplay);
-        Assert.Equal(12, viewModel.ContextUsageProgress);
+        Assert.Equal(12, viewModel.ContextUsagePercent);
 
         viewModel.ContextCurrentTokens = 85_000;
         viewModel.ContextCompactionThreshold = 90_000;
@@ -630,44 +631,29 @@ public sealed class ChatTokenUsageDisplayTests
         Assert.Equal("100%", viewModel.TokenUsageSummary);
     }
 
-    [Fact]
-    public void CalculateContextWindowMetrics_TracksRemainingAndCompactionHeadroom()
+    [Theory]
+    [InlineData(75_000, 100_000, 82_000, 75, "25K available", "7K before automatic compaction", "Compaction soon")]
+    [InlineData(20_000, 100_000, 82_000, 20, "80K available", "62K before automatic compaction", "Plenty of room")]
+    [InlineData(70_000, 100_000, 0, 70, "30K available", "", "Healthy")]
+    // More than fits still reads as full, with nothing left.
+    [InlineData(125_000, 100_000, 90_000, 100, "0 available", "Automatic compaction threshold reached", "At compaction threshold")]
+    public void TheContextCard_SaysWhatIsLeftAndWhenItCompacts(
+        long current, long limit, long threshold, int percent, string remaining, string headroom, string health)
     {
-        var metrics = ChatViewModel.CalculateContextWindowMetrics(
-            currentTokens: 75_000,
-            tokenLimit: 100_000,
-            compactionThreshold: 82_000);
-
-        Assert.Equal(75, metrics.UsagePercent);
-        Assert.Equal(75, metrics.ProgressPercent);
-        Assert.Equal(25_000, metrics.RemainingTokens);
-        Assert.True(metrics.HasCompactionThreshold);
-        Assert.False(metrics.CompactionThresholdReached);
-        Assert.Equal(7_000, metrics.TokensUntilCompaction);
+        Loc.Load("en");
+        Assert.Equal(percent, ContextWindowWords.Percent(current, limit));
+        Assert.Equal(remaining, ContextWindowWords.Remaining(current, limit));
+        Assert.Equal(headroom, ContextWindowWords.Headroom(current, threshold));
+        Assert.Equal(health, ContextWindowWords.Health(current, limit, threshold));
     }
 
     [Fact]
-    public void CalculateContextWindowMetrics_ClampsOverflowAndNegativeSavings()
+    public void WhatFillsTheContext_AddsUpToAHundredPercent()
     {
-        var metrics = ChatViewModel.CalculateContextWindowMetrics(
-            currentTokens: 125_000,
-            tokenLimit: 100_000,
-            compactionThreshold: 90_000);
-
-        Assert.Equal(100, metrics.UsagePercent);
-        Assert.Equal(100, metrics.ProgressPercent);
-        Assert.Equal(0, metrics.RemainingTokens);
-        Assert.True(metrics.CompactionThresholdReached);
-        Assert.Equal(0, metrics.TokensUntilCompaction);
+        Assert.Equal([55, 17, 28], ContextWindowWords.SharePercents(10_500, 3_200, 5_434));
+        Assert.Equal([34, 33, 33], ContextWindowWords.SharePercents(1, 1, 1));
+        Assert.Equal([0, 0, 0], ContextWindowWords.SharePercents(-1, 0, 0));
         Assert.Equal(0, ChatViewModel.NormalizeRemovedContextTokens(-250));
-    }
-
-    [Fact]
-    public void CalculateContextSharePercents_SumToExactlyOneHundred()
-    {
-        Assert.Equal([55, 17, 28], ChatViewModel.CalculateContextSharePercents(10_500, 3_200, 5_434));
-        Assert.Equal([34, 33, 33], ChatViewModel.CalculateContextSharePercents(1, 1, 1));
-        Assert.Equal([0, 0, 0], ChatViewModel.CalculateContextSharePercents(-1, 0, 0));
     }
 
     [Fact]
@@ -817,7 +803,7 @@ public sealed class ChatTokenUsageDisplayTests
             viewModel.UpdateModelCapabilities([CreateModel("model-a", 200_000)]);
             await viewModel.LoadChatAsync(chat);
             viewModel.ContextBreakdownItems.Add(
-                new ContextTokenBreakdownItem("conversation", "Conversation", 50_000, "50K", 100, "100%"));
+                new ContextShare("Chat_ContextWindow_Conversation", 50_000, 100));
 
             var invalidate = typeof(ChatViewModel).GetMethod(
                 "InvalidateCurrentSession",

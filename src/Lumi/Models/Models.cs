@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Lumi.Localization;
+using Lumi.Remote.Protocol;
+using Lumi.UI;
 
 namespace Lumi.Models;
 
@@ -353,7 +355,15 @@ public class ChatMessage
     [JsonIgnore]
     internal long StorageSeq { get; set; }
 
-    /// <summary>Increases whenever a persisted field changes, so saves can write only changed messages.</summary>
+    private static long _lastRevision;
+
+    /// <summary>The newest <see cref="Revision"/> of any message.</summary>
+    internal static long LastRevision => Interlocked.Read(ref _lastRevision);
+
+    /// <summary>
+    /// Increases whenever a persisted field changes, so saves can write only changed messages. It counts across all messages,
+    /// so of two changes the later one has the higher number.
+    /// </summary>
     [JsonIgnore]
     internal long Revision { get; private set; }
 
@@ -369,14 +379,14 @@ public class ChatMessage
     /// Records a change made inside one of the message's collections or nested objects, which the
     /// property setters cannot see (for example adding a source to <see cref="Sources"/>).
     /// </summary>
-    public void MarkChanged() => Revision++;
+    public void MarkChanged() => Revision = Interlocked.Increment(ref _lastRevision);
 
     private void SetPersisted<T>(ref T field, T value)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
             return;
         field = value;
-        Revision++;
+        MarkChanged();
     }
 
     private MessageSteerState _steerDelivery;
@@ -402,6 +412,10 @@ public class ChatMessage
     /// </summary>
     [JsonIgnore]
     public bool CanSendNowWhenQueued { get; set; }
+
+    /// <summary>A deferred interruption must not become a steer when the current turn continues.</summary>
+    [JsonIgnore]
+    internal bool RequiresFreshTurn { get; set; }
 
     /// <summary>
     /// Session-only (not serialized): what going back did to the files the agent changed, on the
@@ -463,6 +477,7 @@ public class ChatMessage
         ReasoningEffort = ReasoningEffort,
         ContextWindowTier = ContextWindowTier,
         HasExternalModelSelection = HasExternalModelSelection,
+        RequiresFreshTurn = RequiresFreshTurn,
         AgentId = AgentId,
         SdkAgentName = SdkAgentName,
         HasAgentSelection = HasAgentSelection,
@@ -538,13 +553,14 @@ public sealed class MessageReply
 }
 
 /// <summary>
-/// A comment the user left on part of an earlier assistant message: the excerpt they selected and what they
-/// wrote about it. A message can carry several, each on its own excerpt.
+/// A comment on an answer or on a page in the chat's browser.
 /// </summary>
 public sealed class MessageComment
 {
-    /// <summary>Id of the assistant message the excerpt is from.</summary>
+    /// <summary>Id of the assistant message the excerpt is from, empty for a browser source.</summary>
     public Guid MessageId { get; set; }
+
+    public BrowserCommentSource? BrowserSource { get; init; }
 
     /// <summary>The selected excerpt.</summary>
     public string Quote { get; set; } = "";
@@ -558,11 +574,23 @@ public sealed class MessageComment
     public MessageComment Clone() => new()
     {
         MessageId = MessageId,
+        BrowserSource = BrowserSource,
         Quote = Quote,
         Text = Text,
         Author = Author
     };
 }
+
+/// <summary>A page element or a region in document CSS pixels. Only a region keeps image data.</summary>
+public sealed record BrowserCommentSource(
+    string TabId, string Url, string Title, string? Selector,
+    double X, double Y, double Width, double Height, string? CropBase64)
+{
+    // Valid only in the original document. The saved message and model retain the selector and page bounds.
+    [JsonIgnore] internal BrowserCommentAnchor? Anchor { get; init; }
+}
+
+internal sealed record BrowserCommentAnchor(string Id, double X, double Y);
 
 /// <summary>
 /// Another chat brought into a message as context. <see cref="Title"/> is the title when it was
@@ -958,7 +986,7 @@ public class SearchSource
 
 public class ChatTag : INotifyPropertyChanged
 {
-    public const string DefaultColor = "#6E8BFF";
+    public const string DefaultColor = Lumi.Converters.ChatTagBrushConverter.DefaultColor;
 
     internal static IReadOnlyList<string> Palette { get; } =
         [DefaultColor, "#60A5FA", "#35C2A8", "#84CC16", "#F59E0B", "#FB923C", "#FB7185", "#A78BFA"];
@@ -1105,34 +1133,7 @@ public enum UnfinishedChatTurn
     Autopilot
 }
 
-/// <summary>
-/// How a chat stands in the sidebar, from most to least urgent: each row shows exactly one of these.
-/// </summary>
-public enum ChatListState
-{
-    /// <summary>Read, and nothing is running.</summary>
-    Idle,
-
-    /// <summary>Read; the reply is done but the session still runs background work (hollow dot).</summary>
-    Background,
-
-    /// <summary>A reply the user has not seen yet (blue dot).</summary>
-    Unread,
-
-    /// <summary>The assistant is working on a reply (blinking blue dot).</summary>
-    Working,
-
-    /// <summary>The user paused the chat (pause glyph).</summary>
-    Paused,
-
-    /// <summary>An unseen reply that ends with a form or a pick for the user (orange dot).</summary>
-    ReplyNeedsInput,
-
-    /// <summary>The running session is blocked on a question, form or approval (blinking orange dot).</summary>
-    NeedsYouNow
-}
-
-public class Chat : INotifyPropertyChanged
+public class Chat : INotifyPropertyChanged, IChatRow
 {
     private string _title = Loc.Sidebar_NewChat;
     private Guid? _tagId;
@@ -1148,9 +1149,9 @@ public class Chat : INotifyPropertyChanged
     private bool _hasUnreadMessages;
     private bool _replyAwaitsInput;
     private bool _isPinned;
+    private bool _isArchived;
     private bool _showProjectBadge;
     private string? _projectBadgeText;
-    private string? _projectBadgeColor;
     private Guid? _parentChatId;
     private bool _isLastSubChat;
     private int _subChatCount;
@@ -1171,6 +1172,12 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsCompanion { get; set; }
 
+    /// <summary>Only the local integration that created this chat can address it through the API.</summary>
+    public Guid? LocalApiKeyId { get; set; }
+
+    /// <summary>ACP's working directory for a text-only chat. It grants no project or tool access.</summary>
+    public string? LocalApiWorkingDirectory { get; set; }
+
     public string Title
     {
         get => _title;
@@ -1180,8 +1187,10 @@ public class Chat : INotifyPropertyChanged
             if (_title == title) return;
             _title = title;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IChatRow.AccessibilityName)));
         }
     }
+    string IChatRow.AccessibilityName => Title;
     public Guid? ProjectId { get; set; }
     public Guid? AgentId { get; set; }
     public Guid? TagId
@@ -1204,8 +1213,7 @@ public class Chat : INotifyPropertyChanged
             _tag = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Tag)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasTag)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagName)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagColor)));
+            NotifyTagDetailsChanged();
         }
     }
     [JsonIgnore]
@@ -1219,6 +1227,7 @@ public class Chat : INotifyPropertyChanged
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagName)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagColor)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarDetails)));
     }
 
     public string? CopilotSessionId
@@ -1394,6 +1403,18 @@ public class Chat : INotifyPropertyChanged
         }
     }
 
+    /// <summary>Whether this chat belongs in the sidebar's archive rather than its active list.</summary>
+    public bool IsArchived
+    {
+        get => _isArchived;
+        set
+        {
+            if (_isArchived == value) return;
+            _isArchived = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsArchived)));
+        }
+    }
+
     /// <summary>Runtime-only flag indicating this chat is actively generating a response.</summary>
     [JsonIgnore]
     public bool IsRunning
@@ -1514,34 +1535,10 @@ public class Chat : INotifyPropertyChanged
 
     /// <summary>The one state the sidebar shows for this chat; see <see cref="ChatListState"/>.</summary>
     [JsonIgnore]
-    public ChatListState ListState => this switch
-    {
-        { IsAwaitingInput: true } or { IsAwaitingApproval: true } => ChatListState.NeedsYouNow,
-        { IsPaused: true } => ChatListState.Paused,
-        { IsRunning: true } => ChatListState.Working,
-        { HasUnreadMessages: true, ReplyAwaitsInput: true } => ChatListState.ReplyNeedsInput,
-        { HasUnreadMessages: true } => ChatListState.Unread,
-        { IsSessionActive: true } => ChatListState.Background,
-        _ => ChatListState.Idle
-    };
+    public ChatListState ListState => ChatStates.Of(
+        needsYouNow: IsAwaitingInput || IsAwaitingApproval, IsPaused, IsRunning, HasUnreadMessages, ReplyAwaitsInput, IsSessionActive);
 
-    [JsonIgnore] public bool ListShowsNeedsYouNow => ListState == ChatListState.NeedsYouNow;
-    [JsonIgnore] public bool ListShowsReplyNeedsInput => ListState == ChatListState.ReplyNeedsInput;
-    [JsonIgnore] public bool ListShowsWorking => ListState == ChatListState.Working;
-    [JsonIgnore] public bool ListShowsUnread => ListState == ChatListState.Unread;
-    [JsonIgnore] public bool ListShowsBackground => ListState == ChatListState.Background;
-
-    private void RaiseListStateChanged()
-    {
-        if (PropertyChanged is not { } handler)
-            return;
-        handler(this, new PropertyChangedEventArgs(nameof(ListState)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsNeedsYouNow)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsReplyNeedsInput)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsWorking)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsUnread)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsBackground)));
-    }
+    private void RaiseListStateChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ListState)));
 
     /// <summary>Runtime-only flag for an unseen reply or a chat manually marked as unread.</summary>
     [JsonIgnore]
@@ -1581,7 +1578,7 @@ public class Chat : INotifyPropertyChanged
             RaiseListStateChanged();
     }
 
-    /// <summary>Runtime-only: whether the sidebar should show this chat's project folder badge (only in the "All projects" view).</summary>
+    /// <summary>Only show the project below a parent chat when the list spans projects.</summary>
     [JsonIgnore]
     public bool ShowProjectBadge
     {
@@ -1589,21 +1586,23 @@ public class Chat : INotifyPropertyChanged
         set { if (_showProjectBadge == value) return; _showProjectBadge = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowProjectBadge))); }
     }
 
-    /// <summary>Runtime-only: display name of this chat's project, shown in the sidebar folder badge.</summary>
     [JsonIgnore]
     public string? ProjectBadgeText
     {
         get => _projectBadgeText;
-        set { if (_projectBadgeText == value) return; _projectBadgeText = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeText))); }
+        set
+        {
+            if (_projectBadgeText == value) return;
+            _projectBadgeText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarDetails)));
+        }
     }
 
-    /// <summary>Runtime-only: the project's identity hue (#AARRGGBB) that tints the sidebar folder badge.</summary>
+    /// <summary>Full row details for screen readers even when compact density hides the second line.</summary>
     [JsonIgnore]
-    public string? ProjectBadgeColor
-    {
-        get => _projectBadgeColor;
-        set { if (_projectBadgeColor == value) return; _projectBadgeColor = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProjectBadgeColor))); }
-    }
+    public string SidebarDetails => ProjectBadgeText is not { } project ? TagName
+        : HasTag ? $"{project} · {TagName}" : project;
 
     /// <summary>Runtime-only: true when this sub-chat is the last visible child under its parent in the sidebar.</summary>
     [JsonIgnore]
@@ -1665,12 +1664,11 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore]
     public ChatListState CollapsedSubChatState
     {
-        get => _collapsedSubChatState;
+        get => HasSubChats && !IsSubChatsExpanded ? _collapsedSubChatState : ChatListState.Idle;
         set
         {
             if (_collapsedSubChatState == value) return;
             _collapsedSubChatState = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
             RaiseCollapsedSubChatStateChanged();
         }
     }
@@ -1683,31 +1681,8 @@ public class Chat : INotifyPropertyChanged
         set { if (_holdsActiveSubChat == value) return; _holdsActiveSubChat = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoldsActiveSubChat))); }
     }
 
-    /// <summary>
-    /// Runtime-only: folded away, this parent's sub-chats have a state its pill shows as one dot, in the
-    /// sidebar's colours: orange when one waits on the user, blue when one works or is unread.
-    /// </summary>
-    [JsonIgnore]
-    public bool CollapsedSubChatShowsState => HasSubChats && !IsSubChatsExpanded
-        && CollapsedSubChatState != ChatListState.Idle;
-
-    [JsonIgnore]
-    public bool CollapsedSubChatShowsNeedsYou => CollapsedSubChatShowsState
-        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;
-
-    /// <summary>Runtime-only: the folded state is live (blocked on the user, or working), so its dot blinks.</summary>
-    [JsonIgnore]
-    public bool CollapsedSubChatPulses => CollapsedSubChatShowsState
-        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.Working;
-
-    private void RaiseCollapsedSubChatStateChanged()
-    {
-        if (PropertyChanged is not { } handler)
-            return;
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsState)));
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsNeedsYou)));
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatPulses)));
-    }
+    private void RaiseCollapsedSubChatStateChanged() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -1777,6 +1752,11 @@ public class Skill
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
 }
 
+public sealed record LocalApiKey(Guid Id, string Digest, Guid? ProjectId, string? WorkingDirectory);
+
+public sealed record AcpGrant(Guid Id, string Title, string Executable, string Fingerprint,
+    Guid? ProjectId, string? WorkingDirectory);
+
 public class LumiAgent
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -1827,6 +1807,7 @@ public static class BackgroundJobTriggerTypes
     public const string Time = "time";
     public const string Script = "script";
     public const string BrowserScript = "browser_script";
+    public const string Source = "source";
     public const string ChatEvent = "chat_event";
 }
 
@@ -2045,6 +2026,8 @@ public class BackgroundJob : INotifyPropertyChanged
     public string BrowserUrl { get; set; } = "";
     public string BrowserReadySelector { get; set; } = "";
     public int BrowserTimeoutSeconds { get; set; } = 30;
+    /// <summary>What a source job watches.</summary>
+    public Services.Sources.SourceWatch? Watch { get; set; }
     public Guid? SourceChatId { get; set; }
     public List<string> ChatEventTypes { get; set; } = [];
     public bool IsEnabled { get; set; } = true;
@@ -2085,7 +2068,14 @@ public class BackgroundJob : INotifyPropertyChanged
            && BackgroundJobNoChangeBehaviors.Normalize(NoChangeBehavior) != BackgroundJobNoChangeBehaviors.Reply;
 
     [JsonIgnore]
-    public bool IsTimeTriggered => !IsScriptTriggered && !IsChatEventTriggered && !IsBrowserScriptTriggered;
+    public bool IsTimeTriggered => !IsScriptTriggered && !IsChatEventTriggered && !ChecksWebsite;
+
+    [JsonIgnore]
+    public bool IsSourceTriggered => TriggerType == BackgroundJobTriggerTypes.Source;
+
+    /// <summary>Whether the job checks a website in Lumi's hidden browser and wakes its chat only for news.</summary>
+    [JsonIgnore]
+    public bool ChecksWebsite => IsBrowserScriptTriggered || IsSourceTriggered;
 
     [JsonIgnore]
     public bool IsBrowserScriptTriggered => TriggerType == BackgroundJobTriggerTypes.BrowserScript;
@@ -2245,6 +2235,7 @@ public class BackgroundJob : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsTimeTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsScriptTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsBrowserScriptTriggered)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSourceTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsChatEventTriggered)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ScheduleDisplay)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ActivationDisplay)));
@@ -2384,11 +2375,12 @@ public static class AiFeatureIds
     public const string FollowUps = "follow-ups";
     public const string Memories = "memories";
     public const string DailyBriefs = "daily-briefs";
+    public const string SideQuestions = "side-questions";
     public const string SharedPrompts = "shared-prompts";
     public const string Welcome = "welcome";
 
     public static readonly IReadOnlyList<string> All =
-        [ChatTitles, FollowUps, Memories, DailyBriefs, SharedPrompts, Welcome];
+        [ChatTitles, FollowUps, Memories, DailyBriefs, SideQuestions, SharedPrompts, Welcome];
 }
 
 public sealed record CopilotPrimaryAccount(string Id, string Login, string? Host);
@@ -2515,6 +2507,9 @@ public class UserSettings
 
     public AwayApprovalBehavior AwayApprovalBehavior { get; set; } = AwayApprovalBehavior.Wait;
 
+    public List<LocalApiKey> LocalApiKeys { get; set; } = [];
+    public List<AcpGrant> AcpGrants { get; set; } = [];
+
     /// <summary>
     /// User preference for the companion Workspace panel. null = automatic (shows only on wide
     /// layouts when the chat has artifacts); true = always open; false = always closed. Set by the
@@ -2631,6 +2626,7 @@ public class UserSettings
     public double? WindowTop { get; set; }
     public double? SidebarWidth { get; set; }
     public bool SidebarCollapsed { get; set; }
+    public bool ChatListGroupByStatus { get; set; }
     public bool IsMaximized { get; set; }
 
     // ── Browser ──
@@ -2642,6 +2638,33 @@ public class UserSettings
     /// desktop. Off by default; every device must still complete a pairing handshake.
     /// </summary>
     public bool RemoteAccessEnabled { get; set; }
+
+    // Devices ("Hub" in code): Lumi on the user's other computers.
+    /// <summary>Empty follows the system device name. This is a label, never an address or pairing identity.</summary>
+    public string DeviceName { get; set; } = "";
+
+    [JsonIgnore]
+    public string DeviceDisplayName => string.IsNullOrWhiteSpace(DeviceName) ? Program.RemoteDeviceName : DeviceName;
+
+    /// <summary>The user chose a network for Devices, so the title bar offers their other computers.</summary>
+    public bool HubEnabled { get; set; }
+
+    /// <summary>The user made this computer available: listed on the network, and open to connection requests.</summary>
+    public bool HubDiscoverable { get; set; }
+
+    [JsonIgnore]
+    public bool IsDiscoverable => HubEnabled && HubDiscoverable && RemoteAccessEnabled;
+
+    /// <summary>The one network Devices uses, for finding computers and for incoming connections.</summary>
+    [JsonIgnore]
+    public RemoteNetwork DeviceNetwork => RemoteUseDevTunnel ? RemoteNetwork.DevTunnel
+        : RemoteAllowInsecureLan ? RemoteNetwork.LocalNetwork : RemoteNetwork.Tailscale;
+
+    /// <summary>Tells paired devices this is still the same Lumi after a restart or an address change.</summary>
+    public Guid RemoteHostId { get; set; }
+
+    /// <summary>The computers this one can switch to.</summary>
+    public List<HubComputer> HubComputers { get; set; } = [];
 
     /// <summary>TCP port for the remote listener. 0 means "use the protocol default".</summary>
     public int RemoteAccessPort { get; set; }
@@ -2756,11 +2779,17 @@ public sealed class MyLumiSettings
     }
 }
 
-/// <summary>A phone or tablet that has been authorized to control this Lumi desktop.</summary>
+/// <summary>An outgoing desktop pairing. Its credential lives in the OS key store.</summary>
+public sealed record HubComputer(string HostName, string BaseUrl, string DeviceId, Guid HostId);
+
+/// <summary>A device authorized to use this desktop.</summary>
 public class RemotePairedDevice
 {
+    /// <summary>Another Lumi computer, rather than a phone or browser.</summary>
+    public bool IsComputer { get; set; }
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
+    public bool AllowLiveBrowser { get; set; }
     public string Token { get; set; } = "";
     public DateTimeOffset PairedAt { get; set; } = DateTimeOffset.Now;
     public DateTimeOffset? LastSeenAt { get; set; }
@@ -2791,6 +2820,9 @@ public class AppData
     public List<LumiAgent> Agents { get; set; } = [];
     public List<McpServer> McpServers { get; set; } = [];
     public List<BackgroundJob> BackgroundJobs { get; set; } = [];
+    /// <summary>The user's sources, besides the built-in ones, and the accounts connected to any of them.</summary>
+    public List<Services.Sources.Source> Sources { get; set; } = [];
+    public List<Services.Sources.SourceConnection> SourceConnections { get; set; } = [];
     public List<Memory> Memories { get; set; } = [];
     public List<ContextBrief> Briefs { get; set; } = [];
     public List<StarterUse> StarterUses { get; set; } = [];

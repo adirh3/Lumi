@@ -39,9 +39,16 @@ internal sealed class HeadlessMobileSession : IDisposable
     /// folder, so a test that omits it reads (and can overwrite) the developer's own pairing token:
     /// pairing the simulator on this machine turned two shell tests red because the view model
     /// loaded that live <c>connection.json</c> and started up already paired.
+    /// <para>Its phone has already answered the offer to keep chats, which would cover what a test taps.</para>
     /// </summary>
-    public MobileSettingsStore NewStore() =>
-        new(Path.Combine(_scratch, Guid.NewGuid().ToString("N")));
+    public MobileSettingsStore NewStore()
+    {
+        var store = new MobileSettingsStore(Path.Combine(_scratch, Guid.NewGuid().ToString("N")));
+        var settings = store.Load();
+        settings.KeepChatsPromptAnswered = true;
+        store.Save(settings);
+        return store;
+    }
 
     /// <summary>
     /// Avalonia's session swallows exceptions thrown inside the dispatched body, so callers must

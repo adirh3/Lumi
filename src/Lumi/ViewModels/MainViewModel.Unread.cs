@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -17,7 +18,7 @@ namespace Lumi.ViewModels;
 /// One chat listed in the sidebar's unread inbox. Snapshotted at refresh time so the row can show
 /// the chat's project and relative activity without the list template reaching back into the store.
 /// </summary>
-public sealed class UnreadChatEntry
+public sealed class UnreadChatEntry : IInboxChat
 {
     public required Chat Chat { get; init; }
     public required string Title { get; init; }
@@ -27,9 +28,9 @@ public sealed class UnreadChatEntry
 
     public bool HasProject => ProjectName is not null;
 
-    /// <summary>The project's identity hue (#AARRGGBB) for the row's folder, as in the chat list.</summary>
+    /// <summary>The project's identity hue (#AARRGGBB) for the notification's folder.</summary>
     public string? ProjectColor => HasProject && Chat.ProjectId is { } projectId
-        ? LaunchpadProjectBadge.HueFor(projectId).ToString()
+        ? ChatMark.HueFor(projectId).ToString()
         : null;
 
     /// <summary>True when this chat is hidden by the sidebar's active project filter.</summary>
@@ -41,8 +42,9 @@ public sealed class UnreadChatEntry
     public string? Ask => PendingRequest?.Ask;
     public bool StartsUnreadSection { get; init; }
     public bool HasAmbiguousTitle { get; init; }
-    public string AskHint => (HasAmbiguousTitle ? (ProjectName ?? Loc.Unread_NoProject) + " · " : "")
-        + LaunchpadPlanner.CleanPreview(Ask);
+    public string? AskHint => NeedsInput
+        ? (HasAmbiguousTitle ? (ProjectName ?? Loc.Unread_NoProject) + " · " : "") + LaunchpadPlanner.CleanPreview(Ask)
+        : null;
     public string StateLabel => Loc.Get(NeedsInput ? "NeedsYou_Title" : "NeedsYou_UnreadReply");
     public string AccessibleName => Title + " · " + StateLabel;
     public string AccessibleDetails => string.Join("\n", new[]
@@ -78,10 +80,10 @@ public sealed class UnreadChatEntry
 /// </summary>
 public partial class MainViewModel
 {
-    /// <summary>Cap on rows rendered in the unread drawer; the rest are summarized by a "+N more" line.</summary>
+    /// <summary>Cap on unread rows in the notification card; the rest are summarized by a "+N more" line.</summary>
     private const int UnreadListLimit = 8;
 
-    internal bool IsChatPageUncovered => IsOnboarded && SelectedNavIndex == 0
+    internal bool IsChatPageUncovered => IsOnboarded && SelectedNavIndex == 0 && !Hub.IsRemote && !Hub.IsOpen
         && RenamingChat is null && !IsWorktreeDeleteDialogOpen && !IsSubChatDeleteDialogOpen
         && !ChatTagsVM.IsDialogOpen && !ShareVM.IsOpen && !ImportVM.IsOpen
         && !SearchOverlayVM.IsOpen && !WhatsNewVM.IsOpen && !MyLumi.IsSetupOpen;
@@ -95,16 +97,16 @@ public partial class MainViewModel
     [ObservableProperty] private int _unreadOutsideFilterCount;
     [ObservableProperty] private bool _hasUnreadOutsideFilter;
 
-    /// <summary>Context-aware headline for the unread pill (e.g. "3 unread · 2 in other projects").</summary>
+    /// <summary>Context-aware description for the bell (e.g. "3 unread · 2 in other projects").</summary>
     [ObservableProperty] private string _unreadSummaryText = "";
 
-    /// <summary>Hover text for the unread pill, spelling out what the headline is counting.</summary>
+    /// <summary>Hover text for the bell, spelling out what the headline is counting.</summary>
     [ObservableProperty] private string _unreadTooltipText = "";
 
     /// <summary>Compact count for the nav badge, clamped to "9+".</summary>
     [ObservableProperty] private string _unreadBadgeText = "";
 
-    /// <summary>"+N more" footnote when more chats are unread than the drawer lists.</summary>
+    /// <summary>"+N more" footnote when more chats are unread than the card lists.</summary>
     [ObservableProperty] private string _unreadOverflowText = "";
     [ObservableProperty] private bool _hasUnreadOverflow;
 
@@ -116,12 +118,6 @@ public partial class MainViewModel
     /// which would race with (and win over) the chat the user actually clicked.
     /// </summary>
     private bool _isRevealingChat;
-
-    partial void OnHasUnreadChatsChanged(bool value)
-    {
-        if (!value && !HasPendingNotifications)
-            IsUnreadPanelOpen = false;
-    }
 
     /// <summary>Number of unread chats in a project (null = chats with no project).</summary>
     public int GetProjectUnreadCount(Guid? projectId)
@@ -187,7 +183,7 @@ public partial class MainViewModel
         UnreadChatCount = unread.Count;
         UnreadOutsideFilterCount = outsideCount;
         HasUnreadOutsideFilter = outsideCount > 0;
-        UnreadBadgeText = unread.Count > 9 ? Loc.Unread_BadgeOverflow : unread.Count.ToString(Loc.Culture);
+        UnreadBadgeText = BadgeText(unread.Count);
         UnreadSummaryText = BuildUnreadSummary(unread.Count, outsideCount);
         var unreadTooltip = outsideCount > 0
             ? string.Format(CultureInfo.CurrentCulture, Loc.Unread_OpenTooltipElsewhere, outsideCount)
@@ -199,11 +195,13 @@ public partial class MainViewModel
         UnreadStateChanged?.Invoke();
     }
 
+    private static string BadgeText(int count) => count > 9 ? Loc.Unread_BadgeOverflow : count.ToString(Loc.Culture);
+
     /// <summary>Fired after any unread aggregate changes, so views can refresh derived chrome.</summary>
     public event Action? UnreadStateChanged;
 
     /// <summary>
-    /// Headline for the unread pill. It names where the unread chats are relative to the active
+    /// Description for the bell. It names where the unread chats are relative to the active
     /// filter, because "you have unread" is only actionable if you know they are somewhere you
     /// cannot currently see. "Other projects" is spelled out rather than abbreviated — a bare
     /// "elsewhere" reads as jargon and leaves the user guessing what it is counting.
@@ -233,14 +231,9 @@ public partial class MainViewModel
     [RelayCommand]
     private void ToggleUnreadPanel()
     {
-        if (!HasNotifications)
-        {
-            IsUnreadPanelOpen = false;
-            return;
-        }
-
         if (!IsUnreadPanelOpen)
         {
+            BulkChatPauseError = null;
             _attentionInbox.Refresh();
             RefreshUnreadState();
         }
@@ -301,21 +294,25 @@ public partial class MainViewModel
         foreach (var chat in _dataStore.Data.Chats)
             chat.HasUnreadMessages = false;
 
-        IsUnreadPanelOpen = false;
         RefreshUnreadState();
     }
 
     /// <summary>
-    /// Opens <paramref name="chat"/> and changes the project filter only if it hides the chat.
+    /// Revealing a chat and removing filters that hide it are one navigation step.
     /// </summary>
     public async Task<bool> RevealChatAsync(Chat chat)
     {
-        if (IsOutsideProjectFilter(chat.ProjectId))
+        var changeProject = IsOutsideProjectFilter(chat.ProjectId);
+        var clearFilters = !ChatFilter.Matches(chat);
+        if (changeProject || clearFilters)
         {
             _isRevealingChat = true;
             try
             {
-                SelectedProjectFilter = chat.ProjectId;
+                if (changeProject)
+                    SelectedProjectFilter = chat.ProjectId;
+                if (clearFilters)
+                    ClearChatFilters();
             }
             finally
             {
@@ -325,7 +322,11 @@ public partial class MainViewModel
 
         try
         {
-            return await LoadChatAndShowAsync(chat);
+            var opened = await LoadChatAndShowAsync(chat);
+            // The inbox can reveal the already-open chat without changing its active ID.
+            if (opened && (changeProject || clearFilters))
+                QueueNavigationRecord();
+            return opened;
         }
         catch (OperationCanceledException)
         {

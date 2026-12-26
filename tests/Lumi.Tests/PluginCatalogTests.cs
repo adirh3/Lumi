@@ -30,6 +30,189 @@ public sealed class PluginCatalogTests
     internal const string Source = "URL: https://octo_contoso@github.com/contoso/private-plugin.git";
 
     [Fact]
+    public async Task PluginTool_UsesTheOwningCheckoutForInventoryAndBothEnablementGuards()
+    {
+        using var rpc = new PluginCatalogRpc();
+        var checkout = Path.Combine(TestProfile.Root, "project-worktree");
+        var catalog = new PluginCatalogService(() => rpc.Client, static () => { }) { WorkingDirectory = checkout };
+        await PluginTool.RunAsync(catalog, "disable", "private-plugin");
+        await PluginTool.RunAsync(catalog, "enable", "private-plugin");
+        Assert.Equal(["list", "disable private-plugin@private-plugin", "list",
+            "list", "enable private-plugin@private-plugin", "list"], rpc.Calls);
+        Assert.Equal(6, rpc.WorkingDirectories.Count);
+        Assert.All(rpc.WorkingDirectories, path => Assert.Equal(checkout, path));
+    }
+
+    [Fact]
+    public async Task PluginTool_DirectAndDelistedInstallsRemainSearchableAndInspectable()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { DirectSourceId = "source-id", Listings = ["other"] };
+        var catalog = fixture.Service(rpc);
+        var all = await PluginTool.RunAsync(catalog, "search");
+        Assert.Contains("direct identifier=source-id", all);
+        Assert.Contains("direct identifier=source-id", await PluginTool.RunAsync(catalog, "search", query: "agenda", installedFilter: true));
+        Assert.Contains("Not installed: other@private-plugin", all);
+        Assert.DoesNotContain("source-id", await PluginTool.RunAsync(catalog, "search", "private-plugin"));
+        Assert.Contains("Direct installation", await PluginTool.RunAsync(catalog, "inspect", "source-id"));
+        Assert.Contains("disabled", await PluginTool.RunAsync(catalog, "disable", "source-id"));
+        Assert.Contains("disable source-id", rpc.Calls);
+
+        rpc.DirectSourceId = null;
+        Assert.Contains("Installed: private-plugin@private-plugin", await PluginTool.RunAsync(catalog, "inspect", "private-plugin"));
+        rpc.Listings = ["private-plugin", "other"];
+        var matches = await PluginTool.RunAsync(catalog, "search", query: "private");
+        Assert.Single(matches.Split('\n'), row => row.Contains("private-plugin@private-plugin"));
+        Assert.DoesNotContain("private-plugin@private-plugin", await PluginTool.RunAsync(catalog, "search", installedFilter: false));
+        Assert.DoesNotContain("other@", await PluginTool.RunAsync(catalog, "search", installedFilter: true));
+        var byCatalogDescription = await PluginTool.RunAsync(catalog, "search", query: "Private plugin", installedFilter: true);
+        Assert.Contains("Installed: private-plugin@private-plugin", byCatalogDescription);
+        Assert.DoesNotContain("other@", byCatalogDescription);
+    }
+
+    [Fact]
+    public async Task PluginTool_RemovalNeverForcesDependentsOrRemovesProtectedSources()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { ProtectedMarketplace = true };
+        var catalog = fixture.Service(rpc);
+        Assert.Contains("cannot be removed", await PluginTool.RunAsync(catalog, "remove_marketplace", "private-plugin"));
+        Assert.Empty(rpc.Calls);
+        rpc.ProtectedMarketplace = false;
+        Assert.Contains("depend on it", await PluginTool.RunAsync(catalog, "remove_marketplace", "private-plugin"));
+        Assert.Contains("private-plugin", await PluginTool.RunAsync(catalog, "marketplaces"));
+        rpc.Listed = false;
+        Assert.Contains("Removed marketplace", await PluginTool.RunAsync(catalog, "remove_marketplace", "private-plugin"));
+        Assert.DoesNotContain("private-plugin", await PluginTool.RunAsync(catalog, "marketplaces"));
+        Assert.Equal(["remove private-plugin False", "remove private-plugin False"], rpc.Calls);
+    }
+
+    [Fact]
+    public async Task PluginTool_RefreshChecksVersionsWithoutUpdatingOrGuessingMissingVersions()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc();
+        var catalog = fixture.Service(rpc);
+        fixture.WriteCatalog("0.3.1");
+        Assert.Contains("update available: 0.3.1", await PluginTool.RunAsync(catalog, "refresh_marketplaces", "private-plugin"));
+        fixture.WriteCatalog(null);
+        Assert.Contains("update unknown", await PluginTool.RunAsync(catalog, "refresh_marketplaces"));
+        rpc.RefreshSucceeds = false;
+        Assert.Contains("Refresh failed", await PluginTool.RunAsync(catalog, "refresh_marketplaces"));
+        fixture.WriteCatalog("0.3.1");
+        rpc.ExtraInstallations = 10;
+        var continuation = await PluginTool.RunAsync(fixture.Service(rpc), "refresh_marketplaces", offset: 10);
+        Assert.Contains("private-plugin@private-plugin", continuation);
+        Assert.Contains("update unknown", continuation);
+        Assert.DoesNotContain("update", rpc.Calls);
+        Assert.Equal("0.3.0", rpc.Version);
+    }
+
+    [Fact]
+    public async Task PluginTool_AddsOnceAndUsesTheRegisteredNameForListingAndSearch()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc();
+        var changes = 0;
+        var catalog = fixture.Service(rpc, changed: () => changes++);
+        rpc.OnMarketplaceAdd = () => rpc.MarketplaceAdd.SetResult("team-tools");
+
+        var before = await PluginTool.RunAsync(catalog, "marketplaces");
+        Assert.Contains("contoso/private-plugin", before);
+        Assert.DoesNotContain("octo_contoso", before);
+        Assert.Contains("already configured", await PluginTool.RunAsync(catalog, "add_marketplace", "contoso/private-plugin"));
+        Assert.Contains("identifier=team-tools", await PluginTool.RunAsync(catalog, "add_marketplace", "contoso/plugin-catalog"));
+        Assert.Contains("team-tools", await PluginTool.RunAsync(catalog, "list_marketplaces", query: "plugin-catalog"));
+        Assert.Contains("already configured", await PluginTool.RunAsync(catalog, "add_marketplace", "https://github.com/contoso/plugin-catalog.git"));
+        var scoped = await PluginTool.RunAsync(catalog, "search", "team-tools");
+        Assert.Contains("private-plugin@team-tools", scoped);
+        Assert.DoesNotContain("private-plugin@private-plugin", scoped);
+        Assert.Equal(["add", "list"], rpc.Calls);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task PluginTool_RejectsInvalidSourcesAndDoesNotEchoGitErrors()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc();
+        var catalog = fixture.Service(rpc);
+        rpc.MarketplaceAdd.SetException(new InvalidOperationException("git failed at https://user:secret@host.test/projects.git"));
+        Assert.Contains("one source", await PluginTool.RunAsync(catalog, "add_marketplace"));
+        Assert.Contains("without credentials", await PluginTool.RunAsync(catalog, "add_marketplace", "https://user:secret@host.test/projects.git"));
+        Assert.Contains("without credentials", await PluginTool.RunAsync(catalog, "add_marketplace", "https://host.test/projects.git?token=secret"));
+        Assert.Empty(rpc.Calls);
+        var failure = await PluginTool.RunAsync(catalog, "add_marketplace", "https://host.test/projects.git");
+        Assert.Contains("failed", failure);
+        Assert.DoesNotContain("secret", failure);
+        Assert.Equal(["add"], rpc.Calls);
+    }
+
+    [Fact]
+    public async Task PluginTool_SearchPagesWithInstallationStatus()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { Listings = Enumerable.Range(1, 12).Select(i => $"entry-{i:D2}").ToArray() };
+        var catalog = fixture.Service(rpc);
+        var page = await PluginTool.RunAsync(catalog, "search", query: "entry");
+        Assert.Contains("entry-10@", page);
+        Assert.DoesNotContain("entry-11@", page);
+        Assert.Contains("offset=10", page);
+        var last = await PluginTool.RunAsync(catalog, "search", query: "entry", offset: 10);
+        Assert.Contains("entry-11@", last);
+        Assert.DoesNotContain("entry-10@", last);
+        Assert.DoesNotContain("offset=", last);
+        Assert.Contains("Not installed: entry-01@", page);
+        Assert.Equal(["list", "list"], rpc.Calls);
+    }
+
+    [Fact]
+    public async Task PluginTool_SearchAndInstallUseOnlyListedSpecsAndCheckTheResult()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { Listed = false };
+        var changes = 0;
+        var catalog = fixture.Service(rpc, changed: () => changes++);
+        const string spec = "private-plugin@private-plugin";
+
+        Assert.Contains(spec, await PluginTool.RunAsync(catalog, "search", query: "private"));
+        Assert.Equal(["list"], rpc.Calls);
+        Assert.Equal("No plugins installed.", await PluginTool.RunAsync(catalog, "list"));
+        Assert.Contains("not listed", await PluginTool.RunAsync(catalog, "install", "other@private-plugin"));
+        Assert.DoesNotContain(rpc.Calls, call => call.StartsWith("install"));
+        rpc.Calls.Clear();
+        Assert.Contains("not confirmed", await PluginTool.RunAsync(catalog, "install", spec));
+        Assert.Equal(["list", $"install {spec}", "list"], rpc.Calls);
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task PluginTool_RespectsManagedAndFolderInstallationsAndReportsActualState()
+    {
+        using var fixture = new PluginCatalogFixture();
+        using var rpc = new PluginCatalogRpc { Managed = true };
+        var catalog = fixture.Service(rpc);
+        const string name = "private-plugin";
+        Assert.Contains("policy", await PluginTool.RunAsync(catalog, "disable", name));
+        rpc.Managed = false;
+        rpc.InstalledFrom = fixture.Root;
+        Assert.Contains("source folder", await PluginTool.RunAsync(catalog, "uninstall", name));
+        Assert.Contains("source folder", await PluginTool.RunAsync(catalog, "update", name));
+        Assert.All(rpc.Calls, call => Assert.Equal("list", call));
+
+        Assert.Contains("disabled", await PluginTool.RunAsync(catalog, "disable", name));
+        Assert.False(rpc.Enabled);
+        Assert.Contains("enabled", await PluginTool.RunAsync(catalog, "enable", name));
+        Assert.True(rpc.Enabled);
+        rpc.InstalledFrom = null;
+        Assert.Contains("0.3.1", await PluginTool.RunAsync(catalog, "update", name));
+        rpc.KeepsAfterUninstall = true;
+        Assert.Contains("Still installed", await PluginTool.RunAsync(catalog, "uninstall", name));
+        rpc.KeepsAfterUninstall = false;
+        Assert.Contains("Uninstalled", await PluginTool.RunAsync(catalog, "uninstall", name));
+    }
+
+    [Fact]
     public async Task Browse_PreservesVersionHintsWhenOptionalGitHubMetadataIsReadable()
     {
         using var fixture = new PluginCatalogFixture();
@@ -692,6 +875,12 @@ internal sealed class PluginCatalogRpc : IDisposable
     public CopilotClient Client { get; }
     public bool RefreshSucceeds { get; set; } = true;
     public bool FailList { get; set; }
+    public bool Managed { get; set; }
+    public string? DirectSourceId { get; set; }
+    public bool ProtectedMarketplace { get; set; }
+    private bool _marketplaceRemoved;
+    public List<string?> WorkingDirectories { get; } = [];
+    public string[] Listings { get; set; } = ["private-plugin"];
     public bool FailUpdate { get; set; }
     public string? UpdatedVersion { get; set; } = "0.3.1";
 
@@ -703,6 +892,7 @@ internal sealed class PluginCatalogRpc : IDisposable
 
     /// <summary>Whether the runtime lists the plugin at all, even after installing it.</summary>
     public bool Listed { get; set; } = true;
+    public int ExtraInstallations { get; set; }
 
     /// <summary>
     /// The folder the runtime reports the plugin runs from, as it does for a plugin from a local folder.
@@ -759,7 +949,9 @@ internal sealed class PluginCatalogRpc : IDisposable
         if (MarketplaceList is { } list)
             await list.Task;
 
-        var marketplaces = new List<object> { new { name = "private-plugin", source = PluginCatalogTests.Source } };
+        var marketplaces = new List<object>();
+        if (!_marketplaceRemoved)
+            marketplaces.Add(new { name = "private-plugin", source = PluginCatalogTests.Source, isDefault = ProtectedMarketplace });
         if (MarketplaceAdd.Task.IsCompletedSuccessfully)
             marketplaces.Add(new { name = MarketplaceAdd.Task.Result, source = "contoso/plugin-catalog" });
         return new { marketplaces };
@@ -776,7 +968,21 @@ internal sealed class PluginCatalogRpc : IDisposable
     [JsonRpcMethod("plugins.marketplaces.browse", UseSingleObjectParameterDeserialization = true)]
     public object Browse(object request)
     {
-        return new { plugins = new[] { new { name = "private-plugin", description = "Private plugin" } } };
+        return new { plugins = Listings.Select(name => new { name, description = "Private plugin" }).ToArray() };
+    }
+
+    [JsonRpcMethod("plugins.marketplaces.remove", UseSingleObjectParameterDeserialization = true)]
+    public object RemoveMarketplace(RemoveSource request)
+    {
+        Calls.Add($"remove {request.Name} {request.Force}");
+        _marketplaceRemoved = !Listed || request.Force;
+        return new { removed = _marketplaceRemoved, dependentPlugins = Listed ? new[] { "private-plugin" } : [] };
+    }
+
+    public sealed class RemoveSource
+    {
+        public string Name { get; set; } = "";
+        public bool Force { get; set; }
     }
 
     [JsonRpcMethod("plugins.marketplaces.refresh", UseSingleObjectParameterDeserialization = true)]
@@ -800,6 +1006,7 @@ internal sealed class PluginCatalogRpc : IDisposable
     [JsonRpcMethod("plugins.enable", UseSingleObjectParameterDeserialization = true)]
     public object Enable(PluginNames request)
     {
+        WorkingDirectories.Add(request.WorkingDirectory);
         Calls.Add("enable " + string.Join(",", request.Names));
         Enabled = true;
         return new { };
@@ -808,6 +1015,7 @@ internal sealed class PluginCatalogRpc : IDisposable
     [JsonRpcMethod("plugins.disable", UseSingleObjectParameterDeserialization = true)]
     public object Disable(PluginNames request)
     {
+        WorkingDirectories.Add(request.WorkingDirectory);
         Calls.Add("disable " + string.Join(",", request.Names));
         Enabled = false;
         return new { };
@@ -815,6 +1023,7 @@ internal sealed class PluginCatalogRpc : IDisposable
 
     public sealed class PluginNames
     {
+        public string? WorkingDirectory { get; set; }
         public List<string> Names { get; set; } = [];
     }
 
@@ -846,9 +1055,10 @@ internal sealed class PluginCatalogRpc : IDisposable
         public string Name { get; set; } = "";
     }
 
-    [JsonRpcMethod("plugins.list")]
-    public object List()
+    [JsonRpcMethod("plugins.list", UseSingleObjectParameterDeserialization = true)]
+    public object List(PluginNames? request = null)
     {
+        WorkingDirectories.Add(request?.WorkingDirectory);
         Calls.Add("list");
         if (FailList)
             throw new InvalidOperationException("The installed plugin list is unavailable.");
@@ -856,14 +1066,19 @@ internal sealed class PluginCatalogRpc : IDisposable
             ? [new
             {
                 name = "private-plugin",
-                marketplace = "private-plugin",
+                marketplace = DirectSourceId is null ? "private-plugin" : "",
+                directSourceId = DirectSourceId,
+                description = "An agenda assistant",
                 version = Version,
                 enabled = Enabled,
+                managed = Managed,
                 rootPath = Directory.Exists(RootPath) ? RootPath : null,
                 installedFrom = InstalledFrom,
             }]
             : [];
-        return new { plugins };
+        return new { plugins = Enumerable.Range(0, ExtraInstallations)
+            .Select(i => (object)new { name = $"other-{i}", marketplace = "private-plugin", enabled = true })
+            .Concat(plugins).ToArray() };
     }
 
     public void Dispose()

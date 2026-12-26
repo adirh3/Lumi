@@ -192,12 +192,37 @@ public sealed class PolishedInteractionTests
         var chat = new Chat();
         var action = new ChatMessage { InteractionReceipt = new() { Status = "Working", Detail = "Budget: 1200" } };
         var input = new ChatMessage { Role = "tool", ToolName = "ask_input", InputKind = "form", InputDefinition = Form, ToolStatus = "InProgress" };
-        chat.Messages.Add(action);
-        chat.Messages.Add(input);
+        var question = new ChatMessage { Role = "tool", ToolName = "ask_question", QuestionId = "city", ToolStatus = "InProgress" };
+        var answered = new ChatMessage { Role = "tool", ToolName = "ask_question", QuestionId = "dates", ToolStatus = "InProgress",
+            ToolOutput = "User answered: June" };
+        chat.Messages.AddRange([action, input, question, answered]);
         Assert.True(InteractionHistory.SettleInterrupted(chat));
         Assert.Equal("Stopped", action.InteractionReceipt!.Status);
         Assert.Equal("Expired", new InputRequestItem(input).InputStatus);
+        Assert.True(TranscriptBuilder.ReadStoredQuestion(question).IsExpired);
+        Assert.True(TranscriptBuilder.ReadStoredQuestion(answered).IsAnswered);
         Assert.False(InteractionHistory.SettleInterrupted(chat));
+    }
+
+    [Fact]
+    public void PhoneReadingStoredInputsExpiresOnlyTheRequestsWithoutALiveOwner()
+    {
+        var chat = new Chat();
+        var stored = new List<ChatMessage>
+        {
+            new() { Role = "tool", ToolName = "ask_question", QuestionId = "old", ToolStatus = "InProgress" },
+            new() { Role = "tool", ToolName = "ask_input", QuestionId = "trip", InputKind = "form", InputDefinition = Form, ToolStatus = "InProgress" }
+        };
+        var live = new ChatMessage { Role = "tool", ToolName = "ask_question", QuestionId = "current", ToolStatus = "InProgress" };
+        var messages = new RemoteMessageSource(stored.GetRange, stored.Count, [live]);
+        var transcript = RemoteProjector.BuildTranscript(chat, messages,
+            new() { ChatId = chat.Id, IsAwaitingInput = true }, true, true, 1, compact: true);
+        var items = transcript.Turns.SelectMany(turn => turn.Items).ToList();
+
+        Assert.Equal("Expired", Assert.Single(items, item => item.Question?.QuestionId == "old").Status);
+        Assert.Equal("Expired", Assert.Single(items, item => item.InputRequest is not null).InputRequest!.Status);
+        Assert.Null(Assert.Single(items, item => item.Question?.QuestionId == "current").Status);
+        Assert.Equal("InProgress", live.ToolStatus);
     }
 
     [Fact]

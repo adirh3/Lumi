@@ -261,4 +261,12 @@ public sealed class CopilotAuthenticationTests
     [InlineData(500, "query", "internal server error")]
     public void IsTransientServerAuthError_Structured_DoesNotRetryGenuineOrNonAuthFailures(int? statusCode, string? errorType, string? message)
         => Assert.False(CopilotService.IsTransientServerAuthError(statusCode, errorType, message));
+
+    [Theory]
+    [InlineData("Session not found")]
+    [InlineData("Session file not found")]
+    [InlineData("no persisted or in-memory events found")]
+    [InlineData("Session b07261bb-78da-4fc2-9b29-9df36be5ebff has no saved events to resume")]
+    public void IsMissingSessionError_MatchesNativeRuntimeMissingHistoryErrors(string message)
+        => Assert.True(CopilotService.IsMissingSessionError(null, message));
 }

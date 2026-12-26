@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using System;
@@ -6,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Velopack;
 #if DEBUG
@@ -42,6 +44,24 @@ class Program
 
     internal static CrashReportData? PendingCrashReport { get; private set; }
     internal static SingleInstanceCoordinator? SingleInstance { get; private set; }
+    /// <summary>The default name in Devices. A preview can stand in for another computer.</summary>
+    internal static string RemoteDeviceName { get; private set; } = SystemDeviceName();
+
+    private static string SystemDeviceName()
+    {
+        // On Windows MachineName is the upper-case, potentially truncated NetBIOS name.
+        try { return System.Net.Dns.GetHostName(); }
+        catch (System.Net.Sockets.SocketException ex)
+        {
+            Trace.TraceWarning("[Devices] Could not read the device name: {0}", ex.Message);
+            return Environment.MachineName;
+        }
+    }
+
+    /// <summary>Where a Devices preview looks for the others; empty in every normal run.</summary>
+    internal static int[] DevicePreviewPorts { get; private set; } = [];
+    /// <summary>Only these test profiles may be contacted by a Dev Tunnel preview.</summary>
+    internal static string[] DevicePreviewTunnels { get; private set; } = [];
     internal static bool IsMemoryCheck
     {
         get
@@ -62,6 +82,7 @@ class Program
     public static bool OpenAgentDebugHarness { get; private set; }
     public static bool OpenInteractiveControlsFixture { get; private set; }
     public static bool OpenAttentionFixture { get; private set; }
+    internal static bool OpenDevicesPreview { get; private set; }
 
     /// <summary>When true, debug automation starts in the main app without first-run onboarding.</summary>
     public static bool SkipOnboarding { get; private set; }
@@ -101,6 +122,13 @@ class Program
     {
         // Velopack must run before anything else — it may apply updates and exit immediately
         VelopackApp.Build().Run();
+        if (args is ["ask" or "acp", ..])
+        {
+            if (args[0] == "ask")
+                AttachParentConsole();
+            Environment.ExitCode = Services.LocalApi.LumiCommand.RunAsync(args).GetAwaiter().GetResult();
+            return;
+        }
         Services.InstalledAppWorkingDirectory.Configure();
 
         if (TryConfigureCrashReporterMode(args))
@@ -166,10 +194,23 @@ class Program
         }
         OpenInteractiveControlsFixture = args.Any(DebugAgentHarness.IsInteractiveControlsFlag);
         OpenAttentionFixture = args.Contains("--debug-needs-you", StringComparer.OrdinalIgnoreCase);
+        OpenDevicesPreview = args.Contains("--devices-preview", StringComparer.OrdinalIgnoreCase);
+        if (OpenDevicesPreview)
+        {
+            EnsureIsolatedHarnessAppDataDir("devices-preview");
+            if (Environment.GetEnvironmentVariable("LUMI_DEBUG_DEVICE_NAME") is { Length: > 0 and <= 64 } name)
+                RemoteDeviceName = name;
+            // Where the other previews listen: never the default port, where the user's own Lumi may be.
+            DevicePreviewPorts = (Environment.GetEnvironmentVariable("LUMI_DEBUG_DEVICE_PORTS") ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(int.Parse).Where(port => port != RemoteProtocol.DefaultPort).ToArray();
+            DevicePreviewTunnels = (Environment.GetEnvironmentVariable("LUMI_DEBUG_DEVICE_TUNNELS") ?? "")
+                .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        }
         OpenAgentDebugHarness = OpenAttentionFixture || OpenInteractiveControlsFixture || args.Any(DebugAgentHarness.IsUiHarnessFlag);
-        SkipOnboarding = QaSmokeOptions.Enabled || args.Contains("--skip-onboarding", StringComparer.OrdinalIgnoreCase)
+        SkipOnboarding = QaSmokeOptions.Enabled || OpenDevicesPreview || args.Contains("--skip-onboarding", StringComparer.OrdinalIgnoreCase)
             || args.Contains("--no-onboarding", StringComparer.OrdinalIgnoreCase);
-        NoBackgroundJobs = args.Contains("--no-background-jobs", StringComparer.OrdinalIgnoreCase);
+        NoBackgroundJobs = OpenDevicesPreview || args.Contains("--no-background-jobs", StringComparer.OrdinalIgnoreCase);
         RunBackgroundJobs = !NoBackgroundJobs && args.Contains("--run-background-jobs", StringComparer.OrdinalIgnoreCase);
         if (OpenAgentDebugHarness)
         {
@@ -625,7 +666,6 @@ class Program
     }
 
 #endif
-#if DEBUG || MEMORY_CHECK
     private const uint AttachParentProcess = 0xFFFFFFFF;
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -643,6 +683,7 @@ class Program
         Console.SetError(new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
     }
 
+#if DEBUG || MEMORY_CHECK
     /// <summary>Points Lumi at a throwaway app-data directory so the harness never touches real data.</summary>
     private static void EnsureIsolatedHarnessAppDataDir(string harnessName, bool forceNew = false)
     {
@@ -667,16 +708,17 @@ class Program
     {
         var builder = AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .AfterPlatformServicesSetup(_ =>
+            {
+                if (OperatingSystem.IsLinux() && X11Clipboard.IsWaylandSession(
+                        Environment.GetEnvironmentVariable("XDG_SESSION_TYPE")))
+                    X11Clipboard.Install();
+            })
             .With(new SkiaOptions { MaxGpuResourceSizeBytes = 128 * 1024 * 1024 })
             .LogToTrace();
 
         if (OperatingSystem.IsWindows())
-        {
-            builder = builder.With(new Win32PlatformOptions
-            {
-                OverlayPopups = true,
-            });
-        }
+            builder = builder.With(WindowsOptions(RuntimeInformation.ProcessArchitecture));
 
 #if DEBUG
         builder = builder.UseMcpDiagnostics();
@@ -684,4 +726,33 @@ class Program
 
         return builder;
     }
+
+    internal static Win32PlatformOptions WindowsOptions(Architecture architecture) => new()
+    {
+        OverlayPopups = true,
+        GraphicsAdapterSelectionCallback = architecture == Architecture.Arm64 ? SelectArm64Adapter : null,
+    };
+
+    private static int SelectArm64Adapter(IReadOnlyList<PlatformGraphicsDeviceAdapterDescription> adapters)
+    {
+        // Keep DXGI order among usable GPUs, with WARP as a last resort.
+        var fallback = 0;
+        for (var i = 0; i < adapters.Count; i++)
+        {
+            var name = adapters[i].Description;
+            if (string.Equals(name, "Microsoft Basic Render Driver", StringComparison.OrdinalIgnoreCase))
+                fallback = i;
+            else if (name is null || !name.Contains("Adreno", StringComparison.OrdinalIgnoreCase) || IsSnapdragonX(name))
+                return i;
+        }
+
+        return fallback;
+    }
+
+    // Avalonia skips every Adreno on ARM64. Snapdragon X shipped the driver fix for
+    // transparent windows (AvaloniaUI/Avalonia#10405); early X drivers report Adreno 741.
+    private static bool IsSnapdragonX(string name) =>
+        name.Contains(" X1-", StringComparison.OrdinalIgnoreCase) ||
+        name.Contains(" X2-", StringComparison.OrdinalIgnoreCase) ||
+        name.EndsWith(" 741", StringComparison.Ordinal) || name.Contains(" 741 ", StringComparison.Ordinal);
 }

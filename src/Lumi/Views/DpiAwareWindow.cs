@@ -6,17 +6,57 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Lumi.Models;
 using Lumi.Services;
+using StrataTheme.Controls;
 
 namespace Lumi.Views;
 
 public abstract class DpiAwareWindow : Window
 {
+    // A wheel turn this soon after a scroll is the same scroll: a touchpad or a free-spinning wheel coasting on.
+    private const ulong CoastingMs = 50;
+    private ulong? _scrolledAt;
+    private double _scaleTurn;
+
     protected DpiAwareWindow()
     {
         if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.HandleDescriptor == "HWND")
             ScalingChanged += OnScalingChanged;
+        AddHandler(PointerWheelChangedEvent, OnScaleWheel, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>Makes everything larger, or smaller, by <paramref name="delta"/> levels; false when it couldn't.</summary>
+    protected virtual bool AdjustUiScale(int delta) =>
+        Application.Current is App app && app.TryAdjustUiScale(delta);
+
+    /// <summary>
+    /// The wheel with Ctrl held (Cmd on macOS) makes everything larger or smaller, a level for each notch, as
+    /// Ctrl +/− does. A scroll still coasting when Ctrl goes down, for Ctrl+C say, stays a scroll, and a diagram or an
+    /// image under the pointer zooms itself.
+    /// </summary>
+    private void OnScaleWheel(object? sender, PointerWheelEventArgs e)
+    {
+        var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        if (e.KeyModifiers != command || e.Timestamp - _scrolledAt < CoastingMs)
+        {
+            _scrolledAt = e.Timestamp;
+            _scaleTurn = 0;
+            return;
+        }
+
+        if (e.Source is Visual source && source.GetSelfAndVisualAncestors()
+                .Any(static visual => visual is StrataMermaid or StrataImageViewport))
+            return;
+
+        // Touchpads turn the wheel a fraction of a notch at a time.
+        _scaleTurn += e.Delta.Y;
+        var levels = (int)_scaleTurn;
+        _scaleTurn -= levels;
+        if (levels != 0)
+            AdjustUiScale(levels);
+        e.Handled = true;
     }
 
     internal void ObserveTranscriptInput(Func<bool> showsTranscript)

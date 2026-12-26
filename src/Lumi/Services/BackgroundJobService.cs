@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services.Sources;
 using Lumi.ViewModels;
 
 namespace Lumi.Services;
@@ -22,10 +23,10 @@ internal sealed class BackgroundJobDeliveryInvalidatedException : Exception
 public sealed class BackgroundJobService : IDisposable
 {
     /// <summary>How a time job's wake begins; a job wake in the transcript reads it as a scheduled run.</summary>
-    internal const string ScheduledRunContextPrefix = "Scheduled background job run at ";
+    internal const string ScheduledRunContextPrefix = Lumi.UI.JobWakeWords.ScheduledPrefix;
 
     /// <summary>How a chat-event job run from the Jobs page begins its wake.</summary>
-    internal const string ManualChatEventRunContextPrefix = "Chat-event background job was run manually at ";
+    internal const string ManualChatEventRunContextPrefix = Lumi.UI.JobWakeWords.RunManuallyPrefix;
 
     private static readonly TimeSpan MaxWallClockWaitSlice = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SchedulerRetryDelay = TimeSpan.FromSeconds(15);
@@ -42,6 +43,14 @@ public sealed class BackgroundJobService : IDisposable
     private readonly Func<BackgroundJob, string, CancellationToken, Task>? _invokeChatOverride;
     private readonly Func<Guid, bool>? _isChatBusyOverride;
     private readonly BrowserTriggerRunner _browserTriggerRunner = new();
+    private SourceEngine? _sources;
+    /// <summary>The sources every chat, job and window share.</summary>
+    internal SourceEngine Sources
+    {
+        get => _sources ??= new(new(_dataStore), new SourceBrowser(_browserTriggerRunner));
+        init => _sources = value;
+    }
+
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly SemaphoreSlim _scanLock = new(1, 1);
     private readonly object _chatInvocationLocksSync = new();
@@ -309,6 +318,9 @@ public sealed class BackgroundJobService : IDisposable
         }
     }
 
+    /// <summary>Broadcasts external job edits (e.g. chat-menu bulk pause/resume or chat deletion) to all windows.</summary>
+    public void NotifyJobsChanged() => JobsChanged?.Invoke();
+
     private void OnChatEventPublished(ChatLifecycleEvent chatEvent)
         => _ = DispatchChatEventSafelyAsync(chatEvent);
 
@@ -562,12 +574,13 @@ public sealed class BackgroundJobService : IDisposable
 
                     StartJobRun(job, now);
                     triggerType = job.TriggerType;
-                    if (job.IsBrowserScriptTriggered)
+                    if (job.ChecksWebsite)
                     {
                         browserRun = new BrowserJobRun(
                             job.ConfigurationVersion,
                             SnapshotInvocationJob(job),
-                            new BrowserScriptProbe(job.BrowserUrl, job.BrowserReadySelector, job.BrowserTimeoutSeconds, job.ScriptContent));
+                            new BrowserScriptProbe(job.BrowserUrl, job.BrowserReadySelector, job.BrowserTimeoutSeconds, job.ScriptContent),
+                            job.IsSourceTriggered ? job.Watch : null);
                     }
                     changed = true;
                 }
@@ -712,13 +725,13 @@ public sealed class BackgroundJobService : IDisposable
         job.LastRunSummary = job.TriggerType switch
         {
             BackgroundJobTriggerTypes.Script => Loc.Jobs_WaitingForScript,
-            BackgroundJobTriggerTypes.BrowserScript => Loc.Get("Jobs_BrowserChecking"),
+            BackgroundJobTriggerTypes.BrowserScript or BackgroundJobTriggerTypes.Source => Loc.Get("Jobs_BrowserChecking"),
             BackgroundJobTriggerTypes.ChatEvent => Loc.Jobs_EventMatched,
             _ => Loc.Jobs_RunStarting
         };
         job.NextRunAt = null;
         job.LastScriptExitCode = null;
-        if (job.IsScriptTriggered || job.IsBrowserScriptTriggered)
+        if (job.IsScriptTriggered || job.ChecksWebsite)
             job.LastScriptOutput = "";
         job.UpdatedAt = startedAt;
     }
@@ -781,31 +794,35 @@ public sealed class BackgroundJobService : IDisposable
             {
                 if (!StillRunnable())
                     throw new BackgroundJobDeliveryInvalidatedException();
-                if (BrowserScriptProbe.ValidationKey(browserRun.Probe.Url, browserRun.Probe.Script) is { } error)
+                if (browserRun.Watch is null && BrowserScriptProbe.ValidationKey(browserRun.Probe.Url, browserRun.Probe.Script) is { } error)
                 {
                     Complete(BackgroundJobRunStatuses.Failed, Loc.Get(error), pause: !NativeBrowserLogic.IsBrowserScriptAvailable);
                     return;
                 }
 
-                var state = DataStore.ReadBrowserJobState(job.Id, browserRun.Probe.Url);
-                var result = await _browserTriggerRunner.RunAsync(browserRun.Probe, state, () => StillRunnable(), ct);
+                var state = DataStore.ReadBrowserJobState(job.Id, browserRun.StateKey);
+                var result = browserRun.Watch is { } watch
+                    ? await new SourceWatcher(Sources).CheckAsync(watch, state, ct)
+                    : await _browserTriggerRunner.RunAsync(browserRun.Probe, state, () => StillRunnable(), ct);
                 lock (job.SyncRoot)
                 {
                     if (!StillRunnable())
                         throw new BackgroundJobDeliveryInvalidatedException();
                     job.LastScriptOutput = Preview(result.Detail, 1200);
+                    if (result.Outcome != BrowserScriptOutcome.Invoke && result.StateJson is { } update
+                        && !_dataStore.TrySaveBrowserJobState(job, browserRun.StateKey, update))
+                        throw new BackgroundJobDeliveryInvalidatedException();
                     if (result.Outcome == BrowserScriptOutcome.AuthRequired)
                     {
-                        var signInSummary = Loc.Get("Jobs_BrowserAuthRequired");
+                        // A source job picks up by itself once its account is connected again.
+                        var signInSummary = Loc.Get(browserRun.Watch is null ? "Jobs_BrowserAuthRequired" : "Sources_SignInNeeded");
                         if (result.Detail.Length > 0)
                             signInSummary += " " + Preview(result.Detail, 120);
-                        Complete(BackgroundJobRunStatuses.AuthRequired, signInSummary, pause: true);
+                        Complete(BackgroundJobRunStatuses.AuthRequired, signInSummary, pause: browserRun.Watch is null);
                         return;
                     }
                     if (result.Outcome == BrowserScriptOutcome.Skip)
                     {
-                        if (result.StateJson is { } update && !_dataStore.TrySaveBrowserJobState(job, browserRun.Probe.Url, update))
-                            throw new BackgroundJobDeliveryInvalidatedException();
                         Complete(BackgroundJobRunStatuses.Skipped, result.Detail.Length > 0
                             ? Preview(result.Detail, 220) : Loc.Get("Jobs_BrowserUnchanged"));
                         return;
@@ -882,9 +899,10 @@ public sealed class BackgroundJobService : IDisposable
                 : string.Format(Loc.Jobs_ScriptWokeAt, scriptResult.ExitCode, DateTimeOffset.Now);
             lock (job.SyncRoot)
             {
-                // A failed or interrupted delivery must not consume the watched change.
-                if (browserRun is not null && browserResult?.StateJson is { } update && StillRunnable())
-                    _dataStore.TrySaveBrowserJobState(job, browserRun.Probe.Url, update);
+                // A failed or interrupted delivery must not consume the watched change. This one arrived. A script that was
+                // edited meanwhile may read the state differently, but what a source job watches has a state of its own.
+                if (browserRun is not null && browserResult?.StateJson is { } update && (browserRun.Watch is not null || StillRunnable()))
+                    _dataStore.TrySaveBrowserJobState(job, browserRun.StateKey, update);
                 Complete(BackgroundJobRunStatuses.Completed, summary);
             }
         }
@@ -1473,7 +1491,7 @@ public sealed class BackgroundJobService : IDisposable
 
     /// <summary>
     /// What a chat event's wake says. A job wake in the transcript reads its first line
-    /// (<see cref="Lumi.ViewModels.JobWakeItem"/>) to name the source chat and its event, so keep the two in step.
+    /// (<see cref="Lumi.UI.JobWakeWords"/>) to name the source chat and its event, so keep the two in step.
     /// </summary>
     internal static string BuildChatEventTriggerContext(ChatLifecycleEvent chatEvent)
     {
@@ -1550,7 +1568,10 @@ public sealed class BackgroundJobService : IDisposable
 
     private bool IsStopping => Volatile.Read(ref _stopping) == 1;
 
-    private sealed record BrowserJobRun(long ConfigurationVersion, BackgroundJob InvocationJob, BrowserScriptProbe Probe);
+    private sealed record BrowserJobRun(long ConfigurationVersion, BackgroundJob InvocationJob, BrowserScriptProbe Probe, SourceWatch? Watch)
+    {
+        public string StateKey => Watch?.Id.ToString() ?? Probe.Url;
+    }
 
     private sealed record ChatEventDelivery(
         BackgroundJob Job,

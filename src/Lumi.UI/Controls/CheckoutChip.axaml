@@ -1,0 +1,49 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.CheckoutChip"
+        x:DataType="ui:INewChatCheckout"
+        Classes="composer-chip checkout-chip"
+        IsVisible="{Binding ShowComposerCheckout}">
+  <StackPanel Orientation="Horizontal">
+    <Button x:Name="ComposerGitButton"
+            Classes="subtle chip-seg"
+            Classes.refreshing="{Binding IsRefreshingGitStatus}"
+            ToolTip.Tip="{ui:Str Git_DraftTooltip}"
+            AutomationProperties.Name="{Binding GitBranchLabel}"
+            AutomationProperties.HelpText="{ui:Str Git_DraftTooltip}">
+      <StackPanel Orientation="Horizontal" Spacing="6">
+        <Border Classes="chip-tile">
+          <sc:StrataLineIcon Classes="chip-icon" Data="{x:Static sc:StrataIcons.Branch}" />
+        </Border>
+        <!-- A new worktree is made from the branch when the chat starts, and starts clean. -->
+        <TextBlock Classes="chip-name" Text="{ui:Str Git_NewWorktree}"
+                   IsVisible="{Binding IsWorktreePending}" />
+        <TextBlock Classes="git-mode" Margin="-2,0,0,0" Text="{ui:Str Git_FromBranch}"
+                   IsVisible="{Binding IsWorktreePending}" />
+        <TextBlock Classes="git-branch" Text="{Binding GitBranchLabel}" />
+        <TextBlock Classes="git-mode" Margin="-2,0,0,0"
+                   Text="{Binding GitCheckoutModeLabel, StringFormat='· {0}'}"
+                   IsVisible="{Binding !IsWorktreePending}" />
+        <sc:StrataLineIcon Classes="git-chevron" Data="{x:Static sc:StrataIcons.ChevronDown}" />
+      </StackPanel>
+    </Button>
+    <Border Classes="chip-divider" IsVisible="{Binding ShowCheckoutChanges}" />
+    <Button x:Name="ComposerGitChangesButton"
+            Classes="subtle chip-seg"
+            IsVisible="{Binding ShowCheckoutChanges}"
+            Command="{Binding ShowGitChangesCommand}"
+            ToolTip.Tip="{ui:Str Git_ShowChanges}"
+            AutomationProperties.Name="{Binding GitChangesLabel}"
+            AutomationProperties.HelpText="{ui:Str Git_ShowChanges}">
+      <Panel x:DataType="ui:IChangeTotals" DataContext="{Binding WorkspaceGit}">
+        <StackPanel Orientation="Horizontal" Spacing="5" IsVisible="{Binding HasTotalStats}">
+          <TextBlock Classes="diff-added" Text="{Binding TotalAddedLabel}" />
+          <TextBlock Classes="diff-removed" Text="{Binding TotalRemovedLabel}" />
+        </StackPanel>
+        <TextBlock Classes="git-mode" Text="{Binding TotalFilesLabel}" IsVisible="{Binding !HasTotalStats}" />
+      </Panel>
+    </Button>
+  </StackPanel>
+</Border>

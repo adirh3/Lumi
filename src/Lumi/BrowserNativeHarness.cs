@@ -12,8 +12,11 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -135,6 +138,14 @@ internal sealed class BrowserNativeHarness
 #endif
         await VerifyDockAsync(browser, view, window, "initial");
         await VerifyScreenshotAsync(browser, "initial");
+        var comment = view.FindControl<ToggleButton>("BrowserCommentToggle")!;
+        new ButtonAutomationPeer(comment).Invoke();
+        await WaitAsync(async () => await browser.EvaluateAsync("return String(!!window.__lumiComments)") == "true");
+        var escape = await browser.EvaluateAsync("""
+            window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));return true
+            """);
+        Check("comment-escape-bridge", escape == "true", escape);
+        await WaitAsync(() => Task.FromResult(comment.IsChecked == false));
 #if !WINDOWS
         await VerifyNativeCookiesAsync(browser);
 #endif
@@ -317,6 +328,9 @@ internal sealed class BrowserNativeHarness
 #endif
         await VerifyWindowTransferAsync(desktop, vm, chat, browser, window);
         await VerifyInputFocusAndScrollAsync(browser);
+#if WINDOWS
+        await VerifyCommentsAsync(desktop, vm.ChatVM, browser, window);
+#endif
 #if !WINDOWS
         await VerifyNavigationWaitAsync(browser);
         await VerifyDisposalAsync(window, browser);
@@ -324,6 +338,156 @@ internal sealed class BrowserNativeHarness
 #endif
         Check("harness-completed", true);
     }
+
+#if WINDOWS
+    private async Task VerifyCommentsAsync(IClassicDesktopStyleApplicationLifetime desktop,
+        ChatViewModel chat, BrowserService browser, Window window)
+    {
+        var toggle = window.GetVisualDescendants().OfType<ToggleButton>().Single(b => b.Name == "BrowserCommentToggle");
+        var tab = browser.ActiveTabId;
+        // An empty, clickable child over the solid marker lets us check every pixel of a crop
+        // that includes the pin of the first comment.
+        await browser.EvaluateAsync("""
+            const block = document.getElementById('color-block');
+            block.style.position='relative';
+            block.innerHTML='<div id="tile" aria-label="Tile" style="position:absolute;left:30px;top:30px;width:60px;height:40px"><span style="display:contents"><span style="display:block;height:100%"></span></span></div>';
+            block.onclick=()=>window.alphaClicks++;
+            const attach = Element.prototype.attachShadow;
+            Element.prototype.attachShadow=function(options){return window.commentRoot=attach.call(this,options)};
+            return true
+            """);
+        var top = int.Parse(await browser.EvaluateAsync("return String(Math.round(document.getElementById('color-block').getBoundingClientRect().top))"));
+        Task Mouse(string type, int x, int y, int wheel = 0) => browser.WebView!.CallDevToolsProtocolMethodAsync(
+            "Input.dispatchMouseEvent", $$"""
+            {"type":"{{type}}","x":{{x}},"y":{{top + y}},"button":"left","clickCount":1,"deltaX":0,"deltaY":{{wheel}}}
+            """);
+        async Task<BrowserCommentEditor> Pick(int x, int y, int endX, int endY)
+        {
+            await Mouse("mousePressed", x, y);
+            if (x != endX || y != endY) await Mouse("mouseMoved", endX, endY);
+            await Mouse("mouseReleased", endX, endY);
+            return (await WaitValueAsync(() => Task.FromResult(desktop.Windows.OfType<BrowserCommentEditor>().FirstOrDefault()),
+                editor => editor is { IsVisible: true }))!;
+        }
+        async Task Save(BrowserCommentEditor editor, string text)
+        {
+            editor.FindControl<TextBox>("BrowserCommentBox")!.Text = text;
+            new ButtonAutomationPeer(editor.FindControl<Button>("BrowserCommentSubmit")!).Invoke();
+            await WaitAsync(() => Task.FromResult(!editor.IsVisible));
+        }
+        Task WaitForPins(string text) => WaitAsync(async () => await browser.EvaluateAsync(
+            "return window.commentRoot?.host.isConnected ? [...commentRoot.querySelectorAll('button')].map(p=>p.textContent).join(',') : ''") == text);
+
+        new ButtonAutomationPeer(toggle).Invoke();
+        await WaitAsync(async () => await browser.EvaluateAsync("return String(!!window.__lumiComments)") == "true");
+        await Mouse("mouseMoved", 70, 50);
+        await Mouse("mouseWheel", 70, 50, -120);
+        await Save(await Pick(70, 50, 70, 50), "Move this tile");
+        await WaitForPins("1");
+        Check("comment-wheel-parent-no-click", toggle.IsChecked == true &&
+            chat.PendingComments.Single().Comment.BrowserSource?.Selector == "#tile"
+            && await browser.EvaluateAsync("return String(window.alphaClicks)") == "0");
+
+        var status = window.GetVisualDescendants().Single(c => c.Name == "BrowserCommentCapture");
+        var indicated = false;
+        void TrackCapture(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == Visual.IsVisibleProperty && status.IsEffectivelyVisible)
+                indicated = true;
+        }
+        status.PropertyChanged += TrackCapture;
+        var regionEditor = await Pick(30, 6, 175, 90);
+        status.PropertyChanged -= TrackCapture;
+        Check("comment-progress-until-editor", indicated && !status.IsVisible);
+        await Save(regionEditor, "Change this color");
+        await WaitForPins("1,2");
+        var marked = await browser.CaptureScreenshotAsync();
+        await File.WriteAllBytesAsync(Path.Combine(_output, "page-comments.png"), marked.PngBytes);
+        var source = chat.PendingComments[1].Comment.BrowserSource!;
+        using var crop = SKBitmap.Decode(Convert.FromBase64String(source.CropBase64!));
+        Check("comment-clean-crop", crop is not null && Math.Abs((double)crop.Width / crop.Height - 145d / 84) < 0.05
+            && crop.Pixels.All(c => Math.Abs(c.Red - 237) <= 2 && Math.Abs(c.Green - 106) <= 2 && Math.Abs(c.Blue - 53) <= 2));
+        await Mouse("mouseMoved", 111, 28);
+        var edit = await Pick(111, 28, 111, 28);
+        Check("comment-pin-opens-editor", edit.FindControl<TextBox>("BrowserCommentBox")!.Text == "Move this tile");
+        await Save(edit, "Move it down");
+        Check("comment-pin-edits-in-place", chat.PendingComments.Count == 2 && chat.PendingComments[0].Text == "Move it down");
+        await WaitForPins("1,2");
+        edit = await Pick(111, 28, 111, 28);
+        var remove = edit.FindControl<Button>("BrowserCommentRemove")!;
+        remove.Focus();
+        remove.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+        await WaitForPins("1");
+        Check("comment-pin-renumbers", chat.PendingComments.Single().Comment.BrowserSource == source);
+        await browser.WebView!.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent", """{"type":"keyDown","key":"Escape","windowsVirtualKeyCode":27}""");
+        await WaitAsync(() => Task.FromResult(toggle.IsChecked == false));
+        await browser.EvaluateAsync("window.scrollTo(0,800);return true");
+        await browser.ManageTabsAsync("new", url: _server.Url + "/second");
+        chat.PendingComments.Single().ShowSourceCommand.Execute(null);
+        await WaitAsync(async () => browser.ActiveTabId == tab && await browser.EvaluateAsync("return String(scrollY < 200)") == "true");
+        Check("comment-source-reveals-tab-and-region", toggle.IsChecked == false && browser.ActiveTabId == tab);
+        chat.ClearCommentsCommand.Execute(null);
+        await WaitForPins("");
+        chat.AddBrowserComment(source, "145 × 84 · Native Browser Fixture", "Change this color");
+        await WaitForPins("1");
+        new ButtonAutomationPeer(toggle).Invoke();
+        await WaitAsync(async () => toggle.IsChecked == true && await browser.EvaluateAsync(
+            "return commentRoot.firstChild.style.pointerEvents") == "auto");
+        if (Program.BrowserNativeHarnessKeepOpen)
+        {
+            await Pick(70, 50, 70, 50);
+            return;
+        }
+
+        chat.ClearCommentsCommand.Execute(null);
+        await WaitForPins("");
+        await browser.EvaluateAsync("""
+            const modal = document.createElement('dialog');
+            modal.id='test-modal';
+            modal.style.cssText='margin:0;padding:0;border:none;width:260px;height:150px;top:40px;left:24px';
+            modal.innerHTML='<button id="confirm" style="margin:0;width:160px;height:60px" onclick="window.alphaClicks++">Confirm</button>';
+            document.body.append(modal); modal.showModal(); return true
+            """);
+        await Save(await Pick(80, 70-top, 80, 70-top), "Modal action");
+        Check("comment-modal-does-not-activate-button", chat.PendingComments.Single().Comment.BrowserSource?.Selector == "#confirm"
+            && await browser.EvaluateAsync("return String(window.alphaClicks)") == "0");
+        chat.ClearCommentsCommand.Execute(null);
+        await browser.EvaluateAsync("""
+            document.querySelector('#test-modal').close();
+            const panel = document.createElement('div');
+            panel.id='rows';
+            panel.style.cssText='position:fixed;z-index:99;left:24px;top:40px;width:260px;height:150px;overflow:auto';
+            panel.innerHTML='<div style="height:50px">First</div><div style="height:50px">Second</div><div style="height:600px"></div>';
+            document.body.append(panel); return true
+            """);
+        await Save(await Pick(80, 60-top, 80, 60-top), "Note A");
+        await WaitForPins("1");
+        await browser.EvaluateAsync("const rows=document.querySelector('#rows');rows.prepend(rows.children[1]);return true");
+        await WaitAsync(async () => await browser.EvaluateAsync(
+            "return String(commentRoot.querySelector('button').getBoundingClientRect().top > 70)") == "true");
+        await Save(await Pick(80, 60-top, 80, 60-top), "Note B");
+        Check("comment-reordered-rows-keep-their-notes",
+            chat.PendingComments.Select(c => c.Text).SequenceEqual(["Note A", "Note B"]));
+        chat.ClearCommentsCommand.Execute(null);
+        await browser.EvaluateAsync("document.querySelector('#rows').scrollTop=100;return true");
+        await Save(await Pick(54, 90-top, 174, 140-top), "Panel region");
+        await WaitForPins("1");
+        await browser.EvaluateAsync("document.querySelector('#rows').scrollTop=210;return true");
+        await WaitAsync(async () => await browser.EvaluateAsync("return String(commentRoot.querySelector('button').hidden)") == "true");
+        chat.PendingComments.Single().ShowSourceCommand.Execute(null);
+        await WaitAsync(async () => await browser.EvaluateAsync(
+            "return String(document.querySelector('#rows').scrollTop===100 && !commentRoot.querySelector('button').hidden)") == "true");
+        Check("comment-panel-region-revealed", toggle.IsChecked == true);
+
+        // Exercise a real composer send without a model call: Pause holds it in this isolated chat.
+        var queuedRegion = chat.PendingComments.Single().Comment.BrowserSource;
+        chat.CurrentChat!.IsPaused = true;
+        await chat.SendMessageCommand.ExecuteAsync(null);
+        await WaitAsync(async () => await browser.EvaluateAsync("return String(!window.__lumiComments)") == "true");
+        Check("comment-send-exits-mode", toggle.IsChecked == false && !chat.HasPendingComments
+            && chat.CurrentChat.Messages.Last().Comments?.Single().BrowserSource == queuedRegion);
+    }
+#endif
 
     private async Task VerifyWindowTransferAsync(
         IClassicDesktopStyleApplicationLifetime desktop, MainViewModel vm,

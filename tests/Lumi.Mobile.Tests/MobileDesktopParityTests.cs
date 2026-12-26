@@ -3,6 +3,7 @@ using Lumi.Mobile.Localization;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Xunit;
 
 namespace Lumi.Mobile.Tests;
@@ -111,7 +112,7 @@ public sealed class MobileDesktopParityTests
         }));
         Assert.Equal("Review this report.", row.Text);
         Assert.Equal("Quarterly report.pdf", Assert.Single(row.Attachments).FileName);
-        Assert.Equal(path, row.Attachments[0].Path);
+        Assert.Equal(path, row.Attachments[0].File.Path);
         Assert.DoesNotContain(path, row.Text);
     }
 
@@ -175,20 +176,18 @@ public sealed class MobileDesktopParityTests
     public void LegacyJobWakeBecomesAnEventWithDetailsAndNotAUserBubble()
     {
         const string content = "Background job triggered: Build watcher\n\nJob instructions:\nReport the build.\n\nTrigger context:\nWake script exited with code 0.\nStarted: 18:00\nCompleted: 18:01\nBuild finished.\nFull script output:\n{\"status\":\"passed\"}\n\nRespond as Lumi";
-        JobWakeItemViewModel? opened = null;
+        string? opened = null;
         var wake = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(
             new RemoteTranscriptItem
             {
                 Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
                 Author = "Lumi Job - Build watcher", Text = content
-            }, openJobWake: item => opened = item));
-        Assert.Equal("Build watcher", wake.Details.JobName);
-        Assert.Equal("Build finished.", wake.Summary);
-        Assert.Equal("0", wake.Details.ExitCode);
-        Assert.Equal("{\"status\":\"passed\"}", wake.Details.OutputText);
-        Assert.True(wake.HasInstructions);
-        wake.OpenCommand.Execute(null);
-        Assert.Same(wake, opened);
+            }, messages: new MessageSource { OpenJob = name => opened = name }));
+        Assert.Equal(("Build watcher", "Wake script finished", "Build finished."), (wake.JobName, wake.ReasonText, wake.BodyText));
+        Assert.Equal(("Report the build.", "18:00 – 18:01", "{\"status\":\"passed\"}"), (wake.Instructions, wake.RunText, wake.DisplayOutput));
+        Assert.False(wake.CanOpenSourceChat);
+        wake.OpenJobCommand.Execute(null);
+        Assert.Equal("Build watcher", opened);
         Assert.IsType<UserTurnItemViewModel>(TranscriptItemFactory.Create(
             new RemoteTranscriptItem { Kind = RemoteProtocol.ItemKinds.User, Author = "You", Text = content }));
     }
@@ -200,24 +199,29 @@ public sealed class MobileDesktopParityTests
         var item = new RemoteTranscriptItem
         {
             Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
-            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = "Pending, 1 of 2 approvals."
+            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = "Pending, 1 of 2 approvals.", Timestamp = DateTimeOffset.Now
         };
         using var line = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(item));
-        Assert.True(line.IsStatusLine);
-        Assert.Equal(ChatSessionStrings.Get("JobStatusLineCaption"), line.Caption);
-        Assert.Equal("Pending, 1 of 2 approvals.", line.Summary);
+        Assert.True(line is { IsStatusLine: true, HasTimestamp: false, HasDuration: false });
+        Assert.StartsWith("Checked ", line.ReasonText);
+        Assert.Equal("Pending, 1 of 2 approvals.", line.BodyText);
 
+        var changed = 0;
+        line.PropertyChanged += (_, _) => changed++;
+        line.Update(item);
+        Assert.Equal(0, changed);
         line.Update(new RemoteTranscriptItem
         {
             Id = "wake", Kind = RemoteProtocol.ItemKinds.User,
-            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = ""
+            Author = "Lumi Job - BAMI watch", Text = content, JobRunStatus = "", JobRunCount = 3
         });
-        Assert.Equal(ChatSessionStrings.Get("JobStatusLineNoStatus"), line.Summary);
+        Assert.Equal(1, changed);
+        Assert.Equal(("No change since the last update.", "3 checks, nothing new"), (line.BodyText, line.DurationText));
 
         using var reply = Assert.IsType<JobWakeItemViewModel>(TranscriptItemFactory.Create(
             new RemoteTranscriptItem { Id = "wake2", Kind = RemoteProtocol.ItemKinds.User, Author = "Lumi Job - BAMI watch", Text = content }));
         Assert.False(reply.IsStatusLine);
-        Assert.NotEqual(ChatSessionStrings.Get("JobStatusLineCaption"), reply.Caption);
+        Assert.Equal("Background job woke this chat", reply.ReasonText);
     }
 
     [Fact]
@@ -262,32 +266,60 @@ public sealed class MobileDesktopParityTests
         await sending;
     }
 
+    /// <summary>A wake knows its job by name only, so this chat's own is opened before another of that name.</summary>
     [Fact]
-    public void JobDetailsCloseWhenTheSameChatSurfaceIsReset()
+    public void AWakesJobOpensAmongTheJobs()
     {
-        var chat = new MobileChatViewModel(new RecordingSink());
         var chatId = Guid.NewGuid();
-        chat.Reset(chatId, "Job");
-        chat.ApplyTranscript(new RemoteTranscript
+        var mine = Guid.NewGuid();
+        var library = new LibraryViewModel(new RecordingSink());
+        library.Apply(new RemoteLibrary
         {
-            ChatId = chatId,
-            Revision = 1,
-            Turns = [new RemoteTranscriptTurn
-            {
-                Id = "turn",
-                Items = [new RemoteTranscriptItem
-                {
-                    Id = "wake", Kind = RemoteProtocol.ItemKinds.User, Author = "Lumi Job - Watcher",
-                    Text = "Background job triggered: Watcher\nJob instructions:\nReport progress."
-                }]
-            }]
+            Jobs =
+            [
+                new RemoteJob { Id = Guid.NewGuid(), Name = "Watcher", ChatId = Guid.NewGuid() },
+                new RemoteJob { Id = mine, Name = "Watcher", ChatId = chatId }
+            ]
         });
-        Assert.IsType<JobWakeItemViewModel>(chat.Turns[0].Items[0]).OpenCommand.Execute(null);
-        Assert.True(chat.IsJobWakeSheetOpen);
-        Assert.True(chat.HasOpenSheet);
-        chat.Reset(chatId, "Job");
-        Assert.False(chat.IsJobWakeSheetOpen);
-        Assert.Null(chat.SelectedJobWake);
+        library.RequestScope(LibraryScope.Jobs);
+        library.SearchText = "something else";
+
+        library.OpenJob("Watcher", chatId);
+        Assert.Equal(mine.ToString(), library.ViewedEntry?.Identifier, ignoreCase: true);
+        library.CloseViewCommand.Execute(null);
+        library.OpenJob("A job since deleted", chatId);
+        Assert.Null(library.ViewedEntry);
+        Assert.Equal(2, library.Entries.Count);
+    }
+
+    /// <summary>
+    /// A phone reads its jobs only once they show, and what it kept of them can be older than the job a wake names. The job
+    /// opens as it arrives, unless the user went on to something else.
+    /// </summary>
+    [Fact]
+    public void AWakesJobOpensOnceTheJobsArrive()
+    {
+        var chatId = Guid.NewGuid();
+        var library = new LibraryViewModel(new RecordingSink());
+        library.RequestScope(LibraryScope.Jobs);
+
+        library.OpenJob("Watcher", chatId);
+        library.Apply(Jobs("Older"));
+        Assert.Null(library.ViewedEntry);
+        library.Apply(Jobs("Older", "Watcher"));
+        Assert.Equal("Watcher", library.ViewedEntry?.Name);
+        library.CloseViewCommand.Execute(null);
+        library.Apply(Jobs("Older", "Watcher"));
+        Assert.Null(library.ViewedEntry);
+
+        library.OpenJob("Digest", chatId);
+        library.SearchText = "Old";
+        library.SearchText = "";
+        library.Apply(Jobs("Older", "Watcher", "Digest"));
+        Assert.Null(library.ViewedEntry);
+
+        RemoteLibrary Jobs(params string[] names) =>
+            new() { Jobs = [.. names.Select(name => new RemoteJob { Id = Guid.NewGuid(), Name = name, ChatId = chatId })] };
     }
 
     [Theory]
@@ -373,20 +405,20 @@ public sealed class MobileDesktopParityTests
         Assert.True(shell.BootstrapSnapshotCount > 0);
         if (!desktopSupportsSetups)
         {
-            Assert.Empty(shell.StartSetups);
-            Assert.False(shell.HasDesktopNewChat);
+            Assert.Empty(shell.Launchpad.Setups);
+            Assert.False(shell.Launchpad.HasNewChat);
             return;
         }
-        var setup = Assert.Single(shell.StartSetups, item => item.ProjectId == projectId);
+        var setup = Assert.Single(shell.Launchpad.Setups, item => item.ProjectId == projectId);
         Assert.Equal("Project", setup.Title);
-        Assert.Equal("Agent · Worktree · Model A · High", setup.Description);
-        Assert.Single(shell.StartSetups);
-        Assert.Equal("Good evening, Adir", shell.Greeting);
-        Assert.Equal("1 new reply", shell.NewChatBrief);
+        Assert.Equal("Agent · Worktree · Model A · High", setup.Meta);
+        Assert.Single(shell.Launchpad.Setups);
+        Assert.Equal("Good evening, Adir", shell.Launchpad.Greeting);
+        Assert.Equal("1 new reply", shell.Launchpad.Subtitle);
         Assert.Equal("Review my conversations and recap today.", Assert.Single(shell.Chat.Starters).EffectivePrompt);
         shell.Chat.PromptText = "Keep my draft";
         await shell.Chat.AttachFileAsync("notes.txt", new byte[] { 42 });
-        shell.UseStartSetupCommand.Execute(setup);
+        setup.SelectCommand.Execute(null);
         Assert.Equal(Guid.Empty, shell.Chat.ChatId);
         Assert.Equal("Keep my draft", shell.Chat.PromptText);
         Assert.Equal("notes.txt", Assert.Single(shell.Chat.Attachments).FileName);
@@ -395,7 +427,7 @@ public sealed class MobileDesktopParityTests
         Assert.Equal("model-a", shell.Chat.Model);
         Assert.Equal("High", shell.Chat.Quality);
         Assert.True(shell.Chat.UseWorktree);
-        Assert.True(setup.IsSelected);
+        Assert.True(setup.IsActive);
         Assert.Null(shell.ChatList.ProjectFilterId);
         lock (host.ReceivedCommands)
             Assert.DoesNotContain(host.ReceivedCommands, command =>
@@ -435,17 +467,21 @@ public sealed class MobileDesktopParityTests
         await using var shell = new MobileShellViewModel(
             store: new MobileSettingsStore(Path.Combine(Path.GetTempPath(), "lumi-mobile-tests", Guid.NewGuid().ToString("N"))),
             post: action => action());
-        var changed = new List<string?>();
-        shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var greetingChanged = false;
+        shell.Launchpad.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LaunchpadViewModel.GreetingName))
+                greetingChanged = true;
+        };
 
         shell.UserName = "Adir";
-        Assert.Contains(nameof(MobileShellViewModel.GreetingParts), changed);
-        Assert.Equal("Adir", shell.GreetingParts.Name);
+        Assert.True(greetingChanged);
+        Assert.Equal("Adir", shell.Launchpad.GreetingName);
 
-        changed.Clear();
+        greetingChanged = false;
         shell.ApplyNewChatExperience(new RemoteNewChatExperience { Greeting = "Working late, Adir?" });
-        Assert.Contains(nameof(MobileShellViewModel.GreetingParts), changed);
-        Assert.Equal(new WelcomeGreeting("Working late, ", "Adir", "?"), shell.GreetingParts);
+        Assert.True(greetingChanged);
+        Assert.Equal(("Working late, ", "Adir", "?"), (shell.Launchpad.GreetingLead, shell.Launchpad.GreetingName, shell.Launchpad.GreetingTrail));
     }
 
     /// <summary>
@@ -456,37 +492,35 @@ public sealed class MobileDesktopParityTests
     public void SetupMarksWearTheDesktopTilesIdentity()
     {
         var projectId = Guid.NewGuid();
-        var project = new ChatStartSetup(new RemoteChatSetup
+        var project = new LaunchpadSetupItem(new RemoteChatSetup
         {
             Title = "Lumi", Description = "Coding Lumi · Worktree", Glyph = "L", ProjectId = projectId,
             ProjectName = "Lumi", AgentName = "Coding Lumi", AgentGlyph = "⚡"
         });
-        Assert.True(project.Badge.HasProjectMark);
-        Assert.Equal("L", project.Badge.Glyph);
-        Assert.Equal(ChatIdentityMark.HueFor(projectId),
-            Assert.IsAssignableFrom<ISolidColorBrush>(project.Badge.MarkForeground).Color);
-        Assert.True(project.HasDescription);
+        Assert.True(project.Badge.HasInitial);
+        Assert.Equal("L", project.Badge.Initial);
+        Assert.Equal(ChatMark.HueFor(projectId),
+            Assert.IsAssignableFrom<ISolidColorBrush>(project.Badge.InitialForeground).Color);
+        Assert.Equal("Coding Lumi · Worktree", project.Meta);
 
         // An icon the user gave a starter replaces its place's badge; its sheet still shows the place's.
-        var iconed = new ChatStartSetup(new RemoteChatSetup { Title = "UI dev", Glyph = "L", ProjectId = projectId, Icon = "layers" });
-        Assert.True(iconed.Badge.HasIcon);
-        Assert.Equal("layers", iconed.Badge.IconKey);
-        Assert.False(iconed.Badge.HasProjectMark);
-        Assert.True(iconed.PlaceBadge.HasProjectMark);
+        var iconed = new LaunchpadSetupItem(new RemoteChatSetup { Title = "UI dev", Glyph = "L", ProjectId = projectId, Icon = "layers" });
+        Assert.Equal(LaunchpadBadge.OfIcon("layers"), iconed.Badge);
+        Assert.False(iconed.Badge.HasInitial);
+        Assert.True(iconed.PlaceBadge.HasInitial);
 
-        var agent = new ChatStartSetup(new RemoteChatSetup
+        var agent = new LaunchpadSetupItem(new RemoteChatSetup
         {
             Title = "Daily Planner", Description = "No project", Glyph = "📋",
-            AgentName = "Daily Planner", AgentGlyph = "📋"
+            AgentId = Guid.NewGuid(), AgentName = "Daily Planner", AgentGlyph = "📋"
         });
-        Assert.False(agent.Badge.HasProjectMark);
-        Assert.True(agent.Badge.HasGlyph);
-        Assert.Null(agent.Badge.MarkBackground);
-        Assert.Equal("📋", agent.Badge.Glyph);
+        Assert.False(agent.Badge.HasInitial);
+        Assert.Null(agent.Badge.InitialBackground);
+        Assert.Equal("📋", agent.Badge.GlyphText);
 
-        var model = new ChatStartSetup(new RemoteChatSetup { Title = "GPT-6.1 Sol" });
-        Assert.Equal("✦", model.Badge.Glyph);
-        Assert.False(model.HasDescription);
+        var model = new LaunchpadSetupItem(new RemoteChatSetup { Title = "GPT-6.1 Sol" });
+        Assert.Equal(LaunchpadBadge.JustChat, model.Badge);
+        Assert.Equal("", model.Meta);
     }
 
     /// <summary>
@@ -525,17 +559,17 @@ public sealed class MobileDesktopParityTests
                 new() { Id = "agent", Title = agent.Name, AgentId = agent.Id, AgentName = agent.Name, Model = "model-b" }
             ]
         });
-        var lumiSetup = shell.StartSetups[0];
-        var agentSetup = shell.StartSetups[1];
+        var lumiSetup = shell.Launchpad.Setups[0];
+        var agentSetup = shell.Launchpad.Setups[1];
 
         var untouched = Draft(shell);
         Assert.False(shell.Chat.HasPendingConfiguration);
-        shell.UseStartSetupCommand.Execute(lumiSetup);
-        Assert.True(lumiSetup.IsSelected);
+        lumiSetup.SelectCommand.Execute(null);
+        Assert.True(lumiSetup.IsActive);
         Assert.Equal(lumi.Id.ToString(), shell.Chat.ProjectValue);
         Assert.Null(shell.ActiveProjectId);
-        shell.UseStartSetupCommand.Execute(lumiSetup);
-        Assert.False(lumiSetup.IsSelected);
+        lumiSetup.SelectCommand.Execute(null);
+        Assert.False(lumiSetup.IsActive);
         Assert.Equal(untouched, Draft(shell));
         Assert.Null(shell.ActiveProjectId);
         Assert.False(shell.Chat.HasPendingConfiguration);
@@ -545,14 +579,14 @@ public sealed class MobileDesktopParityTests
         shell.Chat.ProjectName = fluent.Name;
         shell.Chat.PromptText = "Keep my draft";
         var picked = Draft(shell);
-        shell.UseStartSetupCommand.Execute(agentSetup);
-        shell.UseStartSetupCommand.Execute(lumiSetup);
-        Assert.True(lumiSetup.IsSelected);
-        shell.UseStartSetupCommand.Execute(lumiSetup);
+        agentSetup.SelectCommand.Execute(null);
+        lumiSetup.SelectCommand.Execute(null);
+        Assert.True(lumiSetup.IsActive);
+        lumiSetup.SelectCommand.Execute(null);
         Assert.Equal(picked, Draft(shell));
         Assert.Null(shell.ActiveProjectId);
         Assert.Equal("Keep my draft", shell.Chat.PromptText);
-        Assert.DoesNotContain(shell.StartSetups, setup => setup.IsSelected);
+        Assert.DoesNotContain(shell.Launchpad.Setups, setup => setup.IsActive);
 
         static (string?, string?, string?, string?, string?, string?, bool) Draft(MobileShellViewModel shell) => (
             shell.Chat.ProjectValue, shell.Chat.ProjectName, shell.Chat.AgentValue, shell.Chat.AgentName,

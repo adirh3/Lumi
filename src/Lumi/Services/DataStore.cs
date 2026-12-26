@@ -52,7 +52,7 @@ public partial class DataStore : IChatContentSearch
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LUMI_APPDATA_DIR"));
 
     /// <summary>Raised when a chat's persisted content changes (saved or deleted) so views of it can refresh.</summary>
-    public event Action<Guid>? ChatContentChanged;
+    public event Action<Storage.ChatContentChange>? ChatContentChanged;
 
     /// <summary>Raised when all chats are cleared so views of them can refresh.</summary>
     public event Action? ChatsContentReset;
@@ -365,12 +365,15 @@ public partial class DataStore : IChatContentSearch
         lock (_remoteSecuritySync)
         {
             _data.Settings.RemoteAccessEnabled = persisted.RemoteAccessEnabled;
+            _data.Settings.HubEnabled = persisted.HubEnabled;
+            _data.Settings.HubDiscoverable = persisted.HubDiscoverable;
             _data.Settings.RemoteAccessPort = persisted.RemoteAccessPort;
             _data.Settings.RemoteAllowInsecureLan = persisted.RemoteAllowInsecureLan;
             _data.Settings.RemoteUseDevTunnel = persisted.RemoteUseDevTunnel;
             _data.Settings.RemoteTailscaleHttpsEnabled = persisted.RemoteTailscaleHttpsEnabled;
             _data.Settings.RemoteDevTunnelId = persisted.RemoteDevTunnelId;
             _data.Settings.RemoteWebPushKey = persisted.RemoteWebPushKey;
+            _data.Settings.RemoteHostId = persisted.RemoteHostId;
             _data.Settings.RemotePairedDevices = persisted.RemotePairedDevices
                 .Select(CloneRemotePairedDevice)
                 .ToList();
@@ -453,7 +456,9 @@ public partial class DataStore : IChatContentSearch
             else
             {
                 existing.DeviceName = device.DeviceName;
+                existing.AllowLiveBrowser = device.AllowLiveBrowser;
                 existing.Token = device.Token;
+                existing.IsComputer = device.IsComputer;
                 existing.PairedAt = device.PairedAt;
                 existing.LastSeenAt = device.LastSeenAt;
                 existing.WebPush = device.WebPush;
@@ -475,6 +480,20 @@ public partial class DataStore : IChatContentSearch
         if (removed)
             MarkRemotePairedDevicesChanged();
         return removed;
+    }
+
+    internal bool SetLiveBrowserAccess(string deviceId, DateTimeOffset pairedAt, bool allowed)
+    {
+        lock (_remoteSecuritySync)
+        {
+            var device = _data.Settings.RemotePairedDevices.FirstOrDefault(d =>
+                d.DeviceId == deviceId && d.PairedAt == pairedAt);
+            if (device is null || (allowed && device.IsComputer))
+                return false;
+            device.AllowLiveBrowser = allowed;
+        }
+        MarkRemotePairedDevicesChanged();
+        return true;
     }
 
     public void TouchRemotePairedDevice(string deviceId, DateTimeOffset lastSeenAt)
@@ -614,7 +633,8 @@ public partial class DataStore : IChatContentSearch
         catch (DirectoryNotFoundException) { return "{}"; }
         using (stream)
         {
-            if (stream.Length > BrowserScriptResult.MaxStateBytes + 32 * 1024)
+            // Generous enough for a source job that watches many lists.
+            if (stream.Length > 8 * BrowserScriptResult.MaxStateBytes)
                 throw new IOException(Loc.Get("Jobs_BrowserStateTooLarge"));
             using var document = JsonDocument.Parse(stream);
             // Never hand the state of a previous target URL to a page after the job is edited.
@@ -743,7 +763,9 @@ public partial class DataStore : IChatContentSearch
         {
             DeviceId = device.DeviceId,
             DeviceName = device.DeviceName,
+            AllowLiveBrowser = device.AllowLiveBrowser,
             Token = device.Token,
+            IsComputer = device.IsComputer,
             PairedAt = device.PairedAt,
             LastSeenAt = device.LastSeenAt,
             WebPush = device.WebPush

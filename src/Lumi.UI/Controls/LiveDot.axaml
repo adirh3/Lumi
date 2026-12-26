@@ -1,0 +1,11 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sa="using:StrataTheme.Animation"
+        x:Class="Lumi.Views.Controls.LiveDot"
+        Width="7" Height="7" CornerRadius="3.5" VerticalAlignment="Center"
+        Background="{DynamicResource Brush.AccentDefault}"
+        sa:LifecycleOpacityPulse.FromOpacity="1"
+        sa:LifecycleOpacityPulse.ToOpacity="0.35"
+        sa:LifecycleOpacityPulse.Duration="0:0:1.2"
+        sa:LifecycleOpacityPulse.Easing="SineEaseInOut"
+        sa:LifecycleOpacityPulse.IsActive="True" />

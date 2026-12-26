@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
+using Lumi.Models;
 using Lumi.ViewModels;
 using Lumi.Views.Controls;
 using StrataTheme.Controls;
@@ -12,6 +14,53 @@ namespace Lumi.Views;
 
 public partial class ChatView
 {
+    // No bookmark means follow the latest. Each window keeps its own place, never a control.
+    private readonly ConditionalWeakTable<Chat, ReadingPosition> _readingPositions = new();
+    private sealed record ReadingPosition(Guid MessageId, double WithinMessage);
+
+    private static Guid? MessageIdOf(TranscriptItem? item) => item switch
+    {
+        UserMessageItem user => user.Message.Id,
+        AssistantMessageItem answer => answer.MessageId,
+        CompanionBubbleItem bubble => bubble.Message.Id,
+        _ => null
+    };
+
+    protected override void OnDataContextBeginUpdate()
+    {
+        // Capture before the viewport inherits the new context and discards its document.
+        if (!_realizingTranscript && _subscribedVm?.CurrentChat is { } chat && _transcript is { Viewport.Height: > 0 } viewport)
+        {
+            if (CaptureReadingPosition(viewport) is { } position)
+                _readingPositions.AddOrUpdate(chat, position);
+            else
+                _readingPositions.Remove(chat);
+        }
+        base.OnDataContextBeginUpdate();
+    }
+
+    private ReadingPosition? CaptureReadingPosition(TranscriptViewport viewport)
+    {
+        if (_chatShell is not { IsFollowingTail: false } shell
+            || viewport.LayoutOffset >= viewport.Extent.Height - viewport.Viewport.Height) return null;
+
+        // Anchor the message rather than its turn: earlier work can fold above the answer.
+        var line = shell.ReadingLineInset;
+        var bottom = viewport.Viewport.Height - viewport.ChromeInsets.Bottom;
+        foreach (var row in viewport.Realized)
+        {
+            if (!row.ShowsContent || row.Bounds.Bottom <= line || row.Bounds.Top >= bottom) continue;
+            foreach (var host in row.Children)
+            {
+                if (!host.IsVisible || host.Bounds.Height <= 0
+                    || MessageIdOf(TranscriptTurnControl.GetHostedItem(host)) is not { } id) continue;
+                if (host.TranslatePoint(default, viewport) is { } top && top.Y < bottom && top.Y + host.Bounds.Height > line)
+                    return new(id, line - top.Y);
+            }
+        }
+        return null;
+    }
+
     // One ticket for the entire trip, including the read from SQLite. Layout compensation
     // doesn't spend a ticket; another destination or native input invalidates it immediately.
     private sealed class TranscriptJump(ChatView owner, ChatViewModel vm, TranscriptViewport viewport,
@@ -22,6 +71,29 @@ public partial class ChatView
         public ChatViewModel Model => vm;
         public bool Current => !cancellationToken.IsCancellationRequested && shell.ScrollGeneration == Generation
             && owner._subscribedVm == vm && viewport.Surface?.Document == _document;
+
+        public async Task<(TranscriptTurn Turn, TranscriptItem Item)?> FindMessageAsync(Guid id, bool includeFoldedSteps)
+        {
+            if (!await vm.EnsureMessageInTranscriptAsync(id, includeFoldedSteps, () => Current) || !Current) return null;
+            foreach (var turn in vm.TranscriptTurns)
+            {
+                var items = includeFoldedSteps ? turn.EnumerateItems() : turn.Items;
+                foreach (var item in items)
+                    if (MessageIdOf(item) == id) return (turn, item);
+            }
+            return null;
+        }
+
+        public async Task RestoreAsync(ReadingPosition position)
+        {
+            if (await FindMessageAsync(position.MessageId, includeFoldedSteps: false) is { } target
+                && target.Item.IsItemVisible && await RealizeAsync(target.Turn, target.Item) is { } host)
+            {
+                var withinTurn = host.Bounds.Top + Math.Min(position.WithinMessage, host.Bounds.Height);
+                if (viewport.RequestTurn(target.Turn, Generation, withinTurn)) return;
+            }
+            if (Current) shell.RequestInitialBottom();
+        }
 
         public async Task<Control?> RealizeAsync(TranscriptTurn turn, TranscriptItem? item = null, ToolCallItemBase? step = null)
         {
@@ -126,43 +198,30 @@ public partial class ChatView
     private async Task JumpToMessageAsync(Guid messageId, string? quote = null, string? blockId = null)
     {
         if (BeginJump() is not { } jump) return;
-        var vm = jump.Model;
-        if (!await vm.EnsureMessageInTranscriptAsync(messageId, includeFoldedSteps: true, () => jump.Current) || !jump.Current)
+        if (await jump.FindMessageAsync(messageId, includeFoldedSteps: true) is not { } target)
         {
             if (jump.Current && blockId is not null)
-                vm.StatusText = InteractiveLabels.ForLanguage(Loc.Culture.Name)["sourceUnavailable"];
+                jump.Model.StatusText = InteractiveLabels.ForLanguage(Loc.Culture.Name)["sourceUnavailable"];
             return;
         }
 
-        foreach (var turn in vm.TranscriptTurns)
+        if (TranscriptRailMarks.IsUserMessage(target.Item))
         {
-            var item = turn.EnumerateItems().FirstOrDefault(child => child switch
-            {
-                UserMessageItem user => user.Message.Id == messageId,
-                AssistantMessageItem answer => answer.MessageId == messageId,
-                CompanionBubbleItem bubble => bubble.Message.Id == messageId,
-                _ => false
-            });
-            if (item is null) continue;
-            if (TranscriptRailMarks.IsUserMessage(item))
-            {
-                await LandOnTargetAsync(jump, new(turn));
-                return;
-            }
-            if (await jump.RealizeAsync(turn, item) is not { } view) return;
-            if (blockId is not null)
-            {
-                var block = view.GetVisualDescendants().OfType<StrataInteractiveBlock>()
-                    .FirstOrDefault(control => control.Definition?.Id == blockId);
-                if (await jump.LandAsync(block ?? view)) block?.Focus();
-                return;
-            }
-            var message = MessageIn(view) ?? view;
-            var selected = quote is not null ? SelectReplyQuote(message, quote) : null;
-            if (await jump.LandAsync(selected ?? message, context: quote is not null)) FlashMessage(message);
-            else if (selected is not null && _replyHighlightedTextBlock == selected) ClearReplyQuoteHighlight();
+            await LandOnTargetAsync(jump, new(target.Turn));
             return;
         }
+        if (await jump.RealizeAsync(target.Turn, target.Item) is not { } view) return;
+        if (blockId is not null)
+        {
+            var block = view.GetVisualDescendants().OfType<StrataInteractiveBlock>()
+                .FirstOrDefault(control => control.Definition?.Id == blockId);
+            if (await jump.LandAsync(block ?? view)) block?.Focus();
+            return;
+        }
+        var message = MessageIn(view) ?? view;
+        var selected = quote is not null ? SelectReplyQuote(message, quote) : null;
+        if (await jump.LandAsync(selected ?? message, context: quote is not null)) FlashMessage(message);
+        else if (selected is not null && _replyHighlightedTextBlock == selected) ClearReplyQuoteHighlight();
     }
 
     private static Control? MessageIn(Control root) => root is StrataChatMessage or StrataChatBubble ? root

@@ -122,20 +122,33 @@ The portable archive does not need FUSE, but still needs the platform's normal
 native runtime libraries. See the [platform reference](docs/development.md#embedded-browser)
 for the current source branch's browser dependencies and differences.
 
+### Devices
+
+In **Settings > Devices**, you can give each computer a name such as “Home studio”.
+Choose Tailscale, Dev Tunnel or local Wi-Fi. Turn on **Make this computer available** only on computers you
+want to reach. On first use, compare the numbers and approve on the destination
+computer. Then use the title bar to switch between computers. Choose **Off**
+to stop sharing and hide the switcher without forgetting pairings.
+On Android and in the web app, tap the computer name above the chat list.
+The web app opens the selected computer’s own page and uses its separate pairing.
+Chats, jobs, customization, memories and chat defaults follow the selected
+computer. See [Switching devices](docs/user-guide.md#devices).
+
 ### Mobile conversations
 
 Install the **Android APK from GitHub Releases**, not an app store, or use the
 mobile web/PWA on iPhone or Android. There is **no native iOS app**. On the
-desktop, open **Settings > Mobile** to enable access and pair the phone.
+desktop, open **Settings > Devices**, make the computer available and choose
+the phone app. Scan its single-use QR invitation to pair without typing a code.
 The desktop must stay running, awake and reachable: the phone is a companion,
 not a standalone AI host.
 
-Use Tailscale or an explicitly configured local-network connection for native
-Android. On macOS, Lumi also detects Tailscale directly from `Tailscale.app` in
+Android supports Tailscale, **private Microsoft Dev Tunnel**, or an explicitly
+configured local-network connection. On macOS, Lumi also detects Tailscale directly from `Tailscale.app` in
 `/Applications` or `~/Applications`; installing its command on PATH is not required.
-**Microsoft Dev Tunnel mode is for the PWA only.** The owner signs in and pairs
-the browser once; a paired browser can reconnect after it closes without
-showing Microsoft again while its tunnel credential is current. See the
+For Dev Tunnel, choose **Android app** on the PC and scan its QR. Use the same
+Microsoft account in the phone's browser, then return to the native app.
+The desktop switcher and web app also support Dev Tunnel. See the
 [mobile reference](docs/user-guide.md#mobile-conversations) and
 [Dev Tunnel setup](docs/user-guide.md#private-mobile-web-app-with-microsoft-dev-tunnels);
 UI details in those guides follow `main`.
@@ -153,6 +166,9 @@ UI details in those guides follow `main`.
   account's credits.
 - **Connect your tools:** use MCP connectors and plugins for services you choose
   to add; those services can have their own setup and account requirements.
+- **Call Lumi from another app:** [programmatic access](docs/user-guide.md#programmatic-access)
+  lets local ACP editors connect with your approval in Lumi, without copying a key.
+  Scripts and HTTP clients can use separate, revocable keys.
 - **Keep work going:** use background jobs and continue desktop conversations
   from the paired Android app or mobile web client.
 
@@ -293,7 +309,7 @@ usable.
 | <a id="background-work"></a>Background work | [Activity and stopping a session](docs/user-guide.md#background-work) |
 | <a id="desktop-motion"></a>Desktop motion | [Animation behavior and reduced motion](docs/user-guide.md#desktop-motion) |
 | <a id="lumi-tool-availability"></a>Tool availability | [Runtime tool-loading policy](docs/user-guide.md#lumi-tool-availability) |
-| <a id="private-mobile-web-app-with-microsoft-dev-tunnels"></a>Microsoft Dev Tunnels | [Owner-only PWA setup and transport limits](docs/user-guide.md#private-mobile-web-app-with-microsoft-dev-tunnels) |
+| <a id="private-mobile-web-app-with-microsoft-dev-tunnels"></a>Microsoft Dev Tunnels | [Owner-only Android and web setup and transport limits](docs/user-guide.md#private-mobile-web-app-with-microsoft-dev-tunnels) |
 | <a id="lazy-mcp-initialization"></a>Lazy MCP initialization | [Catalogs, refresh and supported protocols](docs/user-guide.md#lazy-mcp-initialization) |
 | <a id="embedded-browser"></a>Embedded browser | [WebView2/WebKit, dependencies, platform differences and fixture](docs/development.md#embedded-browser) |
 | <a id="windows-computer-use-automation"></a>Windows computer use | [Desktop tools and limitations](docs/development.md#windows-computer-use-automation) |
@@ -328,6 +344,7 @@ src/Lumi/
   Services/     Agent integration, storage and platform services
   ViewModels/   Chat and application state
   Views/        Avalonia views
+src/Lumi.UI/    UI pieces shared by the desktop and the phone
 ```
 
 See the [architecture reference](docs/development.md#architecture) and

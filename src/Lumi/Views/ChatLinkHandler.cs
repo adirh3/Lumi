@@ -2,6 +2,9 @@ using System;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
+using Lumi.Mobile.ViewModels;
+using Lumi.Mobile.Views;
 using Lumi.Localization;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
@@ -23,6 +26,8 @@ internal sealed class ChatLinkHandler(DataStore dataStore, Func<Guid, MainViewMo
 
     public override Control? CreateCard(string target, StrataMarkdown source)
     {
+        if (source.FindAncestorOfType<MobileShellView>() is not null)
+            return null;
         if (!LumiChatLink.TryParse(target, out var link))
             return null;
 
@@ -39,6 +44,12 @@ internal sealed class ChatLinkHandler(DataStore dataStore, Func<Guid, MainViewMo
     {
         if (!LumiChatLink.TryParse(target, out var link))
             return;
+
+        if (source.FindAncestorOfType<MobileShellView>()?.DataContext is MobileShellViewModel remote)
+        {
+            remote.OpenLinkedChat(link.ChatId);
+            return;
+        }
 
         var clickedIn = TopLevel.GetTopLevel(source)?.DataContext;
         if (dataStore.Data.Chats.All(chat => chat.Id != link.ChatId))

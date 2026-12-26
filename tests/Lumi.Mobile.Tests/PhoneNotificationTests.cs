@@ -359,6 +359,82 @@ public sealed class MobileNotificationSettingsTests
     }
 
     [Fact]
+    public async Task KeepingChatsIsAskedBeforeNotificationsThatCanAskEveryRun()
+    {
+        using var session = HeadlessMobileSession.Start();
+        var platform = new FakeWebPushPlatform { Allowed = true };
+        await WithPlatformAsync(platform, async () =>
+        {
+            await using var desktop = WebPushDesktop();
+            var store = session.NewStore();
+            await using (var tab = NewShell(store))
+            {
+                await PairAsync(tab, desktop);
+                tab.NotificationsEnabled = true;
+                await tab.WebPushSync;
+            }
+
+            // A phone from before chats could be kept, whose browser blocks notifications.
+            platform.Permission = "denied";
+            var settings = store.Load();
+            settings.KeepChatsPromptAnswered = false;
+            store.Save(settings);
+
+            await using (var asked = NewShell(store))
+            {
+                await asked.StartAsync();
+                await WaitAsync(() => asked.BootstrapSnapshotCount > 0);
+                Assert.True(asked.IsKeepChatsPromptOpen);
+                Assert.False(asked.IsNotificationsPromptOpen);
+
+                // One suggestion per run.
+                asked.DismissKeepChatsCommand.Execute(null);
+                await asked.NotifyApplicationActivatedAsync();
+                Assert.False(asked.IsNotificationsPromptOpen);
+            }
+
+            // The app can be written in before the PC answers, and what it asks then waits until that is done.
+            await using var later = NewShell(store);
+            later.IsKeyboardOpen = true;
+            await later.StartAsync();
+            await WaitAsync(() => later.BootstrapSnapshotCount > 0);
+            Assert.False(later.IsNotificationsPromptOpen);
+
+            later.IsKeyboardOpen = false;
+            await later.NotifyApplicationActivatedAsync();
+            Assert.False(later.IsKeepChatsPromptOpen);
+            Assert.True(later.IsNotificationsPromptOpen);
+        });
+    }
+
+    [Fact]
+    public async Task NothingIsSuggestedWhileThePcIsAway()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await WithPlatformAsync(new FakeWebPushPlatform(), async () =>
+        {
+            var store = session.NewStore();
+            var settings = store.Load();
+            settings.KeepsChats = true;
+            store.Save(settings);
+            await using (var desktop = WebPushDesktop())
+            await using (var phone = NewShell(store))
+            {
+                await PairAsync(phone, desktop);
+                Assert.True(phone.IsNotificationsPromptOpen);
+                await phone.NotifyApplicationDeactivatedAsync();
+            }
+
+            // From its copy the phone knows what the PC can do, but turning anything on needs the PC.
+            await using var away = NewShell(store);
+            away.ShowStartupSurface();
+            Assert.True(away.Client.SupportsPhoneNotifications);
+            away.OfferPhoneSetupIfUseful();
+            Assert.False(away.IsNotificationsPromptOpen);
+        });
+    }
+
+    [Fact]
     public async Task TurningNotificationsOnAsksOnceAndStartsTheConnection()
     {
         using var session = HeadlessMobileSession.Start();
@@ -713,6 +789,42 @@ public sealed class MobileNotificationSettingsTests
             Assert.False(reopened.IsNotificationsPromptOpen);
             Assert.Equal(new PhoneNotificationChannel?[] { null }, platform.Opened);
         });
+    }
+
+    [Fact]
+    public async Task SwitchingToAnotherComputerDoesNotAskAgainInTheSameRun()
+    {
+        using var session = HeadlessMobileSession.Start();
+        await WithPlatformAsync(new FakeNotificationPlatform(), () => session.Dispatch(async () =>
+        {
+            await using var studio = new FakeLumiDesktop();
+            await using var laptop = new FakeLumiDesktop();
+            foreach (var pc in new[] { studio, laptop })
+            {
+                pc.Capabilities.Add(RemoteProtocol.Capabilities.PhoneNotificationsV1);
+                pc.Start();
+            }
+            var store = session.NewStore();
+            // Turned on, and since blocked in Android's settings.
+            var settings = store.Load();
+            settings.NotificationsEnabled = settings.NotificationsPromptAnswered = settings.KeepChatsPromptAnswered = true;
+            store.Save(settings);
+            await using var hub = new HubViewModel(new PhoneHubDeviceStore(store));
+            await PairAsync(hub.StartPhone(store.Load()), studio);
+            Assert.True(hub.Session!.IsNotificationsPromptOpen);
+            hub.Session.DismissNotificationsPromptCommand.Execute(null);
+
+            hub.Open();
+            hub.Address = laptop.BaseUrl;
+            await hub.ConnectCommand.ExecuteAsync(null);
+            hub.Code = "123456";
+            await hub.PairCommand.ExecuteAsync(null);
+            var next = hub.Session!;
+            await WaitAsync(() => next.BootstrapSnapshotCount > 0);
+            next.OfferPhoneSetupIfUseful();
+            Assert.Equal(laptop.BaseUrl, next.Client.BaseUrl);
+            Assert.False(next.IsNotificationsPromptOpen);
+        }, CancellationToken.None));
     }
 
     [Fact]

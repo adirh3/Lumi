@@ -408,7 +408,7 @@ public partial class DataStore
             await DeleteChatFileAsync(chatId).ConfigureAwait(false);
     }
 
-    private void OnChatContentCommitted(Guid chatId) => ChatContentChanged?.Invoke(chatId);
+    private void OnChatContentCommitted(ChatContentChange change) => ChatContentChanged?.Invoke(change);
 
     // ── Transcript state ────────────────────────────────────────────────────
 
@@ -861,6 +861,7 @@ public partial class DataStore
                 lastSeq = seq;
             }
 
+            var fromTail = written.Count;
             foreach (var (seq, message) in state.AttachedHistory)
             {
                 if (seq >= state.TailStartSeq || !message.HasUnpersistedChanges)
@@ -869,6 +870,10 @@ public partial class DataStore
                 message.PersistedRevision = message.Revision;
                 written.Add(message);
             }
+
+            // The sidebar reads the saved preview before the chat's messages are loaded.
+            if (ChatPreviewHelper.FromMessages(messages, chat.IsCompanion) is { } preview)
+                chat.Preview = preview;
 
             var batch = new ChatWriteBatch
             {
@@ -883,11 +888,13 @@ public partial class DataStore
                 if (!currentSeqs.Contains(seq))
                     batch.DeletedSeqs.Add(seq);
             }
+            // Phones read older messages from storage, so a change to one is news once it is there.
+            if (batch.DeletedSeqs.Count == 0 && written.Count == fromTail)
+                batch.Revision = written.Where(static message => !ToolDisplayHelper.IsAgentStep(message) && !ToolDisplayHelper.IsAgentAtWork(message))
+                    .Select(static message => message.PersistedRevision).DefaultIfEmpty().Max();
 
             state.PersistedTailSeqs = currentSeqs;
             chat.MessageCount = state.HistoryCount + currentSeqs.Count;
-            if (ChatPreviewHelper.FromMessages(messages, chat.IsCompanion) is { } preview)
-                chat.Preview = preview;
             return new PreparedChatWrite(batch, state, written);
         }
     }
@@ -1013,6 +1020,13 @@ public partial class DataStore
                     state.AttachedHistory.TryAdd(message.StorageSeq, message);
             }
         }
+    }
+
+    internal ChatMessage? FindAttachedHistoryMessage(Chat chat, long seq)
+    {
+        var state = GetTranscriptState(chat.Id);
+        lock (state)
+            return state.AttachedHistory.GetValueOrDefault(seq);
     }
 
     /// <summary>
@@ -1869,7 +1883,7 @@ public partial class DataStore
         if (_chatStore is null)
         {
             ResetSuggestionHistory();
-            ChatContentChanged?.Invoke(chatId);
+            ChatContentChanged?.Invoke(new ChatContentChange(chatId));
             return;
         }
 

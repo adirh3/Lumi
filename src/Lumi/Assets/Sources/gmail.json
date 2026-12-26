@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "id": "gmail",
+  "name": "Gmail",
+  "origin": "https://mail.google.com",
+  "path": "/mail/",
+  "accountPath": "/mail/u/",
+  "icon": "mail",
+  "operations": {
+    "search": {
+      "type": "query",
+      "description": "The inbox, newest first, or what a Gmail search finds, such as is:unread or from:ada. Every word of query has to match, so the fewer the better. A job sees each new message.",
+      "input": { "query": { "type": "string", "description": "Gmail search, such as from:ada@example.com, is:unread or (invoice OR receipt). Omit for the inbox." } },
+      "output": {
+        "type": "collection",
+        "fields": {
+          "subject": { "type": "string" },
+          "participants": { "type": "string", "description": "Names and addresses. read tells who wrote last" },
+          "preview": { "type": "string" },
+          "date": { "type": "string" },
+          "unread": { "type": "boolean" },
+          "attachment": { "type": "boolean" }
+        }
+      },
+      "watch": ["created"]
+    },
+    "unread": {
+      "type": "query",
+      "description": "How many unread conversations the inbox has, as Gmail itself counts them.",
+      "output": { "type": "integer" }
+    },
+    "read": {
+      "type": "query",
+      "description": "The latest message of a conversation, which can be the user's own. Gmail may mark it as read.",
+      "input": { "conversation": { "type": "string", "required": true, "description": "key from search" } },
+      "output": { "type": "object", "fields": { "sender": { "type": "string" }, "date": { "type": "string" }, "body": { "type": "string" } } }
+    },
+    "draft": {
+      "type": "action",
+      "description": "Write a new email and leave it open for the user to review and send.",
+      "input": {
+        "to": { "type": "string", "required": true, "description": "One email address" },
+        "subject": { "type": "string", "required": true },
+        "body": { "type": "string", "required": true }
+      },
+      "output": { "type": "boolean" }
+    },
+    "draft_reply": {
+      "type": "action",
+      "description": "Write a reply to the latest message of a conversation and leave it open for the user to review and send.",
+      "input": {
+        "conversation": { "type": "string", "required": true, "description": "key from search" },
+        "body": { "type": "string", "required": true }
+      },
+      "output": { "type": "boolean" }
+    },
+    "send": {
+      "type": "action",
+      "description": "Send a new email right away. Only when the user asked to send without reviewing it; otherwise use draft.",
+      "input": {
+        "to": { "type": "string", "required": true, "description": "One email address" },
+        "subject": { "type": "string", "required": true },
+        "body": { "type": "string", "required": true }
+      },
+      "output": { "type": "boolean" }
+    },
+    "archive": {
+      "type": "action",
+      "description": "Archive a conversation.",
+      "input": { "conversation": { "type": "string", "required": true, "description": "key from search" } },
+      "output": { "type": "boolean" }
+    }
+  }
+}

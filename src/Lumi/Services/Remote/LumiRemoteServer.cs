@@ -30,16 +30,15 @@ namespace Lumi.Services.Remote;
 /// Security model, in order of defence:
 /// <list type="number">
 /// <item>Opt-in. The listener only starts when <see cref="UserSettings.RemoteAccessEnabled"/> is on.</item>
-/// <item>Pairing. A device must present a short-lived code that the desktop shows on screen, and
-/// exchanges it once for a long-lived random token.</item>
+/// <item>Pairing. The owner allows a request, or a device presents the short-lived code or phone
+/// invitation shown on this screen, once, for a long-lived random token.</item>
 /// <item>Token auth. Every non-handshake request needs that token, compared in constant time.</item>
 /// <item>User-selected transport. Tailscale sockets are verified against the local Tailscale
 /// interface; private-LAN callers are accepted only after the user selects Local Wi-Fi.</item>
 /// </list>
 /// </remarks>
-public sealed class LumiRemoteServer : IAsyncDisposable
+public sealed partial class LumiRemoteServer : IAsyncDisposable
 {
-    internal const int PairingFailedAttemptLimit = 5;
     internal const int MaxTrackedCommandRequestsPerDevice = 512;
     internal const int MaxTrackedCommandRequestsTotal = 4096;
     internal static readonly TimeSpan MobileUploadRetention = TimeSpan.FromDays(7);
@@ -48,6 +47,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private static readonly TimeSpan NetworkChangeRefreshDelay = TimeSpan.FromMilliseconds(750);
 
     private readonly DataStore _dataStore;
+    private readonly RemoteWorkCards _workCards;
+    private readonly RemoteFinishedTurns _finishedTurns;
     private readonly MainViewModel _main;
     private readonly RemoteCommandRouter _router;
     private readonly RemoteHttpListener _listener;
@@ -61,7 +62,6 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private readonly ConcurrentDictionary<Guid, RemoteEventClient> _streams = new();
     private readonly CancellationTokenSource _cts = new();
     private volatile string _instanceId = "";
-    private readonly object _pairingGate = new();
     private readonly object _deviceAuthorizationGate = new();
     private readonly object _commandGate = new();
     private readonly object _tailscaleAddressGate = new();
@@ -79,9 +79,6 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     private bool _isWatchingNetworkChanges;
     private FileStream? _serverOwnershipLock;
     private readonly bool _ownsPersistentSecurityState;
-    private string? _pairingCode;
-    private DateTimeOffset _pairingCodeExpiresAt;
-    private int _pairingFailedAttempts;
     private volatile bool _securityStateReady;
     private volatile bool _isRunning;
     private volatile bool _disposed;
@@ -109,7 +106,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         IReadOnlyList<ChatMessage>? LoadedMessages,
         TranscriptSource Source,
         string WorkingDirectory,
-        IReadOnlySet<string> RunningBackgroundToolCallIds);
+        IReadOnlySet<string> RunningBackgroundToolCallIds,
+        bool IsWorking);
 
     private sealed record FileMessageCapture(Chat? Chat, RemoteAttachmentFiles.Entry? File);
     private sealed record MarkdownImageCapture(
@@ -132,6 +130,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         RemoteTailscaleServe? tailscaleServe = null)
     {
         _dataStore = dataStore;
+        _workCards = new RemoteWorkCards(dataStore);
+        _finishedTurns = new RemoteFinishedTurns(dataStore);
         _main = main;
         _tailscaleAddressProvider = tailscaleAddressProvider;
         _tailscaleServe = tailscaleServe ?? new RemoteTailscaleServe();
@@ -150,6 +150,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     public int Port { get; private set; }
     internal RemoteEventHub? EventHub => _hub;
+    internal string InstanceId => _instanceId;
     internal PhoneNotificationCenter PhoneNotifications => _phoneNotifications;
 
     /// <summary>Paired devices that can hear notifications now: a stream is open, or the browser subscribed.</summary>
@@ -174,6 +175,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     public bool CanManageSecurityState => _ownsPersistentSecurityState;
     public bool IsSecurityStateReady => _securityStateReady;
     public bool IsWebAppAvailable => _webApp.IsAvailable;
+    internal bool HasAndroidInstaller => _webApp.HasAndroidInstaller
+        && (!_dataStore.Data.Settings.RemoteUseDevTunnel || _webApp.HasAndroidSignIn);
     public bool IsDevTunnelStarting => _devTunnel.State.IsStarting;
     public bool IsDevTunnelSigningIn => _devTunnel.State.IsSigningIn;
     public bool IsDevTunnelReconnecting => _devTunnel.State.IsReconnecting;
@@ -255,21 +258,6 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return _commandRequests.ContainsKey(new CommandDedupKey(deviceId, requestId));
     }
 
-    /// <summary>The pairing code currently displayed to the user, if one is active.</summary>
-    public string? ActivePairingCode
-    {
-        get => GetPairingDisplayState(DateTimeOffset.UtcNow).Code;
-    }
-
-    internal (string? Code, DateTimeOffset? ExpiresAt) GetPairingDisplayState(DateTimeOffset now)
-    {
-        lock (_pairingGate)
-        {
-            var code = GetActivePairingCodeLocked(now);
-            return (code, code is null ? null : _pairingCodeExpiresAt);
-        }
-    }
-
     internal IPAddress? SelectedLocalNetworkAddress =>
         Volatile.Read(ref _selectedLocalNetworkAddress);
 
@@ -345,13 +333,13 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         {
             try
             {
-                _listener.Start(port, _dataStore.Data.Settings.RemoteUseDevTunnel);
+                Listen(port);
             }
             catch (SocketException) when (configured <= 0)
             {
                 // The per-profile ownership lock rules out another Lumi process. An unrelated
                 // process may still own the default port, so fall back to an advertised ephemeral one.
-                _listener.Start(0, _dataStore.Data.Settings.RemoteUseDevTunnel);
+                Listen(0);
             }
         }
         catch (SocketException ex)
@@ -364,6 +352,11 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
         Port = _listener.Port;
         RefreshSelectedLocalNetworkAddress();
+        if (_dataStore.Data.Settings.RemoteHostId == Guid.Empty)
+        {
+            _dataStore.Data.Settings.RemoteHostId = Guid.NewGuid();
+            _dataStore.MarkRemoteSecurityChanged();
+        }
         EnsureWebPushKey();
         _hub = new RemoteEventHub(
             _dataStore,
@@ -379,6 +372,14 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         WatchNetworkChanges();
         StateChanged?.Invoke();
         _ = InitializeRuntimeStateAsync(instanceId);
+    }
+
+    private void Listen(int port)
+    {
+        if (_dataStore.Data.Settings.RemoteUseDevTunnel)
+            _listener.StartOnLocalhost(port);
+        else
+            _listener.Start(port);
     }
 
     /// <summary>
@@ -459,6 +460,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             wasRunning = IsRunning;
             IsRunning = false;
         }
+        InvalidatePairing();
         if (!wasRunning)
         {
             StateChanged?.Invoke();
@@ -474,6 +476,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             stream.Dispose();
         _streams.Clear();
         _voice.EndSessions();
+        EndBrowserSessions();
 
         if (Dispatcher.UIThread.CheckAccess())
             _phoneNotifications.Detach();
@@ -494,6 +497,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     {
         if (DevTunnelOrigin is null)
         {
+            EndBrowserSessions();
             lock (_deviceAuthorizationGate)
                 _deviceTunnelAccess.Clear();
             foreach (var stream in _streams.Values)
@@ -517,11 +521,22 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     public void RefreshNetworkPolicy()
     {
+        InvalidatePairing();
         if (!IsRunning)
             return;
 
         _ = RefreshNetworkPolicyAsync();
     }
+
+    internal void RefreshDevices()
+    {
+        if (IsRunning)
+            RefreshDiscovery();
+        StateChanged?.Invoke();
+    }
+
+    // The beacon reads the current name on each request. Only the windows need notifying.
+    internal void NotifyDeviceNameChanged() => StateChanged?.Invoke();
 
     private async Task InitializeRuntimeStateAsync(string epoch)
     {
@@ -569,6 +584,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 return;
 
             RefreshDiscovery();
+            EndBrowserSessions();
             foreach (var stream in _streams.Values)
                 stream.Dispose();
             StateChanged?.Invoke();
@@ -626,6 +642,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     _ = CheckTailscaleHttpsAsync(enable: true);
             }
             RefreshDiscovery();
+            EndBrowserSessions();
             foreach (var stream in _streams.Values)
                 stream.Dispose();
             StateChanged?.Invoke();
@@ -700,8 +717,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
     {
         _discovery?.Dispose();
         _discovery = null;
-        if (_dataStore.Data.Settings.RemoteUseDevTunnel
-            || !_dataStore.Data.Settings.RemoteAllowInsecureLan
+        if (_dataStore.Data.Settings is not { IsDiscoverable: true, DeviceNetwork: RemoteNetwork.LocalNetwork }
             || SelectedLocalNetworkAddress is not { } localAddress)
         {
             return;
@@ -711,39 +727,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             _instanceId,
             localAddress,
             () => Port,
-            () => _dataStore.Data.Settings.UserName ?? "");
+            () => _dataStore.Data.Settings.DeviceDisplayName,
+            () => _dataStore.Data.Settings.UserName ?? "") { HasWebApp = IsWebAppAvailable };
         _discovery.Start();
-    }
-
-    /// <summary>Issues (or reuses) the short-lived code the user types on their phone.</summary>
-    public string BeginPairing()
-    {
-        string code;
-        lock (_pairingGate)
-        {
-            if (GetActivePairingCodeLocked(DateTimeOffset.UtcNow) is { } active)
-                return active;
-
-            code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
-            _pairingCode = code;
-            _pairingCodeExpiresAt = DateTimeOffset.UtcNow + RemoteProtocol.PairingCodeLifetime;
-            _pairingFailedAttempts = 0;
-        }
-
-        StateChanged?.Invoke();
-        return code;
-    }
-
-    public void CancelPairing()
-    {
-        lock (_pairingGate)
-        {
-            _pairingCode = null;
-            _pairingCodeExpiresAt = default;
-            _pairingFailedAttempts = 0;
-        }
-
-        StateChanged?.Invoke();
     }
 
     // ── Request handling ────────────────────────────────────────────────────────────────────
@@ -796,10 +782,19 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         if (RemoteWebAppHandler.IsWebPath(path))
             return RemoteHttpPreflightResult.Allow(0);
 
+        // The signed-in browser carries a proof, not the phone's device token.
+        if (path == RemoteProtocol.Routes.TunnelSignIn)
+            return RemoteHttpPreflightResult.Allow(0);
+
+        // A web app cannot send custom headers on an upgrade. Only the single-use grant
+        // issued by the authenticated ticket route can authorize this bodyless request.
+        if (path == RemoteProtocol.Routes.BrowserLive && IsPendingBrowserUpgrade(request))
+            return RemoteHttpPreflightResult.Allow(0);
+
         if (!TryAuthorize(request, out _))
             return RemoteHttpPreflightResult.Reject(401, Loc.Remote_PairDeviceFirst);
 
-        if (path == RemoteProtocol.Routes.TunnelAccess)
+        if (path is RemoteProtocol.Routes.TunnelAccess or RemoteProtocol.Routes.BrowserTicket)
             return RemoteHttpPreflightResult.Allow(0);
 
         if (path == RemoteProtocol.Routes.Upload)
@@ -907,6 +902,18 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 return;
             }
 
+            if (path == RemoteProtocol.Routes.TunnelSignIn)
+            {
+                await HandleTunnelAccessAsync(context, null, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            if (path == RemoteProtocol.Routes.BrowserLive)
+            {
+                await HandleLiveBrowserAsync(context, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             if (!TryAuthorize(context.Request, out var device))
             {
                 await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken)
@@ -915,8 +922,30 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             }
             _dataStore.TouchRemotePairedDevice(device.DeviceId, DateTimeOffset.Now);
 
+            if (device.IsComputer && path is RemoteProtocol.Routes.TunnelAccess or RemoteProtocol.Routes.Notifications
+                    or RemoteProtocol.Routes.Computers or RemoteProtocol.Routes.BrowserTicket or RemoteProtocol.Routes.BrowserDownload)
+            {
+                await WriteErrorAsync(context, 403, Loc.Get("Hub_NotAllowed"), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             switch (path)
             {
+                case RemoteProtocol.Routes.BrowserTicket:
+                    await HandleBrowserTicketAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
+                case RemoteProtocol.Routes.BrowserDownload:
+                    await HandleBrowserDownloadAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
+                case RemoteProtocol.Routes.Computers:
+                    // The phone's list of computers comes from the network its connected computer is on.
+                    var computers = _dataStore.Data.Settings.IsDiscoverable
+                        ? await HubDiscovery.FindAsync(_dataStore.Data.Settings, _instanceId, cancellationToken, forPhone: true).ConfigureAwait(false)
+                        : [];
+                    await context.WriteJsonAsync(
+                        JsonSerializer.Serialize(computers, RemoteJsonContext.Default.ListRemoteComputer),
+                        cancellationToken).ConfigureAwait(false);
+                    return;
                 case RemoteProtocol.Routes.TunnelAccess:
                     await HandleTunnelAccessAsync(context, device, cancellationToken).ConfigureAwait(false);
                     return;
@@ -946,6 +975,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 case RemoteProtocol.Routes.Activity:
                     await HandleActivityAsync(context, cancellationToken).ConfigureAwait(false);
                     break;
+                case RemoteProtocol.Routes.ChatDetails:
+                    await HandleChatDetailsAsync(context, cancellationToken).ConfigureAwait(false);
+                    return;
                 case RemoteProtocol.Routes.Sources:
                     await HandleSourcesAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
@@ -1000,6 +1032,59 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
     }
 
+    private async Task<RemoteGitScope?> CaptureGitScopeAsync(Guid chatId) => await Dispatcher.UIThread.InvokeAsync(() =>
+    {
+        var chat = _dataStore.Data.Chats.FirstOrDefault(item => item.Id == chatId);
+        var owner = RemoteProjector.ResolveChatOwner(_main, chatId);
+        if (owner?.CurrentChat?.Id == chatId)
+            chat = owner.CurrentChat;
+        return chat is null ? null : RemoteGitChangesService.CaptureScope(_dataStore, chat);
+    });
+
+    private async Task<RemoteGitScope?> CaptureProjectScopeAsync(Guid projectId) => await Dispatcher.UIThread.InvokeAsync(() =>
+        _dataStore.Data.Projects.Exists(project => project.Id == projectId)
+            ? RemoteGitChangesService.CaptureScope(_dataStore, new Chat { Id = Guid.Empty, ProjectId = projectId })
+            : null);
+
+    private async Task HandleChatDetailsAsync(RemoteHttpContext context, CancellationToken cancellationToken)
+    {
+        var part = context.Request.QueryValue("part");
+        // A new chat has only its project, and only where it would work.
+        var projectId = part == RemoteChatDetails.CheckoutPart && Guid.TryParse(context.Request.QueryValue("projectId"), out var project)
+            ? project : (Guid?)null;
+        if (!Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId) && projectId is null)
+        {
+            await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentRequired", "chatId"), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        RemoteChatDetails? details = null;
+        if (part != RemoteChatDetails.CheckoutPart)
+        {
+            var refresh = context.Request.QueryValue("refresh") == "true";
+            var open = context.Request.QueryValue("open")?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
+            details = await Dispatcher.UIThread.InvokeAsync(
+                () => _router.ReadChatDetailsAsync(chatId, part, refresh, open, cancellationToken)).ConfigureAwait(false);
+        }
+        else if (await (projectId is { } id ? CaptureProjectScopeAsync(id) : CaptureGitScopeAsync(chatId)).ConfigureAwait(false) is { } scope)
+        {
+            details = new RemoteChatDetails
+            {
+                ChatId = chatId,
+                Checkout = await RemoteGitChangesService.GetCheckoutAsync(scope, cancellationToken).ConfigureAwait(false)
+            };
+        }
+
+        if (details is null)
+        {
+            await WriteErrorAsync(context, 404, Loc.Remote_ChatNotFound, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await context.WriteJsonAsync(
+            JsonSerializer.Serialize(details, RemoteJsonContext.Default.RemoteChatDetails), cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task HandleGitReadAsync(
         RemoteHttpContext context, bool isDiff, CancellationToken cancellationToken)
     {
@@ -1008,19 +1093,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             await WriteErrorAsync(context, 405, Loc.Remote_GitGetOnly, cancellationToken);
             return;
         }
-        if (!Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId) || chatId == Guid.Empty)
+        // A new chat has only its project.
+        var hasChat = Guid.TryParse(context.Request.QueryValue("chatId"), out var chatId) && chatId != Guid.Empty;
+        if (!Guid.TryParse(context.Request.QueryValue("projectId"), out var projectId) && !hasChat)
         {
             await WriteErrorAsync(context, 400, Loc.Remote_ExplicitChatRequired, cancellationToken);
             return;
         }
-        var scope = await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            var chat = _dataStore.Data.Chats.FirstOrDefault(item => item.Id == chatId);
-            var owner = RemoteProjector.ResolveChatOwner(_main, chatId);
-            if (owner?.CurrentChat?.Id == chatId)
-                chat = owner.CurrentChat;
-            return chat is null ? null : RemoteGitChangesService.CaptureScope(_dataStore, chat);
-        });
+        Task<RemoteGitScope?> CaptureAsync() => hasChat ? CaptureGitScopeAsync(chatId) : CaptureProjectScopeAsync(projectId);
+        var scope = await CaptureAsync();
         if (scope is null)
         {
             await WriteErrorAsync(context, 404, Loc.Remote_ChatNotFound, cancellationToken);
@@ -1048,16 +1129,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 : JsonSerializer.Serialize(
                     await RemoteGitChangesService.GetChangesAsync(scope, request.Token).ConfigureAwait(false),
                     RemoteJsonContext.Default.RemoteGitChanges);
-            var stillCurrent = await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                var chat = _dataStore.Data.Chats.FirstOrDefault(item => item.Id == chatId);
-                var owner = RemoteProjector.ResolveChatOwner(_main, chatId);
-                if (owner?.CurrentChat?.Id == chatId)
-                    chat = owner.CurrentChat;
-                return chat is not null
-                    && RemoteGitChangesService.CaptureScope(_dataStore, chat).ScopeId == scope.ScopeId;
-            });
-            if (!stillCurrent)
+            if ((await CaptureAsync())?.ScopeId != scope.ScopeId)
             {
                 await WriteErrorAsync(context, 409, Loc.Remote_GitWorkspaceChanged, cancellationToken);
                 return;
@@ -1090,14 +1162,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     private async Task HandleHelloAsync(RemoteHttpContext context, CancellationToken cancellationToken)
     {
+        var settings = _dataStore.Data.Settings;
         var hello = new RemoteHello
         {
-            Capabilities = [.. RemoteProtocol.Capabilities.Server],
+            Capabilities = RemoteProjector.ServerCapabilities(_dataStore),
             InstanceId = _instanceId,
-            HostName = Environment.MachineName,
-            UserName = _dataStore.Data.Settings.UserName ?? "",
+            HostId = settings.RemoteHostId,
+            HostName = settings.DeviceDisplayName,
+            UserName = settings.UserName ?? "",
             AppVersion = typeof(LumiRemoteServer).Assembly.GetName().Version?.ToString() ?? "",
-            IsPaired = TryAuthorize(context.Request, out _)
+            IsPaired = TryAuthorize(context.Request, out _),
+            DiscoveryNetwork = settings.IsDiscoverable ? settings.DeviceNetwork : null,
+            WebAppOrigin = settings.IsDiscoverable && IsWebAppAvailable
+                ? TailscaleHttps.Origin ?? ListenAddresses.FirstOrDefault()
+                : null
         };
 
         await context.WriteJsonAsync(
@@ -1105,75 +1183,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task HandlePairAsync(RemoteHttpContext context, CancellationToken cancellationToken)
-    {
-        var request = Deserialize(context.Request.Body, RemoteJsonContext.Default.RemotePairRequest);
-        var response = new RemotePairResponse
-        {
-            HostName = Environment.MachineName,
-            UserName = _dataStore.Data.Settings.UserName ?? ""
-        };
-        var status = 401;
-        var pairingStateChanged = false;
-
-        if (request is null || string.IsNullOrWhiteSpace(request.DeviceId))
-        {
-            response.Error = Loc.Get("Remote_ArgumentRequired", "deviceId");
-        }
-        else
-        {
-            switch (TryConsumePairingCode(request.Code))
-            {
-                case PairingCodeResult.NoActiveCode:
-                    response.Error = Loc.Remote_NoActivePairingCode;
-                    break;
-                case PairingCodeResult.Incorrect:
-                    response.Error = Loc.Remote_IncorrectPairingCode;
-                    break;
-                case PairingCodeResult.AttemptsExhausted:
-                    response.Error = Loc.Remote_PairingAttemptsExhausted;
-                    status = 429;
-                    pairingStateChanged = true;
-                    break;
-                case PairingCodeResult.Accepted:
-                {
-                    var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-                    lock (_deviceAuthorizationGate)
-                    {
-                        DisposeDeviceStreamsLocked(request.DeviceId);
-                        _dataStore.UpsertRemotePairedDevice(new RemotePairedDevice
-                        {
-                            DeviceId = request.DeviceId,
-                            DeviceName = string.IsNullOrWhiteSpace(request.DeviceName) ? Loc.Remote_UnknownDevice : request.DeviceName,
-                            Token = token,
-                            PairedAt = DateTimeOffset.Now,
-                            LastSeenAt = DateTimeOffset.Now
-                        });
-                    }
-                    await _dataStore.SaveAsync(cancellationToken).ConfigureAwait(false);
-
-                    response.Ok = true;
-                    response.Token = token;
-                    status = 200;
-                    pairingStateChanged = true;
-                    break;
-                }
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
-        }
-
-        if (pairingStateChanged)
-            StateChanged?.Invoke();
-
-        await context.WriteJsonAsync(
-            JsonSerializer.Serialize(response, RemoteJsonContext.Default.RemotePairResponse),
-            cancellationToken,
-            status).ConfigureAwait(false);
-    }
-
     private async Task HandleTunnelAccessAsync(
-        RemoteHttpContext context, RemotePairedDevice device, CancellationToken cancellationToken)
+        RemoteHttpContext context, RemotePairedDevice? device, CancellationToken cancellationToken)
     {
         if (context.Request.Method != "POST")
         {
@@ -1190,6 +1201,33 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
+        // Only the private sign-in page can take this path. It can carry a grant back to a
+        // particular invitation or pairing, but can't read the grant or approve a new phone.
+        string? proof = null;
+        string? invitation = null;
+        if (device is null)
+        {
+            proof = context.Request.Header(RemoteTunnelSignIn.ProofHeader);
+            var now = DateTimeOffset.UtcNow;
+            invitation = PhoneInvitation;
+            if (!RemoteTunnelSignIn.Matches(host.Origin, invitation, proof, now))
+            {
+                invitation = null;
+                device = _dataStore.SnapshotRemotePairedDevices().FirstOrDefault(candidate =>
+                    !candidate.IsComputer && RemoteTunnelSignIn.Matches(host.Origin, candidate.Token, proof, now));
+                if (device is null)
+                {
+                    await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+            }
+        }
+
+        bool Authorized() => device is not null ? IsDeviceAuthorizedLocked(device)
+            : AcceptsNewDevices && MatchesPairingTicket(invitation!, PhoneInvitation);
+
+        // One extra cache slot for the QR on screen. A grant belongs to the tunnel, not the device.
+        var cacheKey = device?.DeviceId ?? "";
         RemoteTunnelAccess? access = null;
         bool authorized;
         await _tunnelAccessGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -1197,8 +1235,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         {
             lock (_deviceAuthorizationGate)
             {
-                authorized = IsDeviceAuthorizedLocked(device);
-                if (_deviceTunnelAccess.TryGetValue(device.DeviceId, out var cached) && ReferenceEquals(cached.Host, host)
+                authorized = Authorized();
+                if (_deviceTunnelAccess.TryGetValue(cacheKey, out var cached) && ReferenceEquals(cached.Host, host)
                     && cached.IssuedAt > DateTimeOffset.UtcNow.AddMinutes(-1) && cached.Access.ExpiresAt > DateTimeOffset.UtcNow)
                     access = cached.Access;
             }
@@ -1208,9 +1246,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 // Issuance can outlive a revocation, re-pair, or a change of tunnel.
                 lock (_deviceAuthorizationGate)
                 {
-                    authorized = IsDeviceAuthorizedLocked(device);
+                    authorized = Authorized();
                     if (authorized && ReferenceEquals(host, _devTunnel.State))
-                        _deviceTunnelAccess[device.DeviceId] = (host, access, DateTimeOffset.UtcNow);
+                        _deviceTunnelAccess[cacheKey] = (host, access, DateTimeOffset.UtcNow);
                 }
             }
         }
@@ -1229,6 +1267,12 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             await WriteErrorAsync(context, 401, Loc.Remote_PairDeviceFirst, cancellationToken).ConfigureAwait(false);
         else if (access is null || !ReferenceEquals(host, _devTunnel.State) || !_dataStore.Data.Settings.RemoteUseDevTunnel)
             await WriteErrorAsync(context, 403, Loc.Remote_PrivateDevTunnelRequired, cancellationToken).ConfigureAwait(false);
+        else if (proof is not null)
+        {
+            var reply = RemoteTunnelSignIn.Protect(access, device?.Token ?? invitation!, proof);
+            await context.WriteJsonAsync(JsonSerializer.Serialize(reply, RemoteJsonContext.Default.String), cancellationToken)
+                .ConfigureAwait(false);
+        }
         else
             await context.WriteJsonAsync(JsonSerializer.Serialize(access, RemoteJsonContext.Default.RemoteTunnelAccess), cancellationToken)
                 .ConfigureAwait(false);
@@ -1271,8 +1315,47 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         var projectId = Guid.TryParse(context.Request.QueryValue("projectId"), out var parsedProjectId)
             ? parsedProjectId
             : (Guid?)null;
+        var tags = new List<Guid>();
+        if (context.Request.QueryValue("tagIds") is { Length: > 0 } ids)
+        {
+            foreach (var value in ids.Split(','))
+            {
+                if (!Guid.TryParse(value, out var id))
+                {
+                    await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentInvalid", "tagIds"), cancellationToken)
+                        .ConfigureAwait(false);
+                    return;
+                }
+                tags.Add(id);
+            }
+        }
+        ChatFilterStatus? status = null;
+        if (context.Request.QueryValue("status") is { Length: > 0 } requested)
+        {
+            if (!Enum.TryParse<ChatFilterStatus>(requested, true, out var parsed) || !Enum.IsDefined(parsed))
+            {
+                await WriteErrorAsync(context, 400, Loc.Get("Remote_ArgumentInvalid", "status"), cancellationToken)
+                    .ConfigureAwait(false);
+                return;
+            }
+            status = parsed;
+        }
+        var filter = new ChatListFilter([.. tags], status);
+        if (context.Request.QueryValue("filters") == "true")
+        {
+            var countsProjects = context.Request.QueryValue("projects") == "true";
+            var choices = await Dispatcher.UIThread.InvokeAsync(() =>
+                RemoteProjector.BuildChatFilterOptions(_dataStore, projectId, countsProjects ? filter : null));
+            await context.WriteJsonAsync(JsonSerializer.Serialize(choices, RemoteJsonContext.Default.RemoteChatFilterOptions),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        var groupByStatus = context.Request.QueryValue("groupBy") == "status";
+        Guid? retained = status is ChatFilterStatus.Unread or ChatFilterStatus.NeedsYou
+            && Guid.TryParse(context.Request.QueryValue("retain"), out var opened) ? opened : null;
         var page = await Dispatcher.UIThread.InvokeAsync(() =>
-            RemoteProjector.BuildChatPage(_dataStore, _main, offset, limit, query, projectId));
+            RemoteProjector.BuildChatPage(_dataStore, _main, offset, limit, query, projectId, filter, groupByStatus, retained));
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(page, RemoteJsonContext.Default.RemoteChatPage),
             cancellationToken).ConfigureAwait(false);
@@ -2055,6 +2138,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             context.Request.QueryValue("mode"),
             "compact",
             StringComparison.OrdinalIgnoreCase);
+        var workCards = compact && context.Request.QueryValue("work") == "cards" ? _workCards : null;
         var maxMessages = ResolveTranscriptWindowLimit(
             context.Request.QueryValue("limit"),
             beforeMessageIndex,
@@ -2106,7 +2190,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     settings.ShowToolCalls,
                     workingDirectory,
                     runningBackgroundToolCallIds,
-                    status);
+                    status,
+                    workCards is not null);
                 if (string.Equals(version, knownVersion, StringComparison.Ordinal))
                 {
                     // The phone already renders exactly this projection: skip the clone, the
@@ -2128,9 +2213,13 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             }
 
             var transcriptWindow = _dataStore.GetTranscriptWindow(chat);
+            // Editing a checklist can load the tail without ever opening a live session.
+            var loaded = liveMessages?.Select(CloneMessageForRemote).ToList();
+            if (loaded is not null && owner?.OwnsLiveChat(chatId) != true)
+                InteractionHistory.SettleInterrupted(loaded);
             return new TranscriptCapture(
                 new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
-                liveMessages?.Select(CloneMessageForRemote).ToList(),
+                loaded,
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 status,
                 settings.ShowReasoning,
@@ -2188,6 +2277,18 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 cancellationToken)
             .ConfigureAwait(false);
 
+        // Older history is read a page at a time, and the whole chat says which local images it showed.
+        var paged = messages as RemoteMessageSource;
+        var imagePaths = paged is null ? null
+            : await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken).ConfigureAwait(false);
+        using var finished = workCards is null || paged is null ? null
+            : _finishedTurns.Read(
+                capture.Chat.Id,
+                paged,
+                $"{Loc.Culture.Name}|{capture.ShowReasoning}|{capture.ShowToolCalls}|{capture.WorkingDirectory}",
+                imagePaths!,
+                capture.RunningBackgroundToolCallIds);
+
         // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
         // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
         var window = capture.Chat.IsCompanion
@@ -2199,19 +2300,18 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     maxMessages,
                     latestStatus: capture.Status,
                     runningBackgroundToolCallIds: capture.RunningBackgroundToolCallIds,
-                    jobRunRows: jobRunRows)
+                    jobRunRows: jobRunRows,
+                    finished: finished)
                 : RemoteProjector.SelectTranscriptWindow(
                     messages,
                     beforeMessageIndex,
                     maxMessages);
-        // Older history is read a page at a time; the window's whole turns are what its activity
-        // rows and folded work are read from, and the whole chat says which local images it showed.
+        // The window's whole turns are what its activity rows and folded work are read from.
         IReadOnlyList<ChatMessage> activitySource = messages;
-        IReadOnlySet<string>? imagePaths = null;
         // A window that opens on a hidden exchange opens on its wake: nothing before it needs reading.
         var startsHidden = window.HiddenExchanges is [var firstHidden, ..]
                            && firstHidden.Start == window.StartMessageIndex;
-        if (messages is RemoteMessageSource paged)
+        if (paged is not null)
         {
             activitySource = window.TotalMessageCount == 0
                 ? []
@@ -2219,8 +2319,6 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                     startsHidden ? window.StartMessageIndex : paged.FindTurnStart(window.StartMessageIndex),
                     window.EndMessageIndex,
                     window.HiddenExchanges);
-            imagePaths = await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
-                .ConfigureAwait(false);
         }
 
         var startsInQuietJobRun = window.TotalMessageCount > 0
@@ -2240,36 +2338,87 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             capture.RunningBackgroundToolCallIds,
             imagePaths,
             jobRunRows,
-            startsInQuietJobRun);
+            startsInQuietJobRun,
+            workCards,
+            finished);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
+        if (workCards is null)
+            KeepToOlderRows(transcript.Turns.SelectMany(static turn => turn.Items));
+        else if (transcript.IsCompanion)
+            await ShowHowLinkedChatsStandAsync(transcript).ConfigureAwait(false);
         if (scoped)
         {
             if (!transcript.Status.IsPlanOmitted)
                 transcript.Status.DetailsVersion = RemoteContentVersions.StatusDetails(transcript.Status);
 
-            foreach (var item in transcript.Turns.SelectMany(turn => turn.Items))
-            {
-                item.InlineImagesOnDemand = item.InlineImages is { Count: > 0 };
-                if (item.Sources is { } sources && sources.Any(source => source.Snippet is not null))
-                {
-                    item.SourceDetailsVersion = RemoteContentVersions.Version(
-                        JsonSerializer.SerializeToUtf8Bytes(sources, RemoteJsonContext.Default.ListRemoteSource));
-                    foreach (var source in sources)
-                        source.Snippet = null;
-                }
-            }
+            OmitDetails(transcript.Turns.SelectMany(static turn => turn.Items));
         }
         if (transcript.IsLatestWindow)
         {
             transcript.TranscriptVersion = capture.TranscriptVersion;
-            if (knownVersion is not null && RemoteTranscriptReuse.Parse(context.Request.QueryValue("rows")) is { } knownRows)
-                RemoteTranscriptReuse.OmitKnownItems(transcript, knownRows);
+            if (knownVersion is not null)
+                RemoteTranscriptReuse.OmitKnown(transcript, context.Request.QueryValue);
         }
 
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(transcript, RemoteJsonContext.Default.RemoteTranscript),
             cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// My Lumi's cards say how the chats they open stand now, live, as on the desktop. A phone that shows My Lumi doesn't
+    /// follow its list of chats, so the cards bring it.
+    /// </summary>
+    private async Task ShowHowLinkedChatsStandAsync(RemoteTranscript transcript)
+    {
+        var cards = RemoteProjector.LinkedChatCards(transcript);
+        if (cards.Count == 0)
+            return;
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            foreach (var card in cards)
+            {
+                _hub?.FollowLinkedChat(card.LinkedChatId!.Value);
+                if (_dataStore.FindChat(card.LinkedChatId) is { } chat)
+                    RemoteProjector.ShowLinkedChat(card, chat);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Lumi 1.3 and earlier name a row by what they know of it, and read the whole window again when the PC names it
+    /// otherwise. So what they don't know stays off their rows; whatever a row learns to say belongs here too.
+    /// </summary>
+    private static void KeepToOlderRows(IEnumerable<RemoteTranscriptItem> items)
+    {
+        foreach (var item in items)
+        {
+            item.QuoteMessageId = null;
+            item.CanRetry = false;
+            item.Skills = null;
+            item.ReferencedChats = null;
+            item.JobRunCount = null;
+            foreach (var file in item.Attachments ?? [])
+                file.SizeText = null;
+        }
+    }
+
+    /// <summary>Leaves out what a phone asks for once it shows it: pictures, and what each source says.</summary>
+    private static void OmitDetails(IEnumerable<RemoteTranscriptItem> items)
+    {
+        foreach (var item in items)
+        {
+            item.InlineImagesOnDemand = item.InlineImages is { Count: > 0 };
+            if (item.Sources is { } sources && sources.Any(source => source.Snippet is not null))
+            {
+                item.SourceDetailsVersion = RemoteContentVersions.Version(
+                    JsonSerializer.SerializeToUtf8Bytes(sources, RemoteJsonContext.Default.ListRemoteSource));
+                foreach (var source in sources)
+                    source.Snippet = null;
+            }
+        }
     }
 
     private async Task HandleSourcesAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -2309,9 +2458,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
-        await context.WriteJsonAsync(
-            JsonSerializer.Serialize(sources, RemoteJsonContext.Default.ListRemoteSource), cancellationToken)
-            .ConfigureAwait(false);
+        await context.WriteJsonAsync(RemoteProjector.SerializeSourceDetails(sources), cancellationToken).ConfigureAwait(false);
     }
 
     private async Task HandleActivityAsync(RemoteHttpContext context, CancellationToken cancellationToken)
@@ -2346,12 +2493,14 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 (owner ?? _main.ChatVM).GetRunningBackgroundShellIds(chatId);
 
             var transcriptWindow = _dataStore.GetTranscriptWindow(chat);
+            var status = RemoteProjector.BuildStatus(_dataStore, owner ?? _main.ChatVM, chat);
             return new ActivityCapture(
                 new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
                 GetLiveTranscript(chat, owner).Messages?.Select(CloneMessageForRemote).ToList(),
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 workingDirectory,
-                runningBackgroundToolCallIds);
+                runningBackgroundToolCallIds,
+                status.IsBusy || status.IsStreaming);
         });
 
         if (capture is null)
@@ -2367,24 +2516,55 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 capture.LoadedMessages,
                 cancellationToken)
             .ConfigureAwait(false);
+        var messageId = RemoteWorkCards.MessageOf(activityId);
+        var isLatest = false;
         if (messages is RemoteMessageSource paged)
         {
             // Only the turn holding the activity is read from storage.
             var position = await FindMessagePositionAsync(
-                    capture.Chat.Id, paged, capture.LoadedMessages, activityId, cancellationToken)
+                    capture.Chat.Id, paged, capture.LoadedMessages, messageId, cancellationToken)
                 .ConfigureAwait(false);
+            var turnEnd = position is { } found ? paged.FindTurnEnd(found) : 0;
+            isLatest = turnEnd == paged.Count;
             messages = position is { } index
-                ? paged.Slice(paged.FindTurnStart(index), paged.FindTurnEnd(index))
+                ? paged.Slice(paged.FindTurnStart(index), turnEnd)
                 : [];
         }
+        else if (RemoteProjector.FindTurn(messages, messageId) is (var start, var end))
+        {
+            isLatest = end == messages.Count;
+            messages = messages.Skip(start).Take(end - start).ToList();
+        }
 
-        var details = RemoteProjector.BuildActivityDetails(
-            capture.Chat,
-            messages,
-            activityId,
-            capture.WorkingDirectory,
-            capture.RunningBackgroundToolCallIds,
-            includeTechnicalDetails: context.Request.QueryValue("summary") != "true");
+        var details = context.Request.QueryValue("work") == "cards"
+            ? int.TryParse(context.Request.QueryValue("diff"), NumberStyles.None, CultureInfo.InvariantCulture, out var place)
+                ? await _workCards.BuildDiffAsync(
+                    capture.Chat.Id,
+                    messages,
+                    activityId,
+                    context.Request.QueryValue("step"),
+                    place,
+                    isWorking: isLatest && capture.IsWorking,
+                    capture.WorkingDirectory,
+                    cancellationToken).ConfigureAwait(false)
+                : _workCards.BuildDetails(
+                    capture.Chat.Id,
+                    messages,
+                    activityId,
+                    context.Request.QueryValue("step"),
+                    isWorking: isLatest && capture.IsWorking,
+                    capture.RunningBackgroundToolCallIds,
+                    RemoteWorkCards.FirstRowOf(activityId) is null
+                        ? null
+                        : await GetAuthorizedImagePathsAsync(capture.Chat.Id, capture.LoadedMessages, cancellationToken)
+                            .ConfigureAwait(false))
+            : RemoteProjector.BuildActivityDetails(
+                capture.Chat,
+                messages,
+                activityId,
+                capture.WorkingDirectory,
+                capture.RunningBackgroundToolCallIds,
+                includeTechnicalDetails: context.Request.QueryValue("summary") != "true");
         if (details is null)
         {
             await WriteErrorAsync(context, 404, Loc.Remote_ActivityNotFound, cancellationToken)
@@ -2392,6 +2572,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
+        OmitDetails(details.Rows ?? []);
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(details, RemoteJsonContext.Default.RemoteActivityDetails),
             cancellationToken).ConfigureAwait(false);
@@ -2451,6 +2632,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         // Rare: messages were added while the chat was not loaded (a job's prompt). They are newer
         // than everything stored, and saved ones are stored too.
         var all = (await _dataStore.ReadPersistedChatMessagesAsync(chatId, cancellationToken).ConfigureAwait(false)).ToList();
+        InteractionHistory.SettleInterrupted(all);
         var storedSeqs = all.Select(static message => message.StorageSeq).ToHashSet();
         all.AddRange(live.Where(message => message.StorageSeq <= 0 || !storedSeqs.Contains(message.StorageSeq)));
         return all;
@@ -2524,6 +2706,15 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             return;
         }
         command.AuthenticatedDeviceId = device.DeviceId;
+        if (device.IsComputer)
+        {
+            if (RemoteProtocol.Actions.IsPhoneOnly(command.Action))
+            {
+                await WriteErrorAsync(context, 403, Loc.Get("Hub_NotAllowed"), cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            command.KeepHostInBackground = true;
+        }
         if (!IsCompatibleCommand(command))
         {
             var mismatch = new RemoteCommandResult
@@ -2875,8 +3066,20 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
 
         var displayName = SanitizeUploadDisplayName(originalName);
-        var safeExtension = GetSafeUploadExtension(displayName);
-
+        var browserField = context.Request.QueryValue("browserField");
+        var browserToken = browserField is null ? null :
+            await BrowserUploadLifetimeAsync(context.Request, device, browserField);
+        if (browserField is not null && browserToken is null)
+        {
+            context.KeepAlive = false;
+            await WriteErrorAsync(context, 409, Loc.Get("Remote_ArgumentInvalid", "browserField"), cancellationToken);
+            return;
+        }
+        if (browserField is not null)
+            displayName = DroppedFileMaterializer.SanitizeFileName(displayName);
+        using var transfer = browserToken.HasValue
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, browserToken.Value) : null;
+        cancellationToken = transfer?.Token ?? cancellationToken;
         var root = GetMobileUploadRoot();
         var deviceFolder = Path.Combine(root, GetDeviceUploadFolderName(device.DeviceId));
         string target;
@@ -2903,7 +3106,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
             target = await WriteMobileUploadAsync(
                     deviceFolder,
-                    safeExtension,
+                    displayName,
+                    browserField is not null,
                     requestBody,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -2913,24 +3117,42 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             _uploadGate.Release();
         }
 
+        if (browserField is not null)
+        {
+            if (!await AttachBrowserFileAsync(context.Request, device, browserField, target))
+            {
+                await WriteErrorAsync(context, 409, Loc.Get("Remote_ArgumentInvalid", "browserField"), cancellationToken);
+                return;
+            }
+        }
+
         await context.WriteJsonAsync(
             JsonSerializer.Serialize(
-                new RemoteUploadResponse { Ok = true, Path = target, FileName = displayName },
+                new RemoteUploadResponse { Ok = true, Path = browserField is null ? target : null, FileName = displayName },
                 RemoteJsonContext.Default.RemoteUploadResponse),
             cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<string> WriteMobileUploadAsync(
         string folder,
-        string safeExtension,
+        string displayName,
+        bool forBrowser,
         RemoteRequestBody requestBody,
         CancellationToken cancellationToken)
     {
         const int maxNameAttempts = 8;
         for (var attempt = 1; attempt <= maxNameAttempts; attempt++)
         {
-            var suffix = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
-            var target = Path.Combine(folder, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{suffix}{safeExtension}");
+            // WebView2 exposes the leaf name to the site. Isolate that upload in its own opaque
+            // directory; chat attachments still use a generated leaf because their paths reach the model.
+            string target;
+            if (forBrowser)
+                target = Path.Combine(DroppedFileMaterializer.CreateDropDirectory(folder), displayName);
+            else
+            {
+                var suffix = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6));
+                target = Path.Combine(folder, $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{suffix}{GetSafeUploadExtension(displayName)}");
+            }
 
             FileStream? stream = null;
             try
@@ -3073,7 +3295,10 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             }
 
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
-            await client.RunAsync(linked.Token).ConfigureAwait(false);
+            var webKit = context.Request.Header("User-Agent") is { } agent
+                && agent.Contains("AppleWebKit/", StringComparison.Ordinal)
+                && !agent.Contains("Chrome/", StringComparison.Ordinal);
+            await client.RunAsync(linked.Token, pingAfterBootstrap: webKit).ConfigureAwait(false);
         }
 
         finally
@@ -3339,6 +3564,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         }
         if (Guid.TryParse(request.QueryValue("chatId"), out var chatId))
             subscription.ChatId = chatId;
+        if (Guid.TryParse(request.QueryValue("windowId"), out var windowId))
+            subscription.WindowId = windowId;
         subscription.StreamIntervalMs = ParseBoundedInt(
             request.QueryValue("streamMs"),
             0,
@@ -3352,6 +3579,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         subscription.ScopedPayloads = bool.TryParse(request.QueryValue("scoped"), out var scoped) && scoped;
         subscription.LoadUnfilteredChatList = bool.TryParse(request.QueryValue("loadChats"), out var loadChats) && loadChats;
         subscription.IncludeLaunchpad = bool.TryParse(request.QueryValue("launchpad"), out var launchpad) && launchpad;
+        subscription.OpenWork = request.QueryValue("work")?.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList();
         if (Enum.TryParse<RemoteTranscriptInterest>(request.QueryValue("transcript"), out var interest)
             && Enum.IsDefined(interest))
         {
@@ -3384,47 +3612,6 @@ public sealed class LumiRemoteServer : IAsyncDisposable
                 : RemoteProtocol.TranscriptWindowRawMessageLimit);
 
     // ── Auth ────────────────────────────────────────────────────────────────────────────────
-
-    private string? GetActivePairingCodeLocked(DateTimeOffset now)
-    {
-        if (_pairingCode is not null && now < _pairingCodeExpiresAt)
-            return _pairingCode;
-
-        _pairingCode = null;
-        _pairingCodeExpiresAt = default;
-        _pairingFailedAttempts = 0;
-        return null;
-    }
-
-    private PairingCodeResult TryConsumePairingCode(string? submittedCode)
-    {
-        lock (_pairingGate)
-        {
-            var expected = GetActivePairingCodeLocked(DateTimeOffset.UtcNow);
-            if (expected is null)
-                return PairingCodeResult.NoActiveCode;
-
-            if (!CryptographicOperations.FixedTimeEquals(
-                    Encoding.UTF8.GetBytes(expected),
-                    Encoding.UTF8.GetBytes(submittedCode ?? "")))
-            {
-                _pairingFailedAttempts++;
-                if (_pairingFailedAttempts < PairingFailedAttemptLimit)
-                    return PairingCodeResult.Incorrect;
-
-                _pairingCode = null;
-                _pairingCodeExpiresAt = default;
-                return PairingCodeResult.AttemptsExhausted;
-            }
-
-            // Validation and consumption happen under the same lock: concurrent connections can
-            // observe at most one successful exchange for a single-use code.
-            _pairingCode = null;
-            _pairingCodeExpiresAt = default;
-            _pairingFailedAttempts = 0;
-            return PairingCodeResult.Accepted;
-        }
-    }
 
     internal static string GetMobileUploadRoot() =>
         DataStore.UsesIsolatedProfile
@@ -3534,14 +3721,6 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         public DateTimeOffset? CompletedAt { get; set; }
     }
 
-    private enum PairingCodeResult
-    {
-        NoActiveCode,
-        Incorrect,
-        AttemptsExhausted,
-        Accepted
-    }
-
     private bool TryAuthorize(RemoteHttpRequest request, out RemotePairedDevice device)
     {
         var token = request.Header(RemoteProtocol.DeviceTokenHeader);
@@ -3649,6 +3828,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
 
     private void DisposeDeviceStreamsLocked(string deviceId)
     {
+        EndBrowserSessions(deviceId);
         _deviceTunnelAccess.Remove(deviceId);
         _voice.CancelDevice(deviceId);
         foreach (var stream in _streams.Values.Where(stream =>
@@ -3951,6 +4131,8 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             RemoteRequestId = message.RemoteRequestId,
             Timestamp = message.Timestamp,
             ToolName = message.ToolName,
+            ToolSkillName = message.ToolSkillName,
+            PlanSnapshot = message.PlanSnapshot,
             ToolCallId = message.ToolCallId,
             ParentToolCallId = message.ParentToolCallId,
             ToolStatus = message.ToolStatus,
@@ -4002,7 +4184,9 @@ public sealed class LumiRemoteServer : IAsyncDisposable
             Reaction = message.Reaction,
             EditedAt = message.EditedAt,
             ReplyTo = message.ReplyTo,
-            Comments = message.Comments
+            Comments = message.Comments,
+            ReferencedChats = message.ReferencedChats,
+            FailureDisposition = message.FailureDisposition
         };
 
     private static T? Deserialize<T>(string body, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)
@@ -4041,6 +4225,7 @@ public sealed class LumiRemoteServer : IAsyncDisposable
         Stop();
         _phoneNotifications.ListenersChanged -= OnPhoneNotificationListenersChanged;
         _phoneNotifications.Dispose();
+        _finishedTurns.Dispose();
         _voice.Dispose();
         _listener.Dispose();
         _devTunnel.StateChanged -= OnDevTunnelStateChanged;

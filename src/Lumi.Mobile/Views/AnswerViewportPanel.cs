@@ -2,8 +2,23 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
+using StrataTheme.Controls;
 
 namespace Lumi.Mobile.Views;
+
+// Use the desktop transcript's inline path: measure the text on the first layout,
+// without an empty card first, and defer syntax colouring rather than the text.
+internal sealed class TranscriptMarkdown() : StrataMarkdown(virtualizedTranscript: true)
+{
+    protected override Type StyleKeyOverride => typeof(StrataMarkdown);
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (DataContext is AssistantItemViewModel { IsStreaming: false })
+            this.FindAncestorOfType<TranscriptTurnView>()?.PrepareAnswer(this);
+        base.OnAttachedToVisualTree(e);
+    }
+}
 
 public sealed class AnswerViewportPanel : StackPanel
 {

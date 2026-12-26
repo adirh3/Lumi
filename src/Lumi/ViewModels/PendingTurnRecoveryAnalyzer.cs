@@ -153,7 +153,8 @@ internal static class PendingTurnRecoveryAnalyzer
                     break;
 
                 case SubagentCompletedEvent subagentCompleted:
-                    state.RecordSubagentCompletion(subagentCompleted.Data.ToolCallId, success: true);
+                    state.RecordSubagentCompletion(subagentCompleted.Data.ToolCallId,
+                        success: true, cancelled: subagentCompleted.Data.Cancelled == true);
                     break;
 
                 case SubagentFailedEvent subagentFailed:
@@ -639,7 +640,8 @@ internal static class PendingTurnRecoveryAnalyzer
                     break;
 
                 case "subagent.completed":
-                    state.RecordSubagentCompletion(TryGetString(data, "toolCallId"), success: true);
+                    state.RecordSubagentCompletion(TryGetString(data, "toolCallId"),
+                        success: true, cancelled: TryGetBoolean(data, "cancelled") == true);
                     break;
 
                 case "subagent.failed":
@@ -704,6 +706,7 @@ internal static class PendingTurnRecoveryAnalyzer
         private readonly HashSet<string> _completedToolCallIds = [];
         private readonly HashSet<string> _failedToolCallIds = [];
         private readonly HashSet<string> _stoppedToolCallIds = [];
+        private readonly HashSet<string> _terminalSubagentToolCallIds = [];
         private readonly HashSet<string> _activeToolCallIds = [];
         private readonly Dictionary<string, string> _externalToolCallIdByRequestId = [];
         private int _userMessagesSeen;
@@ -792,7 +795,7 @@ internal static class PendingTurnRecoveryAnalyzer
         public void RecordToolCompletion(string? toolCallId, bool success)
         {
             RecordContinuedActivity();
-            if (string.IsNullOrWhiteSpace(toolCallId))
+            if (string.IsNullOrWhiteSpace(toolCallId) || _terminalSubagentToolCallIds.Contains(toolCallId))
                 return;
 
             _activeToolCallIds.Remove(toolCallId);
@@ -836,10 +839,20 @@ internal static class PendingTurnRecoveryAnalyzer
 
             _completedToolCallIds.Remove(toolCallId);
             _failedToolCallIds.Remove(toolCallId);
+            _terminalSubagentToolCallIds.Remove(toolCallId);
         }
 
-        public void RecordSubagentCompletion(string? toolCallId, bool success)
-            => RecordToolCompletion(toolCallId, success);
+        public void RecordSubagentCompletion(string? toolCallId, bool success, bool cancelled = false)
+        {
+            RecordToolCompletion(toolCallId, success);
+            if (string.IsNullOrWhiteSpace(toolCallId) || !_terminalSubagentToolCallIds.Add(toolCallId))
+                return;
+            if (cancelled)
+            {
+                _completedToolCallIds.Remove(toolCallId);
+                _stoppedToolCallIds.Add(toolCallId);
+            }
+        }
 
         public void RecordTerminalState(PendingTurnTerminalState state, string? message = null)
         {

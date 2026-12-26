@@ -1,7 +1,12 @@
+using Lumi.Remote.Protocol;
+
 namespace Lumi.Mobile.Services;
 
-public sealed record MobileConnectionLaunchRequest(string BaseUrl)
+/// <summary>A setup link opened on this device, with the one-use invitation it may carry from a computer's QR.</summary>
+public sealed record MobileConnectionLaunchRequest(string BaseUrl, string? Invitation = null)
 {
+    public string? Invitation { get; } = RemoteProtocol.IsPairingTicket(Invitation) ? Invitation : null;
+
     public static bool TryParse(string? uriText, out MobileConnectionLaunchRequest? request)
     {
         request = null;

@@ -40,6 +40,7 @@ internal sealed partial class NativeBrowserTab : IAsyncDisposable
     internal string Title { get; private set; } = "";
     internal bool IsInitialized { get; private set; }
     internal bool HasController { get; private set; }
+    internal long? CommentDocument => IsInitialized && !_isNavigating ? _documentVersion : null;
 
     private void ThrowIfDisposed() =>
         ObjectDisposedException.ThrowIf(_disposed || _owner.IsDisposed, this);
@@ -72,6 +73,7 @@ internal sealed partial class NativeBrowserTab : IAsyncDisposable
                 view.AdapterDestroyed += OnAdapterDestroyed;
                 view.NavigationStarted += OnNavigationStarted;
                 view.NavigationCompleted += OnNavigationCompleted;
+                view.WebMessageReceived += OnCommentMessage;
                 view.NewWindowRequested += OnNewWindowRequested;
                 _view = view;
                 layer.Children.Add(view);
@@ -316,7 +318,14 @@ internal sealed partial class NativeBrowserTab : IAsyncDisposable
         });
     }
 
-    private async Task<string> ExecuteScriptAsync(string script)
+    private void OnCommentMessage(object? sender, WebMessageReceivedEventArgs e)
+    {
+        if (ReferenceEquals(sender, _view) && e.Body is { } text
+            && text.StartsWith(BrowserCommentScript.Prefix, StringComparison.Ordinal))
+            _owner.OnCommentMessage(this, text);
+    }
+
+    internal async Task<string> ExecuteScriptAsync(string script)
     {
         Dispatcher.UIThread.VerifyAccess();
         ThrowIfDisposed();
@@ -455,6 +464,7 @@ internal sealed partial class NativeBrowserTab : IAsyncDisposable
                 view.AdapterDestroyed -= OnAdapterDestroyed;
                 view.NavigationStarted -= OnNavigationStarted;
                 view.NavigationCompleted -= OnNavigationCompleted;
+                view.WebMessageReceived -= OnCommentMessage;
                 view.NewWindowRequested -= OnNewWindowRequested;
                 (view.Parent as Canvas)?.Children.Remove(view);
             });

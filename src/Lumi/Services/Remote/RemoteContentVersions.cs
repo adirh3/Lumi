@@ -22,8 +22,11 @@ internal static class RemoteContentVersions
         RemoteSnapshot snapshot,
         IReadOnlyDictionary<string, string>? known = null)
     {
-        snapshot.SettingsVersion = Version(
-            JsonSerializer.SerializeToUtf8Bytes(snapshot.Settings, RemoteJsonContext.Default.RemoteSettings));
+        // The live settings frame carries the device name outside Settings. A rename must reach an open phone too.
+        var settings = new RemoteContentHash();
+        settings.Add(snapshot.HostName);
+        settings.Add(JsonSerializer.SerializeToUtf8Bytes(snapshot.Settings, RemoteJsonContext.Default.RemoteSettings));
+        snapshot.SettingsVersion = RemoteContentHash.Format(settings.Value);
         if (!snapshot.IsPartial)
         {
             if (!snapshot.ChatsOmitted)
@@ -80,7 +83,8 @@ internal static class RemoteContentVersions
         bool showToolCalls,
         string? workingDirectory,
         IReadOnlySet<string>? runningBackgroundToolCallIds,
-        RemoteChatStatus status)
+        RemoteChatStatus status,
+        bool workCards = false)
     {
         var hash = new RemoteContentHash();
         hash.Add(chat.Title);
@@ -94,6 +98,8 @@ internal static class RemoteContentVersions
             hash.Add(profile.Personality);
         }
         hash.Add(compact);
+        if (workCards)
+            hash.Add(RemoteProtocol.Capabilities.WorkCardsV1);
         hash.Add(limit);
         hash.Add(showReasoning);
         hash.Add(showToolCalls);
@@ -187,6 +193,7 @@ internal static class RemoteContentVersions
         hash.Add(message.EditedAt?.UtcTicks ?? -1);
         hash.Add(message.Sources.Count);
         hash.Add(message.Attachments.Count);
+        hash.Add(message.ActiveSkills.Count);
         if (message.InteractionReceipt is { } receipt)
         {
             hash.Add(receipt.Status);

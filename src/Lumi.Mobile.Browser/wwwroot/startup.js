@@ -23,12 +23,30 @@ if (worker) {
     window.addEventListener('lumi-pwa-main', () => clearTimeout(timer), { once: true });
 }
 
+// A slow link, or a PC that just fell asleep, can keep the gateway from answering for seconds. An app that is ready to
+// open from this device waits only until this long after the launch.
+const gatewayPatience = 1000;
+
 async function start() {
     if (location.protocol === 'https:' && location.hostname.endsWith('.devtunnels.ms')) {
         try {
             const { prepareTunnelLaunch } = await import('/app/tunnelReconnect.js');
-            if (await prepareTunnelLaunch() === 'navigating')
+            const { canStartFromCache } = await import('/app/pwaHost.js');
+            const opened = new AbortController();
+            const patience = new Promise(resolve => setTimeout(resolve, gatewayPatience));
+            const gateway = prepareTunnelLaunch(opened.signal).catch(error =>
+                console.warn('[Lumi PWA] Could not prepare private tunnel reconnect.', error.name));
+            // A verified local runtime can start alongside sign-in. A fast gateway
+            // response needn't wait for a cache inventory (or an older worker).
+            if (await Promise.race([canStartFromCache(), gateway.then(() => false)])) {
+                globalThis.lumiGatewayLaunch = async () => {
+                    const answer = await Promise.race([gateway, patience]);
+                    opened.abort();
+                    return answer;
+                };
+            } else if (await gateway === 'navigating') {
                 return;
+            }
         } catch (error) {
             // An unavailable credential store must not keep the existing connection/recovery UI from opening.
             console.warn('[Lumi PWA] Could not prepare private tunnel reconnect.', error.name);

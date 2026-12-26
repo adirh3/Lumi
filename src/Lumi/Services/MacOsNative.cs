@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -8,7 +9,7 @@ namespace Lumi.Services;
 /// macOS-only native image integration via the Objective-C runtime. Packaged launches retain the Dock
 /// icon from the <c>.app</c> bundle's <c>Info.plist</c> (<c>CFBundleIconFile</c>). Only unbundled launches
 /// use the runtime Dock-icon fallback; overriding the bundle icon bypasses macOS's icon margins.
-/// Everything here is best-effort and no-ops off macOS.
+/// Status is a separate layer on the application's Dock tile, not a replacement application icon.
 /// </summary>
 [SupportedOSPlatform("macos")]
 internal static class MacOsNative
@@ -28,6 +29,24 @@ internal static class MacOsNative
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern IntPtr MsgSend(IntPtr receiver, IntPtr selector, IntPtr arg1);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void SendVoid(nint receiver, nint selector);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void SendVoid(nint receiver, nint selector, nint value);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern nint SendString(nint receiver, nint selector, [MarshalAs(UnmanagedType.LPUTF8Str)] string text);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly record struct NSSize(double Width, double Height);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern NSSize GetSize(nint receiver, nint selector);
+
+    [DllImport(ObjC, EntryPoint = "objc_msgSend")]
+    private static extern void SetSize(nint receiver, nint selector, NSSize size);
 
     [DllImport(ObjC, EntryPoint = "objc_msgSend")]
     private static extern IntPtr MsgSendData(IntPtr receiver, IntPtr selector, IntPtr bytes, UIntPtr length);
@@ -50,31 +69,96 @@ internal static class MacOsNative
         if (imageBytes is not { Length: > 0 } || !OperatingSystem.IsMacOS())
             return;
 
-        var handle = GCHandle.Alloc(imageBytes, GCHandleType.Pinned);
         try
         {
-            var bytesPtr = handle.AddrOfPinnedObject();
-
-            // NSData* data = [NSData dataWithBytes:imageBytes length:imageBytes.Length];
-            var data = MsgSendData(
-                GetClass("NSData"), GetSelector("dataWithBytes:length:"), bytesPtr, (UIntPtr)imageBytes.Length);
-            if (data == IntPtr.Zero)
-                return;
-
-            // NSImage* image = [[NSImage alloc] initWithData:data];
-            var allocated = MsgSend(GetClass("NSImage"), GetSelector("alloc"));
-            var image = MsgSend(allocated, GetSelector("initWithData:"), data);
-            if (image == IntPtr.Zero)
-                return;
-
-            // [[NSApplication sharedApplication] setApplicationIconImage:image];
             var app = MsgSend(GetClass("NSApplication"), GetSelector("sharedApplication"));
-            if (app != IntPtr.Zero)
-                MsgSend(app, GetSelector("setApplicationIconImage:"), image);
+            var image = LoadImage(imageBytes);
+            if (app == 0 || image == 0)
+            {
+                Trace.TraceWarning("[Dock] Cannot load the unbundled application icon.");
+                return;
+            }
+            SendVoid(app, GetSelector("setApplicationIconImage:"), image);
         }
-        catch
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
         {
-            // Native interop is best-effort; never let a Dock-icon tweak crash startup.
+            Trace.TraceWarning("[Dock] Cannot set the application icon: {0}", error.Message);
+        }
+    }
+
+    /// <summary>Updates the one application tile on the main thread, even while all windows are hidden.</summary>
+    internal static bool TrySetDockOverlay(byte[]? png, string? description)
+    {
+        if (!OperatingSystem.IsMacOS())
+            return false;
+
+        try
+        {
+            var app = MsgSend(GetClass("NSApplication"), GetSelector("sharedApplication"));
+            var tile = MsgSend(app, GetSelector("dockTile"));
+            if (tile == 0)
+            {
+                Trace.TraceWarning("[Dock] No application Dock tile is available.");
+                return false;
+            }
+
+            nint content = 0;
+            if (png is not null)
+            {
+                var icon = MsgSend(app, GetSelector("applicationIconImage"));
+                var overlay = LoadImage(png);
+                if (icon == 0 || overlay == 0)
+                {
+                    Trace.TraceWarning("[Dock] Cannot load the application icon or its status layer.");
+                    return false;
+                }
+                if (description is not null)
+                    SendVoid(overlay, GetSelector("setAccessibilityDescription:"),
+                        SendString(GetClass("NSString"), GetSelector("stringWithUTF8String:"), description));
+
+                var size = GetSize(tile, GetSelector("size"));
+                content = ImageView(icon, size);
+                var badge = ImageView(overlay, size);
+                if (content == 0 || badge == 0)
+                {
+                    Trace.TraceWarning("[Dock] Cannot create the Dock tile views.");
+                    return false;
+                }
+                SendVoid(content, GetSelector("addSubview:"), badge);
+            }
+
+            // The tile retains the view hierarchy. Passing nil restores the original, system-drawn tile.
+            SendVoid(tile, GetSelector("setContentView:"), content);
+            SendVoid(tile, GetSelector("display"));
+            return true;
+        }
+        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Trace.TraceWarning("[Dock] Cannot update the status: {0}", error.Message);
+            return false;
+        }
+    }
+
+    private static nint ImageView(nint image, NSSize size)
+    {
+        var view = MsgSend(GetClass("NSImageView"), GetSelector("imageViewWithImage:"), image);
+        SetSize(view, GetSelector("setFrameSize:"), size);
+        SendVoid(view, GetSelector("setAutoresizingMask:"), 2 | 16); // NSViewWidthSizable | NSViewHeightSizable
+        SendVoid(view, GetSelector("setImageScaling:"), 3); // NSImageScaleProportionallyUpOrDown
+        return view;
+    }
+
+    private static nint LoadImage(byte[] bytes)
+    {
+        var handle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+        try
+        {
+            var data = MsgSendData(GetClass("NSData"), GetSelector("dataWithBytes:length:"),
+                handle.AddrOfPinnedObject(), (nuint)bytes.Length);
+            if (data == 0)
+                return 0;
+            var image = MsgSend(MsgSend(GetClass("NSImage"), GetSelector("alloc")), GetSelector("initWithData:"), data);
+            return MsgSend(image, GetSelector("autorelease"));
         }
         finally
         {

@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "id": "youtube",
+  "name": "YouTube",
+  "origin": "https://www.youtube.com",
+  "path": "/robots.txt",
+  "icon": "video",
+  "operations": {
+    "videos": {
+      "type": "query",
+      "description": "The latest videos of a channel, newest first. A job sees each new one.",
+      "input": { "channel": { "type": "string", "required": true, "description": "Its handle, such as @mkbhd, or its address. search shows handles" } },
+      "output": {
+        "type": "collection",
+        "fields": {
+          "title": { "type": "string" },
+          "channel": { "type": "string" },
+          "published": { "type": "datetime" },
+          "description": { "type": "string", "description": "Its beginning. read has all of it" }
+        }
+      },
+      "watch": ["created"]
+    },
+    "search": {
+      "type": "query",
+      "description": "Videos YouTube finds, best match first.",
+      "input": { "query": { "type": "string", "required": true } },
+      "output": {
+        "type": "collection",
+        "fields": {
+          "title": { "type": "string" },
+          "channel": { "type": "string" },
+          "handle": { "type": "string" },
+          "published": { "type": "string", "description": "How long ago" },
+          "length": { "type": "string" },
+          "views": { "type": "string" }
+        }
+      }
+    },
+    "read": {
+      "type": "query",
+      "description": "A video's full description, without playing it. It has no transcript.",
+      "input": { "video": { "type": "string", "required": true, "description": "key from videos or search, or the part of its address after v=" } },
+      "output": {
+        "type": "object",
+        "fields": { "title": { "type": "string" }, "channel": { "type": "string" }, "published": { "type": "datetime" }, "description": { "type": "string" } }
+      }
+    }
+  }
+}

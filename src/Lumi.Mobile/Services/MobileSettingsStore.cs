@@ -18,8 +18,15 @@ public interface IMobileSettingsStore
         Save(settings);
         return Task.CompletedTask;
     }
+
+    /// <summary>Where this device can keep its copy of the PC's chats; null where it can't.</summary>
+    IPhoneCopyStore? PhoneCopyStore => null;
+
+    /// <summary>Where this device keeps the last screen and drafts; null where it can't.</summary>
+    internal IMobileResumeStore? ResumeStore => this as IMobileResumeStore;
 }
 
+/// <summary>Remembers the screen, reading position and drafts of a pairing between launches.</summary>
 internal interface IMobileResumeStore
 {
     MobileResumeState? LoadResume(string pairingToken);
@@ -38,7 +45,13 @@ internal sealed record MobileResumeState(
     Dictionary<Guid, string>? RecoveryDrafts = null,
     Dictionary<Guid, RemoteChatReference[]>? DraftChatReferences = null);
 
-internal sealed record MobileResumePosition(int EndMessageIndex, bool WasLatestWindow, double Offset);
+/// <summary>
+/// Where the user was reading: <paramref name="PastMessage"/> below the top of the turn that starts with
+/// <paramref name="MessageId"/>. <paramref name="Offset"/> counts from the transcript's top and is only near it. It
+/// serves a page that no longer has the message, and what earlier versions saved.
+/// </summary>
+internal sealed record MobileResumePosition(
+    int EndMessageIndex, bool WasLatestWindow, double Offset, string? MessageId = null, double PastMessage = 0);
 
 /// <summary>
 /// A queued message's Edit that holds the phone's copy until the PC confirms taking the message out,
@@ -56,6 +69,21 @@ internal sealed record MobileResumeQueuedEdit(
 /// <summary>What the phone remembers between launches.</summary>
 public sealed class MobileConnectionSettings
 {
+    /// <summary>The computers this phone is paired with but not using. The one in use is in the fields below.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<RememberedComputer>? OtherComputers { get; set; }
+    /// <summary>Older phones saved only whether to look on Wi-Fi.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DiscoverOnLocalNetwork
+    {
+        get => DiscoveryNetwork == RemoteNetwork.LocalNetwork;
+        set => DiscoveryNetwork = value ? RemoteNetwork.LocalNetwork : RemoteNetwork.Tailscale;
+    }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public RemoteNetwork DiscoveryNetwork { get; set; }
+    /// <summary>The computer in use, whatever its address becomes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? HostId { get; set; }
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public string BaseUrl { get; set; } = "";
@@ -89,6 +117,8 @@ public sealed class MobileConnectionSettings
     /// <summary>Docked sidebar collapsed on a tablet or unfolded foldable.</summary>
     public bool IsSidebarCollapsed { get; set; }
 
+    public bool ChatListGroupByStatus { get; set; }
+
     /// <summary>The PC may notify this phone while the user is away from it. Off until the user turns it on.</summary>
     public bool NotificationsEnabled { get; set; }
 
@@ -97,6 +127,24 @@ public sealed class MobileConnectionSettings
 
     /// <summary>The Home Screen suggestion was answered; Settings can still open it again.</summary>
     public bool WebAppInstallPromptAnswered { get; set; }
+
+    /// <summary>The user agreed to keep a copy of their chats on this device. Off until they do.</summary>
+    public bool KeepsChats { get; set; }
+
+    /// <summary>The user answered the offer to keep chats on this device, either way; it is not offered again.</summary>
+    public bool KeepChatsPromptAnswered { get; set; }
+
+    /// <summary>The credential of every computer this device is paired with, in use or not.</summary>
+    internal IEnumerable<string> PairingTokens =>
+        (OtherComputers ?? []).Select(static computer => computer.Token).Prepend(Token).Where(static token => token.Length > 0);
+}
+
+public sealed class RememberedComputer
+{
+    public Guid? HostId { get; set; }
+    public string BaseUrl { get; set; } = "";
+    public string HostName { get; set; } = "";
+    public string Token { get; set; } = "";
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
@@ -105,24 +153,28 @@ public sealed class MobileConnectionSettings
 internal sealed partial class MobileSettingsJsonContext : JsonSerializerContext;
 
 /// <summary>
-/// Tiny JSON store under the platform app-data folder. Deliberately mirrors Lumi desktop's
-/// "one small JSON file, no database" convention.
+/// What the Android app and the simulator remember, under the platform app-data folder: a small JSON file for the
+/// connections and settings, one per computer for its screen and drafts, and a folder for the copies of their chats.
 /// </summary>
-public sealed class MobileSettingsStore : IMobileSettingsStore
+public sealed class MobileSettingsStore : IMobileSettingsStore, IMobileResumeStore
 {
+    private readonly string _root;
     private readonly string _path;
 
     public MobileSettingsStore(string? directory = null)
     {
-        var root = directory
-                   ?? Environment.GetEnvironmentVariable("LUMI_MOBILE_DATA_DIR")
-                   ?? Path.Combine(
-                       Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                       "LumiMobile");
+        _root = directory
+                ?? Environment.GetEnvironmentVariable("LUMI_MOBILE_DATA_DIR")
+                ?? Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "LumiMobile");
 
-        Directory.CreateDirectory(root);
-        _path = Path.Combine(root, "connection.json");
+        Directory.CreateDirectory(_root);
+        _path = Path.Combine(_root, "connection.json");
+        PhoneCopyStore = new FilePhoneCopyStore(Path.Combine(_root, "chats"));
     }
+
+    public IPhoneCopyStore? PhoneCopyStore { get; }
 
     public MobileConnectionSettings Load()
     {
@@ -150,13 +202,71 @@ public sealed class MobileSettingsStore : IMobileSettingsStore
     {
         try
         {
-            File.WriteAllText(
-                _path,
-                JsonSerializer.Serialize(settings, MobileSettingsJsonContext.Default.MobileConnectionSettings));
+            SaveConnection(settings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             Trace.TraceWarning($"[Mobile] Could not save settings: {ex.Message}");
+        }
+    }
+
+    internal void SaveConnection(MobileConnectionSettings settings)
+    {
+        var temporary = _path + ".new";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(settings, MobileSettingsJsonContext.Default.MobileConnectionSettings));
+        File.Move(temporary, _path, overwrite: true);
+        DeleteResumesOfEndedPairings(settings);
+    }
+
+    private static string ResumeNameOf(string pairingToken) => $"resume-{PhoneCopy.ScopeOf(pairingToken)}.json";
+
+    /// <summary>The screen and drafts of a computer leave with its pairing.</summary>
+    private void DeleteResumesOfEndedPairings(MobileConnectionSettings settings)
+    {
+        var kept = settings.PairingTokens.Select(ResumeNameOf).ToHashSet();
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(_root, "resume*"))
+                if (!kept.Contains(Path.GetFileName(file)))
+                    File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"[Mobile] Could not remove a computer's last screen and drafts: {ex.Message}");
+        }
+    }
+
+    MobileResumeState? IMobileResumeStore.LoadResume(string pairingToken)
+    {
+        try
+        {
+            var path = Path.Combine(_root, ResumeNameOf(pairingToken));
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize(File.ReadAllText(path), MobileSettingsJsonContext.Default.MobileResumeState)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"[Mobile] Could not read the last screen and drafts: {ex.Message}");
+            return null;
+        }
+    }
+
+    bool IMobileResumeStore.SaveResume(string pairingToken, MobileResumeState state)
+    {
+        try
+        {
+            // Saved while the user types: a write cut short must not take the draft with it.
+            var path = Path.Combine(_root, ResumeNameOf(pairingToken));
+            var partial = path + ".partial";
+            File.WriteAllText(partial, JsonSerializer.Serialize(state, MobileSettingsJsonContext.Default.MobileResumeState));
+            File.Move(partial, path, overwrite: true);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Trace.TraceWarning($"[Mobile] Could not keep the last screen and drafts: {ex.Message}");
+            return false;
         }
     }
 

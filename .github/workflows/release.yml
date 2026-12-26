@@ -8,7 +8,7 @@
 #
 #   Channel     Platform                       Installer produced by Velopack
 #   --------    ---------------------------    ------------------------------------------
-#   win         Windows x64                    Lumi-win-Setup.exe (+ delta nupkg)
+#   win         Windows x64                    Lumi-win-Setup.exe
 #   win-arm64   Windows ARM64                  Lumi-win-arm64-Setup.exe (+ delta nupkg)
 #   linux       Linux x64                      Lumi.AppImage
 #   linux-arm64 Linux ARM64                    Lumi-linux-arm64.AppImage
@@ -68,6 +68,11 @@ on:
         required: false
         default: false
         type: boolean
+      target_ref:
+        description: 'Optional commit SHA or branch to build and tag (defaults to the dispatched ref)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   id-token: write
@@ -80,6 +85,7 @@ jobs:
       version: ${{ steps.validate.outputs.version }}
       base_version: ${{ steps.validate.outputs.base_version }}
       android_version_code: ${{ steps.validate.outputs.android_version_code }}
+      release_sha: ${{ steps.validate.outputs.release_sha }}
     steps:
       - name: Validate release inputs
         id: validate
@@ -89,6 +95,10 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           DRY_RUN: ${{ inputs.dry_run }}
           RELEASE_REF: ${{ github.ref }}
+          TARGET_REF: ${{ inputs.target_ref }}
+          DEFAULT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           if [[ "$PRERELEASE" == "true" ]]; then
@@ -106,6 +116,19 @@ jobs:
             echo "::error::Production releases must be dispatched from main."
             exit 1
           fi
+          release_sha="$DEFAULT_SHA"
+          if [[ -n "$TARGET_REF" ]]; then
+            if [[ ! "$TARGET_REF" =~ ^[A-Za-z0-9._/-]+$ || "$TARGET_REF" == *".."* ]]; then
+              echo "::error::Invalid target_ref: $TARGET_REF"
+              exit 1
+            fi
+            release_sha="$(gh api "repos/$GH_REPO/commits/$TARGET_REF" --jq .sha)"
+            if [[ ! "$release_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::Could not resolve target_ref '$TARGET_REF' to a commit SHA."
+              exit 1
+            fi
+          fi
+          echo "Release commit SHA: $release_sha"
           base_version="${REQUESTED_VERSION%%-*}"
           IFS='.' read -r major minor patch <<< "$base_version"
           android_code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
@@ -116,6 +139,7 @@ jobs:
           echo "version=$REQUESTED_VERSION" >> "$GITHUB_OUTPUT"
           echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
           echo "android_version_code=$android_code" >> "$GITHUB_OUTPUT"
+          echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
 
   extended-ui-qa:
     name: Extended UI QA
@@ -125,6 +149,7 @@ jobs:
     uses: ./.github/workflows/browser-native-validation.yml
     with:
       concurrency_group: release-ui-${{ github.run_id }}
+      ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
 
   # The Avalonia PWA is platform-neutral. Build it once so every desktop package contains
   # byte-for-byte identical web assets matched to this release commit.
@@ -138,6 +163,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 11
@@ -225,7 +251,7 @@ jobs:
       - name: Upload release PWA artifact
         uses: actions/upload-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: BrowserPublish\wwwroot
           if-no-files-found: error
           retention-days: 7
@@ -243,6 +269,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RELEASE_VERSION: ${{ needs.validate_release_inputs.outputs.version }}
+      RELEASE_SHA: ${{ needs.validate_release_inputs.outputs.release_sha }}
       PRERELEASE: ${{ inputs.prerelease }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -255,7 +282,7 @@ jobs:
             EXTRA_ARGS+=(--prerelease)
           fi
           gh release create "v$RELEASE_VERSION" \
-            --target "$GITHUB_SHA" \
+            --target "$RELEASE_SHA" \
             --title "Lumi v$RELEASE_VERSION" \
             --notes "" \
             --draft \
@@ -283,6 +310,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       # Velopack's vpk CLI is multi-targeted; its tool host selects the net9.0 build when a
@@ -310,20 +338,31 @@ jobs:
       - name: Add PWA to Windows publish
         uses: actions/download-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: publish\remote-web
 
-      - name: Verify bundled PWA
+      - name: Verify Windows publish
         shell: pwsh
         run: |
+          $native = "publish\runtimes\${{ matrix.rid }}\native"
+          $platform = "${{ matrix.rid }}".Replace('win-', 'win32-')
           $required = @(
             "publish\remote-web\index.html",
             "publish\remote-web\android.html",
-            "publish\remote-web\_framework\dotnet.js"
+            "publish\remote-web\_framework\dotnet.js",
+            "$native\copilot.exe",
+            "$native\runtime.node",
+            "$native\copilot-launcher.exe",
+            "$native\copilot-sdk\index.js",
+            "$native\copilot-sdk\extension.js",
+            "$native\ripgrep\bin\$platform\rg.exe",
+            "$native\tgrep\bin\$platform\tgrep.exe",
+            "publish\runtimes\${{ matrix.rid }}\whisper.dll",
+            "publish\SDL2.dll"
           )
-          $missing = $required | Where-Object { -not (Test-Path $_) }
+          $missing = $required | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) }
           if ($missing) {
-            throw "Windows publish is missing PWA assets: $($missing -join ', ')"
+            throw "Windows publish is missing required assets: $($missing -join ', ')"
           }
 
       - name: Azure login
@@ -366,6 +405,10 @@ jobs:
           }
           & vpk @vpkArgs
         continue-on-error: true
+
+      - name: Check Windows delta compatibility
+        shell: pwsh
+        run: ./.github/scripts/Set-VelopackDeltaMode.ps1 -PublishDirectory publish -PackageRoot lib/app
 
       - name: Pack Velopack release
         run: >
@@ -426,6 +469,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 11
@@ -614,6 +658,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 9 (runtime for the Velopack vpk CLI)
@@ -648,15 +693,23 @@ jobs:
       - name: Add PWA to Linux publish
         uses: actions/download-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: publish-linux/remote-web
 
-      - name: Verify bundled PWA
+      - name: Verify Linux publish
         run: |
           set -euo pipefail
           test -f publish-linux/remote-web/index.html
           test -f publish-linux/remote-web/android.html
           test -f publish-linux/remote-web/_framework/dotnet.js
+          test -f publish-linux/libSDL2-2.0.so
+          test -f "publish-linux/runtimes/${{ matrix.rid }}/libwhisper.so"
+          native="publish-linux/runtimes/${{ matrix.rid }}/native"
+          test -f "$native/runtime.node"
+          test -f "$native/copilot-sdk/index.js"
+          test -f "$native/copilot-sdk/extension.js"
+          chmod +x "$native/copilot" "$native/copilot-launcher" \
+            "$native/ripgrep/bin/${{ matrix.rid }}/rg" "$native/tgrep/bin/${{ matrix.rid }}/tgrep"
 
       - name: Download previous release (for delta generation)
         run: |
@@ -740,6 +793,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: ${{ needs.validate_release_inputs.outputs.release_sha }}
           submodules: recursive
 
       - name: Setup .NET 9 (runtime for the Velopack vpk CLI)
@@ -836,15 +890,25 @@ jobs:
       - name: Add PWA to macOS publish
         uses: actions/download-artifact@v4
         with:
-          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ github.sha }}
+          name: release-pwa-${{ needs.validate_release_inputs.outputs.version }}-${{ needs.validate_release_inputs.outputs.release_sha }}
           path: publish-${{ matrix.rid }}/remote-web
 
-      - name: Verify bundled PWA
+      - name: Verify macOS publish
         run: |
           set -euo pipefail
-          test -f "publish-${{ matrix.rid }}/remote-web/index.html"
-          test -f "publish-${{ matrix.rid }}/remote-web/android.html"
-          test -f "publish-${{ matrix.rid }}/remote-web/_framework/dotnet.js"
+          rid="${{ matrix.rid }}"
+          test -f "publish-$rid/remote-web/index.html"
+          test -f "publish-$rid/remote-web/android.html"
+          test -f "publish-$rid/remote-web/_framework/dotnet.js"
+          test -f "publish-$rid/libSDL2-2.0.dylib"
+          test -f "publish-$rid/runtimes/macos-${rid#osx-}/libwhisper.dylib"
+          native="publish-$rid/runtimes/$rid/native"
+          platform="darwin-${rid#osx-}"
+          test -f "$native/runtime.node"
+          test -f "$native/copilot-sdk/index.js"
+          test -f "$native/copilot-sdk/extension.js"
+          chmod +x "$native/copilot" "$native/copilot-launcher" \
+            "$native/ripgrep/bin/$platform/rg" "$native/tgrep/bin/$platform/tgrep"
 
       - name: Download previous release (for delta generation)
         run: |
@@ -858,6 +922,10 @@ jobs:
             --channel "${{ matrix.rid }}" \
             "${PRE_ARGS[@]}"
         continue-on-error: true
+
+      - name: Check macOS delta compatibility
+        shell: pwsh
+        run: ./.github/scripts/Set-VelopackDeltaMode.ps1 -PublishDirectory publish-${{ matrix.rid }} -PackageRoot lib/app/Contents/MacOS
 
       - name: Pack Velopack release (${{ matrix.rid }})
         env:

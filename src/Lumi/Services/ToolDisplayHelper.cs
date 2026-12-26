@@ -43,6 +43,19 @@ public static partial class ToolDisplayHelper
         => string.Equals(toolName, "task", StringComparison.Ordinal)
            || toolName?.StartsWith("agent:", StringComparison.Ordinal) == true;
 
+    /// <summary>
+    /// A step an agent took. It is part of the agent's run. A file it edits or announces, and what it asks the user, joins
+    /// the turn's own.
+    /// </summary>
+    internal static bool IsAgentStep(ChatMessage message) =>
+        message is { Role: "tool", ParentToolCallId.Length: > 0, ToolName: { } tool }
+        && tool is not ("announce_file" or "ask_question" or "ask_input" or WorkspaceFileChangedToolName)
+        && !IsFileEditTool(tool);
+
+    /// <summary>An agent that isn't done yet. What it writes and thinks grows in its message until then.</summary>
+    internal static bool IsAgentAtWork(ChatMessage message) =>
+        message.ToolStatus == "InProgress" && IsSubagentTool(message.ToolName);
+
     public static string GetToolGlyph(string toolName) => toolName switch
     {
         "powershell" or "run_in_terminal" or "bash" or "shell" => "⌨",
@@ -51,7 +64,7 @@ public static partial class ToolDisplayHelper
         "view" or "read_file" or "read" => "📄",
         "browser" or "browser_navigate" or "browser_do" or "browser_look" or "browser_find" or "browser_js"
             or BrowserOpenToolName or BrowserLookToolName or BrowserFindToolName or BrowserDoToolName or BrowserJsToolName
-            or BrowserTabsToolName => "🌐",
+            or BrowserTabsToolName or "read_source" or "act_on_source" or "manage_sources" => "🌐",
         BrowserScreenshotToolName => "📷",
         ImageGenerationToolName => "🎨",
         "web_search" or "search" => "🔎",
@@ -63,6 +76,8 @@ public static partial class ToolDisplayHelper
         "manage_skills" => "⚡",
         "manage_lumis" => "✦",
         "manage_mcps" => "🔌",
+        "manage_plugins" => "🧩",
+        "manage_settings" => "⚙",
         "manage_memories" => "🧠",
         "manage_current_chat" => "💬",
         "manage_chats" => "🗂",
@@ -93,7 +108,7 @@ public static partial class ToolDisplayHelper
         ImageGenerationToolName => TranscriptIcons.Image,
         "browser" or "browser_navigate" or "browser_do" or "browser_look" or "browser_find" or "browser_js"
             or BrowserOpenToolName or BrowserLookToolName or BrowserFindToolName or BrowserDoToolName or BrowserJsToolName
-            or BrowserTabsToolName => TranscriptIcons.Web,
+            or BrowserTabsToolName or "read_source" or "act_on_source" or "manage_sources" => TranscriptIcons.Web,
         "web_fetch" or "lumi_fetch" or "explain_code" => TranscriptIcons.Page,
         "ui_inspect" or "ui_do" or "ui_find" or "ui_click" or "ui_type" or "ui_read" or "ui_click_at" or "ui_list_windows"
             or "ui_press_keys" => TranscriptIcons.Desktop,
@@ -101,7 +116,8 @@ public static partial class ToolDisplayHelper
         "fetch_skill" or "skill" or "manage_skills" => TranscriptIcons.Skill,
         "manage_projects" => TranscriptIcons.Project,
         "manage_lumis" => TranscriptIcons.Agent,
-        "manage_mcps" => TranscriptIcons.Connector,
+        "manage_mcps" or "manage_plugins" => TranscriptIcons.Connector,
+        "manage_settings" => TranscriptIcons.Edit,
         "manage_current_chat" or "search_chats" or "read_chat" => TranscriptIcons.Chat,
         "manage_chats" => TranscriptIcons.Chats,
         "generate_tests" => TranscriptIcons.Test,
@@ -158,6 +174,8 @@ public static partial class ToolDisplayHelper
                 var query = ExtractJsonField(argsJson, "query");
                 return (Loc.Tool_SearchingWeb, query);
             }
+            case "read_source" or "act_on_source" or "manage_sources":
+                return (FormatToolStatusName(toolName, argsJson), null);
             case "view":
             {
                 var path = ExtractJsonField(argsJson, "path");
@@ -243,6 +261,20 @@ public static partial class ToolDisplayHelper
                 return (Loc.Tool_ManagingAgents, ExtractJsonField(argsJson, "action"));
             case "manage_mcps":
                 return (Loc.Tool_ManagingConnectors, ExtractJsonField(argsJson, "action"));
+            case "manage_plugins":
+            case "manage_settings":
+            {
+                var settings = toolName == "manage_settings";
+                var action = ExtractJsonField(argsJson, "action");
+                var target = settings ? ExtractJsonField(argsJson, "key")
+                    : ExtractJsonField(argsJson, "identifier") ?? ExtractJsonField(argsJson, "query");
+                if (settings && string.Equals(action?.Trim(), "set", StringComparison.OrdinalIgnoreCase)
+                    && ExtractJsonField(argsJson, "value") is { } value)
+                    target = $"{target} = {value}";
+                var info = string.IsNullOrWhiteSpace(target) ? action
+                    : string.IsNullOrWhiteSpace(action) ? target : $"{action}: {target}";
+                return (settings ? Loc.Tool_ManagingSettings : Loc.Tool_ManagingPlugins, info);
+            }
             case "manage_memories":
                 return (Loc.Tool_ManagingMemories, ExtractJsonField(argsJson, "action"));
             case "manage_current_chat":

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Lumi.Models;
@@ -10,6 +11,36 @@ namespace Lumi.Tests;
 [Collection("Headless UI")]
 public sealed class WindowMaterialsTests
 {
+    [Theory]
+    [InlineData("qualcomm(r) adreno(tm) x1-85 gpu", 0)]
+    [InlineData("Qualcomm (R) Adreno (TM) X2-90 GPU", 0)]
+    [InlineData("Qualcomm(R) Adreno(TM) 741", 0)]
+    [InlineData("Qualcomm(R) Adreno(TM) 680", 1)]
+    [InlineData("Qualcomm(R) Adreno(TM) GPU", 1)]
+    public void WindowsArm64_UsesOnlyKnownSnapdragonXModelsInsteadOfWarp(string gpu, int expected)
+    {
+        var select = Program.WindowsOptions(Architecture.Arm64).GraphicsAdapterSelectionCallback;
+        Assert.NotNull(select);
+        Assert.Equal(expected, select([
+            new() { Description = gpu },
+            new() { Description = "microsoft basic render driver" },
+        ]));
+    }
+
+    [Fact]
+    public void WindowsArm64_PreservesHardwareOrderButDefersWarp()
+    {
+        var select = Program.WindowsOptions(Architecture.Arm64).GraphicsAdapterSelectionCallback;
+        Assert.NotNull(select);
+        Assert.Equal(1, select([new() { Description = "Microsoft Basic Render Driver" }, new() { Description = "Adreno X1-45" }]));
+        Assert.Equal(0, select([new() { Description = "Virtual GPU" }, new() { Description = "Adreno X1-45" }]));
+        Assert.Equal(0, select([new() { Description = "Adreno 680" }]));
+    }
+
+    [Fact]
+    public void WindowsX64_LeavesAdapterSelectionToAvalonia() =>
+        Assert.Null(Program.WindowsOptions(Architecture.X64).GraphicsAdapterSelectionCallback);
+
     [Fact]
     public void AutomaticMacMaterialRequestsTheSupportedNativeVibrancyMode()
     {

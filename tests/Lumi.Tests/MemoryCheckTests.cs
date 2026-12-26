@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using Lumi.MemoryDiagnostics;
 using Xunit;
 
@@ -367,6 +369,97 @@ public sealed class MemoryCheckTests
         Assert.Equal(6, document.RootElement.GetProperty("Phases").GetArrayLength());
         Assert.Equal("copilot.exe", document.RootElement.GetProperty("Phases")[0].GetProperty("Samples")[0]
             .GetProperty("Processes")[1].GetProperty("Name").GetString());
+    }
+
+    [Fact]
+    public void ProcessProbeSkipsOlderOrphanSharingReusedParentPidBeforeOpening()
+    {
+        var snapshot = new MemoryProcessProbe.ProcessSnapshotEntry[]
+        {
+            new(2040, 100, 1_000, "Lumi.exe"),
+            // Older boot-time SYSTEM/PPL process whose dead parent PID was later recycled for Lumi.
+            new(716, 2040, 100, "services.exe"),
+            new(3050, 2040, 1_050, "copilot.exe"),
+        };
+        var probedPids = new List<int>();
+
+        var samples = MemoryProcessProbe.CaptureFromSnapshot(2040, snapshot, pid =>
+        {
+            probedPids.Add(pid);
+            return pid switch
+            {
+                2040 => new(new(1_000, 100_000_000, 150_000_000, 120_000_000), 0, null),
+                3050 => new(new(1_050, 40_000_000, 60_000_000, 50_000_000), 0, null),
+                _ => new(null, 5, "Cannot measure owned process"),
+            };
+        });
+
+        Assert.Equal([2040, 3050], probedPids);
+        Assert.Equal([2040, 3050], samples.Select(sample => sample.ProcessId));
+    }
+
+    [Fact]
+    public void ProcessProbeStillFailsWhenGenuineOwnedChildCannotBeOpened()
+    {
+        var snapshot = new MemoryProcessProbe.ProcessSnapshotEntry[]
+        {
+            new(2040, 100, 1_000, "Lumi.exe"),
+            new(3050, 2040, 1_050, "copilot.exe"),
+        };
+
+        var error = Assert.Throws<Win32Exception>(() => MemoryProcessProbe.CaptureFromSnapshot(2040, snapshot, pid =>
+            pid == 2040
+                ? new(new(1_000, 100_000_000, 150_000_000, 120_000_000), 0, null)
+                : new(null, 5, "Cannot measure owned process")));
+
+        Assert.Equal(5, error.NativeErrorCode);
+    }
+
+    [Fact]
+    public void ProcessProbeSkipsTransientChildThatExitedBeforeOpen()
+    {
+        var snapshot = new MemoryProcessProbe.ProcessSnapshotEntry[]
+        {
+            new(2040, 100, 1_000, "Lumi.exe"),
+            new(3050, 2040, 1_050, "conhost.exe"),
+        };
+
+        var samples = MemoryProcessProbe.CaptureFromSnapshot(2040, snapshot, pid =>
+            pid == 2040
+                ? new(new(1_000, 100_000_000, 150_000_000, 120_000_000), 0, null)
+                : new(null, 87, "Cannot measure owned process"));
+
+        Assert.Equal([2040], samples.Select(sample => sample.ProcessId));
+    }
+
+    [Fact]
+    public void ProcessProbeCapturesLiveProcessAndDirectChildOnWindows()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        using var child = Process.Start(new ProcessStartInfo
+        {
+            FileName = "cmd.exe",
+            Arguments = "/c ping -n 6 127.0.0.1 >nul",
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        try
+        {
+            var samples = MemoryProcessProbe.Capture(Environment.ProcessId);
+            var selfSample = Assert.Single(samples, sample => sample.ProcessId == Environment.ProcessId);
+            var childSample = Assert.Single(samples, sample => sample.ProcessId == child.Id);
+            Assert.True(selfSample.PrivateWorkingSetBytes > 0);
+            Assert.True(childSample.PrivateBytes > 0);
+            Assert.Equal(Environment.ProcessId, childSample.ParentProcessId);
+        }
+        finally
+        {
+            if (!child.HasExited)
+                child.Kill(entireProcessTree: true);
+            child.WaitForExit(5000);
+        }
     }
 
     internal static MemoryCheckReport Complete(int ramMiB = 200, int privateMiB = 400, int managedMiB = 100, int retained = 0, int? processId = null, bool fast = false, bool ci = false,

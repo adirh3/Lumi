@@ -145,7 +145,7 @@ internal static class TranscriptRailMarks
                 Receipt(receipt.Title, receipt.Summary, message.Timestamp));
         }
 
-        if (message.ToolName == "ask_question")
+        if (TranscriptBuilder.IsQuestionCard(message))
         {
             var question = TranscriptBuilder.ReadStoredQuestion(message);
             return new StoredInputMark(message.StorageSeq, QuestionItem.StableIdFor(question.Id),

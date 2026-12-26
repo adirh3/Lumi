@@ -2,15 +2,22 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.Remote;
 using Lumi.ViewModels;
 using Lumi.Views;
+using Lumi.Views.Controls;
 using Microsoft.Copilot;
 using Microsoft.Extensions.AI;
 using StrataTheme.Controls;
@@ -22,6 +29,97 @@ namespace Lumi.Tests;
 public sealed class AttentionInboxTests
 {
     private const string Form = """{"id":"trip","title":"Trip preferences","fields":[{"id":"city","label":"City","required":true}]}""";
+
+    [Fact]
+    public Task ShellIconStaysPlainWhileLumiWorksAndPublishesOnlySettledChanges() => Run(async () =>
+    {
+        var chat = new Chat { IsRunning = true, IsSessionActive = true };
+        var store = new DataStore(Data(chat));
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        var shown = new List<TaskbarStatus>();
+        using var observer = new TaskbarStatusObserver(main, status => { shown.Add(status); return true; });
+        await Settle();
+        Assert.Empty(shown);
+
+        chat.IsRunning = chat.IsSessionActive = false;
+        chat.HasUnreadMessages = true;
+        await Settle();
+        Assert.Equal("1", Assert.Single(shown).Badge);
+        chat.Title = "An updated title";
+        await Settle();
+        Assert.Single(shown);
+
+        main.MarkAllChatsReadCommand.Execute(null);
+        await Settle();
+        Assert.Equal(default, shown[1]);
+        chat.HasUnreadMessages = true;
+        observer.Dispose();
+        await Settle();
+        Assert.Equal(2, shown.Count);
+    });
+
+    [Fact]
+    public Task AppIconFollowsAChatStartedInASecondaryWindowAfterThatWindowCloses() => Run(async () =>
+    {
+        var store = new DataStore(Data());
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        var app = new App();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        typeof(App).GetField("_mainViewModel", flags)!.SetValue(app, main);
+        var status = default(TaskbarStatus);
+        using var observer = new TaskbarStatusObserver(main, value => { status = value; return true; });
+        using var other = Main(store, registry, sessions);
+        var window = (MainWindow)typeof(App).GetMethod("CreateWindow", flags)!.Invoke(app, [other, false])!;
+        window.Show();
+        await Settle();
+        var chat = new Chat();
+        try
+        {
+            store.Data.Chats.Add(chat);
+            other.ChatVM.RaiseChatUpdatedForTest();
+            chat.IsRunning = true;
+            await Settle();
+            Assert.Equal(default, status);
+        }
+        finally { window.Close(); }
+
+        chat.IsRunning = false;
+        chat.HasUnreadMessages = true;
+        await Settle();
+        Assert.Equal("1", status.Badge);
+    });
+
+    [Fact]
+    public Task TaskbarCountsChatsThatNeedTheUserBeforeNewReplies() => Run(async () =>
+    {
+        var question = new Chat { Title = "Question" };
+        var reply = new Chat { Title = "Reply" };
+        var anotherReply = new Chat { Title = "Another reply" };
+        var store = new DataStore(Data(question, reply, anotherReply));
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        var owner = await sessions.AcquireChatAsync(question);
+        Assert.Equal(default, main.TaskbarStatus);
+
+        question.IsRunning = true;
+        var waiting = Ask(owner, question, "Which option?");
+        await Settle();
+        reply.HasUnreadMessages = anotherReply.HasUnreadMessages = true;
+        Assert.Equal((true, "1"), (main.TaskbarStatus.NeedsYou, main.TaskbarStatus.Badge));
+
+        owner.SubmitQuestionAnswer(Assert.Single(main.AttentionInbox.Requests).RequestId, "Yes");
+        await waiting;
+        await Settle();
+        Assert.Equal((false, "2"), (main.TaskbarStatus.NeedsYou, main.TaskbarStatus.Badge));
+        main.MarkAllChatsReadCommand.Execute(null);
+        Assert.Equal(default, main.TaskbarStatus);
+        sessions.Release(owner);
+    });
 
     [Fact]
     public Task CombinedListPrioritizesRequestsDeduplicatesUnreadAndRestoresTheDraftAndProject() => Run(async () =>
@@ -51,6 +149,15 @@ public sealed class AttentionInboxTests
         Assert.False(main.NotificationChats[1].NeedsInput);
         Assert.Equal("Which option?", main.NotificationChats[0].Ask);
         Assert.Equal(2, main.UnreadChatCount);
+        // The phone's bell isn't limited by its page, or by the project selected on the PC.
+        var phone = RemoteProjector.BuildChatPage(store, main, 0, 1, null, null);
+        Assert.True(phone.HasMore);
+        Assert.NotNull(phone.Inbox);
+        Assert.Equal((1, 2), (phone.Inbox.WaitingCount, phone.Inbox.TotalCount));
+        Assert.Equal([pending.Id, unread.Id], phone.Inbox.Chats.Select(chat => chat.ChatId));
+        Assert.Equal("Which option?", phone.Inbox.Chats[0].Meta);
+        Assert.Null(RemoteProjector.BuildChatPage(store, main, 1, 1, null, null).Inbox);
+        Assert.Null(RemoteProjector.BuildChatPage(store, main, 0, 1, null, otherProject.Id).Inbox);
         var request = main.NotificationChats[0];
         await main.OpenUnreadChatCommand.ExecuteAsync(request);
         await Settle();
@@ -76,7 +183,7 @@ public sealed class AttentionInboxTests
     [Theory]
     [InlineData("en")]
     [InlineData("he")]
-    public Task ExistingUnreadSlotHasOneToggleAndOneListAndAnswersStayInTheChat(string language) => Run(async () =>
+    public Task BellOpensOneListBesideTheSidebarAndAnswersStayInTheChat(string language) => Run(async () =>
     {
         Loc.Load(language);
         var pending = new Chat { Title = "Pending question" };
@@ -90,32 +197,51 @@ public sealed class AttentionInboxTests
         var owner = await sessions.AcquireChatAsync(pending);
         var waiting = Ask(owner, pending, "Keep every project visible?");
         await Settle();
-        var window = new MainWindow { DataContext = main, Width = 1100, Height = 850 };
+        var window = new MainWindow
+        {
+            DataContext = main, Width = 1100, Height = 850,
+            FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
         window.Show();
         try
         {
             await Settle();
             window.UpdateLayout();
-            var root = window.FindControl<Border>("UnreadInboxRoot")!;
+            var host = window.FindControl<SidebarCard>("UnreadRevealHost")!;
             var toggle = window.FindControl<Button>("UnreadInboxToggle")!;
+            var summary = Part<TextBlock>(window, "UnreadSummaryLabel");
+            var chats = window.FindControl<ScrollViewer>("ChatListScroller")!;
+            var before = chats.TranslatePoint(default, window);
             Assert.True(toggle.IsEffectivelyVisible);
-            Assert.Contains("unread-toggle", toggle.Classes);
-            Assert.True(Application.Current!.TryGetResource("Brush.Surface0", window.ActualThemeVariant, out var surface));
-            Assert.Equal(surface, toggle.Background);
+            Assert.Equal(Loc.Get("NeedsYou_CountOne"), summary.Text);
+            Assert.Equal(summary.Text, main.TaskbarStatus.Description);
+            Assert.Contains(Loc.Get("NeedsYou_Unread", 1), AutomationProperties.GetName(toggle));
             Assert.Null(window.FindControl<Control>("NeedsYouToggle"));
             Assert.Null(window.FindControl<Control>("PageAttention"));
             Assert.Null(window.FindControl<Control>("NextPendingInputButton"));
             Assert.Null(window.FindControl<Control>("RailChatNeedsYouMarker"));
-            toggle.Command!.Execute(null);
+            new ButtonAutomationPeer(toggle).Invoke();
             await Settle();
             window.UpdateLayout();
-            var list = Assert.Single(root.GetVisualDescendants().OfType<ItemsControl>());
+            Assert.True(host.IsEffectivelyVisible);
+            Assert.Equal(before, chats.TranslatePoint(default, window));
+            var sidebar = window.FindControl<Border>("SidebarBorder")!;
+            var anchor = host.TranslatePoint(default, sidebar)!.Value;
+            Assert.True(anchor.X >= sidebar.Bounds.Width);
+            Assert.True(Assert.Single(host.GetVisualDescendants().OfType<StrataBackdropBlur>()).BlurRadius > 0);
+            var list = Assert.Single(host.GetVisualDescendants().OfType<ItemsControl>());
             Assert.Equal("NotificationList", list.Name);
             Assert.Same(main.NotificationChats, list.ItemsSource);
             Assert.True(main.NotificationChats[0].NeedsInput);
-            await main.OpenUnreadChatCommand.ExecuteAsync(main.NotificationChats[0]);
+            var first = list.GetVisualDescendants().OfType<Button>().First();
+            var point = first.TranslatePoint(new Point(first.Bounds.Width / 2, first.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            if (main.OpenUnreadChatCommand.ExecutionTask is { } opening)
+                await opening;
             await Settle();
             window.UpdateLayout();
+            Assert.False(host.IsVisible);
             Assert.Equal(0, main.SelectedNavIndex);
             Assert.Equal(pending.Id, main.ActiveChatId);
             Assert.True(main.HasPendingNotifications);
@@ -128,8 +254,109 @@ public sealed class AttentionInboxTests
             Assert.False(main.HasPendingNotifications);
             Assert.True(main.HasUnreadChats);
             Assert.Equal("Unread reply", Assert.Single(main.NotificationChats).Title);
+            Assert.Equal(Loc.Get("NeedsYou_Unread", 1), summary.Text);
+            Assert.Equal(summary.Text, main.TaskbarStatus.Description);
         }
         finally { window.Close(); Loc.Load("en"); sessions.Release(owner); }
+    });
+
+    [Theory]
+    [InlineData("en", "2 active · 1 paused")]
+    [InlineData("he", "2 פעילים · 1 מושהים")]
+    public Task BellCountsPauseTargetsAndOffersKeyboardActionsEvenWithoutNotifications(
+        string language, string expectedSummary) => Run(async () =>
+    {
+        Loc.Load(language);
+        var running = new Chat { IsRunning = true, IsSessionActive = true };
+        var background = new Chat { IsSessionActive = true, ProjectId = Guid.NewGuid() };
+        var paused = new Chat { IsPaused = true };
+        var idle = new Chat();
+        var data = Data(running, background, paused, idle);
+        data.Settings.Language = language;
+        data.Settings.SidebarWidth = 240;
+        using var main = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+            startBackgroundJobs: false, initializeCopilotOnStartup: false);
+        var window = new MainWindow
+        {
+            DataContext = main, Width = 900, Height = 800,
+            FlowDirection = Loc.IsRightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight
+        };
+        window.Show();
+        try
+        {
+            await Settle();
+            var bell = window.FindControl<Button>("UnreadInboxToggle")!;
+            var count = Part<TextBlock>(window, "NotificationActivityCount");
+            var pause = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("InboxPauseAllButton")!;
+            var resume = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("InboxResumeAllButton")!;
+            Assert.True(count.IsEffectivelyVisible);
+            Assert.Equal("2", count.Text);
+            Assert.False(Part<Border>(window, "NotificationStatusDot").IsEffectivelyVisible);
+            Assert.Contains(expectedSummary, AutomationProperties.GetHelpText(bell));
+            Assert.True(bell.Focus(NavigationMethod.Tab));
+            new ButtonAutomationPeer(bell).Invoke();
+            await Settle();
+            Assert.False(window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
+            Assert.Equal(Loc.Get("Chat_PauseAll"), AutomationProperties.GetName(pause));
+            Assert.Equal(Loc.Get("Chat_ResumeAll"), AutomationProperties.GetName(resume));
+            Assert.Equal("2", window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("InboxPauseAllCount")!.Text);
+            var pausedCount = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("InboxResumeAllCount")!;
+            Assert.Equal("1", pausedCount.Text);
+            Assert.True(resume.IsEffectivelyVisible);
+            var splitWidth = resume.Bounds.Width;
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Same(pause, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await Settle();
+            Assert.True(running.IsPaused && background.IsPaused);
+            Assert.False(idle.IsPaused);
+            Assert.False(pause.IsEffectivelyVisible);
+            Assert.True(resume.Bounds.Width > splitWidth);
+            Assert.Equal("3", count.Text);
+            Assert.Equal("3", pausedCount.Text);
+
+            Assert.Same(bell, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.Same(resume, window.FocusManager?.GetFocusedElement());
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await main.ResumeAllChatsCommand.ExecutionTask!;
+            await Settle();
+            Assert.Same(bell, window.FocusManager?.GetFocusedElement());
+            Assert.False(running.IsPaused || background.IsPaused || paused.IsPaused);
+            running.IsRunning = running.IsSessionActive = background.IsSessionActive = false;
+            await Settle();
+            Assert.False(count.IsEffectivelyVisible);
+            Assert.False(pause.IsEffectivelyVisible || resume.IsEffectivelyVisible);
+            Assert.True(window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationEmpty")!.IsEffectivelyVisible);
+        }
+        finally { window.Close(); Loc.Load("en"); }
+    });
+
+    [Fact]
+    public Task BellAndPhoneTrackTheFirstSendInAnotherWindowBeforeItIsSaved() => Run(async () =>
+    {
+        var store = new DataStore(Data());
+        using var registry = new ChatSurfaceRegistry();
+        using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+        using var main = Main(store, registry, sessions);
+        using var other = Main(store, registry, sessions);
+        var chat = new Chat { Title = "Second window" };
+        store.Data.Chats.Add(chat);
+        other.ChatVM.CurrentChat = chat;
+        other.ChatVM.RaiseChatUpdatedForTest();
+        chat.IsRunning = true;
+        chat.IsSessionActive = true;
+        await Settle();
+
+        RemoteChatInbox Inbox() => RemoteProjector.BuildChatPage(store, main, 0, 1, null, null).Inbox!;
+        Assert.Equal(1, other.RunningChatCount);
+        Assert.Equal(1, main.RunningChatCount);
+        Assert.Equal(1, Inbox().RunningCount);
+        await main.PauseAllChatsCommand.ExecuteAsync(null);
+        Assert.True(chat.IsPaused);
+        Assert.Equal(1, other.PausedChatCount);
+        Assert.Equal(1, Inbox().PausedCount);
+        Assert.Null(main.ActiveChatId);
     });
 
     [Fact]
@@ -193,11 +420,16 @@ public sealed class AttentionInboxTests
         Assert.Equal(approval.RequestedAt, anotherWindow.NotificationChats[1].PendingRequest!.RequestedAt);
         Assert.Equal(approval.Title, request.Ask);
         Assert.DoesNotContain("git status", request.Ask);
+        var badges = new List<string?>();
+        using var icon = new TaskbarStatusObserver(main, status => { badges.Add(status.Badge); return true; });
         await main.OpenUnreadChatCommand.ExecuteAsync(request);
+        await Settle();
         Assert.Equal(0, decisions);
         Assert.True(approval.IsPending);
         Assert.Equal(2, main.NotificationChats.Count);
         await approval.DenyCommand.ExecuteAsync(null);
+        await Settle();
+        Assert.Equal(["2", "1"], badges);
         Assert.Equal(1, decisions);
         Assert.Single(main.NotificationChats);
         Assert.Single(anotherWindow.NotificationChats);
@@ -245,6 +477,7 @@ public sealed class AttentionInboxTests
         await Settle();
         Assert.Equal(totalUnread, main.UnreadChatCount);
         Assert.Equal(8, main.NotificationChats.Count);
+        Assert.Equal(totalUnread > 9 ? "9+" : "9", main.TaskbarStatus.Badge);
         Assert.Equal(chats[0].Id, main.NotificationChats[0].Chat.Id);
         Assert.DoesNotContain(main.NotificationChats, entry => entry.StartsUnreadSection);
         Assert.Equal(Loc.Get("Unread_MoreChats", totalUnread - 8), main.UnreadOverflowText);
@@ -338,21 +571,23 @@ public sealed class AttentionInboxTests
         {
             await Settle();
             window.UpdateLayout();
-            var root = window.FindControl<Border>("UnreadInboxRoot")!;
             var toggle = window.FindControl<Button>("UnreadInboxToggle")!;
-            Assert.Equal(pending || unread, root.IsEffectivelyVisible);
-            Assert.True(Application.Current!.TryGetResource("Brush.Surface0", window.ActualThemeVariant, out var surface));
-            Assert.Equal(surface, toggle.Background);
+            var dot = Part<Border>(window, "NotificationStatusDot");
+            Assert.True(toggle.IsEffectivelyVisible);
+            Assert.Equal(pending || unread, dot.IsEffectivelyVisible);
+            toggle.Command!.Execute(null);
+            await Settle();
+            window.UpdateLayout();
+            var empty = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationEmpty")!;
+            Assert.Equal(!pending && !unread, empty.IsEffectivelyVisible);
+            Assert.Equal(Loc.Get("SettingsGroup_Notifications"), window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<TextBlock>("NotificationTitle")!.Text);
+            Assert.Equal(unread, window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<Button>("MarkAllReadButton")!.IsEffectivelyVisible);
             if (pending || unread)
             {
-                var dot = window.FindControl<Border>("NotificationStatusDot")!;
-                Assert.True(Application.Current.TryGetResource(pending ? "Brush.NeedsYou" : "Brush.AccentDefault",
+                Assert.True(Application.Current!.TryGetResource(pending ? "Brush.NeedsYou" : "Brush.AccentDefault",
                     window.ActualThemeVariant, out var expectedDot));
                 Assert.Equal(expectedDot, dot.Background);
-                toggle.Command!.Execute(null);
-                await Settle();
-                window.UpdateLayout();
-                var list = window.FindControl<ItemsControl>("NotificationList")!;
+                var list = window.FindControl<InboxPanel>("UnreadPanel")!.FindControl<ItemsControl>("NotificationList")!;
                 var scroller = list.FindAncestorOfType<ScrollViewer>()!;
                 var rows = list.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "NotificationRow").ToArray();
                 Assert.Equal((pending ? 3 : 0) + (unread ? 1 : 0), rows.Length);
@@ -373,6 +608,12 @@ public sealed class AttentionInboxTests
                 Assert.Equal(pending && unread ? 1 : 0, list.GetVisualDescendants().OfType<Border>()
                     .Count(border => border.Name == "NotificationSectionDivider" && border.IsEffectivelyVisible));
             }
+            else
+            {
+                Assert.Equal(language == "en" ? "You’re all caught up." : "אין התראות חדשות.", empty.Text);
+            }
+            Assert.True(window.FindControl<Button>("SidebarNewChatButton")!.Focus(NavigationMethod.Tab));
+            Assert.False(main.IsUnreadPanelOpen);
         }
         finally
         {
@@ -496,4 +737,8 @@ public sealed class AttentionInboxTests
         }, CancellationToken.None);
         failure?.Throw();
     }
+
+    /// <summary>A part of a control the window shows, by name.</summary>
+    private static T Part<T>(Window window, string name) where T : Control =>
+        window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 }

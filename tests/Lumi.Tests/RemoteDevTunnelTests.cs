@@ -134,6 +134,7 @@ public sealed class RemoteDevTunnelTests
             steps.Add(arguments[0]);
             return Task.FromResult(arguments[0] switch
             {
+                "show" => throw new RemoteDevTunnelCliException("Expired", canRetry: false),
                 "list" => """{"tunnels":[]}""",
                 "create" => JsonSerializer.Serialize(new { tunnel = new { tunnelId = route } }),
                 "access" => """{"accessControlEntries":[]}""",
@@ -177,9 +178,9 @@ public sealed class RemoteDevTunnelTests
             calls.Add(args);
             return Task.FromResult(args[0] switch
             {
-                "list" => exists
-                    ? $$"""{"tunnels":[{"tunnelId":"{{route}}","description":"Lumi private web app"}]}"""
-                    : """{"tunnels":[]}""",
+                "show" when exists => JsonSerializer.Serialize(new { tunnel = new { tunnelId = route, description = RemoteDevTunnelHost.TunnelDescription } }),
+                "show" => throw new RemoteDevTunnelCliException("Expired", canRetry: false),
+                "list" => """{"tunnels":[]}""",
                 "create" => JsonSerializer.Serialize(new { tunnel = new { tunnelId = route } }),
                 "access" => """{"accessControlEntries":[]}""",
                 "port" when args[1] == "list" => exists
@@ -195,6 +196,7 @@ public sealed class RemoteDevTunnelTests
         Assert.Equal(route, actual);
         Assert.Equal([route], persisted);
         Assert.DoesNotContain(calls, args => args[0] == "delete");
+        Assert.Equal(exists ? 0 : 1, calls.Count(args => args[0] == "list"));
         Assert.Equal(exists ? 0 : 1, calls.Count(args => args[0] == "create"));
         Assert.Contains(calls, args =>
             args[0] == "port" && args[1] == (exists ? "update" : "create")
@@ -204,6 +206,20 @@ public sealed class RemoteDevTunnelTests
         Assert.True(calls.Count(args => args[0] == "access" && !args.Contains("-p")) >= 1);
         Assert.DoesNotContain(calls.SelectMany(args => args), arg =>
             arg is "--allow-anonymous" or "--access-token");
+    }
+
+    [Theory]
+    [InlineData("lumi-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.uks1", "Lumi private web app")]
+    [InlineData("lumi-0123456789abcdef0123456789abcdef.uks1", "Other app")]
+    public async Task ADirectLookupMustStillBeThisProfilesLumiTunnel(string tunnelId, string description)
+    {
+        const string route = "lumi-0123456789abcdef0123456789abcdef.uks1";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RemoteDevTunnelHost.PrepareProfileTunnelAsync(
+            route, 47654, (args, _) =>
+            {
+                Assert.Equal(["show", route, "--json"], args);
+                return Task.FromResult(JsonSerializer.Serialize(new { tunnel = new { tunnelId, description } }));
+            }, (_, _) => throw new Xunit.Sdk.XunitException("Must not save this route."), default));
     }
 
     [Theory]
@@ -221,8 +237,8 @@ public sealed class RemoteDevTunnelTests
                     : """{"accessControlEntries":[]}""");
             if (args[0] == "port" && args[1] != "list")
                 mutatedPort = true;
-            return Task.FromResult(args[0] == "list"
-                ? $$"""{"tunnels":[{"tunnelId":"{{route}}","description":"Lumi private web app"}]}"""
+            return Task.FromResult(args[0] == "show"
+                ? JsonSerializer.Serialize(new { tunnel = new { tunnelId = route, description = RemoteDevTunnelHost.TunnelDescription } })
                 : """{"ports":[{"portNumber":47654,"protocol":"http"}]}""");
         }
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -860,7 +876,7 @@ public sealed class RemoteDevTunnelTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         using var listener = new RemoteHttpListener(
             (context, token) => context.WriteTextAsync("lumi-private-relay-fixture", token));
-        listener.Start(0, loopbackOnly: true);
+        listener.StartOnLocalhost(0);
         var requested = RemoteDevTunnelHost.CreateProfileTunnelId();
         string? ownedRoute = null;
         string? previousOrigin = null;
@@ -1091,11 +1107,56 @@ public sealed class RemoteDevTunnelTests
     }
 
     [Fact]
+    public async Task TunnelCannotShareLocalhostWithAnotherLumiInstance()
+    {
+        if (!Socket.OSSupportsIPv6)
+            return;
+
+        // A running older desktop listens on both families without exclusive binding.
+        using var desktop = new TcpListener(IPAddress.IPv6Any, 0);
+        desktop.Server.DualMode = true;
+        desktop.Start();
+        var port = ((IPEndPoint)desktop.LocalEndpoint).Port;
+        using var tunnel = new RemoteHttpListener(
+            (context, token) => context.WriteTextAsync("test-profile", token));
+        Assert.Throws<SocketException>(() => tunnel.StartOnLocalhost(port));
+
+        // This is the retry used for a new setup whose default port was occupied.
+        tunnel.StartOnLocalhost(0);
+        Assert.NotEqual(port, tunnel.Port);
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        Assert.Equal("test-profile", await http.GetStringAsync($"http://localhost:{tunnel.Port}/", timeout.Token));
+    }
+
+    [Fact]
+    public void AnotherProgramOnIpv6LocalhostStopsTheTunnelButNotTheLocalApi()
+    {
+        if (!Socket.OSSupportsIPv6)
+            return;
+
+        using var other = new TcpListener(IPAddress.IPv6Loopback, 0);
+        other.Start();
+        var port = ((IPEndPoint)other.LocalEndpoint).Port;
+        using var tunnel = new RemoteHttpListener(
+            (context, token) => context.WriteTextAsync("test-profile", token));
+        Assert.Throws<SocketException>(() => tunnel.StartOnLocalhost(port));
+
+        // The tunnel let go of 127.0.0.1, which is all the local API asks for.
+        using (var localApi = new RemoteHttpListener((context, token) => context.WriteTextAsync("api", token)))
+            localApi.Start(port, loopbackOnly: true);
+
+        other.Stop();
+        tunnel.StartOnLocalhost(port);
+        Assert.Equal(port, tunnel.Port);
+    }
+
+    [Fact]
     public async Task TunnelListenerBindsOnlyLoopbackAndStillServesHttp()
     {
         using var listener = new RemoteHttpListener(
             (context, token) => context.WriteTextAsync("private-loopback", token));
-        listener.Start(0, loopbackOnly: true);
+        listener.StartOnLocalhost(0);
         var socket = Assert.IsType<TcpListener>(
             typeof(RemoteHttpListener).GetField("_listener", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(listener));
@@ -1105,6 +1166,9 @@ public sealed class RemoteDevTunnelTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         Assert.Equal("private-loopback",
             await http.GetStringAsync($"http://127.0.0.1:{listener.Port}/", timeout.Token));
+        if (Socket.OSSupportsIPv6)
+            Assert.Equal("private-loopback",
+                await http.GetStringAsync($"http://[::1]:{listener.Port}/", timeout.Token));
     }
 
     [Theory]

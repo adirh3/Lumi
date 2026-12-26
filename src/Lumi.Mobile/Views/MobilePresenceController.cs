@@ -8,6 +8,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
+using Lumi.Services;
 using StrataTheme.Animation;
 using StrataTheme.Controls;
 
@@ -109,7 +110,7 @@ internal sealed class MobilePresenceController : IDisposable
 
     private bool CanAnimate => _shell is { IsChatPage: true } shell
                                && _presence.IsVisible
-                               && !shell.IsNavigationCoveringContent && !shell.Chat.IsGitChangesOpen
+                               && !shell.IsNavigationCoveringContent
                                && !shell.IsFilePreviewCoveringChat && !shell.IsPaneMoving
                                && _host.IsEffectivelyVisible && !LifecycleOpacityPulse.GetIsPaused(_host);
 
@@ -248,8 +249,8 @@ internal sealed class MobilePresenceController : IDisposable
                 // waiting on the user rather than the other way round.
                 Sync();
                 break;
-            case TerminalItemViewModel:
-            case ToolGroupItemViewModel:
+            case StepCardViewModel { IconKey: TranscriptIcons.Edit or TranscriptIcons.Create }
+                or WorkGroupViewModel { IconKey: TranscriptIcons.Edit or TranscriptIcons.Create }:
                 Pulse(PresencePulse.Edit);
                 break;
             case ErrorItemViewModel:
@@ -262,7 +263,7 @@ internal sealed class MobilePresenceController : IDisposable
 
     private void OnTranscriptItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (sender is QuestionItemViewModel && e.PropertyName == nameof(QuestionItemViewModel.IsAnswered))
+        if (sender is QuestionItemViewModel && e.PropertyName == nameof(QuestionItemViewModel.IsPending))
             Sync();
     }
 
@@ -286,8 +287,7 @@ internal sealed class MobilePresenceController : IDisposable
             or nameof(MobileChatViewModel.IsStreaming)
             or nameof(MobileChatViewModel.HasChat)
             or nameof(MobileChatViewModel.IsEmpty)
-            or nameof(MobileChatViewModel.ErrorText)
-            or nameof(MobileChatViewModel.IsGitChangesOpen))
+            or nameof(MobileChatViewModel.ErrorText))
         {
             Sync();
         }
@@ -304,7 +304,7 @@ internal sealed class MobilePresenceController : IDisposable
                             && chat.Turns
                                 .SelectMany(turn => turn.Items)
                                 .OfType<QuestionItemViewModel>()
-                                .Any(question => !question.IsAnswered);
+                                .Any(question => question.IsPending);
 
         var state = !shell.IsLive ? PresenceState.Dormant
             : _attentionPending ? PresenceState.Attention
@@ -384,9 +384,12 @@ internal sealed class MobilePresenceController : IDisposable
         {
             // On the welcome the field gathers behind Lumi's mark and the greeting, wherever the
             // room between the bars puts them.
-            target = (_shell?.IsWelcomeVisible == true
-                ? TryGetControlFocus("WelcomeHero", 0.5, 0.30, 0.62)
-                : null) ?? GreetingFocus;
+            target = (_shell switch
+            {
+                { IsWelcomeVisible: true, IsDesktopHub: true } => TryGetDesktopWelcomeFocus(),
+                { IsWelcomeVisible: true } => TryGetControlFocus("WelcomeHero", 0.5, 0.30, 0.62),
+                _ => null
+            }) ?? GreetingFocus;
         }
         else if (working)
         {
@@ -409,6 +412,18 @@ internal sealed class MobilePresenceController : IDisposable
             return;
 
         _presence.FocusPoint = target;
+    }
+
+    /// <summary>
+    /// In a desktop's window, where its own new chats have it: gathered toward the starters, still washing up over
+    /// Lumi's mark.
+    /// </summary>
+    private Point? TryGetDesktopWelcomeFocus()
+    {
+        var mark = TryGetControlFocus("WelcomeOrb", 0.5, 0, 1);
+        var starters = TryGetControlFocus("WelcomeSuggestions", 0.5, 0, 1);
+        var focus = mark is { } m && starters is { } s ? m * 0.4 + s * 0.6 : starters ?? mark;
+        return focus is { } at ? at.WithY(Math.Clamp(at.Y, 0.30, 0.74)) : null;
     }
 
     /// <summary>

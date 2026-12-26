@@ -56,6 +56,7 @@ internal sealed class ComposerPromptCompletion : IDisposable
         _nativeSuffixFits = nativeSuffixFits;
         _ghostLayer = new Canvas
         {
+            IsVisible = false,
             IsHitTestVisible = false,
             ClipToBounds = true,
             FlowDirection = FlowDirection.LeftToRight
@@ -63,26 +64,44 @@ internal sealed class ComposerPromptCompletion : IDisposable
         _suffix = new TextBlock
         {
             Name = "PromptCompletionGhost",
-            IsVisible = false,
             TextTrimming = TextTrimming.CharacterEllipsis,
             [!TextBlock.ForegroundProperty] = _ghostLayer.GetResourceObservable("Brush.TextTertiary").ToBinding(),
         };
         _ghostLayer.Children.Add(_suffix);
         if (touchAccept is null)
         {
+            var foreground = _ghostLayer.GetResourceObservable("Brush.TextSecondary");
             _tab = new Border
             {
                 Name = "PromptCompletionTab",
-                IsVisible = false,
-                Width = 34,
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(5, 1),
-                [!Border.BackgroundProperty] = _ghostLayer.GetResourceObservable("Brush.GlassWell").ToBinding(),
-                Child = new TextBlock
+                MinHeight = 20,
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(5, 1, 6, 1),
+                BorderThickness = new Thickness(1),
+                [!Border.BackgroundProperty] = _ghostLayer.GetResourceObservable("Brush.PickerTile").ToBinding(),
+                [!Border.BorderBrushProperty] = _ghostLayer.GetResourceObservable("Brush.PickerTileBorder").ToBinding(),
+                Child = new StackPanel
                 {
-                    Text = "\u21e5 Tab",
-                    FontSize = 10,
-                    [!TextBlock.ForegroundProperty] = _ghostLayer.GetResourceObservable("Brush.TextSecondary").ToBinding(),
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 3,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        new StrataLineIcon
+                        {
+                            Data = StreamGeometry.Parse("M3 12h13 M10 6l6 6-6 6 M21 5v14"),
+                            Width = 13, Height = 13, StrokeThickness = 2,
+                            [!StrataLineIcon.ForegroundProperty] = foreground.ToBinding(),
+                        },
+                        new TextBlock
+                        {
+                            Text = "Tab",
+                            FontSize = 11,
+                            FontWeight = FontWeight.SemiBold,
+                            VerticalAlignment = VerticalAlignment.Center,
+                            [!TextBlock.ForegroundProperty] = foreground.ToBinding(),
+                        }
+                    },
                 },
             };
             _ghostLayer.Children.Add(_tab);
@@ -278,17 +297,17 @@ internal sealed class ComposerPromptCompletion : IDisposable
             Accept();
     }
 
-    private bool CanAccept() => _completion is not null && (_touchAccept?.IsHitTestVisible ?? _suffix.IsVisible)
+    private bool CanAccept() => _completion is not null && (_touchAccept?.IsHitTestVisible ?? _ghostLayer.IsVisible)
         && string.Equals(ReadPrefix(), _prefix, StringComparison.Ordinal);
 
     private void Accept()
     {
-        if (_completion is not { } completion)
+        if (_completion is not { } completion || _prefix is not { } prefix)
             return;
 
         Show(null);
-        _prefix = completion;
-        _composer.SetCurrentValue(StrataChatComposer.PromptTextProperty, completion);
+        _prefix = string.Concat(prefix, completion.AsSpan(prefix.Length));
+        _composer.SetCurrentValue(StrataChatComposer.PromptTextProperty, _prefix);
         _composer.FocusInputAtEnd();
     }
 
@@ -376,8 +395,10 @@ internal sealed class ComposerPromptCompletion : IDisposable
         var edge = rtl ? Math.Min(inputOrigin.X, inputEnd.X) + input.Padding.Left
             : Math.Max(inputOrigin.X, inputEnd.X) - input.Padding.Right;
         const double caretGap = 1;
+        const double tabGap = 8;
         var available = (rtl ? position.X - edge : edge - position.X) - caretGap;
-        var tabSpace = _tab is null ? 0 : _tab.Width + 8;
+        _tab?.Measure(Size.Infinity);
+        var tabSpace = _tab is null ? 0 : _tab.DesiredSize.Width + tabGap;
         if (position.Y < inputOrigin.Y || position.Y + caret.Height > inputOrigin.Y + input.Bounds.Height
             || available - tabSpace < 24)
         {
@@ -391,7 +412,6 @@ internal sealed class ComposerPromptCompletion : IDisposable
         _suffix.FontStyle = input.FontStyle;
         _suffix.FlowDirection = input.FlowDirection;
         SetGhostVisible(true);
-        _tab?.Measure(Size.Infinity);
         _suffix.MaxWidth = available - tabSpace;
         _suffix.Measure(Size.Infinity);
         var left = rtl ? position.X - caretGap - _suffix.DesiredSize.Width : position.X + caretGap;
@@ -399,17 +419,16 @@ internal sealed class ComposerPromptCompletion : IDisposable
         Canvas.SetTop(_suffix, position.Y + (caret.Height - _suffix.DesiredSize.Height) / 2);
         if (_tab is { } tab)
         {
-            Canvas.SetLeft(tab, rtl ? left - tabSpace : left + _suffix.DesiredSize.Width + 8);
+            Canvas.SetLeft(tab, rtl ? left - tabSpace : left + _suffix.DesiredSize.Width + tabGap);
             Canvas.SetTop(tab, position.Y + (caret.Height - tab.DesiredSize.Height) / 2);
         }
     }
 
     private void SetGhostVisible(bool visible)
     {
-        _suffix.IsVisible = visible;
+        // Hide the layer, not the keycap: it must still measure at its natural width before showing.
+        _ghostLayer.IsVisible = visible;
         SetTouchAcceptVisible(visible);
-        if (_tab is not null)
-            _tab.IsVisible = visible;
     }
 
     private void SetTouchAcceptVisible(bool visible)

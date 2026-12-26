@@ -38,6 +38,14 @@ public class ToolDisplayHelperTests
         Assert.Equal(toolName, ToolDisplayHelper.ToRuntimeToolName(toolName));
     }
 
+    [Theory]
+    [InlineData("read_source", """{"provider":"hacker-news","operation":"search","args":{"query":"from:private@example.com"}}""", "Checking Hacker news")]
+    [InlineData("read_source", """{"provider":"whatsapp","operation":"messages","args":{"chat":"private"}}""", "Checking WhatsApp")]
+    [InlineData("act_on_source", """{"provider":"gmail","operation":"draft_reply","args":{"body":"private"}}""", "Gmail · Draft reply")]
+    [InlineData("manage_sources", """{"action":"create"}""", "Manage sources")]
+    public void SourceTools_NameTheSiteButNeverWhatWasAskedOfIt(string toolName, string args, string expected)
+        => Assert.Equal((expected, null), ToolDisplayHelper.GetFriendlyToolDisplay(toolName, null, args));
+
     [Fact]
     public void DesktopBatch_UsesLocalizedDisplayAndKeepsDetailsExpandable()
     {

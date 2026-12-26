@@ -141,6 +141,11 @@ const notify = callback => (...args) => {
 };
 
 async function start() {
+    // Keep the invitation only for this launch, even while the WebAssembly runtime downloads.
+    const invitedEntry = /^#lumi-pair=[0-9a-f]{64}$/i.test(location.hash) ? location.href : null;
+    if (invitedEntry)
+        history.replaceState(history.state, '', location.pathname + location.search);
+
     if (location.protocol === 'http:' && !window.isSecureContext && globalThis.crypto?.subtle === undefined) {
         const { installHttpDigest } = await import('./httpDigest.js');
         installHttpDigest(globalThis.crypto);
@@ -156,6 +161,7 @@ async function start() {
         checkAppUpdate,
         listenForNotificationClicks,
         openRecoveryChatList,
+        prepareAppCache,
         registerAppCache,
         reloadWebApp,
         retryAfterCrash,
@@ -187,13 +193,11 @@ async function start() {
     }
 
     const splash = document.querySelector('.lumi-splash');
+    document.documentElement.dataset.lumiRenderBoot = 'true';
     if (workerAssets) {
         window.addEventListener('lumi-render-worker-error', event => reportWorkerFailure(event.detail));
         window.addEventListener('lumi-render-worker-context-lost', () =>
             reportWorkerFailure(new Error('WebGL context lost.'), { contextLost: true }));
-        // Keep the composer inaccessible until the worker has a usable canvas and the browser bridges are wired.
-        splash.classList.remove('avalonia-splash');
-        document.documentElement.dataset.lumiRenderBoot = 'true';
         retryStartup = useCopyFreeRenderer;
         startupTimeout = setTimeout(() => reportWorkerFailure(new Error('Worker download timed out.')), 6 * 60_000);
     }
@@ -233,6 +237,8 @@ async function start() {
     const config = runtime.getConfig();
     const exports = await runtime.getAssemblyExports(config.mainAssemblyName);
     const interop = exports.Lumi.Mobile.Browser.BrowserInterop;
+    if (await globalThis.lumiGatewayLaunch?.() === 'navigating')
+        return;
 
     // Avalonia's storage module resolves managed exports when it loads, so the runtime must exist.
     try {
@@ -265,7 +271,7 @@ async function start() {
     configureMicrophone(notify(interop.MicrophoneAudio));
 
     try {
-        const exitCode = await runtime.runMain(config.mainAssemblyName, [globalThis.location.href, runtimeAssets.pathname]);
+        const exitCode = await runtime.runMain(config.mainAssemblyName, [invitedEntry ?? location.href, runtimeAssets.pathname]);
         if (exitCode) {
             console.error('[Lumi PWA] The app exited with code', exitCode);
             showRuntimeRecovery();
@@ -319,24 +325,35 @@ async function start() {
 
     configureViewportInsets(notify(interop.SetViewportInsets));
     if (workerAssets && !workerFailed) {
+        clearTimeout(startupTimeout);
         workerStarted = true;
         retryStartup = reloadWebApp;
-        let splashClosed = false;
-        const closeSplash = () => {
-            if (splashClosed || isRuntimeStopped())
-                return;
-            splashClosed = true;
-            delete document.documentElement.dataset.lumiRenderBoot;
-            splash.classList.add('splash-close');
-        };
-        if (!document.hidden && typeof window.requestAnimationFrame === 'function') {
-            window.requestAnimationFrame(() => window.requestAnimationFrame(closeSplash));
-            setTimeout(closeSplash, 250);
-        } else {
-            closeSplash();
+    }
+    // The DOM can paint many frames while the UI worker is still laying out its first one.
+    // Keep the splash and native input mutually exclusive, on both renderers.
+    if (!document.hidden) {
+        let timeout;
+        try {
+            await Promise.race([
+                interop.WaitForFirstFrame(),
+                new Promise(resolve => {
+                    timeout = setTimeout(() => {
+                        console.warn('[Lumi PWA] No frame confirmation; revealing the running app.');
+                        resolve();
+                    }, 5000);
+                })
+            ]);
+        } finally {
+            clearTimeout(timeout);
         }
     }
+    if (workerFailed || isRuntimeStopped())
+        return;
+    splash.classList.add('splash-close');
+    delete document.documentElement.dataset.lumiRenderBoot;
+
     // Install updates after startup, not alongside the runtime the user is waiting for.
+    prepareAppCache(!!workerAssets);
     void checkAppUpdate();
 }
 

@@ -22,10 +22,10 @@
     <Style Selector="Border.places-surface">
       <Setter Property="CornerRadius" Value="31" />
       <Setter Property="Padding" Value="4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.PlacesGlass}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.PlacesRim}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlass}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.Places}" />
     </Style>
     <!-- The floating glass's frost, clipped to the pill. It takes in what lies just around the pill too, as
          glass does, so rows crossing its rim blur into it smoothly instead of lighting the rim up. -->
@@ -45,10 +45,10 @@
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
     <Style Selector="Button.place">
-      <Setter Property="Height" Value="52" />
-      <Setter Property="MinHeight" Value="52" />
-      <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
-      <Setter Property="Padding" Value="13,0" />
+      <Setter Property="Height" Value="{DynamicResource Mobile.Place.Height}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Mobile.Place.Height}" />
+      <Setter Property="MinWidth" Value="{DynamicResource Mobile.Place.Width}" />
+      <Setter Property="Padding" Value="{DynamicResource Mobile.Place.Padding}" />
       <Setter Property="CornerRadius" Value="26" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
@@ -71,11 +71,11 @@
     </Style>
     <!-- As on the desktop, the places you are not in are quiet glyphs, and the open one takes the accent. -->
     <Style Selector="Button.place PathIcon">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
+      <Setter Property="Width" Value="{DynamicResource Mobile.Place.IconSize}" />
+      <Setter Property="Height" Value="{DynamicResource Mobile.Place.IconSize}" />
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-      <Setter Property="Opacity" Value="0.6" />
+      <Setter Property="Opacity" Value="0.8" />
       <Setter Property="Transitions">
         <Transitions>
           <BrushTransition Property="Foreground" Duration="0:0:0.24" Easing="CubicEaseOut" />
@@ -84,7 +84,26 @@
       </Setter>
     </Style>
     <Style Selector="Button.place:pressed PathIcon">
-      <Setter Property="Opacity" Value="0.75" />
+      <Setter Property="Opacity" Value="0.9" />
+    </Style>
+    <!-- Outlines for the places you are not in; the open one fills in. -->
+    <Style Selector="Button.place PathIcon.place-chats">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.ChatLine}" />
+    </Style>
+    <Style Selector="Button.place.active PathIcon.place-chats">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.Chat}" />
+    </Style>
+    <Style Selector="Button.place PathIcon.place-jobs">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.ClockLine}" />
+    </Style>
+    <Style Selector="Button.place.active PathIcon.place-jobs">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.Clock}" />
+    </Style>
+    <Style Selector="Button.place PathIcon.place-settings">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.GearLine}" />
+    </Style>
+    <Style Selector="Button.place.active PathIcon.place-settings">
+      <Setter Property="Data" Value="{DynamicResource Mobile.Icon.Gear}" />
     </Style>
     <Style Selector="Button.place.active PathIcon">
       <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
@@ -94,9 +113,9 @@
          layer's paint, which would show a brighter knob where it overlaps its track, so the group is dimmed
          by an opacity mask, which composites it as a single layer. -->
     <Style Selector="Button.place Panel.place-tune">
-      <Setter Property="Width" Value="22" />
-      <Setter Property="Height" Value="22" />
-      <Setter Property="OpacityMask" Value="#99FFFFFF" />
+      <Setter Property="Width" Value="{DynamicResource Mobile.Place.IconSize}" />
+      <Setter Property="Height" Value="{DynamicResource Mobile.Place.IconSize}" />
+      <Setter Property="OpacityMask" Value="#CCFFFFFF" />
       <Setter Property="Transitions">
         <Transitions>
           <BrushTransition Property="OpacityMask" Duration="0:0:0.24" Easing="CubicEaseOut" />
@@ -104,7 +123,7 @@
       </Setter>
     </Style>
     <Style Selector="Button.place:pressed Panel.place-tune">
-      <Setter Property="OpacityMask" Value="#BFFFFFFF" />
+      <Setter Property="OpacityMask" Value="#E6FFFFFF" />
     </Style>
     <Style Selector="Button.place.active Panel.place-tune">
       <Setter Property="OpacityMask" Value="#FFFFFFFF" />
@@ -115,7 +134,7 @@
     <!-- The open place's name, in the desktop's ink: PlacesBarView opens and closes the room for it and
          fades it as it moves. -->
     <Style Selector="Button.place TextBlock.place-label">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="FontSize" Value="{DynamicResource Mobile.Place.NameSize}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -139,13 +158,13 @@
     <Border x:Name="PlacesSurface" Classes="places-surface">
       <Panel x:Name="PlacesTrack">
         <Border x:Name="PlacesSelection" Classes="places-selection" />
-        <StackPanel x:Name="PlacesRow" Orientation="Horizontal" Spacing="2" UseLayoutRounding="True">
+        <StackPanel x:Name="PlacesRow" Orientation="Horizontal" Spacing="{DynamicResource Mobile.Place.Spacing}" UseLayoutRounding="True">
           <Button x:Name="PlacesChatsButton" Classes="place"
                   Classes.active="{Binding IsChatsPlace}"
                   AutomationProperties.Name="{loc:Str Chats}"
                   Command="{Binding SelectPlaceCommand}" CommandParameter="Chats">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{DynamicResource Mobile.Icon.Chat}" />
+              <PathIcon Classes="place-chats" />
               <Grid ColumnDefinitions="Auto" ClipToBounds="True">
                 <TextBlock Classes="place-label" Text="{loc:Str Chats}" />
               </Grid>
@@ -156,7 +175,7 @@
                   AutomationProperties.Name="{loc:Str Jobs}"
                   Command="{Binding SelectPlaceCommand}" CommandParameter="Jobs">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{DynamicResource Mobile.Icon.Clock}" />
+              <PathIcon Classes="place-jobs" />
               <Grid ColumnDefinitions="Auto" ClipToBounds="True">
                 <TextBlock Classes="place-label" Text="{loc:Str Jobs}" />
               </Grid>
@@ -182,7 +201,7 @@
                   AutomationProperties.Name="{loc:Str Settings}"
                   Command="{Binding SelectPlaceCommand}" CommandParameter="Settings">
             <StackPanel Orientation="Horizontal">
-              <PathIcon Data="{DynamicResource Mobile.Icon.Gear}" />
+              <PathIcon Classes="place-settings" />
               <Grid ColumnDefinitions="Auto" ClipToBounds="True">
                 <TextBlock Classes="place-label" Text="{loc:Str Settings}" />
               </Grid>

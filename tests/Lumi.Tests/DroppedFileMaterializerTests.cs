@@ -454,6 +454,7 @@ public sealed class DroppedFileMaterializerTests
         public string Name { get; init; } = "";
         public Uri Path { get; init; } = new("virtual-file:///file");
         public byte[] Content { get; init; } = [];
+        public Task<Stream>? DeferredRead { get; set; }
         public bool ThrowOnOpen { get; init; }
         public bool ThrowMidStream { get; init; }
         public bool Disposed { get; set; }
@@ -492,6 +493,7 @@ public sealed class DroppedFileMaterializerTests
                 "get_Name" => _state.Name,
                 "get_Path" => _state.Path,
                 "get_CanBookmark" => false,
+                "OpenReadAsync" when _state.DeferredRead is { } pending => pending,
                 "OpenReadAsync" => _state.ThrowOnOpen
                     ? Task.FromException<Stream>(new IOException("Simulated virtual stream failure."))
                     : _state.ThrowMidStream

@@ -14,6 +14,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -21,9 +22,11 @@ using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Sources;
 using Lumi.Services.Capabilities;
 using Lumi.Services.EmbeddedApps;
 using Lumi.Services.ImageGeneration;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -31,7 +34,7 @@ using RpcMcpServer = Microsoft.Copilot.Rpc.McpServer;
 
 namespace Lumi.ViewModels;
 
-public partial class ChatViewModel : ObservableObject, IDisposable
+public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 {
     // Agentic turns write many progress updates; 200 messages reach two earlier exchanges in 99% of real turns (40 did in 77%).
     private const int SuggestionEarlierMessagesScanned = 200;
@@ -259,7 +262,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         bool holdForSignIn,
         CancellationToken ct)
     {
-        var check = CheckMcpServerStatusAsync(session, chatId, configuredServers, usesProxy, holdForSignIn, ct);
+        var skip = new CancellationTokenSource();
+        var check = CheckMcpServerStatusAsync(session, chatId, configuredServers, usesProxy, holdForSignIn, skip.Token, ct);
+        _ = ShowMcpStartupActionAsync(session, chatId, check, skip, ct);
         return HasRemoteMcpServers(configuredServers) ? check : Task.CompletedTask;
     }
 
@@ -271,12 +276,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// within milliseconds of the event, and reading the list can't miss an event fired before we
     /// subscribed or misread two events raised in the same millisecond.
     /// </summary>
-    private async Task CheckMcpServerStatusAsync(
+    /// <returns>True if the budget expired while the runtime might still be loading connectors.</returns>
+    private async Task<bool> CheckMcpServerStatusAsync(
         CopilotSession session,
         Guid chatId,
         IReadOnlyDictionary<string, McpServerConfig> configuredServers,
         bool usesProxy,
         bool holdForSignIn,
+        CancellationToken skip,
         CancellationToken ct)
     {
         var observedStatuses = _activeMcpStatuses.GetOrAdd(
@@ -295,7 +302,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         // The budget has to cap the whole check, not just the sleeps: a status handler can probe a failed
         // HTTP endpoint and ListAsync can stall, and this now runs before the user's first message.
-        using var settleCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var settleCts = CancellationTokenSource.CreateLinkedTokenSource(ct, skip);
         var settleBudget = ResolveMcpSettleBudget(usesProxy);
         settleCts.CancelAfter(settleBudget);
         var settleCt = settleCts.Token;
@@ -321,6 +328,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 foreach (var server in evaluation.ToHandle)
                 {
+                    settleCt.ThrowIfCancellationRequested();
                     var stopWaiting = await HandleMcpServerStatusAsync(
                         session, chatId, server.Name, server.Status, server.Error, settleCt).ConfigureAwait(false);
                     RecordMcpStatusHandlingResult(server, stopWaiting, handledStatuses, handedOff);
@@ -369,13 +377,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 }
                 else if (!evaluation.KeepWaiting)
                 {
-                    return;
+                    return false;
                 }
 
                 await Task.Delay(McpSettlePollInterval, settleCt).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && !skip.IsCancellationRequested)
         {
             var timedOutServers = GetUnsettledMcpServerNames(configuredServers.Keys, observedStatuses);
             Debug.WriteLine(
@@ -390,8 +398,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 foreach (var serverName in timedOutServers)
                 {
-                    if (observedStatuses.TryGetValue(serverName, out var latestStatus)
-                        && !IsMcpStatusSettling(latestStatus))
+                    if (IsMcpSkipped(chatId, serverName)
+                        || observedStatuses.TryGetValue(serverName, out var latestStatus) && !IsMcpStatusSettling(latestStatus))
                     {
                         continue;
                     }
@@ -407,6 +415,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                             ResolveMcpDefinition(chatId, serverName)));
                 }
             });
+            return true;
         }
         catch (OperationCanceledException)
         {
@@ -427,6 +436,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (signInWait is not null)
                 EndMcpSignInWait(chatId, signInWait);
         }
+        return false;
     }
 
     /// <summary>Shows that the chat's message is waiting for the user to sign in, with the way to skip it.</summary>
@@ -446,7 +456,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         runtime.StatusText = status;
         if (CurrentChat?.Id == chatId)
             StatusText = status;
-        ApplyMcpSignInWaitAction();
+        ApplyMcpWaitAction();
     }
 
     /// <summary>Ends a sign-in wait, putting back the status it replaced unless something newer took over.</summary>
@@ -465,20 +475,21 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     StatusText = previous;
             }
 
-            ApplyMcpSignInWaitAction();
+            ApplyMcpWaitAction();
         });
     }
 
-    /// <summary>Offers "Send without signing in" beside the typing indicator while the shown chat waits.</summary>
-    private void ApplyMcpSignInWaitAction()
+    private void ApplyMcpWaitAction()
     {
-        var offer = CurrentChat is { } chat
+        var signingIn = CurrentChat is { } chat
             && _mcpSignInWaits.TryGetValue(chat.Id, out var wait)
             && wait.StatusText is not null
             && !wait.IsSkipped;
-        _transcriptBuilder.SetTypingIndicatorAction(
-            offer ? Loc.Chat_SendWithoutSignIn : null,
-            offer ? SendWithoutSignInCommand : null);
+        if (signingIn)
+            _transcriptBuilder.SetTypingIndicatorAction(Loc.Chat_SendWithoutSignIn, SendWithoutSignInCommand);
+        else
+            _transcriptBuilder.SetTypingIndicatorAction(Loc.Chat_SkipRemainingConnectors, SkipConnectorStartupCommand);
+        OnPropertyChanged(nameof(SkipConnectorStartupCommand));
     }
 
     /// <summary>Sends the waiting message now, without the connector the user hasn't signed in to.</summary>
@@ -487,7 +498,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         if (CurrentChat is { } chat && _mcpSignInWaits.TryGetValue(chat.Id, out var wait))
             wait.Skip();
-        ApplyMcpSignInWaitAction();
+        ApplyMcpWaitAction();
     }
 
     /// <summary>
@@ -945,6 +956,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     /// abandonment path explicitly releases it so its MCP subprocesses are reaped.
     /// </summary>
     private readonly Dictionary<Guid, CopilotSession> _sessionsPendingResume = new();
+    /// <summary>Serializes reads and completion cleanup of <see cref="_sessionReleaseTasks"/> and <see cref="_mcpProxyReleaseTasks"/> without touching the UI dispatcher.</summary>
+    private readonly object _sessionReleaseGate = new();
     /// <summary>Tracks SDK session disposal in progress so resume waits until the prior handle is released.</summary>
     private readonly Dictionary<Guid, Task> _sessionReleaseTasks = new();
     /// <summary>Tracks proxy-backed releases until their child processes have fully retired.</summary>
@@ -1069,13 +1082,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string? _selectedModel;
     [ObservableProperty] private bool _isEditingMessage;
     [ObservableProperty] private string _editingMessageStatusText = "";
-    public string ComposerPlaceholder => IsEditingMessage || IsCompanionEditing
-        ? Loc.Get("Chat_EditPlaceholder")
-        : IsRecording ? Loc.Voice_Placeholder
-        : ShowPauseStatus ? Loc.Get("Chat_PausedPlaceholder")
-        : HasPendingComments && !IsCompanionChat ? Loc.Chat_CommentsPlaceholder
-        : HasPendingReply && !IsCompanionChat ? Loc.Chat_ReplyPlaceholder
-        : IsCompanionChat ? CompanionPlaceholder : Loc.Chat_Placeholder;
+    public string ComposerPlaceholder => IsRecording && !IsEditingMessage && !IsCompanionEditing ? Loc.Voice_Placeholder
+        : IsCompanionChat && !IsCompanionEditing && !ShowPauseStatus ? CompanionPlaceholder
+        : ComposerWords.Placeholder(IsEditingMessage || IsCompanionEditing, ShowPauseStatus, HasPendingComments, HasPendingReply);
 
     partial void OnIsBusyChanging(bool value)
     {
@@ -1113,18 +1122,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     public string ContextTokenLimitSourceDisplay => CurrentChat is not null && _runtimeStates.TryGetValue(CurrentChat.Id, out var runtime)
         ? runtime.ContextTokenLimitSource.ToString()
         : ContextTokenLimitSource.Unknown.ToString();
-    public int ContextUsagePercent
-        => CalculateBoundedContextUsagePercent(ContextCurrentTokens, ContextTokenLimit);
-    /// <summary>The context ring's arc: how much of the model's window the chat fills, in degrees.</summary>
-    public double ContextUsageSweep => HasContextUsage ? Math.Min(ContextUsagePercent, 99.9) * 3.6 : 0;
-    /// <summary>The window is filling up: the ring warms and says how full it is.</summary>
-    public bool IsContextUsageHigh => HasContextUsage && ContextUsagePercent >= 75;
-    public string ContextRingToolTip => HasContextUsage
-        ? string.Format(Loc.Culture, Loc.Chat_ContextWindow_RingToolTip, ContextUsagePercent, ContextUsageDisplay)
-        : Loc.Chat_ContextWindow_Title;
-    public string ContextUsageDisplay => HasContextUsage
-        ? $"{FormatTokenCount(ContextCurrentTokens)} / {FormatTokenCount(ContextTokenLimit)}"
-        : "";
+    public int ContextUsagePercent => ContextWindowWords.Percent(ContextCurrentTokens, ContextTokenLimit);
+    public double ContextUsageSweep => ContextWindowWords.Sweep(ContextCurrentTokens, ContextTokenLimit);
+    public bool IsContextUsageHigh => ContextWindowWords.IsHigh(ContextCurrentTokens, ContextTokenLimit);
+    public string ContextRingToolTip => ContextWindowWords.RingTip(ContextCurrentTokens, ContextTokenLimit);
+    public string ContextUsageDisplay => ContextWindowWords.OfLimit(ContextCurrentTokens, ContextTokenLimit);
 
     partial void OnTotalInputTokensChanged(long value) { NotifyTokenPropertiesChanged(); }
     partial void OnTotalOutputTokensChanged(long value) { NotifyTokenPropertiesChanged(); }
@@ -1142,19 +1144,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasContextUsage));
         OnPropertyChanged(nameof(ContextTokenLimitSourceDisplay));
         OnPropertyChanged(nameof(ContextUsagePercent));
-        OnPropertyChanged(nameof(ContextUsageDisplay));
         OnPropertyChanged(nameof(ContextUsageSweep));
         OnPropertyChanged(nameof(IsContextUsageHigh));
         OnPropertyChanged(nameof(ContextRingToolTip));
+        OnPropertyChanged(nameof(ContextUsageDisplay));
         NotifyContextUsageDerivedPropertiesChanged();
     }
-
-    private static string FormatTokenCount(long tokens) => tokens switch
-    {
-        < 1_000 => $"{tokens}",
-        < 1_000_000 => Loc.Get(nameof(Loc.ModelPicker_CompactThousands), (tokens / 1_000.0).ToString("0.#", Loc.Culture)),
-        _ => Loc.Get(nameof(Loc.ModelPicker_CompactMillions), (tokens / 1_000_000.0).ToString("0.##", Loc.Culture))
-    };
 
     private static long NormalizeTokenCount(double tokens)
     {
@@ -1243,7 +1238,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         return sessionContextTier.ToString();
     }
 
-    private void ApplySessionModelState(
+    internal void ApplySessionModelState(
         Chat chat,
         ChatRuntimeState runtime,
         string? modelId,
@@ -1446,15 +1441,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         return tokenLimit > 0 ? Math.Min(normalized, tokenLimit) : normalized;
     }
 
-    internal static int CalculateBoundedContextUsagePercent(long currentTokens, long tokenLimit)
-    {
-        if (tokenLimit <= 0)
-            return 0;
-
-        var percent = Math.Round(100.0 * Math.Max(currentTokens, 0) / tokenLimit);
-        return (int)Math.Clamp(percent, 0, 100);
-    }
-
     public ObservableCollection<ChatMessageViewModel> Messages { get; } = [];
     /// <summary>Built exchanges, in storage order, followed by the live builder's turns.</summary>
     [ObservableProperty] private ObservableCollection<TranscriptTurn> _transcriptTurns = [];
@@ -1488,6 +1474,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         (!string.IsNullOrWhiteSpace(SuggestionA) ||
          !string.IsNullOrWhiteSpace(SuggestionB) ||
          !string.IsNullOrWhiteSpace(SuggestionC));
+
+    ICommand IFollowUps.SelectSuggestionCommand => SelectSuggestionCommand;
 
     partial void OnSuggestionAChanged(string value) => OnPropertyChanged(nameof(HasSuggestions));
     partial void OnSuggestionBChanged(string value) => OnPropertyChanged(nameof(HasSuggestions));
@@ -1554,20 +1542,30 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return _pendingQuestions.TryGetValue(questionId, out var completion) && !completion.Task.IsCompleted;
     }
 
-    private bool HasPendingQuestion(Guid chatId)
+    private bool HasPendingQuestion(Guid chatId) => GetPendingQuestions(chatId).HasAny;
+
+    // An implicit Stop would cancel every request in the chat. Only a single one can be its target.
+    private (bool HasAny, string? OnlyId) GetPendingQuestions(Guid chatId)
     {
         lock (_pendingQuestionsSync)
         {
-            if (_pendingQuestionChatIds.Any(pair => pair.Value == chatId
-                && _pendingQuestions.TryGetValue(pair.Key, out var completion) && !completion.Task.IsCompleted))
-                return true;
-
-            var chat = _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
-            return chat?.Messages.Any(message =>
-                message.ToolName == "ask_question"
-                && message.ToolStatus == "InProgress"
-                && message.QuestionId is { Length: > 0 } questionId
-                && _pendingQuestions.TryGetValue(questionId, out var tracked) && !tracked.Task.IsCompleted) == true;
+            string? onlyId = null;
+            foreach (var (id, completion) in _pendingQuestions)
+            {
+                if (completion.Task.IsCompleted)
+                    continue;
+                var belongsToChat = _pendingQuestionChatIds.TryGetValue(id, out var owner)
+                    ? owner == chatId
+                    : _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.Messages.Exists(message =>
+                        message.ToolName is "ask_question" or "ask_input"
+                        && message.ToolStatus == "InProgress" && message.QuestionId == id) == true;
+                if (!belongsToChat)
+                    continue;
+                if (onlyId is not null)
+                    return (true, null);
+                onlyId = id;
+            }
+            return (onlyId is not null, onlyId);
         }
     }
 
@@ -1770,12 +1768,20 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _publishedTerminalChatEventTurns[key] = turnSequence;
         }
 
+        if (runtime.LocalTurn is { } turn && turn.Sequence == turnSequence)
+        {
+            if (eventType == ChatLifecycleEventTypes.Error)
+                turn.Fail();
+            else if (eventType is ChatLifecycleEventTypes.Idle or ChatLifecycleEventTypes.Aborted)
+                turn.Finish(eventType == ChatLifecycleEventTypes.Aborted || runtime.ManualStopRequested);
+        }
         PublishChatLifecycleEvent(chat, eventType, detail);
     }
 
     internal void BeginChatLifecycleTurn(Chat chat)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
+        runtime.LocalTurn?.Finish(cancelled: true);
         lock (runtime)
             runtime.LifecycleTurnSequence++;
     }
@@ -1854,6 +1860,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         if (IsBusy && !IsPaused)
             _transcriptBuilder.UpdateTypingIndicatorLabel(value);
+        if (CurrentChat is { } chat && _runtimeStates.GetValueOrDefault(chat.Id)?.SkipConnectorStartup is not null)
+            ApplyMcpWaitAction();
         if (IsResumePending)
             OnPropertyChanged(nameof(PauseStatusDescription));
         OnPropertyChanged(nameof(HeaderActivityText));
@@ -2039,7 +2047,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         string? transcript = null,
         string? reasoning = null,
         string? prompt = null,
-        string? entriesJson = null)
+        string? entriesJson = null,
+        SubagentRunReference? run = null)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -2064,6 +2073,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 writer.WriteRawValue(entriesJson);
             }
 
+            if (run is not null)
+            {
+                writer.WritePropertyName("recovery");
+                JsonSerializer.Serialize(writer, run, AppDataJsonContext.Default.SubagentRunReference);
+            }
             writer.WriteEndObject();
         }
 
@@ -2254,20 +2268,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         return true;
     }
 
-    // My Lumi turned off keeps its conversation, but no window starts a turn in it until it is back. A message queued
-    // behind a reply shows as not sent, as one the chat can't take does, and the rest of the queue follows.
-    private bool BlockSendWhileMyLumiIsOff(Chat? chat, string prompt, bool consumeComposerPrompt, ChatMessage? queuedMessage)
+    private bool BlockComposerSend(Chat? chat, string prompt, ChatRunOptions runOptions, bool consumeComposerPrompt)
     {
-        if (chat is null || !_dataStore.Data.Settings.MyLumi.IsAsleep(chat))
-            return false;
-
-        RefuseSend(chat, Loc.MyLumi_OffSendBlocked, prompt, consumeComposerPrompt);
-        if (queuedMessage is not null)
+        var model = chat is null ? SelectedModel : ResolveSelectedModelForChat(chat);
+        if (BlockSendForByokOnly(chat, model, prompt, consumeComposerPrompt))
+            return true;
+        if (chat is not null && _dataStore.Data.Settings.MyLumi.IsAsleep(chat))
         {
-            MarkQueuedBusySendFailed(queuedMessage);
-            ScheduleQueuedBusySendDrain(chat.Id);
+            RefuseSend(chat, Loc.MyLumi_OffSendBlocked, prompt, consumeComposerPrompt);
+            return true;
         }
-        return true;
+        return BlockComposerResearchForModel(chat, runOptions, model);
     }
 
     // Says why a send didn't go, in the status and the transcript, and leaves what the user wrote in the composer.
@@ -2301,21 +2312,27 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         var project = chat.ProjectId.HasValue
             ? _dataStore.Data.Projects.FirstOrDefault(p => p.Id == chat.ProjectId)
             : null;
-        var workDir = GetEffectiveWorkingDirectory(chat);
+        var localApi = chat.LocalApiKeyId is not null;
+        var workDir = localApi && project is null && chat.LocalApiWorkingDirectory is { } directory
+            ? directory : GetEffectiveWorkingDirectory(chat);
         // A session must be built from a resolved snapshot. An unresolved one holds only Lumi's own
         // capabilities, which would silently drop the chat's Copilot agent and — because config
         // discovery starts anything not named in DisabledMcpServers — start MCP servers the user
         // deselected.
-        var capabilityQuery = BuildCapabilityQuery(chat, workDir);
-        await _capabilityCatalog
-            .LoadAsync(capabilityQuery, forceRefresh: true, cancellationToken: ct)
-            .ConfigureAwait(true);
-        var capabilities = _capabilityCatalog.GetSnapshot(capabilityQuery);
+        var capabilities = CapabilitySnapshot.Empty;
+        if (!localApi)
+        {
+            var capabilityQuery = BuildCapabilityQuery(chat, workDir);
+            await _capabilityCatalog
+                .LoadAsync(capabilityQuery, forceRefresh: true, cancellationToken: ct)
+                .ConfigureAwait(true);
+            capabilities = _capabilityCatalog.GetSnapshot(capabilityQuery);
+        }
         var activeAgent = chat.AgentId.HasValue
             ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)
             : null;
-        var (brief, activeChats) = ResolveChatStartContext(chat, project);
-        var systemPrompt = SystemPromptBuilder.Build(
+        var (brief, activeChats) = localApi ? default : ResolveChatStartContext(chat, project);
+        var systemPrompt = localApi ? SystemPromptBuilder.BuildForLocalApi(project, activeAgent, allSkills) : SystemPromptBuilder.Build(
             _dataStore.Data.Settings,
             activeAgent,
             project,
@@ -2325,10 +2342,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _dataStore.SnapshotBackgroundJobs(),
             brief,
             activeChats,
-            isCompanion: chat.IsCompanion);
+            isCompanion: chat.IsCompanion,
+            offersSources: Sources is not null && SourceTools.IsAllowed(activeAgent, SourceTools.ReadName));
 
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
-        using var mcpPlan = BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
+        using var mcpPlan = localApi
+            ? await PrepareLocalConnectorsAsync(chat, workDir, ct)
+            : BuildMcpPlan(workDir, capabilities, chat, activeAgent, preserveMcpSelection);
         using var pendingMcpProxyPlan = TrackPendingMcpProxyPlan(chat.Id, mcpPlan);
         ResetMcpIssues(chat.Id);
         var transports = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -2352,18 +2372,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
 
-        var agentName = ResolveSessionAgentName(
+        var agentName = localApi ? null : ResolveSessionAgentName(
             activeAgent,
             ResolveRoutedAgentName(capabilities, sdkAgentName));
 
-        var customAgents = BuildCustomAgents(capabilities, agentName);
-        var skillProvider = BuildLumiSkillProvider(activeAgent, capabilities);
-        var customTools = BuildCustomTools(chat.Id, activeAgent, skillProvider);
+        var customAgents = localApi ? [] : BuildCustomAgents(capabilities, agentName);
+        var skillProvider = localApi ? null : BuildLumiSkillProvider(activeAgent, capabilities);
+        var customTools = localApi ? [] : BuildCustomTools(chat.Id, workDir, activeAgent, skillProvider);
         if (chat.IsCompanion)
             customTools.AddRange(BuildCompanionTools(chat.Id));
 
         // One image_generation either way: Copilot's native tool, or Lumi's backed by the user's account.
-        var imagePlan = ResolveImageGenerationPlan();
+        var imagePlan = localApi ? ImageGenerationPlan.Off : ResolveImageGenerationPlan();
         if (imagePlan is { Route: ImageGenerationRoute.Account, Account: { } imageAccount })
             customTools.Add(BuildAccountImageTool(chat.Id, imageAccount, _dataStore.Data.Settings));
         var imageGeneration = BuildImageGenerationConfig(imagePlan, _dataStore.Data.Settings);
@@ -2534,6 +2554,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             config.Tools.ImageGeneration = imageGeneration;
             config.Permissions.Sandbox = sandbox;
 #pragma warning restore GHCP001
+            SessionConfigBuilder.ApplyLocalApiScope(config, chat);
             return config;
         }
 
@@ -2553,6 +2574,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             config.Permissions.Sandbox = sandbox;
 #pragma warning restore GHCP001
             config.Canvases.Open = EmbeddedAppData.SavedOpenCanvases(chat, _dataStore.GetAppMessages(chat));
+            SessionConfigBuilder.ApplyLocalApiScope(config, chat);
             return config;
         }
 
@@ -2702,8 +2724,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
                 if (mcpPlan.Servers is { Count: > 0 })
                 {
-                    if (HasRemoteMcpServers(mcpPlan.Servers))
-                        SetSessionSetupStatus(chat, Loc.Status_ConnectingMcp);
+                    SetSessionSetupStatus(chat, Loc.Status_ConnectingMcp);
                     await BeginMcpServerStatusCheckAsync(
                         session, chat.Id, mcpPlan.Servers, mcpPlan.UsesProxy, holdForConnectorSignIn, ct);
                 }
@@ -2716,6 +2737,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 throw new TimeoutException(CopilotService.McpSetupTimeoutMessage);
             }
             catch (CopilotAccountUnavailableException)
+            {
+                throw;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 throw;
             }
@@ -2920,6 +2945,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             _isBulkLoadingMessages = true;
             try
             {
+                var unverifiedTail = MarkUnownedTailSubagentsUnverified(chat);
                 Messages.Clear();
                 foreach (var msg in GetDisplayMessagesForChat(chat))
                     Messages.Add(new ChatMessageViewModel(msg));
@@ -2954,6 +2980,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 // Rebuild transcript items from the fully loaded message list before
                 // re-enabling live incremental transcript processing.
                 RebuildTranscript();
+                if (unverifiedTail)
+                    QueueSaveChat(chat, saveIndex: false);
                 // The Workspace and Agents index list older exchanges too; read their rows.
                 StartWorkspaceHistoryLoad(chat);
             }
@@ -4124,6 +4152,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     cts.Token)
                 : string.Empty;
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
+            ApplyMessageAttachments(sendOptions, null, userMsg.Comments);
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
 
@@ -4141,12 +4170,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 useStoredModelOptions: hasModelOverride || hasEffortOverride, validateBeforeSubmit: validateBeforeSend,
                 runOptions: runOptions);
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex)
+            || CopilotService.IsManagedPolicySettlementRace(ex)
+            || ex is CopilotAccountReloadRequiredException) && cts is not null && sendOptions is not null)
         {
             try
             {
                 var previousSessionId = targetChat.CopilotSessionId;
-                InvalidateLocalSessionCache(targetChat);
+                EvictSessionHandleForSameIdResume(targetChat, ex);
                 var ok = await EnsureSessionAsync(targetChat, cts.Token, allowCreateFallback: true);
                 if (!ok)
                     throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
@@ -4211,8 +4242,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            ClearPendingTurnTracking(targetChat.Id);
             var runtime = GetOrCreateRuntimeState(targetChat.Id);
+            // The runtime can already be working before session.send acknowledges receipt.
+            // Leave the turn live for its caller to interrupt, not the whole session.
+            if (runtime.LocalTurn?.Token == cancellationToken && !runtime.ManualStopRequested
+                && _sessionCache.ContainsKey(targetChat.Id))
+                throw;
+
+            ClearPendingTurnTracking(targetChat.Id);
             ReconcileInProgressSubagentTools(targetChat, "Stopped");
             MarkRuntimeTerminal(runtime);
             if (CurrentChat?.Id == targetChat.Id)
@@ -4898,9 +4935,24 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     internal static void ApplyMessageAttachments(
         MessageOptions sendOptions,
-        IEnumerable<Attachment>? attachments)
+        IEnumerable<Attachment>? attachments,
+        IReadOnlyList<MessageComment>? comments = null)
     {
         var materialized = attachments?.ToList();
+        if (comments is not null)
+        {
+            for (var i = 0; i < comments.Count; i++)
+            {
+                if (comments[i].BrowserSource?.CropBase64 is not { } crop)
+                    continue;
+                (materialized ??= []).Add(new AttachmentBlob
+                {
+                    DisplayName = $"comment-{i + 1}.png",
+                    MimeType = "image/png",
+                    Data = crop
+                });
+            }
+        }
         if (materialized is { Count: > 0 })
             sendOptions.Attachments = materialized;
     }
@@ -4970,13 +5022,18 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return;
         }
 
-        // Queue the draft, then stop. StopGeneration marks the runtime terminal, clears pending-turn
-        // tracking, and drains the queue via SendMessageCore as a fresh (non-steered) turn. The queue
-        // entry captures the current attachment paths, so later composer attachments stay independent.
-        var chatId = chat.Id;
-        if (BlockComposerResearchForModel(chat, DraftRunOptions, ResolveSelectedModelForChat(chat)))
+        if (BlockComposerSend(chat, prompt, DraftRunOptions, consumeComposerPrompt: true))
             return;
-        QueueBusySendPrompt(chatId, prompt, runOptions: TakeDraftRunOptions());
+        await StopAndSendDraftAsync(chat.Id, prompt);
+    }
+
+    private async Task StopAndSendDraftAsync(Guid chatId, string prompt)
+    {
+        var message = QueueBusySendPrompt(chatId, prompt, runOptions: TakeDraftRunOptions());
+        if (message is null)
+            return;
+        if (HasPendingQuestion(chatId))
+            MoveQueuedBusySendToFront(chatId, message);
         PromptText = "";
         _chatDrafts.Remove(chatId);
 
@@ -5006,15 +5063,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
         var prompt = promptText?.Trim() ?? "";
         var guardChat = CurrentChat;
-        var selectedModelForSend = guardChat is not null
-            ? ResolveSelectedModelForChat(guardChat)
-            : SelectedModel;
-        if (BlockSendForByokOnly(guardChat, selectedModelForSend, prompt, consumeComposerPrompt)
-            || BlockSendWhileMyLumiIsOff(guardChat, prompt, consumeComposerPrompt, queuedMessage))
-            return;
         var runOptions = queuedMessage?.RunOptions
             ?? (consumeComposerPrompt ? DraftRunOptions : ChatRunOptions.None);
-        if (BlockComposerResearchForModel(guardChat, runOptions, selectedModelForSend))
+        if (BlockComposerSend(guardChat, prompt, runOptions, consumeComposerPrompt))
         {
             if (guardChat is not null && queuedMessage is not null)
             {
@@ -5045,7 +5096,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         {
             if (isSilentRetry)
                 return;
-            if (runOptions != ChatRunOptions.None)
+            // A blocking card can't consume a steer. Send the draft as a new turn, not a card submission.
+            if (consumeComposerPrompt && queuedMessage is null && GetInterruptibleQuestionId(activeChat) is not null)
+            {
+                await StopAndSendDraftAsync(activeChat.Id, prompt);
+                return;
+            }
+            if (queuedMessage?.RequiresFreshTurn == true || runOptions != ChatRunOptions.None)
             {
                 if (queuedMessage is not null)
                     QueueBusySendPrompt(activeChat.Id, prompt, queuedMessage);
@@ -5424,7 +5481,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             localUserMessageCount = _dataStore.CountUserMessages(targetChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(targetChat);
 
-            ApplyMessageAttachments(sendOptions, attachments);
+            ApplyMessageAttachments(sendOptions, attachments, userMsg?.Comments);
 
             var expectedSessionUserMessageCount = await CaptureExpectedSessionUserMessageCountAsync(
                 sendSession,
@@ -5445,14 +5502,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             await SendPauseAwareAsync(targetChat, sendSession, sendOptions, cts.Token, runOptions: runOptions);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && cts is not null && sendOptions is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex)
+            || CopilotService.IsManagedPolicySettlementRace(ex)
+            || ex is CopilotAccountReloadRequiredException) && cts is not null && sendOptions is not null)
         {
             // Stale session cache — evict and resume
             try
             {
                 StatusText = Loc.Status_Reconnecting;
                 var previousSessionId = targetChat.CopilotSessionId;
-                InvalidateLocalSessionCache(targetChat);
+                EvictSessionHandleForSameIdResume(targetChat, ex);
                 var ok = await EnsureSessionAsync(
                     targetChat, cts.Token, holdForConnectorSignIn: true, startingMessage: userMsg);
                 if (cts.IsCancellationRequested)
@@ -5688,7 +5747,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return (true, null);
         }
 
-        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis))
+        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, pendingAssistantCount))
         {
             return (true, null);
         }
@@ -5798,6 +5857,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
            && !IsAssistantBusy(chat.Id)
            && (!_runtimeStates.TryGetValue(chat.Id, out var runtime) || !runtime.IsStopping)
            && !HasPendingQuestion(chat.Id)
+           && !HasPendingPermissionRequest(chat.Id)
            && _sessionCache.ContainsKey(chat.Id)
            && IsCachedSessionReadyForUse(chat.Id);
 
@@ -5988,7 +6048,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             ClearActiveSessionState();
         }
 
-        // Do not send session.destroy on invalidation: every caller intends an immediate same-ID
+        // Do not send session.detach on invalidation: every caller intends an immediate same-ID
         // resume, and destroy can hang on the unhealthy CLI that triggered recovery. Instead remove
         // the old handle from the SDK registry synchronously and retain it under Lumi ownership. A
         // successful same-ID resume adopts the server session; every abandonment path below releases
@@ -6008,6 +6068,47 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         }
 
         _sessionsPendingResume[chat.Id] = invalidatedSession;
+    }
+
+    private void EvictSessionHandleForSameIdResume(Chat chat, Exception cause)
+    {
+        if (cause is CopilotAccountReloadRequiredException)
+        {
+            // The account check ran before submission. Pause must hold the original prompt,
+            // not abort it and send an empty continuation. The retry records its own ordinal.
+            ClearPendingTurnTracking(chat.Id);
+            ReleaseCachedSessionForSameIdResume(chat);
+        }
+        else
+            InvalidateLocalSessionCache(chat);
+    }
+
+    /// <summary>
+    /// Releases the cached session handle via <c>session.detach</c> while keeping
+    /// <see cref="Chat.CopilotSessionId"/> and in-flight turn tracking intact, so the next
+    /// <see cref="EnsureSessionAsync"/> performs a cold same-ID resume on the requested account.
+    /// </summary>
+    private void ReleaseCachedSessionForSameIdResume(Chat chat)
+    {
+        _sessionMcpPlans.Remove(chat.Id);
+        DisposeSessionSubscription(chat.Id);
+
+        if (CurrentChat?.Id == chat.Id
+            || string.Equals(_activeSession?.SessionId, chat.CopilotSessionId, StringComparison.Ordinal))
+        {
+            ClearActiveSessionState();
+        }
+
+        if (_sessionCache.Remove(chat.Id, out var session))
+            TrackSessionRelease(chat.Id, session);
+
+        if (_sessionsPendingResume.Remove(chat.Id, out var pendingSession)
+            && (session is null
+                || (!ReferenceEquals(pendingSession, session)
+                    && !string.Equals(pendingSession.SessionId, session.SessionId, StringComparison.Ordinal))))
+        {
+            TrackSessionRelease(chat.Id, pendingSession);
+        }
     }
 
     /// <summary>Clears the in-memory active session pointer.</summary>
@@ -6112,13 +6213,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             builder.Append("\n\n").Append(profileNote);
         if (contextChat is { IsCompanion: true } && TakeCompanionDigest(contextChat) is { Length: > 0 } digest)
             builder.Append("\n\n").Append(digest);
-        if (contextChat is not null
+        if (contextChat is { LocalApiKeyId: null }
             && _staleBackgroundJobPromptChats.Remove(contextChat.Id))
         {
             builder.Append(SystemPromptBuilder.BuildBackgroundJobsContext(
                 _dataStore.SnapshotBackgroundJobs(),
                 authoritative: true));
         }
+        if (contextChat is { LocalApiKeyId: null })
+            builder.Append(DescribeSources(contextChat));
 
         return builder.ToString();
     }
@@ -6468,40 +6571,56 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return Task.FromResult<string?>(Loc.Get("Chat_PreparingEditedResend"));
 
         var runtime = GetOrCreateRuntimeState(chat.Id);
-        return runtime.PauseResumeOperation is { IsCompleted: false } pending
-            ? StopAfterPauseTransitionAsync(chat, resolvePendingSteersAsFailed, pending)
-            : StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false);
+        if (runtime.PauseResumeOperation is { IsCompleted: false } pending)
+            return StopAfterPauseTransitionAsync(chat, resolvePendingSteersAsFailed, pending);
+
+        var preparingSend = runtime.IsBusy && _ctsSources.ContainsKey(chat.Id) && !HasSubmittedCopilotTurn(runtime);
+        return StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false,
+            resumeForAbort: !preparingSend);
     }
 
     private async Task<string?> StopAfterPauseTransitionAsync(
         Chat chat, bool resolvePendingSteersAsFailed, Task<string?> pending)
     {
+        // Between detach and reattachment the original turn has already stopped and the continuation
+        // hasn't been submitted. Don't reopen the session just to abort it, undoing the cancellation.
+        var reattaching = GetOrCreateRuntimeState(chat.Id).IsContinuationTurn && !_sessionCache.ContainsKey(chat.Id);
         ReleaseChatCancellation(chat.Id, cancel: true);
         await pending;
-        return await StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false);
+        return await StopGenerationWithIntentAsync(chat, resolvePendingSteersAsFailed, preservePause: false,
+            resumeForAbort: !reattaching);
     }
 
     private Task<string?> StopGenerationWithIntentAsync(
         Chat chat,
         bool resolvePendingSteersAsFailed,
-        bool preservePause)
+        bool preservePause,
+        bool resumeForAbort = true,
+        bool mainTurnOnly = false)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
         if (runtime.StopOperation is { IsCompleted: false } pending)
             return pending;
 
-        var operation = runtime.StopOperation = StopGenerationCoreAsync(chat, resolvePendingSteersAsFailed, preservePause);
+        runtime.StopMainTurnOnly = mainTurnOnly;
+        var operation = runtime.StopOperation = StopGenerationCoreAsync(chat, resolvePendingSteersAsFailed, preservePause, resumeForAbort);
         _ = operation.ContinueWith(
-            _ => Dispatcher.UIThread.Post(() =>
+            _ =>
             {
-                // The store must reevaluate ownership after the stop guard, not only after SDK idle.
-                if (!_isDisposed)
+                if (_isDisposed)
+                    return;
+
+                Dispatcher.UIThread.Post(() =>
                 {
-                    OnPropertyChanged(nameof(IsSessionActive));
-                    OnPropertyChanged(nameof(ShowContinuationStatus));
-                    NotifyPermissionPropertiesChanged();
-                }
-            }),
+                    // The store must reevaluate ownership after the stop guard, not only after SDK idle.
+                    if (!_isDisposed)
+                    {
+                        OnPropertyChanged(nameof(IsSessionActive));
+                        OnPropertyChanged(nameof(ShowContinuationStatus));
+                        NotifyPermissionPropertiesChanged();
+                    }
+                });
+            },
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
@@ -6511,7 +6630,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private async Task<string?> StopGenerationCoreAsync(
         Chat chat,
         bool resolvePendingSteersAsFailed,
-        bool preservePause)
+        bool preservePause,
+        bool resumeForAbort)
     {
         var chatId = chat.Id;
         if (await TryStopManualContextCompactionAsync(chat))
@@ -6549,7 +6669,26 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         IReadOnlyList<Microsoft.Copilot.Rpc.TaskInfoShell> keptShells = [];
         try
         {
-            await AbortCachedTurnAsync(chat);
+            if (runtime.StopMainTurnOnly)
+            {
+                // The main loop can be interrupted without aborting agents, stopping shells or
+                // retiring their cards. As with assistant.idle, session.idle owns their lifetime.
+                var interrupted = _sessionCache.TryGetValue(chatId, out var active)
+                    && (await active.Rpc.InterruptMainTurnAsync()).Interrupted;
+                ClearPendingTurnTracking(chatId);
+                if (interrupted || runtime.HasPendingBackgroundWork || runtime.ActiveSubagentExecutionDepth > 0
+                    || runtime.RunningBackgroundShells.Count > 0)
+                    MarkAssistantIdle(runtime);
+                else
+                    MarkRuntimeTerminal(runtime);
+                if (CurrentChat?.Id == chatId)
+                    ApplyDisplayedRuntimeState(runtime);
+                PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.Aborted, Loc.Status_RunStopped);
+                ScheduleQueuedBusySendDrain(chatId, afterExplicitStop: true);
+                return null;
+            }
+            if (resumeForAbort || _sessionCache.ContainsKey(chatId))
+                await AbortCachedTurnAsync(chat);
             MarkAssistantIdle(runtime);
             if (_sessionCache.TryGetValue(chatId, out var session))
             {
@@ -6591,6 +6730,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             runtime.RunningBackgroundShells.Remove(stoppedShell);
         var settledStatus = preservePause ? Loc.Get("Chat_Paused") : Loc.Status_Stopped;
         MarkRuntimeSettled(runtime, settledStatus, keptShells.Select(shell => shell.Id).ToList());
+        runtime.LocalTurn?.Finish(cancelled: true);
         if (!preservePause)
         {
             // Cancel task explicitly discards a paused continuation; Stop on a running reply does not.
@@ -6808,7 +6948,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
     private void QueueAutonomousMemoryCheckpoint(Chat chat)
     {
-        if (!_dataStore.Data.Settings.EnableMemoryAutoSave)
+        if (chat.LocalApiKeyId is not null || !_dataStore.Data.Settings.EnableMemoryAutoSave)
             return;
 
         var checkpoint = CreateMemoryCheckpoint(chat);
@@ -6852,6 +6992,22 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     {
         QueueAutonomousMemoryCheckpoint(chat);
         // Phones hold a finished reply for its suggestions; tell them when none are coming.
+        if (!QueueSuggestionGenerationForLatestAssistant(chat))
+            _chatEvents.PublishSuggestions(chat.Id, []);
+    }
+
+    private void PublishReplySuggestionsStatus(Chat chat)
+    {
+        var latestAssistant = GetLatestSuggestionEligibleAssistantMessage(chat);
+        if (latestAssistant is not null && chat.FollowUpSuggestionAssistantMessageId == latestAssistant.Id)
+        {
+            _chatEvents.PublishSuggestions(chat.Id, chat.FollowUpSuggestions);
+            return;
+        }
+
+        if (_suggestionGenerationInFlightChats.Contains(chat.Id))
+            return;
+
         if (!QueueSuggestionGenerationForLatestAssistant(chat))
             _chatEvents.PublishSuggestions(chat.Id, []);
     }
@@ -6955,6 +7111,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
         => message.Role is "user" or "assistant"
            && MessageCommentFormatter.HasWords(message)
            && (!chat.IsCompanion || Services.MyLumi.CompanionText.ShownText(message) is not null);
+
+    internal bool IsWritingSuggestions(Guid chatId) => _suggestionGenerationInFlightChats.Contains(chatId);
 
     /// <summary>Starts writing suggestions for the chat's latest reply. True while they are being written.</summary>
     private bool QueueSuggestionGenerationForLatestAssistant(Chat chat)
@@ -7285,6 +7443,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             if (beforeRelease is not null)
                 await beforeRelease;
 
+            if (_isDisposed)
+                return;
+
             if (Dispatcher.UIThread.CheckAccess())
                 ReleaseInactiveChatState(chat, unloadMessages: persisted, expectedMessageCount: persistedMessageCount);
             else
@@ -7357,8 +7518,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
     private static partial Regex VersionRegex();
 
     /// <summary>
-    /// Formats a model ID into a display name by splitting on hyphens and applying
-    /// known token mappings (e.g. "claude-opus-4.6-1m" → "Claude Opus 4.6 1M").
+    /// Formats a model ID into a display name (<see cref="ModelNames.FromId"/>).
     /// For BYOK tokens (e.g. "byok:abc123") the display is resolved from the
     /// display-name cache maintained by <see cref="MainViewModel"/>.
     /// </summary>
@@ -7380,55 +7540,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
             return modelId;
         }
 
-        var segments = CopilotAccountSelection.ModelOf(modelId)!.Split('-');
-        var parts = new List<string>(segments.Length);
-
-        foreach (var seg in segments)
-        {
-            var lower = seg.ToLowerInvariant();
-
-            // Context-window indicators like "1m", "2m" → "1M", "2M"
-            if (ContextWindowRegex().IsMatch(lower))
-            {
-                parts.Add(seg.ToUpperInvariant());
-                continue;
-            }
-
-            // Version numbers like "4.6", "5", "5.1" — keep as-is
-            if (VersionSegmentRegex().IsMatch(lower))
-            {
-                parts.Add(seg);
-                continue;
-            }
-
-            // Known tokens → proper casing
-            if (KnownModelTokens.TryGetValue(lower, out var display))
-            {
-                parts.Add(display);
-                continue;
-            }
-
-            // Unknown segment — title-case
-            if (seg.Length > 0)
-                parts.Add(char.ToUpperInvariant(seg[0]) + seg[1..]);
-        }
-
-        return string.Join(" ", parts);
+        return ModelNames.FromId(CopilotAccountSelection.ModelOf(modelId)!);
     }
-
-    private static readonly Dictionary<string, string> KnownModelTokens = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["claude"] = "Claude", ["opus"] = "Opus", ["sonnet"] = "Sonnet", ["haiku"] = "Haiku",
-        ["gpt"] = "GPT", ["gemini"] = "Gemini", ["o1"] = "o1", ["o3"] = "o3", ["o4"] = "o4",
-        ["codex"] = "Codex", ["mini"] = "Mini", ["max"] = "Max",
-        ["pro"] = "Pro", ["preview"] = "Preview", ["turbo"] = "Turbo",
-    };
-
-    [GeneratedRegex(@"^\d+m$", RegexOptions.IgnoreCase)]
-    private static partial Regex ContextWindowRegex();
-
-    [GeneratedRegex(@"^\d+(\.\d+)?$")]
-    private static partial Regex VersionSegmentRegex();
 
     /// <summary>
     /// Removes the user message and its response, then resends.
@@ -7808,6 +7921,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     userMessage.Model,
                     selectedReasoningEffort,
                     selectedContextWindowTier);
+                if (CurrentChat?.Id != chatId)
+                    return;
                 if (!reconciled)
                 {
                     ClearPendingSessionInvalidation(chatId);
@@ -7816,12 +7931,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                     _ctsSources[chatId] = cts;
                     historyRewound = false;
                     shouldReplayPrompt = true;
+                }
 
+                // An account switch can release only the handle, not the rewound history.
+                if (NeedsSessionSetup(resendChat))
+                {
                     var ok = await EnsureSessionAsync(
-                        CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
+                        resendChat, cts.Token, allowCreateFallback: !historyRewound,
+                        preserveMcpSelection: userMessage.HasMcpSelection);
                     if (!ok)
                     {
-                        AppendResendSessionUnavailable(CurrentChat);
+                        AppendResendSessionUnavailable(resendChat);
                         return;
                     }
                 }
@@ -7879,8 +7999,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 promptAdditions);
 
             resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
-            if (attachments.Count > 0)
-                resendOptions.Attachments = attachments;
+            ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
 
             localUserMessageCount = _dataStore.CountUserMessages(CurrentChat);
             localAssistantMessageCount = CountCompletedAssistantMessages(CurrentChat);
@@ -7900,7 +8019,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 runOptions: newUserMsg.RunOptions);
             ClearPendingExternalSkillInjections();
         }
-        catch (Exception ex) when ((IsSessionNotFoundError(ex) || CopilotService.IsManagedPolicySettlementRace(ex)) && CurrentChat is not null)
+        catch (Exception ex) when ((IsSessionNotFoundError(ex)
+            || CopilotService.IsManagedPolicySettlementRace(ex)
+            || ex is CopilotAccountReloadRequiredException) && CurrentChat is not null)
         {
             // Stale session cache — evict and resume
             try
@@ -7909,7 +8030,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                 if (cts is null) return;
                 StatusText = Loc.Status_Reconnecting;
                 var previousSessionId = CurrentChat.CopilotSessionId;
-                InvalidateLocalSessionCache(CurrentChat);
+                EvictSessionHandleForSameIdResume(CurrentChat, ex);
                 var ok = await EnsureSessionAsync(
                     CurrentChat, cts.Token, preserveMcpSelection: userMessage.HasMcpSelection);
                 if (!ok)
@@ -7939,8 +8060,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
                         ResolveSkillSelectionsFromReferences(userMessage.ActiveSkills).ExternalSkillNames,
                         cts.Token);
                     resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
-                    if (attachments.Count > 0)
-                        resendOptions.Attachments = attachments;
+                    ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
                 }
                 else
                 {
@@ -8171,7 +8291,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable
 
 }
 
-public partial class ChatMessageViewModel : ObservableObject
+public partial class ChatMessageViewModel : ObservableObject, ISentState
 {
     public ChatMessage Message { get; }
 
@@ -8202,6 +8322,7 @@ public partial class ChatMessageViewModel : ObservableObject
     private FileRewindReceipt? _fileRewind;
 
     public bool HasFileRewind => FileRewind is not null;
+    object? ISentState.FileRewind => FileRewind;
 
     /// <summary>Shows what going back did to the files, kept on the message so it survives transcript rebuilds.</summary>
     public void ShowFileRewind(RewindFilesOutcome outcome)
@@ -8297,6 +8418,8 @@ public partial class ChatMessageViewModel : ObservableObject
     }
 
     public void NotifyGeneratedImagesChanged() => OnPropertyChanged(nameof(ChatMessage.GeneratedImages));
+
+    public void NotifyPlanSnapshotChanged() => OnPropertyChanged(nameof(ChatMessage.PlanSnapshot));
 
     public void NotifyLinkedChatChanged()
     {

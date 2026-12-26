@@ -60,6 +60,7 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     /// <summary>A notification's tap: open the chat it is about.</summary>
     internal const string OpenChatAction = "com.lumi.mobile.OPEN_CHAT";
     internal const string ChatIdExtra = "lumi.notification.chatId";
+    internal const string HostKeyExtra = "lumi.notification.host";
     internal const string ChatTitleExtra = "lumi.notification.chatTitle";
 
     private const string FoldableTag = "LumiFoldable";
@@ -111,6 +112,12 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
 #endif
         base.OnCreate(savedInstanceState);
         Current = this;
+        if (FindViewById<ViewGroup>(global::Android.Resource.Id.Content)?.GetChildAt(0) is AvaloniaView avalonia
+            && avalonia.GetChildAt(0) is SurfaceView surface
+            && Avalonia.Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime { MainView: MobileShellView app })
+        {
+            surface.Holder?.AddCallback(new FirstFrameCallback(app));
+        }
         _shareLaunch = savedInstanceState?.GetString(ShareLaunchState) ?? Guid.NewGuid().ToString();
         DispatchShareIntent(Intent);
 #if LUMI_MOBILE_SMOOTHNESS
@@ -133,7 +140,7 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
             return false;
         }, TimeSpan.FromMilliseconds(100));
 #endif
-        if (launchRequest is not null)
+        if (launchRequest is not null && savedInstanceState is null)
             DispatchConnectionRequest(launchRequest);
         // A recreated activity keeps its launching intent; only a fresh launch opens the chat.
         if (savedInstanceState is null)
@@ -195,6 +202,29 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
             DisposeWindowLayoutTracking();
             PublishFoldLayout(FoldPosture.Flat, 0, 0);
         }
+    }
+
+    /// <summary>
+    /// Android keeps its splash until the window's surface says it is drawn. Avalonia says so before it has rendered
+    /// anything, which left a black window with only the native editor's text on it. Android waits for every callback,
+    /// so this one holds the splash until the app has a screen to show.
+    /// </summary>
+    private sealed class FirstFrameCallback(MobileShellView app) : Object, ISurfaceHolderCallback2
+    {
+        public async void SurfaceRedrawNeededAsync(ISurfaceHolder holder, Java.Lang.IRunnable drawingFinished)
+        {
+            holder.RemoveCallback(this);
+            await app.WaitForFirstFrameAsync();
+            drawingFinished.Run();
+        }
+
+        public void SurfaceRedrawNeeded(ISurfaceHolder holder) { }
+
+        public void SurfaceCreated(ISurfaceHolder holder) { }
+
+        public void SurfaceChanged(ISurfaceHolder holder, global::Android.Graphics.Format format, int width, int height) { }
+
+        public void SurfaceDestroyed(ISurfaceHolder holder) { }
     }
 
     protected override void OnNewIntent(Intent? intent)
@@ -266,9 +296,11 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
         }
 
         var title = intent.GetStringExtra(ChatTitleExtra);
+        var host = intent.GetStringExtra(HostKeyExtra);
         Dispatcher.UIThread.Post(() =>
         {
-            if (Avalonia.Application.Current is App { Shell: { } shell })
+            if (Avalonia.Application.Current is App { Shell: { IsPaired: true } shell }
+                && host == (shell.Client.PairedHostId?.ToString("N") ?? shell.Client.BaseUrl))
                 shell.OpenChatFromNotification(chatId, title);
         });
         return true;
@@ -313,6 +345,7 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
     protected override void OnResume()
     {
         base.OnResume();
+        AndroidTunnelPlatform.OnResume();
         if (Avalonia.Application.Current?.ApplicationLifetime is ISingleViewApplicationLifetime
             {
                 MainView: MobileShellView shell
@@ -397,8 +430,23 @@ public class MainActivity : AvaloniaMainActivity, IConsumer
 
     private static bool TryGetConnectionRequest(
         Intent? intent,
-        out MobileConnectionLaunchRequest? request) =>
-        MobileConnectionLaunchRequest.TryParse(intent?.DataString, out request);
+        out MobileConnectionLaunchRequest? request)
+    {
+        if (!MobileConnectionLaunchRequest.TryParse(intent?.DataString, out request) || request is null)
+            return false;
+
+        if (intent!.HasExtra("lumiTunnelProof"))
+        {
+            AndroidTunnelPlatform.OnReturn(intent, request.BaseUrl);
+            request = null;
+            return false;
+        }
+
+        var invitation = intent?.GetStringExtra("lumiInvitation");
+        intent?.RemoveExtra("lumiInvitation");
+        request = new MobileConnectionLaunchRequest(request.BaseUrl, invitation);
+        return true;
+    }
 
     /// <summary>
     /// A size in sp as dp, exactly as Android converts its own text: by the font size, and from Android

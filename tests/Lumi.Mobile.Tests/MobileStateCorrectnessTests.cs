@@ -11,6 +11,95 @@ namespace Lumi.Mobile.Tests;
 public sealed class MobileStateCorrectnessTests
 {
     [Fact]
+    public async Task ReassignedWifiAddressDoesNotRenameThePairingBeingForgotten()
+    {
+        await using var hub = new HubViewModel(new WifiDevices(isDesktop: false));
+        await hub.RefreshCommand.ExecuteAsync(null);
+        var saved = Assert.Single(hub.Rows, row => row.CanForget);
+        Assert.Equal("Studio", saved.Name);
+        hub.AskForgetCommand.Execute(saved);
+        Assert.Equal("Studio", hub.TargetName);
+    }
+
+    [Fact]
+    public async Task ReturningToThisPcKeepsDiscoveredComputersInSettings()
+    {
+        await using var hub = new HubViewModel(new WifiDevices(isDesktop: true));
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        store.Save(new() { BaseUrl = WifiDevices.Address, HostName = "Studio", Token = "studio" });
+        hub.Session = new MobileShellViewModel(null, null, store, action => action(), null, null, hub);
+        hub.Open();
+        Assert.Equal("Studio", Assert.Single(hub.Rows, row => row.IsCurrent).Name);
+        Assert.Equal("Office", Assert.Single(hub.Rows, row => row.IsNew).Name);
+
+        await hub.LocalCommand.ExecuteAsync(null);
+        Assert.False(hub.IsRemote);
+        Assert.Equal("Office", Assert.Single(hub.Rows, row => row.IsNew).Name);
+    }
+
+    private sealed class WifiDevices(bool isDesktop) : HubDeviceStore
+    {
+        public const string Address = "http://192.168.1.50:47653";
+        public override bool IsDesktop => isDesktop;
+        public override RemoteNetwork Network => RemoteNetwork.LocalNetwork;
+        public override IEnumerable<RemoteComputer> Computers => [new("Studio", Address)];
+        public override Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken) =>
+            Task.FromResult<List<RemoteComputer>>([new("Laptop", Address), new("Office", "http://192.168.1.51:47653")]);
+        public override Task<MobileConnectionSettings> LoadAsync(RemoteComputer computer) => throw new NotSupportedException();
+        public override Task RememberAsync(MobileConnectionSettings settings) => throw new NotSupportedException();
+        public override Task ForgetAsync(RemoteComputer computer) => throw new NotSupportedException();
+        public override LumiRemoteClient CreateClient(MobileConnectionSettings settings) => throw new NotSupportedException();
+    }
+
+    [Fact]
+    public async Task HubKeepsTheOriginalPhonePairingAndActivatesOnlyTheChosenComputer()
+    {
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        var first = store.Load();
+        first.HostName = "Desktop";
+        first.BaseUrl = "http://100.75.1.1:47653";
+        first.Token = "first-pair";
+        first.Theme = "Light";
+        first.NotificationsEnabled = true;
+        store.Save(first);
+
+        var devices = new PhoneHubDeviceStore(store);
+        var original = Assert.Single(devices.Computers);
+        var laptop = new RemoteComputer("Laptop", "http://100.75.1.2:47653");
+        var next = await devices.LoadAsync(laptop);
+        Assert.Empty(next.Token);
+        Assert.Equal(first.BaseUrl, store.Load().BaseUrl);
+        next.Token = "second-pair";
+        await devices.RememberAsync(next);
+        var reopened = new PhoneHubDeviceStore(store);
+        Assert.Equal([laptop, original], reopened.Computers);
+        Assert.Equal("second-pair", store.Load().Token);
+        var back = await reopened.LoadAsync(original);
+        Assert.Equal(first.Token, back.Token);
+        Assert.Equal(first.DeviceId, back.DeviceId);
+        Assert.True(back.NotificationsEnabled);
+        Assert.Equal("Light", back.Theme);
+        await reopened.RememberAsync(back);
+        await reopened.ForgetAsync(laptop);
+        Assert.Equal(original, Assert.Single(reopened.Computers));
+        Assert.Equal(first.Token, store.Load().Token);
+    }
+
+    [Theory]
+    [InlineData("http://192.168.2.11:47653", RemoteNetwork.LocalNetwork)]
+    [InlineData("http://100.78.1.2:47653", RemoteNetwork.Tailscale)]
+    [InlineData("https://studio.example.ts.net:8443", RemoteNetwork.Tailscale)]
+    [InlineData("https://studio-47653.uks1.devtunnels.ms", RemoteNetwork.DevTunnel)]
+    [InlineData("https://example.org", null)]
+    [InlineData("http://studio.example.ts.net", null)]
+    [InlineData("https://studio.ts.net.example.org", null)]
+    [InlineData("http://user@100.78.1.2:47653", null)]
+    [InlineData("http://100.78.1.2:47653/other", null)]
+    [InlineData("", null)]
+    public void HubKnowsWhichNetworkAnAddressBelongsTo(string address, RemoteNetwork? expected) =>
+        Assert.Equal(expected, HubPickerViewModel.NetworkOf(address));
+
+    [Fact]
     public async Task FollowUpsSendOnTapEditOnHoldAndBelongToAnIdleLatestChat()
     {
         var sink = new RecordingSink();
@@ -1785,6 +1874,31 @@ public sealed class MobileStateCorrectnessTests
 
         Assert.Equal("newer draft", chat.PromptText);
         Assert.Equal("send failed", chat.ErrorText);
+    }
+
+    [Fact]
+    public async Task RejectedClarification_ReturnsBeforeNewerTextWithItsChatReference()
+    {
+        var sink = new ControllableSink();
+        var chat = new MobileChatViewModel(sink);
+        var id = Guid.NewGuid();
+        chat.Reset(id, "Existing chat");
+        chat.ApplyStatus(new RemoteChatStatus { ChatId = id, IsBusy = true, IsAwaitingInput = true });
+        var reference = new RemoteChatReference(Guid.NewGuid(), "#[Deployment]");
+        chat.PromptText = "What about #[Deployment]?";
+        chat.RestoreChatReferences([reference]);
+
+        var send = chat.SendCommand.ExecuteAsync(null);
+        var request = await sink.CommandStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(reference, Assert.Single(request.ChatReferences!));
+        chat.PromptText = "Keep my next thought";
+        chat.IsAwaitingInput = false;
+        sink.CommandResult.SetResult(new RemoteCommandResult { Ok = false, ChatId = id, Error = "Choose another model." });
+        await send;
+
+        Assert.Equal("What about #[Deployment]?\n\nKeep my next thought", chat.PromptText);
+        Assert.Equal(reference, Assert.Single(chat.CaptureChatReferences()));
+        Assert.Empty(chat.Turns);
     }
 
     [Fact]

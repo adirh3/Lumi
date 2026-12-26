@@ -33,8 +33,8 @@ public sealed class RemoteWorkTimelineTests
         Assert.False(work.IsExpanded);
         var final = Assert.Single(displayed.DisplayItems.OfType<AssistantItemViewModel>());
         Assert.Equal("Final answer", final.Text);
-        var notification = Assert.IsType<ActivitySummaryItemViewModel>(displayed.DisplayItems[^1]);
-        Assert.True(notification.HasFileChanges);
+        var notification = Assert.IsType<FileChangesItemViewModel>(displayed.DisplayItems[^1]);
+        Assert.Contains(notification.FileChanges, file => file.FileName == Path.GetFileName(path));
         Assert.Contains(updated.Items[^1].FileChanges!, file =>
             file.FileName == Path.GetFileName(path) && file.Operation == "Modified");
     }
@@ -50,6 +50,39 @@ public sealed class RemoteWorkTimelineTests
         message.ToolStatus = status;
         messages.Add(message);
         Assert.Null(Assert.Single(Build(messages).Turns).FinalAnswerId);
+    }
+
+    [Theory]
+    [InlineData("Interrupted", false, "Stopped")]
+    [InlineData("Unknown", false, "Stopped")]
+    [InlineData("Idle", false, "Stopped")]
+    [InlineData("Interrupted", true, "InProgress")]
+    public void UnfinishedAgentUsesTheSameStateInThePhoneGroupAndItsDetails(
+        string savedStatus, bool knownRunning, string expectedStatus)
+    {
+        var chat = new Chat();
+        var agent = Message("tool", """{"description":"Check the fixture"}""", 1, "agent:general-purpose");
+        agent.ToolStatus = savedStatus;
+        agent.ToolCallId = "fixture-agent";
+        List<ChatMessage> messages =
+        [
+            Message("user", "Check the fixture", 0),
+            agent,
+            Message("assistant", "I started the check", 2),
+        ];
+        var running = knownRunning ? new HashSet<string> { agent.ToolCallId } : null;
+        var transcript = RemoteProjector.BuildTranscript(chat, messages, new RemoteChatStatus(),
+            true, true, 1, compact: true, activitySourceMessages: messages, runningBackgroundToolCallIds: running);
+        var turn = Assert.Single(transcript.Turns);
+        Assert.Null(turn.FinalAnswerId);
+
+        var activity = Assert.Single(turn.Items, item => item.Kind == RemoteProtocol.ItemKinds.Activity);
+        Assert.Equal(expectedStatus, activity.Status);
+        var details = Assert.IsType<RemoteActivityDetails>(
+            RemoteProjector.BuildActivityDetails(chat, messages, activity.ActivityId!,
+                runningBackgroundToolCallIds: running));
+        Assert.Equal(expectedStatus, Assert.Single(details.Tools).Status);
+        Assert.Equal(savedStatus, agent.ToolStatus);
     }
 
     [Fact]
@@ -144,7 +177,7 @@ public sealed class RemoteWorkTimelineTests
                 Assert.Equal("Still verifying", last.Text);
                 Assert.False(last.IsFinalAnswer);
             },
-            item => Assert.IsType<ActivitySummaryItemViewModel>(item));
+            item => Assert.IsAssignableFrom<WorkCardViewModel>(item));
     }
 
     [Fact]
@@ -165,7 +198,7 @@ public sealed class RemoteWorkTimelineTests
         Assert.Collection(displayed.DisplayItems,
             item => Assert.IsType<UserTurnItemViewModel>(item),
             item => Assert.IsType<WorkSummaryItemViewModel>(item),
-            item => Assert.True(Assert.IsType<ActivitySummaryItemViewModel>(item).IsRunning),
+            item => Assert.True(Assert.IsAssignableFrom<WorkCardViewModel>(item).IsActive),
             item => Assert.Equal("Final answer", Assert.IsType<AssistantItemViewModel>(item).Text));
     }
 
@@ -232,9 +265,9 @@ public sealed class RemoteWorkTimelineTests
         if (hasWork)
         {
             var work = Assert.Single(displayed.DisplayItems.OfType<WorkSummaryItemViewModel>());
-            work.ToggleCommand.Execute(null);
+            work.IsExpanded = true;
             Assert.Equal(new[] { "Checking first", "Now verifying" },
-                work.Items.OfType<AssistantItemViewModel>().Select(item => item.Text));
+                work.InnerItems.OfType<AssistantItemViewModel>().Select(item => item.Text));
         }
     }
 
@@ -415,8 +448,8 @@ public sealed class RemoteWorkTimelineTests
             var work = Assert.IsType<WorkSummaryItemViewModel>(displayed.DisplayItems[1]);
             Assert.False(work.IsExpanded);
             Assert.IsType<AssistantItemViewModel>(displayed.DisplayItems[^1]);
-            work.ToggleCommand.Execute(null);
-            Assert.Equal(60, work.Items.Count);
+            work.IsExpanded = true;
+            Assert.Equal(60, work.InnerItems.Count);
         }
         Assert.InRange(JsonSerializer.SerializeToUtf8Bytes(
             transcript, RemoteJsonContext.Default.RemoteTranscript).Length,
@@ -458,10 +491,8 @@ public sealed class RemoteWorkTimelineTests
         Assert.Equal(2, window.StartMessageIndex);
         var turn = Assert.Single(transcript.Turns);
         Assert.Null(turn.FinalAnswerId);
-        using var displayed = new TranscriptTurnViewModel(turn.Id);
-        displayed.Apply(turn);
-        Assert.Equal(62, displayed.DisplayItems.Count);
-        Assert.DoesNotContain(displayed.DisplayItems, item => item is WorkSummaryItemViewModel);
+        Assert.Null(turn.IsSettled);
+        Assert.Equal(62, turn.Items.Count);
     }
 
     [Fact]

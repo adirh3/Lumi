@@ -16,7 +16,8 @@ public enum LibrarySection
     Lumis,
     Memories,
     McpServers,
-    Jobs
+    Jobs,
+    Sources
 }
 
 /// <summary>
@@ -47,6 +48,8 @@ public sealed partial class LibrarySectionOption : ObservableObject
     public bool IsSkills => Section == LibrarySection.Skills;
 
     public bool IsConnectors => Section == LibrarySection.McpServers;
+
+    public bool IsSources => Section == LibrarySection.Sources;
 
     public bool IsProjects => Section == LibrarySection.Projects;
 }
@@ -140,6 +143,8 @@ public sealed partial class LibraryEntryViewModel : ObservableObject
 
     public bool IsConnector => Section == LibrarySection.McpServers;
 
+    public bool IsSource => Section == LibrarySection.Sources;
+
     public bool IsJob => Section == LibrarySection.Jobs;
 
     /// <summary>Why an item that opens read-only can't be edited here.</summary>
@@ -149,6 +154,7 @@ public sealed partial class LibraryEntryViewModel : ObservableObject
         {
             LibrarySection.McpServers => Strings.Get("LibraryConnectorNote"),
             LibrarySection.Jobs => Strings.Get("LibraryJobNote"),
+            LibrarySection.Sources => Strings.Get("SourceNote"),
             _ => null
         };
 
@@ -222,6 +228,7 @@ public sealed partial class LibraryEntryViewModel : ObservableObject
             OnPropertyChanged(nameof(IsProject));
             OnPropertyChanged(nameof(IsMemory));
             OnPropertyChanged(nameof(IsConnector));
+            OnPropertyChanged(nameof(IsSource));
             OnPropertyChanged(nameof(IsJob));
             OnPropertyChanged(nameof(CanEdit));
             OnPropertyChanged(nameof(HasActions));
@@ -394,8 +401,11 @@ public sealed partial class LibraryViewModel : ObservableObject
         return true;
     }
 
-    private static IReadOnlyList<LibrarySection> SectionsFor(LibraryScope scope) => scope switch
+    private IReadOnlyList<LibrarySection> SectionsFor(LibraryScope scope) => scope switch
     {
+        // Only a PC whose browser can run sources sends any.
+        LibraryScope.Customize when _library.Sources.Count > 0 =>
+            [LibrarySection.Lumis, LibrarySection.Skills, LibrarySection.McpServers, LibrarySection.Sources, LibrarySection.Projects],
         LibraryScope.Customize =>
             [LibrarySection.Lumis, LibrarySection.Skills, LibrarySection.McpServers, LibrarySection.Projects],
         LibraryScope.Jobs => [LibrarySection.Jobs],
@@ -414,6 +424,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         _lastSectionByScope[_scope] = Section;
         _scope = scope;
         _pendingScope = null;
+        _wantedJob = null;
         EndEdit();
         CloseView();
         IsRowActionsOpen = false;
@@ -493,6 +504,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         LibrarySection.Memories => _library.Memories.Count,
         LibrarySection.McpServers => _library.McpServers.Count,
         LibrarySection.Jobs => _library.Jobs.Count,
+        LibrarySection.Sources => _library.Sources.Count,
         _ => 0
     };
 
@@ -718,7 +730,7 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     public ObservableCollection<string> SectionNames { get; } =
         [Strings.Get("Projects"), Strings.Get("Skills"), Strings.Get("Agents"),
-         Strings.Get("Memories"), Strings.Get("Connectors"), Strings.Get("Jobs")];
+         Strings.Get("Memories"), Strings.Get("Connectors"), Strings.Get("Jobs"), Strings.Get("Sources")];
 
     public int SectionIndex
     {
@@ -818,15 +830,18 @@ public sealed partial class LibraryViewModel : ObservableObject
     public void Apply(RemoteLibrary library)
     {
         _library = library;
-        foreach (var option in ScopeSections)
-            option.Count = CountOf(option.Section);
-        OnPropertyChanged(nameof(MemoryCount));
-        OnPropertyChanged(nameof(MemoryCountLabel));
+        RebuildScopeSections();
+        if (Section == LibrarySection.Sources && library.Sources.Count == 0)
+            Section = LibrarySection.Lumis;
+        OnPropertyChanged(nameof(ScopeSectionIndex));
+        MemoryCount = library.CatalogMemoryCount ?? library.Memories.Count;
         Rebuild();
+        OpenWantedJob();
     }
 
     /// <summary>How many memories Lumi keeps, shown with the profile in Settings.</summary>
-    public int MemoryCount => _library.Memories.Count;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(MemoryCountLabel))]
+    private int _memoryCount;
 
     public string MemoryCountLabel => MemoryCount == 1 ? Strings.Get("MemoryCountOne") : Strings.Get("MemoryCountMany", MemoryCount);
 
@@ -879,6 +894,7 @@ public sealed partial class LibraryViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
+        _wantedJob = null;
         if (!_suppressSearchRebuild)
             Rebuild();
     }
@@ -1074,6 +1090,22 @@ public sealed partial class LibraryViewModel : ObservableObject
             Facts = FactList((Strings.Get("Tools"), s.ToolCount > 0 ? s.ToolCount.ToString(System.Globalization.CultureInfo.CurrentCulture) : null))
         }),
 
+        LibrarySection.Sources => _library.Sources.Select(s =>
+        {
+            var state = s.NeedsSignIn || s.Accounts == 0 ? Strings.Get("SourceFinish")
+                : s.Accounts is { } accounts ? Strings.Get("SourceConnected", accounts) : null;
+            return new LibraryEntryViewModel
+            {
+                Section = LibrarySection.Sources,
+                Identifier = s.Id,
+                Name = s.Name,
+                Description = s.Host,
+                Subtitle = JoinParts(state, s.Host),
+                Kind = Strings.Get("Sources"),
+                Facts = FactList((Strings.Get("Connection"), state))
+            };
+        }),
+
         LibrarySection.Jobs => _library.Jobs.OrderBy(j => !j.IsEnabled).Select(j => new LibraryEntryViewModel
         {
             Section = LibrarySection.Jobs,
@@ -1090,7 +1122,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             Facts = FactList(
                 (Strings.Get("Runs"), j.ScheduleSummary),
                 (Strings.Get("LastRun"), j.LastRunStatus),
-                (Strings.Get("Watches"), j.SourceChatTitle))
+                (Strings.Get("Watches"), j.WatchedSources ?? j.SourceChatTitle))
         }),
 
         _ => []
@@ -1103,6 +1135,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     {
         "time" => Strings.Get("Scheduled"),
         "script" => Strings.Get("WakeScript"),
+        "source" => Strings.Get("Sources"),
         "chat_event" or "chatevent" or "chat-event" => Strings.Get("FollowsChat"),
         _ => Strings.Get("Automation")
     };
@@ -1171,10 +1204,42 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (entry is null)
             return;
 
+        _wantedJob = null;
         if (entry.CanEdit)
             await BeginEditAsync(entry);
         else
             await ViewEntryAsync(entry);
+    }
+
+    private static readonly TimeSpan JobsArriveWithin = TimeSpan.FromSeconds(15);
+    private (string Name, Guid ChatId, long Until)? _wantedJob;
+
+    /// <summary>
+    /// Opens the job a wake names, which is all it knows of it: the one that runs in <paramref name="chatId"/> before
+    /// another of that name. The page may only now ask for its jobs, so it is looked for again as they arrive. One that
+    /// is gone leaves the list of jobs.
+    /// </summary>
+    internal void OpenJob(string name, Guid chatId)
+    {
+        // Edits not saved yet keep the page.
+        if (Scope != LibraryScope.Jobs)
+            return;
+
+        SearchText = "";
+        _wantedJob = (name, chatId, Environment.TickCount64 + (long)JobsArriveWithin.TotalMilliseconds);
+        OpenWantedJob();
+    }
+
+    private void OpenWantedJob()
+    {
+        if (_wantedJob is not var (name, chatId, until))
+            return;
+
+        if (Environment.TickCount64 > until)
+            _wantedJob = null;
+        else if (Entries.Where(entry => entry.Section == LibrarySection.Jobs && entry.Name == name)
+                     .OrderByDescending(entry => entry.ChatId == chatId).FirstOrDefault() is { } job)
+            OpenEntryCommand.Execute(job);
     }
 
     private async Task ViewEntryAsync(LibraryEntryViewModel entry)
@@ -1192,7 +1257,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         IsViewLoading = true;
         try
         {
-            if (_sink is not IRemoteLibraryDetailSink detailSink)
+            if (entry.IsSource || _sink is not IRemoteLibraryDetailSink detailSink)
                 return;
 
             var detail = await detailSink.GetLibraryItemAsync(ResourceName(entry.Section), entry.Identifier);

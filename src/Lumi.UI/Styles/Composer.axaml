@@ -1,0 +1,451 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:sa="using:StrataTheme.Animation"
+        xmlns:lc="using:Lumi.Views.Controls">
+  <!-- What a chat adds to Strata's composer, and the follow-ups over it. -->
+
+  <!-- ── Pause ──
+       Pause holds a run where it stands and keeps everything it has done. While Lumi works it sits on the
+       composer beside Stop, a quiet tool like the microphone (Strata's composer-tool: no fill at rest, a
+       catch of light under the pointer), so Stop stays the one disc there. -->
+  <Style Selector="Button#PauseChatButton.composer-pause">
+    <Setter Property="Width" Value="{DynamicResource Size.ComposerPause}" />
+    <Setter Property="Height" Value="{DynamicResource Size.ComposerPause}" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="{DynamicResource Margin.ComposerPause}" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="ToolTip.Placement" Value="Top" />
+    <Setter Property="ToolTip.VerticalOffset" Value="-6" />
+  </Style>
+
+  <!-- On a new chat's composer the checkout is a split chip in the composer's chip language: 28px, the
+       project's tile, then what changed. Each half lights on hover, as in the header's pills. -->
+  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip">
+    <Setter Property="Padding" Value="1" />
+  </Style>
+  <Style Selector="#ComposerGitChip Button.chip-seg">
+    <Setter Property="Height" Value="26" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="2,0,8,0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="ToolTip.Placement" Value="Top" />
+    <Setter Property="ToolTip.VerticalOffset" Value="-6" />
+  </Style>
+  <Style Selector="Button.chip-seg#ComposerGitChangesButton">
+    <Setter Property="Padding" Value="8,0" />
+  </Style>
+  <Style Selector="#ComposerGitChip Button.chip-seg /template/ Border#PART_Surface">
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip Border.chip-tile">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerProjectTile}" />
+  </Style>
+  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip sc|StrataLineIcon.chip-icon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.ComposerProjectHue}" />
+  </Style>
+  <Style Selector="Border#ComposerGitChip.composer-chip.checkout-chip Border.chip-divider">
+    <Setter Property="Width" Value="1" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="Margin" Value="1,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerChipBorder}" />
+  </Style>
+
+  <!-- An edit on its way is not sent twice. -->
+  <Style Selector="sc|StrataChatComposer#Composer.preparing-resend /template/ Button#PART_SendButton">
+    <Setter Property="IsEnabled" Value="False" />
+  </Style>
+
+  <!-- Quiet while the PC has yet to confirm the chat on screen: a draft can be written, and nothing goes. -->
+  <Style Selector="sc|StrataChatComposer#Composer.awaits-pc:not(:busy) /template/ Button#PART_SendButton">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="sc|StrataChatComposer#Composer.awaits-pc:not(:busy) /template/ Button#PART_SendButton /template/ Border#PART_Surface,
+                   sc|StrataChatComposer#Composer.awaits-pc:not(:busy) /template/ Button#PART_SendButton:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.ComposerOrbIdle}" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+
+  <!-- These buttons take the rim every button has on a desktop into their size, also in a shell whose own buttons
+       have none. -->
+  <Style Selector="#ComposerReplyCard Button, #CompanionEditCard Button, #ComposerCommentsCard Button, #ComposerGitChip Button,
+                   #VoiceStatusCards Button, Border#PART_AddPanel Button.add-menu-row">
+    <Setter Property="BorderThickness" Value="{DynamicResource Stroke.Thin}" />
+  </Style>
+
+  <!-- ── Reply to ────────────────────────────────────────────────────
+       The composer shows the pending quote; a sent one shows inside the user's bubble. The bubble being edited in My
+       Lumi shows the same way. -->
+  <Style Selector="Border#ComposerReplyCard.composer-reply, Border#CompanionEditCard.composer-reply">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="#ComposerReplyCard Border.composer-reply-bar, #CompanionEditCard Border.composer-reply-bar">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="#ComposerReplyCard Button.composer-reply-body">
+    <Setter Property="Padding" Value="10,7,8,8" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="#ComposerReplyCard Button.composer-reply-body /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+  <Style Selector="#ComposerReplyCard Button.composer-reply-body:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+  </Style>
+  <Style Selector="#ComposerReplyCard Button.composer-reply-close, #CompanionEditCard Button.composer-reply-close">
+    <Setter Property="Width" Value="22" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="11" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Margin" Value="0,6,6,0" />
+  </Style>
+
+  <!-- ── Comments ────────────────────────────────────────────────────
+       Notes on parts of an answer wait in a card above the composer and go with the next message. Each shows
+       its excerpt (which opens it in the conversation) and what was written (which changes it in place). -->
+  <Style Selector="Border#ComposerCommentsCard.composer-comments">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard sc|StrataLineIcon.composer-comments-icon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard TextBlock.composer-comments-title">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Button.composer-comments-clear">
+    <Setter Property="Padding" Value="8,3" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Border.composer-comment">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="#ComposerCommentsCard Border.composer-comment:pointerover">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtleHover}" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Border.composer-comment-bar">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Button.composer-comment-quote, #ComposerCommentsCard Button.composer-comment-text">
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="0" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Button.composer-comment-quote /template/ Border#PART_Surface, #ComposerCommentsCard Button.composer-comment-text /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BoxShadow" Value="0 0 0 0 #00000000" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Button.composer-comment-quote:pointerover /template/ Border#PART_Surface, #ComposerCommentsCard Button.composer-comment-text:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard TextBlock.composer-comment-quote-text">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontStyle" Value="Italic" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Button.composer-comment-quote:pointerover TextBlock.composer-comment-quote-text">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard TextBlock.composer-comment-text-value">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="LineHeight" Value="18" />
+    <Setter Property="MaxLines" Value="3" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard TextBlock.composer-comment-text-placeholder">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard TextBox.composer-comment-editor">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Padding" Value="8,5" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MaxHeight" Value="120" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Margin" Value="0,2,0,0" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard StackPanel.composer-comment-actions">
+    <Setter Property="Opacity" Value="0" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="#ComposerCommentsCard Border.composer-comment:pointerover StackPanel.composer-comment-actions, #ComposerCommentsCard Border.composer-comment:focus-within StackPanel.composer-comment-actions">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Button.composer-comment-action">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
+  </Style>
+  <Style Selector="#ComposerCommentsCard Button.composer-comment-action sc|StrataLineIcon">
+    <Setter Property="Width" Value="12" />
+    <Setter Property="Height" Value="12" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+  </Style>
+
+  <!-- ── Follow-up suggestions ──
+       One row of glass chips above the composer, of the composer's own material: the overlay surface at
+       two thirds with a hairline rim, an accent turn-arrow before the text. The row never wraps
+       (FitRowPanel): when the three don't fit, the longest trim and offer their full text in a tip.
+       Hovering brightens the glass, tints the rim with the accent and nudges the arrow forward. Each chip
+       rises in on the render thread (FollowUpRow), which owns the button's own opacity, transform and
+       transitions, so the surface and its content carry the transitions here. -->
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="10,0,14,0" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="FontWeight" Value="Normal" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="ToolTip.Placement" Value="Top" />
+    <Setter Property="ToolTip.VerticalOffset" Value="-6" />
+    <Setter Property="ToolTip.ShowDelay" Value="350" />
+  </Style>
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip /template/ Border#PART_Surface">
+    <Setter Property="ClipToBounds" Value="False" />
+    <Setter Property="BoxShadow" Value="0 4 14 -6 #29000000" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.16" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+        <BoxShadowsTransition Property="BoxShadow" Duration="0:0:0.2" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip:pointerover /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillHover}" />
+    <Setter Property="BorderBrush" Value="{StaticResource FollowUp.RimHover}" />
+    <Setter Property="BoxShadow" Value="0 6 18 -6 #3D000000" />
+  </Style>
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip:pressed /template/ Border#PART_Surface">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFillPressed}" />
+    <Setter Property="BoxShadow" Value="0 2 8 -4 #29000000" />
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
+  </Style>
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip /template/ Border#PART_Aurora">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="#SuggestionChipsRow Path.follow-up-glyph">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Data" Value="{StaticResource FollowUp.Glyph}" />
+    <Setter Property="Stroke" Value="{DynamicResource Brush.AccentDefault}" />
+    <Setter Property="StrokeThickness" Value="1.5" />
+    <Setter Property="StrokeLineCap" Value="Round" />
+    <Setter Property="StrokeJoin" Value="Round" />
+    <Setter Property="Opacity" Value="0.8" />
+    <Setter Property="RenderTransform" Value="translateX(0px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip:pointerover Path.follow-up-glyph">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="RenderTransform" Value="translateX(2px)" />
+  </Style>
+  <Style Selector="#SuggestionChipsRow TextBlock.follow-up-text">
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="NoWrap" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Foreground" Duration="0:0:0.16" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip:pointerover TextBlock.follow-up-text">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+  </Style>
+  <!-- Only a trimmed chip offers its full text. A chip that fits has no tip at all rather than a
+       disabled one, so the tooltip service looks past it and closes a neighbour's tip. -->
+  <Style Selector="#SuggestionChipsRow Button.follow-up-chip[(lc|FitRowPanel.IsShrunk)=True]">
+    <Setter Property="ToolTip.Tip" Value="{Binding $self.CommandParameter}" />
+  </Style>
+
+  <!-- ── Follow-up placeholders: the chips' glass and height, pulsing while the suggestions are written ── -->
+  <Style Selector="#SuggestionLoadingRow Border.suggestion-pill">
+    <Setter Property="Background" Value="{StaticResource ChatHeader.PillFill}" />
+    <Setter Property="BorderBrush" Value="{StaticResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Height" Value="32" />
+  </Style>
+  <Style Selector="#SuggestionLoadingRow Border.suggestion-pill.pill-a">
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.3" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.6" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
+    <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.38" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="#SuggestionLoadingRow Border.suggestion-pill.pill-b">
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.3" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.6" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
+    <Setter Property="sa:LifecycleOpacityPulse.HoldUntil" Value="0.18" />
+    <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.56" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+  <Style Selector="#SuggestionLoadingRow Border.suggestion-pill.pill-c">
+    <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="0.3" />
+    <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.6" />
+    <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:0.95" />
+    <Setter Property="sa:LifecycleOpacityPulse.HoldUntil" Value="0.36" />
+    <Setter Property="sa:LifecycleOpacityPulse.PeakAt" Value="0.74" />
+    <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+  </Style>
+
+  <!-- Voice typing cards: a quiet inset in the composer, a tile for what it's about, then words and actions. -->
+  <Style Selector="#VoiceStatusCards Border.voice-card">
+    <Setter Property="Background" Value="{DynamicResource Voice.CardFill}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource ChatHeader.PillBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="12" />
+    <Setter Property="Margin" Value="0,6,0,2" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Margin" Value="0,0,12,0" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile sc|StrataLineIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile.brand">
+    <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    <Setter Property="BoxShadow" Value="0 4 10 -4 #40000000" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile.brand sc|StrataLineIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextOnAccent}" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile.problem">
+    <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile.problem sc|StrataLineIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile.quiet">
+    <Setter Property="Background" Value="{DynamicResource ChatHeader.MenuChipFill}" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Border.voice-tile.quiet sc|StrataLineIcon">
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="#VoiceStatusCards TextBlock.voice-title">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="#VoiceStatusCards TextBlock.voice-body">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="#VoiceStatusCards TextBlock.voice-caption">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="#VoiceStatusCards StackPanel.voice-fact">
+    <Setter Property="Spacing" Value="7" />
+  </Style>
+  <Style Selector="#VoiceStatusCards StackPanel.voice-fact sc|StrataLineIcon">
+    <Setter Property="Width" Value="13" />
+    <Setter Property="Height" Value="13" />
+    <Setter Property="StrokeThickness" Value="2" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+  </Style>
+  <Style Selector="#VoiceStatusCards StackPanel.voice-fact TextBlock">
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Button.voice-action">
+    <Setter Property="Padding" Value="12,6" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Margin" Value="0,0,6,0" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Button.voice-action.accent">
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="#VoiceStatusCards Button.voice-close">
+    <Setter Property="Width" Value="24" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Margin" Value="8,0,0,0" />
+  </Style>
+</Styles>

@@ -1,5 +1,7 @@
 using System;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Lumi.Models;
 
 namespace Lumi.Services;
 
@@ -36,6 +38,7 @@ public readonly record struct SubagentPayload(
     string? EntriesJson)
 {
     public static SubagentPayload Empty { get; } = default;
+    internal SubagentRunReference? Run { get; init; }
 
     /// <summary>
     /// Reads the whole payload in one pass. Malformed input yields <see cref="Empty"/>. Without
@@ -69,7 +72,12 @@ public readonly record struct SubagentPayload(
                     && root.TryGetProperty("entries", out var entries)
                     && entries.ValueKind == JsonValueKind.Array
                         ? entries.GetRawText()
-                        : null);
+                        : null)
+            {
+                Run = root.TryGetProperty("recovery", out var recovery) && recovery.ValueKind == JsonValueKind.Object
+                    ? recovery.Deserialize(AppDataJsonContext.Default.SubagentRunReference)
+                    : null,
+            };
         }
         catch (JsonException)
         {
@@ -81,4 +89,25 @@ public readonly record struct SubagentPayload(
         => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+}
+
+internal sealed record SubagentRunReference(string? SessionId = null, string? AgentId = null, string? ToolCallId = null,
+    bool IsHistoricalCopy = false)
+{
+    internal string InPayload(string content)
+    {
+        try
+        {
+            if (JsonNode.Parse(content) is JsonObject payload)
+            {
+                payload["recovery"] = JsonSerializer.SerializeToNode(this, AppDataJsonContext.Default.SubagentRunReference);
+                return payload.ToJsonString();
+            }
+        }
+        catch (JsonException)
+        {
+            // A malformed legacy payload cannot hold the session identity.
+        }
+        return content;
+    }
 }

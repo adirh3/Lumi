@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -51,7 +52,7 @@ public sealed partial class MobileChatViewModel
     public string CompanionMannerDescription => Strings.Get(CompanionMannerKey + "Desc");
 
     private string CompanionMannerKey =>
-        "CompanionManner" + global::Lumi.Mobile.ViewModels.CompanionFace.MannerResourceSuffix(CompanionFace?.Manner);
+        "MyLumi_Personality" + global::Lumi.Mobile.ViewModels.CompanionFace.MannerResourceSuffix(CompanionFace?.Manner);
 
     /// <summary>The card's Stop: what My Lumi is doing stops, and the card steps aside so the chat shows it.</summary>
     [RelayCommand]
@@ -67,29 +68,32 @@ public sealed partial class MobileChatViewModel
 
     public StrataAvatarPresence CompanionPresence => IsWorking ? StrataAvatarPresence.Busy : StrataAvatarPresence.Online;
 
-    // The user's newest message is the last word and Lumi is at work on it: Lumi looks like it is typing. Once Lumi
-    // answers (or says it's on it), it only looks busy until it writes again.
+    // The user's newest message is the last word and Lumi is at work on it: Lumi looks like it is typing, as it does
+    // before its hello. Once Lumi answers (or says it's on it), it only looks busy until it writes again.
     private bool _awaitingCompanionReply;
 
     /// <summary>My Lumi looks like it is typing back.</summary>
     public bool IsCompanionTyping => IsCompanion && IsWorking && _awaitingCompanionReply;
 
-    /// <summary>The working indicator under the transcript: in My Lumi only while it types back, and never for a quiet job run.</summary>
-    public bool ShowsWorkingIndicator => IsCompanion ? IsCompanionTyping : IsWorking && !IsQuietJobRun;
+    /// <summary>
+    /// The working indicator under the transcript: in My Lumi only while it types back, and never for a quiet job run or while
+    /// the work waits for approval, which the bar on the composer says.
+    /// </summary>
+    public bool ShowsWorkingIndicator => !HasPendingPermissionRequests
+        && (IsCompanion ? IsCompanionTyping : IsWorking && !IsQuietJobRun);
 
     public string ComposerPlaceholder => _voicePhase == VoicePhase.Transcribing ? Strings.Get("VoiceTranscribing")
         : IsRecording ? Strings.Get("VoiceListening")
-        : HasPendingReply ? Strings.Get("ReplyPlaceholder")
-        : HasPendingComments ? Strings.Get("CommentsPlaceholder")
-        : IsCompanion && CompanionFace is { } face
-        ? Strings.Get("MessageNamed", face.Name)
-        : Strings.Get("MessageLumi");
+        : IsCompanion && CompanionFace is { } face && !HasPendingReply && !IsHeld && !IsComposerEditing
+            ? Strings.Get("MessageNamed", face.Name)
+        : ComposerWords.Placeholder(IsComposerEditing, IsHeld, HasPendingComments, HasPendingReply);
 
     /// <summary>Asks the view to copy a bubble's text, since only the view reaches the clipboard.</summary>
     public event Action<string>? CopyTextRequested;
 
     /// <summary>A chat My Lumi started was opened from its card.</summary>
     public event Action<Guid, string>? LinkedChatOpenRequested;
+
 
     private void NotifyCompanionWorkingChanged()
     {
@@ -144,7 +148,12 @@ public sealed partial class MobileChatViewModel
                 ReactToBubble,
                 text => CopyTextRequested?.Invoke(text),
                 (chatId, title) => LinkedChatOpenRequested?.Invoke(chatId, title),
-                pictures.Get);
+                pictures.Get)
+            {
+                Reply = message => ReplyToMessageCommand.Execute(message),
+                Edit = EditMessage,
+                OpenFile = file => OpenFilePreview(file),
+            };
         }
         else
         {
@@ -306,7 +315,7 @@ public sealed partial class MobileChatViewModel
             }
         }
 
-        var awaiting = pendingOutgoing is not null;
+        var awaiting = pendingOutgoing is not null || Turns.Count == 0;
         if (awaiting != _awaitingCompanionReply)
         {
             _awaitingCompanionReply = awaiting;
@@ -339,7 +348,8 @@ public sealed partial class MobileChatViewModel
 
     private async void ReactToBubble(CompanionBubbleItemViewModel bubble, string emoji)
     {
-        if (!bubble.CanReact || bubble.MessageId is not { } messageId || ChatId == Guid.Empty)
+        // A bubble the desktop has not confirmed may be gone once it does: it takes no reaction until then.
+        if (!bubble.CanReact || bubble.MessageId is not { } messageId || ChatId == Guid.Empty || IsConfirmingTranscript)
             return;
 
         // A reaction belongs to the message and shows under its last bubble, as the PC shows it.

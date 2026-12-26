@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -27,9 +28,13 @@ public sealed class ChatSidebarHoverTests
         await session.Dispatch(async () =>
         {
             Loc.Load(language);
+            var project = new Project { Name = "Blog" };
+            var tag = new ChatTag { Name = "Review" };
             var answered = new Chat
             {
                 Title = "Deploy the blog",
+                ProjectId = project.Id,
+                TagId = tag.Id,
                 HasUnreadMessages = true,
                 Messages =
                 [
@@ -45,6 +50,8 @@ public sealed class ChatSidebarHoverTests
             var data = new AppData
             {
                 Settings = new UserSettings { IsOnboarded = true, AutoSaveChats = false, ShowAnimations = false },
+                Projects = [project],
+                ChatTags = [tag],
                 Chats = [answered, unanswered],
             };
             using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
@@ -128,6 +135,13 @@ public sealed class ChatSidebarHoverTests
 
                 // The pointer can travel into the card and act there without the card closing.
                 await RenderCardAsync();
+                var badge = RowFor(answered).GetVisualDescendants().OfType<Border>().Single(b => b.Name == "ProjectBadge");
+                window.MouseMove(badge.TranslatePoint(new Point(badge.Bounds.Width / 2, badge.Bounds.Height / 2), window)!.Value);
+                Assert.True(preview.IsOpen);
+                var pin = RowFor(answered).GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ChatPinButton");
+                Assert.True(pin.IsEffectivelyVisible);
+                window.MouseMove(pin.TranslatePoint(new Point(pin.Bounds.Width / 2, pin.Bounds.Height / 2), window)!.Value);
+                Assert.True(preview.IsOpen, "The pin is on the way to the card.");
                 window.MouseMove(card.TranslatePoint(new Point(card.Bounds.Width / 2, 8), window)!.Value);
                 await Task.Delay(450);
                 Assert.True(preview.IsOpen);
@@ -163,6 +177,19 @@ public sealed class ChatSidebarHoverTests
                 preview.IsOpen = false;
                 await WaitFor(() => !card.IsAttachedToVisualTree() && preview.PlacementTarget is null);
                 Assert.Null(card.DataContext);
+
+                // In Compact the card is also where keyboard users find the project and tag.
+                vm.SettingsVM.IsCompactDensity = true;
+                window.UpdateLayout();
+                Assert.True(RowFor(answered).Focus(NavigationMethod.Tab));
+                await WaitFor(() => preview.IsOpen);
+                await RenderCardAsync();
+                var context = window.FindControl<TextBlock>("ChatHoverContext")!;
+                Assert.True(context.IsEffectivelyVisible);
+                Assert.Contains("Blog · Review", context.Text);
+                Assert.Same(activeChat, vm.ChatVM.CurrentChat);
+                Assert.True(window.FindControl<Button>("SidebarNewChatButton")!.Focus(NavigationMethod.Tab));
+                await WaitFor(() => !preview.IsOpen);
             }
             finally
             {

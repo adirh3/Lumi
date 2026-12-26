@@ -14,6 +14,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Services;
+using Lumi.UI;
 using StrataSearch;
 
 namespace Lumi.ViewModels;
@@ -1288,23 +1289,5 @@ public partial class LibraryViewModel : ObservableObject
         _ => Loc.Library_Origin_Referenced
     };
 
-    internal static string FormatRelativeTime(DateTimeOffset timestamp)
-    {
-        var age = DateTimeOffset.Now - timestamp;
-        if (age < TimeSpan.Zero)
-            age = TimeSpan.Zero;
-
-        if (age < TimeSpan.FromMinutes(1))
-            return Loc.Library_Time_JustNow;
-        if (age < TimeSpan.FromHours(1))
-            return string.Format(CultureInfo.CurrentCulture, Loc.Library_Time_MinutesAgo, Math.Max(1, (int)age.TotalMinutes));
-        if (age < TimeSpan.FromDays(1))
-            return string.Format(CultureInfo.CurrentCulture, Loc.Library_Time_HoursAgo, Math.Max(1, (int)age.TotalHours));
-        if (age < TimeSpan.FromDays(7))
-            return string.Format(CultureInfo.CurrentCulture, Loc.Library_Time_DaysAgo, Math.Max(1, (int)age.TotalDays));
-        if (age < TimeSpan.FromDays(365))
-            return timestamp.ToString("MMM d", CultureInfo.CurrentCulture);
-
-        return timestamp.ToString("MMM d, yyyy", CultureInfo.CurrentCulture);
-    }
+    internal static string FormatRelativeTime(DateTimeOffset timestamp) => UIText.Ago(timestamp);
 }

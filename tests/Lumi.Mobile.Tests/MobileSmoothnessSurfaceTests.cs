@@ -1,7 +1,9 @@
 #if DEBUG || LUMI_MOBILE_SMOOTHNESS
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.Smoothness;
@@ -16,6 +18,77 @@ namespace Lumi.Mobile.Tests;
 [Collection("Headless mobile UI")]
 public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData("")]
+    [InlineData("?subscription-ms=230&transcript-ms=200")]
+    public async Task SendFollowsTheBubbleThroughConfirmationStreamingAndARollingWindow(string query)
+    {
+        using var session = HeadlessMobileSession.Start();
+        await session.Dispatch(async () =>
+        {
+            await using var shell = MobileSmoothnessFixture.CreateShell(query);
+            var view = new MobileShellView { DataContext = shell };
+            var window = new Window { Width = 390, Height = 844, Content = view };
+            try
+            {
+                window.Show();
+                await shell.StartAsync();
+                using var benchmark = new MobileSmoothnessSession(view);
+                var preparation = benchmark.CommandAsync("""{"operation":"prepare","scenario":"send-plain"}""");
+                while (!preparation.IsCompleted)
+                    await Pump();
+                using var prepared = JsonDocument.Parse(await preparation);
+                Assert.Equal(JsonValueKind.Null, prepared.RootElement.GetProperty("error").ValueKind);
+                var target = prepared.RootElement.GetProperty("target");
+                var point = new Avalonia.Point(target.GetProperty("x").GetDouble(), target.GetProperty("y").GetDouble());
+                var firstIndex = shell.Chat.WindowStartMessageIndex;
+                using var armed = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"arm","scenario":"send-plain"}"""));
+                Assert.Equal(JsonValueKind.Null, armed.RootElement.GetProperty("error").ValueKind);
+                window.TouchEnd(window.TouchBegin(point), point);
+                Assert.True(shell.Chat.ShowThinking);
+                var echo = shell.Chat.Turns[^1];
+                await benchmark.CommandAsync("""{"operation":"finish-input"}""");
+                var deadline = DateTime.UtcNow.AddSeconds(6);
+                while (DateTime.UtcNow < deadline)
+                {
+                    await Pump();
+                    var state = JsonSerializer.Deserialize(await benchmark.CommandAsync("""{"operation":"read"}"""),
+                        SmoothnessJsonContext.Default.SmoothnessState)!;
+                    if (state.Measurement is not { Complete: true } measurement)
+                        continue;
+                    Assert.Null(measurement.Error);
+                    Assert.True(measurement.InputToReadyMs < measurement.InputToConfirmationMs);
+                    Assert.True(measurement.InputToConfirmationMs < measurement.InputToStreamMs);
+                    Assert.True(measurement.InputToStreamMs < measurement.InputToReplyMs);
+                    Assert.True(shell.Chat.WindowStartMessageIndex > firstIndex + 2);
+                    Assert.Equal(MobileSmoothnessFixture.SentUserId, shell.Chat.Turns[^1].Items[0].Id);
+                    Assert.Contains(measurement.Frames, frame => frame.BubbleBottom is not null);
+                    Assert.InRange(Math.Abs(measurement.Frames[^1].TailError!.Value), 0, 1);
+                    Assert.Same(echo, shell.Chat.Turns[^1]);
+                    Assert.Equal(0, measurement.BubbleReplacements);
+                    var beforeConfirmation = measurement.Frames
+                        .Where(frame => frame.TimeMs < measurement.StartMs + measurement.InputToConfirmationMs
+                                        && frame.HistoryShift.HasValue)
+                        .Select(frame => frame.HistoryShift!.Value).ToList();
+                    Assert.NotEmpty(beforeConfirmation);
+                    Assert.InRange(beforeConfirmation.Max() - beforeConfirmation[^1], 0, 1);
+                    return;
+                }
+                Assert.Fail($"Did not finish the send. Last turn: {shell.Chat.Turns[^1].Id}; " +
+                    $"working: {shell.Chat.IsWorking}; error: {shell.Chat.ErrorText ?? shell.Chat.TranscriptErrorText}");
+
+                async Task Pump()
+                {
+                    window.UpdateLayout();
+                    Dispatcher.UIThread.RunJobs();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    await Task.Delay(16);
+                }
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task PreparationWaitsForItsRenderedTouchTargetWithoutReplayingInput()
     {
@@ -109,8 +182,13 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                             await benchmark.CommandAsync("""{"operation":"read"}"""));
                         complete = state.RootElement.GetProperty("measurement").GetProperty("complete").GetBoolean();
                         if (complete)
-                            Assert.Equal(JsonValueKind.Null,
-                                state.RootElement.GetProperty("measurement").GetProperty("error").ValueKind);
+                        {
+                            var measurement = state.RootElement.GetProperty("measurement");
+                            Assert.Equal(JsonValueKind.Null, measurement.GetProperty("error").ValueKind);
+                            // The opened chat is recorded as actionable once confirmed, never before it was shown.
+                            Assert.True(measurement.GetProperty("inputToActionableMs").GetDouble()
+                                >= measurement.GetProperty("inputToReadyMs").GetDouble());
+                        }
                     }
                     Assert.True(complete, "The docked chat did not become ready.");
                 }
@@ -157,12 +235,23 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 var target = prepared.RootElement.GetProperty("target");
                 var x = target.GetProperty("x").GetDouble();
                 var y = target.GetProperty("y").GetDouble();
+                var scroll = view.FindControl<ChatDetailView>("ChatSurface")!
+                    .FindControl<StrataChatShell>("ChatShell")!.TranscriptScrollViewer!;
+                var turns = scroll.GetVisualDescendants().OfType<TranscriptTurnView>().ToArray();
+                var tail = turns[^1];
+                var tailY = tail.TranslatePoint(default, scroll)!.Value.Y;
+                var offset = scroll.Offset.Y;
                 await benchmark.CommandAsync("""{"operation":"arm","scenario":"scroll-plain"}""");
                 benchmark.ObserveHostTouch(x, y, pressed: true);
                 benchmark.ObserveHostTouch(x, y, pressed: false);
+                await Pump();
+                // Finishing an offscreen turn changes the offset, not the words on screen.
+                turns[0].Height = turns[0].Bounds.Height + 205;
                 var gap = System.Diagnostics.Stopwatch.StartNew();
                 while (gap.Elapsed < TimeSpan.FromMilliseconds(650))
                     await Pump();
+                Assert.InRange(scroll.Offset.Y - offset, 204, 206);
+                Assert.InRange(Math.Abs(tail.TranslatePoint(default, scroll)!.Value.Y - tailY), 0, 1);
                 using var pending = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"read"}"""));
                 Assert.False(pending.RootElement.GetProperty("measurement").GetProperty("complete").GetBoolean());
                 using var finish = JsonDocument.Parse(await benchmark.CommandAsync("""{"operation":"finish-input"}"""));
@@ -175,8 +264,10 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                     if (!state.RootElement.GetProperty("measurement").GetProperty("complete").GetBoolean())
                         continue;
                     // This deliberately motionless contract test must fail coverage, not report a fast scroll.
-                    Assert.Contains("did not move enough real content",
-                        state.RootElement.GetProperty("measurement").GetProperty("error").GetString());
+                    var measurement = state.RootElement.GetProperty("measurement");
+                    Assert.Contains("did not move enough real content", measurement.GetProperty("error").GetString());
+                    Assert.Equal(0, measurement.GetProperty("travel").GetDouble());
+                    Assert.Equal(JsonValueKind.Null, measurement.GetProperty("inputToScrollMs").ValueKind);
                     return;
                 }
                 Assert.Fail("The completed input batch did not settle.");
@@ -238,7 +329,8 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                         .Single(turn => ReferenceEquals(turn.DataContext, shell.Chat.Turns[index]));
                     Assert.True(host.IsRealized);
                     retained.Add(shell.Chat.Turns[index].Id, Assert.IsAssignableFrom<Control>(host.Child));
-                    var bubble = Assert.Single(host.GetVisualDescendants().OfType<StrataChatMessage>());
+                    var bubble = Assert.Single(host.GetVisualDescendants().OfType<StrataChatMessage>(),
+                        message => message.DataContext is UserTurnItemViewModel);
                     Assert.DoesNotContain(bubble.GetVisualDescendants(), child => child is Button or TextBox);
                 }
                 Assert.True(events.Count(e => e.Phase == "cold") >= 3);
@@ -395,9 +487,8 @@ public sealed class MobileSmoothnessSurfaceTests(ITestOutputHelper output)
                 Assert.False(view.FindControl<Control>("SettingsPage")!.IsVisible);
 
                 var lib = view.FindControl<LibraryView>("LibraryPage")!;
-                var sectionPicker = lib.FindControl<ListBox>("SectionPicker")!;
                 Button[] RealizedEntryButtons() => [.. lib.GetVisualDescendants().OfType<Button>().Where(b => b.Name == "LibraryEntryButton")];
-                ListBoxItem[] RealizedSectionItems() => [.. sectionPicker.GetVisualDescendants().OfType<ListBoxItem>()];
+                ListBoxItem[] RealizedSectionItems() => [.. lib.FindControl<ListBox>("SectionPicker")!.GetVisualDescendants().OfType<ListBoxItem>()];
 
                 void SwitchTo(MobilePlace place)
                 {

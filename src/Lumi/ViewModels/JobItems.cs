@@ -32,10 +32,12 @@ public sealed class JobCard : ObservableObject
         ? ManagementText.PlainPreview(_model.Prompt, 180)
         : _model.Description;
     public bool HasSummary => Summary.Length > 0;
-    public string ScheduleLabel => _model.ScheduleDisplay;
+    private string _sources = "";
+    public string ScheduleLabel => _sources.Length == 0 ? _model.ScheduleDisplay : $"{_sources} · {_model.ScheduleDisplay}";
     public bool IsTimeTriggered => _model.IsTimeTriggered;
     public bool IsScriptTriggered => _model.IsScriptTriggered;
     public bool IsBrowserScriptTriggered => _model.IsBrowserScriptTriggered;
+    public bool IsSourceTriggered => _model.IsSourceTriggered;
     public bool IsChatEventTriggered => _model.IsChatEventTriggered;
     public bool IsEnabled => _model.IsEnabled;
     public bool IsRunning => _model.IsRunning;
@@ -78,9 +80,10 @@ public sealed class JobCard : ObservableObject
     public IRelayCommand ToggleCommand { get; }
     public IRelayCommand RunNowCommand { get; }
 
-    internal void Update(BackgroundJob job, string chatTitle, DateTimeOffset now)
+    internal void Update(BackgroundJob job, string chatTitle, DateTimeOffset now, string sources = "")
     {
         _model = job;
+        _sources = sources;
         ChatTitle = chatTitle;
         _now = now;
         OnPropertyChanged(string.Empty);

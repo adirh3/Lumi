@@ -1,29 +1,38 @@
+using System.Collections;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
 /// <summary>
-/// A comment waiting for the next message: the words of an answer it is about, and what the user wrote. A tap opens it
-/// in the comment sheet, where it changes or goes.
+/// A comment waiting for the next message: the words of an answer it is about, and what the user wrote. On a phone a tap
+/// opens it in the comment sheet, where it changes or goes. In a desktop's window it changes where it is.
 /// </summary>
-public sealed partial class PendingCommentViewModel : ObservableObject
+public sealed partial class PendingCommentViewModel : ObservableObject, ICommentDraft
 {
-    internal PendingCommentViewModel(RemoteMessageComment comment)
+    private readonly MobileChatViewModel _chat;
+
+    internal PendingCommentViewModel(RemoteMessageComment comment, MobileChatViewModel chat)
     {
         Comment = comment;
+        _chat = chat;
         _text = comment.Text;
     }
 
     internal RemoteMessageComment Comment { get; }
 
     /// <summary>The words the comment is about, on one line.</summary>
-    public string Excerpt => QuotePreview.Build(Comment.Quote, isSelection: true, QuotePreview.CommentLength);
+    public string QuotePreview => Remote.Protocol.QuotePreview.Build(
+        Comment.Quote, isSelection: true, Remote.Protocol.QuotePreview.CommentLength);
+
+    public bool IsBrowserComment => Comment.BrowserSelectionId is not null;
 
     /// <summary>What the user wrote; empty when the comment only points at its words.</summary>
     [ObservableProperty]
@@ -34,6 +43,41 @@ public sealed partial class PendingCommentViewModel : ObservableObject
 
     /// <summary>Its place among the comments, from 1: the order Lumi reads them in.</summary>
     [ObservableProperty] private int _number;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EditingSelf))]
+    private bool _isEditing;
+
+    [ObservableProperty] private string _draft = "";
+
+    public ICommentDraft? EditingSelf => IsEditing ? this : null;
+
+    ICommand ICommentDraft.EditCommand => EditCommand;
+    ICommand ICommentDraft.SaveCommand => SaveCommand;
+    ICommand ICommentDraft.CancelEditCommand => CancelEditCommand;
+    ICommand ICommentDraft.RemoveCommand => RemoveCommand;
+    ICommand ICommentDraft.ShowSourceCommand => ShowSourceCommand;
+
+    [RelayCommand]
+    private void Edit() => _chat.EditCommentInPlace(this);
+
+    [RelayCommand]
+    private void Save()
+    {
+        if (!IsEditing)
+            return;
+        IsEditing = false;
+        _chat.ChangeComment(this, Draft);
+    }
+
+    [RelayCommand]
+    private void CancelEdit() => IsEditing = false;
+
+    [RelayCommand]
+    private void Remove() => _chat.RemoveCommentCommand.Execute(this);
+
+    [RelayCommand]
+    private void ShowSource() => _chat.ShowCommentSource(this);
 
     internal void ApplyText(string text)
     {
@@ -66,7 +110,7 @@ public sealed partial class CommentEditorViewModel : ObservableObject
     /// <summary>The sheet already closed: kept, cancelled or dismissed.</summary>
     internal bool IsFinished { get; set; }
 
-    public string Title => Strings.Get(IsNew ? "CommentSheetTitle" : "EditComment");
+    public string Title => Strings.Get(IsNew ? "CommentSheetTitle" : "Chat_CommentEdit");
 
     public string SaveLabel => Strings.Get(IsNew ? "CommentAction" : "Save");
 
@@ -81,8 +125,13 @@ public sealed partial class CommentEditorViewModel : ObservableObject
 /// are notes on parts of answers that go with it, even with nothing typed. Both are composer state, kept per chat with
 /// its draft, taken by the next send, and given back when it fails.
 /// </summary>
-public sealed partial class MobileChatViewModel
+public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
 {
+    ICommand IReplyDraft.JumpToPendingReplySourceCommand => JumpToPendingReplySourceCommand;
+    ICommand IReplyDraft.CancelReplyCommand => CancelReplyCommand;
+    IEnumerable ICommentDrafts.PendingComments => PendingComments;
+    ICommand ICommentDrafts.ClearCommentsCommand => ClearCommentsCommand;
+
     /// <summary>The answer the next message replies to.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPendingReply), nameof(PendingReplyTitle), nameof(PendingReplyPreview),
@@ -118,7 +167,7 @@ public sealed partial class MobileChatViewModel
 
     public bool HasPendingReply => PendingReply is not null;
 
-    public string PendingReplyTitle => Strings.Get("ReplyingTo", PendingReply?.Author ?? Strings.Get("AuthorLumi"));
+    public string PendingReplyTitle => ComposerWords.ReplyTitle(PendingReply?.Author ?? Strings.Get("AuthorLumi"));
 
     public string PendingReplyPreview => PendingReply is { } reply
         ? QuotePreview.Build(reply.Quote, reply.IsSelection, QuotePreview.ReplyLength)
@@ -126,10 +175,7 @@ public sealed partial class MobileChatViewModel
 
     public bool HasPendingComments => PendingComments.Count > 0;
 
-    /// <summary>"1 comment", "3 comments".</summary>
-    public string PendingCommentsTitle => PendingComments.Count == 1
-        ? Strings.Get("CommentsOne")
-        : Strings.Get("CommentsMany", PendingComments.Count);
+    public string PendingCommentsTitle => ComposerWords.CommentsTitle(PendingComments.Count);
 
     partial void OnIsCommentEditorOpenChanged(bool value)
     {
@@ -184,6 +230,9 @@ public sealed partial class MobileChatViewModel
     [RelayCommand(CanExecute = nameof(CanReplyToMessage))]
     private void ReplyToMessage(TranscriptItemViewModel? item)
     {
+        if (ReturnToEdit())
+            return;
+
         CloseMessageActions();
         switch (item)
         {
@@ -196,11 +245,47 @@ public sealed partial class MobileChatViewModel
         }
     }
 
+    /// <summary>An answer's own Reply: the next message quotes the whole of it, or the words selected in it.</summary>
+    internal void ReplyToAnswer(AssistantItemViewModel answer, string? selection)
+    {
+        if (selection is null)
+            ReplyToMessage(answer);
+        else if (ReplyTarget(answer) is { } target)
+            BeginReply(target.MessageId, selection, isSelection: true, target.Author);
+    }
+
     [RelayCommand]
     private void CancelReply()
     {
         PendingReply = null;
         ClearPendingRetryIfPayloadChanged();
+        ReturnToComposer();
+    }
+
+    [RelayCommand]
+    private void JumpToPendingReplySource()
+    {
+        if (PendingReply is { } reply)
+            MessageRequested?.Invoke(reply.MessageId);
+    }
+
+    // Typing goes on in a desktop's window. On a phone it would bring the keyboard up.
+    private void ReturnToComposer()
+    {
+        if (ShowsLikePc)
+            ComposerFocusRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// A message edited in the composer keeps what it replied to and commented on, so the edit comes first: writing goes on
+    /// there. False when none is being edited.
+    /// </summary>
+    private bool ReturnToEdit()
+    {
+        if (!IsComposerEditing)
+            return false;
+        ReturnToComposer();
+        return true;
     }
 
     /// <summary>
@@ -209,7 +294,7 @@ public sealed partial class MobileChatViewModel
     /// </summary>
     private (Guid MessageId, string? Author)? ReplyTarget(object? item)
     {
-        if (!SupportsRepliesAndComments || !HasChat || !Turns.Any(turn => turn.Items.Contains(item)))
+        if (!SupportsRepliesAndComments || !HasChat || !Turns.Any(turn => turn.AllItems.Contains(item)))
             return null;
 
         return item switch
@@ -226,7 +311,7 @@ public sealed partial class MobileChatViewModel
     private void BeginReply(Guid messageId, string? text, bool isSelection, string? author)
     {
         var quote = text?.Trim() ?? "";
-        if (quote.Length == 0)
+        if (quote.Length == 0 || ReturnToEdit())
             return;
 
         // A whole answer is identified by its opening; the PC keeps the same.
@@ -285,11 +370,72 @@ public sealed partial class MobileChatViewModel
             new RemoteMessageComment
             {
                 MessageId = comment.Comment.MessageId,
+                BrowserSelectionId = comment.Comment.BrowserSelectionId,
                 Quote = comment.Comment.Quote,
                 Text = comment.Text,
                 Author = comment.Comment.Author
             },
             comment));
+    }
+
+    /// <summary>A comment written, changed or removed right in the answer.</summary>
+    /// <param name="highlight">The mark of the comment it changes. Null for a new one.</param>
+    internal void ApplyComment(
+        AssistantItemViewModel answer, string quote, string text, StrataCommentHighlight? highlight, bool isRemoval)
+    {
+        if (highlight?.Tag is PendingCommentViewModel comment)
+        {
+            if (isRemoval)
+                PendingComments.Remove(comment);
+            else
+                CurrentComment(comment)?.ApplyText(text.Trim());
+        }
+        else if (!isRemoval && !ReturnToEdit() && quote.Trim() is { Length: > 0 } words && ReplyTarget(answer) is { } target)
+        {
+            var written = new PendingCommentViewModel(new RemoteMessageComment
+            {
+                MessageId = target.MessageId, Quote = words, Text = text.Trim(), Author = target.Author
+            }, this);
+            // The same words again change their comment rather than add a second one.
+            if (CurrentComment(written) is { } existing)
+            {
+                if (written.HasText)
+                    existing.ApplyText(written.Text);
+            }
+            else if (PendingComments.Count < RemoteProtocol.MobileCommentCountLimit)
+                PendingComments.Add(written);
+        }
+
+        ClearPendingRetryIfPayloadChanged();
+        UpdateCommentHighlights();
+    }
+
+    /// <summary>In a desktop's window a comment changes in the composer, one at a time.</summary>
+    internal void EditCommentInPlace(PendingCommentViewModel comment)
+    {
+        if (!PendingComments.Contains(comment))
+            return;
+        foreach (var other in PendingComments.Where(other => other.IsEditing && other != comment))
+            other.SaveCommand.Execute(null);
+        comment.Draft = comment.Text;
+        comment.IsEditing = true;
+    }
+
+    internal void ChangeComment(PendingCommentViewModel comment, string text)
+    {
+        if (!PendingComments.Contains(comment))
+            return;
+        comment.ApplyText(text.Trim());
+        ClearPendingRetryIfPayloadChanged();
+        UpdateCommentHighlights();
+    }
+
+    internal void ShowCommentSource(PendingCommentViewModel comment)
+    {
+        if (comment.Comment.MessageId != Guid.Empty)
+            MessageRequested?.Invoke(comment.Comment.MessageId);
+        else if (LiveBrowser is null)
+            OpenLiveBrowser();
     }
 
     /// <summary>A tap on commented words in an answer opens that comment.</summary>
@@ -321,6 +467,7 @@ public sealed partial class MobileChatViewModel
         if (comment is not null)
             PendingComments.Remove(comment);
         ClearPendingRetryIfPayloadChanged();
+        ReturnToComposer();
     }
 
     [RelayCommand]
@@ -329,6 +476,7 @@ public sealed partial class MobileChatViewModel
         IsCommentsSheetOpen = false;
         PendingComments.Clear();
         ClearPendingRetryIfPayloadChanged();
+        ReturnToComposer();
     }
 
     [RelayCommand]
@@ -340,6 +488,9 @@ public sealed partial class MobileChatViewModel
 
     private void OpenCommentEditor(CommentEditorViewModel editor)
     {
+        if (ReturnToEdit())
+            return;
+
         CloseMessageActions();
         CommentEditor = editor;
         IsCommentEditorOpen = true;
@@ -364,7 +515,7 @@ public sealed partial class MobileChatViewModel
             else if (PendingComments.Count < RemoteProtocol.MobileCommentCountLimit)
             {
                 editor.Comment.Text = text;
-                PendingComments.Add(new PendingCommentViewModel(editor.Comment));
+                PendingComments.Add(new PendingCommentViewModel(editor.Comment, this));
             }
 
             ClearPendingRetryIfPayloadChanged();
@@ -381,6 +532,7 @@ public sealed partial class MobileChatViewModel
         PendingComments.Contains(comment)
             ? comment
             : PendingComments.FirstOrDefault(item => item.Comment.MessageId == comment.Comment.MessageId
+                                                     && item.Comment.BrowserSelectionId == comment.Comment.BrowserSelectionId
                                                      && string.Equals(item.Comment.Quote, comment.Comment.Quote, StringComparison.Ordinal));
 
     /// <summary>
@@ -399,7 +551,7 @@ public sealed partial class MobileChatViewModel
             : default((Guid MessageId, StrataCommentHighlight Highlight)?);
         var editing = openEditor?.Existing is { } existing ? CurrentComment(existing) : null;
         var shows = false;
-        foreach (var answer in Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>())
+        foreach (var answer in Turns.SelectMany(turn => turn.AllItems).OfType<AssistantItemViewModel>())
         {
             if (!Guid.TryParse(answer.Id, out var messageId))
             {
@@ -448,7 +600,7 @@ public sealed partial class MobileChatViewModel
         public static MessageQuotes Merge(MessageQuotes returned, MessageQuotes draft) => new(
             draft.Reply ?? returned.Reply,
             [.. returned.Comments.Concat(draft.Comments)
-                .DistinctBy(comment => (comment.MessageId, comment.Quote))
+                .DistinctBy(comment => (comment.MessageId, comment.BrowserSelectionId, comment.Quote))
                 .Take(RemoteProtocol.MobileCommentCountLimit)]);
 
         /// <summary>
@@ -467,6 +619,7 @@ public sealed partial class MobileChatViewModel
 
         private static bool SameComment(RemoteMessageComment first, RemoteMessageComment second) =>
             first.MessageId == second.MessageId
+            && first.BrowserSelectionId == second.BrowserSelectionId
             && string.Equals(first.Quote, second.Quote, StringComparison.Ordinal)
             && string.Equals(first.Text, second.Text, StringComparison.Ordinal);
     }
@@ -480,7 +633,7 @@ public sealed partial class MobileChatViewModel
         PendingReply = quotes.Reply is { } reply ? Copy(reply) : null;
         PendingComments.Clear();
         foreach (var comment in quotes.Comments)
-            PendingComments.Add(new PendingCommentViewModel(Copy(comment)));
+            PendingComments.Add(new PendingCommentViewModel(Copy(comment), this));
     }
 
     /// <summary>The composer lets go of its reply and comments, as a send takes them.</summary>
@@ -503,6 +656,7 @@ public sealed partial class MobileChatViewModel
     private static RemoteMessageComment Copy(RemoteMessageComment comment) => new()
     {
         MessageId = comment.MessageId,
+        BrowserSelectionId = comment.BrowserSelectionId,
         Quote = comment.Quote,
         Text = comment.Text,
         Author = comment.Author

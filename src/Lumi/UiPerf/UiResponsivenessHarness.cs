@@ -13,6 +13,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using Lumi.MemoryDiagnostics;
 using Lumi.Models;
 using Lumi.Services;
@@ -290,7 +291,7 @@ internal sealed class UiResponsivenessHarness
             "project-switcher-open", "Project selection", "Open the chat project switcher",
             RunAsync: () => SetProjectSwitcherAsync(true),
             Prepare: PrepareProjectSelectionAsync,
-            Note: "Invokes the real switcher button and observes layout throughout its drawer animation.");
+            Note: "Invokes the real switcher button and measures the visible project shelf.");
         yield return new UiAction(
             "project-select-draft", "Project selection", "Select a project in a new chat",
             RunAsync: async () =>
@@ -331,10 +332,10 @@ internal sealed class UiResponsivenessHarness
             },
             Note: "Exercises the real ListBox selection handler, command and transcript mount.");
         yield return new UiAction(
-            "unread-inbox-open", "Unread inbox", "Open the unread inbox drawer",
+            "unread-inbox-open", "Unread inbox", "Open notifications",
             RunAsync: () => SetUnreadDrawerAsync(true),
             Prepare: () => PrepareUnreadAsync(scenarios, outsideFilter: true, openDrawer: false),
-            Note: "Measures the actual inbox button and animated drawer layout.");
+            Note: "Measures the bell and its in-window notification list.");
         foreach (var outsideFilter in new[] { false, true })
         {
             yield return new UiAction(
@@ -593,19 +594,23 @@ internal sealed class UiResponsivenessHarness
         await WaitForUiAsync(() =>
         {
             var host = GetWindow().FindControl<Border>("ProjectSwitchRevealHost")!;
-            return open ? host.IsVisible && double.IsNaN(host.Height) : !host.IsVisible;
-        }, open ? "the project drawer to open" : "the project drawer to close");
+            return open ? host.IsVisible && host.Bounds.Height > 0 : !host.IsVisible;
+        }, open ? "the project shelf to open" : "the project shelf to close");
     }
 
     private async Task SelectProjectRowAsync(Guid projectId)
     {
-        await ClickButtonAsync(window =>
+        var title = await OnUiAsync(() => _mainVm.Projects.Single(project => project.Id == projectId).Name);
+        Button? FindProject(MainWindow window) =>
+            window.FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<ItemsControl>("ProjectFilterResults")!.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(button => button.Tag is ChatFilterOption entry && entry.Id == projectId);
+
+        if (!await OnUiAsync(() => FindProject(GetWindow()) is not null))
         {
-            var title = _mainVm.Projects.Single(project => project.Id == projectId).Name;
-            return window.FindControl<StackPanel>("ProjectFilterResults")!.Children.OfType<Button>()
-                .SingleOrDefault(button => button.GetVisualDescendants().OfType<TextBlock>()
-                    .Any(text => text.Text == title));
-        });
+            await OnUiAsync(() => GetWindow().FindControl<ChatFilterShelf>("ProjectSwitchRevealHost")!.Choices.FindControl<TextBox>("ProjectFilterSearchBox")!.Text = title);
+            await WaitForUiAsync(() => FindProject(GetWindow()) is not null, "the requested shelf result to appear");
+        }
+        await ClickButtonAsync(FindProject);
         await WaitForUiAsync(() => _mainVm.SelectedProjectFilter == projectId, "the project filter to change");
         await SetProjectSwitcherAsync(false);
     }
@@ -649,14 +654,14 @@ internal sealed class UiResponsivenessHarness
             await ClickButtonAsync(window => window.FindControl<Button>("UnreadInboxToggle"));
         await WaitForUiAsync(() =>
         {
-            var host = GetWindow().FindControl<Border>("UnreadRevealHost")!;
-            return open ? _mainVm.IsUnreadPanelOpen && host.IsVisible && double.IsNaN(host.Height) : !host.IsVisible;
-        }, open ? "the unread drawer to open" : "the unread drawer to close");
+            var host = GetWindow().FindControl<SidebarCard>("UnreadRevealHost")!;
+            return open ? _mainVm.IsUnreadPanelOpen && host.IsEffectivelyVisible && host.Bounds.Height > 0 : !host.IsVisible;
+        }, open ? "notifications to open" : "notifications to close");
     }
 
     private async Task SelectUnreadChatAsync(Guid chatId)
     {
-        await ClickButtonAsync(window => window.FindControl<Border>("UnreadPanel")!.GetVisualDescendants()
+        await ClickButtonAsync(window => window.FindControl<InboxPanel>("UnreadPanel")!.GetVisualDescendants()
             .OfType<Button>().SingleOrDefault(button =>
                 button.CommandParameter is UnreadChatEntry entry && entry.Chat.Id == chatId));
         await OnUiAsync(async () =>

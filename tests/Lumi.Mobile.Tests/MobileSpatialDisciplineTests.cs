@@ -104,11 +104,21 @@ public sealed class MobileSpatialDisciplineTests
                     Bottom(Required<Control>(connect, "ManualConnectButton"), window));
 
                 shell.Connect.TargetHostName = "STUDIO-DESKTOP";
-                shell.Connect.PairingCode = "123456";
+                shell.Connect.CanRequestApproval = true;
                 shell.Connect.Step = ConnectStep.EnterCode;
                 Pump(window);
 
                 var pairingCodeBox = Required<TextBox>(connect, "PairingCodeBox");
+                Assert.False(pairingCodeBox.IsEffectivelyVisible);
+                Assert.True(Required<Button>(connect, "RequestPairingButton").IsEffectivelyVisible);
+                var fallback = Required<Button>(connect, "EnterPairingCodeButton");
+                AssertInsideViewport(fallback, window);
+                AssertInteractiveMinimum(connect, 48);
+                var point = fallback.TranslatePoint(new Point(fallback.Bounds.Width / 2, fallback.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(point, MouseButton.Left);
+                window.MouseUp(point, MouseButton.Left);
+                Pump(window);
+                shell.Connect.PairingCode = "123456";
                 Assert.True(pairingCodeBox.IsEffectivelyVisible);
                 Assert.Equal(TextInputContentType.Number, TextInputOptions.GetContentType(pairingCodeBox));
                 Assert.Equal(TextInputReturnKeyType.Done, TextInputOptions.GetReturnKeyType(pairingCodeBox));
@@ -223,6 +233,11 @@ public sealed class MobileSpatialDisciplineTests
                 [
                     new RemoteChatGroup
                     {
+                        Label = "Pinned",
+                        Chats = [new RemoteChat { Id = Guid.NewGuid(), Title = "Kept", IsPinned = true }]
+                    },
+                    new RemoteChatGroup
+                    {
                         Label = "Today",
                         Chats =
                         [
@@ -230,6 +245,7 @@ public sealed class MobileSpatialDisciplineTests
                             {
                                 Id = Guid.NewGuid(),
                                 Title = $"Chat {index + 1}",
+                                IsRunning = index == 0,
                                 ProjectName = index == 0 ? "Lumi" : null
                             })
                         ]
@@ -241,21 +257,28 @@ public sealed class MobileSpatialDisciplineTests
                 var drawer = Required<MobileDrawerView>(window, "DrawerContent");
                 var search = Required<Button>(drawer, "DrawerSearchButton");
                 var projectButton = Required<Button>(drawer, "DrawerProjectButton");
-                var chatButton = Required<ItemsControl>(drawer, "DrawerChatGroups")
-                    .GetVisualDescendants().OfType<Button>().First();
-                var rows = new[] { chatButton, Required<Button>(drawer, "DrawerLoadMoreButton") };
-                Assert.All(rows, row => Assert.Equal(10, Left(row, drawer), 1));
+                var chatRow = Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>()
+                    .First(row => row.DataContext is ChatListItemViewModel { IsRunning: true });
+                var rows = new Control[] { chatRow, Required<Button>(drawer, "DrawerLoadMoreButton") };
+                double Right(Control control) => Left(control, drawer) + control.Bounds.Width;
+                // Words and glyphs start and end on the page's 16 dp gutter; only surfaces reach past it, 10 dp.
+                Assert.All(rows, row =>
+                {
+                    Assert.Equal(6, Left(row, drawer), 1);
+                    Assert.Equal(drawer.Bounds.Width - 6, Right(row), 1);
+                });
 
-                // The title and the project lens share the 16 dp navigation gutter, search closes the
-                // header row on the same axis, and the places pill sits centred under the list. Docked
+                // The chat heading shares the titles' leading edge. Search closes its row, and
+                // the places pill sits centred under the list. Docked
                 // beside the chat, the list leaves New chat to the top right of the chat's bar.
                 Assert.Equal(16, Left(Required<TextBlock>(drawer, "DrawerTitle"), drawer), 1);
-                Assert.Equal(16, Left(projectButton, drawer), 1);
-                Assert.Equal(drawer.Bounds.Width - 16,
-                    projectButton.TranslatePoint(new Point(projectButton.Bounds.Width, 0), drawer)!.Value.X, 1);
+                Assert.Equal(6, Left(projectButton, drawer), 1);
+                Assert.Equal(projectButton.TranslatePoint(default, drawer)!.Value.Y,
+                    search.TranslatePoint(default, drawer)!.Value.Y, 1);
+                Assert.True(projectButton.TranslatePoint(new Point(projectButton.Bounds.Width, 0), drawer)!.Value.X <= Left(search, drawer));
+                // The glass ends on the gutter; its 48 dp target reaches past it, as the glyph is inset in its frame.
                 Assert.Equal(48, search.Bounds.Width);
-                Assert.Equal(drawer.Bounds.Width - 16,
-                    search.TranslatePoint(new Point(search.Bounds.Width, 0), drawer)!.Value.X, 1);
+                Assert.Equal(drawer.Bounds.Width - 1, Right(search), 1);
                 Assert.False(Required<Button>(drawer, "DrawerNewChatButton").IsVisible);
                 // Centred to within the layout's rounding of an odd remainder.
                 var places = Required<PlacesBarView>(drawer, "DrawerPlaces");
@@ -270,13 +293,29 @@ public sealed class MobileSpatialDisciplineTests
                     newChat.TranslatePoint(new Point(newChat.Bounds.Width, 0), island)!.Value.X, 1);
                 Assert.Equal("All chats", Required<TextBlock>(drawer, "DrawerProjectLabel").Text);
 
-                var chatTitle = chatButton.GetVisualDescendants().OfType<TextBlock>()
-                    .Single(text => text.Classes.Contains("conversation-title"));
-                Assert.Equal(24, Left(chatTitle, drawer), 1);
-                Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>());
+                var chatTitle = Required<TextBlock>(chatRow, "ChatTitleText");
+                var heading = drawer.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.IsEffectivelyVisible && text.Classes.Contains("chat-group"));
+                Assert.Equal(16, Left(heading, drawer), 1);
+                Assert.Equal(16, Left(chatTitle, drawer), 1);
+                Assert.Equal(16, Left(Required<TextBlock>(drawer, "DrawerProjectLabel"), drawer), 1);
+
+                // A state closes its row, in one column with the pins, and leaves the title's edge alone.
+                var dot = Required<Border>(chatRow, "BusyIndicator");
+                var pin = drawer.GetVisualDescendants().OfType<Button>()
+                    .First(button => button.Name == "ChatPinButton" && button.IsEffectivelyVisible);
+                Assert.Equal(drawer.Bounds.Width - 16, Right(pin), 1);
+                Assert.Equal((Left(pin, drawer) + Right(pin)) / 2, (Left(dot, drawer) + Right(dot)) / 2, 1.0);
+                Assert.True(Left(dot, drawer) - Right(chatTitle) >= 8);
+                var idle = drawer.GetVisualDescendants().OfType<TextBlock>()
+                    .First(text => text.Name == "ChatTitleText" && text.Text == "Chat 3");
+                Assert.Equal(16, Left(idle, drawer), 1);
+                Assert.Equal(drawer.Bounds.Width - 16, Right(idle), 1);
+                Assert.Single(drawer.GetVisualDescendants().OfType<ScrollViewer>(),
+                    viewer => viewer.VerticalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
                 AssertInteractiveMinimum(drawer, 48);
 
-                _output.WriteLine("Navigation surfaces use a 16dp control gutter, 12dp rows and a 24dp text axis.");
+                _output.WriteLine("Titles, headings and states share the list's 16dp gutters.");
             });
     }
 
@@ -574,7 +613,7 @@ public sealed class MobileSpatialDisciplineTests
         var tooSmall = root.GetVisualDescendants().OfType<Control>()
             .Where(control => control is Button or TextBox or ToggleSwitch or ListBoxItem or Slider)
             .Where(control => control is not RepeatButton)
-            .Where(control => control.IsEffectivelyVisible)
+            .Where(control => control.IsEffectivelyVisible && control.IsHitTestVisible)
             .Where(control => control.Bounds.Width > 0 && control.Bounds.Height > 0)
             .Where(control => control.Bounds.Width < floor || control.Bounds.Height < floor)
             .Select(control =>

@@ -118,6 +118,125 @@ public sealed class UiScaleShortcutTests
     }
 
     [Fact]
+    public async Task CommandWheel_AdjustsScaleInsteadOfScrolling()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var data = new AppData
+            {
+                Settings = new UserSettings
+                {
+                    IsOnboarded = true,
+                    AutoSaveChats = false,
+                    EnableMemoryAutoSave = false,
+                    UiScalePercent = 100,
+                }
+            };
+            var viewModel = new MainViewModel(
+                new DataStore(data),
+                TestCopilot.Shared,
+                new UpdateService(),
+                startBackgroundJobs: false);
+            var window = new MainWindow { DataContext = viewModel, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                viewModel.SelectedNavIndex = 7;
+                viewModel.SettingsVM.SelectedPageIndex = 3;
+                await PumpAsync();
+                var page = window.GetVisualDescendants().OfType<Slider>()
+                    .Single(control => control.Name == "UiScaleSlider").FindAncestorOfType<ScrollViewer>()!;
+                var over = page.TranslatePoint(new Point(page.Bounds.Width / 2, page.Bounds.Height / 2), window)!.Value;
+                var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+
+                window.MouseWheel(over, new Vector(0, -1), command);
+                await PumpAsync();
+                Assert.Equal(90, viewModel.SettingsVM.UiScalePercent);
+                Assert.Equal(90, data.Settings.UiScalePercent);
+                Assert.Equal(0, page.Offset.Y);
+
+                window.MouseWheel(over, new Vector(0, -1), RawInputModifiers.None);
+                await PumpAsync();
+                Assert.Equal(90, viewModel.SettingsVM.UiScalePercent);
+                Assert.True(page.Offset.Y > 0);
+            }
+            finally
+            {
+                viewModel.SettingsVM.UiScalePercent = 100;
+                window.Close();
+                viewModel.Dispose();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CommandWheel_AddsUpATouchpad_AndLeavesCoastingScrollsAndDiagramsAlone()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var text = new Border { Height = 4000 };
+            var scroller = new ScrollViewer { Height = 200, Content = text };
+            var diagram = new StrataMermaid { Source = "flowchart LR\n  A[Start] --> B[End]", Height = 260 };
+            var window = new WheelWindow
+            {
+                Width = 640, Height = 520,
+                Content = new StackPanel { Children = { scroller, diagram } }
+            };
+            window.Show();
+            try
+            {
+                await PumpAsync();
+                var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+
+                // A touchpad's small turns make one level together, and never scroll.
+                foreach (var at in new ulong[] { 1000, 1015, 1030, 1045 })
+                    Turn(text, -0.3, command, at);
+                Assert.Equal(-1, window.Levels);
+                Assert.Equal(0, scroller.Offset.Y);
+
+                // A scroll still coasting when Ctrl goes down keeps scrolling; once it has stopped, Ctrl scales again.
+                Turn(text, -1, KeyModifiers.None, 2000);
+                Turn(text, -1, command, 2020);
+                Turn(text, -1, command, 2040);
+                Assert.Equal(-1, window.Levels);
+                Assert.Equal(150, scroller.Offset.Y);
+                Turn(text, 2, command, 2200);
+                Assert.Equal(1, window.Levels);
+                Assert.Equal(150, scroller.Offset.Y);
+
+                // A diagram under the pointer zooms itself.
+                var canvas = diagram.GetVisualDescendants().OfType<Control>().Single(control => control.GetType().Name == "MermaidCanvas");
+                Assert.True(Turn(canvas, 1, command, 3000).Handled);
+                Assert.Equal(1, window.Levels);
+            }
+            finally { window.Close(); }
+
+            PointerWheelEventArgs Turn(Control target, double delta, KeyModifiers modifiers, ulong at)
+            {
+                var turn = new PointerWheelEventArgs(target, new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true),
+                    window, default, at, new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+                    modifiers, new Vector(0, delta)) { RoutedEvent = InputElement.PointerWheelChangedEvent };
+                target.RaiseEvent(turn);
+                return turn;
+            }
+        }, CancellationToken.None);
+    }
+
+    private sealed class WheelWindow : DpiAwareWindow
+    {
+        public int Levels { get; private set; }
+
+        protected override bool AdjustUiScale(int delta)
+        {
+            Levels += delta;
+            return true;
+        }
+    }
+
+    [Fact]
     public async Task UiScaleSlider_AppliesPreviewOnlyAfterPointerRelease()
     {
         using var session = HeadlessTestSession.Start();

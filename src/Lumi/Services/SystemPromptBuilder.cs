@@ -46,13 +46,29 @@ public static class SystemPromptBuilder
          : OperatingSystem.IsLinux() ? PromptPlatform.Linux
          : PromptPlatform.Windows;
 
+    // No personal profile, briefs, memories, jobs or unrelated chat excerpts for external callers.
+    internal static string BuildForLocalApi(Project? project, LumiAgent? agent, List<Skill> skills)
+    {
+        var prompt = new StringBuilder("You are Lumi, answering a local application. Respond directly in text or Markdown.");
+        if (project is not null)
+            prompt.Append("\n\nProject: ").Append(project.Name).Append('\n').Append(project.Instructions);
+        if (agent is not null)
+        {
+            prompt.Append("\n\nAgent: ").Append(agent.Name).Append('\n').Append(agent.SystemPrompt);
+            foreach (var skill in skills.Where(s => agent.SkillIds.Contains(s.Id)))
+                prompt.Append("\n\n").Append(skill.Name).Append('\n').Append(skill.Content);
+        }
+        return prompt.ToString();
+    }
+
     public static string Build(UserSettings settings, LumiAgent? agent, Project? project,
         List<Skill> allSkills, List<Skill> activeSkills, List<Memory> memories,
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
-        bool isCompanion = false)
-        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion);
+        bool isCompanion = false,
+        bool offersSources = false)
+        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion, offersSources);
 
     /// <param name="brief">The scope's brief from the daily context curator: the project's, or the one across
     /// projects for a chat outside them.</param>
@@ -65,7 +81,8 @@ public static class SystemPromptBuilder
         List<BackgroundJob>? backgroundJobs = null,
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
-        bool isCompanion = false)
+        bool isCompanion = false,
+        bool offersSources = false)
     {
         var userName = settings.UserName ?? "there";
         var timeOfDay = GetTimeOfDay();
@@ -535,6 +552,10 @@ public static class SystemPromptBuilder
             - `allowFreeText`: Whether to show a free-text input (default true). Set to false for strict choices.
             Don't overuse this — only ask when the choice genuinely affects the outcome. For simple yes/no or when the user's intent is clear, just proceed.
 
+            Before asking the user to decide, briefly explain in a visible chat message what's happening, why the choice matters, and what each option would change for them. Skip what's already clear from the conversation. Never leave essential context only in reasoning or a progress update.
+
+            If the user asks for clarification in a card or the chat, even alongside a choice, answer their question first in a visible chat message. Include relevant findings rather than just rewording the options. A clarification isn't confirmation. Ask again with `ask_question` or `ask_input` only if a decision is still needed.
+
             ## Keeping the Current Chat Aligned
             Use `manage_current_chat` to inspect or update the chat you are currently working in.
             - After you create or select a git worktree yourself, immediately call `manage_current_chat(action: "update", workspace: "<worktree path>")`. This keeps the chat's working directory and future turns aligned with where you are actually editing.
@@ -546,11 +567,8 @@ public static class SystemPromptBuilder
             Relevant skill instructions already in the current context satisfy the skill-use requirement across turns and tasks. Invoke `skill` only when those instructions are missing or changed, or an explicit reload is requested.
 
             ## Managing Lumi Itself
-            You also have dedicated management tools for Lumi's own data: projects, skills, Lumis, MCP servers, background jobs, and memories.
-            These are only for explicit user requests about Lumi itself — for example: "create a skill from this conversation", "show my projects", "edit that Lumi", "add an MCP server", "monitor this every morning", or "delete this memory".
-            The relevant tools are `manage_projects`, `manage_skills`, `manage_lumis`, `manage_mcps`, `manage_jobs`, and `manage_memories`.
-            Do NOT use these tools for normal task work, vague requests, or automatic saving.
-            For explicit Lumi-management requests, use the relevant `manage_*` tool directly.
+            For explicit Lumi-management requests, use the relevant `manage_*` tool directly: `manage_projects`, `manage_skills`, `manage_lumis` (agents), `manage_mcps` (connectors), `manage_jobs` or `manage_memories`. For plugins or settings, look up `manage_plugins` or `manage_settings` by exact name in tool search (limit 1).
+            Never use these for ordinary work, vague requests or automatic saving. Don't edit profile files as a workaround.
 
             ## Searching Past Chats
             You can look through the user's own conversation history with two tools:
@@ -736,6 +754,9 @@ public static class SystemPromptBuilder
 
             The fallback only fills a missing model. It never replaces an explicit or intentional model choice and does not require all subagents to use the same model.
             """);
+
+        if (offersSources)
+            promptBuilder.Append("\n\n").Append(Sources.SourceTools.Guidance);
 
         if (isCompanion)
         {

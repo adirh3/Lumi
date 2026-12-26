@@ -283,6 +283,72 @@ public sealed class MessageCommentTests
     // ── The composer's comments ──
 
     [Fact]
+    public void BrowserAndAnswerComments_ShareOneDraftAndNumbering_ButJumpToTheirOwnSources()
+    {
+        using var host = CommentHost.Create();
+        var vm = host.ViewModel;
+        var answer = host.AddAssistantMessage("The checkout button");
+        var page = new BrowserCommentSource("tab-1", "https://example.org/", "Store", "#buy", 1, 2, 80, 40, null);
+        vm.AddComment(answer.Id, "checkout", "Why?", null);
+        vm.AddBrowserComment(page, "Buy", "First");
+        vm.AddBrowserComment(page with { Selector = "#buy-again" }, "Buy", "Second");
+        vm.AddBrowserComment(page with { Y = 12 }, "Buy", "  Edit  ");
+        Assert.Equal("checkout", Assert.Single(host.AssistantItem(answer.Id).CommentHighlights!).Quote);
+
+        vm.CurrentChat = new Chat();
+        Assert.Empty(vm.PendingComments);
+        vm.CurrentChat = host.Chat;
+        Assert.Equal(["Why?", "Edit", "Second"], vm.PendingComments.Select(item => item.Text));
+        Assert.Equal([1, 2, 3], vm.PendingComments.Select(item => item.Number));
+        BrowserCommentSource? target = null;
+        vm.BrowserCommentJumpRequested += source => target = source;
+        vm.PendingComments[1].ShowSourceCommand.Execute(null);
+        Assert.Equal(page, target);
+        vm.PendingComments[0].RemoveCommand.Execute(null);
+        Assert.Equal([1, 2], vm.PendingComments.Select(item => item.Number));
+        vm.ClearCommentsCommand.Execute(null);
+        Assert.False(vm.CanSendComments);
+    }
+
+    [Fact]
+    public void SendingCommentsAlone_PreservesTheRegionThroughQueueAndStorage_AndAttachesOnlyItsCrop()
+    {
+        using var host = CommentHost.Create();
+        var vm = host.ViewModel;
+        var page = new BrowserCommentSource("tab-2", "https://example.org/shop", "Store", "#buy", 0, 24, 80, 40, null);
+        var region = page with { Selector = null, CropBase64 = "Y3JvcA==" };
+        vm.AddComment(Guid.NewGuid(), "Earlier", "Keep", null);
+        vm.AddBrowserComment(page, "<button> Buy", "Move");
+        vm.AddBrowserComment(region, "80 × 40 · Store", "Restyle");
+        Assert.True(vm.CanSendComments);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, null, null, ChatRunOptions.None, null, null, null);
+        Assert.Empty(vm.PendingComments);
+        var sent = ChatStorageJson.DeserializeMessage(ChatStorageJson.SerializeMessage(host.Chat.Messages.Single()));
+        Assert.Equal(region, sent.Clone().Comments![2].BrowserSource);
+        Assert.Empty(sent.Attachments);
+        var prompt = (string)host.Invoke("ComposeModelPrompt", sent.Content, sent)!;
+        Assert.Contains("1. On this part:\n> Earlier", prompt);
+        Assert.Contains("2. On this browser element:", prompt);
+        Assert.Contains(page.Url, prompt);
+        Assert.Contains(page.Selector!, prompt);
+        Assert.Contains("> <button> Buy\nComment: Move", prompt);
+        Assert.Contains("3. On this browser region (attached comment-3.png)", prompt);
+        Assert.DoesNotContain(region.CropBase64!, prompt);
+
+        var options = new Microsoft.Copilot.MessageOptions { Prompt = prompt };
+        ChatViewModel.ApplyMessageAttachments(options, ChatViewModel.BuildUserMessageAttachments(["notes.txt"]), sent.Comments);
+        Assert.Collection(options.Attachments!,
+            file => Assert.IsType<Microsoft.Copilot.AttachmentFile>(file),
+            image =>
+            {
+                var blob = Assert.IsType<Microsoft.Copilot.AttachmentBlob>(image);
+                Assert.Equal("comment-3.png", blob.DisplayName);
+                Assert.Equal("image/png", blob.MimeType);
+                Assert.Equal(region.CropBase64, blob.Data);
+            });
+    }
+
+    [Fact]
     public void AddComment_GathersInTheComposer_AndMarksItsAnswer_ChangingTheSameWordsRatherThanRepeatingThem()
     {
         using var host = CommentHost.Create();
