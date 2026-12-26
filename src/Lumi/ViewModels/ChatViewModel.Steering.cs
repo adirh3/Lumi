@@ -471,7 +471,7 @@ public partial class ChatViewModel
         var chat = CurrentChat;
         if (chat is null || chat.Id != chatId)
             chat = _dataStore.Data.Chats.FirstOrDefault(c => c.Id == chatId);
-        if (chat is null)
+        if (chat is null || AgentRuntimeRegistry.Moves(chat))
             return false;
 
         var selectedModel = ResolveSelectedModelForChat(chat);

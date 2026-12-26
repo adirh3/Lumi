@@ -3428,7 +3428,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private bool ConsumePendingSessionInvalidation(Chat chat)
     {
-        if (_pendingSessionInvalidations.Remove(chat.Id))
+        var moves = AgentRuntimeRegistry.Moves(chat);
+        if (_pendingSessionInvalidations.Remove(chat.Id) || moves)
         {
             _pendingSessionReconfigurations.Remove(chat.Id);
             if (CurrentChat?.Id == chat.Id)
@@ -3445,6 +3446,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 _dataStore.MarkChatChanged(chat);
             }
 
+            if (moves)
+            {
+                chat.AgentRuntimeId = AgentRuntimeRegistry.RuntimeId(chat.LastModelUsed);
+                // One it had there before hasn't heard what was said since.
+                chat.RuntimeSessionId = null;
+            }
             return true;
         }
 
@@ -3461,7 +3468,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
     private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedModel = null)
         => HasWorkSendsWaitFor(chat.Id)
-           && (_pendingSessionInvalidations.Contains(chat.Id)
+           && (_pendingSessionInvalidations.Contains(chat.Id) || AgentRuntimeRegistry.Moves(chat)
                || (_pendingSessionReconfigurations.Contains(chat.Id) && (IsAssistantBusy(chat.Id) || !CapabilitiesFor(chat).KeepsWorkOnReopen))
                || (_runtimeStates.TryGetValue(chat.Id, out var runtime)
                    && HasRunningTurnProviderMismatch(chat, runtime, requestedModel))
@@ -3948,7 +3955,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // The first message ties the chat to its agent, as one from the composer does.
         var previousRuntimeId = targetChat.AgentRuntimeId;
-        targetChat.AgentRuntimeId ??= runtimeOwner.Id;
+        if (!targetChat.IsCompanion)
+            targetChat.AgentRuntimeId ??= runtimeOwner.Id;
         targetChat.Messages.Add(userMsg);
         if (CurrentChat?.Id == targetChat.Id)
         {
@@ -4105,7 +4113,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
             modelPrompt += await BuildReferencedChatsContextAsync(userMsg, cts.Token);
             var basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
+                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt, targetChat.IsCompanion)
                 : modelPrompt;
             // Background/orchestrated turns carry the skill selection persisted on the chat, not the
             // live composer state — the target chat is usually not the displayed one.
@@ -4148,7 +4156,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                         targetChat.ActiveExternalSkillNames,
                         cts.Token);
                     sendOptions.Prompt = skillDirectives
-                        + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt)
+                        + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt, targetChat.IsCompanion)
                         + promptAdditions;
                 }
                 await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
@@ -5197,7 +5205,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // Capture before any async operations — CurrentChat may change if the user switches chats
         var targetChat = CurrentChat!;
-        targetChat.AgentRuntimeId ??= owner.Id;
+        if (!targetChat.IsCompanion)
+            targetChat.AgentRuntimeId ??= owner.Id;
         targetChat.RuntimeCanPause = CapabilitiesFor(targetChat).CanPause;
         if (consumeComposerPrompt && !createdChat)
             SetDraftRunOptions(ChatRunOptions.None);
@@ -5423,7 +5432,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // The chats this message brings in travel with it, so a recovery replay keeps them too.
             modelPrompt += await BuildReferencedChatsContextAsync(userMsg, turnToken);
             basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, turnToken), modelPrompt)
+                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, turnToken), modelPrompt, targetChat.IsCompanion)
                 : modelPrompt;
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
             ApplyMessageAttachments(sendOptions, attachments, userMsg?.Comments);
@@ -5467,7 +5476,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 skillDirectives = await ActivateTurnExternalSkillsAsync(recovered, targetChat, sessionLostHistory, cts.Token);
                 if (sessionLostHistory)
                     basePrompt = BuildSessionRecoveryReplayPrompt(
-                        await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt);
+                        await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt, targetChat.IsCompanion);
                 sendOptions.Prompt = skillDirectives + basePrompt + promptAdditions;
                 await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
                     verifyWithLiveEvents: true, cts.Token, retry: true);
@@ -5709,6 +5718,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     /// </summary>
     private async Task<List<ChatMessage>> WithStoredHistoryAsync(Chat chat, List<ChatMessage> tailContext, CancellationToken ct)
     {
+        if (chat.IsCompanion)
+            return await ReadCompanionHandoverAsync(chat, tailContext, ct);
         var history = await _dataStore.ReadHistoryConversationAsync(chat, ct);
         if (history.Count == 0)
             return tailContext;
@@ -7978,13 +7989,20 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
     }
 
-    private static string BuildSessionRecoveryReplayPrompt(List<ChatMessage> retainedContext, string latestPrompt)
-        => BuildReplayPrompt(
-            retainedContext,
-            latestPrompt,
-            "The previous backend chat session is unavailable. Continue using ONLY the conversation context below.",
-            "Treat the transcript as the complete conversation history so far.",
-            "Latest user message:");
+    private static string BuildSessionRecoveryReplayPrompt(List<ChatMessage> retainedContext, string latestPrompt, bool isCompanion = false)
+        => isCompanion
+            ? BuildReplayPrompt(
+                retainedContext,
+                latestPrompt,
+                "This chat goes on from an earlier session. Its latest messages are below. Older ones aren't included.",
+                "Pick up where it left off.",
+                "Latest message:")
+            : BuildReplayPrompt(
+                retainedContext,
+                latestPrompt,
+                "The previous backend chat session is unavailable. Continue using ONLY the conversation context below.",
+                "Treat the transcript as the complete conversation history so far.",
+                "Latest user message:");
 
     private static string BuildResendPrompt(
         List<ChatMessage> retainedContext,

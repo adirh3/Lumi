@@ -22,6 +22,8 @@ internal sealed record AgentCapabilities
     /// <summary>Autopilot, Parallel and Research.</summary>
     public bool HasRunOptions { get; init; }
     public bool HasSandbox { get; init; }
+    /// <summary>Asks before it reads too, not only before it changes something.</summary>
+    public bool AsksBeforeReading { get; init; }
     public bool PersistsOnCreate { get; init; }
     /// <summary>Runs the user's own AI accounts and Copilot accounts, and switches between them.</summary>
     public bool AcceptsAccountModels { get; init; }
@@ -38,7 +40,7 @@ internal sealed record AgentCapabilities
     public static readonly AgentCapabilities Copilot = new()
     {
         DiscoversConfiguration = true, CanRewind = true, CanPause = true, CanSteer = true, CanResume = true, CanFork = true,
-        HasRunOptions = true, HasSandbox = true, PersistsOnCreate = true, AcceptsAccountModels = true, HasModelQueue = true,
+        HasRunOptions = true, HasSandbox = true, AsksBeforeReading = true, PersistsOnCreate = true, AcceptsAccountModels = true, HasModelQueue = true,
         HasBackgroundTasks = true, KeepsWorkOnReopen = true, HasContextManagement = true, ReviewerFollowsRules = true, SupportsImages = true
     };
 }
@@ -133,6 +135,7 @@ internal interface IAgentSession : IAsyncDisposable
     Task<SessionRewindResult> RewindAsync(string turn, RewindFilesPreview? files, CancellationToken ct) =>
         throw new NotSupportedException();
     Task<RewindFilesPreview> PreviewRewindAsync(string turn, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Stops the reply, but not the sub-agents and commands in the background.</summary>
     Task<bool> InterruptMainTurnAsync() => throw new NotSupportedException();
     Task ContinueAsync(CancellationToken ct) => throw new NotSupportedException();
     Task SetDrainPausedAsync(bool paused, CancellationToken ct = default) => throw new NotSupportedException();

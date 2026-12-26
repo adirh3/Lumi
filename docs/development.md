@@ -193,12 +193,22 @@ option, event and result types.
   the first message binds the chat. Copilot keeps its model IDs and
   `CopilotSessionId`; others use `agent:<runtime>[:<model>]` picker IDs and save
   `AgentRuntimeId` and `AgentSessionId`.
+- My Lumi is one chat for good, so it goes along with its model
+  (`AgentRuntimeRegistry.Moves`). Once its reply is over, its next message lets go of the
+  old session and opens one on the other agent, which is told its latest bubbles
+  (`ReadCompanionHandoverAsync`). Older ones it knows only through its memories.
+- A chat that another program starts (`lumi ask`, `lumi acp`, HTTP) runs on the default
+  agent only in a project the user shared, and only if the agent asks before it reads as
+  well (`ChatViewModel.CanServePrograms`): Claude and Gemini do. Without a project such a
+  chat has no tools but its own, and an agent's can't be taken away, so it stays on
+  `PreferredModel`.
 - Agents' models are offered wherever a new chat picks one: the composer, starters
   and paired phones (`ChatViewModel.NewChatModels`). They are read when one of those
   is about to show them (`RefreshAgentModelsAsync`).
 - New chats can start on an agent too (`UserSettings.DefaultAgentModel`, chosen in
-  Settings or when an agent is connected). `PreferredModel` stays Copilot's or a model
-  account's, because My Lumi and Lumi's helper AI run on it and can't run on an agent.
+  Settings or when an agent is connected), and My Lumi follows it until it has a model of
+  its own (`MyLumiModel`). `PreferredModel` stays Copilot's or a model account's, because
+  Lumi's helper AI runs on it and can't run on an agent.
 - An agent is one of the user's own accounts, so **Use only your own accounts** leaves
   it alone.
 - GitHub sign-in, quota, plugins, account settings and Lumi's helper AI (titles,
@@ -308,7 +318,7 @@ that Lumi's real runtime opens and signs in to (`McpTestServer`). `AgentConnectT
 connects an agent from a registry of its own. Two opt-in checks use real CLIs:
 
 ```powershell
-# A live conversation: instructions, skills, a connector, sub-agents, a picture, approvals, a question, a background command, steering, resume.
+# A live conversation: instructions, skills, a connector, sub-agents, a picture, approvals, a question, a background command, steering, resume, My Lumi.
 $env:LUMI_CLAUDE_CLI = "<path to claude-agent-acp>"; $env:LUMI_CLAUDE_TEST_MODEL = "haiku"
 $env:LUMI_ANTIGRAVITY_CLI = "<path to agy>"; $env:LUMI_ANTIGRAVITY_TEST_MODEL = "gemini-4-hydrogen"
 $env:LUMI_CLAUDE_COPILOT_MODEL = $env:LUMI_ANTIGRAVITY_COPILOT_MODEL = "gpt-6-luna" # Leave out to use the subscriptions.

@@ -2618,6 +2618,10 @@ public class UserSettings
     [JsonIgnore]
     public string NewChatModel => DefaultAgentModel ?? PreferredModel;
 
+    /// <summary>The model My Lumi talks on: the default one until another is chosen for it.</summary>
+    [JsonIgnore]
+    public string MyLumiModel => string.IsNullOrWhiteSpace(MyLumi.Model) ? NewChatModel : MyLumi.Model;
+
     // ── BYOK (Bring Your Own Key) ──
     public List<ByokEndpoint> ByokEndpoints { get; set; } = [];
     public List<ByokModel> ByokModels { get; set; } = [];

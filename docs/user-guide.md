@@ -187,11 +187,11 @@ Claude Code is already signed in on this computer, there is nothing to sign in t
 **Add an AI account > More agents** lists dozens of others, and **Your own agent** takes
 any command that speaks the Agent Client Protocol (ACP).
 
-A chat stays on the agent it started with, and can't run in the sandbox there. Chat
-titles, suggestions, memories, daily briefs and My Lumi can't run on an agent, so they
-also need GitHub Copilot or a model account. Choose a connected agent to update it, sign
-out, start new chats on it, or disconnect it. Its chats stay, and go on once you connect
-it again.
+A chat stays on the agent it started with, and can't run in the sandbox there. My Lumi
+moves to another one with its next message, and takes its latest messages along. Chat
+titles, suggestions, memories and daily briefs can't run on an agent, so they also need
+GitHub Copilot or a model account. Choose a connected agent to update it, sign out, start
+new chats on it, or disconnect it. Its chats stay, and go on once you connect it again.
 
 You can ask a chat to delegate to an enabled model from any of your connected
 accounts. The parent keeps its selected model; the subagent can use another
@@ -1154,11 +1154,12 @@ access**, choose **No project** (text by default) or a project with a working fo
 **Create & copy key**. Save the value securely; Lumi keeps only its digest. Use a separate
 key for each integration.
 
-Each connection or key can start and continue only its own chats, using your configured
-model and account (normal usage charges apply). They appear in Lumi without switching your
-open chat. **Revoke** in Programmatic access stops that integration’s current requests and
-leaves its chats in Lumi. Without a key or a connected editor, the local HTTP listener stays
-closed. Phone pairing is independent.
+Each connection or key can start and continue only its own chats, on the default model for
+new chats (normal usage charges apply). If that is an agent's, only a shared project uses it,
+and only Claude or Gemini; other chats use your GitHub Copilot or model account's default.
+They appear in Lumi without switching your open chat. **Revoke** in Programmatic access stops
+that integration’s current requests and leaves its chats in Lumi. Without a key or a connected
+editor, the local HTTP listener stays closed. Phone pairing is independent.
 
 The client can select a Lumi agent and its linked skills. Project access also shares project
 instructions and enables coding tools. API chats start in **Ask first**, with the existing

@@ -158,8 +158,8 @@
                           IsModified="{Binding IsMyLumiModelModified}">
           <sc:StrataModelPicker x:Name="SettingsMyLumiModelPicker"
                                 Width="300"
-                                Models="{Binding ModelOptions}"
-                                PickerOpenedCommand="{Binding RefreshModelCatalogCommand}"
+                                Models="{Binding DefaultModelOptions}"
+                                PickerOpenedCommand="{Binding RefreshDefaultModelsCommand}"
                                 SelectedModel="{Binding MyLumiModel, Mode=TwoWay}">
             <sc:StrataModelPicker.ModelItemTemplate>
               <DataTemplate x:DataType="vm:ModelOption">

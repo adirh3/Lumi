@@ -32,7 +32,7 @@ internal static class AcpPeer
         long agentsFileLimit = long.MaxValue, Action? strict = null, IAgentService? connectorHost = null) =>
         new(Node, behavior is null ? ["-e", Script] : ["-e", Script, behavior])
         {
-            Name = "Local", Capabilities = new() { CanSteer = steers }, AskMode = askMode, ReviewMode = "review", ConnectorHost = connectorHost,
+            Name = "Local", Capabilities = new() { CanSteer = steers, AsksBeforeReading = strict is not null }, AskMode = askMode, ReviewMode = "review", ConnectorHost = connectorHost,
             AskAboutEverything = strict is null ? null : () => { strict(); return ["strict"]; },
             ReadTool = static (name, input) => name != "sh" ? null
                 : new(AcpToolCall.Shell, new() { ["command"] = AcpToolCall.Text(input["command"]), ["mode"] = "async" }),

@@ -35,6 +35,9 @@ internal abstract class CopilotModelEndpoint : IDisposable
         _listener.Start(0, loopbackOnly: true);
     }
 
+    /// <summary>The tools in front of the model in the CLI's latest request.</summary>
+    internal IReadOnlyList<string> Offered { get; private set; } = [];
+
     protected string Model { get; }
     protected string Address => $"http://127.0.0.1:{_listener.Port}";
 
@@ -49,6 +52,7 @@ internal abstract class CopilotModelEndpoint : IDisposable
     protected async IAsyncEnumerable<Piece> ReplyAsync(
         string instructions, AIFunctionDeclaration[] tools, List<Message> messages, [EnumeratorCancellation] CancellationToken ct)
     {
+        Offered = [.. tools.Select(static tool => tool.Name)];
         var last = messages[^1];
         var before = Words(messages.Take(messages.Count - 1));
         Talk? talk;

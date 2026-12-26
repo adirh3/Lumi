@@ -17,9 +17,9 @@ public partial class ChatViewModel
 
     private AgentCapabilities CapabilitiesFor(Chat? chat, string? selection = null)
     {
-        if (chat is null || AgentRuntimeRegistry.CanChoose(chat))
-            return _agentRuntimes.ForModel(selection ?? chat?.LastModelUsed).Capabilities;
-        return CachedSession(chat.Id)?.Capabilities ?? _agentRuntimes.ForChat(chat).Capabilities;
+        if (chat is not null && CachedSession(chat.Id) is { } session)
+            return session.Capabilities;
+        return (AgentRuntimeRegistry.CanChoose(chat) ? _agentRuntimes.ForModel(selection ?? chat?.LastModelUsed) : _agentRuntimes.ForChat(chat)).Capabilities;
     }
 
     internal AgentCapabilities SelectedCapabilities => CapabilitiesFor(CurrentChat, SelectedModel);
@@ -156,6 +156,13 @@ public partial class ChatViewModel
         }
     }
 
+    /// <summary>
+    /// Whether an agent can run a chat that another program starts. Its own tools are allowed there only in a project the user
+    /// shared, and ask first, reading included. Without one the chat has only the tools it brought, and only Copilot's can be taken away.
+    /// </summary>
+    internal static bool CanServePrograms(AgentCapabilities agent, Guid? projectId) =>
+        projectId is null ? agent.AcceptsAccountModels : agent.AsksBeforeReading;
+
     private string? RuntimeBlockReason(Chat? chat, string? model, ChatRunOptions runOptions)
     {
         if (!AgentRuntimeRegistry.CanSelect(chat, model))
@@ -166,9 +173,7 @@ public partial class ChatViewModel
         var capabilities = CapabilitiesFor(chat, model);
         if (!CanSandbox(chat, capabilities))
             return Loc.Get("AgentRuntime_Sandbox", owner.Name);
-        // Another app's chat gets no tools but the ones it brought, and only Copilot's own can be taken away.
-        if (!capabilities.HasRunOptions && runOptions != ChatRunOptions.None
-            || !capabilities.AcceptsAccountModels && chat?.LocalApiKeyId is not null)
+        if (!capabilities.HasRunOptions && runOptions != ChatRunOptions.None || chat is { LocalApiKeyId: not null } && !CanServePrograms(capabilities, chat.ProjectId))
             return Loc.Get("AgentRuntime_Incompatible");
         return null;
     }

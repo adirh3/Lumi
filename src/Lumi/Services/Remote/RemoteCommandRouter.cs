@@ -202,7 +202,8 @@ internal sealed partial class RemoteCommandRouter
         var model = settings.Model;
         if (command.Get("model") is { } selection)
         {
-            if (selection.Length > 0 && !_main.SettingsVM.AvailableModels.Contains(selection, StringComparer.Ordinal))
+            if (selection.Length > 0 && !_main.SettingsVM.AvailableModels.Contains(selection, StringComparer.Ordinal)
+                && !_main.ChatVM.OffersAgentModel(selection))
                 return Fail(Loc.Remote_ModelUnavailable);
             model = selection.Length == 0 ? null : selection;
         }

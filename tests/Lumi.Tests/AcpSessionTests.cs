@@ -554,6 +554,19 @@ public sealed class AcpSessionTests
     }
 
     [SkippableFact]
+    public async Task AReplyStoppedAloneLeavesWhatEarlierOnesStarted()
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service("tells"));
+        await chat.RunAsync("task('npm run dev')");
+        await chat.Session.SendAsync(new() { Prompt = "js{say('Counting'); await sleep(60000)}js" });
+        await chat.NextAsync<AssistantMessageDeltaEvent>();
+        Assert.True(await chat.Session.InterruptMainTurnAsync().WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Single(chat.Events<AbortEvent>());
+        Assert.Single(chat.Session.KeptCommandIds);
+        Assert.False(await chat.Session.InterruptMainTurnAsync());
+    }
+
+    [SkippableFact]
     public async Task WorkTheAgentStartsByItselfAsksAndStopsLikeAnyOther()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service(), options => options.Permissions.OnRequest = AskAPerson);
@@ -1124,6 +1137,11 @@ public sealed class AcpSessionTests
         }, ["lumi"], ClaudeCode.ReadTool);
         Assert.Equal((expected == "SHELL" ? AcpToolCall.Shell : expected, arguments), (call.Name, call.Arguments.ToJsonString()));
     }
+
+    [Fact]
+    public void ASearchOfTheWholeFolderAsksWithWhatItLooksFor() =>
+        Assert.True(new AcpToolCall("grep", new() { ["pattern"] = "password", ["path"] = null }).ToPermissionRequests("1", "Claude")
+            is [PermissionRequestRead { Intention: "password", Path: "" }]);
 
     [SkippableFact]
     public async Task ACallIsJudgedByAllTheAgentSaysOfItAndByAPersonWhenThatIsNotEnough()

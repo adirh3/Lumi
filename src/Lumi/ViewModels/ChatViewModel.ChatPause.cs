@@ -226,7 +226,7 @@ public partial class ChatViewModel : IContinuation
            && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     private static bool HasUnfinishedSession(Chat chat)
-        => chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 };
+        => chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 } && !AgentRuntimeRegistry.Moves(chat);
 
     private void SetUnfinishedTurn(Chat chat, UnfinishedChatTurn turn)
     {
@@ -328,7 +328,7 @@ public partial class ChatViewModel : IContinuation
                 return null;
             }
 
-            if (!resumeInterrupted && !chat.PauseNeedsContinuation)
+            if (!resumeInterrupted && (!chat.PauseNeedsContinuation || AgentRuntimeRegistry.Moves(chat)))
             {
                 SetChatPaused(chat, false);
                 return null;

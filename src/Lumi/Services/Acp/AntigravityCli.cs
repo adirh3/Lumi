@@ -27,7 +27,7 @@ internal static class AntigravityCli
             ConnectorHost = connectorHost,
             AgentsFileLimit = 24_000,
             // A prompt sent during another one steers it, and it gives up on an MCP call after three minutes.
-            Capabilities = new() { CanSteer = true },
+            Capabilities = new() { CanSteer = true, AsksBeforeReading = true },
             ToolPatience = TimeSpan.FromSeconds(150),
             NoteArgument = "toolSummary",
             AskMode = "default",

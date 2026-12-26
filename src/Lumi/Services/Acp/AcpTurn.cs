@@ -130,7 +130,7 @@ internal sealed record AcpToolCall(string Name, JsonObject Arguments, string? Ti
             }];
         }
         if (Server is null && Name is "view" or "glob" or "grep")
-            return [new PermissionRequestRead { ToolCallId = callId, Path = Text("path") ?? "", Intention = "" }];
+            return [new PermissionRequestRead { ToolCallId = callId, Path = Text("path") ?? "", Intention = Text("pattern") ?? "" }];
         if (Server is null && ToolDisplayHelper.IsFileEditTool(Name)
             && ToolDisplayHelper.ExtractAllDiffs(Name, Arguments.ToJsonString()) is { Count: > 0 } edits)
         {

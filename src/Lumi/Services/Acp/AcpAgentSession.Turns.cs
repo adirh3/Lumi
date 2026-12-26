@@ -29,6 +29,8 @@ internal sealed partial class AcpAgentSession
         public string? Outcome { get; set; }
         public Exception? Error { get; set; }
         public CancellationToken Stopping => _stop.Token;
+        /// <summary>Its stop leaves alone what earlier replies left running.</summary>
+        public bool StopsAlone { get; set; }
         public TaskCompletionSource Ended { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public void Stop() => _stop.Cancel();
     }
@@ -348,7 +350,7 @@ internal sealed partial class AcpAgentSession
         }
         catch (OperationCanceledException) when (turn.Stopping.IsCancellationRequested)
         {
-            await CancelAsync(reply).ConfigureAwait(false);
+            await CancelAsync(reply, commands: !turn.StopsAlone).ConfigureAwait(false);
             return;
         }
 
@@ -374,7 +376,8 @@ internal sealed partial class AcpAgentSession
     /// <summary>Stops the agent, and with it the commands it left running.</summary>
     /// <param name="reply">The prompt it is working on, whose answer acknowledges the stop.</param>
     /// <param name="unasked">Or the work it started by itself, whose calls end instead.</param>
-    private async Task CancelAsync(Task? reply = null, AcpTurn? unasked = null)
+    /// <param name="commands">False leaves the commands running, if the agent's own stop does.</param>
+    private async Task CancelAsync(Task? reply = null, AcpTurn? unasked = null, bool commands = true)
     {
         async Task AcknowledgedAsync()
         {
@@ -387,18 +390,18 @@ internal sealed partial class AcpAgentSession
         bool StillRuns()
         {
             lock (_gate)
-                return _connection!.IsOpen && (_commands.Count > 0 || unasked?.IsRunning == true);
+                return _connection!.IsOpen && (commands && _commands.Count > 0 || unasked?.IsRunning == true);
         }
 
         try
         {
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await _connection!.NotifyAsync("session/cancel", new() { ["sessionId"] = SessionId }, limit.Token).ConfigureAwait(false);
-            string[] commands;
+            string[] running;
             lock (_gate)
-                commands = _tellsOfTasks ? [.. _commands.Keys] : [];
+                running = commands && _tellsOfTasks ? [.. _commands.Keys] : [];
             // Its cancel only ends the turn.
-            foreach (var command in commands)
+            foreach (var command in running)
                 await RequestAsync("_session/async_task/stop", new() { ["sessionId"] = SessionId, ["asyncTaskId"] = command }, limit.Token).ConfigureAwait(false);
             await AcknowledgedAsync().WaitAsync(limit.Token).ConfigureAwait(false);
         }
@@ -455,7 +458,7 @@ internal sealed partial class AcpAgentSession
         }
         catch (OperationCanceledException)
         {
-            await CancelAsync(unasked: turn.Story).ConfigureAwait(false);
+            await CancelAsync(unasked: turn.Story, commands: !turn.StopsAlone).ConfigureAwait(false);
             return;
         }
         await ExplainRefusalAsync(turn).ConfigureAwait(false);
@@ -578,6 +581,20 @@ internal sealed partial class AcpAgentSession
         if (_turn is not null || _subagents.Count > 0)
             return;
         Emit(new SessionIdleEvent { Data = new() { Aborted = _stopped ? true : null } });
+    }
+
+    /// <summary>Stops the reply alone.</summary>
+    public async Task<bool> InterruptMainTurnAsync()
+    {
+        Turn? turn;
+        lock (_gate)
+            turn = _turn;
+        if (turn is null)
+            return false;
+        turn.StopsAlone = true;
+        turn.Stop();
+        await turn.Ended.Task.ConfigureAwait(false);
+        return true;
     }
 
     public async Task AbortAsync(CancellationToken cancellationToken = default)

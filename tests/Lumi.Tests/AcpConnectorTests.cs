@@ -14,8 +14,10 @@ public sealed class AcpConnectorTests
 {
     private static McpHttpServerConfig At(McpTestServer server, params string[] tools) => new() { Url = server.Url, Tools = tools is [] ? ["*"] : tools };
 
+    // A sign-in would stay in the computer's own credential store, for whichever test gets the same port later.
     private static Task<Conversation> OpenAsync(IAgentService host, Dictionary<string, McpServerConfig> connectors, string? behavior = null) =>
-        Conversation.OpenAsync(AcpPeer.Service(behavior, connectorHost: host), options => options.Mcp = new() { Servers = connectors });
+        Conversation.OpenAsync(AcpPeer.Service(behavior, connectorHost: host),
+            options => options.Mcp = new() { Servers = connectors, OauthTokenStorage = McpOAuthTokenStorageMode.InMemory });
 
     /// <summary>A connector as the user added it in Lumi, or as Copilot's runtime discovered it.</summary>
     private static SessionServers Notes(McpTestServer server, bool isDiscovered)

@@ -668,7 +668,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 SyncSettingsPageWithNav();
 
             // My Lumi talks on the default model until one is chosen for it.
-            if (args.PropertyName == nameof(SettingsViewModel.PreferredModel))
+            if (args.PropertyName is nameof(SettingsViewModel.PreferredModel) or nameof(SettingsViewModel.DefaultModel))
             {
                 SettingsVM.NotifyMyLumiModelChanged();
                 MyLumi.ApplyModel();

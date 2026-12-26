@@ -144,8 +144,15 @@ internal sealed class AgentRuntimeRegistry
     private AgentRuntime Find(string? id) => id is null ? Default
         : _agents.TryGetValue(id, out var agent) ? agent : new AgentRuntime(id, AgentCatalog.NameOf(id), null);
 
-    public static bool CanChoose(Chat? chat) => chat is null or
-        { IsCompanion: false, AgentRuntimeId: null, AgentSessionId: null, CopilotSessionId: null, MessageCount: 0, Messages.Count: 0 };
+    /// <summary>
+    /// Whether the next message can go to any agent. A chat stays with the one its first message went to. My Lumi is one chat
+    /// for good, so it goes along with its model.
+    /// </summary>
+    public static bool CanChoose(Chat? chat) => chat is null or { IsCompanion: true } or
+        { AgentRuntimeId: null, AgentSessionId: null, CopilotSessionId: null, MessageCount: 0, Messages.Count: 0 };
+
+    /// <summary>My Lumi's model is another agent's than the one it last talked on.</summary>
+    public static bool Moves(Chat chat) => chat.IsCompanion && chat.AgentRuntimeId != RuntimeId(chat.LastModelUsed);
 
     public static bool CanSelect(Chat? chat, string? selection) =>
         CanChoose(chat) || chat?.AgentRuntimeId == RuntimeId(selection);

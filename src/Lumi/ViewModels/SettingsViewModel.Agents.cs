@@ -10,7 +10,7 @@ public partial class SettingsViewModel
 {
     private readonly AgentRuntimeRegistry _agentRuntimes;
 
-    /// <summary>The models a new chat can start on: the accounts' and the agents'.</summary>
+    /// <summary>The models a new chat can start on, and My Lumi can talk on: the accounts' and the agents'.</summary>
     public ObservableCollection<ModelOption> DefaultModelOptions { get; } = [];
     public string[]? DefaultQualityLevels => StartsOnAgent ? null : QualityLevels;
     public string[]? DefaultContextWindowTiers => StartsOnAgent ? null : ContextWindowTiers;
@@ -68,11 +68,11 @@ public partial class SettingsViewModel
 
     private void RebuildDefaultModelOptions()
     {
-        // A pick stays listed while its agent has yet to name its models.
-        var agents = _agentRuntimes.Available.SelectMany(static agent => agent.DraftSelections());
-        if (_dataStore.Data.Settings.DefaultAgentModel is { } picked)
-            agents = agents.Append(picked);
-        ModelOptionCatalog.SyncOptions(DefaultModelOptions, [.. AvailableModels, .. agents.Distinct()], _dataStore.Data.Settings, _modelOptionMetadata);
+        // What is picked stays listed while its agent has yet to name its models.
+        var settings = _dataStore.Data.Settings;
+        var agents = _agentRuntimes.Available.SelectMany(static agent => agent.DraftSelections())
+            .Concat(new[] { settings.DefaultAgentModel, settings.MyLumi.Model }.OfType<string>().Where(AgentRuntimeRegistry.IsAgentModel));
+        ModelOptionCatalog.SyncOptions(DefaultModelOptions, [.. AvailableModels, .. agents.Distinct()], settings, _modelOptionMetadata);
         foreach (var option in DefaultModelOptions.Where(static option => AgentRuntimeRegistry.IsAgentModel(option.Id)))
             ModelOptionCatalog.NameAgentModel(option, _agentRuntimes);
     }

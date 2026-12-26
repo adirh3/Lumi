@@ -23,6 +23,7 @@ internal static class ClaudeCode
         // Its home is the user's own, with the sign-in they may already have. A test profile's stays apart from it.
         Environment = DataStore.UsesIsolatedProfile
             ? new Dictionary<string, string> { ["CLAUDE_CONFIG_DIR"] = Path.Combine(DataStore.AppDirectory, "claude") } : null,
+        Capabilities = new() { AsksBeforeReading = true },
         AskMode = "default",
         ReviewMode = "auto",
         AskAboutEverything = static () => [],

@@ -414,6 +414,23 @@ public partial class ChatViewModel : ICompanionEdit
         return string.Join("\n", notes);
     }
 
+    // How much of its chat the companion takes along to a new session, and how far back to look for that among its work.
+    private const int CompanionHandoverMessages = 40;
+    private const int CompanionHandoverRows = 200;
+
+    /// <summary>
+    /// The latest bubbles, for a session that starts without the old one's history. The chat goes back for months, and what
+    /// matters of that is in its memories. Its work on an answer, and the cues it got, stay out.
+    /// </summary>
+    private async Task<List<ChatMessage>> ReadCompanionHandoverAsync(Chat chat, List<ChatMessage> tailContext, CancellationToken ct)
+    {
+        var recent = await _dataStore.ReadRecentChatMessagesAsync(chat, chat.Messages.Count + CompanionHandoverRows, cancellationToken: ct);
+        return [.. recent.Except(chat.Messages).Concat(tailContext)
+            .Select(static message => (Message: message, Text: CompanionText.ShownText(message))).Where(static shown => shown.Text is not null)
+            .TakeLast(CompanionHandoverMessages)
+            .Select(static shown => shown.Message.Role == "tool" ? new ChatMessage { Role = "assistant", Content = shown.Text! } : shown.Message)];
+    }
+
     // How often, at most, the companion hears what has been happening across Lumi, and how many chats it hears of.
     private static readonly TimeSpan CompanionDigestInterval = TimeSpan.FromMinutes(20);
     private const int CompanionDigestChats = 10;

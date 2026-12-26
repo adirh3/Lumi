@@ -472,7 +472,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                         MyLumi = saved,
                         PreferredModel = "gpt-6-luna",
                         DefaultModelChoices = ["gpt-6-luna", "claude-opus-5.5"],
-                        AvailableModels = ["gpt-6-luna", "claude-opus-5.5"]
+                        AvailableModels = ["gpt-6-luna", "claude-opus-5.5", "agent:claude:opus"]
                     }
                 },
                 Transcript = new RemoteTranscript
@@ -570,6 +570,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, modelPill);
             PumpFrame(window);
             Assert.True(shell.MyLumiDraft?.ShowsModels);
+            Assert.Contains(shell.MyLumiDraft!.Models, choice => choice.Id == "agent:claude:opus");
             var opus = Required<ItemsControl>(view, "MyLumiModels").GetVisualDescendants().OfType<Button>()
                 .Single(button => button.DataContext is MyLumiChoice { Id: "claude-opus-5.5" });
             Tap(window, opus);

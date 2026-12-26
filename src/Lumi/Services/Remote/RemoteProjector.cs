@@ -391,7 +391,7 @@ internal static class RemoteProjector
             IsInviteDismissed = settings.InviteDismissed,
             ChatId = chatId,
             Model = settings.Model,
-            DefaultModel = store.Data.Settings.PreferredModel,
+            DefaultModel = store.Data.Settings.NewChatModel,
             Profile = BuildCompanionProfile(),
             Photo = MyLumiProfile.Current.RemoteThumbnail,
         };
