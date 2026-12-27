@@ -3237,15 +3237,18 @@ public sealed partial class DeferredSendQueueTests
         Assert.Null(host.Chat.LastRemoteRequestId);
     }
 
-    [Fact]
-    public async Task RemoteMessageEdit_AcceptedEditCarriesItsReceiptAndKeepsTheDesktopDraft()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemoteMessageEdit_AcceptedEditCarriesItsReceiptAndKeepsTheDesktopDraft(bool retry)
     {
         using var host = DeferredSendHost.Create();
         var original = new ChatMessage
         {
-            Role = "user", Content = "Replace this turn.", Author = RemoteChatSender.AuthorFor("Manager")
+            Role = "user", Content = "Replace this turn.", Author = RemoteChatSender.AuthorFor("Manager"),
+            SenderChatId = retry ? Guid.NewGuid() : null
         };
-        var answer = new ChatMessage { Role = "assistant", Content = "An answer the edit removes." };
+        var answer = new ChatMessage { Role = retry ? "error" : "assistant", Content = "An answer the edit removes." };
         host.Chat.Messages.Add(original);
         host.Chat.Messages.Add(answer);
         host.ViewModel.Messages.Add(new ChatMessageViewModel(original));
@@ -3254,15 +3257,17 @@ public sealed partial class DeferredSendQueueTests
         var localSends = 0;
         host.ViewModel.UserMessageSent += () => localSends++;
 
+        var text = retry ? original.Content : "The corrected turn.";
         var result = await host.ViewModel.StartExternalMessageEditAsync(
-            host.Chat, original.Id, "The corrected turn.", "phone", "edit-request", CancellationToken.None)
+            host.Chat, original.Id, text, "phone", "edit-request", CancellationToken.None)
             .WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.True(result.Accepted, result.Error);
         var edited = Assert.Single(host.Chat.Messages, message => message.Role == "user");
         Assert.NotEqual(original.Id, edited.Id);
-        Assert.Contains("The corrected turn.", edited.Content);
-        Assert.Equal("Lumi Mobile", edited.Author);
+        Assert.Equal(text, edited.Content);
+        Assert.Equal(retry ? original.Author : "Lumi Mobile", edited.Author);
+        Assert.Equal(retry ? original.SenderChatId : null, edited.SenderChatId);
         Assert.DoesNotContain(answer, host.Chat.Messages);
         Assert.Equal("edit-request", edited.RemoteRequestId);
         Assert.Equal("phone", host.Chat.LastRemoteDeviceId);

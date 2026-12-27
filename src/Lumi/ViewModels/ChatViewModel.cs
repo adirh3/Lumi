@@ -7736,16 +7736,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // Re-add the user message as a fresh entry
         ClearPersistedSuggestions(CurrentChat);
-        // Regeneration repeats the handoff. An edit replaces it with the reader's own words.
-        var editedHandoff = wasEdited && Remote.Protocol.RemoteChatSender.TitleOf(userMessage.Author) is not null;
-        var author = editedHandoff
-            ? (onAccepted is null ? _dataStore.Data.Settings.UserName ?? Loc.Author_You : "Lumi Mobile")
-            : userMessage.Author;
+        // A remote edit already carries its author. A local edit replaces the handoff with the reader's words.
+        var editedHandoff = wasEdited && onAccepted is null && Remote.Protocol.RemoteChatSender.TitleOf(userMessage.Author) is not null;
         var newUserMsg = new ChatMessage
         {
             Role = "user",
             Content = prompt,
-            Author = author,
+            Author = editedHandoff ? _dataStore.Data.Settings.UserName ?? Loc.Author_You : userMessage.Author,
             SenderChatId = editedHandoff ? null : userMessage.SenderChatId,
             RemoteRequestId = remoteRequestId,
             Model = userMessage.Model,

@@ -291,7 +291,8 @@ public sealed partial class CompanionChatCardItem : CompanionTranscriptItem, ICo
 /// </summary>
 public sealed partial class CompanionEventItem : CompanionTranscriptItem, ICompanionEvent
 {
-    private readonly Action? _open;
+    private Action? _open;
+    internal Guid? SenderChatId { get; }
 
     public CompanionEventItem(ChatMessageViewModel source, Action<string>? openJob, Action<Guid>? openChat)
         : base($"companion-event:{source.Message.Id}")
@@ -312,7 +313,14 @@ public sealed partial class CompanionEventItem : CompanionTranscriptItem, ICompa
         Text = senderTitle.Length > 0
             ? string.Format(CultureInfo.CurrentCulture, Loc.MyLumi_UpdateFromChat, senderTitle)
             : Loc.MyLumi_UpdateFromAnotherChat;
+        SenderChatId = sender?.ChatId;
         _open = sender is { CanOpen: true } ? () => sender.OpenCommand.Execute(null) : null;
+    }
+
+    internal void DisableSenderLink()
+    {
+        _open = null;
+        OnPropertyChanged(nameof(CanOpen));
     }
 
     public string Text { get; }

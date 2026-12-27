@@ -2724,6 +2724,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             await _dataStore.DeleteChatFileAsync(member.Id);
         }
 
+        _chatSessionStore.ApplyToSurfaces(surface => surface.DisableDeletedSenders(familyIds));
         _backgroundJobService.Reschedule();
         await _dataStore.SaveAsync();
         if (removedJobs > 0)

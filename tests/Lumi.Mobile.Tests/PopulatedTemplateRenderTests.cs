@@ -661,6 +661,9 @@ public sealed class PopulatedTemplateRenderTests
                 Assert.Equal(["Device checks", Lumi.Mobile.Localization.ChatSessionStrings.Get("SentFromAnotherChat")], sender.GetVisualDescendants().OfType<TextBlock>()
                     .Where(text => text.IsEffectivelyVisible).Select(text => text.Text));
                 var message = Named<StrataTheme.Controls.StrataReadMore>(delegated, "UserMessageFold");
+                var copied = StrataTheme.Controls.ChatContentExtractor.ExtractCopyMarkdown(delegated.Content);
+                Assert.DoesNotContain("Device checks", copied);
+                Assert.Contains("40. Run it on my Fold.", copied);
                 var folded = message.Bounds.Height;
                 Assert.InRange(folded, 180, 230);
                 var readMore = Named<Button>(message, "PART_Toggle");

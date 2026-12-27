@@ -116,7 +116,7 @@
           </sc:StrataChatMessage.Transitions>
           <sc:StrataChatMessage.Content>
             <StackPanel Spacing="6">
-              <lc:OptionalPart IsWanted="{Binding HasSender}" Margin="-6,-4,-6,0">
+              <lc:OptionalPart Classes="strata-message-metadata" IsWanted="{Binding HasSender}" Margin="-6,-4,-6,0">
                 <ContentControl Content="{Binding Sender}" HorizontalContentAlignment="Stretch" />
               </lc:OptionalPart>
               <lc:OptionalPart IsWanted="{Binding HasReply}">

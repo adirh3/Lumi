@@ -81,6 +81,13 @@ public sealed class ChatStyleScopeTests
             var bounds = new Rect(wash.TranslatePoint(default, parent)!.Value, wash.Bounds.Size);
             Assert.True(new Rect(parent.Bounds.Size).Contains(bounds), $"{parent} clips {bounds} to {parent.Bounds.Size}");
         }
+        var main = Assert.IsType<MainViewModel>(window.DataContext);
+        var manager = main.ChatGroups.SelectMany(group => group.Chats).Single(row => row.Title == "Manager");
+        Assert.True(await main.DeleteChatKeepingWorktreeAsync(manager));
+        Pump(window);
+        var deleted = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MessageSender");
+        Assert.False(deleted.IsEffectivelyEnabled);
+        Assert.Equal("From a deleted chat", Assert.IsType<MessageSenderItem>(deleted.DataContext).Caption);
     }, data => data.Chats.Add(new Chat { Title = "Manager" }));
 
     [Fact]

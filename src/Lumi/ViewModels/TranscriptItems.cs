@@ -94,7 +94,7 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
     public string? Author => _source.Author;
 
     /// <summary>The chat that sent this message, when it isn't the user's own words; the bubble opens with it.</summary>
-    public MessageSenderItem? Sender { get; }
+    [ObservableProperty] private MessageSenderItem? _sender;
     public bool HasSender => Sender is not null;
 
     /// <summary>Where the user's own message came from, above its bubble, when that wasn't this window (their phone).</summary>
@@ -376,6 +376,8 @@ public sealed class MessageSenderItem : LinkedChatChipItem, IMessageSender
     /// <summary>My Lumi sent it, so it wears My Lumi's face.</summary>
     public ICompanionProfile? Profile { get; }
     public bool CanOpen { get; }
+
+    internal MessageSenderItem AsDeleted() => new(null, Title, Loc.Chat_SentFromDeletedChat, null);
 
     /// <summary>The chat that sent <paramref name="message"/>, or null when no chat did.</summary>
     internal static MessageSenderItem? Of(ChatMessage message, AppData data, Action<Guid>? openChat)

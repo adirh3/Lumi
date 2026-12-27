@@ -75,6 +75,18 @@ public partial class ChatViewModel
 
     internal TranscriptHistory TranscriptHistory => _history;
 
+    // The live tail and already hydrated exchanges keep their rows when another chat is deleted.
+    internal void DisableDeletedSenders(IReadOnlySet<Guid> deleted)
+    {
+        foreach (var item in TranscriptTurns.SelectMany(static turn => turn.Items))
+        {
+            if (item is UserMessageItem { Sender: { } sender } user && deleted.Contains(sender.ChatId))
+                user.Sender = sender.AsDeleted();
+            else if (item is CompanionEventItem { SenderChatId: { } id } update && deleted.Contains(id))
+                update.DisableSenderLink();
+        }
+    }
+
     // Older exchanges are built after the transcript was laid out, so give them the state the
     // surface applies to every turn.
     private void OnHistoryTurnsHydrated(IReadOnlyList<TranscriptTurn> turns)
@@ -226,6 +238,12 @@ public partial class ChatViewModel
         var edited = original.Clone();
         edited.StorageSeq = original.StorageSeq;
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
+        // Try again uses the edit route too. Only a change to the words makes a handoff the user's.
+        if (RemoteChatSender.TitleOf(original.Author) is not null && text.Trim() != content.Text.Trim())
+        {
+            edited.Author = "Lumi Mobile";
+            edited.SenderChatId = null;
+        }
         edited.ReferencedChats?.RemoveAll(reference => !reference.IsInPrompt(text));
         // A phone shows a message sent with comments alone as the comments' text, so what it sends back replaces them.
         if (string.IsNullOrWhiteSpace(content.Text))
