@@ -153,7 +153,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private async Task StartAsync(string? id, CancellationToken ct)
     {
         _asksAboutEverything = ShouldAskAboutEverything;
-        var launch = _helper ?? _owner.PrepareLaunch?.Invoke(_options.EnableConfigDiscovery == true, _asksAboutEverything);
+        var launch = _helper ?? _owner.PrepareLaunch?.Invoke(_options, _asksAboutEverything);
         _connection = new(_owner.Start(_options.WorkingDirectory, _asksAboutEverything, launch?.Arguments), OnNotified, OnRequestedAsync, OnExited);
         var agent = await RequestAsync("initialize", new()
         {

@@ -761,6 +761,43 @@ public sealed class CopilotAccountsIntegrationTests
             Assert.Equal("agent:local:flash", vm.SelectedModel);
         }, new("local", "Local", AcpPeer.Service()));
 
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MyLumisQueuedPhoneMessageKeepsItsCopilotAccountWhenAnAgentReportsBack(bool returnToAgent)
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
+            var copilot = chat.LastModelUsed!;
+            void Pick(string model)
+            {
+                chat.LastModelUsed = model;
+                chat.LastReasoningEffortUsed = null;
+                vm.ApplyCompanionModel(chat);
+            }
+
+            Pick("agent:local:flash");
+            vm.PromptText = """js{await call('task',{description:'Watch',mode:'background',prompt:"js{await sleep(2000); say('Done.')}js"}); say('Started.')}js""";
+            await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            while (vm.IsBusy || vm.RunningSessionActivities.Count != 1)
+                await Task.Delay(10, ct);
+
+            Pick(copilot);
+            await vm.SendExternalMessageAsync(chat, "For Copilot", "Phone", ct, remoteDeviceId: "phone", remoteRequestId: "one");
+            var queued = Assert.Single(chat.Messages, message => message.RemoteRequestId == "one");
+            Assert.Equal(MessageSteerState.Queued, queued.SteerDelivery);
+            var next = returnToAgent ? "agent:local:flash" : personal;
+            Pick(next);
+            while (runtime.Sent.IsEmpty && vm.OwnsLiveChat(chat.Id) && chat.Messages[^1].Role != "error")
+                await Task.Delay(10, ct);
+
+            Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
+            Assert.DoesNotContain(chat.Messages, message => message.Role == "assistant" && message.Content.Contains("For Copilot"));
+            var sent = Assert.Single(runtime.Sent);
+            Assert.Contains("For Copilot", sent.Key);
+            Assert.Equal(CopilotAccountSelection.AccountOf(copilot), sent.Value.Account);
+            Assert.Equal((next, next), (vm.SelectedModel, chat.LastModelUsed));
+        }, new("local", "Local", AcpPeer.Service()));
+
     [SkippableFact]
     public Task MyLumiLeavesCopilotAccountSettingsBehindWhenItMovesToAnAgent()
         => WithSavedAccountChatAsync(async (vm, chat, _, _, ct) =>

@@ -1,5 +1,6 @@
 {
   "AgentRuntime_Incompatible": "This agent doesn’t support that.",
+  "AgentRuntime_GeminiConnectors": "Gemini can start connectors from {0} that you didn’t select in Lumi. Use a different folder or start a new chat with another agent.",
   "AgentRuntime_Locked": "Start a new chat to change the agent runtime.",
   "AgentRuntime_Sandbox": "{0} can’t run in this chat’s sandbox. Turn the sandbox off for this chat or its project, or choose another model.",
   "AgentRuntime_Stopped": "{0} stopped unexpectedly. Send your message again to continue.",

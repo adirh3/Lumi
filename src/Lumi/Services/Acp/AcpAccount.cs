@@ -1,11 +1,12 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Lumi.Localization;
 
 namespace Lumi.Services.Acp;
 
 /// <summary>A way to sign in to an agent, in the agent's words.</summary>
 /// <param name="Arguments">What its command takes to do it in a terminal; null when the agent only has to be asked, and opens a page itself.</param>
-internal sealed record AcpSignInMethod(string Id, string Name, string Description, string[]? Arguments);
+internal sealed record AcpSignInMethod(string Id, string Name, string Description, string[]? Arguments, IReadOnlyDictionary<string, string>? Environment);
 
 /// <summary>The account an agent works with, asked for outside any chat. The agent has it: Lumi sees no password or token.</summary>
 internal sealed class AcpAccount : IAsyncDisposable
@@ -47,7 +48,9 @@ internal sealed class AcpAccount : IAsyncDisposable
                     && (string?)method?["id"] is { } id && !agent.UnofferedSignIns.Contains(id))
                 .Select(static method => new AcpSignInMethod((string)method!["id"]!, (string?)method["name"] ?? (string)method["id"]!,
                     ((string?)method["description"])?.Trim() ?? "",
-                    (string?)method["type"] == "terminal" ? [.. (method["args"] as JsonArray ?? []).Select(static item => (string)item!)] : null))];
+                    (string?)method["type"] == "terminal" ? [.. (method["args"] as JsonArray ?? []).Select(static item => (string)item!)] : null,
+                    (string?)method["type"] == "terminal" ? AgentCatalog.ReadMap(method["env"]) : null))
+                .Where(static method => method.Environment?.Keys.All(IsLoginVariable) != false)];
             return account;
         }
         catch (Exception ex)
@@ -76,18 +79,39 @@ internal sealed class AcpAccount : IAsyncDisposable
         return string.Join(" · ", new[] { (string?)account?["email"], (string?)account?["label"] }.Where(static part => !string.IsNullOrWhiteSpace(part)));
     }
 
-    /// <summary>Has the user sign in on the vendor's own page, and returns once that is over.</summary>
-    public async Task SignInAsync(AcpSignInMethod method, CancellationToken ct)
+    // A terminal method can configure the login, not program lookup, runtimes or network trust.
+    private static bool IsLoginVariable(string key)
+    {
+        var name = key.ToUpperInvariant();
+        return Regex.IsMatch(name, @"\A[A-Z_][A-Z0-9_]*\z")
+            && !name.StartsWith("LD_", StringComparison.Ordinal) && !name.StartsWith("DYLD_", StringComparison.Ordinal)
+            && !name.EndsWith("_PROXY", StringComparison.Ordinal)
+            && name is not ("PATH" or "PATHEXT" or "COMSPEC" or "SHELL" or "ENV" or "BASH_ENV" or "NODE_OPTIONS"
+                or "NODE_PATH" or "NODE_EXTRA_CA_CERTS" or "PYTHONPATH" or "PYTHONHOME" or "DOTNET_STARTUP_HOOKS"
+                or "SSL_CERT_FILE" or "SSL_CERT_DIR");
+    }
+
+    /// <summary>Signs in on the agent's own page or in its own terminal.</summary>
+    public async Task SignInAsync(AcpSignInMethod method, Task confirmed, CancellationToken ct)
     {
         if (method.Arguments is not { } arguments)
         {
             await _connection.RequestAsync("authenticate", new() { ["methodId"] = method.Id }, ct).ConfigureAwait(false);
             return;
         }
-        using var terminal = _agent.OpenTerminal(arguments);
-        while (terminal?.HasExited != true)
+        using var terminal = _agent.OpenTerminal(arguments, method.Environment);
+        if (terminal is not null)
         {
-            await Task.Delay(TimeSpan.FromSeconds(1.5), ct).ConfigureAwait(false);
+            await terminal.WaitForExitAsync(ct).ConfigureAwait(false);
+            if (terminal.ExitCode != 0)
+                throw new InvalidOperationException($"{Loc.Get("AgentConnect_Stopped", _agent.Name)} {Loc.Get("Jobs_ResultExitCodeValue", terminal.ExitCode)}");
+            return;
+        }
+
+        // Desktop terminal emulators can detach. The user can confirm even if this process cached the old account.
+        while (await Task.WhenAny(confirmed, Task.Delay(TimeSpan.FromSeconds(1.5), ct)).ConfigureAwait(false) != confirmed)
+        {
+            ct.ThrowIfCancellationRequested();
             if (_tells && await ReadAsync(ct).ConfigureAwait(false) is not null)
                 return;
         }

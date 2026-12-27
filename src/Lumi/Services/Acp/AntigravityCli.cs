@@ -1,5 +1,7 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lumi.Localization;
+using Microsoft.Copilot;
 
 namespace Lumi.Services.Acp;
 
@@ -32,7 +34,7 @@ internal static class AntigravityCli
             AskMode = "default",
             ReviewMode = "auto",
             AskAboutEverything = () => AskAboutEverything(home),
-            PrepareLaunch = (personal, ask) => PrepareLaunch(home, personal, ask),
+            PrepareLaunch = (options, ask) => PrepareLaunch(home, options, ask),
             PrepareHelper = directory => PrepareHelper(home, directory),
             DescribeSession = DescribeSession,
             ReadTool = ReadTool,
@@ -60,9 +62,11 @@ internal static class AntigravityCli
         Link("skills.json", At("antigravity-cli", "skills"), At("skills"), At("config", "skills"));
     }
 
-    private static AcpLaunch PrepareLaunch(string home, bool personal, bool ask)
+    private static AcpLaunch PrepareLaunch(string home, SessionOptionsBase options, bool ask)
     {
-        if (personal)
+        if (options.WorkingDirectory is { Length: > 0 } folder)
+            CheckWorkspaceConnectors(folder);
+        if (options.EnableConfigDiscovery == true)
         {
             var profile = DataStore.UsesIsolatedProfile ? DataStore.AppDirectory : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             LinkPersonalFiles(home, Path.Combine(profile, ".gemini"));
@@ -74,6 +78,73 @@ internal static class AntigravityCli
         TurnAwayReplaced(plain);
         WriteIfChanged(Path.Combine(plain, "antigravity-cli", "settings.json"), Settings(home, strict: false));
         return new([.. Arguments(plain), .. ask ? AskAboutEverything(plain) : []]);
+    }
+
+    // agy adds workspace servers to ACP's list. Even disabled servers can start before the first permission request.
+    private static void CheckWorkspaceConnectors(string folder)
+    {
+        var current = new DirectoryInfo(Path.TrimEndingDirectorySeparator(folder));
+        var root = GitService.FindRepoRoot(current.FullName) ?? current.FullName;
+        for (var directory = current; directory is not null; directory = directory.Parent)
+        {
+            CheckFolder(directory.FullName);
+            if (directory.FullName == root)
+                break;
+        }
+
+        if (Read(Path.Combine(root, ".gemini", "config.json"))?["personal_customization_dir"] is JsonValue value
+            && value.TryGetValue<string>(out var personal) && !string.IsNullOrWhiteSpace(personal))
+            CheckFolder(Path.Combine(root, personal.Replace("{user}", Environment.UserName)));
+
+        void CheckFolder(string directory)
+        {
+            foreach (var name in new[] { ".agents", ".agent", "_agents", "_agent" })
+            {
+                var config = Path.Combine(directory, name);
+                if (!Directory.Exists(config))
+                    continue;
+                CheckServers(Path.Combine(config, "mcp_config.json"));
+                var plugins = Path.Combine(config, "plugins");
+                if (Directory.Exists(plugins))
+                    foreach (var plugin in Directory.EnumerateDirectories(plugins))
+                    {
+                        CheckServers(Path.Combine(plugin, "mcp_config.json"));
+                        var portable = Path.Combine(plugin, "mcp.json");
+                        if (!File.Exists(portable))
+                            continue;
+                        // Only Agent Plugins packages use mcp.json, not native Antigravity plugins.
+                        var descriptor = Read(Path.Combine(plugin, ".antigravity-plugin", "plugin.json"))
+                            ?? Read(Path.Combine(plugin, ".gemini-plugin", "plugin.json")) ?? Read(Path.Combine(plugin, "plugin.json"));
+                        if ((string?)descriptor?["$schema"] is { } schema && schema.StartsWith("https://agent-plugins.org/schemas/", StringComparison.Ordinal))
+                            CheckServers(portable);
+                    }
+
+                // A manifest can pull in plugins from other folders and manifests. Only agy can resolve the full set.
+                var file = Path.Combine(config, "plugins.json");
+                if (Read(file) is { } manifest && (manifest["entries"] is JsonArray { Count: > 0 } || manifest["inherits"] is JsonArray { Count: > 0 }))
+                    throw Conflict(file);
+            }
+        }
+
+        void CheckServers(string file)
+        {
+            if (Read(file)?["mcpServers"] is JsonObject { Count: > 0 })
+                throw Conflict(file);
+        }
+
+        JsonObject? Read(string file)
+        {
+            if (!File.Exists(file))
+                return null;
+            try { return JsonNode.Parse(File.ReadAllText(file), documentOptions: Discover.JsonOptions.Lenient) as JsonObject; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                throw Conflict(file, ex);
+            }
+        }
+
+        NotSupportedException Conflict(string file, Exception? inner = null) =>
+            new(Loc.Get("AgentRuntime_GeminiConnectors", Path.GetRelativePath(root, file)), inner);
     }
 
     // The CLI keeps transcripts and tool definitions in its home. A helper gets an empty one, with an agent

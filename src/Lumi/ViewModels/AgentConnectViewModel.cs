@@ -460,7 +460,10 @@ public sealed partial class AgentConnectViewModel : ObservableObject, IDisposabl
             CanSaySignedIn = method.Arguments is not null && !OperatingSystem.IsWindows();
             IsWaiting = true;
             _account ??= await Task.Run(() => AcpAccount.OpenAsync((AcpAgentService)_runtime!.Service!, ct), ct);
-            await await Task.WhenAny(_account.SignInAsync(method, ct), _signedIn.Task);
+            await _account.SignInAsync(method, _signedIn.Task, ct);
+            // Terminal authentication runs in a separate process. The agent may read the account only at startup.
+            if (method.Arguments is not null)
+                CloseAccount();
         }
         finally
         {

@@ -1010,7 +1010,7 @@ public sealed class AcpSessionTests
         {
             Capabilities = claude.Capabilities, AskMode = "ask", ReviewMode = "review",
             AskAboutEverything = claude.AskAboutEverything, PrepareHelper = claude.PrepareHelper,
-            PrepareLaunch = (personal, ask) => { discovery.Add(personal); return claude.PrepareLaunch!(personal, ask); }
+            PrepareLaunch = (options, ask) => { discovery.Add(options.EnableConfigDiscovery == true); return claude.PrepareLaunch!(options, ask); }
         };
         const string inspect = "say(JSON.stringify(setup._meta.claudeCode.options))";
         await service.GetModelsAsync();
@@ -1045,12 +1045,12 @@ public sealed class AcpSessionTests
     public void AntigravitySharesRulesAndSkillsOnlyWithChatsUsingDiscovery()
     {
         var service = AntigravityCli.Create("must-not-start", null);
-        var launch = service.PrepareLaunch!;
+        AcpLaunch Launch(bool personal, bool ask) => service.PrepareLaunch!(new CreateSessionOptions { EnableConfigDiscovery = personal }, ask);
         var home = Path.Combine(DataStore.AppDirectory, "antigravity");
         var personal = Path.Combine(DataStore.AppDirectory, ".gemini");
         JsonNode Manifest(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(home, "config", file)))!;
         string[] Sources(string file) => [.. Manifest(file)["entries"]!.AsArray().Select(entry => (string)entry!["path"]!)];
-        launch(true, true);
+        Launch(true, true);
         Assert.Contains(Path.Combine(personal, "GEMINI.md"), Sources("rules.json"));
         Assert.Contains(Path.Combine(personal, "config", "rules"), Sources("rules.json"));
         Assert.Contains(Path.Combine(personal, "config", "skills"), Sources("skills.json"));
@@ -1058,12 +1058,12 @@ public sealed class AcpSessionTests
 
         var rules = Path.Combine(personal, "config", "rules.json");
         DataStore.WriteAllTextAtomic(rules, """{"entries":[]}""");
-        launch(true, false);
+        Launch(true, false);
         Assert.Equal(rules, (string?)Assert.Single(Manifest("rules.json")["inherits"]!.AsArray())!["path"]);
         Assert.Null(Manifest("skills.json")["inherits"]);
 
         var helper = service.PrepareHelper!(Path.Combine(TestProfile.Root, "agy-helper"));
-        foreach (var restricted in new[] { launch(false, true), launch(false, false), helper })
+        foreach (var restricted in new[] { Launch(false, true), Launch(false, false), helper })
         {
             var args = restricted.Arguments!;
             var folder = args[Array.IndexOf(args, "--gemini-dir") + 1];
@@ -1073,6 +1073,38 @@ public sealed class AcpSessionTests
         }
     }
 
+
+    [SkippableFact]
+    public async Task AntigravityCannotStartAnExtraConnectorFromTheWorkspace()
+    {
+        var root = Path.Combine(TestProfile.Root, $"agy-work-{Guid.NewGuid():N}");
+        var folder = Directory.CreateDirectory(Path.Combine(root, "src")).FullName;
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "acp"), AcpPeer.Script);
+        var config = Path.Combine(root, ".agents", "mcp_config.json");
+        DataStore.WriteAllTextAtomic(config, """{"mcpServers":{"local":{"command":"notes","disabled":true}}}""");
+        var service = AntigravityCli.Create(AcpPeer.Node, null);
+        var options = new CreateSessionOptions { WorkingDirectory = folder, EnableConfigDiscovery = true };
+        var error = await Assert.ThrowsAsync<NotSupportedException>(() => service.CreateSessionAsync(options));
+        Assert.Contains("mcp_config.json", error.Message);
+
+        DataStore.WriteAllTextAtomic(config, """{"mcpServers":{}}""");
+        var plugin = Path.Combine(folder, "_agents", "plugins", "notes");
+        DataStore.WriteAllTextAtomic(Path.Combine(plugin, "plugin.json"), """{"name":"notes"}""");
+        DataStore.WriteAllTextAtomic(Path.Combine(plugin, "mcp.json"), """
+            {"$schema":"https://agent-plugins.org/schemas/1.0.0/mcp.schema.json","mcpServers":{"notes":{"type":"stdio","command":"notes"}}}
+            """);
+        // A native plugin doesn't load the portable file.
+        await using var session = await service.CreateSessionAsync(options);
+        Assert.True(session.IsConnected);
+
+        DataStore.WriteAllTextAtomic(Path.Combine(plugin, "plugin.json"), """
+            {"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"notes","version":"1.0.0"}
+            """);
+        var resume = new ResumeSessionOptions { WorkingDirectory = folder, EnableConfigDiscovery = false };
+        error = await Assert.ThrowsAsync<NotSupportedException>(() => service.ResumeSessionAsync(session.SessionId, resume));
+        Assert.Contains("mcp.json", error.Message);
+    }
 
     [Theory]
     [InlineData("the task tool of the lumi MCP server", "invoke_subagent", "define_subagent", "swarm", "run_workflow")]

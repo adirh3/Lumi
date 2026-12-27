@@ -312,6 +312,39 @@ public sealed class AgentConnectTests
     public void ACommandLineIsTakenApartAsInATerminal(string line, params string[] parts) => Assert.Equal(parts, AgentConnectViewModel.SplitCommand(line));
 
     [SkippableFact]
+    public Task TerminalSignInPassesLoginSettingsOnlyToTheTerminalAndChecksAFreshAgent() => WithConnectAsync(async (connect, _, store, _) =>
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "Requires a directly launched terminal process, not a desktop terminal emulator.");
+        var script = Path.Combine(TestProfile.Root, "terminal agent.cjs");
+        await File.WriteAllTextAsync(script, """
+            const fs = require('node:fs'), flag = __filename + '.ready';
+            const login = process.env.ACP_INTERACTIVE_LOGIN;
+            if (process.argv[2] === 'terminal login') {
+              if (login !== 'only for login') process.exit(1);
+              fs.writeFileSync(flag, 'ready');
+              process.exit(0);
+            }
+            const ready = !login && fs.existsSync(flag);
+            require('node:readline').createInterface({input:process.stdin}).on('line', line => {
+              const {id,method} = JSON.parse(line);
+              const result = method === 'initialize' ? {
+                protocolVersion:1,agentCapabilities:{mcpCapabilities:{http:true},auth:{status:{}}},
+                authMethods:[{id:'other',type:'terminal',name:'Other',args:[],env:{Path:'other'}},
+                  {id:'terminal',type:'terminal',name:'Sign in',args:['terminal login'],env:{ACP_INTERACTIVE_LOGIN:'only for login'}}]
+              } : method === 'auth/status' ? {state:ready?'authenticated':'unauthenticated'} : {sessionId:'test'};
+              console.log(JSON.stringify({jsonrpc:'2.0',id,result}));
+            });
+            """);
+        connect.Open("own");
+        connect.OwnCommand = $"\"{AcpPeer.Node}\" \"{script}\"";
+        await connect.ConnectCommand.ExecuteAsync(null);
+        Assert.Equal(AgentStage.SignIn, connect.Stage);
+        await Assert.Single(connect.Methods).SignInCommand.ExecuteAsync(null);
+        Assert.Equal(("", AgentStage.Ready), (connect.Error, connect.Stage));
+        Assert.Null(Assert.Single(store.Data.Settings.Agents).Environment);
+    });
+
+    [SkippableFact]
     public Task ReconnectingTheSameCommandRestoresItsChats() => WithConnectAsync(async (connect, _, store, agents) =>
     {
         var script = Path.Combine(TestProfile.Root, "reconnect agent.cjs");

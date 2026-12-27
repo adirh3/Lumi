@@ -136,20 +136,20 @@ public partial class ChatViewModel : IModelSwitchNotice
         }
     }
 
-    private readonly record struct TurnModelSelection(string? Model, string? Effort, string? Tier);
+    private readonly record struct TurnModelSelection(string? Model, string? Effort, string? Tier, bool FromMessage = false);
 
-    // Copilot can follow a live pick within its own runtime. An ACP pick, or a message My Lumi
-    // accepted before moving away from Copilot, stays on the message even across a saved queue.
+    // Copilot normally follows the live picker. A My Lumi send held for a new runtime keeps the
+    // account it was accepted for, even if the next pick is another account on that runtime.
     private static string? AcceptedTurnModel(Chat? chat, ChatMessage? message) =>
         message?.Model is { } model && (AgentRuntimeRegistry.IsAgentModel(model)
-            || chat is { IsCompanion: true } && AgentRuntimeRegistry.IsAgentModel(chat.LastModelUsed))
+            || chat is { IsCompanion: true } && (message.RequiresFreshTurn || AgentRuntimeRegistry.IsAgentModel(chat.LastModelUsed)))
             ? model : null;
 
     private TurnModelSelection ReadTurnModelSelection(Chat chat, bool useStoredModelOptions = false, ChatMessage? startingMessage = null)
     {
         if (startingMessage is not null && AcceptedTurnModel(chat, startingMessage) is { } accepted)
             return new(accepted, ResolveReasoningEffortForModel(startingMessage.ReasoningEffort, accepted),
-                ResolveContextWindowTierForModel(startingMessage.ContextWindowTier, accepted));
+                ResolveContextWindowTierForModel(startingMessage.ContextWindowTier, accepted), FromMessage: true);
 
         var model = ResolveSelectedModelForChat(chat);
         return new(
@@ -222,7 +222,7 @@ public partial class ChatViewModel : IModelSwitchNotice
 
                 var isLive = await IsSelectedModelLiveAsync();
                 // The switch gate serializes RPCs, not picker changes while the live model is being read.
-                if (waitForDeferred && !AgentRuntimeRegistry.Moves(chat) && selection.Model != ResolveSelectedModelForChat(chat))
+                if (waitForDeferred && !selection.FromMessage && selection.Model != ResolveSelectedModelForChat(chat))
                     return false;
 
                 if (isLive)

@@ -81,8 +81,8 @@ internal sealed class AcpAgentService : IAgentService
     /// </summary>
     public Func<JsonNode, string, bool, JsonObject?>? DescribeSession { get; init; }
 
-    /// <summary>Before each start: whether to load personal configuration and whether to ask about everything.</summary>
-    public Func<bool, bool, AcpLaunch>? PrepareLaunch { get; init; }
+    /// <summary>Before each start: the session's configuration and whether to ask about everything.</summary>
+    public Func<SessionOptionsBase, bool, AcpLaunch>? PrepareLaunch { get; init; }
 
     /// <summary>Given an empty directory, restricts a fresh session. Not standard ACP.</summary>
     public Func<string, AcpLaunch>? PrepareHelper { get; init; }
@@ -288,28 +288,29 @@ internal sealed class AcpAgentService : IAgentService
 
     /// <summary>Runs the agent's command in a terminal the user sees. Null when that doesn't tell when the command is over.</summary>
     /// <param name="arguments">What it takes besides its usual ones.</param>
-    public Process? OpenTerminal(IReadOnlyList<string> arguments)
+    public Process? OpenTerminal(IReadOnlyList<string> arguments, IReadOnlyDictionary<string, string>? overrides)
     {
         string[] all = [.. _arguments, .. arguments];
+        var variables = (Environment?.AsEnumerable() ?? []).Concat(overrides?.AsEnumerable() ?? []);
         if (OperatingSystem.IsWindows())
         {
             // A console program that an app without a console starts has a window of its own.
             var start = new ProcessStartInfo(_executable, all) { UseShellExecute = false };
-            foreach (var (key, value) in Environment ?? new Dictionary<string, string>())
+            foreach (var (key, value) in variables)
                 start.Environment[key] = value;
-            return Process.Start(start);
+            return Process.Start(start) ?? throw new InvalidOperationException(Loc.Status_ConnectionFailedShort);
         }
 
         static string Quote(string text) => $"'{text.Replace("'", "'\\''")}'";
         var script = Path.Combine(Path.GetTempPath(), $"lumi-sign-in-{Guid.NewGuid():N}.command");
         File.WriteAllText(script, string.Join('\n', ["#!/bin/sh", "rm -- \"$0\"",
-            .. (Environment ?? new Dictionary<string, string>()).Select(static item => $"export {item.Key}={Quote(item.Value)}"),
+            .. variables.Select(static item => $"export {Quote(item.Key + "=" + item.Value)}"),
             $"exec {string.Join(' ', all.Prepend(_executable).Select(Quote))}", ""]));
         File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         string[][] terminals = OperatingSystem.IsMacOS() ? [["open", "-a", "Terminal"]]
             : [["x-terminal-emulator", "-e"], ["gnome-terminal", "--"], ["konsole", "-e"], ["xfce4-terminal", "-x"], ["xterm", "-e"]];
         if (terminals.FirstOrDefault(static terminal => CommandLocator.IsAvailable(terminal[0])) is not { } terminal)
-            throw new InvalidOperationException(Loc.Get("AgentConnect_NoTerminal", string.Join(' ', all.Prepend(_executable).Select(Quote))));
+            throw new InvalidOperationException(Loc.Get("AgentConnect_NoTerminal", Quote(script)));
         using var opened = Process.Start(terminal[0], [.. terminal[1..], script]);
         return null;
     }

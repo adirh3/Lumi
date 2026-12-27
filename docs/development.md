@@ -195,7 +195,9 @@ option, event and result types.
   `AgentRuntimeId` and `AgentSessionId`.
 - My Lumi is one chat for good, so it goes along with its model
   (`AgentRuntimeRegistry.Moves`). A message already accepted stays with its runtime,
-  even during setup. Its next message lets go of the old session and opens one
+  even during setup. A message that waits for a change of runtime also keeps its
+  chosen account, even if another agent reports back or the user changes the next pick.
+  Its next message lets go of the old session and opens one
   on the other agent, which is told its latest bubbles
   (`ReadCompanionHandoverAsync`). Older ones it knows only through its memories.
 - A chat that another program starts (`lumi ask`, `lumi acp`, HTTP) runs on the default
@@ -289,7 +291,10 @@ the user's own. `AgentConnectViewModel` leads through it, beside the model accou
   and says so when that is missing. Claude's Windows build is only in its maker's GitHub
   releases.
 - `AcpAccount` asks the agent who is signed in and offers the ways to sign in that it
-  names, on its maker's page or in a terminal. Lumi sees no password or token.
+  names, on its maker's page or in a terminal. Terminal methods append their arguments
+  and login environment to that launch only, including the manual terminal command
+  on Linux. Lumi reopens the agent to check the result, since it may have read the
+  account only when it started.
 - What is connected is saved in `UserSettings.Agents`. `AgentRuntimeRegistry` makes the
   runtimes from that at start, and again when one is connected, updated or disconnected
   (`Changed`). A chat whose agent is gone stays, and says how it can go on. A custom
@@ -331,7 +336,12 @@ and Claude's `claude` folder are under `DataStore.AppDirectory`.
 The hooks Lumi keeps in that home turn away the CLI's own sub-agents, timers and
 questions, and point the model to Lumi's `task`, `manage_jobs` and `ask_question`. A
 project's own `.agents/hooks.json` still runs, and the CLI doesn't ask Lumi about its
-commands. The home also has a folder per connector name, where the model looks up its
+commands. Antigravity adds workspace connectors to those passed over ACP, and even a
+disabled server can start during discovery. `CheckWorkspaceConnectors` refuses to
+start it with workspace server definitions, including native `mcp_config.json` and
+portable Agent Plugins `mcp.json` in bundled plugins, or
+with a workspace `plugins.json` importing plugins that only the CLI can resolve.
+The home also has a folder per connector name, where the model looks up its
 tools and which each starting process writes again. So the CLI is never told of a
 connector that has no tools at the moment, or it would take them from other chats.
 Its model also notes what a call is for (`toolSummary`). The CLI would refuse that in

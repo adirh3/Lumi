@@ -40,7 +40,7 @@ internal static class ClaudeCode
         {
             ["_meta"] = new JsonObject { ["jetbrains"] = new JsonObject { ["air"] = new JsonObject { ["version"] = 1, ["capabilities"] = new JsonArray("asyncTasks") } } }
         },
-        PrepareLaunch = static (personal, ask) => new(Metadata: DescribeSession(personal, ask)),
+        PrepareLaunch = static (options, ask) => new(Metadata: DescribeSession(options.EnableConfigDiscovery == true, ask)),
         PrepareHelper = static _ => new(Metadata: DescribeSession(personal: false, asksAboutEverything: false, helper: true)),
         ReadTool = ReadTool
     };

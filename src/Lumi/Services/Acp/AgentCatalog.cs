@@ -93,7 +93,7 @@ internal sealed class AgentCatalog(HttpClient? http = null)
     }
 
     private static string[] ReadList(JsonNode? list) => [.. (list as JsonArray ?? []).Select(static item => (string?)item).OfType<string>()];
-    private static Dictionary<string, string>? ReadMap(JsonNode? map) =>
+    internal static Dictionary<string, string>? ReadMap(JsonNode? map) =>
         (map as JsonObject)?.ToDictionary(static item => item.Key, static item => (string?)item.Value ?? "");
 
     /// <summary>Puts an agent on this computer, and says how to run it.</summary>

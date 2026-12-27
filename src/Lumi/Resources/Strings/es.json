@@ -1,5 +1,6 @@
 {
   "AgentRuntime_Incompatible": "Este agente no admite esa acción.",
+  "AgentRuntime_GeminiConnectors": "Gemini puede iniciar desde {0} conectores que no seleccionaste en Lumi. Usa otra carpeta o inicia un chat nuevo con otro agente.",
   "AgentRuntime_Locked": "Inicia un chat nuevo para cambiar el entorno de ejecución del agente.",
   "AgentRuntime_Sandbox": "{0} no puede ejecutarse en el entorno aislado de este chat. Desactiva el entorno aislado para este chat o su proyecto, o elige otro modelo.",
   "AgentRuntime_Stopped": "{0} se detuvo inesperadamente. Vuelve a enviar tu mensaje para continuar.",

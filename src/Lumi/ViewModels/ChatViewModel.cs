@@ -2429,10 +2429,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // Session-discovered models negotiate their effort after open. They must not inherit
         // the default account's effort or context tier during startup.
-        var (selectedModel, effort, contextTier) = features.AcceptsAccountModels
+        var (selectedModel, effort, contextTier, fromMessage) = features.AcceptsAccountModels
             ? ReadTurnModelSelection(chat, startingMessage: startingMessage)
             : new TurnModelSelection(selection, null, null);
-        if (!AgentRuntimeRegistry.Moves(chat))
+        var keepNextPick = fromMessage || AgentRuntimeRegistry.Moves(chat);
+        if (!keepNextPick)
             ApplyResolvedModelSelectionToChat(chat, effort, contextWindowTier: null);
 
         // Native user input handler — wired to the existing question card UI.
@@ -2488,7 +2489,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         selectedModel = modelRoute.WireModelId;
-        if (modelRoute.IsByok && !AgentRuntimeRegistry.Moves(chat)
+        if (modelRoute.IsByok && !keepNextPick
             && !string.Equals(chat.LastModelUsed, modelRoute.SelectionToken, StringComparison.Ordinal))
         {
             chat.LastModelUsed = modelRoute.SelectionToken;
@@ -4026,7 +4027,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // A queued message joins work already running, so its run can't be told apart from it.
             if (jobRun?.Run is { } queuedRun)
                 NotifyJobRun(targetChat, queuedRun);
-            userMsg.RequiresFreshTurn = !service.Capabilities.HasModelQueue;
+            // A background report from the old agent can start a steerable turn before this message is sent.
+            userMsg.RequiresFreshTurn = !service.Capabilities.HasModelQueue || AgentRuntimeRegistry.Moves(targetChat, modelRoute.SelectionToken);
             userMsg.SteerDelivery = MessageSteerState.Queued;
             if (ResolveQueuedViewModel(userMsg) is { } queuedViewModel)
                 queuedViewModel.SteerState = MessageSteerState.Queued;
