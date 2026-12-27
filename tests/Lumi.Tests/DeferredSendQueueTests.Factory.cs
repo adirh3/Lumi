@@ -601,8 +601,10 @@ public sealed partial class DeferredSendQueueTests
         }, () => new AbortRpc { AbortReply = abort });
     }
 
-    [Fact]
-    public Task FactoryPause_AnIdleWorkerDoesNotStartFromThePhoneOrComposerUntilResume() => WithFactoryAsync(["Matching"], async team =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FactoryPause_AnIdleWorkerDoesNotStartFromThePhoneOrComposerUntilResume(bool cancelWorker) => WithFactoryAsync(["Matching"], async team =>
     {
         var lead = team.Lead;
         var worker = await team.OpenAsync("Matching");
@@ -620,6 +622,16 @@ public sealed partial class DeferredSendQueueTests
         await vm.SendMessageCommand.ExecuteAsync(null);
         Assert.Empty(worker.Rpc.SentMessages);
         Assert.True(Assert.Single(worker.Chat.Messages).IsPendingPausedSend);
+        Assert.False(vm.ShowContinuationStatus);
+
+        if (cancelWorker)
+            await vm.StopGenerationCommand.ExecuteAsync(null);
+        else
+            await vm.ResumeChatCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(lead.Chat.IsPaused);
+        Assert.True(worker.Chat.IsPaused);
+        Assert.Empty(worker.Rpc.SentMessages);
 
         Assert.Null(await factory.SetPausedAsync(lead.Chat, false));
         await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);

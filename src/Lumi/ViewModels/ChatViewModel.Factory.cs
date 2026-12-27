@@ -72,7 +72,7 @@ public partial class ChatViewModel
 
     private void OnFactoryPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FactoryViewModel.NeedsResume))
+        if (e.PropertyName is nameof(FactoryViewModel.NeedsResume) or nameof(FactoryViewModel.IsPaused))
             NotifyContinuationStatusChanged();
     }
 
@@ -88,6 +88,17 @@ public partial class ChatViewModel
     private void OpenFactoryChat(Guid id) => OpenChatRequested?.Invoke(id);
 
     private bool CanOpenFactoryChat(Guid id) => id != CurrentChat?.Id;
+
+    // A worker that was idle when the team paused can acquire a draft later. Keep it in the durable
+    // paused queue even if a local Resume or Cancel posted a drain before the manager resumed.
+    private bool HoldForTeamPause(Chat chat)
+    {
+        if (FactoryService?.IsWorkerOnHold(chat) != true)
+            return false;
+        if (!chat.IsPaused)
+            SetChatPaused(chat, true);
+        return true;
+    }
 
     // Preparing a new worker's checkout can outlast a Pause. Hold its assignment like any other paused send.
     private bool HoldPausedAssignment(Chat chat, ChatMessage message)

@@ -5072,9 +5072,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
-        // An idle worker has nothing to pause until its first draft arrives.
-        if (consumeComposerPrompt && guardChat is { IsPaused: false } && FactoryService?.IsWorkerOnHold(guardChat) == true)
-            SetChatPaused(guardChat, true);
+        if (consumeComposerPrompt && guardChat is not null)
+            HoldForTeamPause(guardChat);
         if (CurrentChat is { IsPaused: true } pausedChat)
         {
             if (isSilentRetry)

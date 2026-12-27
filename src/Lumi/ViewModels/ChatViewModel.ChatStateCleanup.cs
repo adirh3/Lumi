@@ -530,7 +530,7 @@ public partial class ChatViewModel
             return false;
         }
 
-        if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
+        if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId) || HoldForTeamPause(current))
             return false;
 
         var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault() ?? current.WaitingSends.FirstOrDefault();

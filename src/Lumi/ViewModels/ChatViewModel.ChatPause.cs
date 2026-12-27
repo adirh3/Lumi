@@ -173,7 +173,8 @@ public partial class ChatViewModel : IContinuation
     internal (RemoteContinuation State, string? Detail) DescribeContinuation(Chat chat)
     {
         _runtimeStates.TryGetValue(chat.Id, out var runtime);
-        if (runtime?.IsSwitchingModel == true)
+        // While the team is held, its Factory page owns Resume, not each worker's local pause bar.
+        if (runtime?.IsSwitchingModel == true || FactoryService?.IsWorkerOnHold(chat) == true)
             return default;
         if (runtime?.IsResuming == true)
             return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
