@@ -27,6 +27,36 @@ public sealed partial class DeferredSendQueueTests
     private static readonly TimeSpan FactoryTimeout = TimeSpan.FromSeconds(10);
 
     [Fact]
+    public async Task FactoryCommand_TheBusyComposerKeepsAnUnsupportedDraftWithoutStoppingOrQueueing()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var agent = new AgentRuntime("local", "Local", new AcpAgentTests.Recorder(new AgentCapabilities()));
+            var chat = new Chat { AgentRuntimeId = agent.Id, LastModelUsed = agent.Selection() };
+            var store = DeferredSendHost.CreateStore(chat);
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry, static (vm, chat) => vm.LoadChatAsync(chat),
+                agentRuntimes: new AgentRuntimeRegistry(TestCopilot.Shared, agent));
+            var vm = await sessions.AcquireChatAsync(chat);
+            var host = new DeferredSendHost(vm, chat);
+            host.MarkRuntimeBusy();
+            host.ApplyDisplayedRuntimeState();
+            const string draft = "/factory Organize the photos";
+            vm.PromptText = draft;
+            await vm.QueueMessageCommand.ExecuteAsync(null);
+            Assert.Equal(draft, vm.PromptText);
+            Assert.Empty(chat.WaitingSends);
+            await vm.StopAndSendMessageCommand.ExecuteAsync(null);
+            Assert.Equal(draft, vm.PromptText);
+            Assert.True(vm.IsBusy);
+            Assert.Empty(host.QueuedPrompts());
+            Assert.Empty(chat.Messages);
+            sessions.Release(vm);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task FactoryUpdate_WaitsForTheReply_AndShowsOnlyAsItsRow() => WithFactoryAsync(["Matching"], async team =>
     {
         var lead = team.Lead;
@@ -570,6 +600,31 @@ public sealed partial class DeferredSendQueueTests
             Assert.Contains("Find duplicates", Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString());
         }, () => new AbortRpc { AbortReply = abort });
     }
+
+    [Fact]
+    public Task FactoryPause_AnIdleWorkerDoesNotStartFromThePhoneOrComposerUntilResume() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        var worker = await team.OpenAsync("Matching");
+        var vm = worker.Host.ViewModel;
+        var factory = vm.FactoryService!;
+        lead.BeginTurn();
+        Assert.Null(await factory.SetPausedAsync(lead.Chat, true));
+        Assert.False(worker.Chat.IsPaused);
+
+        var blocked = await Assert.ThrowsAsync<InvalidOperationException>(() => vm.SendExternalMessageAsync(
+            worker.Chat, "Check sizes", "Lumi Mobile", remoteDeviceId: "phone", remoteRequestId: "receipt"));
+        Assert.Equal(Loc.Get("Chat_PausedSendBlocked"), blocked.Message);
+        Assert.Null(worker.Chat.LastRemoteRequestId);
+        vm.PromptText = "Find duplicates";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        Assert.Empty(worker.Rpc.SentMessages);
+        Assert.True(Assert.Single(worker.Chat.Messages).IsPendingPausedSend);
+
+        Assert.Null(await factory.SetPausedAsync(lead.Chat, false));
+        await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        Assert.Contains("Find duplicates", Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString());
+    });
 
     [Fact]
     public Task FactoryPause_HoldsUpdates_AndCancelDropsThemWithTheWorkersItPaused() => WithFactoryAsync(["Matching", "Safety"], async team =>

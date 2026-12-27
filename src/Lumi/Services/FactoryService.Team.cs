@@ -41,6 +41,8 @@ internal sealed partial class FactoryService : IDisposable
 
     public Chat? Manager(Chat participant) => _store.FindChat(_store.FactoryManagerId(participant));
 
+    public bool IsWorkerOnHold(Chat chat) => _store.IsFactoryWorker(chat) && Manager(chat)?.IsPaused == true;
+
     public Skill? RoleFor(Chat chat) => _store.FactoryManagerId(chat) is not { } managerId ? null
         : managerId == chat.Id ? FactorySkills.Manager : FactorySkills.Worker;
 
@@ -249,7 +251,7 @@ internal sealed partial class FactoryService : IDisposable
             return false;
         if (_cancelledStarts.GetValueOrDefault(chat.Id))
             throw new OperationCanceledException("The Factory cancelled this assignment.");
-        return Manager(chat)?.IsPaused == true;
+        return IsWorkerOnHold(chat);
     }
 
     private void WorkerChangedPlan(Chat manager, Chat worker)

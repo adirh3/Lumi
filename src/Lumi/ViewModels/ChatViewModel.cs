@@ -3833,7 +3833,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
 
-        if (targetChat.IsPaused)
+        if (targetChat.IsPaused || senderChatId is null && FactoryService?.IsWorkerOnHold(targetChat) == true)
             throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
         if (_dataStore.Data.Settings.MyLumi.IsAsleep(targetChat))
             throw new InvalidOperationException(Loc.MyLumi_OffSendBlocked);
@@ -4999,7 +4999,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     [RelayCommand]
     private async Task StopAndSendMessage()
     {
-        if (!await FinishVoiceBeforeSendAsync())
+        if (!await FinishVoiceBeforeSendAsync() || !TryTakeFactoryCommand())
             return;
         var prompt = PromptText?.Trim() ?? "";
         if (string.IsNullOrWhiteSpace(prompt) && !(CurrentChat is { } draftChat && HasPendingCommentsFor(draftChat.Id)))
@@ -5072,6 +5072,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
+        // An idle worker has nothing to pause until its first draft arrives.
+        if (consumeComposerPrompt && guardChat is { IsPaused: false } && FactoryService?.IsWorkerOnHold(guardChat) == true)
+            SetChatPaused(guardChat, true);
         if (CurrentChat is { IsPaused: true } pausedChat)
         {
             if (isSilentRetry)

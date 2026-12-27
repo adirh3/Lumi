@@ -73,7 +73,7 @@ public partial class ChatViewModel : IQueuedSends
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task QueueMessage()
     {
-        if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null)
+        if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null || !TryTakeFactoryCommand())
             return;
 
         var prompt = PromptText?.Trim() ?? "";
