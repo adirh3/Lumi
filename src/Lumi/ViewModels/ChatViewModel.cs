@@ -3530,7 +3530,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
            || HasPendingQuestion(chatId)
            || HasPendingPermissionRequest(chatId)
            || (_queuedBusySendPrompts.TryGetValue(chatId, out var queued) && queued.Count > 0)
-           || HasLiveWaitingSends(chatId);
+           || HasLiveWaitingSends(chatId, aheadOfUser: true);
 
     internal sealed class ExternalSendReservation : IDisposable
     {
@@ -3969,6 +3969,11 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         if (jobRun is not null)
             jobRun.Run = BeginJobRun(targetChat, jobRun.Job, userMsg);
+        else if (HoldPausedAssignment(targetChat, userMsg))
+        {
+            onAccepted?.Invoke();
+            return;
+        }
         else
             MarkWorkerUpdate(targetChat, userMsg);
 

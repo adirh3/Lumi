@@ -157,7 +157,8 @@ internal sealed partial class FactoryService : IDisposable
             });
         if (worker is null)
             return report;
-        if (!string.IsNullOrWhiteSpace(message) && !started)
+        if (!string.IsNullOrWhiteSpace(message) && !started
+            && !worker.Messages.Exists(m => m.IsPendingPausedSend && m.SenderChatId == manager.Id))
         {
             await LeaveAsync(worker);
             report += " It did not join the team.";

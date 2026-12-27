@@ -15,9 +15,9 @@ public partial class ChatViewModel
     internal IReadOnlyList<ChatMessage> GetWaitingSends(Guid chatId)
         => _dataStore.FindChat(chatId) is { } chat ? ShownWaitingSends(chat) : [];
 
-    /// <summary>The reply is still running, so a phone message queued now waits for it.</summary>
+    /// <summary>Queue behind a live reply, or join reports already waiting for Resume without starting a turn.</summary>
     internal bool CanQueueExternalMessage(Chat chat) =>
-        !chat.IsPaused && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat);
+        !chat.IsPaused && (OnlyWorkerUpdatesWait(chat) || HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat));
 
     /// <summary>
     /// Adds a message from a phone or another chat without consuming the desktop draft. A strategy the phone

@@ -43,7 +43,8 @@ public partial class ChatViewModel
     /// <summary>Starts the turn that handles a worker's message, or goes on with it after an interruption.</summary>
     private void BeginWorkerUpdate(Chat chat, ChatRuntimeState runtime)
     {
-        if (chat.Messages.FindLast(static message => message.Role == "user") is not { JobRun: { IsWorkerUpdate: true } record } wake)
+        if (chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend)
+            is not { JobRun: { IsWorkerUpdate: true } record } wake)
             return;
 
         // What an interrupted update already told or asked the user stays in view.
@@ -106,8 +107,8 @@ public partial class ChatViewModel
                 return false;
         }
 
-        // Anything the user sent after the wake makes the turn theirs as well.
-        var lastUserMessage = chat.Messages.LastOrDefault(message => message.Role == "user");
+        // A follow-up held by Pause is already in the transcript, but hasn't joined this turn.
+        var lastUserMessage = chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend);
         return lastUserMessage is null || ReferenceEquals(lastUserMessage, run.Wake) || lastUserMessage.Id == run.Wake.Id;
     }
 

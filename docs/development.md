@@ -1862,7 +1862,8 @@ progress first, and up to five current entries, constraints before decisions bef
 The counts point to `read_factory` for the rest. During a worker's turn, a manager's changes to
 the requirements, links or ownership of its in-progress work, or a cancellation, reach its next
 successful root tool result through `AddFactoryWorkerHook`. Changes to the same item coalesce;
-this is information, not a stop or rollback. Other changes wait for another message or an explicit
+this is information, not a stop or rollback. Only the manager can reopen cancelled work, so a late
+worker completion can't undo a cancellation. Other changes wait for another message or an explicit
 read. The manager can still steer an affected worker when a decision needs its attention now.
 Workers' reports wake an idle manager immediately. While it replies they queue, never steer. It can
 inspect them with `read_factory` section `updates` without consuming them. After queued human messages,

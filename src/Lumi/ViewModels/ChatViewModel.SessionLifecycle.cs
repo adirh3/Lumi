@@ -1239,7 +1239,7 @@ public partial class ChatViewModel
                     ChatAttentionKind.Reply,
                     LatestAnswerText(chat) ?? "");
                 // Worker updates follow at once, before session.idle, and are nothing the user waits for.
-                if (chat.WaitingSends.Count > 0 && ShownWaitingSends(chat).Count == 0)
+                if (OnlyWorkerUpdatesWait(chat))
                 {
                     PublishFinishedReplyAttention(chat, runtime.PendingReplyAttention, agentName);
                     runtime.PendingReplyAttention = null;

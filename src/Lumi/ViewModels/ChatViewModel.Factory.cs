@@ -84,6 +84,19 @@ public partial class ChatViewModel
 
     private bool CanOpenFactoryChat(Guid id) => id != CurrentChat?.Id;
 
+    // Preparing a new worker's checkout can outlast a Pause. Hold its assignment like any other paused send.
+    private bool HoldPausedAssignment(Chat chat, ChatMessage message)
+    {
+        if (message.SenderChatId is null || !_dataStore.IsFactoryWorker(chat) || FactoryService?.Manager(chat) is not { IsPaused: true }
+            || FactoryService.SenderOf(chat, message) is null)
+            return false;
+
+        SetChatPaused(chat, true);
+        EnterTranscript(chat, message);
+        QueueBusySendPrompt(chat.Id, message.Content, message);
+        return true;
+    }
+
     /// <summary>
     /// What workers write to their manager waits for a fresh turn, which shows as a worker update
     /// (<see cref="JobRunVisibility"/>) rather than as a message.

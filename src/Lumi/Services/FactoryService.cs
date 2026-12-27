@@ -177,6 +177,8 @@ internal sealed partial class FactoryService
             return (null, "Unknown owner. Use me, manager, or a worker's title or chat id.");
         if (!leads && (current.Owner != caller.Id || owner != caller.Id))
             return (null, "Workers change only their own work. Ask the manager to reassign it.");
+        if (!leads && current.Status == "cancelled" && change.Status is not (null or "cancelled"))
+            return (null, "This work item was cancelled. Ask the manager to reopen it.");
 
         var saved = current with
         {

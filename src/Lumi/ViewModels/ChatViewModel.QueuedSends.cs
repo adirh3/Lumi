@@ -122,11 +122,14 @@ public partial class ChatViewModel : IQueuedSends
         SyncQueuedSends();
     }
 
-    // A queue waiting for the user to resume is not live work and must not block the Resume reservation.
-    private bool HasLiveWaitingSends(Guid chatId)
+    // A report holds its session for delivery but never takes precedence over a new user message.
+    private bool HasLiveWaitingSends(Guid chatId, bool aheadOfUser = false)
         => CachedSession(chatId) is not null
            && _dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { WaitingSends.Count: > 0 } chat
-           && !HasUnfinishedSession(chat);
+           && !HasUnfinishedSession(chat) && (!aheadOfUser || !OnlyWorkerUpdatesWait(chat));
+
+    private static bool OnlyWorkerUpdatesWait(Chat chat) => chat.WaitingSends.Count > 0
+        && chat.WaitingSends.TrueForAll(static message => message.JobRun is { IsWorkerUpdate: true });
 
     private bool HasPendingSends(Guid chatId)
         => _queuedBusySendPrompts.ContainsKey(chatId) || _dataStore.FindChat(chatId)?.WaitingSends.Count > 0;

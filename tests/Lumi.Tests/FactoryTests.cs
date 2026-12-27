@@ -191,7 +191,12 @@ public sealed class FactoryTests : IDisposable
         Assert.Contains("reassigned", await Next(new() { ToolName = "view" }));
         await factory.ManageAsync(manager, new("update", "work_item", "W3", Status: "in_progress"));
         await factory.ManageAsync(manager, new("update", "work_item", "W3", Status: "cancelled"));
+        // A write already in flight can arrive before the worker's next tool result carries the cancellation.
+        Assert.Contains("cancelled", await factory.ManageAsync(worker, new("update", "work_item", "W3", Status: "done")));
+        Assert.Contains("[cancelled]", factory.Read(manager, "work_items", id: "W3"));
         Assert.Contains("cancelled", await Next(new() { ToolName = "view" }));
+        await factory.ManageAsync(manager, new("update", "work_item", "W3", Status: "todo"));
+        Assert.Contains("[todo]", factory.Read(manager, "work_items", id: "W3"));
         worker.IsRunning = false;
         env.Sessions.Release(vm);
     });
