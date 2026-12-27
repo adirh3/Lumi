@@ -640,6 +640,33 @@ public sealed class ComposerContextTests
     }
 
     [Fact]
+    public void AChatOnAnotherAgentStaysWithItsModelsAndHasNoStrategy()
+    {
+        const string gemini = "agent:antigravity:gemini", flash = "agent:antigravity:flash";
+        var chat = new MobileChatViewModel(new RecordingSink { SupportsRunOptions = true });
+        chat.ApplyCatalogs(new RemoteSettings { PreferredModel = "gpt-6-luna", AvailableModels = ["gpt-6-luna", gemini, flash] });
+        string[] Offered()
+        {
+            chat.OpenModelSheetCommand.Execute(null);
+            return [.. chat.ModelOptions.Select(option => option.Name).Order(StringComparer.Ordinal)];
+        }
+
+        // A new chat can start on any of them.
+        chat.Reset(Guid.Empty, "New chat");
+        chat.ToggleRunOptionCommand.Execute(RemoteProtocol.RunOptions.Autopilot);
+        Assert.Equal([flash, gemini, "gpt-6-luna"], Offered());
+        chat.Model = gemini;
+        Assert.Empty(chat.RunOptions);
+        Assert.False(chat.SupportsRunOptions);
+
+        chat.Reset(Guid.NewGuid(), "On Antigravity", gemini);
+        Assert.Equal([flash, gemini], Offered());
+        chat.Reset(Guid.NewGuid(), "On Copilot", "gpt-6-luna");
+        Assert.Equal(["gpt-6-luna"], Offered());
+        Assert.True(chat.SupportsRunOptions);
+    }
+
+    [Fact]
     public async Task BusyStrategySendUsesStopAndSendAndIgnoresStaleStatusWhileInFlight()
     {
         var sendGate = new TaskCompletionSource<RemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);

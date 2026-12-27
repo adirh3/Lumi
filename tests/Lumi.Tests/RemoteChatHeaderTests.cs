@@ -187,7 +187,7 @@ public sealed class RemoteChatHeaderTests
         var status = new RemoteChatStatus
         {
             ChatId = Guid.NewGuid(), HasBrowser = true, IsPaused = true, IsBusy = true, IsStreaming = true, IsQuietJobRun = true,
-            IsAwaitingInput = true, ReplyAwaitsInput = true, IsSessionActive = true,
+            IsAwaitingInput = true, ReplyAwaitsInput = true, IsSessionActive = true, RuntimeCanPause = false,
             Continuation = RemoteContinuation.Paused, ContinuationDetail = "Reconnecting",
             Running = new(2, 1, true, [new("C", 2)]), SupportsQueuedSends = true,
             QueuedMessages = [new() { Id = Guid.NewGuid(), Text = "Next", AttachmentCount = 1, CanEdit = true, CanSteerNow = true }],

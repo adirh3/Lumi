@@ -301,6 +301,10 @@
       </StackPanel>
     </StackPanel>
 
+    <!-- ══════════════ AGENTS ══════════════ -->
+    <ctrl:AgentConnectView x:Name="AgentFlow" DataContext="{Binding Agents}"
+                           IsVisible="{Binding $parent[ctrl:EasyConnectDialogView].((vm:EasyConnectViewModel)DataContext).IsAgentStage, FallbackValue=False}" />
+
     <!-- ══════════════ CONNECT / MANAGE ══════════════ -->
     <StackPanel x:Name="ProviderFlow" Spacing="20" IsVisible="{Binding ShowProviderHeader}">
 

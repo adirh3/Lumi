@@ -54,22 +54,6 @@ public partial class ChatViewModel
            && ReferenceEquals(_history.Chat, chat)
            && message.StorageSeq < _dataStore.GetTranscriptWindow(chat).TailStartSeq;
 
-    /// <summary>
-    /// What an edit of <paramref name="message"/> is made in. An older message is cut from storage
-    /// with everything after it and sent again as a new one, so its edit goes in a copy that keeps its
-    /// place: nothing saved before the cut rewrites the stored message, and a cut that fails leaves it
-    /// as it was.
-    /// </summary>
-    private ChatMessage EditTargetFor(Chat chat, ChatMessage message)
-    {
-        if (!IsStoredHistoryMessage(chat, message))
-            return message;
-
-        var copy = message.Clone();
-        copy.StorageSeq = message.StorageSeq;
-        return copy;
-    }
-
     /// <summary>True while the open chat has stored history before its live tail.</summary>
     internal bool HasTranscriptHistory => _history.HasHistory && ReferenceEquals(_history.Chat, CurrentChat);
 
@@ -235,8 +219,7 @@ public partial class ChatViewModel
             return ExternalMessageStartResult.Success;
         }
 
-        var edited = original.Clone();
-        edited.StorageSeq = original.StorageSeq;
+        var edited = original.CloneForEdit();
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
         // Try again uses the edit route too. Only a change to the words makes a handoff the user's.
         if (RemoteChatSender.TitleOf(original.Author) is not null && text.Trim() != content.Text.Trim())
@@ -288,7 +271,7 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Storage could not cut the history to send an older message again (a full disk, say): the chat
-    /// stays as stored — an edit was made in a copy (<see cref="EditTargetFor"/>) — and the edit goes
+    /// stays as stored — an edit was made in a copy (<see cref="ChatMessage.CloneForEdit"/>) — and the edit goes
     /// back into the composer to be sent again.
     /// </summary>
     private void RestoreUnsentHistoryEdit(ChatMessage userMessage, bool wasEdited)

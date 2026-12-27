@@ -79,9 +79,11 @@ public sealed partial class MobileShellViewModel
 
     internal void ApplyMyLumiCatalog(RemoteSettings settings)
     {
-        _myLumiModelChoices = settings.DefaultModelChoices;
+        // It can also talk on the agents a new chat can start on.
+        _myLumiModelChoices = [.. settings.DefaultModelChoices,
+            .. settings.AvailableModels.Where(static model => MobileChatViewModel.AgentOf(model) is not null).Except(settings.DefaultModelChoices)];
         _myLumiModelOptions = settings.ModelOptions;
-        _myLumiDefaultModel = settings.PreferredModel;
+        _myLumiDefaultModel = settings.MyLumi?.DefaultModel ?? settings.PreferredModel;
         ApplyMyLumiSettings(Client.SupportsMyLumiSetup ? settings.MyLumi : null);
     }
 

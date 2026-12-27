@@ -431,7 +431,7 @@ public class ChatMessage
     [JsonIgnore]
     public RewindFilesOutcome? FileRewind { get; set; }
 
-    /// <summary>An explicit external send selection belongs to its queued message, not later composer edits.</summary>
+    /// <summary>An external send's accepted selection belongs to its queued message, not later composer edits.</summary>
     [JsonIgnore]
     internal bool HasExternalModelSelection { get; set; }
 
@@ -514,6 +514,15 @@ public class ChatMessage
             Url = s.Url
         })]
     };
+
+    // An edit must not change a message that is still visible and may be saved before the resend
+    // is accepted. Keep its position so the cut also works for a message outside the live tail.
+    internal ChatMessage CloneForEdit()
+    {
+        var copy = Clone();
+        copy.StorageSeq = StorageSeq;
+        return copy;
+    }
 
     /// <summary>Stamps the tool call's start instant. Idempotent: a replayed or duplicated start
     /// event keeps the original stamp so the measured duration stays honest.</summary>
@@ -718,6 +727,13 @@ public sealed class ByokAccount
 }
 
 public sealed record FoundryIdentity(string TenantId, string UserId, string? ClientId = null, string? BrowserAccount = null);
+
+/// <summary>An agent the user connected that speaks the Agent Client Protocol, such as Claude Code or Antigravity.</summary>
+/// <param name="Id">Names it in the chats that run on it, so it never changes.</param>
+/// <param name="Command">What starts it: a file, or the name of a program on the PATH.</param>
+/// <param name="Version">The version Lumi downloaded; null for one the user has installed.</param>
+public sealed record AgentConnection(
+    string Id, string Name, string Command, IReadOnlyList<string> Arguments, string? Version = null, IReadOnlyDictionary<string, string>? Environment = null);
 
 /// <summary>
 /// BYOK endpoint: a reusable connection configuration (URL, provider type, auth) shared by one
@@ -1180,6 +1196,10 @@ public class Chat : INotifyPropertyChanged, IChatRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsCompanion { get; set; }
 
+    /// <summary>My Lumi changed runtimes, but the new one hasn't taken its first message yet.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NeedsCompanionHandover { get; set; }
+
     /// <summary>Only the local integration that created this chat can address it through the API.</summary>
     public Guid? LocalApiKeyId { get; set; }
 
@@ -1236,6 +1256,25 @@ public class Chat : INotifyPropertyChanged, IChatRow
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagName)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagColor)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarDetails)));
+    }
+
+    // Older chats (and BYOK) belong to Copilot. Never resume an external ID on that runtime.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentRuntimeId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentSessionId { get; set; }
+
+    internal string? RuntimeSessionId
+    {
+        get => AgentRuntimeId is null ? CopilotSessionId : AgentSessionId;
+        set
+        {
+            if (AgentRuntimeId is null)
+                CopilotSessionId = value;
+            else
+                AgentSessionId = value;
+        }
     }
 
     public string? CopilotSessionId
@@ -1493,8 +1532,19 @@ public class Chat : INotifyPropertyChanged, IChatRow
     [JsonIgnore]
     public bool ShowRunningIndicator => IsRunning && !IsPaused;
 
+    internal bool? RuntimeCanPause
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+        }
+    }
+
     [JsonIgnore]
-    public bool CanPause => (IsRunning || IsSessionActive) && !IsPaused;
+    public bool CanPause => (RuntimeCanPause ?? AgentRuntimeId is null) && (IsRunning || IsSessionActive) && !IsPaused;
 
     /// <summary>Runtime-only: the assistant is blocked on a question it asked the user.</summary>
     [JsonIgnore]
@@ -2558,6 +2608,23 @@ public class UserSettings
     public ResponseDetailLevel ResponseDetail { get; set; } = ResponseDetailLevel.Balanced;
     public string ContextWindowTier { get; set; } = ModelContextWindowTiers.Default;
     public string GlobalCustomInstructions { get; set; } = "";
+
+    // ── Agents that chats run on with an account of their own ──
+    public List<AgentConnection> Agents { get; set; } = [];
+
+    /// <summary>
+    /// The agent's model new chats start on, or null for the account model <see cref="PreferredModel"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultAgentModel { get; set; }
+
+    /// <summary>The model a new chat starts on.</summary>
+    [JsonIgnore]
+    public string NewChatModel => DefaultAgentModel ?? PreferredModel;
+
+    /// <summary>The model My Lumi talks on: the default one until another is chosen for it.</summary>
+    [JsonIgnore]
+    public string MyLumiModel => string.IsNullOrWhiteSpace(MyLumi.Model) ? NewChatModel : MyLumi.Model;
 
     // ── BYOK (Bring Your Own Key) ──
     public List<ByokEndpoint> ByokEndpoints { get; set; } = [];

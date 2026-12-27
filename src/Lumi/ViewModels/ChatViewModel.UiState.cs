@@ -321,8 +321,22 @@ public partial class ChatViewModel
     /// </summary>
     private void RebuildModelOptions()
     {
-        ModelOptionCatalog.SyncOptions(ModelOptions, AvailableModels, _dataStore.Data.Settings, _modelOptionMetadata);
+        SyncModelOptions(ModelOptions, ComposerModels());
         OnPropertyChanged(nameof(ModelPlanNote));
+    }
+
+    private void SyncModelOptions(ObservableCollection<ModelOption> options, IEnumerable<string> modelIds)
+    {
+        ModelOptionCatalog.SyncOptions(options, modelIds, _dataStore.Data.Settings, _modelOptionMetadata);
+        var sessionModels = CurrentChat is { } chat ? _runtimeStates.GetValueOrDefault(chat.Id)?.AgentModels : null;
+        foreach (var option in options)
+        {
+            if (!AgentRuntimeRegistry.IsAgentModel(option.Id))
+                continue;
+            ModelOptionCatalog.NameAgentModel(option, _agentRuntimes, sessionModels);
+            if (AgentRuntimeRegistry.ModelId(option.Id) is not null)
+                option.SupportsReasoning = EffortsFor(option.Id)?.Available.Length > 0;
+        }
     }
 
     /// <summary>
@@ -333,7 +347,7 @@ public partial class ChatViewModel
     internal IReadOnlyList<ModelOption> CreateModelOptions(IEnumerable<string> modelIds)
     {
         var options = new ObservableCollection<ModelOption>();
-        ModelOptionCatalog.SyncOptions(options, modelIds, _dataStore.Data.Settings, _modelOptionMetadata);
+        SyncModelOptions(options, modelIds);
         return options;
     }
 
@@ -467,9 +481,10 @@ public partial class ChatViewModel
     public void ApplyAvailableModels(IReadOnlyList<string> modelIds, string? fallbackModel, bool resetSelection = false)
     {
         var selected = SelectedModel;
-        var isAccountSelection = CopilotAccountSelection.IsQualified(selected)
+        var isAgentModel = AgentRuntimeRegistry.IsAgentModel(selected);
+        var isAccountSelection = !isAgentModel && (CopilotAccountSelection.IsQualified(selected)
             || (_dataStore.Data.Settings.CopilotPrimaryAccount is not null
-                && !string.IsNullOrWhiteSpace(selected) && !ByokConfigHelper.IsByokModel(selected));
+                && !string.IsNullOrWhiteSpace(selected) && !ByokConfigHelper.IsByokModel(selected)));
         var keepsSelection = !string.IsNullOrWhiteSpace(selected)
             && modelIds.Contains(selected, StringComparer.Ordinal);
 
@@ -480,7 +495,7 @@ public partial class ChatViewModel
             if (!IsEditingMessage && !string.Equals(SelectedModel, saved, StringComparison.OrdinalIgnoreCase))
                 ApplyModelSelection(saved, chat.LastReasoningEffortUsed, chat.LastContextWindowTierUsed);
         }
-        else if (!isAccountSelection && (!keepsSelection || resetSelection) && !string.IsNullOrWhiteSpace(fallbackModel))
+        else if (!isAgentModel && !isAccountSelection && (!keepsSelection || resetSelection) && !string.IsNullOrWhiteSpace(fallbackModel))
             SetSelectedModelValue(fallbackModel);
     }
 
@@ -499,7 +514,16 @@ public partial class ChatViewModel
 
         try
         {
-            await _copilotService.RefreshModelCatalogAsync().ConfigureAwait(false);
+            if (CurrentChat is { AgentRuntimeId: not null } chat)
+            {
+                if (CachedSession(chat.Id)?.ModelOptions?.Models is not { Count: > 0 })
+                    await RefreshAgentModelsAsync(_agentRuntimes.ForChat(chat));
+                return;
+            }
+            Task refresh = _agentRuntimes.Default.Service?.RefreshModelCatalogAsync() ?? Task.CompletedTask;
+            if (AgentRuntimeRegistry.CanChoose(CurrentChat))
+                refresh = Task.WhenAll(RefreshAgentModelsAsync(), refresh);
+            await refresh.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -544,8 +568,7 @@ public partial class ChatViewModel
 
     private void UpdateQualityLevels(string? modelId)
     {
-        QualityLevels = CopilotModelCatalog.GetAutoTierQualityLevels(modelId, _modelOptionMetadata.Keys)
-            ?? ModelSelectionHelper.GetQualityLevels(modelId, _modelReasoningEfforts);
+        QualityLevels = GetQualityLevelsFor(modelId);
         SyncSelectedQualityFromState(modelId);
     }
 
@@ -556,9 +579,13 @@ public partial class ChatViewModel
     /// <para>Exposed for the remote projector: the phone defers chat creation until the first
     /// message, so it needs to know a model's efforts before any chat exists to read them from.</para>
     /// </summary>
-    public string[]? GetQualityLevelsFor(string? modelId) =>
-        CopilotModelCatalog.GetAutoTierQualityLevels(modelId, _modelOptionMetadata.Keys)
+    public string[]? GetQualityLevelsFor(string? modelId)
+    {
+        if (EffortsFor(modelId) is { } efforts)
+            return efforts.Available.Length > 0 ? efforts.Available.Select(ModelSelectionHelper.EffortToDisplay).ToArray() : null;
+        return CopilotModelCatalog.GetAutoTierQualityLevels(modelId, _modelOptionMetadata.Keys)
             ?? ModelSelectionHelper.GetQualityLevels(modelId, _modelReasoningEfforts);
+    }
 
     internal string? GetAutoTierQualityFor(string? modelId)
         => CopilotModelCatalog.GetAutoTierQuality(modelId, _modelOptionMetadata.Keys,
@@ -589,7 +616,18 @@ public partial class ChatViewModel
     /// "Reasoning effort is not supported when using the auto model".
     /// </summary>
     public string? NormalizeReasoningEffortFor(string? modelId, string? effort) =>
-        ModelSelectionHelper.NormalizeEffort(effort, modelId, _modelReasoningEfforts, _modelDefaultEfforts);
+        AgentRuntimeRegistry.IsAgentModel(modelId)
+            ? EffortsFor(modelId) is { } efforts ? MatchEffort(efforts, effort) ?? efforts.Current : null
+            : ModelSelectionHelper.NormalizeEffort(effort, modelId, _modelReasoningEfforts, _modelDefaultEfforts);
+
+    /// <summary>The effort a new chat on a model starts with: yours for the accounts' models, an agent's own for its models.</summary>
+    internal string? DefaultReasoningEffortFor(string? modelId) => NormalizeReasoningEffortFor(
+        modelId, AgentRuntimeRegistry.IsAgentModel(modelId) ? null : _dataStore.Data.Settings.ReasoningEffort);
+
+    // Phones return the picker's label (for example X-High); agents and stored chats use the id.
+    private static string? MatchEffort(AgentEfforts efforts, string? effort) => effort is null ? null
+        : efforts.Available.FirstOrDefault(value => string.Equals(value, effort, StringComparison.OrdinalIgnoreCase))
+          ?? efforts.Available.FirstOrDefault(value => ModelSelectionHelper.EffortToDisplay(value) == effort);
 
     /// <summary>Context-window tier reconciled against what the model supports (null when unsupported).</summary>
     public string? NormalizeContextWindowTierFor(string? modelId, string? tier) =>
@@ -663,6 +701,8 @@ public partial class ChatViewModel
 
     internal string? GetSelectedReasoningEffort()
     {
+        if (AgentRuntimeRegistry.IsAgentModel(SelectedModel))
+            return SelectedAgentEffort;
         if (CopilotModelCatalog.IsAutoSelection(SelectedModel))
             return null;
         var explicitEffort = ModelSelectionHelper.DisplayToEffort(SelectedQuality);
@@ -684,6 +724,8 @@ public partial class ChatViewModel
 
     internal string? GetPersistedReasoningEffortPreference()
     {
+        if (AgentRuntimeRegistry.IsAgentModel(SelectedModel))
+            return SelectedAgentEffort;
         if (CopilotModelCatalog.IsAutoSelection(SelectedModel))
             return GetStoredReasoningEffortPreference();
         var normalizedEffort = GetSelectedReasoningEffort();
@@ -742,6 +784,8 @@ public partial class ChatViewModel
         // the target chat is loaded as the executor surface's CurrentChat, so this takes the
         // CurrentChat branch — and without the shared validation a stale effort (e.g. "low") would
         // reach an effort-less model such as claude-sonnet-4.5 and error the session on setup.
+        if (AgentRuntimeRegistry.IsAgentModel(modelId))
+            return ResolveReasoningEffortForModel(chat.LastReasoningEffortUsed, modelId);
         if (!Lumi.Services.ByokConfigHelper.IsByokModel(modelId))
         {
             var nativeStoredEffort = CurrentChat?.Id == chat.Id
@@ -789,6 +833,9 @@ public partial class ChatViewModel
     {
         if (CopilotModelCatalog.IsAutoSelection(modelId))
             return null;
+        // An agent's efforts can be unknown until its session opens, which then checks the stored one.
+        if (AgentRuntimeRegistry.IsAgentModel(modelId))
+            return EffortsFor(modelId) is { } efforts ? MatchEffort(efforts, storedEffort) : storedEffort;
         var normalized = ModelSelectionHelper.NormalizeEffort(
             storedEffort,
             modelId,
@@ -836,6 +883,13 @@ public partial class ChatViewModel
         }
 
         var selectedModelId = modelId ?? SelectedModel;
+        if (EffortsFor(selectedModelId) is { } efforts)
+        {
+            var preferred = preferredEffort ?? StoredAgentEffort;
+            var selected = MatchEffort(efforts, preferred) ?? efforts.Current;
+            SetSelectedQualityValue(selected is null ? null : ModelSelectionHelper.EffortToDisplay(selected));
+            return;
+        }
         if (GetAutoTierQualityFor(selectedModelId) is { } tierQuality)
         {
             SetSelectedQualityValue(tierQuality);
@@ -897,6 +951,9 @@ public partial class ChatViewModel
 
     internal void ApplyModelSelection(string? modelId, string? reasoningEffort, string? contextWindowTier = null)
     {
+        // The agent may still have to say which efforts the model offers.
+        if (CurrentChat is null && AgentRuntimeRegistry.IsAgentModel(modelId))
+            _draftAgentEffort = reasoningEffort;
         _suppressModelSelectionSideEffects = true;
         try
         {
@@ -914,6 +971,21 @@ public partial class ChatViewModel
     {
         if (_suppressSelectedQualitySync || _suppressModelSelectionSideEffects || IsEditingMessage)
             return;
+
+        if (AgentRuntimeRegistry.IsAgentModel(SelectedModel))
+        {
+            if (CurrentChat is { } chat)
+            {
+                chat.LastReasoningEffortUsed = SelectedAgentEffort;
+                if (chat.Messages.Count == 0)
+                    QueueSaveChatIndex(chat);
+                else
+                    QueueModelSelectionSave(chat);
+            }
+            else
+                _draftAgentEffort = SelectedAgentEffort;
+            return;
+        }
 
         if (CopilotModelCatalog.GetAutoTierQualityLevels(SelectedModel, _modelOptionMetadata.Keys) is not null)
         {
@@ -1330,6 +1402,10 @@ public partial class ChatViewModel
 
     partial void OnCurrentChatChanged(Chat? value)
     {
+        _pickedDraftAgent = false;
+        _draftAgentEffort = null;
+        if (HasAgentChoices(value) || HasAgentChoices(_currentChatTitleSource))
+            RebuildModelOptions();
         // The surface's builder lays out the chat it shows from now on, a new chat's first message included.
         _transcriptBuilder.IsCompanionChat = value?.IsCompanion == true;
         CancelVoice();
@@ -1717,10 +1793,11 @@ public partial class ChatViewModel
     [RelayCommand]
     private async Task RefreshPlan()
     {
-        if (_activeSession is null) return;
+        if (_activeSession is not { } session) return;
         try
         {
-            var (exists, content) = await _copilotService.ReadSessionPlanAsync(_activeSession);
+            var (exists, content) = await session.ReadSessionPlanAsync();
+            if (_activeSession != session) return;
             HasPlan = exists;
             PlanContent = content;
         }
@@ -1766,11 +1843,14 @@ public partial class ChatViewModel
 
     // ── Account Quota ──
 
-    public async Task RefreshQuotaAsync()
+    public Task RefreshQuotaAsync() => _agentRuntimes.Default.Service is { } service
+        ? RefreshQuotaAsync(service) : Task.CompletedTask;
+
+    private async Task RefreshQuotaAsync(IAgentService service)
     {
         try
         {
-            var quota = await _copilotService.GetAccountQuotaAsync();
+            var quota = await service.GetAccountQuotaAsync();
             if (quota?.QuotaSnapshots is not { Count: > 0 }) return;
 
             // Use the first (primary) quota snapshot

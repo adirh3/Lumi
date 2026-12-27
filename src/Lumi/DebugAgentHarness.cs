@@ -1803,15 +1803,15 @@ public static class DebugAgentHarness
                 maxIdleCachedSurfaces: 8,
                 maxWarmIdleSessions: 1);
 
-            static void AttachSession(ChatViewModel surface, Chat chat, CopilotSession session)
+            void AttachSession(ChatViewModel surface, Chat chat, CopilotSession session)
             {
-                var cache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
+                var cache = (Dictionary<Guid, IAgentSession>)typeof(ChatViewModel)
                     .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .GetValue(surface)!;
-                cache[chat.Id] = session;
+                cache[chat.Id] = copilotService.AttachSession(session);
                 typeof(ChatViewModel)
                     .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(surface, session);
+                    .SetValue(surface, cache[chat.Id]);
             }
 
             async Task<(ChatViewModel surface, CopilotSession session, int pid)> CreateWarmSessionAsync(Chat chat)

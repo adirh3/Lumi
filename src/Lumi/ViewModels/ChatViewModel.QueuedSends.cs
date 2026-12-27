@@ -19,6 +19,7 @@ public sealed partial class QueuedSendItem : ObservableObject, IQueuedSend
     internal QueuedSendItem(ChatMessage message, ChatViewModel owner)
     {
         Message = message;
+        CanSteerNow = message.RunOptions == ChatRunOptions.None && owner.SelectedCapabilities.CanSteer;
         Text = string.Join(' ', message.Content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         // A message sent with comments alone shows what it carries.
         if (Text.Length == 0 && message.Comments is { Count: > 0 } comments)
@@ -40,7 +41,7 @@ public sealed partial class QueuedSendItem : ObservableObject, IQueuedSend
     public int AttachmentCount => Message.Attachments.Count;
 
     public bool HasAttachments => AttachmentCount > 0;
-    public bool CanSteerNow => Message.RunOptions == ChatRunOptions.None;
+    public bool CanSteerNow { get; }
 
     public IAsyncRelayCommand SteerNowCommand { get; }
 
@@ -123,7 +124,7 @@ public partial class ChatViewModel : IQueuedSends
 
     // A queue waiting for the user to resume is not live work and must not block the Resume reservation.
     private bool HasLiveWaitingSends(Guid chatId)
-        => _sessionCache.ContainsKey(chatId)
+        => CachedSession(chatId) is not null
            && _dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { WaitingSends.Count: > 0 } chat
            && !HasUnfinishedSession(chat);
 
@@ -247,7 +248,8 @@ public partial class ChatViewModel : IQueuedSends
         if (CurrentChat is not { } chat || IsExternalSendReserved(chat.Id))
             return;
 
-        if (message.RunOptions != ChatRunOptions.None && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat))
+        if ((message.RunOptions != ChatRunOptions.None || !SelectedCapabilities.CanSteer)
+            && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat))
         {
             StatusText = Loc.Get("Composer_RunWaitsForReply");
             return;

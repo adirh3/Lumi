@@ -247,10 +247,9 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
 
     public void EditAndResend(string newContent)
     {
-        _source.Message.Content = newContent;
-        _source.NotifyContentChanged();
-        Content = newContent;
-        _resendAction?.Invoke(_source.Message, true);
+        var edited = _source.Message.CloneForEdit();
+        edited.Content = newContent;
+        _resendAction?.Invoke(edited, true);
     }
 }
 

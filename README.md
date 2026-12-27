@@ -3,10 +3,10 @@
 **The open-source agent for your desktop. It works with the AI you already have.**
 
 Work on code, files, documents and the web, and pick up a task from your phone.
-Bring GitHub Copilot, a ChatGPT plan, an API key or a local model. Lumi is a
+Bring GitHub Copilot, a ChatGPT, Claude or Gemini plan, an API key or a local model. Lumi is a
 native desktop application for **Windows, macOS and Linux**, built with C#/.NET
 and [Avalonia](https://avaloniaui.net/), with an Android and mobile web companion.
-The [Microsoft Copilot SDK](https://github.com/microsoft/copilot-sdk), formerly the GitHub Copilot SDK, supplies the agent runtime.
+The [Microsoft Copilot SDK](https://github.com/microsoft/copilot-sdk), formerly the GitHub Copilot SDK, supplies the default agent runtime.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -180,7 +180,8 @@ on `main`, not a promise that every described control is in the current download
 **Lumi is free and open source; AI usage is not automatically free or unlimited.**
 GitHub Copilot is the default route. A supported external provider does not
 inherently require GitHub sign-in, but the **Copilot agent runtime still executes
-the agent**, including when another provider supplies the model.
+the agent**, including when another provider supplies the model. Only a chat on
+another agent, such as Claude Code, runs on that one instead.
 
 **On `main`**, the guided **Settings > AI & Models > AI accounts** screen offers
 the following connection choices. Availability in a packaged build depends on
@@ -191,6 +192,7 @@ its release; older installs may use manual endpoint/model configuration under
 |---|---|
 | GitHub Copilot | A GitHub account with Copilot access. Available models, allowance and billing depend on GitHub's plan and account eligibility. |
 | ChatGPT plan sign-in | Uses OpenAI's supported [ChatGPT sign-in for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source), not an API key. OpenAI determines eligible plans/models and plan limits; do not assume every ChatGPT account qualifies. Usage counts against that plan rather than API credits. |
+| Claude, Gemini and other agents | Runs the maker's own agent on your computer with the account you have there, so its plan, limits and terms apply: Claude through Claude Code, Gemini through Google Antigravity, and other compatible [Agent Client Protocol](https://agentclientprotocol.com) agents. Claude and Gemini can also run [AI Features](docs/user-guide.md#ai-features) without a second account. |
 | API providers, including OpenRouter and Microsoft Foundry | Bring the provider's API access and credits. API billing is separate: a ChatGPT subscription does not fund OpenAI API usage, Claude Pro/Max does not fund Claude API usage, and Foundry is not Microsoft 365 Copilot. |
 | Local models, such as Ollama or LM Studio | Run a compatible model server yourself and select a model with suitable tool support. Local inference does not make every Lumi feature offline. |
 

@@ -19,7 +19,7 @@
     <Border x:Name="TileOutline" CornerRadius="11" IsVisible="{Binding !IsFilled}"
             Background="{DynamicResource Brush.Surface2}" BorderBrush="{DynamicResource Brush.BorderDefault}" BorderThickness="1" />
     <TextBlock x:Name="TileMonogram" Text="{Binding Monogram}" IsVisible="{Binding ShowMonogram}"
-               Foreground="#FFFFFFFF" FontWeight="SemiBold" FontSize="15" LetterSpacing="-0.2"
+               Foreground="#FFFFFFFF" FontWeight="SemiBold" FontSize="15" LetterSpacing="-0.2" FlowDirection="LeftToRight"
                HorizontalAlignment="Center" VerticalAlignment="Center" />
     <PathIcon x:Name="TileGitHub" Data="{StaticResource Ec.GitHub}" IsVisible="{Binding IsGitHub}"
               Foreground="#FFFFFFFF" Width="20" Height="20" />

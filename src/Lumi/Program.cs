@@ -114,6 +114,9 @@ class Program
     internal static bool BrowserNativeHarnessEnabled { get; private set; }
     internal static bool BrowserNativeHarnessKeepOpen { get; private set; }
     internal static string? BrowserNativeHarnessOutput { get; private set; }
+
+    /// <summary>The Copilot model that answers for Claude's and Gemini's in this run.</summary>
+    internal static string? AgentsCopilotModel { get; private set; }
     internal static Qa.QaSmokeOptions? QaSmokeOptions { get; private set; }
 #endif
 
@@ -216,6 +219,14 @@ class Program
         {
             EnsureIsolatedHarnessAppDataDir("agent-debug");
             SkipOnboarding = true;
+        }
+
+        var agentsIndex = Array.FindIndex(args, value => value.Equals("--agents-on-copilot", StringComparison.OrdinalIgnoreCase));
+        if (agentsIndex >= 0)
+        {
+            AgentsCopilotModel = args.ElementAtOrDefault(agentsIndex + 1) is { } model && !model.StartsWith("--", StringComparison.Ordinal)
+                ? model : "gpt-6-luna";
+            EnsureIsolatedHarnessAppDataDir("agents");
         }
 
         BrowserNativeHarnessEnabled = args.Contains("--test-browser-native", StringComparer.OrdinalIgnoreCase);

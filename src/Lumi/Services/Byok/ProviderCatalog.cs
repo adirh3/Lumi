@@ -2,10 +2,10 @@ using Lumi.Localization;
 
 namespace Lumi.Services.Byok;
 
-public enum ProviderConnectionKind { ApiKey, Browser, Local, Copilot }
+public enum ProviderConnectionKind { ApiKey, Browser, Local, Copilot, Agent }
 
 /// <summary>How the add-account gallery groups a provider.</summary>
-public enum ProviderCategory { Recommended, SignIn, Plans, Apis, Local, Custom }
+public enum ProviderCategory { Recommended, Agents, SignIn, Plans, Apis, Local, Custom }
 
 public sealed record ProviderProfile(
     string Id,
@@ -21,9 +21,14 @@ public sealed record ProviderProfile(
     string Monogram = "",
     string? Hue = null)
 {
-    public string Description => Loc.Get($"EasyConnect_{Id.Replace('-', '_')}_Description");
-    public string Billing => Loc.Get($"EasyConnect_{Id.Replace('-', '_')}_Billing");
-    public string Notice => Loc.Get($"EasyConnect_{Id.Replace('-', '_')}_Notice");
+    /// <summary>Tells an agent, which runs its own app and is no endpoint, from the providers.</summary>
+    public const string AgentPrefix = "agent:";
+    /// <summary>What an agent's maker says of it.</summary>
+    public string? About { get; init; }
+    public bool IsAgent => Kind == ProviderConnectionKind.Agent;
+    public string Description => About ?? Loc.Get($"EasyConnect_{Id.Replace('-', '_')}_Description");
+    public string Billing => Loc.Get(IsAgent ? "AgentConnect_Billing" : $"EasyConnect_{Id.Replace('-', '_')}_Billing");
+    public string Notice => IsAgent ? "" : Loc.Get($"EasyConnect_{Id.Replace('-', '_')}_Notice");
     public bool IsLocal => Kind == ProviderConnectionKind.Local;
     public bool IsCopilot => Kind == ProviderConnectionKind.Copilot;
     public bool IsCustom => Id == "custom";

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Text.Json;
 using Lumi.Models;
 using Lumi.Services;
-using Lumi.ViewModels;
 using Xunit;
 
 namespace Lumi.Tests;
@@ -174,9 +173,8 @@ public sealed class ClassifySendFailureTests
             "resume failed",
             new InvalidOperationException(message));
 
-        Assert.Equal(
-            expected,
-            ChatViewModel.ShouldCreateSessionFallbackAfterResumeFailure(error));
+        IAgentService service = TestCopilot.Shared;
+        Assert.Equal(expected, service.CanReplaceMissingSession(error));
     }
 
     [Fact]

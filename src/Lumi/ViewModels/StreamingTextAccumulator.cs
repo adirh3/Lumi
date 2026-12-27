@@ -38,6 +38,18 @@ internal sealed class StreamingTextAccumulator : IDisposable
         }
     }
 
+    /// <summary>Takes the text of a message that ended. What streams in from then on is the next one's.</summary>
+    public string? TakeOrNull()
+    {
+        _uiThrottler.CancelPending();
+        lock (_gate)
+        {
+            var text = _buffer.Length == 0 ? null : _buffer.ToString();
+            _buffer.Clear();
+            return text;
+        }
+    }
+
     public void CancelPending() => _uiThrottler.CancelPending();
 
     public void Clear()

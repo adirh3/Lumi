@@ -178,6 +178,215 @@ build targets fetch and SHA-256-verify the matching native runtime bundle for
 each platform automatically; no SDK is repacked and no runtime binaries are
 committed.
 
+**Agent runtimes.** A chat runs on one agent for its whole life. Copilot (with
+the user's own accounts) is the default; other agents plug in behind
+`IAgentService` and `IAgentSession`, which take and return the Copilot SDK's own
+option, event and result types.
+
+- `ChatViewModel.EnsureSessionAsync` builds **one** session configuration for
+  create and resume: system prompt, tools, skills, agents, connectors, approvals
+  and hooks. It never asks which agent will get it. An adapter delivers all of it
+  or fails to open; `AnyAgentIsGivenWhatCopilotIsGiven` holds this in place.
+- `AgentCapabilities` names only what a protocol can't do (sandbox, pause,
+  Autopilot, native rewind and so on), never a product choice.
+- `ChatSessionStore` shares an `AgentRuntimeRegistry`. A draft can change agent;
+  the first message binds the chat. Copilot keeps its model IDs and
+  `CopilotSessionId`; others use `agent:<runtime>[:<model>]` picker IDs and save
+  `AgentRuntimeId` and `AgentSessionId`.
+- My Lumi is one chat for good, so it goes along with its model
+  (`AgentRuntimeRegistry.Moves`). A message already accepted stays with its runtime,
+  even during setup. A message that waits for a change of runtime also keeps its
+  chosen account, even if another agent reports back or the user changes the next pick.
+  Its next message lets go of the old session and opens one on the other agent,
+  which gets up to 40 recent bubbles (`ReadCompanionHandoverAsync`). The handover
+  stays pending until that agent takes a message (`Chat.NeedsCompanionHandover`),
+  even if sign-in fails. Replacing a lost session on the same runtime replays the
+  stored conversation as in any other chat (`BuildSessionReplayAsync`).
+- A chat that another program starts (`lumi ask`, `lumi acp`, HTTP) runs on the default
+  agent only in a project the user shared, and only if the agent asks before it reads as
+  well (`ChatViewModel.CanServePrograms`): Claude and Gemini do. Without a project such a
+  chat has no tools but its own, and an agent's can't be taken away, so it stays on
+  `PreferredModel`.
+- Agents' models are offered wherever a new chat picks one: the composer, starters
+  and paired phones (`ChatViewModel.NewChatModels`). The phone's Chat defaults and
+  `manage_settings` use `SettingsViewModel.AvailableDefaultModels`, including the
+  individual Copilot Fusion tiers grouped in the picker, not retired picks a chat
+  remembers. The phone's model sheet asks for the agents' models
+  without requesting the launchpad (`refreshAgentModels=true` on the snapshot),
+  and updates as they arrive without clearing the search. A draft that inherits its
+  agent follows a new default; an explicit choice stays with the draft (`DraftAgentPick`).
+- An agent without a model queue uses the model and effort of the accepted message,
+  even after a saved queue is reloaded (`AcceptedTurnModel`). A later pick is for
+  the next message. Pause and Steer now follow the running session
+  (`RemoteChatStatus.RuntimeCanPause`, `RemoteQueuedMessage.CanSteerNow`), not the next pick.
+- New chats can start on an agent too (`UserSettings.DefaultAgentModel`, chosen in
+  Settings or when an agent is connected), and My Lumi follows it until it has a model of
+  its own (`MyLumiModel`). `PreferredModel` stays Copilot's or a model account's.
+- An agent is one of the user's own accounts, so **Use only your own accounts** leaves
+  it alone.
+- GitHub sign-in, quota, plugins and account settings stay on `CopilotService`.
+
+**AI features.** `AiFeatureRunner` resolves the feature's model, then the AI Features default,
+independently of the source chat. Auto keeps the existing Copilot cost policy and preferred
+model account fallback; with neither, it uses the default chat agent. A missing or unsuitable
+choice never falls through to another account. The two pickers and `IAgentService.RunHelperAsync`
+require `AgentCapabilities.HasIsolatedHelpers`: a runtime must be able to restrict an unattended
+session to the tools that feature supplies. This is not guaranteed by ACP's permission modes.
+
+Copilot and API accounts keep the SDK's lightweight sessions and warm, transient suggestion
+queries. Each ACP request gets a fresh process and empty working directory. No chat, skills,
+project instructions, sub-agents or connectors are attached. The private MCP server starts only
+for a feature that brings tools, and permission requests for anything else are denied. Claude Code
+uses an empty built-in tool list and no session persistence. Antigravity gets a temporary home
+and an agent with `tools: []`; its tool metadata and history go with the directory on disposal.
+
+`Services/Acp` runs any CLI that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com). Where Copilot's
+runtime acts on the configuration itself, `AcpAgentSession` does it for the CLI:
+
+| Copilot's runtime | For an ACP agent |
+| --- | --- |
+| System prompt, selected agent with its skills, repository instructions | The CLI's own system prompt field, or ahead of the first message (`AcpSetup`). `AGENTS.md` is included only when the CLI would cut it short |
+| Lumi's tools | A private MCP server on loopback (`AcpToolServer`) |
+| Skills | The prompt lists them all and a `skill` tool loads one (`AcpSkills`): Lumi's own, and those in the folders of the project, its context folders, the user's personal ones and plugins. Copilot's bundled runtime finds the folders for every agent, signed in or not, so the first message waits for it to start |
+| Attached files | A link to each, and a PNG, JPEG or WebP picture of up to 20 MB itself as well, when the CLI takes pictures |
+| Steering | A message sent during the reply, for a CLI that supports it, through its own request for that where it has one (`_session/steering`). It counts as taken once the agent has finished what it was saying (`AcpTurn.TakeIn`), as with Copilot |
+| Connectors, including those Copilot would discover by itself | Lumi's bundled Copilot runtime opens them for every agent, in a session that is never prompted (`AcpConnectors`, `IAgentService.OpenConnectorsAsync`), so it takes no model request and needs no GitHub sign-in (only GitHub's own connector does). Sign-ins and keys stay there, and signing in, switching off, restarting and GitHub's own connector work as in a Copilot chat. One the runtime would discover by itself is opened from the runtime's own definition of it (`SessionServers`, `ConnectorSession`), because the SDK's types leave out some of that, such as the port a sign-in returns to. The CLI borrows their tools through `AcpToolServer`. It reads those only when a session opens, so a change, such as signing in, reopens it before the next message. A CLI without resume support starts fresh with the transcript. Reopening waits if it would stop a command or sub-agent. Connector apps (MCP Apps) aren't shown |
+| Sub-agents | Lumi's own `task` tool (`AcpAgentSession.Subagents`) runs each in a separate session of the same CLI, with the chat's folder, model, tools, connectors, personal configuration and approvals, and tells of it in Copilot's events, so the chat shows the same cards. One in the background leaves the chat free, and its report starts the agent's next turn. Claude's and Antigravity's native delegation tools are turned away so the chat can track and stop every run. Any other agent is told to use Lumi's |
+| Approval modes and rules | `AcpApprovals` applies the native rules, then the chat's mode decides or the usual card appears. For Lumi tools and connectors the decision happens once at the bridge, on the actual call, whether or not the CLI asks first. For the CLI's own tools Lumi relies on its permission requests. In Auto-review the CLI's own reviewer settles routine work. It can't know the chat's rules, so with a Never or Always ask rule the CLI asks instead. Where the request still doesn't tell what a call does, a chat with such rules asks a person |
+| Tool names in the transcript | Mapped to Copilot's (`AcpToolCall`, and the vendor's `ReadTool`) |
+| Model list | Read from a session that is opened for it and never prompted (`AcpAgentService.ReadModelsAsync`), so a new chat offers exactly what its session will have, with each model's efforts |
+| Commands in the background | One still running when its turn ends keeps the session alive (`KeptCommandIds`) and shows as running. The assistant can take another message, but `session.idle` waits for the commands and any turn that reports their results. Stop ends them |
+
+A CLI gives up on a tool call after a while, but a question can wait much longer.
+A Lumi or connector tool that outlasts `ToolPatience` tells the agent to go on, and
+its result follows as a message in the same turn. A process that ends by itself
+between turns is started again with the next message or report, in the same
+conversation. If the CLI has lost the session or supports neither resume nor load,
+the next message starts a new session with Lumi's own transcript. At app exit
+`AcpConnection` finishes closing the agents it started, including any still closing
+after a window went away.
+
+Claude's `Grep` and `Glob` can read a whole folder. A Never or Always ask rule for
+something inside it applies to the search too, since the CLI cannot exclude that path.
+A relative restriction can match anywhere under the starting folder. ACP applies
+Always ask changes live (`TryUpdateAskLayer`); Copilot still takes them at startup.
+If a running CLI needs stricter startup settings to honor a new file rule, Lumi stops that turn.
+
+Three things about sub-agents differ from Copilot's. An agent written to have only
+some tools isn't offered as one, because nothing keeps a CLI's own tools from it. One
+that is done takes no further messages. What it leaves running, such as a server,
+ends with it, and it is told so.
+
+Copilot's work goes on when a chat opens its session again with another project,
+agent, skill or connector. A CLI's ends with its process (`KeepsWorkOnReopen`), so
+the next message waits for the sub-agents first, with **Send now** to stop them. It
+doesn't wait for commands the agent left running, which end then.
+
+**Connecting agents.** Settings → AI & Models and the welcome tour offer Claude, Gemini,
+the rest of the public [ACP registry](https://agentclientprotocol.com) and any command of
+the user's own. `AgentConnectViewModel` leads through it, beside the model accounts of
+`EasyConnectView`.
+
+- `AgentCatalog` reads the registry and downloads an agent from its maker into
+  `agents\<id>\<version>` of Lumi's app data, checked against its published checksum
+  where there is one. An agent published for Node.js or uv runs through `npx` or `uvx`,
+  and says so when that is missing. Claude's Windows build is only in its maker's GitHub
+  releases.
+- `AcpAccount` asks the agent who is signed in and offers the ways to sign in that it
+  names, on its maker's page or in a terminal. Terminal methods append their arguments
+  and login environment to that launch only, including the manual terminal command
+  on Linux. Lumi reopens the agent to check the result, since it may have read the
+  account only when it started.
+- What is connected is saved in `UserSettings.Agents`. `AgentRuntimeRegistry` makes the
+  runtimes from that at start, and again when one is connected, updated or disconnected
+  (`Changed`). A chat whose agent is gone stays, and says how it can go on. A custom
+  agent's id comes from its resolved program path and arguments, not its display name.
+
+An agent works without any code for it, though one without a mode that asks (`default`)
+runs chats with Full access only. A profile is for one whose modes, tools or session
+settings need more than ACP says, as `ClaudeCode` and `AntigravityCli` do
+(`AgentRuntimeRegistry.Create`).
+
+**Personal configuration.** Only a chat with `EnableConfigDiscovery` and its delegated
+sessions opt in, on both create and resume. Model discovery opens a session too, so it
+and chats with discovery off call `PrepareLaunch` without personal configuration. AI features keep their own
+stricter `PrepareHelper` launch. Neither profile changes the user's files to configure a chat.
+
+**Claude** runs its maker's `claude-agent-acp`, which contains Claude Code, as it is
+published. It shares your own Claude Code's sign-in (`~\.claude`), except in an isolated
+profile. Claude loads the `user` source (personal `CLAUDE.md`, rules and preferences),
+not `project` or `local`. A personal deny rule can remove a tool. Lumi keeps the
+connection, selected persona and explicit ask rules, sets `strictMcpConfig`, and turns
+off personal hooks, inline skill shell commands and credential/header helper commands
+for the session. Organization-managed policy still applies. Claude's own tools for
+what Lumi does itself (sub-agents, skills, questions, timers, plan mode, worktrees)
+are switched off per session. On Windows its PowerShell tool is
+switched on, since Lumi's instructions are written for PowerShell there. Anthropic's
+terms ask for its own sign-in with every method it offers, an unmodified Claude Code,
+and no logos.
+
+**Gemini** runs Google's Antigravity CLI. The first send starts
+`agy acp --process-per-session` in the chat's folder, with a CLI home of its own
+(`antigravity` in Lumi's app data). The sign-in is shared with your own CLI, but its
+saved permissions, hooks, connectors and conversations aren't.
+Lumi's `config/rules.json` and `config/skills.json` point Antigravity at your
+`.gemini` instruction files, rules, skill folders and corresponding discovery
+manifests. Antigravity handles activation and reads the originals. Its
+`--include-default-customizations=false` doesn't exclude manifests, so sessions
+without discovery use a separate `plain` home. In isolated profiles `.gemini`
+and Claude's `claude` folder are under `DataStore.AppDirectory`.
+The hooks Lumi keeps in that home turn away the CLI's own sub-agents, timers and
+questions, and point the model to Lumi's `task`, `manage_jobs` and `ask_question`. A
+project's own `.agents/hooks.json` runs without asking Lumi, even before the
+chat's rules can be installed. Antigravity also adds workspace connectors to those
+passed over ACP, and even a disabled server can start during discovery.
+`CheckWorkspaceConfiguration` refuses to start it with workspace hooks or
+server definitions, including native `mcp_config.json` and
+portable Agent Plugins `mcp.json` in bundled plugins, or
+with a workspace `plugins.json` importing plugins that only the CLI can resolve.
+The home also has a folder per connector name, where the model looks up its
+tools and which each starting process writes again. So the CLI is never told of a
+connector that has no tools at the moment, or it would take them from other chats.
+Its model also notes what a call is for (`toolSummary`). The CLI would refuse that in
+a connector's call, so Lumi lends the tools with it and takes it out (`NoteArgument`).
+The CLI's default asking mode skips
+reading and the system's temporary folders, so Lumi starts it with its `strict`
+setting, except in Auto-review. It reads that only when it starts, so moving a chat
+into or out of Auto-review ends the CLI once no reply needs it (`Rest`). Sub-agents go
+on, and the next message or report opens the same conversation in a new process. A
+project that uses the sandbox can't run on it.
+
+Debug builds can test the real CLIs without an account or its quota.
+`--agents-on-copilot [model]` has a Copilot model (`gpt-6-luna` unless you name one)
+answer Claude and Gemini, through the SDK and Lumi's own sign-in, in their makers' API
+formats (`CopilotClaudeEndpoint`, `CopilotGeminiEndpoint`). It needs an isolated profile.
+The picker still shows the makers' model names, and Claude can't use its own reviewer,
+which runs on Anthropic's servers, so Auto-review asks instead. Connect them in Settings
+as usual:
+
+```powershell
+$env:LUMI_APPDATA_DIR = Join-Path $env:TEMP "lumi-agents-$([guid]::NewGuid())"
+dotnet run --project src\Lumi\Lumi.csproj -- --skip-onboarding --no-background-jobs --agents-on-copilot
+```
+
+`AcpSessionTests`, `AcpSubagentTests`, `AcpConnectorTests` and `AcpAgentTests` drive
+a scriptable local agent (`AcpPeer`, needs Node), and connectors on this computer
+that Lumi's real runtime opens and signs in to (`McpTestServer`). `AgentConnectTests`
+connects an agent from a registry of its own. Two opt-in checks use real CLIs:
+
+```powershell
+# A live conversation: instructions, skills, a connector, sub-agents, a picture, approvals, a question, a background command, steering, resume, My Lumi.
+$env:LUMI_CLAUDE_CLI = "<path to claude-agent-acp>"; $env:LUMI_CLAUDE_TEST_MODEL = "haiku"
+$env:LUMI_ANTIGRAVITY_CLI = "<path to agy>"; $env:LUMI_ANTIGRAVITY_TEST_MODEL = "gemini-4-hydrogen"
+$env:LUMI_CLAUDE_COPILOT_MODEL = $env:LUMI_ANTIGRAVITY_COPILOT_MODEL = "gpt-6-luna" # Leave out to use the subscriptions.
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~ARealCliRunsAWholeConversationWithoutCopilot|FullyQualifiedName~MyLumiComesAlongToARealCli|FullyQualifiedName~ARealCliRunsLumisAiFeatures"
+
+# The full GitHub Copilot CLI as an ACP agent, offline against a loopback model.
+$env:LUMI_COPILOT_ACP_CLI = (Get-Command copilot.exe -CommandType Application).Source
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~CopilotAcpIntegrationTests
+```
+
 Build from the repository root:
 
 ```powershell

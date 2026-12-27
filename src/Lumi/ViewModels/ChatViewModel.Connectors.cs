@@ -44,31 +44,31 @@ public partial class ChatViewModel
             ? runtime.SkipConnectorStartup : null;
 
     // ListAsync can block on startup itself. ListConfiguredAsync observes the load without starting anything.
-    private static async Task<string[]> StartingConnectorsAsync(CopilotSession session, CancellationToken ct)
+    private static async Task<string[]> StartingConnectorsAsync(IAgentSession session, CancellationToken ct)
     {
         Microsoft.Copilot.Rpc.McpConfiguredServerList inventory;
         try
         {
-            inventory = await session.Rpc.Mcp.ListConfiguredAsync(ct);
+            inventory = await session.ListConfiguredMcpServersAsync(ct);
         }
         catch (RemoteRpcException ex) when (ex.Message.Contains("changed during inventory", StringComparison.Ordinal))
         {
             // Copilot rejected a snapshot that straddled a change in the live server list.
             await Task.Delay(McpSettlePollInterval, ct);
-            inventory = await session.Rpc.Mcp.ListConfiguredAsync(ct);
+            inventory = await session.ListConfiguredMcpServersAsync(ct);
         }
         return inventory.Servers.Where(IsStartingConnector).Select(server => server.Name).ToArray();
     }
 
     private async Task ShowMcpStartupActionAsync(
-        CopilotSession session, Guid chatId, Task<bool> check, CancellationTokenSource skip, CancellationToken ct)
+        IAgentSession session, Guid chatId, Task<bool> check, CancellationTokenSource skip, CancellationToken ct)
     {
         using var lifetime = skip;
         if (!Dispatcher.UIThread.CheckAccess() || !_runtimeStates.TryGetValue(chatId, out var runtime))
             return;
 
         bool IsWaiting() => (runtime.IsBusy || runtime.IsResuming) && !ct.IsCancellationRequested
-            && _sessionCache.GetValueOrDefault(chatId) == session;
+            && CachedSession(chatId) == session;
 
         AsyncRelayCommand? action = null;
         try
@@ -118,21 +118,21 @@ public partial class ChatViewModel
            && issues.GetValueOrDefault(ResolveMcpDisplayName(chatId, name))?.Kind == McpConnectorIssueKind.Skipped;
 
     private async Task SkipStartingConnectorsAsync(
-        CopilotSession session, Guid chatId, ChatRuntimeState runtime, CancellationTokenSource skip, CancellationToken ct)
+        IAgentSession session, Guid chatId, ChatRuntimeState runtime, CancellationTokenSource skip, CancellationToken ct)
     {
         try
         {
             // Re-read on click: a connector may have finished since the action appeared.
             var pending = await StartingConnectorsAsync(session, ct);
-            if (pending.Length == 0 || _sessionCache.GetValueOrDefault(chatId) != session
+            if (pending.Length == 0 || CachedSession(chatId) != session
                 || runtime.SkipConnectorStartup is null || runtime.StatusText != Loc.Status_ConnectingMcp)
                 return;
             var disabling = Task.WhenAll(pending.Select(name => DisableStartingConnectorAsync(session, chatId, name, ct)));
             skip.Cancel();
             // Disable can queue behind the load. Only a submitted turn can release that wait.
-            while (!disabling.IsCompleted && _sessionCache.GetValueOrDefault(chatId) == session)
+            while (!disabling.IsCompleted && CachedSession(chatId) == session)
             {
-                if ((await session.Rpc.Mcp.MoveLoadingToBackgroundAsync(ct)).MovedToBackground)
+                if (await session.MoveMcpLoadingToBackgroundAsync(ct))
                     break;
                 await Task.WhenAny(disabling, Task.Delay(McpSettlePollInterval, ct));
             }
@@ -145,7 +145,7 @@ public partial class ChatViewModel
         }
     }
 
-    private async Task DisableStartingConnectorAsync(CopilotSession session, Guid chatId, string name, CancellationToken ct)
+    private async Task DisableStartingConnectorAsync(IAgentSession session, Guid chatId, string name, CancellationToken ct)
     {
         SetMcpChipError(chatId, name, new(McpConnectorIssueKind.Skipped, Loc.Connector_Issue_Skipped, ""));
         try
@@ -153,13 +153,13 @@ public partial class ChatViewModel
             if (_mcpProxyLeasesBySession.TryGetValue(session, out var lease)
                 && ResolveMcpConfig(chatId, name) is McpHttpServerConfig config)
                 lease.SetStartupSkipped(config, true);
-            await session.Rpc.Mcp.DisableAsync(name, cancellationToken: ct);
+            await session.SetMcpServerEnabledAsync(name, false, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception ex) when (ex is RemoteRpcException or IOException or InvalidOperationException or TimeoutException)
         {
             Trace.TraceWarning("[MCP] Could not skip {0} for {1}: {2}", name, chatId, ex.Message);
-            if (_sessionCache.GetValueOrDefault(chatId) == session && IsMcpSkipped(chatId, name))
+            if (CachedSession(chatId) == session && IsMcpSkipped(chatId, name))
                 SetMcpChipError(chatId, name, new(McpConnectorIssueKind.Failed, Loc.Connector_Issue_SkipFailed, ""));
         }
     }

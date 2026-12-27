@@ -3230,7 +3230,7 @@ public sealed partial class MobileShellViewModel :
 
     public Task RefreshSnapshotAsync() => RefreshSnapshotAsync(catalogsOnly: false);
 
-    private async Task RefreshSnapshotAsync(bool catalogsOnly)
+    private async Task RefreshSnapshotAsync(bool catalogsOnly, bool refreshAgentModels = false)
     {
         var requestVersion = Interlocked.Increment(ref _snapshotRefreshVersion);
         await _snapshotRefreshGate.WaitAsync();
@@ -3257,7 +3257,7 @@ public sealed partial class MobileShellViewModel :
                         scope.IncludeChatList = false;
                         scope.IncludeLaunchpad = false;
                     }
-                    snapshot = await Client.GetSnapshotAsync(_copy.KnownSections, request.Token, scope);
+                    snapshot = await Client.GetSnapshotAsync(_copy.KnownSections, request.Token, scope, refreshAgentModels);
                 }
                 catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
                 {

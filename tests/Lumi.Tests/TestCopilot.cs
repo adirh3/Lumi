@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
 using Lumi.Services;
+using Lumi.ViewModels;
 
 namespace Lumi.Tests;
 
@@ -37,6 +38,31 @@ public static class TestCopilot
 
     /// <summary>The shared service handed to test surfaces that just need a non-null CopilotService.</summary>
     public static CopilotService Shared => LazyShared.Value;
+
+    /// <summary>Waits while the shared service connects. Left halfway, it would keep every later test that needs it waiting.</summary>
+    internal static async Task ConnectedAsync()
+    {
+        if (!LazyShared.IsValueCreated)
+            return;
+        var gate = (SemaphoreSlim)typeof(CopilotService).GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Shared)!;
+        for (var waited = 0; gate.CurrentCount == 0 && waited < 20_000; waited += 20)
+            await Task.Delay(20);
+    }
+
+    // Seed a live handle without subscribing to events on the synthetic SDK session.
+    internal static IAgentSession CacheSession(ChatViewModel surface, Guid chatId, CopilotSession session,
+        CopilotService? owner = null, bool displayed = false)
+        => CacheSession(surface, chatId, (owner ?? Shared).AttachSession(session), displayed);
+
+    internal static IAgentSession CacheSession(ChatViewModel surface, Guid chatId, IAgentSession session, bool displayed = false)
+    {
+        var cache = (Dictionary<Guid, IAgentSession>)typeof(ChatViewModel)
+            .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(surface)!;
+        cache[chatId] = session;
+        if (displayed)
+            typeof(ChatViewModel).GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(surface, session);
+        return session;
+    }
 
     /// <summary>
     /// Explicit runtime path for integration fixtures. Leaving it implicit would let an inherited

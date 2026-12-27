@@ -106,11 +106,11 @@ public partial class ChatViewModel
     /// <c>mcp.executeSampling</c> needs. Unanswered, the runtime waits forever and the server's tool
     /// call hangs the turn; declined, servers fall back (Azure MCP returns its command list instead).
     /// </summary>
-    internal static async Task DeclineMcpSamplingAsync(CopilotSession session, SamplingRequestedData request)
+    internal static async Task DeclineMcpSamplingAsync(IAgentSession session, SamplingRequestedData request)
     {
         try
         {
-            await session.Rpc.Ui.HandlePendingSamplingAsync(request.RequestId).ConfigureAwait(false);
+            await session.DeclineSamplingAsync(request.RequestId).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -385,14 +385,14 @@ public partial class ChatViewModel
         }
     }
 
-    /// <summary>Subscribes to events on a CopilotSession. Each subscription captures its own
+    /// <summary>Subscribes to events on a chat session. Each subscription captures its own
     /// streaming state via closures and always updates the Chat model. UI updates are gated
     /// on _activeSession so only the displayed chat's events touch the UI.
     /// Returns <c>false</c> when this surface was disposed while the session was being
     /// created/resumed: the incoming session is released (not subscribed) and callers must NOT
     /// publish it as <c>_activeSession</c> or send on it.</summary>
     private bool SubscribeToSession(
-        CopilotSession session,
+        IAgentSession session,
         Chat chat,
         string workDir,
         Action<Task>? rejectedReleaseStarted = null)
@@ -401,18 +401,15 @@ public partial class ChatViewModel
         if (_sessionSubs.TryGetValue(chat.Id, out var oldSub))
             oldSub.Dispose();
 
-        // A resume/create for this chat can hand us a new CopilotSession object for a *different*
-        // server session than the one still cached here (the send guard only re-enters session setup
-        // when the cached handle's id no longer matches, and create assigns a brand-new id).
-        // Overwriting the cache entry would drop that old session WITHOUT sending session.detach,
-        // orphaning its host process and MCP subprocesses forever — GC never reaps them because
-        // CopilotSession's finalizer only calls RemoveFromClient. Release it explicitly. We guard on
-        // the server id: a same-id handle shares the one server session (and its MCP) with the
-        // incoming one, so destroying it would tear down the session we are about to use.
-        if (_sessionCache.TryGetValue(chat.Id, out var previousSession)
+        // A replacement must release the previous runtime and its connectors. A reattachment
+        // to the same server session instead adopts them; disposing it would stop the new one.
+        if (CachedSession(chat.Id) is { } previousSession
             && !ReferenceEquals(previousSession, session))
         {
-            if (!string.Equals(previousSession.SessionId, session.SessionId, StringComparison.Ordinal))
+            // A process-local id can be the same even when the two handles own distinct CLIs.
+            if (!previousSession.Capabilities.KeepsWorkOnReopen
+                || !ReferenceEquals(previousSession.Service, session.Service)
+                || !string.Equals(previousSession.SessionId, session.SessionId, StringComparison.Ordinal))
             {
                 _sessionCache.Remove(chat.Id);
                 TrackSessionRelease(chat.Id, previousSession);
@@ -430,7 +427,7 @@ public partial class ChatViewModel
         if (_sessionsPendingResume.Remove(chat.Id, out var pendingSession)
             && !ReferenceEquals(pendingSession, session))
         {
-            if (!string.Equals(pendingSession.SessionId, session.SessionId, StringComparison.Ordinal))
+            if (!ReferenceEquals(pendingSession.Service, session.Service) || pendingSession.SessionId != session.SessionId)
                 TrackSessionRelease(chat.Id, pendingSession);
             else
                 AdoptMcpProxyLease(chat.Id, pendingSession, session);
@@ -447,8 +444,13 @@ public partial class ChatViewModel
             return false;
         }
 
-        _sessionCache[chat.Id] = session;
+        SubscribeToAgentEvents(session, chat, workDir);
+        return true;
+    }
 
+    private void SubscribeToAgentEvents(IAgentSession agent, Chat chat, string workDir)
+    {
+        _sessionCache[chat.Id] = agent;
         // Per-session streaming state — captured by closure, independent per subscription
         ChatMessage? streamingMsg = null;
         ChatMessage? reasoningMsg = null;
@@ -456,16 +458,17 @@ public partial class ChatViewModel
 
         string? AccountModel(string? model)
         {
-            if (string.IsNullOrWhiteSpace(model) || ByokConfigHelper.IsByokModel(model))
+            if (!agent.Capabilities.AcceptsAccountModels || string.IsNullOrWhiteSpace(model) || ByokConfigHelper.IsByokModel(model))
                 return model;
             var native = CopilotAccountSelection.ModelOf(model)!;
-            return _copilotService.GetAppliedAccountId(session) is { } account
+            return agent.AppliedAccountId is { } account
                 ? CopilotAccountSelection.For(account, native) : native;
         }
         var agentName = chat.AgentId.HasValue
             ? _dataStore.Data.Agents.FirstOrDefault(agent => agent.Id == chat.AgentId.Value)?.Name ?? Loc.Author_Lumi
             : Loc.Author_Lumi;
         var runtime = GetOrCreateRuntimeState(chat.Id);
+        chat.RuntimeCanPause = agent.Capabilities.CanPause;
         runtime.LastSessionActivityUtc = DateTimeOffset.UtcNow;
         var sessionTurnSequence = runtime.LifecycleTurnSequence;
         (long Sequence, string Summary)? autopilotCompletion = null;
@@ -507,7 +510,7 @@ public partial class ChatViewModel
             IReadOnlyList<SqlTodoRow> rows;
             try
             {
-                var todos = await session.Rpc.Plan.ReadSqlTodosWithDependenciesAsync(CancellationToken.None).ConfigureAwait(false);
+                var todos = await agent.ReadSqlTodosAsync().ConfigureAwait(false);
                 rows = todos.Rows.Select(static row => new SqlTodoRow(row.Id, row.Title, row.Status, row.CreatedAt)).ToList();
             }
             catch (Exception ex)
@@ -636,7 +639,8 @@ public partial class ChatViewModel
             }
         }
 
-        bool IsDisplayedSession() => CurrentChat?.Id == chat.Id && _activeSession == session;
+        bool IsDisplayedSession() => CurrentChat?.Id == chat.Id && ReferenceEquals(CachedSession(chat.Id), agent)
+            && _activeSession == agent;
 
         // A reload can replace the displayed message while its SDK stream continues.
         ChatMessageViewModel? DisplayedStream(ChatMessage? message)
@@ -652,20 +656,16 @@ public partial class ChatViewModel
         }
 
         bool IsAuthoritativeSession()
-            => _dataStore.Data.Chats.Contains(chat)
-               && _sessionCache.TryGetValue(chat.Id, out var cachedSession)
-               && ReferenceEquals(cachedSession, session);
+            => _dataStore.Data.Chats.Contains(chat) && ReferenceEquals(CachedSession(chat.Id), agent);
 
         Services.LocalApi.LocalChatTurn? LocalTurn() =>
             runtime.LocalTurn is { } turn && turn.Sequence == sessionTurnSequence && IsAuthoritativeSession() ? turn : null;
 
         // Subscribe to CLI process exit — fires instantly when the process is killed,
         // unlike SDK events which go silent on crash.
-        var cliExitGeneration = _copilotService.ConnectionGeneration;
         var cliExitHandled = 0;
-        void OnCliProcessExited(long exitedGeneration)
+        void OnCliProcessExited()
         {
-            if (exitedGeneration != cliExitGeneration) return;
             if (Interlocked.CompareExchange(ref cliExitHandled, 1, 0) != 0) return;
 
             Dispatcher.UIThread.Post(() =>
@@ -678,7 +678,7 @@ public partial class ChatViewModel
 
                 var shouldUpdateDisplayedChatUi = CurrentChat?.Id == chat.Id
                     && (!_sessionCache.TryGetValue(chat.Id, out var cachedSession)
-                        || ReferenceEquals(cachedSession, session));
+                        || ReferenceEquals(cachedSession, agent));
 
                 ClearPendingTurnTracking(chat.Id);
                 ClearManualStopRequested(chat.Id);
@@ -726,7 +726,7 @@ public partial class ChatViewModel
                         ChatLifecycleEventTypes.Error,
                         Loc.Status_ConnectionLost);
                 }
-                var wasActive = _activeSession == session;
+                var wasActive = _activeSession == agent;
                 if (shouldUpdateDisplayedChatUi)
                 {
                     IsBusy = false;
@@ -750,7 +750,7 @@ public partial class ChatViewModel
                 // no need to call ForceReconnectAsync from per-session handlers.
             });
         }
-        _copilotService.CliProcessExited += OnCliProcessExited;
+        var connectionLost = agent.OnConnectionLost(OnCliProcessExited);
 
 
         string? GetSubagentOutputToolCallId(SessionEvent evt)
@@ -853,14 +853,8 @@ public partial class ChatViewModel
             string? transcript = null,
             bool updateReasoning = false,
             string? reasoning = null,
-            SubagentRunEntryKind? appendEntryKind = null,
-            string? appendEntryText = null)
+            SubagentRunEntry? finished = null)
         {
-            // Stamped when the event arrives rather than when the UI thread applies it: the tool calls
-            // that follow a finalized message are stamped on arrival too, and the run page orders the
-            // agent's messages against its tool calls by these clocks.
-            var entryStampedAt = DateTimeOffset.Now;
-
             void Apply()
             {
                 var toolMsg = chat.Messages.LastOrDefault(m => m.ToolCallId == toolCallId);
@@ -886,14 +880,8 @@ public partial class ChatViewModel
                 var nextReasoning = updateReasoning ? reasoning ?? string.Empty : payload.Reasoning;
 
                 var entriesJson = payload.EntriesJson;
-                if (appendEntryKind is { } entryKind)
-                {
-                    entriesJson = SubagentRunLog.Append(
-                        entriesJson,
-                        entryKind,
-                        appendEntryText,
-                        entryStampedAt);
-                }
+                if (finished is { } entry)
+                    entriesJson = SubagentRunLog.Append(entriesJson, entry.Kind, entry.Text, entry.Timestamp);
 
                 var nextContent = BuildSubagentPayloadJson(
                     payload.Description,
@@ -926,6 +914,29 @@ public partial class ChatViewModel
                 Apply();
             else
                 Dispatcher.UIThread.Post(Apply);
+        }
+
+        /// <summary>Moves what a sub-agent finished saying or thinking from its live text into its run log.</summary>
+        void FinishSubagentText(string toolCallId, SubagentRunEntryKind kind, string text)
+        {
+            // Stamped when the event arrives rather than when the UI thread applies it: the tool calls
+            // that follow a finalized message are stamped on arrival too, and the run page orders the
+            // agent's messages against its tool calls by these clocks.
+            var finished = new SubagentRunEntry(kind, text, DateTimeOffset.Now);
+            var isReasoning = kind == SubagentRunEntryKind.Reasoning;
+            // In one queued update: Copilot's events arrive on the UI thread, where the log would otherwise
+            // be written first, and the live text would come back after that had cleared it.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsDisplayedSession())
+                {
+                    if (isReasoning)
+                        _transcriptBuilder.UpdateSubagentReasoningText(toolCallId, text);
+                    else
+                        _transcriptBuilder.UpdateSubagentTranscriptText(toolCallId, text);
+                }
+                UpdateSubagentCardContent(toolCallId, updateTranscript: !isReasoning, updateReasoning: isReasoning, finished: finished);
+            });
         }
 
         void FlushSubagentAssistantDelta(string toolCallId)
@@ -1035,9 +1046,10 @@ public partial class ChatViewModel
                 stream.Dispose();
         }
 
-        void FlushAssistantDelta()
+        void FlushAssistantDelta() => ShowAssistantText(assistantStream!.SnapshotOrNull());
+
+        void ShowAssistantText(string? currentContent)
         {
-            var currentContent = assistantStream!.SnapshotOrNull();
             if (currentContent is null)
                 return;
 
@@ -1077,9 +1089,10 @@ public partial class ChatViewModel
             }
         }
 
-        void FlushReasoningDelta()
+        void FlushReasoningDelta() => ShowReasoningText(reasoningStream!.SnapshotOrNull());
+
+        void ShowReasoningText(string? currentReasoning)
         {
-            var currentReasoning = reasoningStream!.SnapshotOrNull();
             if (currentReasoning is null)
                 return;
 
@@ -1160,6 +1173,8 @@ public partial class ChatViewModel
             AttachPendingSourcesToFinalAssistantMessage();
             LocalTurn()?.Finish(aborted || stoppedByUser || chat.IsPaused);
             ResolvePendingSteersAsDelivered(chat.Id);
+            // A command can outlive this reply. It keeps the session, but the next send needn't wait for it.
+            runtime.KeptDetachedShellIds.UnionWith(agent.KeptCommandIds);
             MarkAssistantIdle(runtime);
             if (updateDisplayed)
             {
@@ -1206,8 +1221,7 @@ public partial class ChatViewModel
                 chat.HasUnreadMessages = true;
             }
 
-            // Whoever stopped the turn is already looking at it; otherwise hold the reply notification
-            // until session.idle proves no attached background work or queued follow-ups remain.
+            // Hold the notification until the last completion boundary this session reports.
             if (!stoppedByUser && !aborted)
             {
                 runtime.PendingReplyAttention = new ChatAttention(
@@ -1234,7 +1248,7 @@ public partial class ChatViewModel
             TimeSpan.FromMilliseconds(StreamingUiUpdateThrottleMs),
             FlushReasoningDelta);
 
-        var sessionSubscription = session.On<SessionEvent>(evt =>
+        var sessionSubscription = agent.On<SessionEvent>(evt =>
         {
             runtime.LastSessionActivityUtc = DateTimeOffset.UtcNow;
             try
@@ -1245,7 +1259,7 @@ public partial class ChatViewModel
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (IsAuthoritativeSession())
-                            OnCanvasOpened(chat, session.SessionId, new Microsoft.Copilot.Rpc.OpenCanvasInstance
+                            OnCanvasOpened(chat, agent.SessionId, new Microsoft.Copilot.Rpc.OpenCanvasInstance
                             {
                                 InstanceId = canvasOpened.Data.InstanceId,
                                 CanvasId = canvasOpened.Data.CanvasId,
@@ -1298,14 +1312,15 @@ public partial class ChatViewModel
                         if (startsContinuation)
                             turnModelId = null;
                         runtime.PendingReplyAttention = null;
-                        turnModelId = CaptureTurnModelId(turnModelId, AccountModel(ResolveSelectedModelForChat(chat)));
+                        var appliedModel = agent.Capabilities.HasModelQueue && !AgentRuntimeRegistry.Moves(chat) ? null : runtime.ActiveModelId;
+                        turnModelId = CaptureTurnModelId(turnModelId, appliedModel ?? AccountModel(ResolveSelectedModelForChat(chat)));
                         MarkRuntimeActive(runtime, Loc.Status_Thinking);
                         if (IsAuthoritativeSession() && isTopLevelTurnStart)
                         {
-                            if (runtime.LifecycleTurnSequence == startedTurnSequence)
+                            if (agent.Capabilities.CanPause && runtime.LifecycleTurnSequence == startedTurnSequence)
                                 SetUnfinishedTurn(chat, runtime.IsComposerAutopilot
                                     ? UnfinishedChatTurn.Autopilot : UnfinishedChatTurn.Interactive);
-                            MarkChatCopilotUsagePending(chat, session.SessionId, runtime);
+                            MarkChatCopilotUsagePending(chat, agent.SessionId, runtime);
                             PublishTerminalChatLifecycleEventOnce(
                                 chat,
                                 ChatLifecycleEventTypes.TurnStart);
@@ -1323,7 +1338,7 @@ public partial class ChatViewModel
                             // recreating the session and let the normal queued-send drain run.
                             _ = SendQueuedNowAfterTurnStartAsync(chat.Id);
                         }
-                        else
+                        else if (agent.Capabilities.CanSteer)
                         {
                             // A message typed in the gap between turns had no live turn to steer into.
                             // This turn is steerable, so deliver it now rather than making the user wait.
@@ -1363,36 +1378,11 @@ public partial class ChatViewModel
                             msg.Data.Content,
                             subagentAssistantStream?.SnapshotOrNull(),
                             existingStreamingContent: null) ?? string.Empty;
-                        var capturedReasoning = msg.Data.ReasoningText;
-                        var capturedToolCallId = activeSubagentToolCallIdForAssistantMessage;
-                        Dispatcher.UIThread.Post(() =>
-                        {
-                            if (!IsDisplayedSession())
-                                return;
-
-                            _transcriptBuilder.UpdateSubagentTranscriptText(capturedToolCallId, capturedTranscript);
-                            if (!string.IsNullOrWhiteSpace(capturedReasoning))
-                                _transcriptBuilder.UpdateSubagentReasoningText(capturedToolCallId, capturedReasoning);
-                        });
                         // The reasoning that led to this message is committed first so the run
                         // transcript reads in the order the agent produced it.
-                        if (!string.IsNullOrWhiteSpace(capturedReasoning))
-                        {
-                            UpdateSubagentCardContent(
-                                activeSubagentToolCallIdForAssistantMessage,
-                                updateReasoning: true,
-                                reasoning: string.Empty,
-                                appendEntryKind: SubagentRunEntryKind.Reasoning,
-                                appendEntryText: capturedReasoning);
-                        }
-
-                        // Finalized text moves from the live streaming field into the ordered run log.
-                        UpdateSubagentCardContent(
-                            activeSubagentToolCallIdForAssistantMessage,
-                            updateTranscript: true,
-                            transcript: string.Empty,
-                            appendEntryKind: SubagentRunEntryKind.Assistant,
-                            appendEntryText: capturedTranscript);
+                        if (msg.Data.ReasoningText is { } capturedReasoning && !string.IsNullOrWhiteSpace(capturedReasoning))
+                            FinishSubagentText(activeSubagentToolCallIdForAssistantMessage, SubagentRunEntryKind.Reasoning, capturedReasoning);
+                        FinishSubagentText(activeSubagentToolCallIdForAssistantMessage, SubagentRunEntryKind.Assistant, capturedTranscript);
                         subagentAssistantStream?.Clear();
                         break;
                     }
@@ -1417,20 +1407,20 @@ public partial class ChatViewModel
                             AssistantProgress.DemoteEarlierPiecesOfCall(
                                 chat.Messages, capturedPhase, capturedRequestedTools, capturedApiCallId)));
                     }
-                    assistantStream.CancelPending();
+                    // Taken here rather than on the UI thread: another message can start streaming before that gets to it.
+                    var streamedContent = assistantStream.TakeOrNull();
                     Dispatcher.UIThread.Post(() =>
                     {
-                        // Flush any buffered deltas that CancelPending() may have
-                        // prevented from reaching the UI. Without this, a fast
-                        // completion can cancel the throttled flush before it ever
-                        // creates the streaming message, causing the entire response
-                        // to appear at once instead of streaming.
+                        // Show any buffered deltas whose flush was cancelled above.
+                        // Without this, a fast completion can cancel the throttled
+                        // flush before it ever creates the streaming message, causing
+                        // the entire response to appear at once instead of streaming.
                         turnModelId = ResolveReportedReplyModel(turnModelId ?? streamingMsg?.Model, reportedModel);
-                        FlushAssistantDelta();
+                        ShowAssistantText(streamedContent);
 
                         var finalContent = ResolveFinalAssistantContent(
                             capturedFinalContent,
-                            assistantStream?.SnapshotOrNull(),
+                            streamedContent,
                             streamingMsg?.Content);
                         if (string.IsNullOrWhiteSpace(finalContent))
                         {
@@ -1482,7 +1472,6 @@ public partial class ChatViewModel
 
                         _inProgressMessages.Remove(chat.Id);
                         streamingMsg = null;
-                        assistantStream?.Clear();
                     });
                     break;
 
@@ -1512,31 +1501,17 @@ public partial class ChatViewModel
                             subagentReasoningStreams,
                             activeSubagentToolCallIdForReasoning);
                         subagentReasoningStream?.CancelPending();
-                        var capturedReasoningContent = r.Data.Content;
-                        var capturedReasoningToolCallId = activeSubagentToolCallIdForReasoning;
-                        Dispatcher.UIThread.Post(() =>
-                        {
-                            if (!IsDisplayedSession())
-                                return;
-
-                            _transcriptBuilder.UpdateSubagentReasoningText(capturedReasoningToolCallId, capturedReasoningContent);
-                        });
-                        UpdateSubagentCardContent(
-                            activeSubagentToolCallIdForReasoning,
-                            updateReasoning: true,
-                            reasoning: string.Empty,
-                            appendEntryKind: SubagentRunEntryKind.Reasoning,
-                            appendEntryText: r.Data.Content);
+                        FinishSubagentText(activeSubagentToolCallIdForReasoning, SubagentRunEntryKind.Reasoning, r.Data.Content);
                         subagentReasoningStream?.Clear();
                         break;
                     }
 
                     if (!IsRootAgentEvent(r))
                         break;
-                    reasoningStream.CancelPending();
+                    var streamedReasoning = reasoningStream.TakeOrNull();
                     Dispatcher.UIThread.Post(() =>
                     {
-                        FlushReasoningDelta();
+                        ShowReasoningText(streamedReasoning);
 
                         var finalReasoning = r.Data.Content;
                         if (!string.IsNullOrWhiteSpace(finalReasoning) && reasoningMsg is null)
@@ -1566,7 +1541,6 @@ public partial class ChatViewModel
                             }
                         }
                         reasoningMsg = null;
-                        reasoningStream.Clear();
                     });
                     break;
 
@@ -1747,7 +1721,7 @@ public partial class ChatViewModel
                         toolEnd.Data,
                         nativeMcpServersByToolCallId,
                         nativeMcpRestartTimes,
-                        serverName => session.Rpc.Mcp.RestartServerAsync(serverName, null));
+                        agent.RestartMcpServerAsync);
                     var shouldReconcileAfterTool = IsRootAgentEvent(toolEnd)
                         && AdjustPendingToolCount(chat.Id, -1);
                     if (shouldReconcileAfterTool)
@@ -1774,7 +1748,7 @@ public partial class ChatViewModel
                     var toolMsg = chat.Messages.LastOrDefault(m => m.ToolCallId == toolEnd.Data.ToolCallId);
                     if (toolMsg is not null)
                     {
-                        RecordMcpApp(chat, session, toolMsg, toolEnd.Data, completedAppServer, IsDisplayedSession());
+                        RecordMcpApp(chat, agent, toolMsg, toolEnd.Data, completedAppServer, IsDisplayedSession());
                         if (!success)
                             toolMsg.ToolOutput = completedToolOutput;
                         // Before the status changes, so the step shows its images as it completes.
@@ -2186,7 +2160,8 @@ public partial class ChatViewModel
                         reasoningStream.CancelPending();
                         CompleteAndResetSubagentOutputState();
                         var shouldUpdateDisplayedChatUi = IsDisplayedSession();
-                        _ = TryRestoreInteractiveModeAsync(runtime, session);
+                        if (agent.Capabilities.HasRunOptions)
+                            _ = TryRestoreInteractiveModeAsync(runtime, agent);
                         CompleteAssistantResponse(shouldUpdateDisplayedChatUi, aborted: aborted);
                         // The turn has really ended: a job run still undecided is decided now.
                         DecideJobRunAtIdle(chat);
@@ -2245,9 +2220,9 @@ public partial class ChatViewModel
 
                         // Copilot's task list says whether those commands ended, without holding up the
                         // reply or the queued sends below.
-                        _ = CheckKeptCommandsAsync(chat, runtime, session);
-
-                        _ = SaveIdleChatAsync(chat, RefreshChatCopilotUsageAsync(chat, session));
+                        if (agent.Capabilities.HasBackgroundTasks)
+                            _ = CheckKeptCommandsAsync(chat, runtime, agent);
+                        _ = SaveIdleChatAsync(chat, RefreshChatCopilotUsageAsync(chat, agent));
 
                         // The chat is free again. This is the authoritative "chat is idle" signal —
                         // without it a deferred send only ever left the queue via Stop.
@@ -2307,26 +2282,14 @@ public partial class ChatViewModel
                         }
                         reasoningStream.Clear();
 
-                        var isTransientServerError = CopilotService.IsTransientServerAuthError(
-                            err.Data.StatusCode,
-                            err.Data.ErrorType,
-                            err.Data.Message);
+                        var classification = agent.Service.ClassifySendFailure(
+                            err.Data.StatusCode, err.Data.ErrorType, err.Data.Message, hasTerminalOverride: false);
+                        var isTransientServerError = classification.IsTransientServerError;
                         if (isTransientServerError)
                             InvalidateLocalSessionCache(chat);
 
                         ReconcileInProgressSubagentTools(chat, "Failed");
 
-                        // Retry on the same session unless structured evidence proves its history is
-                        // poisoned or the session no longer exists.
-                        var classification = isTransientServerError
-                            ? new SendFailureClassification(
-                                SessionFailureDisposition.RetrySameSession,
-                                IsImageError: false)
-                            : CopilotService.ClassifySendFailure(
-                                err.Data.StatusCode,
-                                err.Data.ErrorType,
-                                err.Data.Message,
-                                hasTerminalOverride: false);
                         var isImageError = classification.IsImageError;
                         var display = isTransientServerError
                             ? Loc.Status_TransientAuthRetry
@@ -2386,7 +2349,7 @@ public partial class ChatViewModel
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (IsAuthoritativeSession())
-                            MarkChatCopilotUsagePending(chat, session.SessionId, runtime);
+                            MarkChatCopilotUsagePending(chat, agent.SessionId, runtime);
                         MarkRuntimeCompacting(runtime);
                         var isDisplayed = IsDisplayedSession();
                         HandleContextCompactionStarted(chat, runtime, compactionStart.Data, isDisplayed);
@@ -2520,46 +2483,14 @@ public partial class ChatViewModel
                             ResetSubagentOutputState();
                         var shouldUpdateDisplayedChatUi = CurrentChat?.Id == chat.Id
                             && (!_sessionCache.TryGetValue(chat.Id, out var cachedSession)
-                                || ReferenceEquals(cachedSession, session));
+                                || ReferenceEquals(cachedSession, agent));
                         if (Volatile.Read(ref cliExitHandled) == 1)
                         {
                             QueueSaveChat(chat, saveIndex: false, releaseIfInactive: CurrentChat?.Id != chat.Id);
                             return;
                         }
 
-                        FlushAssistantDelta();
-                        // Finalize any partial assistant content before classifying the abort.
-                        if (streamingMsg is not null)
-                        {
-                            _inProgressMessages.Remove(chat.Id);
-                            streamingMsg.IsInterrupted = true;
-                            streamingMsg.IsStreaming = false;
-                            if (!string.IsNullOrWhiteSpace(streamingMsg.Content))
-                            {
-                                chat.Messages.Add(streamingMsg);
-                                if (shouldUpdateDisplayedChatUi)
-                                {
-                                    DisplayedStream(streamingMsg)?.NotifyStreamingEnded();
-                                }
-                            }
-                            else
-                            {
-                                if (shouldUpdateDisplayedChatUi && DisplayedStream(streamingMsg) is { } streamingVm)
-                                    Messages.Remove(streamingVm);
-                            }
-                            streamingMsg = null;
-                        }
-                        assistantStream.Clear();
-                        if (reasoningMsg is not null)
-                        {
-                            reasoningMsg.IsStreaming = false;
-                            if (shouldUpdateDisplayedChatUi)
-                            {
-                                DisplayedStream(reasoningMsg)?.NotifyStreamingEnded();
-                            }
-                            reasoningMsg = null;
-                        }
-                        reasoningStream.Clear();
+                        FinalizeCompletedTurnStreams(shouldUpdateDisplayedChatUi, interrupted: true);
                         if (wasUserStopRequested && !mainTurnOnly && IsAuthoritativeSession())
                             ReconcileInProgressSubagentTools(chat, "Stopped");
                         if (wasUserStopRequested && (runtime.IsStopping || mainTurnOnly))
@@ -2572,7 +2503,7 @@ public partial class ChatViewModel
                             if (IsAuthoritativeSession())
                             {
                                 // ApplyUnexpectedAbortState resolves any deferred sends.
-                                ApplyUnexpectedAbortState(chat, GetUnexpectedAbortMessage(), updateDisplayedChatUi: shouldUpdateDisplayedChatUi);
+                                ApplyUnexpectedAbortState(chat, agent.Service.UnexpectedAbortMessage, updateDisplayedChatUi: shouldUpdateDisplayedChatUi);
                                 PublishTerminalChatLifecycleEventOnce(
                                     chat,
                                     ChatLifecycleEventTypes.Aborted,
@@ -2615,7 +2546,7 @@ public partial class ChatViewModel
                     {
                         var shouldUpdateDisplayedChatUi = CurrentChat?.Id == chat.Id
                             && (!_sessionCache.TryGetValue(chat.Id, out var cachedSession)
-                                || ReferenceEquals(cachedSession, session));
+                                || ReferenceEquals(cachedSession, agent));
                         // Clean up any in-progress streaming state
                         if (streamingMsg is not null)
                         {
@@ -2689,13 +2620,13 @@ public partial class ChatViewModel
                         // Clear local session objects, but keep the persisted session ID so
                         // a later resume attempt can retry after the CLI/server recovers.
                         if (!_sessionCache.TryGetValue(chat.Id, out var currentCached)
-                            || ReferenceEquals(currentCached, session))
+                            || ReferenceEquals(currentCached, agent))
                         {
-                            DetachSessionAfterRemoteShutdown(chat, wasActive: _activeSession == session);
+                            DetachSessionAfterRemoteShutdown(chat, wasActive: _activeSession == agent);
                         }
                         else
                         {
-                            _copilotService.TryDetachSessionFromSdkRegistry(session);
+                            agent.TryDetachForResume();
                         }
                         QueueSaveChat(chat, saveIndex: true, releaseIfInactive: CurrentChat?.Id != chat.Id, touchIndex: true);
 
@@ -2742,7 +2673,7 @@ public partial class ChatViewModel
                     {
                     var displayName = subStart.Data.AgentDisplayName ?? subStart.Data.AgentName ?? Loc.Chat_BackgroundAgent;
                     MarkSessionBackgroundActive(runtime);
-                    var run = new SubagentRunReference(session.SessionId, subStart.AgentId, subStart.Data.ToolCallId);
+                    var run = new SubagentRunReference(agent.SessionId, subStart.AgentId, subStart.Data.ToolCallId);
                     var subagentPayload = BuildSubagentPayloadJson(
                         description: string.Empty,
                         agentName: subStart.Data.AgentName,
@@ -2879,7 +2810,7 @@ public partial class ChatViewModel
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (IsAuthoritativeSession())
-                            MarkChatCopilotUsagePending(chat, session.SessionId, runtime);
+                            MarkChatCopilotUsagePending(chat, agent.SessionId, runtime);
                         // Assistant usage is billing/request accounting. It may include cache reads and
                         // can greatly exceed the model's live context window, so never use it as context.
                         var d = usage.Data;
@@ -3059,7 +2990,7 @@ public partial class ChatViewModel
                             modelChange.Data.ContextTier,
                             IsDisplayedSession(),
                             newProviderId);
-                        ConfirmModelSwitch(chat, runtime, session, newModel, newProviderId);
+                        ConfirmModelSwitch(chat, runtime, agent, newModel, newProviderId);
                     }
 
                     QueueModelSelectionSave(chat);
@@ -3123,11 +3054,11 @@ public partial class ChatViewModel
                     break;
 
                 case PermissionRequestedEvent permissionRequested:
-                    Dispatcher.UIThread.Post(() => PresentNativePermissionRequest(chat, session, permissionRequested.Data));
+                    Dispatcher.UIThread.Post(() => PresentNativePermissionRequest(chat, agent, permissionRequested.Data));
                     break;
 
                 case PermissionCompletedEvent permissionCompleted:
-                    Dispatcher.UIThread.Post(() => OnNativePermissionCompleted(chat, session, permissionCompleted.Data));
+                    Dispatcher.UIThread.Post(() => OnNativePermissionCompleted(chat, agent, permissionCompleted.Data));
                     break;
 
                 case SessionModeChangedEvent:
@@ -3141,13 +3072,13 @@ public partial class ChatViewModel
                         // A cancelled connection also reports Failed. Don't probe or sign a
                         // skipped connector back in; switching it on clears the skip.
                         if (IsAuthoritativeSession() && !IsMcpSkipped(chat.Id, data.ServerName))
-                            _ = HandleMcpServerStatusAsync(session, chat.Id, data.ServerName,
+                            _ = HandleMcpServerStatusAsync(agent, chat.Id, data.ServerName,
                                 data.Status, data.Error, CancellationToken.None);
                     });
                     break;
 
                 case SamplingRequestedEvent samplingRequested:
-                    _ = DeclineMcpSamplingAsync(session, samplingRequested.Data);
+                    _ = DeclineMcpSamplingAsync(agent, samplingRequested.Data);
                     break;
 
                 case SessionPlanChangedEvent planChanged:
@@ -3223,11 +3154,10 @@ public partial class ChatViewModel
         });
         _sessionSubs[chat.Id] = new DisposableGroup(
             sessionSubscription,
+            new ActionDisposable(() => connectionLost?.Dispose()),
             assistantStream,
-            reasoningStream,
-            new ActionDisposable(() => _copilotService.CliProcessExited -= OnCliProcessExited));
-        _ = ReconcileOpenCanvasesAsync(session, chat);
-        return true;
+            reasoningStream);
+        _ = ReconcileOpenCanvasesAsync(agent, chat);
     }
 
     internal static bool IsRootAgentEvent(SessionEvent evt)
@@ -3457,10 +3387,12 @@ public partial class ChatViewModel
         // would just fail. Detach from the SDK's client registry too so a later same-ID resume is
         // not rejected as "already tracked by this client". The persisted CopilotSessionId is kept
         // so the next send can resume cleanly.
-        if (_sessionCache.Remove(chat.Id, out var detachedSession))
+        if (_sessionCache.Remove(chat.Id, out var detachedAgent))
         {
-            _copilotService.TryDetachSessionFromSdkRegistry(detachedSession);
-            ReleaseMcpProxyLease(chat.Id, detachedSession);
+            if (detachedAgent.TryDetachForResume() != SessionDetach.Release)
+                ReleaseMcpProxyLease(chat.Id, detachedAgent);
+            else
+                TrackSessionRelease(chat.Id, detachedAgent);
         }
         if (wasActive)
             _activeSession = null;
@@ -3487,70 +3419,75 @@ public partial class ChatViewModel
         }
     }
 
-    /// <summary>Called when the CopilotService reconnects (new CLI process).
-    /// All cached session objects are from the old process and must be discarded,
-    /// but persisted session IDs can still be resumed on the new client.</summary>
-    private void OnCopilotReconnected()
+    private void OnRuntimeReconnected(IAgentService service)
     {
         if (Dispatcher.UIThread.CheckAccess())
-        {
-            ResetAfterCopilotReconnect();
-            return;
-        }
-
-        Dispatcher.UIThread.Post(ResetAfterCopilotReconnect);
+            ResetAfterReconnect(service);
+        else
+            Dispatcher.UIThread.Post(() => ResetAfterReconnect(service));
     }
 
     /// <summary>Handles server-side session deletion by detaching the local session
     /// so the next send creates a fresh one instead of failing on resume.</summary>
-    private void OnSessionDeletedRemotely(string sessionId)
+    private void OnSessionDeletedRemotely(IAgentService service, string sessionId)
     {
         Dispatcher.UIThread.Post(() =>
         {
-            var chat = _dataStore.Data.Chats.FirstOrDefault(
-                c => string.Equals(c.CopilotSessionId, sessionId, StringComparison.Ordinal));
+            if (_isDisposed) return;
+            var chat = _dataStore.Data.Chats.FirstOrDefault(c => c.RuntimeSessionId == sessionId
+                && ReferenceEquals(_agentRuntimes.ForChat(c).Service, service));
             if (chat is null) return;
 
             DetachPersistedSession(chat, sessionId);
         });
     }
 
-    private void ResetAfterCopilotReconnect()
+    internal void ResetAfterReconnect(IAgentService service)
     {
-        foreach (var chatId in _permissionRequests.Keys.Select(key => key.ChatId).Distinct().ToList())
+        if (_isDisposed) return;
+        // A reconnect replaces one service's client. Other live turns on this surface keep running.
+        bool Affected(Guid id) => ReferenceEquals(CachedSession(id)?.Service
+            ?? _agentRuntimes.ForChat(_runtimeStates.GetValueOrDefault(id)?.Chat).Service, service);
+        var affectsDisplay = CurrentChat is { } current ? Affected(current.Id)
+            : ReferenceEquals(_agentRuntimes.ForModel(SelectedModel).Service, service);
+        foreach (var chatId in _permissionRequests.Keys.Select(key => key.ChatId).Distinct().Where(Affected).ToList())
             CancelPermissionRequests(chatId);
-        _retiredPermissionRequests.Clear();
-        _answeredPermissionRequests.Clear();
-        // ChatSessionStore reset the shared catalog before surfaces receive this reconnect event.
+        _retiredPermissionRequests.RemoveWhere(request => Affected(request.ChatId));
+        foreach (var chatId in _answeredPermissionRequests.Keys.Where(Affected).ToList())
+            _answeredPermissionRequests.Remove(chatId);
+        // ChatSessionStore reset the shared catalog before surfaces receive this reconnect event. Every agent's chats use it.
         RefreshCapabilities();
 
-        // Dispose all event subscriptions
-        foreach (var sub in _sessionSubs.Values)
-            sub.Dispose();
-        _sessionSubs.Clear();
+        foreach (var chatId in _sessionSubs.Keys.Where(Affected).ToList())
+            if (_sessionSubs.Remove(chatId, out var sub))
+                sub.Dispose();
 
-        // Clear session cache: every cached session belongs to the old CLI process, so a destroy RPC
-        // cannot be delivered. Proxy children are owned by Lumi rather than that CLI process, however,
-        // so publish their retirement tasks before dropping the dead session handles.
-        foreach (var (chatId, session) in _sessionCache.ToList())
-            ReleaseMcpProxyLease(chatId, session);
-        foreach (var (chatId, session) in _sessionsPendingResume.ToList())
-            ReleaseMcpProxyLease(chatId, session);
-        if (CurrentChat is { } activeChat && _activeSession is not null)
-            ReleaseMcpProxyLease(activeChat.Id, _activeSession);
-        foreach (var session in _mcpProxyLeasesBySession.Keys.ToList())
+        // Only sessions on the old client have died. Release their Lumi-owned connector leases.
+        foreach (var chatId in _sessionCache.Keys.Where(Affected).ToList())
         {
-            var owner = _dataStore.Data.Chats.FirstOrDefault(chat =>
-                string.Equals(chat.CopilotSessionId, session.SessionId, StringComparison.Ordinal));
+            if (CachedSession(chatId) is { } session)
+                ReleaseMcpProxyLease(chatId, session);
+            _sessionCache.Remove(chatId);
+        }
+        foreach (var (chatId, session) in _sessionsPendingResume.Where(pair => ReferenceEquals(pair.Value.Service, service)).ToList())
+        {
+            ReleaseMcpProxyLease(chatId, session);
+            _sessionsPendingResume.Remove(chatId);
+        }
+        if (CurrentChat is { } activeChat && _activeSession is not null && ReferenceEquals(_activeSession.Service, service))
+        {
+            ReleaseMcpProxyLease(activeChat.Id, _activeSession);
+            _activeSession = null;
+        }
+        foreach (var session in _mcpProxyLeasesBySession.Keys.Where(session => ReferenceEquals(session.Service, service)).ToList())
+        {
+            var owner = _dataStore.Data.Chats.FirstOrDefault(chat => chat.RuntimeSessionId == session.SessionId
+                && ReferenceEquals(_agentRuntimes.ForChat(chat).Service, service));
             if (owner is not null)
                 ReleaseMcpProxyLease(owner.Id, session);
             else
                 DetachMcpProxyLease(session)?.Dispose();
         }
-        _sessionCache.Clear();
-        _sessionsPendingResume.Clear();
-        _activeSession = null;
-
         // Those sessions can never reconnect, so drop their per-session OAuth chip/login state too
         // (keyed by sessionId, this map would otherwise orphan entries on every reconnect).
         lock (_mcpOAuthLoginLock)
@@ -3560,22 +3497,14 @@ public partial class ChatViewModel
         }
 
         // Cancel any in-flight requests
-        foreach (var cts in _ctsSources.Values)
-        {
-            cts.Cancel();
-            cts.Dispose();
-        }
-        _ctsSources.Clear();
-        _modelSelectionSaveCts?.Cancel();
-        _modelSelectionSaveCts?.Dispose();
-        _modelSelectionSaveCts = null;
-        _modelSelectionSyncCts?.Cancel();
-        _modelSelectionSyncCts?.Dispose();
-        _modelSelectionSyncCts = null;
+        foreach (var id in _ctsSources.Keys.Where(Affected).ToList())
+            ReleaseChatCancellation(id, cancel: true);
 
         // Reset busy state on all runtimes
-        foreach (var runtime in _runtimeStates.Values)
+        foreach (var (id, runtime) in _runtimeStates)
         {
+            if (!Affected(id))
+                continue;
             if (runtime.LocalTurn is { AwaitingReply: true } turn)
                 turn.Fail();
             runtime.PendingSessionUserMessageCount = 0;
@@ -3598,9 +3527,15 @@ public partial class ChatViewModel
         // Resolve any visible running-background card on the current chat and stop the monitor timer
         // (its card clock ticks independently of the session, so it must be flipped off, not just
         // abandoned).
+        foreach (var id in _inProgressMessages.Keys.Where(Affected).ToList())
+            _inProgressMessages.Remove(id);
+        if (!affectsDisplay)
+            return;
+        _modelSelectionSaveCts?.Cancel();
+        _modelSelectionSaveCts?.Dispose();
+        _modelSelectionSaveCts = null;
+        CancelPendingMidSessionModelSync();
         CompleteAllBackgroundShellsAndStop();
-
-        _inProgressMessages.Clear();
 
         IsBusy = false;
         IsStreaming = false;

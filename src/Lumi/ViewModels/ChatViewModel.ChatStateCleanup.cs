@@ -154,8 +154,10 @@ public partial class ChatViewModel
         _uiAutomation.Dispose();
         if (_ownsCapabilityCatalog)
             _capabilityCatalog.Dispose();
-        _copilotService.Reconnected -= OnCopilotReconnected;
-        _copilotService.SessionDeletedRemotely -= OnSessionDeletedRemotely;
+        foreach (var observer in _runtimeObservers)
+            observer.Dispose();
+        _runtimeObservers.Clear();
+        _agentRuntimes.Changed -= OnAgentsChanged;
 
         // Detach the title-tracking subscription from the chat model. The chat outlives this surface
         // (it stays in DataStore.Data.Chats and MainViewModel keeps a running-state PropertyChanged
@@ -273,15 +275,12 @@ public partial class ChatViewModel
     // the browser is torn down rather than leaking until app shutdown.
     internal bool HasBrowserService(Guid chatId) => _chatBrowserServices.ContainsKey(chatId);
 
-    internal bool HasLiveCopilotRuntimeForCurrentChat()
+    internal bool HasLiveRuntimeForCurrentChat()
     {
         if (CurrentChat is not { } chat)
             return false;
 
-        return _sessionCache.ContainsKey(chat.Id)
-               || _sessionsPendingResume.ContainsKey(chat.Id)
-               || (_activeSession is not null
-                   && string.Equals(_activeSession.SessionId, chat.CopilotSessionId, StringComparison.Ordinal));
+        return _sessionCache.ContainsKey(chat.Id) || _sessionsPendingResume.ContainsKey(chat.Id);
     }
 
     internal bool OwnsAnyLiveChat()
@@ -433,12 +432,15 @@ public partial class ChatViewModel
             return null;
 
         var chatId = chat.Id;
+        var keepPick = AgentRuntimeRegistry.IsAgentModel(SelectedModel) || chat.IsCompanion;
         var message = new ChatMessage
         {
             Role = "user",
             Content = prompt,
             Author = authorOverride ?? _dataStore.Data.Settings.UserName ?? Loc.Author_You,
             Model = SelectedModel,
+            ReasoningEffort = keepPick ? GetSelectedReasoningEffort() : null,
+            ContextWindowTier = keepPick ? GetSelectedContextWindowTier() : null,
             AgentId = ActiveAgent?.Id,
             SdkAgentName = SelectedSdkAgentName,
             HasAgentSelection = true,
@@ -528,7 +530,8 @@ public partial class ChatViewModel
         if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
             return false;
 
-        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current))
+        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault() ?? current.WaitingSends.FirstOrDefault();
+        if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current, AcceptedTurnModel(current, next)))
             return false;
 
         // Dequeue only once the send is certain, so the message cannot lose its place in the queue.
@@ -979,17 +982,18 @@ public partial class ChatViewModel
         _pendingSteerConfirmations.Remove(chatId);
         ReleaseChatCancellation(chatId, cancelActiveRequest);
         ClearPendingTurnTracking(chatId);
-        DisposeSessionSubscription(chatId);
+        ReleaseAttachedSession(chatId);
+        _inProgressMessages.Remove(chatId);
+    }
 
-        if (_sessionCache.Remove(chatId, out var session))
-        {
-            if (ReferenceEquals(_activeSession, session)
-                || string.Equals(_activeSession?.SessionId, session.SessionId, StringComparison.Ordinal))
-            {
-                _activeSession = null;
-            }
+    private void ReleaseAttachedSession(Guid chatId)
+    {
+        DisposeSessionSubscription(chatId);
+        _sessionCache.Remove(chatId, out var session);
+        if (ReferenceEquals(_activeSession, session))
+            _activeSession = null;
+        if (session is not null)
             TrackSessionRelease(chatId, session);
-        }
 
         if (_sessionsPendingResume.Remove(chatId, out var pendingSession)
             && (session is null
@@ -999,36 +1003,28 @@ public partial class ChatViewModel
                         session.SessionId,
                         StringComparison.Ordinal))))
         {
-            if (ReferenceEquals(_activeSession, pendingSession)
-                || string.Equals(_activeSession?.SessionId, pendingSession.SessionId, StringComparison.Ordinal))
+            if (ReferenceEquals(_activeSession, pendingSession))
             {
                 _activeSession = null;
             }
             TrackSessionRelease(chatId, pendingSession);
         }
-
-        _inProgressMessages.Remove(chatId);
     }
 
     /// <summary>
-    /// Starts an asynchronous release of a dropped Copilot session and tracks the in-flight task
-    /// per chat. This is the single choke point for handing a session to disposal: releasing sends
-    /// <c>session.detach</c>, which releases the session and its MCP subprocesses.
-    /// Simply dropping a session reference instead orphans those MCP subprocesses forever, because
-    /// <c>CopilotSession</c>'s finalizer only removes it from the client dictionary and never sends
-    /// destroy. Recording the task in <see cref="_sessionReleaseTasks"/> lets a subsequent
-    /// create/resume for the same chat on THIS surface await it via
-    /// <see cref="AwaitPendingSessionReleaseAsync"/>. Cross-surface sequencing — a *different*
-    /// ChatViewModel resuming the same server session id — is handled by CopilotService, which
-    /// registers the release by session id (<see cref="Services.CopilotService.ReleaseSessionAsync"/>)
-    /// and awaits it inside <see cref="Services.CopilotService.ResumeSessionAsync"/>.
+    /// A replacement waits for the previous adapter to release its session and connector lease.
+    /// Copilot's adapter also registers session.detach by server id in CopilotService, so a resume
+    /// on a different surface waits for the same detach and doesn't orphan the connector processes.
     /// </summary>
-    private Task TrackSessionRelease(Guid chatId, CopilotSession session)
+    private Task TrackSessionRelease(Guid chatId, IAgentSession session)
     {
         var proxyLease = DetachMcpProxyLease(session);
-        var releaseTask = DisposeReleasedSessionAsync(session, proxyLease);
+        var releaseTask = session.DisposeAsync().AsTask();
         if (proxyLease is not null)
+        {
+            releaseTask = CompleteMcpProxyLeaseReleaseAsync(releaseTask, proxyLease, McpProxyLeaseReleaseGracePeriod);
             TrackMcpProxyRelease(chatId, releaseTask);
+        }
         TrackPendingSessionRelease(chatId, releaseTask);
         return releaseTask;
     }
@@ -1043,8 +1039,10 @@ public partial class ChatViewModel
             _sessionReleaseTasks[chatId] = releaseTask;
 
         _ = releaseTask.ContinueWith(
-            _ =>
+            completed =>
             {
+                if (completed.Exception is { } error)
+                    Trace.TraceWarning("[Chat] Failed to release the session for {0}: {1}", chatId, error.GetBaseException().Message);
                 lock (_sessionReleaseGate)
                 {
                     if (_sessionReleaseTasks.TryGetValue(chatId, out var trackedTask)
@@ -1057,27 +1055,6 @@ public partial class ChatViewModel
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
-    }
-
-    // Routes every dropped session through CopilotService so the release is registered by server
-    // session id — this is what lets a concurrent resume of the same id on ANOTHER surface wait for
-    // the destroy to finish. The service owns fault-swallowing, so this best-effort call never
-    // faults its caller.
-    private async Task DisposeReleasedSessionAsync(
-        CopilotSession session,
-        McpProxySessionLease? proxyLease)
-    {
-        var releaseTask = _copilotService.ReleaseSessionAsync(session);
-        if (proxyLease is null)
-        {
-            await releaseTask.ConfigureAwait(false);
-            return;
-        }
-
-        await CompleteMcpProxyLeaseReleaseAsync(
-            releaseTask,
-            proxyLease,
-            McpProxyLeaseReleaseGracePeriod).ConfigureAwait(false);
     }
 
     internal static async Task CompleteMcpProxyLeaseReleaseAsync(
@@ -1142,7 +1119,7 @@ public partial class ChatViewModel
         }
     }
 
-    private void AttachMcpProxyLease(CopilotSession session, McpSessionPlan plan)
+    private void AttachMcpProxyLease(IAgentSession session, McpSessionPlan plan)
     {
         var proxyLease = plan.DetachProxyLease();
         if (proxyLease is null)
@@ -1184,7 +1161,7 @@ public partial class ChatViewModel
     }
 
     internal bool TryPublishSession(
-        CopilotSession session,
+        IAgentSession session,
         Chat chat,
         string workDir,
         McpSessionPlan plan,
@@ -1208,7 +1185,8 @@ public partial class ChatViewModel
                 return false;
             }
 
-            _activeSession = session;
+            if (CurrentChat?.Id == chat.Id)
+                _activeSession = session;
             afterSubscribe?.Invoke();
             return true;
         }
@@ -1228,7 +1206,7 @@ public partial class ChatViewModel
 
         DetachMcpProxyLease(session);
         pendingPlan.ReleaseRejectedSession(
-            _copilotService.ReleaseSessionAsync(session),
+            session.DisposeAsync().AsTask(),
             McpProxyLeaseReleaseGracePeriod);
         return false;
     }
@@ -1252,12 +1230,12 @@ public partial class ChatViewModel
         }
     }
 
-    private McpProxySessionLease? DetachMcpProxyLease(CopilotSession session)
+    private McpProxySessionLease? DetachMcpProxyLease(IAgentSession session)
         => _mcpProxyLeasesBySession.Remove(session, out var proxyLease)
             ? proxyLease
             : null;
 
-    private void ReleaseMcpProxyLease(Guid chatId, CopilotSession session)
+    private void ReleaseMcpProxyLease(Guid chatId, IAgentSession session)
     {
         var proxyLease = DetachMcpProxyLease(session);
         if (proxyLease is null)
@@ -1266,7 +1244,7 @@ public partial class ChatViewModel
         TrackMcpProxyRelease(chatId, proxyLease.ReleaseAsync());
     }
 
-    private void AdoptMcpProxyLease(Guid chatId, CopilotSession previousSession, CopilotSession session)
+    private void AdoptMcpProxyLease(Guid chatId, IAgentSession previousSession, IAgentSession session)
     {
         var previousLease = DetachMcpProxyLease(previousSession);
         if (previousLease is null)
@@ -1291,7 +1269,7 @@ public partial class ChatViewModel
         lock (_sessionReleaseGate)
             hasPendingRelease = _mcpProxyReleaseTasks.TryGetValue(chatId, out pendingRelease);
         var hasProxyLease =
-            (_sessionCache.TryGetValue(chatId, out var cachedSession)
+            (CachedSession(chatId) is { } cachedSession
              && _mcpProxyLeasesBySession.ContainsKey(cachedSession))
             || (_sessionsPendingResume.TryGetValue(chatId, out var pendingSession)
                 && _mcpProxyLeasesBySession.ContainsKey(pendingSession))
@@ -1319,7 +1297,7 @@ public partial class ChatViewModel
         }
     }
 
-    private async Task AwaitPendingSessionReleaseAsync(Guid chatId, CancellationToken ct)
+    internal async Task AwaitPendingSessionReleaseAsync(Guid chatId, CancellationToken ct)
     {
         Task? releaseTask;
         lock (_sessionReleaseGate)
@@ -1358,7 +1336,7 @@ public partial class ChatViewModel
             || (IsWorkspacePanelOpen && SelectedApp?.IsShowing == true))
             return;
 
-        foreach (var (chatId, _) in _sessionCache.ToArray())
+        foreach (var chatId in _sessionCache.Keys.ToArray())
         {
             if (OwnsLiveChat(chatId) || IsExternalSendReserved(chatId))
                 continue;
@@ -1367,7 +1345,7 @@ public partial class ChatViewModel
             if (utcNow - runtime.LastSessionActivityUtc < idleTimeout)
                 continue;
 
-            // Only the native runtime goes cold: keep the displayed transcript, draft and saved ID.
+            // Only the runtime goes cold: keep the displayed transcript, draft and saved ID.
             ReleaseSessionResources(chatId, cancelActiveRequest: false);
             _sessionMcpPlans.Remove(chatId);
             if (_activeSession is null)

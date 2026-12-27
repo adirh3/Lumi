@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
 using Lumi.UI;
 
 namespace Lumi.ViewModels;
@@ -69,14 +70,15 @@ public partial class ChatViewModel
         string? errorMessage = null;
         try
         {
-            if (!_copilotService.IsConnected)
-                await _copilotService.ConnectAsync();
+            var service = _agentRuntimes.ForChat(chat).RequireService();
+            if (!service.IsConnected)
+                await service.ConnectAsync(ct);
             ct.ThrowIfCancellationRequested();
             if (!await EnsureSessionAsync(chat, ct)
-                || !_sessionCache.TryGetValue(chat.Id, out var session))
+                || CachedSession(chat.Id) is not CopilotAgentSession session)
                 throw new InvalidOperationException("The isolated native probe session wasn't created.");
             // No message is sent, so build the session's tool set now, as a turn would.
-            await session.Rpc.Tools.InitializeAndValidateAsync(ct);
+            await session.InitializeToolsAsync(ct);
             System.Text.Json.JsonElement Arguments(string json)
             {
                 using var document = System.Text.Json.JsonDocument.Parse(json);
@@ -86,13 +88,13 @@ public partial class ChatViewModel
             var shell = OperatingSystem.IsWindows() ? "powershell" : "bash";
             var notes = System.IO.Path.Combine(folder, "notes.md");
             await Task.WhenAll(
-                session.Rpc.Tools.ExecuteAsync(shell, Arguments(
+                session.ExecuteToolAsync(shell, Arguments(
                     "{\"command\":\"echo 'Hello from the approval probe'\",\"description\":\"Say hello from the approval probe\",\"mode\":\"sync\",\"initial_wait\":10}"),
                     "debug-approval-command", ct),
-                session.Rpc.Tools.ExecuteAsync("create", Arguments(
+                session.ExecuteToolAsync("create", Arguments(
                     "{\"path\":" + Json(notes) + ",\"file_text\":" + Json("# Approval probe\n\nWritten only after you allowed it.\n") + "}"),
                     "debug-approval-edit", ct),
-                session.Rpc.Tools.ExecuteAsync("manage_current_chat", Arguments("{\"action\":\"get\"}"),
+                session.ExecuteToolAsync("manage_current_chat", Arguments("{\"action\":\"get\"}"),
                     "debug-approval-lumi-tool", ct));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

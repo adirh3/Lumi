@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 using Lumi.Services.Discover;
 
 namespace Lumi.Services.Capabilities;
@@ -305,7 +306,7 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
         foreach (var directory in directories)
         {
             var result = await client.Rpc.Mcp
-                .DiscoverAsync(directory, includeEffectiveSource: true, cancellationToken: cancellationToken)
+                .DiscoverWithOptionsAsync(new() { WorkingDirectory = directory, IncludeEffectiveSource = true, IncludeConfiguration = true }, cancellationToken)
                 .ConfigureAwait(false);
 
             if (result?.Servers is not { Count: > 0 } discovered)
@@ -313,28 +314,36 @@ public sealed class CopilotSdkCapabilityProvider : ICapabilityProvider
 
             foreach (var server in discovered)
             {
-                if (string.IsNullOrWhiteSpace(server.Name))
-                    continue;
-
-                var pluginName = string.IsNullOrWhiteSpace(server.SourcePlugin) ? null : server.SourcePlugin;
-                var file = server.EffectiveSource?.File;
-                servers.TryAdd(server.Name, new CapabilityDescriptor
-                {
-                    Kind = CapabilityKind.McpServer,
-                    Name = server.Name,
-                    Origin = CapabilityOrigin.FromSdkSource(server.Source.Value, pluginName),
-                    IsEnabled = server.Enabled,
-                    SourcePath = directory.Length == 0 ? null : directory,
-                    Glyph = McpGlyph,
-                    PluginName = pluginName,
-                    ConfigFilePath = ToLocalPath(file?.Uri),
-                    ConfigPointer = file?.JsonPointer,
-                    McpTransport = server.Type?.Value,
-                });
+                if (Describe(server, directory) is { } capability)
+                    servers.TryAdd(server.Name, capability);
             }
         }
 
         return servers.Values.ToArray();
+    }
+
+    internal static CapabilityDescriptor? Describe(DiscoveredMcpServer server, string directory)
+    {
+        // Asked for configurations, the runtime also lists a GitHub server of its own, which is part of Copilot.
+        if (string.IsNullOrWhiteSpace(server.Name) || server.Source == McpServerSource.Builtin)
+            return null;
+
+        var pluginName = string.IsNullOrWhiteSpace(server.SourcePlugin) ? null : server.SourcePlugin;
+        var file = server.EffectiveSource?.File;
+        return new CapabilityDescriptor
+        {
+            Kind = CapabilityKind.McpServer,
+            Name = server.Name,
+            Origin = CapabilityOrigin.FromSdkSource(server.Source.Value, pluginName),
+            IsEnabled = server.Enabled,
+            SourcePath = directory.Length == 0 ? null : directory,
+            Glyph = McpGlyph,
+            PluginName = pluginName,
+            ConfigFilePath = ToLocalPath(file?.Uri),
+            ConfigPointer = file?.JsonPointer,
+            McpTransport = server.Type?.Value,
+            McpConfiguration = server.Configuration?.GetRawText(),
+        };
     }
 
     private static string? ToLocalPath(string? uri)

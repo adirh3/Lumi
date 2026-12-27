@@ -177,11 +177,9 @@ public sealed class MessageCommentTests
             UpdatedAt = now,
             Messages = [new ChatMessage { Role = "assistant", Content = "Use a dictionary here.", Timestamp = now }, commented]
         };
-        var replay = typeof(ChatViewModel).GetMethod("BuildSessionRecoveryReplayPrompt", BindingFlags.Static | BindingFlags.NonPublic)!;
-
         var transcript = await new ChatHistoryService(new DataStore(new AppData { Chats = [chat] }), null, () => now)
             .ReadChatAsync(chat.Id.ToString());
-        var replayed = (string)replay.Invoke(null, [chat.Messages.ToList(), "next"])!;
+        var replayed = ChatViewModel.BuildSessionRecoveryReplayPrompt(chat.Messages.ToList(), "next");
 
         Assert.Contains("User: (commenting on: \"Use a dictionary\" \u2014 Why not a list?)", transcript);
         Assert.Contains("User: (commenting on: \"Use a dictionary\" \u2014 Why not a list?)\n", replayed);

@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
 
-namespace Lumi.ViewModels;
+namespace Lumi.Services;
 
 internal sealed class DisposableGroup(params IDisposable[] disposables) : IDisposable
 {

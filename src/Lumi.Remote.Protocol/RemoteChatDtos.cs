@@ -121,6 +121,9 @@ public sealed class RemoteMyLumiSettings
     public bool IsInviteDismissed { get; set; }
     public Guid? ChatId { get; set; }
     public string? Model { get; set; }
+
+    /// <summary>What it runs on without a model of its own. New chats can start on an agent, which it can't run on.</summary>
+    public string? DefaultModel { get; set; }
     public RemoteCompanionProfile Profile { get; set; } = new();
 
     /// <summary>A bounded WebP thumbnail, not an original file or path. Only travels with settings.</summary>
@@ -216,6 +219,9 @@ public sealed class RemoteChatStatus
     public bool ReplyAwaitsInput { get; set; }
     /// <summary>Remains true after the main assistant is ready until all session work finishes.</summary>
     public bool IsSessionActive { get; set; }
+    /// <summary>For the running session, even if My Lumi's next message will go to another agent.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? RuntimeCanPause { get; set; }
     /// <summary>Its work is held, or its reply broke off and can go on.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public RemoteContinuation Continuation { get; set; }

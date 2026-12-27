@@ -40,7 +40,7 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption, 
     {
         Id = id;
         _displayName = ChatViewModel.FormatModelDisplay(id) ?? id;
-        _providerName = ByokConfigHelper.IsByokModel(id) ? null : "GitHub Copilot";
+        _providerName = ByokConfigHelper.IsByokModel(id) || AgentRuntimeRegistry.IsAgentModel(id) ? null : "GitHub Copilot";
     }
 
     /// <summary>Catalog selection token, including an explicit native Auto tier when selected.</summary>
@@ -109,7 +109,7 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption, 
     /// </summary>
     public string? PinnedProviderSuffix => IsPinned
         && !string.IsNullOrWhiteSpace(ProviderName)
-        && (ByokConfigHelper.IsByokModel(Id)
+        && (AgentRuntimeRegistry.IsAgentModel(Id) || ByokConfigHelper.IsByokModel(Id)
             || (CopilotAccountSelection.IsQualified(Id)
                 && !string.Equals(ProviderName, Localization.Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal)))
         ? "  " + ProviderName
@@ -188,6 +188,22 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption, 
 public static class ModelOptionCatalog
 {
     private static readonly ModelOptionMetadata UnknownMetadata = new(0, null, false, false, false);
+
+    /// <summary>Gives an agent's row the names the agent has for itself and its model.</summary>
+    /// <param name="session">What an open session calls its models. It can have ones the agent's list doesn't.</param>
+    internal static void NameAgentModel(ModelOption option, AgentRuntimeRegistry agents, IReadOnlyDictionary<string, string>? session = null)
+    {
+        option.ProviderName = agents.ForModel(option.Id).Name;
+        var id = AgentRuntimeRegistry.ModelId(option.Id);
+        var name = id is null ? null : session?.GetValueOrDefault(id) ?? agents.ModelInfoFor(option.Id)?.Name;
+        option.DisplayName = id switch
+        {
+            null => option.ProviderName,
+            // Its own name for this one doesn't say whose default it is.
+            "default" => name is null ? option.ProviderName : $"{option.ProviderName} · {name}",
+            _ => name ?? option.DisplayName
+        };
+    }
 
     public static ModelOptionMetadata Describe(ModelInfo model)
     {

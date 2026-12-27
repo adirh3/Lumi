@@ -20,6 +20,8 @@ public partial class ChatViewModel
     {
         get
         {
+            if (!SelectedCapabilities.HasRunOptions)
+                return [];
             var draft = DraftRunOptions;
             var researchAvailable = ResearchUnavailableReason(SelectedModel) is null;
             return
@@ -75,6 +77,9 @@ public partial class ChatViewModel
 
     internal void SetDraftRunOptions(ChatRunOptions options, bool syncToChat = true)
     {
+        // A parked draft can come back after the default agent changed.
+        if (CurrentChat is null && options != ChatRunOptions.None && !SelectedCapabilities.HasRunOptions)
+            options = ChatRunOptions.None;
         if (IsEditingMessage)
         {
             if (_editingRunOptions == options)
@@ -105,7 +110,7 @@ public partial class ChatViewModel
     }
 
     internal string? ResearchUnavailableReason(string? model)
-        => _dataStore.Data.Settings.UseBYOKOnly || ByokConfigHelper.IsByokModel(model)
+        => _dataStore.Data.Settings.UseBYOKOnly || ByokConfigHelper.IsByokModel(model) || !_agentRuntimes.ForModel(model).Capabilities.HasRunOptions
             ? Loc.Get("Composer_ResearchRequiresCopilot")
             : null;
 
@@ -123,7 +128,7 @@ public partial class ChatViewModel
     }
 
 #pragma warning disable GHCP001, MCPSDK001
-    private async Task<MessageOptions> PrepareComposerRunAsync(Chat chat, ChatRuntimeState runtime, CopilotSession session,
+    private async Task<MessageOptions> PrepareComposerRunAsync(Chat chat, ChatRuntimeState runtime, IAgentSession session,
         MessageOptions options, ChatRunOptions runOptions, CancellationToken ct)
     {
         if (runtime.NeedsInteractiveModeRestore)
@@ -141,7 +146,7 @@ public partial class ChatViewModel
         if (runOptions == (ChatRunOptions.Autopilot | ChatRunOptions.Parallel))
         {
             runtime.NeedsInteractiveModeRestore = true;
-            var mode = await session.Rpc.Mode.SetAsync(SessionMode.Autopilot, cancellationToken: ct);
+            var mode = await session.SetModeAsync(SessionMode.Autopilot, ct);
             if (mode.ModeApplied == false)
                 throw new InvalidOperationException(mode.Message ?? Loc.Get("Composer_AutopilotUnavailable"));
         }
@@ -149,7 +154,7 @@ public partial class ChatViewModel
         return options;
     }
 
-    private static async Task SubmitComposerRunAsync(ChatRuntimeState runtime, CopilotSession session,
+    private static async Task SubmitComposerRunAsync(ChatRuntimeState runtime, IAgentSession session,
         MessageOptions options, ChatRunOptions runOptions, CancellationToken ct)
     {
         runtime.IsComposerAutopilot = (runOptions & ChatRunOptions.Autopilot) != 0;
@@ -164,12 +169,10 @@ public partial class ChatViewModel
             return;
         }
 
-        var result = await session.Rpc.Fleet.StartAsync(options.Prompt, options.Attachments, cancellationToken: ct);
-        if (!result.Started)
-            throw new InvalidOperationException(Loc.Get("Composer_ParallelUnavailable"));
+        await session.StartFleetAsync(options, ct);
     }
 
-    private static async Task TryRestoreInteractiveModeAsync(ChatRuntimeState runtime, CopilotSession session)
+    private static async Task TryRestoreInteractiveModeAsync(ChatRuntimeState runtime, IAgentSession session)
     {
         if (!runtime.NeedsInteractiveModeRestore)
             return;
@@ -178,22 +181,22 @@ public partial class ChatViewModel
         catch (Exception ex) { System.Diagnostics.Trace.TraceWarning($"[Chat] Could not restore Interactive mode: {ex}"); }
     }
 
-    private static Task RestoreInteractiveModeAsync(ChatRuntimeState runtime, CopilotSession session)
+    private static Task RestoreInteractiveModeAsync(ChatRuntimeState runtime, IAgentSession session)
         => runtime.InteractiveModeRestore is { IsCompleted: false } pending
             ? pending
             : runtime.InteractiveModeRestore = RestoreInteractiveModeCoreAsync(runtime, session);
 
-    private static async Task RestoreInteractiveModeCoreAsync(ChatRuntimeState runtime, CopilotSession session)
+    private static async Task RestoreInteractiveModeCoreAsync(ChatRuntimeState runtime, IAgentSession session)
     {
-        var restored = await session.Rpc.Mode.SetAsync(SessionMode.Interactive);
+        var restored = await session.SetModeAsync(SessionMode.Interactive);
         if (restored.ModeApplied == false)
             throw new InvalidOperationException(restored.Message ?? Loc.Status_OriginalSessionUnavailable);
         runtime.NeedsInteractiveModeRestore = false;
     }
 
-    internal static async Task<MessageOptions> PrepareResearchPromptAsync(CopilotSession session, MessageOptions options, CancellationToken ct)
+    internal static async Task<MessageOptions> PrepareResearchPromptAsync(IAgentSession session, MessageOptions options, CancellationToken ct)
     {
-        var result = await session.Rpc.Commands.InvokeAsync("research", options.Prompt, cancellationToken: ct);
+        var result = await session.InvokeCommandAsync("research", options.Prompt, ct);
         if (result is not Microsoft.Copilot.Rpc.SlashCommandInvocationResultAgentPrompt { Prompt.Length: > 0 } research)
         {
             var message = (result as Microsoft.Copilot.Rpc.SlashCommandInvocationResultText)?.Text;

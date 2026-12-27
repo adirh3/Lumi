@@ -100,6 +100,28 @@ public sealed class SettingsCustomizationTests
     }
 
     [Fact]
+    public async Task SettingsTool_AcceptsAutoAndTheIndividualCopilotFusionTiers()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var data = new AppData();
+            using var vm = CreateViewModel(new DataStore(data));
+            var models = CopilotModelCatalog.BuildModels(CopilotModelCatalogTests.NativeCatalog());
+            vm.UpdateModelCapabilities(models);
+            vm.UpdateAvailableModels([.. models.Select(model => model.Id)]);
+
+            var choices = await SettingsTool.RunAsync(data.Settings, [vm], "get", "PreferredModel", null);
+            Assert.Contains("auto:hydrafusion-max", choices);
+            foreach (var model in new[] { "auto:hydrafusion", "auto:hydrafusion-max", "auto" })
+            {
+                await SettingsTool.RunAsync(data.Settings, [vm], "set", "PreferredModel", model);
+                Assert.Equal(model, data.Settings.NewChatModel);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SettingsTool_ResetsToAUsableOwnModelAndDistinguishesCopilotAccounts()
     {
         using var session = HeadlessTestSession.Start();

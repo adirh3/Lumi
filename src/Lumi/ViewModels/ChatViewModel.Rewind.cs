@@ -54,7 +54,7 @@ public partial class ChatViewModel : IMessageEdit
         ClearEditFileRewind();
         // The edit is sent with the model the composer has for it: the edited message's own, unless another is
         // picked while editing (see OnSelectedModelChanged).
-        if (chat.CopilotSessionId is not { Length: > 0 } sessionId
+        if (chat.RuntimeSessionId is not { Length: > 0 } sessionId || !CapabilitiesFor(chat).CanRewind
             || !EditResumesSession(chat, SelectedModel))
         {
             return;
@@ -124,7 +124,8 @@ public partial class ChatViewModel : IMessageEdit
         // A release of the chat's session still in flight is waited out, as a resume would wait for it.
         await AwaitPendingSessionReleaseAsync(chat.Id, ct);
         ct.ThrowIfCancellationRequested();
-        switch (GetForkSessionHold(sessionId, out var live))
+        var service = _agentRuntimes.ForChat(chat).RequireService();
+        switch (GetForkSessionHold(service, sessionId, out var live))
         {
             case ForkSessionHold.Live:
                 return await PreviewAsync(live!, ct);
@@ -132,7 +133,7 @@ public partial class ChatViewModel : IMessageEdit
                 return null;
         }
 
-        var read = _copilotService.UseResumedSessionReadOnlyAsync(sessionId, PreviewAsync, ct);
+        var read = service.UseResumedSessionReadOnlyAsync(sessionId, PreviewAsync, ct);
         // The bare handle is released when the read ends. Tracked as a pending release, it keeps this
         // surface from resuming the chat's own session (a send, say) while the handle is still out.
         TrackPendingSessionRelease(chat.Id, read.ContinueWith(
@@ -142,9 +143,9 @@ public partial class ChatViewModel : IMessageEdit
             TaskScheduler.Default));
         return await read;
 
-        async Task<RewindFilesPreview?> PreviewAsync(CopilotSession session, CancellationToken token)
+        async Task<RewindFilesPreview?> PreviewAsync(IAgentSession session, CancellationToken token)
             => await FindSessionTurnAsync(session, userMessagesBefore, token) is { } turn
-                ? await SessionRewind.PreviewFilesAsync(session, turn, token)
+                ? await session.PreviewRewindAsync(turn, token)
                 : null;
     }
 
@@ -154,12 +155,9 @@ public partial class ChatViewModel : IMessageEdit
     /// session rebuild is already pending.
     /// </summary>
     private bool EditResumesSession(Chat chat, string? model)
-    {
-        var route = ResolveModelRouteForChat(model);
-        return !_pendingSessionInvalidations.Contains(chat.Id)
-            && !route.IsInvalidByok
-            && (!_dataStore.Data.Settings.UseBYOKOnly || route.IsByok);
-    }
+        => !_pendingSessionInvalidations.Contains(chat.Id)
+            && !ResolveModelRouteForChat(model).IsInvalidByok
+            && !IsModelBlockedByByokOnlyFlag(model);
 
     /// <summary>
     /// A model picked while editing is the one the edit is sent with. When it moves the edit into or out
@@ -194,7 +192,7 @@ public partial class ChatViewModel : IMessageEdit
     /// session don't line up (a session rebuilt from a replayed transcript, say).
     /// </summary>
     private static async Task<string?> FindSessionTurnAsync(
-        CopilotSession session, int userMessagesBefore, CancellationToken ct)
+        IAgentSession session, int userMessagesBefore, CancellationToken ct)
     {
         var events = await session.GetEventsAsync(ct);
         return PendingTurnRecoveryAnalyzer.SelectEditTruncationTarget(events, userMessagesBefore)?.Id.ToString();

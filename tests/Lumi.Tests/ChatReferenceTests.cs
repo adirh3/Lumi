@@ -122,11 +122,7 @@ public sealed class ChatReferenceTests
                 ReferencedChats = [new ChatReference { ChatId = Guid.NewGuid(), Title = "Trip plan" }]
             }
         };
-        var method = typeof(ChatViewModel).GetMethod(
-            "BuildSessionRecoveryReplayPrompt",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-
-        var replay = (string)method.Invoke(null, [retained, "next"])!;
+        var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(retained, "next");
 
         Assert.Contains("User: (with chats: \"Trip plan\") Which is cheaper?", replay);
     }

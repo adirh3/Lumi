@@ -14,7 +14,7 @@ Quick links: [AI accounts](#ai-accounts), [voice input](#voice-input),
 
 ## Features
 
-- **AI accounts** — GitHub Copilot is the default. Sign in with your ChatGPT Plus or Pro plan, or add OpenRouter, Poe, other supported plans, API credits, or local models in a few clicks; the Copilot agent runtime stays the same.
+- **AI accounts** — GitHub Copilot is the default. Use its agent with a ChatGPT Plus or Pro plan, OpenRouter, Poe, API credits or local models. Or connect Claude Code, Google Antigravity for Gemini, or another compatible agent to run chats with its own account.
 
 - **Streaming chat** — Real-time streamed responses with tool call visualization, reasoning display, and typing indicators
 - **Separate chat windows** — Open a chat in its own window from its title menu or the sidebar's right-click menu. Separate windows use the main window's glass chat surface and full header: title, context, running work, coding checkout and Workspace controls. An open browser follows the chat into its new window; one you closed stays closed. Rename, pin, tag and move the chat there; renaming and worktree-deletion choices stay in that window. Forking a chat or managing tags opens the main window.
@@ -178,6 +178,43 @@ endpoints by hand for what the guided setup doesn't ask: a base
 URL, wire API, a key from an environment variable, or per-model limits. **Use only your
 own accounts**, beside it, disables GitHub Copilot inference, including in chats
 that are already running. It doesn't sign you out of GitHub.
+
+**Claude** and **Gemini** run on their makers' own agents, Claude Code and Google
+Antigravity, with the plan you have there. Choose **Connect**: Lumi downloads the
+agent from its maker and opens its sign-in, and never sees your password. Its models
+then join the model picker for new chats, with Lumi's tools, skills and connectors. If
+Claude Code is already signed in on this computer, there is nothing to sign in to.
+**Add an AI account > More agents** lists dozens of others, and **Your own agent** takes
+any command that speaks the Agent Client Protocol (ACP).
+
+In regular chats, Claude Code reads your personal `CLAUDE.md`, rules and user settings.
+Your Claude rules can further restrict what it can do. Gemini picks up your personal
+`GEMINI.md` and `AGENTS.md`, rules and skills from `.gemini`. Both keep Lumi's
+approvals, connectors and sub-agent controls. Lumi doesn't turn on your personal
+startup hooks or import another CLI's chat history. Background AI features don't
+receive these personal instructions.
+
+If a project defines its own Antigravity connectors in `mcp_config.json` or a portable
+plugin's `mcp.json`, or imports plugins through `plugins.json`, Gemini can start
+connectors you didn't choose in Lumi.
+Lumi names the conflicting file instead of starting Gemini there. You can still use
+another agent in that folder. The same applies to project hooks in `hooks.json`:
+Gemini can run those scripts without checking your approval rules, even the
+rules that still apply in Full access.
+
+A chat stays on the agent it started with, and can't run in the sandbox there. My Lumi
+moves to another one with its next message, and takes its latest messages along.
+Claude and Gemini can also run [AI Features](#ai-features), without a second account.
+Choose a connected agent to update it, sign out, start new chats on it, or disconnect it.
+Its chats stay, and go on once you connect it again. For **Your own agent**, use the
+same program and arguments. If the agent can't reopen a conversation, Lumi gives it
+the earlier messages with your next one.
+
+External agents support **Stop** rather than **Pause**. If an agent can't take a
+message during a reply, the message waits in the queue. Queued messages keep the
+agent model and reasoning effort you chose when you sent them. You can also choose
+an agent as the default for new chats from **Chat defaults** on your phone.
+Switching a new draft to an agent without strategies keeps the draft and clears the strategy.
 
 You can ask a chat to delegate to an enabled model from any of your connected
 accounts. The parent keeps its selected model; the subagent can use another
@@ -393,7 +430,8 @@ The **Default model** in **Settings → AI Features** controls Lumi's own AI fea
 titles, suggestions and memory processing. An explicit choice takes precedence. **Auto** uses the cheapest
 usable Copilot model while GitHub is signed in, even if another account is the
 chat default. Without a GitHub sign-in, or with **Use only your own accounts**
-turned on, Auto uses the default external model. Stale or removed connections fail
+turned on, Auto uses your preferred API account model, or your default chat agent if you
+don't have one and the agent supports AI features. Stale or removed connections fail
 explicitly instead of sending context to GitHub; an explicit Copilot background
 choice is still blocked by **Use only your own accounts**. Existing Copilot and manual
 BYOK configurations remain editable under **AI accounts → Endpoints & models**.
@@ -834,10 +872,13 @@ usable model reports a comparable cost, Auto prefers the newest GPT Luna, then a
 marks the cost as unavailable rather than claiming a known price. A missing catalog/model produces
 an error, never a silent fallback to an expensive default.
 
-All helpers resolve through `CopilotService.BuildLightweightSessionConfigAsync` and
-`SessionConfigBuilder.BuildLightweight`, which picks the model chosen for the feature a session names
-(`LightweightSessionOptions.Feature`, saved in `UserSettings.AiFeatureModels`) or else the default
-model. One-shot sessions are disposed and deleted; suggestions
+You can choose **Claude** or **Gemini** as the default for all AI features, or just for
+one, such as Ask Lumi. These requests count toward your plan's limits. Each runs in a
+separate, temporary session without access to the chat's tools or working folder. Automatic
+memories and daily briefs get only the tools they need to read and update their data. Agents
+that can't enforce these restrictions stay available for chats but don't appear in these pickers.
+
+On Copilot and API accounts, one-shot sessions are disposed and deleted; suggestions
 keep one serialized, warm helper and use the SDK's transient no-tools query API. Each query carries
 its own instructions and bounded context (the reply's beginning and end, the request before it, the two
 exchanges before that, and in a project its name and your usual replies there) without adding a conversation turn, so
@@ -846,10 +887,10 @@ or its resolved model, provider, or capabilities changed. Auto re-evaluates the 
 existing five-minute refresh policy; Settings shows the current automatic model. Changes apply to
 the next helper request without interrupting current work or changing any chat's selected model.
 
-An explicit choice can be a Copilot model or a configured **BYOK** model. BYOK helpers use the
+**BYOK** helpers use the
 same endpoint, credential store, capability overrides, and per-model rate limiter as chats.
-**Use only your own accounts** (BYOK only) still blocks every non-BYOK inference request: choose a BYOK default model (or one for a feature) to
-run helpers in that mode. Auto does not guess private-provider prices or silently inherit the
+**Use only your own accounts** blocks Copilot inference, but allows your API accounts
+and supported agents. Auto does not guess private-provider prices or silently inherit the
 source chat's model, including for Share prompt.
 
 Actual chat turns, scheduled job/chat-event wakes, and orchestrated chats retain their chat or
@@ -1140,11 +1181,12 @@ access**, choose **No project** (text by default) or a project with a working fo
 **Create & copy key**. Save the value securely; Lumi keeps only its digest. Use a separate
 key for each integration.
 
-Each connection or key can start and continue only its own chats, using your configured
-model and account (normal usage charges apply). They appear in Lumi without switching your
-open chat. **Revoke** in Programmatic access stops that integration’s current requests and
-leaves its chats in Lumi. Without a key or a connected editor, the local HTTP listener stays
-closed. Phone pairing is independent.
+Each connection or key can start and continue only its own chats, on the default model for
+new chats (normal usage charges apply). If that is an agent's, only a shared project uses it,
+and only Claude or Gemini; other chats use your GitHub Copilot or model account's default.
+They appear in Lumi without switching your open chat. **Revoke** in Programmatic access stops
+that integration’s current requests and leaves its chats in Lumi. Without a key or a connected
+editor, the local HTTP listener stays closed. Phone pairing is independent.
 
 The client can select a Lumi agent and its linked skills. Project access also shares project
 instructions and enables coding tools. API chats start in **Ask first**, with the existing
@@ -1554,8 +1596,8 @@ again, even after switching chats or signing in again in the web app. A message 
 stays sent and leaves no copy. Editing is not offered for a message carrying files, a reply, comments or chat
 references added on the PC, or one with a strategy, which the phone's composer cannot take back
 whole. A message with a strategy has no **Steer now** either: it waits for the reply, as on the PC.
-**Steer now** also shows only while the chat is open on the PC, since the PC steers only the chat it
-shows. If the PC turns down a queued message
+**Steer now** also requires a chat open on the PC and an agent that can take messages
+during a reply. If the PC turns down a queued message
 (say, the chat was just paused), it returns to the composer ahead of anything you typed since,
 with its files. **Stop & send** interrupts the current work and sends the draft as a fresh turn.
 **Stop session** stops the work and keeps the draft; with no draft, the square in the composer

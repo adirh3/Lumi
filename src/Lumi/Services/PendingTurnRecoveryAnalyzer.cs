@@ -5,9 +5,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Copilot;
-using Lumi.Services;
 
-namespace Lumi.ViewModels;
+namespace Lumi.Services;
 
 internal sealed record RecoveredAssistantMessage(string Content, bool? IsProgress = null, string? ApiCallId = null);
 

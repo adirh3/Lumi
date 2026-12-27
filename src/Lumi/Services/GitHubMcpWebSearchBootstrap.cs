@@ -48,7 +48,7 @@ internal static class GitHubMcpWebSearchBootstrap
         return false;
     }
 
-    private static bool IsGitHubCopilotMcpUrl(string? url)
+    internal static bool IsGitHubCopilotMcpUrl(string? url)
     {
         return url is not null
             && (url.StartsWith(CopilotMcpUrlPrefix, StringComparison.OrdinalIgnoreCase)

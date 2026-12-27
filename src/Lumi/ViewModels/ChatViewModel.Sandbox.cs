@@ -108,7 +108,7 @@ public partial class ChatViewModel
     {
         var settings = _dataStore.Data.Settings;
         var host = SandboxPolicy.IsActive(settings, project, chat.SandboxDisabled)
-            ? await _copilotService.GetSandboxHostSupportAsync(ct)
+            ? await _agentRuntimes.ForChat(chat).RequireService().GetSandboxHostSupportAsync(ct)
             : null;
         var config = SandboxPolicy.Build(settings, project, chat, workingDirectory, readOnlyRoots, host);
         _sessionSandboxes[chat.Id] = new SessionSandbox(workingDirectory, readOnlyRoots, SandboxPolicy.Describe(config));
@@ -120,7 +120,7 @@ public partial class ChatViewModel
     internal async Task<bool> ApplySandboxPolicyAsync(Chat chat, bool reenable = false)
     {
         NotifySandboxPropertiesChanged();
-        if (!_sessionCache.TryGetValue(chat.Id, out var session) || !_sessionSandboxes.TryGetValue(chat.Id, out var built))
+        if (CachedSession(chat.Id) is not { Capabilities.HasSandbox: true } session || !_sessionSandboxes.TryGetValue(chat.Id, out var built))
             return true;
 
         var project = ApprovalProject(chat);
@@ -130,7 +130,7 @@ public partial class ChatViewModel
         if (config is not null && _sessionMcpPlans.TryGetValue(chat.Id, out var plan) && plan.UsesProxy)
         {
             InvalidateSessionConfiguration(chat);
-            if (!_sessionCache.TryGetValue(chat.Id, out session))
+            if (!ReferenceEquals(CachedSession(chat.Id), session))
                 return true;
             // It is still working and starts again once its turn ends; until then its connectors are cut off.
             ReleaseMcpProxyLease(chat.Id, session);
@@ -150,32 +150,32 @@ public partial class ChatViewModel
         {
             Trace.TraceWarning("[Sandbox] Live update failed for chat {0}: {1}", chat.Id, error.Message);
             // The next turn starts the session again with the policy instead.
-            if (_sessionCache.TryGetValue(chat.Id, out var current) && ReferenceEquals(current, session))
+            if (ReferenceEquals(CachedSession(chat.Id), session))
                 ReleaseSessionResources(chat.Id, cancelActiveRequest: false);
             return false;
         }
     }
 
-    internal static async Task ApplyNativeSandboxPolicyAsync(CopilotSession session, SandboxConfig? config,
+    internal static async Task ApplyNativeSandboxPolicyAsync(IAgentSession session, SandboxConfig? config,
         SandboxConfigSource source, bool reenable, CancellationToken ct = default)
     {
         if (reenable && config is { Enabled: true })
         {
             // Policy refreshes now preserve an explicit session opt-out; turning the sandbox back on clears it.
-            var state = await session.Rpc.Sandbox.ResetSessionChoicesAsync(config, source, ct);
+            var state = await session.ResetSandboxAsync(config, source, ct);
             if (!state.DisabledForSession && !state.AutoApproveBypass
                 && state.Config.ValueKind == JsonValueKind.Object
                 && state.Config.TryGetProperty("enabled", out var enabled)
                 && enabled.ValueKind == JsonValueKind.True)
                 return;
         }
-        else if ((await session.Rpc.Options.UpdateAsync(
-                     permissions: new SessionUpdatePermissionOptions
+        else if (await session.UpdateSandboxAsync(
+                     new SessionUpdatePermissionOptions
                      {
                          Sandbox = config ?? new SandboxConfig { Enabled = false },
                          SandboxSource = source
                      },
-                     cancellationToken: ct)).Success)
+                     ct))
         {
             return;
         }
@@ -188,7 +188,7 @@ public partial class ChatViewModel
     /// no live session to reach. False when it couldn't take them and was released.
     /// </summary>
     private async Task<bool> CatchUpSessionSandboxAsync(Chat chat)
-        => await ApplySandboxPolicyAsync(chat) && _sessionCache.ContainsKey(chat.Id);
+        => await ApplySandboxPolicyAsync(chat) && CachedSession(chat.Id) is not null;
 
     /// <summary>
     /// Saves what a person allowed past the sandbox. A folder is kept for the chat or its project, so
@@ -223,5 +223,5 @@ public partial class ChatViewModel
 
     private SandboxConfig? BuildLiveSandbox(Chat chat, SessionSandbox built)
         => SandboxPolicy.Build(_dataStore.Data.Settings, ApprovalProject(chat), chat, built.WorkingDirectory, built.ReadOnlyRoots,
-            _copilotService.KnownSandboxHostSupport);
+            _agentRuntimes.ForChat(chat).RequireService().KnownSandboxHostSupport);
 }

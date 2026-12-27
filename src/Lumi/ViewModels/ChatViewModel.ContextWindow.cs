@@ -104,7 +104,7 @@ public partial class ChatViewModel : IContextWindow
 
     public bool CanRefreshContextDetails
         => CurrentChat is { } chat
-           && !string.IsNullOrWhiteSpace(chat.CopilotSessionId)
+           && CapabilitiesFor(chat).HasContextManagement && !string.IsNullOrWhiteSpace(chat.RuntimeSessionId)
            && !HasPendingSessionRefresh(CurrentChat.Id)
            && !IsBusy
            && !IsContextDetailsLoading
@@ -114,7 +114,7 @@ public partial class ChatViewModel : IContextWindow
     public bool CanCompactContext
         => CurrentChat is { } chat
            && !chat.IsPaused
-           && !string.IsNullOrWhiteSpace(chat.CopilotSessionId)
+           && CapabilitiesFor(chat).HasContextManagement && !string.IsNullOrWhiteSpace(chat.RuntimeSessionId)
            && !HasPendingSessionRefresh(CurrentChat.Id)
            && HasContextUsage
            && !IsBusy
@@ -149,7 +149,7 @@ public partial class ChatViewModel : IContextWindow
         _manualContextCompactionStopRequested = false;
         var chatId = chat.Id;
         var runtime = GetOrCreateRuntimeState(chatId);
-        CopilotSession? session = null;
+        IAgentSession? session = null;
         var compactionRequested = false;
         var terminationConfirmed = false;
 
@@ -173,14 +173,7 @@ public partial class ChatViewModel : IContextWindow
                 ApplyDisplayedRuntimeState(runtime);
 
             compactionRequested = true;
-#pragma warning disable GHCP001
-            var result = await session.Rpc.History.CompactAsync(
-                new SessionHistoryCompactRequest
-                {
-                    Trigger = SessionHistoryCompactRequestTrigger.Manual
-                },
-                cancellationToken: operationCts.Token);
-#pragma warning restore GHCP001
+            var result = await session.CompactAsync(operationCts.Token);
 
             terminationConfirmed = true;
             if (CurrentChat?.Id == chatId)
@@ -299,7 +292,7 @@ public partial class ChatViewModel : IContextWindow
         }
         else
         {
-            var terminationConfirmed = _sessionCache.TryGetValue(chat.Id, out var session)
+            var terminationConfirmed = CachedSession(chat.Id) is { } session
                 && await TryAbortManualCompactionAsync(session);
             if (terminationConfirmed)
             {
@@ -330,7 +323,7 @@ public partial class ChatViewModel : IContextWindow
         return true;
     }
 
-    private static async Task<bool> TryAbortManualCompactionAsync(CopilotSession? session)
+    private static async Task<bool> TryAbortManualCompactionAsync(IAgentSession? session)
     {
         if (session is null)
             return false;
@@ -339,7 +332,7 @@ public partial class ChatViewModel : IContextWindow
         try
         {
 #pragma warning disable GHCP001
-            await session.Rpc.History.AbortManualCompactionAsync(abortCts.Token);
+            await session.AbortCompactionAsync(abortCts.Token);
 #pragma warning restore GHCP001
             // A successful no-op also confirms that no manual compaction remains in flight.
             return true;
@@ -370,7 +363,7 @@ public partial class ChatViewModel : IContextWindow
             return;
 
         SeedContextIdentity(chat);
-        if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+        if (!CapabilitiesFor(chat).HasContextManagement || string.IsNullOrWhiteSpace(chat.RuntimeSessionId))
             return;
         if (HasPendingSessionRefresh(chat.Id))
             return;
@@ -460,16 +453,17 @@ public partial class ChatViewModel : IContextWindow
     }
 
     /// <summary>The chat's session without starting a turn: the live one, or its saved session resumed (never a new one).</summary>
-    private async Task<CopilotSession?> GetOrResumeSessionAsync(Chat chat, CancellationToken cancellationToken)
+    private async Task<IAgentSession?> GetOrResumeSessionAsync(Chat chat, CancellationToken cancellationToken)
     {
-        if (!_copilotService.IsConnected)
-            await _copilotService.ConnectAsync(cancellationToken);
+        var service = _agentRuntimes.ForChat(chat).RequireService();
+        if (!service.IsConnected)
+            await service.ConnectAsync(cancellationToken);
 
         var cachedSession = await TryGetReusableCachedSessionAsync(chat, cancellationToken);
         if (cachedSession is not null)
             return cachedSession;
 
-        if (string.IsNullOrWhiteSpace(chat.CopilotSessionId))
+        if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId))
             return null;
 
         var runtime = GetOrCreateRuntimeState(chat.Id);
@@ -478,9 +472,7 @@ public partial class ChatViewModel : IContextWindow
         try
         {
             var ready = await EnsureSessionAsync(chat, cancellationToken, allowCreateFallback: false);
-            return ready && _sessionCache.TryGetValue(chat.Id, out var resumedSession)
-                ? resumedSession
-                : null;
+            return ready ? CachedSession(chat.Id) : null;
         }
         finally
         {
@@ -495,7 +487,7 @@ public partial class ChatViewModel : IContextWindow
 
     private async Task LoadContextDetailsFromSessionAsync(
         Chat chat,
-        CopilotSession session,
+        IAgentSession session,
         CancellationToken cancellationToken,
         bool preserveActionStatus,
         long detailsGeneration = -1)
@@ -520,13 +512,9 @@ public partial class ChatViewModel : IContextWindow
             : CopilotModelCatalog.GetWireModelId(modelId);
         MetadataRecomputeContextTokensResult? recomputed = null;
         if (!string.IsNullOrWhiteSpace(wireModelId))
-            recomputed = await session.Rpc.Metadata.RecomputeContextTokensAsync(wireModelId, cancellationToken);
+            recomputed = await session.RecomputeContextTokensAsync(wireModelId, cancellationToken);
 
-        var contextInfoResult = await session.Rpc.Metadata.ContextInfoAsync(
-            promptTokenLimit: requestedPromptTokenLimit,
-            outputTokenLimit: 0,
-            selectedModel: wireModelId,
-            cancellationToken: cancellationToken);
+        var contextInfoResult = await session.GetContextInfoAsync(requestedPromptTokenLimit, wireModelId, cancellationToken);
 #pragma warning restore GHCP001
 
         var currentModelId = runtime.ActiveModelId;

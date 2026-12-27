@@ -35,6 +35,9 @@ public sealed class CapabilityCatalog : IDisposable
         _externalProviders = [.. externalProviders];
     }
 
+    internal static CapabilityCatalog ForChats(DataStore dataStore, CopilotService? copilotService)
+        => copilotService is null ? new(new LumiCapabilityProvider(dataStore)) : CreateDefault(dataStore, copilotService);
+
     public static CapabilityCatalog CreateDefault(DataStore dataStore, CopilotService copilotService)
     {
         ArgumentNullException.ThrowIfNull(dataStore);
@@ -115,6 +118,13 @@ public sealed class CapabilityCatalog : IDisposable
             _ = CompleteLoadAsync(query, pending!);
 
         await pending!.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        // A reset meanwhile discarded the result, which the caller is about to read.
+        bool discarded;
+        lock (_sync)
+            discarded = !_isDisposed && pending.Generation != _generation;
+        if (discarded)
+            await LoadAsync(query, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

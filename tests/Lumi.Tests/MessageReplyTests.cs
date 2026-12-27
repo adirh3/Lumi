@@ -145,11 +145,7 @@ public sealed class MessageReplyTests
                 ReplyTo = new MessageReply { Quote = "step two", IsSelection = true }
             }
         };
-        var method = typeof(ChatViewModel).GetMethod(
-            "BuildSessionRecoveryReplayPrompt",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-
-        var replay = (string)method.Invoke(null, [retained, "next"])!;
+        var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(retained, "next");
 
         Assert.Contains("User: (replying to: \"step two\") Why step two?", replay);
     }

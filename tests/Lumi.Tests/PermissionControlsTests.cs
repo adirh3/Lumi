@@ -128,9 +128,9 @@ public sealed class PermissionControlsTests
         Assert.Equal(PermissionMode.Manual, ApprovalPolicy.ToNativeMode(ApprovalMode.AskFirst));
 
         // With only your own accounts, no Copilot reviewer: Auto-review asks, the others are unchanged.
-        Assert.Equal(PermissionMode.Manual, ApprovalPolicy.ToNativeMode(ApprovalMode.AutoReview, ownAccountsOnly: true));
-        Assert.Equal(PermissionMode.AllowAll, ApprovalPolicy.ToNativeMode(ApprovalMode.FullAccess, ownAccountsOnly: true));
-        Assert.Equal(PermissionMode.Manual, ApprovalPolicy.ToNativeMode(ApprovalMode.AskFirst, ownAccountsOnly: true));
+        Assert.Equal(PermissionMode.Manual, ApprovalPolicy.ToNativeMode(ApprovalMode.AutoReview, withoutReviewer: true));
+        Assert.Equal(PermissionMode.AllowAll, ApprovalPolicy.ToNativeMode(ApprovalMode.FullAccess, withoutReviewer: true));
+        Assert.Equal(PermissionMode.Manual, ApprovalPolicy.ToNativeMode(ApprovalMode.AskFirst, withoutReviewer: true));
     }
 
     [Fact]

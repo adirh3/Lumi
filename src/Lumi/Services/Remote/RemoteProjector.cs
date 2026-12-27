@@ -74,7 +74,7 @@ internal static class RemoteProjector
     {
         var activeChat = main.ChatVM.CurrentChat;
         var settings = BuildSettings(dataStore, models, main.ChatVM, includeNewChat: !scoped);
-        settings.DefaultModelChoices = [.. main.SettingsVM.AvailableModels];
+        settings.DefaultModelChoices = [.. main.SettingsVM.AvailableDefaultModels];
         return new RemoteSnapshot
         {
             Capabilities = ServerCapabilities(dataStore),
@@ -391,6 +391,7 @@ internal static class RemoteProjector
             IsInviteDismissed = settings.InviteDismissed,
             ChatId = chatId,
             Model = settings.Model,
+            DefaultModel = store.Data.Settings.NewChatModel,
             Profile = BuildCompanionProfile(),
             Photo = MyLumiProfile.Current.RemoteThumbnail,
         };
@@ -599,8 +600,9 @@ internal static class RemoteProjector
             ReplyAwaitsInput = chat.ReplyAwaitsInput,
             IsSessionActive = chat.IsSessionActive || chat.IsRunning
                               || isActive && (chatVm.IsSessionActive || chatVm.IsBusy || chatVm.IsStreaming),
+            RuntimeCanPause = isBusy || chat.IsSessionActive ? chat.RuntimeCanPause : null,
             SupportsQueuedSends = true,
-            QueuedMessages = BuildQueuedMessages(chatVm.GetWaitingSends(chatId), canSteer: isActive),
+            QueuedMessages = BuildQueuedMessages(chatVm.GetWaitingSends(chatId), canSteer: isActive && chatVm.SelectedCapabilities.CanSteer),
             Approvals = RemoteApprovals.Project(chatVm.GetPermissionRequests(chatId)),
             HasUnreadMessages = chat.HasUnreadMessages,
             StatusText = isActive ? chatVm.StatusText : null,
@@ -707,8 +709,7 @@ internal static class RemoteProjector
     /// <summary>
     /// The chat's queued messages as the phone lists them, oldest first. A message sent from a phone
     /// carries its files in its text, so they are counted from there and left out of the line shown.
-    /// <paramref name="canSteer"/> says the window holding the queue shows the chat, the only chat
-    /// the PC steers a queued message into.
+    /// <paramref name="canSteer"/> says the owning surface shows this chat and its agent can take a steer.
     /// </summary>
     internal static List<RemoteQueuedMessage>? BuildQueuedMessages(IReadOnlyList<ChatMessage>? queued, bool canSteer)
     {
@@ -1030,7 +1031,7 @@ internal static class RemoteProjector
             UserName = settings.UserName ?? "",
             NewChat = includeNewChat && chatVm is not null ? BuildNewChatExperience(dataStore, chatVm) : null,
             IsDarkTheme = settings.IsDarkTheme,
-            PreferredModel = settings.PreferredModel,
+            PreferredModel = settings.NewChatModel,
             ReasoningEffort = settings.ReasoningEffort,
             SendWithEnter = settings.SendWithEnter,
             ShowToolCalls = settings.ShowToolCalls,
@@ -1040,7 +1041,11 @@ internal static class RemoteProjector
             SuggestFollowUps = settings.SuggestFollowUps,
             UseByokOnly = settings.UseBYOKOnly,
             AvailableModels = models.ToList(),
+            // An agent lists its models only once asked, so what was picked before that is named here too: its chats' own
+            // models, and the agent itself.
             ModelDisplayNames = models
+                .Union(models.Where(AgentRuntimeRegistry.IsAgentModel).Select(static model => AgentRuntimeRegistry.Prefix + AgentRuntimeRegistry.RuntimeId(model)))
+                .Union(dataStore.Data.Chats.Select(chat => chat.LastModelUsed).OfType<string>().Where(AgentRuntimeRegistry.IsAgentModel))
                 .Select(model => $"{model}={ChatViewModel.FormatModelDisplay(model) ?? model}")
                 .ToList(),
             ModelReasoningEfforts = BuildReasoningEffortMap(models, chatVm),
@@ -1054,7 +1059,7 @@ internal static class RemoteProjector
                 ? []
                 : models.Select(model =>
                 {
-                    var effort = chatVm.NormalizeReasoningEffortFor(model, settings.ReasoningEffort);
+                    var effort = chatVm.DefaultReasoningEffortFor(model);
                     var tier = chatVm.NormalizeContextWindowTierFor(model, settings.ContextWindowTier);
                     return new RemoteModelDefaults
                     {
@@ -1082,7 +1087,7 @@ internal static class RemoteProjector
             SelectionAliases = option.SelectionAliases.ToList(),
             DisplayName = BoundOptional(option.DisplayName, RemoteProtocol.MobileMetadataTextLimit),
             ProviderName = BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit),
-            Account = ByokConfigHelper.IsByokModel(option.Id)
+            Account = ByokConfigHelper.IsByokModel(option.Id) || AgentRuntimeRegistry.IsAgentModel(option.Id)
                 || (CopilotAccountSelection.IsQualified(option.Id)
                     && !string.Equals(option.ProviderName, Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal))
                 ? BoundOptional(option.ProviderName, RemoteProtocol.MobileMetadataTextLimit)
@@ -3226,6 +3231,7 @@ internal static class RemoteProjector
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
             ReplyAwaitsInput = transcript.Status.ReplyAwaitsInput,
             IsSessionActive = transcript.Status.IsSessionActive,
+            RuntimeCanPause = transcript.Status.RuntimeCanPause,
             Continuation = transcript.Status.Continuation,
             Running = transcript.Status.Running,
             SupportsQueuedSends = transcript.Status.SupportsQueuedSends,
@@ -3560,6 +3566,7 @@ internal static class RemoteProjector
             IsAwaitingInput = status.IsAwaitingInput,
             ReplyAwaitsInput = status.ReplyAwaitsInput,
             IsSessionActive = status.IsSessionActive,
+            RuntimeCanPause = status.RuntimeCanPause,
             Continuation = status.Continuation,
             ContinuationDetail = BoundOptional(status.ContinuationDetail, RemoteProtocol.MobileStatusTextLimit),
             Running = status.Running,

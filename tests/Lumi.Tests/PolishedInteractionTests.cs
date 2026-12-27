@@ -180,7 +180,7 @@ public sealed class PolishedInteractionTests
         ((Dictionary<Guid, ChatRuntimeState>)typeof(ChatViewModel)
             .GetField("_runtimeStates", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(vm)!)[chat.Id] =
             new ChatRuntimeState { Chat = chat, IsBusy = true, InteractionReceiptMessageId = action.Id };
-        typeof(ChatViewModel).GetMethod("ResetAfterCopilotReconnect", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(vm, null);
+        vm.ResetAfterReconnect(TestCopilot.Shared);
         Assert.Equal("Stopped", action.InteractionReceipt!.Status);
         Assert.Equal(InteractionHistory.InterruptedReceiptError, action.InteractionReceipt.Error);
         return Task.CompletedTask;

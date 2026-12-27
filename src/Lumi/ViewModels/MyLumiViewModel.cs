@@ -461,14 +461,15 @@ public sealed partial class MyLumiViewModel : ObservableObject, ICompanionSetup,
     private bool UpdateModel(Chat chat)
     {
         var settings = _dataStore.Data.Settings;
-        var model = string.IsNullOrWhiteSpace(settings.MyLumi.Model) ? settings.PreferredModel : settings.MyLumi.Model;
-        if (string.IsNullOrWhiteSpace(model))
-            model = null;
+        var model = string.IsNullOrWhiteSpace(settings.MyLumiModel) ? null : settings.MyLumiModel;
         if (string.Equals(chat.LastModelUsed, model, StringComparison.Ordinal))
             return false;
 
         chat.LastModelUsed = model;
         chat.LastReasoningEffortUsed = settings.MyLumi.ReasoningEffort;
+        // Another agent hasn't heard either what the user's other chats are about.
+        if (AgentRuntimeRegistry.Moves(chat))
+            settings.MyLumi.LastDigestAt = null;
         _dataStore.MarkChatChanged(chat);
         _applyToSurfaces(surface => surface.ApplyCompanionModel(chat));
         return true;
@@ -545,7 +546,7 @@ public sealed partial class MyLumiViewModel : ObservableObject, ICompanionSetup,
             {
                 IsCompanion = true,
                 Title = Profile.DisplayName,
-                LastModelUsed = string.IsNullOrWhiteSpace(settings.MyLumi.Model) ? settings.PreferredModel : settings.MyLumi.Model,
+                LastModelUsed = settings.MyLumiModel,
                 LastReasoningEffortUsed = settings.MyLumi.ReasoningEffort,
             };
             _dataStore.Data.Chats.Add(chat);
