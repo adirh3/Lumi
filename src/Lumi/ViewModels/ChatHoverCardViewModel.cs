@@ -65,7 +65,7 @@ public sealed partial class ChatHoverCardViewModel : ObservableObject
     public int CalloutMaxLines => HasQuickAnswers ? 0 : 3;
 
     public bool ShowsPause => State is ChatListState.Working or ChatListState.Background;
-    public bool ShowsResume => State == ChatListState.Paused;
+    public bool ShowsResume => State == ChatListState.Paused && _main.CanToggleChatPause(Chat);
     public bool ShowsMarkRead => State is ChatListState.Unread or ChatListState.ReplyNeedsInput;
     public bool ShowsMarkUnread => State == ChatListState.Idle;
     public bool ShowsNewWindow => State != ChatListState.ReplyNeedsInput;

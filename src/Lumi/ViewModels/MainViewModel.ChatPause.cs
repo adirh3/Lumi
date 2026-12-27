@@ -134,7 +134,10 @@ public partial class MainViewModel
         return true;
     }
 
-    [RelayCommand]
+    internal bool CanToggleChatPause(Chat? chat) =>
+        (chat ?? ChatVM.CurrentChat) is { } target && (!target.IsPaused || ChatVM.CanResumeIndividually(target));
+
+    [RelayCommand(CanExecute = nameof(CanToggleChatPause))]
     private async Task ToggleChatPause(Chat? chat)
     {
         if ((chat ?? ChatVM.CurrentChat) is { } target)
@@ -151,7 +154,7 @@ public partial class MainViewModel
 
     internal async Task<string?> SetAllChatsPausedAsync(bool paused)
     {
-        var targets = _dataStore.Data.Chats.Where(chat => paused ? chat.CanPause : chat.IsPaused).ToArray();
+        var targets = _dataStore.Data.Chats.Where(chat => paused ? chat.CanPause : chat.IsPaused && CanToggleChatPause(chat)).ToArray();
         var results = await Task.WhenAll(targets.Select(chat => _chatSessionStore.SetChatPausedAsync(chat, paused)));
         for (var i = 0; i < results.Length; i++)
             if (results[i] is { } error)
@@ -185,6 +188,7 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(ChatActivitySummary));
         OnPropertyChanged(nameof(NotificationTooltipText));
         OnPropertyChanged(nameof(IsNotificationInboxEmpty));
+        ToggleChatPauseCommand.NotifyCanExecuteChanged();
         PauseAllChatsCommand.NotifyCanExecuteChanged();
         ResumeAllChatsCommand.NotifyCanExecuteChanged();
     }

@@ -169,12 +169,14 @@ public partial class ChatViewModel : IContinuation
     /// <summary>What is particular about this pause: the step a resume is at, or why the last change failed.</summary>
     private string? PauseStatusDetail => CurrentChat is { } chat ? DescribeContinuation(chat).Detail : null;
 
+    // While the team is held, its Factory page owns Resume, not the worker's sidebar or pause bar.
+    internal bool CanResumeIndividually(Chat chat) => FactoryService?.IsWorkerOnHold(chat) != true;
+
     /// <summary>How a chat whose work is held or broke off stands, for its bar here and on another device.</summary>
     internal (RemoteContinuation State, string? Detail) DescribeContinuation(Chat chat)
     {
         _runtimeStates.TryGetValue(chat.Id, out var runtime);
-        // While the team is held, its Factory page owns Resume, not each worker's local pause bar.
-        if (runtime?.IsSwitchingModel == true || FactoryService?.IsWorkerOnHold(chat) == true)
+        if (runtime?.IsSwitchingModel == true || !CanResumeIndividually(chat))
             return default;
         if (runtime?.IsResuming == true)
             return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
@@ -326,6 +328,8 @@ public partial class ChatViewModel : IContinuation
         var resumeInterrupted = reservation is not null;
         if (resumeInterrupted ? !CanResumeInterruptedTurn(chat) : chat.IsPaused == paused)
             return null;
+        if (!paused && !CanResumeIndividually(chat))
+            return PauseError = Loc.Factory_ResumeTeam;
 
         PauseError = null;
         var continuationStarted = false;

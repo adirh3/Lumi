@@ -124,6 +124,30 @@ public sealed class FactoryTests : IDisposable
 
     // ── The team ──
 
+    [Fact]
+    public Task Sidebar_ResumesAPausedTeamThroughItsManager() => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory("Matching");
+        var worker = team[0];
+        using var env = new Env(manager, team);
+        using var main = new MainViewModel(env.Store, TestCopilot.Shared, new UpdateService(),
+            chatSurfaceRegistry: env.Registry, chatSessionStore: env.Sessions, startBackgroundJobs: false);
+
+        worker.IsPaused = true;
+        Assert.True(main.ToggleChatPauseCommand.CanExecute(worker));
+        manager.IsPaused = true;
+        Assert.False(main.ToggleChatPauseCommand.CanExecute(worker));
+        Assert.True(main.ToggleChatPauseCommand.CanExecute(manager));
+        var card = new ChatHoverCardViewModel(main, worker);
+        card.Refresh(null, false, null);
+        Assert.False(card.ShowsResume);
+
+        await main.ResumeAllChatsCommand.ExecuteAsync(null);
+        Assert.Null(main.BulkChatPauseError);
+        Assert.False(manager.IsPaused);
+        Assert.False(worker.IsPaused);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

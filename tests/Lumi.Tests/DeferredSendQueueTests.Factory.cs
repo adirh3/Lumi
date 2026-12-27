@@ -639,6 +639,26 @@ public sealed partial class DeferredSendQueueTests
     });
 
     [Fact]
+    public Task FactoryPause_AWorkerCannotResumeItsTurnWhileTheTeamIsPaused() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var worker = await team.OpenAsync("Matching");
+        var factory = worker.Host.ViewModel.FactoryService!;
+        worker.BeginTurn();
+        Assert.Null(await factory.SetPausedAsync(team.Lead.Chat, true));
+        Assert.True(worker.Chat.PauseNeedsContinuation);
+
+        // The sidebar and a phone can ask to resume a chat without going through its pause bar.
+        Assert.Equal(Loc.Factory_ResumeTeam, await team.ResumeAsync(worker.Chat));
+        Assert.Equal(0, worker.Rpc.EmptyBatchCount);
+        Assert.True(worker.Chat.IsPaused);
+        Assert.True(team.Lead.Chat.IsPaused);
+
+        Assert.Null(await team.ResumeAsync(team.Lead.Chat));
+        Assert.False(worker.Chat.IsPaused);
+        Assert.Equal(1, worker.Rpc.EmptyBatchCount);
+    });
+
+    [Fact]
     public Task FactoryPause_HoldsUpdates_AndCancelDropsThemWithTheWorkersItPaused() => WithFactoryAsync(["Matching", "Safety"], async team =>
     {
         var lead = team.Lead;
@@ -765,6 +785,8 @@ public sealed partial class DeferredSendQueueTests
 
         public Task<string> TellManagerAsync(string worker, string message) => sessions.Factory.ManageTeamAsync(
             this[worker], "queue", "manager", message);
+
+        public Task<string?> ResumeAsync(Chat chat) => sessions.SetChatPausedAsync(chat, false);
 
         public void Dispose()
         {

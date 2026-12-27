@@ -1411,6 +1411,7 @@
   "Factory_Title": "Factory",
   "Factory_Strategy": "채팅 팀과 함께 큰 목표를 이룹니다",
   "Factory_RequiresPause": "Factory를 사용하려면 일시 중지를 지원하는 모델을 선택하세요.",
+  "Factory_ResumeTeam": "이 채팅을 계속하려면 Factory를 다시 시작하세요.",
   "Factory_Unavailable": "Factory는 전용 채팅에서 시작합니다. 새 채팅을 열거나 아직 Factory를 관리하지 않는 최상위 채팅을 사용하세요.",
   "Factory_Goal": "목표",
   "Factory_Manager": "관리자",
