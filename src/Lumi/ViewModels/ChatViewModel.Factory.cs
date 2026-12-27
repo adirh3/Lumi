@@ -87,8 +87,7 @@ public partial class ChatViewModel
     // Preparing a new worker's checkout can outlast a Pause. Hold its assignment like any other paused send.
     private bool HoldPausedAssignment(Chat chat, ChatMessage message)
     {
-        if (message.SenderChatId is null || !_dataStore.IsFactoryWorker(chat) || FactoryService?.Manager(chat) is not { IsPaused: true }
-            || FactoryService.SenderOf(chat, message) is null)
+        if (FactoryService?.ShouldHoldAssignment(chat, message) != true)
             return false;
 
         SetChatPaused(chat, true);

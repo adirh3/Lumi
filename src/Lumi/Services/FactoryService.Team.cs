@@ -23,6 +23,8 @@ internal sealed partial class FactoryService : IDisposable
 
     private readonly ChatSessionStore _sessions;
     private readonly CancellationTokenSource _lifetime = new();
+    // Only until create hands off the first assignment. Cancel can arrive while a checkout is being prepared.
+    private readonly Dictionary<Guid, bool> _cancelledStarts = [];
     // Workers whose last report still covers their changes this turn.
     private readonly HashSet<Guid> _reported = [];
     // Plan writes run on the UI thread; parallel SDK callbacks must be able to take the notices without waiting for it.
@@ -145,19 +147,30 @@ internal sealed partial class FactoryService : IDisposable
         // Without an initial message the manager can assign work before starting the chat.
         Chat? worker = null;
         var started = false;
-        var report = await _sessions.OrchestrationService.ManageChatsAsync("create", title: title, message: message, agent: agent,
-            instructions: instructions, skills: skills, model: model, reasoningEffort: reasoningEffort, worktree: worktree, sourceChatId: manager.Id,
-            onTurnStarted: (_, _) => started = true, subChat: true,
-            prepare: chat =>
-            {
-                worker = chat;
-                chat.ApprovalMode = manager.ApprovalMode;
-                var plan = _store.GetFactory(manager)!;
-                _store.SetFactory(manager, plan with { WorkerIds = [.. plan.WorkerIds, chat.Id] });
-            });
+        var hasAssignment = !string.IsNullOrWhiteSpace(message);
+        string report;
+        try
+        {
+            report = await _sessions.OrchestrationService.ManageChatsAsync("create", title: title, message: message, agent: agent,
+                instructions: instructions, skills: skills, model: model, reasoningEffort: reasoningEffort, worktree: worktree, sourceChatId: manager.Id,
+                onTurnStarted: (_, _) => started = true, subChat: true, prepare: chat =>
+                {
+                    worker = chat;
+                    if (hasAssignment)
+                        _cancelledStarts[chat.Id] = false;
+                    chat.ApprovalMode = manager.ApprovalMode;
+                    var plan = _store.GetFactory(manager)!;
+                    _store.SetFactory(manager, plan with { WorkerIds = [.. plan.WorkerIds, chat.Id] });
+                });
+        }
+        finally
+        {
+            if (worker is not null)
+                _cancelledStarts.Remove(worker.Id);
+        }
         if (worker is null)
             return report;
-        if (!string.IsNullOrWhiteSpace(message) && !started
+        if (hasAssignment && !started
             && !worker.Messages.Exists(m => m.IsPendingPausedSend && m.SenderChatId == manager.Id))
         {
             await LeaveAsync(worker);
@@ -201,7 +214,12 @@ internal sealed partial class FactoryService : IDisposable
     /// <summary>Ends what the workers of a paused Factory were doing, instead of resuming it.</summary>
     public async Task<string?> CancelPausedWorkersAsync(Chat manager)
     {
-        foreach (var worker in Workers(manager).Where(static worker => worker.IsPaused).ToList())
+        var team = Workers(manager).ToList();
+        foreach (var worker in team)
+            if (_cancelledStarts.ContainsKey(worker.Id))
+                _cancelledStarts[worker.Id] = true;
+
+        foreach (var worker in team.Where(static worker => worker.IsPaused))
         {
             var surface = await _sessions.AcquireChatAsync(worker);
             try
@@ -215,6 +233,15 @@ internal sealed partial class FactoryService : IDisposable
             }
         }
         return null;
+    }
+
+    public bool ShouldHoldAssignment(Chat chat, ChatMessage message)
+    {
+        if (message.SenderChatId is null || !_store.IsFactoryWorker(chat) || SenderOf(chat, message) is null)
+            return false;
+        if (_cancelledStarts.GetValueOrDefault(chat.Id))
+            throw new OperationCanceledException("The Factory cancelled this assignment.");
+        return Manager(chat)?.IsPaused == true;
     }
 
     private void WorkerChangedPlan(Chat manager, Chat worker)

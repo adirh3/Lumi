@@ -298,6 +298,43 @@ public sealed partial class DeferredSendQueueTests
     }, () => new AbortRpc { FirstSendReply = Task.FromException(new InvalidOperationException("Copilot could not take the message.")) });
 
     [Fact]
+    public async Task FactoryQueue_ThePhoneKeepsItsTurnWhileItsReceiptIsBeingSaved()
+    {
+        using var storage = new ChatStore(Path.Combine(TestProfile.Root, $"factory-phone-{Guid.NewGuid():N}.db"));
+        await WithFactoryAsync(["Matching"], async team =>
+        {
+            var lead = team.Lead;
+            lead.BeginTurn();
+            await team.TellManagerAsync("Matching", "Found 12 copies");
+            lead.Host.MarkRuntimeTerminal();
+            await lead.Host.DataStore.SaveChatAsync(lead.Chat);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = storage.Writer.Enqueue(null, (_, _) => release.Task.Wait(FactoryTimeout));
+            var phone = lead.Host.ViewModel.SendExternalMessageAsync(lead.Chat, "How long?", "Lumi Mobile",
+                remoteDeviceId: "phone", remoteRequestId: "receipt");
+            try
+            {
+                Assert.Equal("receipt", lead.Chat.LastRemoteRequestId);
+                Assert.False(phone.IsCompleted);
+                // The drain already posted by the preceding reply reaches the UI thread during the write.
+                await lead.Host.DrainAsync();
+                Assert.Empty(lead.Rpc.SentMessages);
+            }
+            finally
+            {
+                release.TrySetResult();
+                await held;
+                await phone;
+            }
+
+            Assert.Contains("How long?", Assert.Single(lead.Rpc.SentMessages).GetProperty("prompt").GetString());
+            lead.Answer("Almost done.");
+            await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+            Assert.Contains("Found 12 copies", lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
+        }, storage: storage);
+    }
+
+    [Fact]
     public Task FactoryQueue_AFailedUserFollowUpDoesNotStrandTheBatchBeingSubmitted()
     {
         var reply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -461,33 +498,58 @@ public sealed partial class DeferredSendQueueTests
             Assert.Empty(lead.Chat.WaitingSends);
         });
 
-    [Fact]
-    public Task FactoryPause_DuringWorkerCreationHoldsTheFirstAssignmentUntilResume() => WithFactoryAsync([], async team =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FactoryPause_DuringWorkerCreationHonorsResumeOrCancel(bool cancel)
     {
-        var lead = team.Lead;
-        var store = lead.Host.DataStore;
-        var factory = lead.Host.ViewModel.FactoryService!;
-        Task<FactoryMember>? opening = null;
-        Task<string?>? pausing = null;
-        // Create registers the worker, prepares its checkout and saves it before dispatching its first assignment.
-        store.IndexSaved += PauseBeforeDispatch;
-        void PauseBeforeDispatch()
+        var abort = new TaskCompletionSource<AbortResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        return WithFactoryAsync([], async team =>
         {
-            store.IndexSaved -= PauseBeforeDispatch;
-            opening = team.OpenAsync("Matching");
-            pausing = factory.SetPausedAsync(lead.Chat, true);
-        }
+            var lead = team.Lead;
+            var store = lead.Host.DataStore;
+            var factory = lead.Host.ViewModel.FactoryService!;
+            Task<FactoryMember>? opening = null;
+            Task<string?>? pausing = null;
+            Task<string?>? stopping = null;
+            // Create registers the worker, prepares its checkout and saves it before dispatching its first assignment.
+            store.IndexSaved += PauseBeforeDispatch;
+            void PauseBeforeDispatch()
+            {
+                store.IndexSaved -= PauseBeforeDispatch;
+                opening = team.OpenAsync("Matching");
+                pausing = factory.SetPausedAsync(lead.Chat, true);
+                if (cancel)
+                    stopping = lead.Host.StopGenerationAsync();
+            }
 
-        await factory.ManageTeamAsync(lead.Chat, "create", title: "Matching", message: "Find duplicates");
-        Assert.Null(await pausing!);
-        var worker = await opening!;
-        Assert.Empty(worker.Rpc.SentMessages);
-        Assert.True(worker.Chat.IsPaused);
-        Assert.Same(worker.Chat, Assert.Single(factory.Workers(lead.Chat)));
-        Assert.Null(await factory.SetPausedAsync(lead.Chat, false));
-        await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
-        Assert.Contains("Find duplicates", Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString());
-    });
+            try
+            {
+                await factory.ManageTeamAsync(lead.Chat, "create", title: "Matching", message: "Find duplicates");
+                Assert.Null(await pausing!);
+                if (cancel)
+                    await lead.Rpc.AbortReceived.Task.WaitAsync(FactoryTimeout);
+            }
+            finally
+            {
+                abort.TrySetResult(new AbortResult { Success = true });
+            }
+            var worker = await opening!;
+            Assert.Empty(worker.Rpc.SentMessages);
+            if (cancel)
+            {
+                Assert.Null(await stopping!);
+                Assert.Empty(worker.Host.QueuedPrompts());
+                Assert.DoesNotContain(worker.Chat.Messages, message => message.IsPendingPausedSend);
+                return;
+            }
+            Assert.True(worker.Chat.IsPaused);
+            Assert.Same(worker.Chat, Assert.Single(factory.Workers(lead.Chat)));
+            Assert.Null(await factory.SetPausedAsync(lead.Chat, false));
+            await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+            Assert.Contains("Find duplicates", Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString());
+        }, () => new AbortRpc { AbortReply = abort });
+    }
 
     [Fact]
     public Task FactoryPause_HoldsUpdates_AndCancelDropsThemWithTheWorkersItPaused() => WithFactoryAsync(["Matching", "Safety"], async team =>
@@ -569,7 +631,8 @@ public sealed partial class DeferredSendQueueTests
         Assert.Empty(team.Lead.Chat.Messages);
     });
 
-    private static async Task WithFactoryAsync(string[] workers, Func<FactoryTeam, Task> test, Func<AbortRpc>? managerSession = null)
+    private static async Task WithFactoryAsync(string[] workers, Func<FactoryTeam, Task> test, Func<AbortRpc>? managerSession = null,
+        ChatStore? storage = null)
     {
         using var ui = HeadlessTestSession.Start();
         await ui.Dispatch(async () =>
@@ -577,7 +640,7 @@ public sealed partial class DeferredSendQueueTests
             Loc.Load("en");
             await TestCopilot.Shared.ConnectAsync();
             var manager = new Chat { Title = "Photo Studio" };
-            var store = DeferredSendHost.CreateStore(manager);
+            var store = DeferredSendHost.CreateStore(manager, storage);
             store.Data.Settings.SuggestFollowUps = false;
             store.Data.Chats.AddRange(workers.Select(title => new Chat { Title = title, ParentChatId = manager.Id }));
             store.SetFactory(manager, new FactoryState("Find any photo")

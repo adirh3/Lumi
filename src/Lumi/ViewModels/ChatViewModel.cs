@@ -3929,6 +3929,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             throw new InvalidOperationException(Loc.Chat_ProjectChangedDuringStart);
 
         validateBeforeSend?.Invoke();
+        // A queued turn can already have a drain posted. Keep the phone's place until its receipt is saved
+        // and the runtime takes over the reservation, as it does for a first send.
+        using var receiptReservation = reservationToken is null && targetChat.WaitingSends.Count > 0
+            && remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 }
+            ? TryReserveExternalSend(targetChat.Id) ?? throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_AlreadyRunning), targetChat.Title))
+            : null;
+        reservationToken ??= receiptReservation?.Token;
+
         // Jobs and other chats drive this turn; a message from the phone is still the user.
         if (remoteDeviceId is null)
             MarkTurnUnattended(targetChat.Id);
