@@ -12,6 +12,8 @@ namespace Lumi.Services.Storage;
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(ChatMessage))]
 [JsonSerializable(typeof(Chat))]
+[JsonSerializable(typeof(FactoryState))]
+[JsonSerializable(typeof(Guid[]))]
 internal partial class ChatStorageJsonContext : JsonSerializerContext;
 
 /// <summary>

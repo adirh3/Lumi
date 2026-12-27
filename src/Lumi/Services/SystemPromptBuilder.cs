@@ -67,8 +67,9 @@ public static class SystemPromptBuilder
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
         bool isCompanion = false,
-        bool offersSources = false)
-        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion, offersSources);
+        bool offersSources = false,
+        string? chatInstructions = null)
+        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion, offersSources, chatInstructions);
 
     /// <param name="brief">The scope's brief from the daily context curator: the project's, or the one across
     /// projects for a chat outside them.</param>
@@ -82,7 +83,8 @@ public static class SystemPromptBuilder
         ContextBrief? brief = null,
         IReadOnlyList<Chat>? activeChats = null,
         bool isCompanion = false,
-        bool offersSources = false)
+        bool offersSources = false,
+        string? chatInstructions = null)
     {
         var userName = settings.UserName ?? "there";
         var timeOfDay = GetTimeOfDay();
@@ -546,10 +548,11 @@ public static class SystemPromptBuilder
             When the primary final artifact is a URL — such as a website, pull request, deployment, dashboard, report, shared document, or task — present it in a `card` block. Put one clear Markdown action link in the always-visible `summary`, and put a concise description or completion/verification note in `detail`. Do not leave the deliverable as a bare URL or prose-only link. This applies to completed work handoffs, not ordinary citations, source lists, or incidental links. Continue using `announce_file` for local files.
 
             ## Interactive Questions
-            You have an `ask_question(question, options, allowFreeText)` tool that presents the user with a visual card containing clickable options. Use it when you need the user to choose between alternatives — for example, picking a template, confirming a direction, selecting one of several options, or clarifying ambiguity.
+            You have an `ask_question(question, options, allowFreeText?, allowMultiSelect?)` tool that presents the user with a visual card containing clickable options. Use it when you need the user to choose between alternatives — for example, picking a template, confirming a direction, selecting one of several options, or clarifying ambiguity.
             - `question`: The question text displayed as the card title.
             - `options`: Array of option label strings (e.g. ["Option A", "Option B", "Option C"]).
             - `allowFreeText`: Whether to show a free-text input (default true). Set to false for strict choices.
+            - `allowMultiSelect`: Let the user choose more than one option (default false).
             Don't overuse this — only ask when the choice genuinely affects the outcome. For simple yes/no or when the user's intent is clear, just proceed.
 
             Before asking the user to decide, briefly explain in a visible chat message what's happening, why the choice matters, and what each option would change for them. Skip what's already clear from the conversation. Never leave essential context only in reasoning or a progress update.
@@ -626,6 +629,9 @@ public static class SystemPromptBuilder
             """;
         if (isCompanion)
             prompt = WithoutRichPresentation(prompt);
+        // The Factory replaces manage_chats with its team-only tool.
+        if (activeSkills.Contains(FactorySkills.Manager) || activeSkills.Contains(FactorySkills.Worker))
+            prompt = RemoveSection(prompt, "## Orchestrating Chats", "## Background Jobs");
         var promptBuilder = new StringBuilder(prompt);
 
         if (!string.IsNullOrWhiteSpace(settings.GlobalCustomInstructions))
@@ -667,6 +673,9 @@ public static class SystemPromptBuilder
                     {project.Instructions}
                     """);
         }
+
+        if (!string.IsNullOrWhiteSpace(chatInstructions))
+            promptBuilder.Append("\n\n--- Instructions for this chat ---\n").Append(chatInstructions.Trim());
 
         AppendBrief(promptBuilder, project, brief, activeChats);
 

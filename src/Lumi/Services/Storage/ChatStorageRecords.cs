@@ -119,6 +119,9 @@ internal sealed class ChatWriteBatch
     /// <summary>The chat's metadata JSON, so the row exists even before the index is saved.</summary>
     public required string MetadataJson { get; init; }
 
+    /// <summary>Only when the plan changed. Its first write shares the transaction creating its manager.</summary>
+    public FactoryState? Factory { get; init; }
+
     public required long UpdatedAtMs { get; init; }
     public required long NextSeq { get; init; }
     public List<EncodedMessage> Upserts { get; } = [];

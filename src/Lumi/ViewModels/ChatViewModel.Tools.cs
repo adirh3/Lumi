@@ -177,6 +177,7 @@ public partial class ChatViewModel
             tools = tools.Where(tool => allowedToolNames.Contains(tool.Name)).ToList();
         }
 
+        AddFactoryTools(chatId, tools);
         return tools;
     }
 
@@ -1048,10 +1049,10 @@ public partial class ChatViewModel
         return AIFunctionFactory.Create(
             async ([Description("The question to ask the user")] string question,
              [Description("List of option labels for the user to choose from")] string[] options,
-             [Description("Whether to allow the user to type a free-text answer in addition to the options. Default: true")] bool? allowFreeText,
-             [Description("Whether the user can select multiple options (and optionally type free text) before confirming. When true and allowFreeText is also true, the user can combine option selections with custom typed entries. Default: false")] bool? allowMultiSelect,
              AIFunctionArguments arguments,
-             CancellationToken cancellationToken) =>
+             [Description("Whether to allow the user to type a free-text answer in addition to the options. Default: true")] bool? allowFreeText = null,
+             [Description("Whether the user can select multiple options (and optionally type free text) before confirming. When true and allowFreeText is also true, the user can combine option selections with custom typed entries. Default: false")] bool? allowMultiSelect = null,
+             CancellationToken cancellationToken = default) =>
             {
                 // The SDK's tool-start event and this callback can reach the UI in either order.
                 var toolCallId = arguments.Context?.TryGetValue(typeof(ToolInvocation), out var context) == true
@@ -1921,10 +1922,11 @@ public partial class ChatViewModel
     {
         return AIFunctionFactory.Create(
             async (
-                [Description("Action: list, create, send, status, steer, stop, answer, edit, create_tag, pin, or unpin.")] string action,
+                [Description("Action: list, create, send, queue, status, steer, stop, answer, edit, create_tag, pin, or unpin.")] string action,
                 [Description("For actions targeting an existing chat: its id (preferred) or exact title.")] string? identifier = null,
                 [Description("For 'create': the new chat title. For 'edit': an optional replacement title.")] string? title = null,
-                [Description("For send: start a new turn with this message. For steer: guide an active reply with this message. For create: optional initial message.")] string? message = null,
+                [Description("For send: start a new turn with this message. For queue: send this message once the chat's current reply is done, or now if it is ready. For steer: guide an active reply with this message. For create: optional initial message.")] string? message = null,
+                [Description("For create only: optional standing guidance for the new chat, across turns. Put the initial request in message instead.")] string? instructions = null,
                 [Description("Project id or exact name: filter list, place a new chat with create, or move an existing chat with edit.")] string? project = null,
                 [Description("For 'create': Lumi agent id or exact name to run the chat as. Optional.")] string? agent = null,
                 [Description("For 'create': skill names or ids to attach to the chat. Optional.")] string[]? skills = null,
@@ -1987,7 +1989,8 @@ public partial class ChatViewModel
                     choices: choices,
                     clearProject: clearProject,
                     onTurnStarted: followRun,
-                    subChat: subChat);
+                    subChat: subChat,
+                    instructions: instructions);
 
                 if (linkedId is Guid lid)
                     StampLinkedChat(chatId, "manage_chats", lid, linkedTitle);
@@ -2002,7 +2005,7 @@ public partial class ChatViewModel
             """
             Coordinate other Lumi chats on the user's behalf. Use list to find chat ids and tags, and status to inspect progress and any live blocking question.
             Use create or send to start a new turn, optionally with a model, reasoning effort, or Strategy. Leave wait off if you need to handle questions while the target works.
-            Use steer to guide a reply already in progress, without restarting it, or stop to end the target chat's running work. If steer reports it queued the message, don't send it again.
+            Use steer to guide a reply already in progress, without restarting it, queue to have a message follow that reply, or stop to end the target chat's running work. If steer reports it queued the message, don't send it again.
             Use answer with the questionId from status to submit a user-supplied answer or a decision the user delegated. Do not guess missing input or use answer for forms, tool approvals, or consent.
             Use 'edit' to rename, move between projects, or assign or clear a tag; use 'pin' and 'unpin' to change priority. 'create_tag' creates a tag without assigning it.
             """

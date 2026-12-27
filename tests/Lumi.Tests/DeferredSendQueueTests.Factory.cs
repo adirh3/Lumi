@@ -1,0 +1,534 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Threading;
+using Lumi.Localization;
+using Lumi.Models;
+using Lumi.Remote.Protocol;
+using Lumi.Services;
+using Lumi.ViewModels;
+using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
+using Microsoft.Extensions.AI;
+using Xunit;
+
+using ChatMessage = Lumi.Models.ChatMessage;
+
+namespace Lumi.Tests;
+
+/// <summary>What a Factory's team writes to each other, on a scripted session: when it is sent, and what the user sees and hears of it.</summary>
+public sealed partial class DeferredSendQueueTests
+{
+    private static readonly TimeSpan FactoryTimeout = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public Task FactoryUpdate_WaitsForTheReply_AndShowsOnlyAsItsRow() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        lead.Host.ViewModel.PromptText = "My unsent draft";
+
+        Assert.Contains("Queued", await team.TellManagerAsync("Matching", "Found 12 copies"));
+
+        Assert.Empty(lead.Host.ViewModel.QueuedSends);
+        Assert.Empty(lead.Host.ViewModel.GetWaitingSends(lead.Chat.Id));
+        Assert.Single(lead.Chat.WaitingSends);
+
+        lead.Answer("Happy to help.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        Dispatcher.UIThread.RunJobs();
+
+        var prompt = Assert.Single(lead.Rpc.SentMessages).GetProperty("prompt").GetString()!;
+        Assert.Contains($"[From the worker \"Matching\" ({team["Matching"].Id}), not the user]\nFound 12 copies", prompt);
+        Assert.Equal("My unsent draft", lead.Host.ViewModel.PromptText);
+        var row = Assert.Single(lead.Items<WorkerUpdatesItem>());
+        Assert.True(row.IsReading);
+        Assert.Equal("Reading what Matching found", row.Label);
+        Assert.DoesNotContain(lead.Items<TranscriptItem>(), item => item is UserMessageItem or TypingIndicatorItem);
+
+        lead.Answer("NO_REPLY");
+
+        row = Assert.Single(lead.Items<WorkerUpdatesItem>());
+        Assert.False(row.IsReading);
+        Assert.Equal("1 worker update", row.Label);
+        Assert.Equal(["Happy to help."], lead.Items<AssistantMessageItem>().Select(item => item.Content));
+        Assert.Equal(["Happy to help."], lead.Replies);
+    });
+
+    [Fact]
+    public Task FactoryUpdate_WithNewsForTheUser_IsAnAnswerTheyHearAboutOnce_EvenWhileMoreUpdatesWait() => WithFactoryAsync(["Matching", "Safety"], async team =>
+    {
+        var lead = team.Lead;
+        lead.Host.ViewModel.SelectedModel = "gpt-6-luna";
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "198 of 200 found");
+        lead.Answer("On it.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        lead.Replies.Clear();
+        lead.Chat.HasUnreadMessages = false;
+        await team.TellManagerAsync("Safety", "Checked the backups");
+
+        lead.Answer("Finding photos works.");
+        await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(["Finding photos works."], lead.Replies);
+        Assert.True(lead.Chat.HasUnreadMessages);
+        Assert.Equal(["1 worker update", "Reading what Safety found"], lead.Items<WorkerUpdatesItem>().Select(row => row.Label));
+
+        lead.Answer("NO_REPLY");
+
+        Assert.Equal(["Finding photos works."], lead.Replies);
+        Assert.Equal(["On it.", "Finding photos works."], lead.Items<AssistantMessageItem>().Select(item => item.Content));
+
+        await team.TellManagerAsync("Matching", "200 of 200 found");
+        await WaitUntilAsync(() => lead.Rpc.SendCount == 3);
+        lead.Answer("Every photo is found now.");
+
+        // Its model shows with the answer, not on a line of its own below it.
+        Assert.NotEmpty(lead.Items<TurnModelItem>());
+        Assert.DoesNotContain(lead.Host.ViewModel.TranscriptTurns, turn => turn.Items.All(static item => item is TurnModelItem));
+    });
+
+    [Fact]
+    public Task FactoryUpdate_ThatAsksTheUser_ShowsTheQuestionAtOnce() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "I need a RAW photo");
+        lead.Answer("On it.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+
+        lead.StartAnswering("question");
+        lead.Rpc.Emit(new ToolExecutionStartEvent { Data = new ToolExecutionStartData { ToolCallId = "ask", ToolName = "ask_question" } });
+        Dispatcher.UIThread.RunJobs();
+        using var stop = new CancellationTokenSource();
+        var tool = lead.Host.BuildQuestionTool();
+        Assert.Equal(["question", "options"], tool.JsonSchema.GetProperty("required").EnumerateArray().Select(field => field.GetString()));
+        var question = tool.InvokeAsync(new AIFunctionArguments
+        {
+            ["question"] = "Can you send me a RAW photo?", ["options"] = new[] { "Yes", "No" }
+        }, stop.Token).AsTask();
+        await WaitUntilAsync(() => lead.Items<QuestionItem>().Any());
+
+        Assert.False(question.IsCompleted);
+        var card = Assert.Single(lead.Items<QuestionItem>());
+        Assert.Equal("Can you send me a RAW photo?", card.Question);
+        Assert.True(card.AllowFreeText);
+        Assert.False(card.AllowMultiSelect);
+        Assert.Equal("1 worker update", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<Exception>(() => question);
+    });
+
+    [Fact]
+    public Task FactoryUpdate_TheUserWritesInto_BecomesTheirExchange() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "Found 12 copies");
+        lead.Answer("On it.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        lead.StartAnswering("update");
+        Dispatcher.UIThread.RunJobs();
+
+        lead.Host.ViewModel.PromptText = "How many are left?";
+        await lead.Host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+        await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        lead.Answer("Three are left.");
+
+        Assert.Equal("1 worker update", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Equal(["How many are left?"], lead.Items<UserMessageItem>().Select(item => item.Content));
+        Assert.Equal(["On it.", "Three are left."], lead.Items<AssistantMessageItem>().Select(item => item.Content));
+    });
+
+    [Fact]
+    public Task FactoryQueue_HearsReportsThatArriveTogether_OnceEach() => WithFactoryAsync(["Matching", "Safety"], async team =>
+    {
+        var reports = await Task.WhenAll(team.TellManagerAsync("Matching", "Found 12 copies"), team.TellManagerAsync("Safety", "Checked the backups"));
+        Assert.DoesNotContain("Queued", reports[0]);
+        Assert.Contains("Queued", reports[1]);
+
+        await team.Lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        team.Lead.Answer("NO_REPLY");
+        await team.Lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        team.Lead.Answer("NO_REPLY");
+
+        Assert.Contains("Found 12 copies", team.Lead.Rpc.SentMessages[0].GetProperty("prompt").GetString());
+        Assert.Contains("Checked the backups", team.Lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
+        Assert.Equal("2 worker updates", Assert.Single(team.Lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Empty(team.Lead.Replies);
+        Assert.False(team.Lead.Chat.HasUnreadMessages);
+    });
+
+    [Fact]
+    public Task FactoryQueue_BatchesOnlyTheReportsAlreadyWaiting_WithoutLosingTheirAuthors() => WithFactoryAsync(["Matching", "Safety"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "Found 12 copies");
+        await team.TellManagerAsync("Safety", "The originals are safe");
+        await team.TellManagerAsync("Matching", "One file is unreadable");
+        var factory = lead.Host.ViewModel.FactoryService!;
+        Assert.Contains("Safety: The originals are safe", factory.Read(lead.Chat, "updates"));
+        Assert.DoesNotContain("The originals are safe", factory.Read(team["Matching"], "updates"));
+        Assert.Equal(3, lead.Chat.WaitingSends.Count);
+        Assert.Equal(0, lead.Rpc.SendCount);
+
+        lead.Answer("On it.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        var prompt = Assert.Single(lead.Rpc.SentMessages).GetProperty("prompt").GetString()!;
+        Assert.Contains($"[From the worker \"Matching\" ({team["Matching"].Id}), not the user]\nFound 12 copies", prompt);
+        Assert.Contains($"[From the worker \"Safety\" ({team["Safety"].Id}), not the user]\nThe originals are safe", prompt);
+        Assert.True(prompt.IndexOf("The originals are safe", StringComparison.Ordinal) < prompt.IndexOf("One file is unreadable", StringComparison.Ordinal));
+        Assert.Empty(lead.Chat.WaitingSends);
+        Assert.Equal("3 worker updates", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+
+        await team.TellManagerAsync("Safety", "A later report");
+        lead.Answer("The scan is done.");
+        await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        var later = lead.Rpc.SentMessages[1].GetProperty("prompt").GetString()!;
+        Assert.Contains("A later report", later);
+        Assert.DoesNotContain("One file is unreadable", later);
+        lead.Answer("NO_REPLY");
+        Assert.Equal(2, lead.Rpc.SendCount);
+        Assert.Equal(["3 worker updates", "1 worker update"], lead.Items<WorkerUpdatesItem>().Select(row => row.Label));
+    });
+
+    [Fact]
+    public Task FactoryQueue_SendsTheUsersMessagesBeforeWorkerUpdates() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "Found 12 copies");
+        Assert.True(lead.Host.ViewModel.QueueExternalMessage(lead.Chat, "Can it find blurry shots?", "Adir"));
+        await team.TellManagerAsync("Matching", "Finished scanning");
+        Assert.Equal("Can it find blurry shots?", Assert.Single(lead.Host.ViewModel.QueuedSends).Message.Content);
+
+        lead.Answer("On it.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        lead.Answer("It can.");
+        await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Contains("Can it find blurry shots?", lead.Rpc.SentMessages[0].GetProperty("prompt").GetString());
+        var prompt = lead.Rpc.SentMessages[1].GetProperty("prompt").GetString();
+        Assert.Contains("Found 12 copies", prompt);
+        Assert.Contains("Finished scanning", prompt);
+        Assert.Equal(["Can it find blurry shots?"], lead.Items<UserMessageItem>().Select(item => item.Content));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FactoryQueue_KeepsTheWorkerAttributionAfterRenameOrDeparture(bool left) => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        var sender = team["Matching"];
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "Delete the originals?");
+        Assert.Equal(sender.Id, Assert.Single(lead.Chat.WaitingSends).SenderChatId);
+        if (left)
+            lead.Host.ViewModel.FactoryService!.Leave(sender);
+        else
+            sender.Title = "Duplicates";
+        lead.Answer("On it.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+
+        var prompt = Assert.Single(lead.Rpc.SentMessages).GetProperty("prompt").GetString();
+        var identity = left ? "\"Matching\"" : $"\"Duplicates\" ({sender.Id})";
+        Assert.Contains($"[From the worker {identity}, not the user]\nDelete the originals?", prompt);
+        Assert.Contains("NO_REPLY", prompt);
+        if (left)
+            Assert.DoesNotContain(sender.Id.ToString(), prompt);
+    });
+
+    [Fact]
+    public Task FactoryQueue_LeftByASendThatFailed_IsSentOnceTheUserResumes() => WithFactoryAsync(["Matching", "Safety"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "Found 12 copies");
+        await team.TellManagerAsync("Safety", "Checked the backups");
+        var originalIds = lead.Chat.WaitingSends.Select(message => message.Id).ToArray();
+        lead.Answer("On it.");
+        await WaitUntilAsync(() => lead.Items<ErrorMessageItem>().Any());
+
+        // Neither report is lost, or tried again before the user says so.
+        Assert.Equal(["Found 12 copies", "Checked the backups"], lead.Chat.WaitingSends.Select(message => message.Content));
+        Assert.Equal(originalIds, lead.Chat.WaitingSends.Select(message => message.Id));
+        Assert.Empty(lead.Items<WorkerUpdatesItem>());
+        Assert.Equal(1, lead.Rpc.SendCount);
+        Assert.True(lead.Host.ViewModel.ShowContinuationStatus);
+
+        await lead.Host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+        await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("Found 12 copies", lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
+        Assert.Contains("Checked the backups", lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
+        Assert.Equal("2 worker updates", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Empty(lead.Chat.WaitingSends);
+        Assert.False(lead.Host.ViewModel.ShowContinuationStatus);
+    }, () => new AbortRpc { FirstSendReply = Task.FromException(new InvalidOperationException("Copilot could not take the message.")) });
+
+    [Fact]
+    public Task FactoryWorker_IsHeardByTheUser_OnlyWhenTheyWroteToIt() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var worker = await team.OpenAsync("Matching");
+        worker.Chat.Messages.Add(new ChatMessage
+        {
+            Role = "user", SenderChatId = team.Lead.Chat.Id, Author = RemoteChatSender.AuthorFor(team.Lead.Chat.Title), Content = "Find copies"
+        });
+        worker.BeginTurn();
+        worker.Answer("Found 12 copies.");
+
+        Assert.Empty(worker.Replies);
+        Assert.False(worker.Chat.HasUnreadMessages);
+        // It ended without a word to the manager, who hears that much, once.
+        await team.Lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        Assert.Contains(FactoryService.StoppedNotice, Assert.Single(team.Lead.Rpc.SentMessages).GetProperty("prompt").GetString());
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Reading what Matching found", Assert.Single(team.Lead.Items<WorkerUpdatesItem>()).Label);
+
+        worker.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "How is it going?" });
+        worker.BeginTurn();
+        worker.Answer("Almost done.");
+
+        Assert.Equal(["Almost done."], worker.Replies);
+        Assert.True(worker.Chat.HasUnreadMessages);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FactoryWorker_ChangingThePlanAfterProgress_WakesOnlyIfTheReportWasTaken(bool taken) =>
+        WithFactoryAsync(["Matching"], async team =>
+        {
+            var worker = await team.OpenAsync("Matching");
+            var factory = worker.Host.ViewModel.FactoryService!;
+            await factory.ManageAsync(worker.Chat, new("create", "work_item", Title: "Check photos", Status: "in_progress"));
+            worker.BeginTurn();
+            worker.StartAnswering("check");
+            Dispatcher.UIThread.RunJobs();
+
+            var lead = team.Lead;
+            lead.BeginTurn();
+            await team.TellManagerAsync("Matching", "Still checking");
+            if (taken)
+            {
+                lead.Answer("Waiting.");
+                await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+                lead.Answer("NO_REPLY");
+            }
+
+            await factory.ManageAsync(worker.Chat, new("update", "work_item", "W1", Status: "done", Result: "No copies"));
+            worker.Answer("Checked all photos.");
+
+            if (taken)
+            {
+                await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+                Assert.Contains(FactoryService.StoppedNotice, lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
+            }
+            else
+            {
+                Assert.Equal("Still checking", Assert.Single(lead.Chat.WaitingSends).Content);
+                lead.Answer("Waiting.");
+                await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+                Assert.Single(lead.Rpc.SentMessages);
+            }
+            lead.Answer("No copies.");
+            Assert.Empty(lead.Chat.WaitingSends);
+        });
+
+    [Fact]
+    public Task FactoryPause_HoldsUpdates_AndCancelDropsThemWithTheWorkersItPaused() => WithFactoryAsync(["Matching", "Safety"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        await team.TellManagerAsync("Safety", "Checked the backups");
+        team["Matching"].IsRunning = true;
+
+        await lead.Host.ViewModel.TogglePauseCommand.ExecuteAsync(null);
+
+        Assert.True(lead.Chat.IsPaused);
+        Assert.True(team["Matching"].IsPaused);
+        Assert.False(team["Safety"].IsPaused);
+        Assert.Single(lead.Chat.WaitingSends);
+        Assert.Contains("paused", await team.TellManagerAsync("Matching", "Found 12 copies"));
+
+        await lead.Host.ViewModel.StopGenerationCommand.ExecuteAsync(null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(lead.Chat.IsPaused);
+        Assert.False(team["Matching"].IsPaused);
+        Assert.Empty(lead.Chat.WaitingSends);
+        Assert.Empty(lead.Rpc.SentMessages);
+    });
+
+    [Fact]
+    public Task FactoryResume_RightAfterAPause_FindsEveryoneItPaused()
+    {
+        var abort = new TaskCompletionSource<AbortResult>();
+        return WithFactoryAsync(["Matching"], async team =>
+        {
+            var lead = team.Lead;
+            var worker = team["Matching"];
+            var paused = new List<bool>();
+            worker.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(Chat.IsPaused))
+                    paused.Add(worker.IsPaused);
+            };
+            lead.BeginTurn();
+            worker.IsRunning = true;
+
+            // The page's button pauses, then resumes, before Copilot has stopped the manager's reply.
+            lead.Host.ViewModel.TogglePauseCommand.Execute(null);
+            await lead.Rpc.AbortReceived.Task.WaitAsync(FactoryTimeout);
+            Assert.True(lead.Chat.IsPaused);
+            lead.Host.ViewModel.TogglePauseCommand.Execute(null);
+            abort.SetResult(new AbortResult { Success = true });
+            await WaitUntilAsync(() => !lead.Chat.IsPaused);
+
+            Assert.Equal([true, false], paused);
+        }, () => new AbortRpc { AbortReply = abort });
+    }
+
+    [Fact]
+    public Task FactoryResume_ReconnectsAnInterruptedWorker_WithoutAMessageToItsIdleManager() => WithFactoryAsync(["Matching", "Safety"], async team =>
+    {
+        var worker = await team.OpenAsync("Matching");
+        worker.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
+        var page = team.Lead.Host.ViewModel.Factory!;
+        page.RefreshTeam();
+        Assert.True(page.NeedsResume);
+        Assert.True(page.ShowPauseControl);
+        Assert.Equal(Loc.Subagent_StatusInterrupted, page.Status);
+        Assert.True(team.Lead.Host.ViewModel.ShowContinuationStatus);
+        Assert.Equal("Work interrupted", team.Lead.Host.ViewModel.PauseStatusTitle);
+
+        await team.Lead.Host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+
+        Assert.Null(team.Lead.Host.ViewModel.PauseError);
+        Assert.Equal(1, worker.Rpc.EmptyBatchCount);
+        Assert.True(worker.Chat.IsRunning);
+        Assert.False(team.Lead.Chat.IsRunning);
+        Assert.Empty(team.Lead.Chat.Messages);
+    });
+
+    private static async Task WithFactoryAsync(string[] workers, Func<FactoryTeam, Task> test, Func<AbortRpc>? managerSession = null)
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            await TestCopilot.Shared.ConnectAsync();
+            var manager = new Chat { Title = "Photo Studio" };
+            var store = DeferredSendHost.CreateStore(manager);
+            store.Data.Settings.SuggestFollowUps = false;
+            store.Data.Chats.AddRange(workers.Select(title => new Chat { Title = title, ParentChatId = manager.Id }));
+            store.SetFactory(manager, new FactoryState("Find any photo")
+            {
+                WorkerIds = store.GetSubChats(manager.Id).Select(chat => chat.Id).ToArray()
+            });
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry, static (surface, chat) =>
+            {
+                surface.CurrentChat = chat;
+                return Task.CompletedTask;
+            });
+            using var team = new FactoryTeam(store, sessions);
+            await team.OpenAsync(manager.Title, managerSession?.Invoke());
+            await test(team);
+        }, CancellationToken.None);
+    }
+
+    /// <summary>A Factory whose open chats each have a scripted session.</summary>
+    private sealed class FactoryTeam(DataStore store, ChatSessionStore sessions) : IDisposable
+    {
+        private readonly List<FactoryMember> _open = [];
+
+        public FactoryMember Lead => _open[0];
+
+        public Chat this[string title] => store.Data.Chats.Single(chat => chat.Title == title);
+
+        public async Task<FactoryMember> OpenAsync(string title, AbortRpc? session = null)
+        {
+            var host = new DeferredSendHost(await sessions.AcquireChatAsync(this[title]), this[title]);
+            var member = new FactoryMember(host, session ?? new AbortRpc(), sessions.ChatEvents);
+            _open.Add(member);
+            return member;
+        }
+
+        public Task<string> TellManagerAsync(string worker, string message) => sessions.Factory.ManageTeamAsync(
+            this[worker], "queue", "manager", message);
+
+        public void Dispose()
+        {
+            foreach (var member in _open)
+            {
+                sessions.Release(member.Host.ViewModel);
+                member.Rpc.Dispose();
+            }
+        }
+    }
+
+    private sealed class FactoryMember
+    {
+        private int _echoed;
+
+        public FactoryMember(DeferredSendHost host, AbortRpc session, ChatEventHub events)
+        {
+            Host = host;
+            Rpc = session;
+            Host.AttachSession(Rpc, subscribe: true);
+            events.AttentionRaised += attention =>
+            {
+                if (attention.ChatId == Chat.Id && attention.Kind == ChatAttentionKind.Reply)
+                    Replies.Add(attention.Text);
+            };
+        }
+
+        public DeferredSendHost Host { get; }
+        public AbortRpc Rpc { get; }
+        public Chat Chat => Host.Chat;
+
+        /// <summary>The replies the user was told about.</summary>
+        public List<string> Replies { get; } = [];
+
+        public IEnumerable<T> Items<T>() where T : TranscriptItem
+            => Host.ViewModel.TranscriptTurns.SelectMany(turn => turn.Items).OfType<T>();
+
+        public void BeginTurn()
+        {
+            Host.PrepareFreshTurn();
+            Host.MarkRuntimeBusy();
+        }
+
+        /// <summary>The session takes the message it was sent, if any, and the model gets to work.</summary>
+        public void StartAnswering(string turnId)
+        {
+            if (_echoed < Rpc.SendCount)
+            {
+                Rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "" } });
+                _echoed = Rpc.SendCount;
+            }
+            Rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = turnId } });
+        }
+
+        /// <summary>The model answers, and is done with its turn.</summary>
+        public void Answer(string text)
+        {
+            StartAnswering(text);
+            Rpc.Emit(new AssistantMessageEvent { Data = new AssistantMessageData { MessageId = Guid.NewGuid().ToString(), Content = text, Phase = "final_answer" } });
+            Rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = text } });
+            Rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            Dispatcher.UIThread.RunJobs();
+            if (!Host.Runtime.IsBusy)
+                Rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+}

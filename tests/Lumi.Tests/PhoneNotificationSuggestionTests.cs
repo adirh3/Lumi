@@ -130,6 +130,24 @@ public sealed class PhoneNotificationSuggestionTests
     });
 
     [Fact]
+    public Task AFactorysAnswer_IsDelivered_WhileOnlyItsWorkersMessagesWait() => RunAsync((rig, _) =>
+    {
+        var chat = Assert.Single(rig.Data.Chats);
+        rig.Data.Settings.SuggestFollowUps = false;
+        rig.Main.DataStore.SetFactory(chat, new("Find any photo"));
+        // The first of them follows the answer before its session comes to rest.
+        chat.IsSessionActive = true;
+        chat.WaitingSends.Add(new ChatMessage
+        {
+            Role = "user", Content = "Found 12 copies", JobRun = new() { JobId = chat.Id, Delivery = JobRunRecord.WorkerUpdate }
+        });
+
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Finding photos works."));
+
+        Assert.Equal("Finding photos works.", Assert.Single(rig.Center.Delivered).Text);
+    });
+
+    [Fact]
     public Task QuietJobRunDoesNotDropEarlierPendingReply_AndKeptDetachedShellStillNotifies() => RunAsync((rig, _) =>
     {
         var chat = Assert.Single(rig.Data.Chats);

@@ -106,6 +106,7 @@ public sealed class ChatSessionStore : IDisposable
         // Pass `this`: the service only stores the reference (it makes no store calls during construction).
         _orchestrationService = new ChatOrchestrationService(dataStore, registry, this);
         OrchestrationService = _orchestrationService;
+        Factory = new FactoryService(dataStore, this);
         var localServer = new LocalChatServer(_orchestrationService, DataStore.UsesIsolatedProfile ? 0 : LocalChatServer.DefaultPort);
         ProgrammaticAccess = new ProgrammaticAccessViewModel(dataStore, localServer);
         if (copilotService is not null)
@@ -141,6 +142,9 @@ public sealed class ChatSessionStore : IDisposable
     /// window that happens to share it; tests may replace it with an instrumented instance.
     /// </summary>
     public ChatOrchestrationService OrchestrationService { get; set; }
+
+    /// <summary>The Factories among this store's chats, shared with every surface like <see cref="OrchestrationService"/>.</summary>
+    internal FactoryService Factory { get; }
     internal ProgrammaticAccessViewModel ProgrammaticAccess { get; }
     internal ChatEventHub ChatEvents => _chatEvents;
     internal AgentRuntime RuntimeFor(Chat chat) => _agentRuntimes.ForChat(chat);
@@ -230,6 +234,9 @@ public sealed class ChatSessionStore : IDisposable
 
     public void CleanupChat(Guid chatId)
     {
+        if (_dataStore.FindChat(chatId) is { } chat)
+            Factory.Leave(chat);
+
         foreach (var surface in _surfaces.ToArray())
         {
             if (surface.CurrentChat?.Id == chatId
@@ -285,9 +292,20 @@ public sealed class ChatSessionStore : IDisposable
         }
     }
 
-    public async Task<string?> SetChatPausedAsync(Chat chat, bool paused)
+    /// <summary>Pauses or resumes a chat; the manager of a Factory takes its workers along.</summary>
+    public Task<string?> SetChatPausedAsync(Chat chat, bool paused)
+        => _dataStore.IsFactoryManager(chat) ? Factory.SetPausedAsync(chat, paused) : SetOneChatPausedAsync(chat, paused);
+
+    internal async Task<string?> SetOneChatPausedAsync(Chat chat, bool paused)
     {
         ThrowIfDisposed();
+        if (!paused && _dataStore.FactoryManagerId(chat) is not null && Factory.NeedsResume(chat))
+        {
+            var interrupted = await AcquireChatAsync(chat);
+            try { return await interrupted.ResumeInterruptedTurnAsync(chat); }
+            finally { Release(interrupted); }
+        }
+
         if (_sessionsByChatId.TryGetValue(chat.Id, out var owner))
             return await owner.TrySetChatPausedAsync(chat, paused);
 
@@ -357,6 +375,7 @@ public sealed class ChatSessionStore : IDisposable
         if (chat.ParentChatId is null)
             return;
 
+        Factory.Leave(chat);
         chat.ParentChatId = null;
         _dataStore.MarkChatChanged(chat);
         ApplyToSurfaces(surface =>
@@ -445,6 +464,7 @@ public sealed class ChatSessionStore : IDisposable
         _pendingMessageReleases.Clear();
         lock (_mcpProxyReleaseGate)
             _mcpProxyReleaseTasks.Clear();
+        Factory.Dispose();
         _orchestrationService.Dispose();
         _acquireChatLock.Dispose();
     }
@@ -472,6 +492,7 @@ public sealed class ChatSessionStore : IDisposable
         {
             SendWithEnter = _dataStore.Data.Settings.SendWithEnter,
             OrchestrationService = OrchestrationService,
+            FactoryService = Factory,
             SettingsWindows = SettingsWindows,
             GetBackgroundJobService = () => BackgroundJobs
         };

@@ -642,6 +642,40 @@ public sealed class ChatOrchestrationServiceTests
     }
 
     [Fact]
+    public async Task ManageChatsTool_StandingInstructionsAreLocalToTheCreatedChatAndSurviveResume()
+    {
+        const string instructions = "Use metric measurements for this estimate.";
+        using var session = HeadlessTestSession.Start();
+        var source = new Chat { Title = "Estimate" };
+        var (store, registry, sessions) = CreateEnvironment(CreateData(source));
+        using (registry)
+        using (sessions)
+        {
+            await session.Dispatch(async () =>
+            {
+                using var owner = new ChatViewModel(store, TestCopilot.Shared) { OrchestrationService = sessions.OrchestrationService };
+                var build = typeof(ChatViewModel).GetMethod("BuildManageChatsTool", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var tool = Assert.IsAssignableFrom<AIFunction>(build.Invoke(owner, [source.Id]));
+                await tool.InvokeAsync(new AIFunctionArguments
+                {
+                    ["action"] = "create", ["title"] = "Woodwork", ["instructions"] = instructions
+                });
+            }, CancellationToken.None);
+
+            var created = Assert.Single(store.Data.Chats, chat => chat != source);
+            Assert.Null(source.Instructions);
+            Assert.Empty(created.Messages);
+            var saved = Lumi.Services.Storage.ChatStorageJson.SerializeChat(created);
+            var restored = Lumi.Services.Storage.ChatStorageJson.DeserializeChat(saved);
+            var prompt = SystemPromptBuilder.Build(store.Data.Settings, null, null, [], [], [], chatInstructions: restored.Instructions);
+            var create = SessionConfigBuilder.Build(prompt, null, null, null, [], [], [], null, null, null, null);
+            var resume = SessionConfigBuilder.BuildForResume(prompt, null, null, null, [], [], [], null, null, null, null);
+            Assert.Equal(2, create.SystemMessage!.Content!.Split(instructions).Length);
+            Assert.Equal(create.SystemMessage.Content, resume.SystemMessage!.Content);
+        }
+    }
+
+    [Fact]
     public async Task Create_AssignsProjectAgentAndSkills()
     {
         using var session = HeadlessTestSession.Start();

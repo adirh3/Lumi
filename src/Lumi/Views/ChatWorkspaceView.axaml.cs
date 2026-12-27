@@ -54,6 +54,8 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     private ChatViewModel? _attachedChatViewModel;
     // Local dismissal survives rebinds without keeping evicted chat surfaces alive.
     private readonly ConditionalWeakTable<ChatViewModel, DesktopPreviewHostState> _desktopStates = new();
+    // The Factories whose page the user closed in this window, by the chat that manages them.
+    private readonly HashSet<Guid> _closedFactories = [];
 
     // The decoupled ambient-glow layer: a single self-contained controller owns the visual and
     // observes already-public view-model state. No production view pushes to it.
@@ -325,6 +327,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
             return;
         }
 
+        var previous = _workspace;
         DisposeWorkspace();
 
         if (_dataStore is null || chatViewModel is null)
@@ -351,7 +354,9 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
             ensureChatVisible: () => EnsureChatVisible?.Invoke(),
             canShowBrowserPanel: chatId => CanShowBrowserPanel?.Invoke(chatId) != false,
             canShowDesktopPanel: chatId => CanShowDesktopPanel?.Invoke(chatId) != false,
-            desktopState: _desktopStates.GetValue(chatViewModel, static vm => new DesktopPreviewHostState(vm)));
+            desktopState: _desktopStates.GetValue(chatViewModel, static vm => new DesktopPreviewHostState(vm)),
+            closedFactories: _closedFactories,
+            previous: previous);
 
         if (_workspaceHeaderBar is not null)
             _workspaceHeaderBar.DataContext = _workspace.Header;

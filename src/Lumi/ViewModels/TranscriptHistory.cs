@@ -389,7 +389,7 @@ internal sealed class TranscriptHistory
                 EndSeq = endSeq,
                 Estimate = height + new TranscriptHeight(Math.Max(0, turns.Count - 1) * TranscriptLayoutMetrics.TurnSpacing),
                 IsFirst = isFirst,
-                StartsWithUserMessage = StartsWithUsersOwnMessage(
+                StartsWithUserMessage = messages[0].JobRun is null && StartsWithUsersOwnMessage(
                     messages[0].Role, messages[0].Author, messages[0].Content, messages[0].InteractionReceipt is not null),
                 FirstMessageStart = ChatStore.OutlineTextStart(MessageCommentFormatter.TextStart(messages[0])),
                 FirstMessageSender = TranscriptRailMarks.SenderLabel(messages[0].Author),
@@ -1074,7 +1074,7 @@ internal sealed class TranscriptHistory
                 EndSeq = endSeq,
                 Estimate = summary.Height,
                 IsFirst = first == 0,
-                StartsWithUserMessage = StartsWithUsersOwnMessage(
+                StartsWithUserMessage = outline[first].JobRun is null && StartsWithUsersOwnMessage(
                     outline[first].Role, outline[first].Author, outline[first].TextStart, outline[first].IsReceipt),
                 FirstMessageStart = outline[first].TextStart,
                 FirstMessageSender = TranscriptRailMarks.SenderLabel(outline[first].Author),

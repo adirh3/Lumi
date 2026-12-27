@@ -34,6 +34,10 @@ public partial class ChatViewModel
                     Loc.Get(researchAvailable ? "Composer_ResearchDetail" : "Composer_ResearchRequiresCopilot"),
                     static () => StrataIcons.Search, draft.HasFlag(ChatRunOptions.Research),
                     IsEnabled: researchAvailable || draft == ChatRunOptions.Research),
+                .. CanStartFactory || draft == ChatRunOptions.Factory
+                    ? new[] { new StrataComposerDraftOption(nameof(ChatRunOptions.Factory), Loc.Factory_Title, Loc.Factory_Strategy,
+                        static () => StrataIcons.People, draft == ChatRunOptions.Factory) }
+                    : [],
             ];
         }
     }
@@ -59,6 +63,7 @@ public partial class ChatViewModel
             nameof(ChatRunOptions.Autopilot) => ChatRunOptions.Autopilot,
             nameof(ChatRunOptions.Parallel) => ChatRunOptions.Parallel,
             nameof(ChatRunOptions.Research) => ChatRunOptions.Research,
+            nameof(ChatRunOptions.Factory) => ChatRunOptions.Factory,
             _ => ChatRunOptions.None
         };
         if (option == ChatRunOptions.None)
@@ -69,7 +74,7 @@ public partial class ChatViewModel
             SetDraftRunOptions(draft & ~option);
         else if (option == ChatRunOptions.Research && ResearchUnavailableReason(SelectedModel) is not null)
             return;
-        else if (option == ChatRunOptions.Research || draft == ChatRunOptions.Research)
+        else if (option is ChatRunOptions.Research or ChatRunOptions.Factory || draft is ChatRunOptions.Research or ChatRunOptions.Factory)
             SetDraftRunOptions(option);
         else
             SetDraftRunOptions(draft | option);

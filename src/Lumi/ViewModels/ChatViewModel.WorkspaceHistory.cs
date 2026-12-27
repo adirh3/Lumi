@@ -248,7 +248,7 @@ public partial class ChatViewModel
             {
                 case "user":
                     exchange = message.StorageSeq;
-                    if (!RemoteJobWake.IsJobWake(message.Author, message.Content))
+                    if (message.JobRun is null && !RemoteJobWake.IsJobWake(message.Author, message.Content))
                         rows.UserMessages.Add(message);
                     // A job's wake or a form's receipt shows as itself, without the skills it carries.
                     if (TranscriptBuilder.ShowsAsUserMessage(message.Role, message.Author, message.Content, message.InteractionReceipt is not null))

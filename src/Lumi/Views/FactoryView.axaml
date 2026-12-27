@@ -1,0 +1,443 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sa="using:StrataTheme.Animation"
+             xmlns:sc="using:StrataTheme.Controls"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:loc="using:Lumi.Localization"
+             xmlns:views="using:Lumi.Views"
+             x:Class="Lumi.Views.FactoryView"
+             x:DataType="vm:FactoryViewModel"
+             x:CompileBindings="True">
+
+  <!-- The Workspace's Factory page: what the goal is, who is working on it, what the user gets and in what order,
+       and what was decided. Every row opens the chat behind it, and the one the page is beside is marked. Beside the
+       chat it is one column; given room, the deliveries stand next to the workers and the decisions. -->
+
+  <UserControl.Resources>
+    <LinearGradientBrush x:Key="Factory.LineMaking" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="{DynamicResource Color.AccentViolet}" />
+      <GradientStop Offset="0.5" Color="{DynamicResource Color.AccentRose}" />
+      <GradientStop Offset="1" Color="#00F472B6" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="Factory.Line" Color="{DynamicResource Color.TextPrimary}" Opacity="0.15" />
+    <SolidColorBrush x:Key="Factory.Ring" Color="{DynamicResource Color.TextPrimary}" Opacity="0.34" />
+    <SolidColorBrush x:Key="Factory.Halo" Color="{DynamicResource Color.AccentDefault}" Opacity="0.2" />
+
+    <!-- A piece of work: how far it is, what it is, and whose. -->
+    <DataTemplate x:Key="Factory.WorkRow" x:DataType="vm:FactoryWorkRow">
+      <Button Classes="factory-row work"
+              Classes.making="{Binding IsMaking}"
+              Classes.blocked="{Binding IsBlocked}"
+              Classes.planned="{Binding IsPlanned}"
+              Classes.done="{Binding IsDone}"
+              Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
+              CommandParameter="{Binding Owner}"
+              AutomationProperties.Name="{Binding Title}">
+        <Grid ColumnDefinitions="20,*,Auto,Auto" ColumnSpacing="9">
+          <Panel Width="14" Height="14" IsVisible="{Binding !IsDone}">
+            <Ellipse Classes="ring" />
+            <Ellipse Classes="making-dot" Width="6" Height="6" IsVisible="{Binding IsMaking}" />
+            <Rectangle Classes="blocked-dash" Width="6" Height="1.5" IsVisible="{Binding IsBlocked}" />
+          </Panel>
+          <sc:StrataLineIcon Classes="check done" Data="{x:Static sc:StrataIcons.Check}" IsVisible="{Binding IsDone}" />
+          <TextBlock Grid.Column="1" Classes="work-title" Text="{Binding Title}" />
+          <TextBlock Grid.Column="2" Classes="blocked-label" Text="{loc:Str Factory_Blocked}" IsVisible="{Binding IsBlocked}" />
+          <lc:WorkerTile Grid.Column="3" Face="{Binding Face}" />
+        </Grid>
+      </Button>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="#FactoryPage TextBlock.label">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Margin" Value="0,0,0,6" />
+    </Style>
+    <Style Selector="#FactoryPage StackPanel.section">
+      <Setter Property="Margin" Value="0,22,0,0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+    </Style>
+    <Style Selector="#FactoryPage SelectableTextBlock#FactoryGoal">
+      <Setter Property="FontSize" Value="23" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="LineHeight" Value="31" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="5" />
+    </Style>
+
+    <!-- Every row lights up as a whole and reaches past the text it aligns with. -->
+    <Style Selector="#FactoryPage ItemsControl">
+      <Setter Property="ClipToBounds" Value="False" />
+    </Style>
+    <Style Selector="#FactoryPage Button.factory-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,5" />
+      <Setter Property="Margin" Value="-8,0" />
+      <Setter Property="MinHeight" Value="33" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}"
+                            Content="{TemplateBinding Content}"
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Center">
+            <ContentPresenter.Transitions>
+              <Transitions>
+                <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+              </Transitions>
+            </ContentPresenter.Transitions>
+          </ContentPresenter>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="#FactoryPage Button.factory-row:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     #FactoryPage Button.factory-row:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+    </Style>
+    <Style Selector="#FactoryPage Border.box Button.factory-row">
+      <Setter Property="Margin" Value="0" />
+    </Style>
+
+    <!-- The chat the page is beside has nothing to open. Among the workers it is marked, and the way to the manager goes. -->
+    <Style Selector="#FactoryPage Button.factory-row:disabled">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="#FactoryPage Button.worker:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+    </Style>
+    <Style Selector="#FactoryPage Button.manager">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="Margin" Value="0,-4,-8,2" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+    <Style Selector="#FactoryPage Button.manager:disabled">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <!-- A worker's state, in the chat list's own dots -->
+    <Style Selector="#FactoryPage Border.dot">
+      <Setter Property="Width" Value="7" />
+      <Setter Property="Height" Value="7" />
+      <Setter Property="CornerRadius" Value="3.5" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage Border.dot.needs-you">
+      <Setter Property="Background" Value="{DynamicResource Brush.WarningDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage Border.dot.working, #FactoryPage Ellipse.making-dot">
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.3" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+    <Style Selector="#FactoryPage.paused Border.dot.working, #FactoryPage.paused Ellipse.making-dot">
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="False" />
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+
+    <!-- A piece of work's own state -->
+    <Style Selector="#FactoryPage Ellipse.ring">
+      <Setter Property="StrokeThickness" Value="1.5" />
+      <Setter Property="Stroke" Value="{StaticResource Factory.Ring}" />
+    </Style>
+    <Style Selector="#FactoryPage Button.making Ellipse.ring">
+      <Setter Property="Stroke" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage Button.blocked Ellipse.ring">
+      <Setter Property="Stroke" Value="{DynamicResource Brush.WarningDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage Ellipse.making-dot">
+      <Setter Property="Fill" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage Rectangle.blocked-dash">
+      <Setter Property="Fill" Value="{DynamicResource Brush.WarningDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage TextBlock.blocked-label">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage TextBlock.work-title">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="#FactoryPage Button.planned TextBlock.work-title">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#FactoryPage Button.done TextBlock.work-title">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#FactoryPage sc|StrataLineIcon.done">
+      <Setter Property="Width" Value="15" />
+      <Setter Property="Height" Value="15" />
+      <Setter Property="StrokeThickness" Value="2.2" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
+    </Style>
+    <Style Selector="#FactoryPage Border.box">
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="Margin" Value="0,2,0,8" />
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassFill}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.GlassRim}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <!-- Deliveries hang on one line: done, being made, still to come -->
+    <Style Selector="#FactoryPage Border.line">
+      <Setter Property="Width" Value="2" />
+      <Setter Property="CornerRadius" Value="1" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,31,0,-3" />
+      <Setter Property="Background" Value="{StaticResource Factory.Line}" />
+    </Style>
+    <Style Selector="#FactoryPage Border.line.delivered">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    </Style>
+    <Style Selector="#FactoryPage Border.line.making">
+      <Setter Property="Background" Value="{StaticResource Factory.LineMaking}" />
+    </Style>
+    <Style Selector="#FactoryPage Border.node">
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="22" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentGradient}" />
+    </Style>
+    <Style Selector="#FactoryPage.paused Border.node.making">
+      <Setter Property="Background" Value="{StaticResource Factory.Ring}" />
+    </Style>
+    <Style Selector="#FactoryPage.paused Border.halo">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
+    <!-- A check reads the same in every language. -->
+    <Style Selector="#FactoryPage sc|StrataLineIcon.check">
+      <Setter Property="FlowDirection" Value="LeftToRight" />
+    </Style>
+    <Style Selector="#FactoryPage TextBlock.delivery-title">
+      <Setter Property="FontSize" Value="14.5" />
+      <Setter Property="LineHeight" Value="23" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="#FactoryPage TextBlock.delivery-title.planned">
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+    <Style Selector="#FactoryPage TextBlock.quiet">
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#FactoryPage TextBlock.about">
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="LineHeight" Value="20" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Margin" Value="0,-2,0,8" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="#FactoryPage Button.file">
+      <Setter Property="Padding" Value="9,6,11,6" />
+      <Setter Property="Margin" Value="0,0,6,6" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="Normal" />
+    </Style>
+
+    <Style Selector="#FactoryPage StackPanel#FactoryDeliveries">
+      <Setter Property="Grid.Row" Value="2" />
+    </Style>
+
+    <!-- Room for two columns -->
+    <Style Selector="#FactoryPage.wide SelectableTextBlock#FactoryGoal">
+      <Setter Property="FontSize" Value="27" />
+      <Setter Property="LineHeight" Value="36" />
+      <Setter Property="MaxWidth" Value="780" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+    </Style>
+    <Style Selector="#FactoryPage.wide StackPanel#FactoryDeliveries">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Grid.RowSpan" Value="3" />
+      <Setter Property="Grid.ColumnSpan" Value="1" />
+    </Style>
+    <Style Selector="#FactoryPage.wide StackPanel#FactoryWorkers, #FactoryPage.wide StackPanel#FactoryDecisions">
+      <Setter Property="Grid.Column" Value="2" />
+      <Setter Property="Grid.ColumnSpan" Value="1" />
+    </Style>
+  </UserControl.Styles>
+
+  <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+    <Grid x:Name="FactoryPage" Classes.paused="{Binding IsPaused}"
+          MaxWidth="1080" Margin="20,18,20,28"
+          ColumnDefinitions="3*,56,2*" RowDefinitions="Auto,Auto,Auto,*">
+
+      <StackPanel Grid.ColumnSpan="3">
+        <Panel>
+          <TextBlock Classes="label" Text="{loc:Str Factory_Goal}" />
+          <Button x:Name="FactoryManagerButton" Classes="factory-row manager"
+                  Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
+                  CommandParameter="{Binding ManagerId}"
+                  AutomationProperties.Name="{loc:Str Factory_Manager}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Image Source="{DynamicResource Image.LumiMark}" Width="15" Height="15" />
+              <TextBlock Text="{loc:Str Factory_Manager}" VerticalAlignment="Center" />
+              <sc:StrataLineIcon Width="11" Height="11" StrokeThickness="2" Foreground="{DynamicResource Brush.TextTertiary}"
+                                 Data="{x:Static sc:StrataIcons.ChevronRight}" />
+            </StackPanel>
+          </Button>
+        </Panel>
+        <SelectableTextBlock x:Name="FactoryGoal" Text="{Binding Goal}" />
+      </StackPanel>
+
+      <StackPanel x:Name="FactoryWorkers" Grid.Row="1" Classes="section" IsVisible="{Binding HasWorkers}">
+        <TextBlock Classes="label" Text="{loc:Str Factory_Workers}" />
+        <ItemsControl ItemsSource="{Binding Workers}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:FactoryWorkerRow">
+              <Button Classes="factory-row worker"
+                      Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
+                      CommandParameter="{Binding Id}"
+                      AutomationProperties.Name="{Binding Title}"
+                      AutomationProperties.HelpText="{Binding Activity}">
+                <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="11">
+                  <lc:WorkerTile Face="{Binding Face}" />
+                  <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                    <Run FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}" /><Run Text="   " /><Run Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding Activity, Mode=OneWay}" />
+                  </TextBlock>
+                  <Panel Grid.Column="2">
+                    <Border Classes="dot working" IsVisible="{Binding IsWorking}" />
+                    <Border Classes="dot needs-you" IsVisible="{Binding NeedsUser}" />
+                    <Border Classes="dot" IsVisible="{Binding IsUnread}" />
+                  </Panel>
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <StackPanel x:Name="FactoryDeliveries" Classes="section">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Classes="label" Text="{loc:Str Factory_Deliveries}" />
+          <TextBlock Classes="quiet" Margin="0,0,0,6" Text="{Binding DeliveriesSummary}" />
+        </StackPanel>
+        <TextBlock Classes="about" Margin="0,2,0,0" Text="{loc:Str Factory_NoDeliveries}" IsVisible="{Binding !HasDeliveries}" />
+        <ItemsControl ItemsSource="{Binding Deliveries}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:FactoryDeliveryRow">
+              <Grid ColumnDefinitions="22,*" ColumnSpacing="10">
+                <Border Classes="line" Classes.delivered="{Binding IsDelivered}" Classes.making="{Binding IsMaking}"
+                        IsVisible="{Binding !IsLast}" />
+                <Panel Height="22" Margin="0,6,0,0" VerticalAlignment="Top">
+                  <Border Classes="node" IsVisible="{Binding IsDelivered}">
+                    <sc:StrataLineIcon Classes="check" Width="14" Height="14" StrokeThickness="2.4" Foreground="White"
+                                       Data="{x:Static sc:StrataIcons.Check}" />
+                  </Border>
+                  <Border Classes="halo" Width="32" Height="32" Margin="-5" CornerRadius="16"
+                          Background="{StaticResource Factory.Halo}" IsVisible="{Binding IsMaking}" />
+                  <Border Classes="node making" IsVisible="{Binding IsMaking}">
+                    <Ellipse Width="7" Height="7" Fill="White" />
+                  </Border>
+                  <Ellipse Classes="ring" Width="12" Height="12" IsVisible="{Binding IsPlanned}" />
+                </Panel>
+
+                <StackPanel Grid.Column="1">
+                  <!-- The one being made always shows its work, so there is nothing to open. -->
+                  <Button Classes="factory-row delivery" Command="{Binding ToggleCommand}"
+                          IsHitTestVisible="{Binding !IsMaking}" Focusable="{Binding !IsMaking}"
+                          AutomationProperties.Name="{Binding Title}">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                      <TextBlock Classes="delivery-title" Classes.planned="{Binding IsPlanned}" Text="{Binding Title}" />
+                      <TextBlock Grid.Column="1" Classes="quiet" Text="{Binding Progress}" />
+                    </Grid>
+                  </Button>
+                  <Panel IsVisible="{Binding ShowsText}">
+                    <TextBlock Classes="about" Text="{Binding Text}" IsVisible="{Binding !IsDelivered}" />
+                    <sc:StrataMarkdown Margin="0,-2,0,8" IsInline="True" Markdown="{Binding Text}" IsVisible="{Binding IsDelivered}" />
+                  </Panel>
+                  <ItemsControl ItemsSource="{Binding Files}" IsVisible="{Binding ShowsFiles}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:FactoryFileRow">
+                        <Button Classes="file"
+                                Command="{Binding $parent[views:FactoryView].Chat.OpenFilePreviewCommand}"
+                                CommandParameter="{Binding Path}"
+                                AutomationProperties.Name="{Binding Name}">
+                          <StackPanel Orientation="Horizontal" Spacing="8">
+                            <sc:StrataLineIcon Width="16" Height="16" Foreground="{DynamicResource Brush.AccentDefault}"
+                                               Data="{x:Static sc:StrataIcons.Document}" />
+                            <TextBlock Text="{Binding Name}" />
+                          </StackPanel>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+
+                  <Border Classes="box" IsVisible="{Binding ShowsWork}">
+                    <StackPanel>
+                      <ItemsControl ItemsSource="{Binding Work}" ItemTemplate="{StaticResource Factory.WorkRow}" />
+                      <Button Classes="factory-row done" Command="{Binding ToggleDoneCommand}" IsVisible="{Binding HasDone}"
+                              AutomationProperties.Name="{Binding DoneLabel}">
+                        <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="9">
+                          <sc:StrataLineIcon Classes="check done" Data="{x:Static sc:StrataIcons.Check}" />
+                          <TextBlock Grid.Column="1" Classes="work-title" Text="{Binding DoneLabel}" />
+                          <sc:StrataLineIcon Grid.Column="2" Width="12" Height="12" StrokeThickness="2"
+                                             Foreground="{DynamicResource Brush.TextTertiary}"
+                                             Data="{x:Static sc:StrataIcons.ChevronDown}"
+                                             IsVisible="{Binding ShowsDone}" />
+                          <sc:StrataLineIcon Grid.Column="2" Width="12" Height="12" StrokeThickness="2"
+                                             Foreground="{DynamicResource Brush.TextTertiary}"
+                                             Data="{x:Static sc:StrataIcons.ChevronRight}"
+                                             IsVisible="{Binding !ShowsDone}" />
+                        </Grid>
+                      </Button>
+                      <ItemsControl ItemsSource="{Binding Done}" ItemTemplate="{StaticResource Factory.WorkRow}"
+                                    IsVisible="{Binding ShowsDone}" />
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel IsVisible="{Binding HasOtherWork}" Margin="0,16,0,0">
+          <TextBlock Classes="label" Text="{loc:Str Factory_OtherWork}" />
+          <Border Classes="box">
+            <ItemsControl ItemsSource="{Binding OtherWork}" ItemTemplate="{StaticResource Factory.WorkRow}" />
+          </Border>
+        </StackPanel>
+      </StackPanel>
+
+      <StackPanel x:Name="FactoryDecisions" Grid.Row="3" Classes="section" IsVisible="{Binding HasDecisions}">
+        <TextBlock Classes="label" Text="{loc:Str Factory_Decisions}" />
+        <ItemsControl ItemsSource="{Binding Decisions}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:FactoryDecisionRow">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="11" MinHeight="33">
+                <TextBlock FontSize="13.5" LineHeight="20" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,5" Text="{Binding Title}" />
+                <lc:WorkerTile Grid.Column="1" Face="{Binding Face}" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

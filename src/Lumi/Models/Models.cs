@@ -233,7 +233,8 @@ public class ChatMessage
     private JobRunRecord? _jobRun;
     /// <summary>
     /// On the wake message of a job run with quiet delivery: the job, its delivery when it ran, and the
-    /// run's outcome and status. Everything that shows the run reads it from here (see JobRunVisibility).
+    /// run's outcome and status. A worker's message to its Factory's manager carries one too. Everything that
+    /// shows the run reads it from here (see JobRunVisibility).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JobRunRecord? JobRun { get => _jobRun; set => SetPersisted(ref _jobRun, value); }
@@ -475,7 +476,9 @@ public class ChatMessage
         InputDefinition = InputDefinition,
         InputAnswer = InputAnswer,
         InputCanceled = InputCanceled,
-        JobRun = JobRun,
+        JobRun = JobRun is { AdditionalReports: { } reports } run
+            ? run with { AdditionalReports = Array.ConvertAll(reports, static report => report.Clone()) }
+            : JobRun,
         InteractionReceipt = InteractionReceipt?.Clone(),
         IsStreaming = IsStreaming,
         IsInterrupted = IsInterrupted,
@@ -1199,6 +1202,10 @@ public class Chat : INotifyPropertyChanged, IChatRow
     /// <summary>My Lumi changed runtimes, but the new one hasn't taken its first message yet.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool NeedsCompanionHandover { get; set; }
+
+    /// <summary>Standing instructions for this chat, distinct from its first message and its project's instructions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Instructions { get; set; }
 
     /// <summary>Only the local integration that created this chat can address it through the API.</summary>
     public Guid? LocalApiKeyId { get; set; }
@@ -2034,9 +2041,23 @@ public static class JobRunOutcomes
 /// </summary>
 public sealed record JobRunRecord
 {
+    /// <summary>The delivery of a worker's message to its Factory's manager, whose chat stands for the job.</summary>
+    public const string WorkerUpdate = "worker_update";
+
     public Guid JobId { get; init; }
 
-    /// <summary><see cref="BackgroundJobNoChangeBehaviors.StatusLine"/> or <see cref="BackgroundJobNoChangeBehaviors.Silent"/>, as when the run started.</summary>
+    /// <summary>The wake itself is the first report. The others retain their senders and ids for history and retry.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChatMessage[]? AdditionalReports { get; init; }
+
+    /// <summary>Transcript outlines read only the size of the batch.</summary>
+    [JsonIgnore]
+    internal int AdditionalReportCount { get => AdditionalReports?.Length ?? field; init; }
+
+    /// <summary>
+    /// <see cref="BackgroundJobNoChangeBehaviors.StatusLine"/> or <see cref="BackgroundJobNoChangeBehaviors.Silent"/>, as when
+    /// the run started, or <see cref="WorkerUpdate"/>.
+    /// </summary>
     public string Delivery { get; init; } = BackgroundJobNoChangeBehaviors.StatusLine;
 
     /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
@@ -2050,6 +2071,9 @@ public sealed record JobRunRecord
 
     [JsonIgnore]
     public bool IsStatusLine => Delivery == BackgroundJobNoChangeBehaviors.StatusLine;
+
+    [JsonIgnore]
+    public bool IsWorkerUpdate => Delivery == WorkerUpdate;
 }
 
 public class BackgroundJob : INotifyPropertyChanged

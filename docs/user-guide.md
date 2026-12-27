@@ -1157,6 +1157,53 @@ there are now, and deletes them when you confirm again. Sub-chats on a phone nee
 Lumi desktop; an older phone lists them as ordinary chats and can't delete a chat that has
 sub-chats.
 
+### Factory
+
+For something too big for one reply, give Lumi the goal and let a team of chats work towards it for
+days or weeks. In a new chat, or any main chat, choose **+ → Strategy → Factory**, or type `/factory`
+followed by the goal. In an existing chat, the conversation stays where it is and that chat becomes
+the manager. A chat manages one Factory. Come back to it for the next delivery, or start a separate
+chat for another Factory.
+
+Describe the outcome you want, not a list of tasks. Lumi looks at what is already there, asks about
+choices that matter and proposes what you would get, in order. It asks before starting work. Each
+delivery is something you can try, use or judge. It can update an existing file; if you want to keep
+separate versions, say so.
+
+You talk to one chat all along, and it is an ordinary one: ask how it is going, change your mind, add
+an idea. The manager adapts the plan and keeps the decisions the team will need later.
+When the manager is free it hears a worker at once. While it replies, reports wait; your queued
+messages come first, then the manager reads the waiting reports together. The worker updates line
+still counts each report and opens to show who said what. Lumi writes to you when there is something
+to try, to decide or to know.
+
+If a worker updates the plan after the manager has read its progress report, the manager gets
+another chance to check the result when the worker finishes. While a worker is busy, it hears about
+changes to the work it has in progress after its next successful tool call. This doesn't undo an
+action already underway.
+
+The **Factory** page sits beside the chat. It shows the goal, each worker and the step it is on, the
+deliveries with the work inside the one being made, and the decisions that stand, yours included. Click
+a delivery to see its result, its files and the work that went into it. Click a worker, or a piece of
+work, to open that worker's chat: the page stays where it is and marks the worker you are with, and
+**Manager** takes you back. If you close the page, the header of each of these chats still shows who is
+working, and a click there brings the page back.
+
+Workers are [sub-chats](#sub-chats), folded under the Factory in the sidebar. Open one to see
+everything it does, and write to it whenever you like. A worker's reply notifies you only when you
+wrote to that worker; questions and approvals always reach you. Workers start with the Factory's
+approval mode. Each runs its own model session, so a bigger team uses more. **Move to top level** takes
+a worker out of the team and keeps its chat.
+
+The Factory page shows **Pause** only while the manager or a worker has work running, including in
+the background. **Pause** on the page or in the manager's chat holds the whole team; in a worker's
+own chat it holds just that worker. **Resume** continues the work, and **Cancel task** ends what was
+paused instead. If Lumi was closed or lost its connection while the team worked, the chat offers
+**Resume**; nothing runs again until you choose it.
+
+On your phone, the Factory's chat shows the same conversation, with worker updates as one line, and its
+workers open as sub-chats. Starting a Factory, and its page, are on the desktop.
+
 ### Coordinate other chats
 
 When you ask Lumi to work with another chat, it uses `manage_chats`. The tool finds the chat by ID
@@ -1164,7 +1211,11 @@ or exact title and does not switch the chat you're viewing.
 
 - `send` starts a new turn and accepts `model`, `reasoningEffort`, and `strategy`. A Strategy applies
   only to that message; a model override changes the target chat's model going forward. `create`
-  accepts the same options for its initial message.
+  accepts the same options for its initial message. A chat can also start with `instructions` that
+  apply across turns in that chat alone. For example, a worker can look after finances throughout
+  a project even though its first `message` asks only for an opening budget.
+- `queue` adds a message after the reply a chat is writing, or starts it at once if the chat is ready.
+  It never waits for the answer.
 - `steer` guides a reply in progress without restarting it. Lumi reports whether it submitted,
   queued, or couldn't deliver the message. `stop` ends the target's active work.
 - `status` shows live blocking questions and their IDs. `answer` uses that ID to submit text or

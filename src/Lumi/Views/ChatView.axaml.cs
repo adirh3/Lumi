@@ -172,6 +172,8 @@ public partial class ChatView : UserControl
             _transcript.SizeChanged += (_, e) =>
             {
                 if (e.PreviousSize.Height <= 0 && e.NewSize.Height > 0) OnMessageJumpRequested();
+                // Beside an open Workspace page a question can't have the room it takes elsewhere.
+                _transcript.Classes.Set("narrow", e.NewSize.Width < 440);
             };
         _loadingOverlay = this.FindControl<Panel>("LoadingOverlay");
         _sideChatHost = this.FindControl<ContentControl>("SideChatHost");
@@ -409,6 +411,12 @@ public partial class ChatView : UserControl
     }
 
     private void OnScrollToEndRequested() => _chatShell?.NotifyTranscriptContentChanged();
+
+    private void OnPauseBarSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is Control bar)
+            bar.Classes.Set("narrow", e.NewSize.Width < 430);
+    }
 
     // Expanding from a search jump must not cancel the jump as a reader's click would.
     private void OnTranscriptClick(object? sender, RoutedEventArgs e)

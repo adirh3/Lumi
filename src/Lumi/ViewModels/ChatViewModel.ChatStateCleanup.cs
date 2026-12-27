@@ -171,6 +171,7 @@ public partial class ChatViewModel
 
         // The launchpad watches shared chats and the event hub while shown; release them for the same reason.
         _launchpad?.Shutdown();
+        RefreshFactory();
 
         lock (_chatLoadSync)
         {
@@ -242,7 +243,7 @@ public partial class ChatViewModel
         }
     }
 
-    private bool IsChatRuntimeActive(Guid chatId)
+    internal bool IsChatRuntimeActive(Guid chatId)
         => (_runtimeStates.TryGetValue(chatId, out var runtime)
             && runtime.HasActiveWork)
            || HasPendingQuestion(chatId)
@@ -490,7 +491,9 @@ public partial class ChatViewModel
 
         QueueSaveChat(chat, saveIndex: true, touchIndex: true);
         ChatUpdated?.Invoke();
-        UserMessageSent?.Invoke();
+        // A worker update leaves the reader where they are.
+        if (message.JobRun is null)
+            UserMessageSent?.Invoke();
     }
 
     private bool TryDequeueBusySend(Guid chatId, out ChatMessage message)
@@ -541,7 +544,8 @@ public partial class ChatViewModel
             return false;
 
         await SendMessageCore(message.Content, consumeComposerPrompt: false, message);
-        return true;
+        // A worker update that could not be sent is back in the queue, which waits for the user now.
+        return !current.WaitingSends.Contains(message);
     }
 
     /// <summary>
@@ -644,6 +648,9 @@ public partial class ChatViewModel
             viewModel.SteerState = MessageSteerState.Failed;
         else
             message.SteerDelivery = MessageSteerState.Failed;
+        // No turn will read this worker update; it stays listed in its row.
+        if (message.JobRun is { IsWorkerUpdate: true } update)
+            message.JobRun = update with { Outcome = JobRunOutcomes.Quiet };
 
         if (wasPendingPausedSend
             && _dataStore.Data.Chats.Find(chat => chat.Messages.Contains(message)) is { } chat)

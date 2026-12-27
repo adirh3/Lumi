@@ -30,6 +30,8 @@ public enum WorkspacePage
     Browser,
     Desktop,
     App,
+    /// <summary>What the chats of a Factory rest on instead of the overview.</summary>
+    Factory,
 }
 
 /// <summary>
@@ -99,7 +101,8 @@ public partial class ChatViewModel
     public bool HasWorkspaceContent => HasPlan || ChatContentSections.Any(static section => section.TotalCount > 0);
 
     /// <summary>Nothing to show from this chat, the repository, the browser or the desktop.</summary>
-    public bool ShowWorkspaceEmptyState => !HasWorkspaceContent && !HasWorkspaceGit && !ShowBrowserToggle && !ShowDesktopToggle;
+    public bool ShowWorkspaceEmptyState => !HasWorkspaceContent && !HasWorkspaceGit && !ShowBrowserToggle && !ShowDesktopToggle
+        && Factory is null;
 
     /// <summary>True when an error was recorded this chat (the presence layer answers new errors).</summary>
     [ObservableProperty] private bool _hasErrorActivities;
@@ -387,6 +390,7 @@ public partial class ChatViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHeaderWorkspaceActive))]
     [NotifyPropertyChangedFor(nameof(IsHeaderDesktopActive))]
+    [NotifyPropertyChangedFor(nameof(ShowHeaderFactory))]
     private bool _isWorkspacePanelOpen;
 
     /// <summary>
@@ -397,6 +401,7 @@ public partial class ChatViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHeaderWorkspaceActive))]
     [NotifyPropertyChangedFor(nameof(IsHeaderDesktopActive))]
+    [NotifyPropertyChangedFor(nameof(ShowHeaderFactory))]
     private WorkspacePage _workspacePage = WorkspacePage.Overview;
 
     /// <summary>The header toggle names live agents too, so its tooltip says what the Workspace is busy with.</summary>
@@ -556,6 +561,7 @@ public partial class ChatViewModel
 
     private static bool IsWorkspaceUserMessage(ChatMessageViewModel message)
         => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)
+           && message.Message.JobRun is null
            && !JobWakeItem.IsJobWakeMessage(message);
 
     private void TryAppendUserMessage(List<WorkspaceUserMessageItem> userMessages, ChatMessageViewModel message)

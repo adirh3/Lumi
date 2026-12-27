@@ -159,9 +159,11 @@ public partial class ChatViewModel : IContinuation
     public bool ShowContinuationStatus =>
         CurrentChat is { } chat && DescribeContinuation(chat).State != RemoteContinuation.None;
     public bool IsTranscriptStreaming => IsStreaming && !IsPaused;
-    public string PauseStatusTitle => ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
+    public string PauseStatusTitle => FactoryNeedsResume && !IsPaused && !IsResumePending
+        ? Loc.Factory_Interrupted : ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
     public string PauseStatusDescription => PauseStatusDetail
-        ?? ComposerWords.PauseDescription(IsPaused, IsPausePending, IsResumePending);
+        ?? (FactoryNeedsResume && !IsPaused && !IsResumePending ? Loc.Factory_InterruptedDescription
+            : ComposerWords.PauseDescription(IsPaused, IsPausePending, IsResumePending));
 
     /// <summary>What is particular about this pause: the step a resume is at, or why the last change failed.</summary>
     private string? PauseStatusDetail => CurrentChat is { } chat ? DescribeContinuation(chat).Detail : null;
@@ -176,7 +178,7 @@ public partial class ChatViewModel : IContinuation
             return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
         var state = chat.IsPausePending ? RemoteContinuation.Pausing
             : chat.IsPaused ? RemoteContinuation.Paused
-            : CanResumeInterruptedTurn(chat) ? RemoteContinuation.Interrupted
+            : CanResumeInterruptedTurn(chat) || (CurrentChat?.Id == chat.Id && FactoryNeedsResume) ? RemoteContinuation.Interrupted
             : RemoteContinuation.None;
         return (state, state != RemoteContinuation.None && ReferenceEquals(CurrentChat, chat) ? PauseError : null);
     }
@@ -189,10 +191,18 @@ public partial class ChatViewModel : IContinuation
     [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(PauseStatusDescription))]
     private string? _pauseError;
 
+    // The open chat manages a Factory with someone who was cut off, and nothing picks their work up by itself.
+    private bool FactoryNeedsResume => Factory is { NeedsResume: true } factory && CurrentChat?.Id == factory.ManagerId;
+
     [RelayCommand]
     private async Task TogglePause()
     {
-        if (CurrentChat is { } chat)
+        if (Factory is { } factory && CurrentChat?.Id == factory.ManagerId)
+        {
+            await factory.TogglePauseCommand.ExecuteAsync(null);
+            PauseError = factory.PauseError;
+        }
+        else if (CurrentChat is { } chat)
             await TrySetChatPausedAsync(chat, !chat.IsPaused);
     }
 
@@ -201,19 +211,29 @@ public partial class ChatViewModel : IContinuation
     {
         if (CurrentChat is not { } chat)
             return;
-        if (chat.IsPaused)
+        if (chat.IsPaused || FactoryNeedsResume)
         {
-            await TrySetChatPausedAsync(chat, paused: false);
+            await TogglePause();
             return;
         }
 
+        await ResumeInterruptedTurnAsync(chat);
+    }
+
+    /// <summary>Goes on with a reply that was cut off, or with the messages that wait for one.</summary>
+    internal async Task<string?> ResumeInterruptedTurnAsync(Chat chat)
+    {
         if (CanResumeInterruptedTurn(chat))
         {
             // Keep another send from taking the chat while its original session reconnects.
             using var reservation = TryReserveExternalSend(chat.Id);
             if (reservation is not null)
-                await TrySetChatPausedAsync(chat, paused: false, reservation: reservation);
+                return await TrySetChatPausedAsync(chat, paused: false, reservation: reservation);
         }
+        else if (chat.WaitingSends.Count > 0)
+            ScheduleQueuedBusySendDrain(chat.Id);
+
+        return null;
     }
 
     private bool CanResumeInterruptedTurn(Chat chat)

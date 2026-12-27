@@ -198,7 +198,7 @@ public partial class ChatViewModel
             var interactionContext = await BuildInteractionContextAsync(activeChat, token);
             var sendOptions = new MessageOptions
             {
-                Prompt = skillDirectives + ComposeModelPrompt(prompt, userMsg) + referencedContext
+                Prompt = skillDirectives + ComposeChatPrompt(activeChat, prompt, userMsg) + referencedContext
                     + BuildSendPromptAdditions(consumePendingSkillInjections: CurrentChat?.Id == chatId, targetChat: activeChat)
                     + interactionContext,
                 Mode = Microsoft.Copilot.Rpc.SendMode.Immediate.Value

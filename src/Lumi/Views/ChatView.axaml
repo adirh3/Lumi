@@ -107,6 +107,39 @@
     <Style Selector="sc|StrataQuestionCard:not(:answered)">
       <Setter Property="MinWidth" Value="420" />
     </Style>
+    <Style Selector="#Transcript.narrow sc|StrataQuestionCard:not(:answered)">
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+
+    <!-- Worker reports use the same line as folded work. -->
+    <Style Selector="#Transcript sc|StrataTurnSummary.worker-updates /template/ sc|StrataLineIcon#PART_Glyph">
+      <Setter Property="Data" Value="{x:Static sc:StrataIcons.People}" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataTurnSummary.worker-updates.reading /template/ TextBlock#PART_Label">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.45" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+    <Style Selector="#Transcript TextBlock.worker-update">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="LineHeight" Value="20" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="4" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataLineIcon.worker-update">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
 
     <!-- Going back to an earlier message: the receipt under the message an edit sent in its place says what
          happened to the files Lumi had changed, smaller than a step's chip; warning colours when they weren't
@@ -301,6 +334,9 @@
 
     <Styles x:Key="Chat.HeaderStyles">
     <StyleInclude Source="avares://Lumi.UI/Styles/ChatHeader.axaml" />
+    <Style Selector="#HeaderFactoryButton TextBlock.header-pill-text.needs-you">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+    </Style>
     <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton">
       <Setter Property="ToolTip.Tip" Value="{Binding HeaderActivityText}" />
     </Style>
@@ -396,6 +432,13 @@
     <Styles x:Key="Chat.ComposerStyles">
     <StyleInclude Source="avares://Lumi.UI/Styles/ComposerBars.axaml" />
     <StyleInclude Source="avares://Lumi.UI/Styles/Composer.axaml" />
+    <Style Selector="Border#ChatPauseStatusPanel.narrow StackPanel.pause-bar-actions">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
     <!-- Files here are on this computer, so one drags out of the composer too. -->
     <Style Selector="#ComposerContainer sc|StrataFileAttachment" x:DataType="vm:FileAttachmentItem">
       <Setter Property="views:FileDrag.FilePath" Value="{Binding FilePath}" />
@@ -751,6 +794,41 @@
                              Margin="0,4" />
     </DataTemplate>
 
+    <DataTemplate DataType="vm:WorkerUpdatesItem">
+      <sc:StrataTurnSummary Classes="worker-updates"
+                            Classes.reading="{Binding IsReading}"
+                            Label="{Binding Label}"
+                            IsExpanded="{Binding IsExpanded}"
+                            Classes.motion-disabled="{Binding !$parent[views:ChatView].((vm:ChatViewModel)DataContext).AreAnimationsEnabled}">
+        <sc:StrataTurnSummary.Content>
+          <ScrollViewer MaxHeight="{StaticResource Chat.ToolGroupContentMaxHeight}"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="9">
+              <TextBlock Classes="worker-update" Text="{Binding EarlierText}"
+                         IsVisible="{Binding EarlierText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <ItemsControl ItemsSource="{Binding Lines}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="9" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:WorkerUpdateLine">
+                    <Grid ColumnDefinitions="20,*" ColumnSpacing="9">
+                      <lc:WorkerTile Face="{Binding Face}" VerticalAlignment="Top" />
+                      <sc:StrataLineIcon Classes="worker-update"
+                                         Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
+                                         IsVisible="{Binding IconKey, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <TextBlock Grid.Column="1" Classes="worker-update" Text="{Binding DisplayText}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </sc:StrataTurnSummary.Content>
+      </sc:StrataTurnSummary>
+    </DataTemplate>
+
     <!-- ── Typing indicator ─────────────────────────── -->
     <DataTemplate DataType="vm:TypingIndicatorItem">
       <Grid x:Name="TypingStatusRow" ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left"
@@ -942,6 +1020,33 @@
               <!-- The actions stay together on the right, or below the title on a narrow split. -->
               <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" HorizontalAlignment="Right"
                          ItemSpacing="8" LineSpacing="6">
+                <Button x:Name="HeaderFactoryButton"
+                        Theme="{StaticResource StrataGlassButton}"
+                        Classes="header-pill"
+                        IsVisible="{Binding ShowHeaderFactory}"
+                        Command="{Binding OpenFactoryCommand}"
+                        AutomationProperties.Name="{loc:Str Factory_Title}"
+                        AutomationProperties.HelpText="{Binding Factory?.Summary}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <sc:StrataLineIcon Width="16" Height="16" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource Brush.TextSecondary}"
+                                       Data="{x:Static sc:StrataIcons.People}"
+                                       IsVisible="{Binding !Factory?.WorkingFaces.Count, TargetNullValue=False}" />
+                    <ItemsControl ItemsSource="{Binding Factory?.WorkingFaces}" VerticalAlignment="Center"
+                                  IsVisible="{Binding !!Factory?.WorkingFaces.Count, TargetNullValue=False}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="vm:FactoryFace">
+                          <lc:WorkerTile Face="{Binding}" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Classes="header-pill-text" Classes.needs-you="{Binding Factory?.NeedsUser, TargetNullValue=False}"
+                               Text="{Binding Factory?.Summary}" />
+                  </StackPanel>
+                </Button>
                 <Button x:Name="HeaderRunningButton"
                         Theme="{StaticResource StrataGlassButton}"
                         Classes="header-pill"
@@ -1530,7 +1635,7 @@
       <!-- Alt+↑ from the composer selects the queued messages (ChatView.QueuedSends.cs). -->
       <lc:QueuedSendsPanel x:Name="QueuedSendsPanel" />
 
-      <lc:PauseBar x:Name="ChatPauseStatusPanel" />
+      <lc:PauseBar x:Name="ChatPauseStatusPanel" SizeChanged="OnPauseBarSizeChanged" />
       <lc:ModelSwitchBar x:Name="ModelSwitchBar" />
       <lc:MessageEditBar x:Name="ComposerEditBar">
         <lc:MessageEditBar.DataTemplates>

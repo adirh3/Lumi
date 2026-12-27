@@ -18,13 +18,14 @@ internal readonly record struct ExchangeStart(int Position, Guid Id, JobRunRecor
 internal readonly record struct ExchangeStartBatch(List<ExchangeStart> Starts, int RowsRead);
 
 /// <summary>
-/// A job's status line in a chat: the latest of a streak of its quiet runs, shown where its wake is.
+/// A job's status line in a chat, or a Factory's worker updates: the latest of a streak of runs, shown where its wake is.
 /// </summary>
 /// <param name="Status">The status the run reported; while it is checking, the one before it, if any.</param>
 /// <param name="At">When the run was decided, or started while it is checking.</param>
 /// <param name="IsPending">The run is still checking.</param>
-/// <param name="RunCount">The quiet runs the row stands for: itself and those it replaced.</param>
-internal sealed record JobRunRow(Guid JobId, string? Status, DateTimeOffset At, bool IsPending, int RunCount);
+/// <param name="RunCount">The runs the row stands for: itself and those it replaced.</param>
+/// <param name="FirstWakeId">The wake of the first run it stands for.</param>
+internal sealed record JobRunRow(Guid JobId, string? Status, DateTimeOffset At, bool IsPending, int RunCount, Guid FirstWakeId = default);
 
 /// <summary>
 /// The one rule for how quiet-delivery job runs show, which every reader of a transcript applies — the
@@ -37,6 +38,9 @@ internal sealed record JobRunRow(Guid JobId, string? Status, DateTimeOffset At, 
 /// job comes before the next exchange that shows: consecutive quiet checks are one row, showing the
 /// latest. An exchange that shows ends the streak, and its row stays as the record.</item>
 /// <item>A quiet silent run shows nothing at all; the Jobs page has its status.</item>
+/// <item>A worker update, a turn that a Factory's worker started by writing to its manager, always shows as the Factory's
+/// one row for consecutive updates, whatever came of it. Below the row only what reaches the user shows
+/// (<see cref="ReachesUser"/>), which makes the update notified and ends the streak.</item>
 /// </list>
 /// Everything this reads is kept on the wake message (<see cref="ChatMessage.JobRun"/>), never the job.
 /// </summary>
@@ -64,6 +68,18 @@ internal static class JobRunVisibility
         => message.Role == "user" && IsQuiet(message.JobRun);
 
     /// <summary>
+    /// Whether a message of a worker update is for the user: what Lumi told or asked them, or shared with them, and a
+    /// failure. The rest, the worker's message and what Lumi did about it, stays in the row.
+    /// </summary>
+    public static bool ReachesUser(ChatMessage message) => message.Role switch
+    {
+        "assistant" => message.IsProgress != true && !MyLumi.CompanionText.IsSilence(message.Content),
+        "tool" => message.ToolName is "ask_question" or "ask_input" or "announce_file" || message.EmbeddedApp is not null,
+        "error" => true,
+        _ => false
+    };
+
+    /// <summary>
     /// Marks the messages of quiet runs: each quiet run's wake and everything after it, up to the next
     /// user message. A status row is drawn for the wake from <see cref="Rows"/>; nothing else of them shows.
     /// </summary>
@@ -81,8 +97,20 @@ internal static class JobRunVisibility
         return mask;
     }
 
+    /// <summary>Marks the messages that don't show themselves: those of quiet runs, and what a worker update keeps in its row.</summary>
     public static bool[] QuietMask(IReadOnlyList<ChatMessage> messages)
-        => QuietMask(messages, static message => message.Role, static message => message.JobRun);
+    {
+        var mask = QuietMask(messages, static message => message.Role, static message => message.JobRun);
+        var inWorkerUpdate = false;
+        for (var index = 0; index < mask.Length; index++)
+        {
+            if (messages[index].Role == "user")
+                inWorkerUpdate = messages[index].JobRun is { IsWorkerUpdate: true };
+            mask[index] |= inWorkerUpdate && !ReachesUser(messages[index]);
+        }
+
+        return mask;
+    }
 
     /// <summary>
     /// The status rows among <paramref name="entries"/> (a chat's messages in order, or its user
@@ -98,29 +126,36 @@ internal static class JobRunVisibility
             if (entry.Role != "user")
                 continue;
 
-            if (!IsQuiet(entry.Run))
+            var quiet = IsQuiet(entry.Run);
+            if (!quiet && entry.Run is not { IsWorkerUpdate: true })
             {
                 streak.Clear();
                 continue;
             }
 
             var run = entry.Run!;
-            if (!run.IsStatusLine)
+            if (run is { IsStatusLine: false, IsWorkerUpdate: false })
                 continue;
 
             var pending = run.Outcome == JobRunOutcomes.Pending;
-            var count = 1;
+            var count = 1 + run.AdditionalReportCount;
+            var first = entry.Id;
             string? status = string.IsNullOrEmpty(run.Status) ? null : run.Status;
             if (streak.TryGetValue(run.JobId, out var earlier))
             {
                 rows.Remove(earlier.WakeId);
                 count += earlier.Row.RunCount;
+                first = earlier.Row.FirstWakeId;
                 status ??= earlier.Row.Status;
             }
 
-            var row = new JobRunRow(run.JobId, status, pending ? entry.Timestamp : run.CheckedAt ?? entry.Timestamp, pending, count);
+            var row = new JobRunRow(run.JobId, status, pending ? entry.Timestamp : run.CheckedAt ?? entry.Timestamp, pending, count, first);
             rows[entry.Id] = row;
-            streak[run.JobId] = (entry.Id, row);
+            // What Lumi tells the user after an update shows below its row, so the next update starts another.
+            if (quiet)
+                streak[run.JobId] = (entry.Id, row);
+            else
+                streak.Clear();
         }
 
         return rows;

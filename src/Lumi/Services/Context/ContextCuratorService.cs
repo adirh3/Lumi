@@ -484,7 +484,8 @@ public sealed class ContextCuratorService : IAsyncDisposable
     {
         var projectIds = projects.Select(item => item.Id).ToHashSet();
         bool Outside(Chat chat) => chat.ProjectId is not { } chatProject || !projectIds.Contains(chatProject);
-        var chats = _dataStore.Data.Chats.ToArray();
+        // A Factory's story is in the chat that manages it.
+        var chats = _dataStore.Data.Chats.ToArray().Where(chat => !_dataStore.IsFactoryWorker(chat)).ToArray();
         // Only a project in use takes in chats elsewhere, so one named like a technology or a word that other projects'
         // chats use isn't reviewed from them.
         var mention = project is not null && chats.Any(chat => chat.ProjectId == project.Id && chat.UpdatedAt > to - InUseLookback)

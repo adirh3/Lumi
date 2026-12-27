@@ -1831,6 +1831,48 @@ session. Create, resume, and read-only resume await BYOK catalog preparation wit
 thread. The catalog copies the account and model settings before reading credentials. Windows
 Credential Manager reads run on a worker because its native API is synchronous.
 
+A Factory belongs to one ordinary manager chat. The `factories` table (schema 3) uses the manager's
+chat ID as its key and cascades on deletion. `DataStore.Factories.cs` loads just membership at startup;
+the plan is read on demand and written with the manager only when it changes. A worker must be both
+on the team and a sub-chat of the manager. Messages keep the sending chat's ID, so a rename or
+another chat taking its name cannot reassign a report.
+Any chat created by `manage_chats` can have `instructions` (`Chat.Instructions`), included via the
+normal session system message at create and resume. The SDK's `Instructions.OrganizationText` is
+for organization guidance, not chat-specific instructions.
+`FactoryService` keeps the plan and runs the team on top of `ChatOrchestrationService`, which knows
+nothing about Factories. How to reach the goal, and when it is met, is up to the models:
+`FactorySkills` tells each role how to work in place of the general `manage_chats` instructions.
+`FactoryTools.ForWorker` and `ForManager` register the operations each role can perform. Both read
+the plan (`read_factory`), save work (`save_factory_work_item`) and record decisions
+(`record_factory_decision`). Only a manager gets `set_factory_goal` and `save_factory_delivery`.
+The worker's work tool has no owner argument and its `manage_chats` only lists, checks and messages
+teammates. `FactoryService` checks membership and ownership at invocation, including after a chat
+leaves the team.
+When changing the tool schemas, also run `FactoryTests` with
+`-p:JsonSerializerIsReflectionEnabledByDefault=false` to exercise the app's JSON settings. The
+regular test host allows reflection, including in its simulated Copilot RPC.
+
+A manager can create a chat without a message, assign it work by owner, then queue its first
+message. A registered worker survives a restart even before that message. A replacement can take
+over a work item without deleting the previous worker's chat.
+`BuildSendPromptAdditions` appends a bounded view of the plan to each send. `DescribeForPrompt` shows
+up to eight open items (the worker's own, or everyone's for the manager), blockers and work in
+progress first, and up to five current entries, constraints before decisions before other notes.
+The counts point to `read_factory` for the rest. During a worker's turn, a manager's changes to
+the requirements, links or ownership of its in-progress work, or a cancellation, reach its next
+successful root tool result through `AddFactoryWorkerHook`. Changes to the same item coalesce;
+this is information, not a stop or rollback. Other changes wait for another message or an explicit
+read. The manager can still steer an affected worker when a decision needs its attention now.
+Workers' reports wake an idle manager immediately. While it replies they queue, never steer. It can
+inspect them with `read_factory` section `updates` without consuming them. After queued human messages,
+`TryTakeWaitingSend` takes the pending reports as one turn: the oldest starts it, with the others on
+`JobRunRecord.AdditionalReports`. The queue gets them back in order on a failed send. The prompt,
+history and expandable row preserve individual attribution, even after a worker leaves. `JobRunVisibility`
+counts reports, not turns, on desktop and phone. The Workspace's Factory page is shared across the team.
+If a worker changes its work or records a decision after its last report was taken, the manager gets
+the usual end-of-turn notice unless the worker reports again. A report still waiting already covers
+that change. A wake never decides that the work is done or that a delivery is ready.
+
 The local MCP proxy is organized by responsibility:
 
 - `McpProxyRuntime` owns HTTP routing and registration; its `.Registration` partial contains leases.

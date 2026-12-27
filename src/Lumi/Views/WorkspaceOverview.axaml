@@ -640,6 +640,24 @@
                        Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center" />
           </StackPanel>
 
+          <!-- ── The Factory this chat takes part in ── -->
+          <Button x:Name="WsFactoryCard" Classes="ws-card"
+                  IsVisible="{Binding Factory, Converter={x:Static ObjectConverters.IsNotNull}}"
+                  Command="{Binding OpenFactoryCommand}"
+                  AutomationProperties.Name="{loc:Str Factory_Title}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Classes="ws-tile accent">
+                <sc:StrataLineIcon Width="17" Height="17" Foreground="{DynamicResource Brush.AccentDefault}"
+                                   Data="{x:Static sc:StrataIcons.People}" />
+              </Border>
+              <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
+                <TextBlock Classes="ws-kicker" Text="{loc:Str Factory_Title}" />
+                <TextBlock Classes="ws-title" Text="{Binding Factory?.Goal}" />
+              </StackPanel>
+              <PathIcon Grid.Column="2" Classes="ws-chevron" Data="{x:Static vm:WorkspaceIcons.Chevron}" />
+            </Grid>
+          </Button>
+
           <!-- ── Plan ── -->
           <Button x:Name="WsPlanCard" Classes="ws-card"
                   IsVisible="{Binding ShowWorkspacePlan}"

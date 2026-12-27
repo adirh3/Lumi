@@ -1176,6 +1176,8 @@ public partial class ChatViewModel
             // A command can outlive this reply. It keeps the session, but the next send needn't wait for it.
             runtime.KeptDetachedShellIds.UnionWith(agent.KeptCommandIds);
             MarkAssistantIdle(runtime);
+            if (wasBusy)
+                DecideWorkerUpdateAtReady(chat);
             if (updateDisplayed)
             {
                 _transcriptBuilder.AppendModelLabel(turnModelId);
@@ -1199,9 +1201,17 @@ public partial class ChatViewModel
 
         void AnnounceReply(bool aborted, bool stoppedByUser)
         {
+            // A worker's answer to its team is not a reply to the user.
+            if (_dataStore.IsFactoryWorker(chat) && AnswersTeam(chat))
+            {
+                runtime.PendingReplyAttention = null;
+                return;
+            }
+
             // My Lumi chose to say nothing (NO_REPLY after a reminder, a thanks): nothing new to read or hear, though
-            // what the user told it, news it answered with a reaction, may be worth remembering.
-            if (chat.IsCompanion && !stoppedByUser && LatestAnswerText(chat) is null)
+            // what the user told it, news it answered with a reaction, may be worth remembering. A Factory's manager
+            // can end a worker update the same way.
+            if ((chat.IsCompanion || _dataStore.IsFactoryManager(chat)) && !stoppedByUser && LatestAnswerText(chat) is null)
             {
                 runtime.PendingReplyAttention = null;
                 QueueAutonomousMemoryCheckpoint(chat);
@@ -1228,6 +1238,12 @@ public partial class ChatViewModel
                     chat.Id,
                     ChatAttentionKind.Reply,
                     LatestAnswerText(chat) ?? "");
+                // Worker updates follow at once, before session.idle, and are nothing the user waits for.
+                if (chat.WaitingSends.Count > 0 && ShownWaitingSends(chat).Count == 0)
+                {
+                    PublishFinishedReplyAttention(chat, runtime.PendingReplyAttention, agentName);
+                    runtime.PendingReplyAttention = null;
+                }
             }
             else
             {

@@ -1253,12 +1253,17 @@ internal static class RemoteProjector
 
         var inQuietJobRun = startsInQuietJobRun;
         var shownSkills = new ShownSkills();
+        var inWorkerUpdate = false;
         foreach (var message in window.Messages)
         {
-            // A quiet job run shows at most as its job's status row, as on the desktop (JobRunVisibility).
+            // A quiet job run shows at most as its job's status row, as on the desktop (JobRunVisibility), and a
+            // worker update as its Factory's row and what it has for the user.
             if (message.Role == "user")
+            {
                 inQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
-            if (inQuietJobRun)
+                inWorkerUpdate = message.JobRun is { IsWorkerUpdate: true };
+            }
+            if (inQuietJobRun || inWorkerUpdate && !JobRunVisibility.ReachesUser(message))
             {
                 if (message.Role == "user" && jobRunRows?.TryGetValue(message.Id, out var jobRow) == true)
                 {
@@ -1266,12 +1271,12 @@ internal static class RemoteProjector
                     transcript.Turns.Add(turn);
                     toolGroup = null;
                     compactActivity = null;
-                    var row = BuildUserItem(message);
-                    row.Timestamp = jobRow.At;
-                    row.JobRunStatus = jobRow.Status ?? "";
-                    row.JobRunChecking = jobRow.IsPending ? true : null;
-                    row.JobRunCount = jobRow.RunCount > 1 ? jobRow.RunCount : null;
-                    turn.Items.Add(row);
+                    turn.Items.Add(inWorkerUpdate
+                        ? BuildWorkerUpdatesItem(message, jobRow, workCards is not null)
+                        : BuildJobRunItem(message, jobRow));
+                    // What Lumi says next is an answer, not the end of the work in this row.
+                    if (inWorkerUpdate)
+                        turn = null;
                 }
 
                 continue;
@@ -1395,6 +1400,73 @@ internal static class RemoteProjector
         BoundTranscript(transcript);
         finished?.Keep(window, transcript);
         return EnforceTranscriptWireLimit(transcript, compact ? compactSource : null);
+    }
+
+    private static RemoteTranscriptItem BuildJobRunItem(ChatMessage wake, JobRunRow row)
+    {
+        var item = BuildUserItem(wake);
+        item.Timestamp = row.At;
+        item.JobRunStatus = row.Status ?? "";
+        item.JobRunChecking = row.IsPending ? true : null;
+        item.JobRunCount = row.RunCount > 1 ? row.RunCount : null;
+        return item;
+    }
+
+    // Any phone shows it as a line of finished or ongoing work, which opens to the updates between the two messages.
+    private static RemoteTranscriptItem BuildWorkerUpdatesItem(ChatMessage wake, JobRunRow row, bool cards)
+    {
+        var id = $"{row.FirstWakeId:N}-{wake.Id:N}";
+        var label = WorkerUpdatesItem.Describe(wake, row);
+        return new RemoteTranscriptItem
+        {
+            Id = $"worker-updates-{row.FirstWakeId:N}",
+            Kind = RemoteProtocol.ItemKinds.Activity,
+            ActivityId = id,
+            Label = label,
+            Icon = TranscriptIcons.Chats,
+            Status = row.IsPending ? "InProgress" : "Completed",
+            DetailVersion = row.RunCount,
+            Timestamp = row.At,
+            Cards = cards ? [new RemoteWorkCard
+            {
+                Id = id, Label = label, Icon = TranscriptIcons.Chats, IsActive = row.IsPending, DetailVersion = row.RunCount
+            }] : null
+        };
+    }
+
+    /// <summary>What a worker updates row lists, for the phone that opened it. Null for any other activity.</summary>
+    internal static async Task<RemoteActivityDetails?> BuildWorkerUpdatesAsync(
+        DataStore store, FactoryService? factory, Guid chatId, string activityId, bool cards = false)
+    {
+        if (factory is null || activityId.Split('-') is not [var first, var last]
+            || !Guid.TryParseExact(first, "N", out var firstWakeId) || !Guid.TryParseExact(last, "N", out var lastWakeId)
+            || store.FindChat(chatId) is not { } chat)
+            return null;
+
+        var lines = await WorkerUpdatesReader.ReadAsync(store, factory, chat, firstWakeId, lastWakeId).ConfigureAwait(true);
+        if (cards)
+            return new RemoteActivityDetails
+            {
+                ChatId = chatId,
+                ActivityId = activityId,
+                Steps = lines.TakeLast(RemoteProtocol.WorkStepCountLimit).Select(static (line, index) => new RemoteWorkStep
+                {
+                    Id = $"worker-update-{index}", Name = line.NamedText, Icon = line.IconKey ?? TranscriptIcons.Chat
+                }).ToList()
+            };
+        return new RemoteActivityDetails
+        {
+            ChatId = chatId,
+            ActivityId = activityId,
+            Tools = lines.TakeLast(RemoteProtocol.MobileActivityToolCountLimit).Select(static (line, index) => new RemoteToolCall
+            {
+                Id = $"worker-update-{index}",
+                Name = "worker_update",
+                DisplayName = line.NamedText,
+                Icon = line.IconKey ?? TranscriptIcons.Chat,
+                Output = line.Text
+            }).ToList()
+        };
     }
 
     /// <summary>

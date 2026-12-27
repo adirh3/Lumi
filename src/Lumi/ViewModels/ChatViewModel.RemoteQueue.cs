@@ -13,14 +13,14 @@ public partial class ChatViewModel
 {
     /// <summary>A chat's queued messages, oldest first, as the phone lists them.</summary>
     internal IReadOnlyList<ChatMessage> GetWaitingSends(Guid chatId)
-        => _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.WaitingSends ?? [];
+        => _dataStore.FindChat(chatId) is { } chat ? ShownWaitingSends(chat) : [];
 
     /// <summary>The reply is still running, so a phone message queued now waits for it.</summary>
     internal bool CanQueueExternalMessage(Chat chat) =>
         !chat.IsPaused && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat);
 
     /// <summary>
-    /// Adds a phone message to the queue without consuming the desktop draft. A strategy the phone
+    /// Adds a message from a phone or another chat without consuming the desktop draft. A strategy the phone
     /// chose from the chat's draft goes with the message and leaves the draft, as a phone send does.
     /// </summary>
     internal bool QueueExternalMessage(
@@ -31,7 +31,8 @@ public partial class ChatViewModel
         ChatRunOptions runOptions = ChatRunOptions.None,
         List<ChatReference>? referencedChats = null,
         MessageReply? replyTo = null,
-        List<MessageComment>? comments = null)
+        List<MessageComment>? comments = null,
+        Guid? senderChatId = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
         if (BlockSendForByokOnly(chat, ResolveSelectedModelForChat(chat), prompt, consumeComposerPrompt: false)
@@ -42,6 +43,8 @@ public partial class ChatViewModel
         }
 
         message.RemoteRequestId = remoteRequestId;
+        message.SenderChatId = senderChatId;
+        MarkWorkerUpdate(chat, message);
         AddWaitingSend(chat, message);
         if (runOptions != ChatRunOptions.None && chat.DraftRunOptions == runOptions)
             SetPersistedDraftRunOptions(chat, ChatRunOptions.None);

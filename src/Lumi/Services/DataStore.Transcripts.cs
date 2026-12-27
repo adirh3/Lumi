@@ -103,6 +103,7 @@ public partial class DataStore
         _chatStore = chatStore;
         _legacyImporter = legacyImporter;
         _chatStore.ChatContentCommitted += OnChatContentCommitted;
+        LoadFactoryTeams();
         var known = _data.Chats.Select(static chat => chat.Id).ToHashSet();
         foreach (var stored in chatStore.LoadChats())
         {
@@ -253,6 +254,7 @@ public partial class DataStore
             }
 
             var result = await Task.Run(() => store.Salvage(copy)).ConfigureAwait(true);
+            LoadFactoryTeams();
             var known = _data.Chats.Select(static chat => chat.Id).ToHashSet();
             foreach (var stored in store.LoadChats())
             {
@@ -341,7 +343,8 @@ public partial class DataStore
             .ToHashSet();
         var removed = _data.Chats.RemoveAll(chat =>
         {
-            if (!IsEmpty(chat) || heldParents.Contains(chat.Id))
+            // A Factory may have registered a worker before sending its first assignment.
+            if (!IsEmpty(chat) || heldParents.Contains(chat.Id) || FactoryManagerId(chat) is not null)
                 return false;
 
             ObserveFailure(store.DeleteChatAsync(chat.Id), "Removing an empty chat");
@@ -361,7 +364,7 @@ public partial class DataStore
     }
 
     // For writes nothing waits on: a failure is logged instead of going unobserved.
-    private static void ObserveFailure(Task task, string what)
+    internal static void ObserveFailure(Task task, string what)
         => task.ContinueWith(
             static (failed, state) => Trace.TraceWarning("[ChatStore] {0} failed: {1}", state, failed.Exception?.GetBaseException().Message),
             what,
@@ -782,6 +785,9 @@ public partial class DataStore
         try
         {
             await _chatStore.WriteAsync(write.Batch).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (write.Batch.Factory is { } plan && _factories.TryGetValue(chat.Id, out var entry)
+                && ReferenceEquals(entry.Plan, plan))
+                entry.Changed = false;
         }
         catch
         {
@@ -879,6 +885,8 @@ public partial class DataStore
             {
                 ChatId = chat.Id,
                 MetadataJson = ChatStorageJson.SerializeChat(chat, _data.Settings.AutoSaveChats),
+                Factory = _data.Settings.AutoSaveChats && _factories.TryGetValue(chat.Id, out var entry) && entry.Changed
+                    ? entry.Plan : null,
                 UpdatedAtMs = chat.UpdatedAt.ToUnixTimeMilliseconds(),
                 NextSeq = state.NextSeq,
             };
@@ -1168,6 +1176,27 @@ public partial class DataStore
         return read;
     }
 
+    /// <summary>
+    /// The messages a worker updates row lists, and more where they are in memory: a chat's exchanges from the one the user
+    /// message <paramref name="firstId"/> starts through the one <paramref name="lastId"/> starts.
+    /// </summary>
+    internal async Task<IReadOnlyList<ChatMessage>> ReadWorkerUpdatesAsync(Chat chat, Guid firstId, Guid lastId)
+    {
+        var (window, tail) = SnapshotTail(chat);
+        var first = tail.FindIndex(message => message.Id == firstId);
+        List<ChatMessage> messages = first >= 0 || _chatStore is null
+            ? []
+            : await _chatStore.ReadWorkerUpdatesAsync(chat.Id, firstId, lastId, window.IsLoaded ? window.TailStartSeq : long.MaxValue)
+                .ConfigureAwait(false);
+        var last = tail.FindIndex(message => message.Id == lastId);
+        if (last < 0)
+            return messages;
+
+        var end = tail.FindIndex(last + 1, static message => message.Role == "user");
+        messages.AddRange(tail.Take(end < 0 ? tail.Count : end).Skip(Math.Max(first, 0)));
+        return messages;
+    }
+
     /// <summary>The conversation outline of a chat's stored history (before its tail).</summary>
     internal async Task<List<ChatOutlineEntry>> ReadChatOutlineAsync(Chat chat, CancellationToken cancellationToken = default)
     {
@@ -1377,7 +1406,7 @@ public partial class DataStore
         var (window, tail) = SnapshotTail(chat, trackUnopened: false);
         var reply = tail.FindLast(static message => message is
             { Role: "assistant", ParentToolCallId: null, IsStreaming: false, IsInterrupted: false, IsProgress: not true }
-            && !string.IsNullOrWhiteSpace(message.Content));
+            && !CompanionText.IsSilence(message.Content));
         if (reply is not null || _chatStore is null || (window.IsLoaded && !window.HasHistory))
             return reply;
 
@@ -1499,12 +1528,11 @@ public partial class DataStore
                 continue;
             }
 
-            if (QuietJobRunAt(starts, message.StorageSeq) is { } wake)
-            {
-                if (wake.Seq == message.StorageSeq && rows.ContainsKey(wake.Id))
-                    Add(message.StorageSeq, TranscriptSearchText.Of(message, includeReasoning));
+            if (JobRunAt(starts, message.StorageSeq) is { JobRun: { } run } wake
+                && (run.IsWorkerUpdate
+                    ? !JobRunVisibility.ReachesUser(message)
+                    : JobRunVisibility.IsQuiet(run) && (wake.Seq != message.StorageSeq || !rows.ContainsKey(wake.Id))))
                 continue;
-            }
 
             Add(message.StorageSeq, TranscriptSearchText.Of(message, includeReasoning));
         }
@@ -1524,8 +1552,8 @@ public partial class DataStore
         }
     }
 
-    // The wake of the quiet job run seq belongs to, or null when it belongs to an exchange that shows.
-    private static ChatOutlineEntry? QuietJobRunAt(List<ChatOutlineEntry> starts, long seq)
+    // The wake of the job run seq belongs to, or null when it belongs to an exchange of the user's.
+    private static ChatOutlineEntry? JobRunAt(List<ChatOutlineEntry> starts, long seq)
     {
         var low = 0;
         var high = starts.Count - 1;
@@ -1544,7 +1572,7 @@ public partial class DataStore
             }
         }
 
-        return found >= 0 && JobRunVisibility.IsQuiet(starts[found].JobRun) ? starts[found] : null;
+        return found >= 0 && starts[found].JobRun is not null ? starts[found] : null;
     }
 
     /// <summary>
@@ -1879,6 +1907,7 @@ public partial class DataStore
     /// </summary>
     public async Task DeleteChatFileAsync(Guid chatId, CancellationToken cancellationToken = default)
     {
+        _factories.TryRemove(chatId, out _);
         MarkTranscriptDeleted(GetTranscriptState(chatId));
         if (_chatStore is null)
         {
@@ -1998,6 +2027,7 @@ public partial class DataStore
     /// </summary>
     public async Task DeleteAllChatFilesAsync()
     {
+        _factories.Clear();
         ResetSuggestionHistory();
         lock (_transcriptStatesSync)
         {

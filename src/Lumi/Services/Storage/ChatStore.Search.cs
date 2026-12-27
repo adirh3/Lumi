@@ -33,7 +33,8 @@ internal sealed partial class ChatStore
 
         return Read(connection =>
         {
-            // What a quiet job run says shows nowhere, so search does not find it (JobRunVisibility).
+            // What a quiet job run says, and what a worker update keeps in its row, shows nowhere, so search does
+            // not find it (JobRunVisibility).
             using var command = CreateCommand(connection, null, $"""
                 SELECT c.id,
                        IFNULL(MAX(CASE WHEN t.role = 'user' THEN t.rowid END), 0),
@@ -41,7 +42,7 @@ internal sealed partial class ChatStore
                 FROM messages_text t
                 JOIN chats c ON c.chat_key = t.chat_key
                 JOIN messages m ON m.message_key = t.rowid
-                WHERE messages_text MATCH $text AND NOT {InQuietJobRunSql("m")}
+                WHERE messages_text MATCH $text AND NOT {InQuietJobRunSql("m")} AND NOT {InWorkerUpdateRowSql("m")}
                 GROUP BY t.chat_key;
                 """);
             command.Parameters.AddWithValue("$text", ChatSearchText.Phrase(text));
@@ -57,12 +58,23 @@ internal sealed partial class ChatStore
     /// True, as SQL over the row named <paramref name="row"/>, when the message belongs to a quiet job
     /// run: the user message at or before it woke the chat for a run that did not notify the user.
     /// </summary>
-    internal static string InQuietJobRunSql(string row) => $"""
-        (IFNULL((SELECT json_extract(w.body, '$.jobRun.outcome')
-                 FROM messages w INDEXED BY messages_outline
-                 WHERE w.chat_key = {row}.chat_key AND w.role IN ('user', 'assistant', 'system', 'error')
-                   AND w.role = 'user' AND w.seq <= {row}.seq
-                 ORDER BY w.seq DESC LIMIT 1), '') IN ('{JobRunOutcomes.Pending}', '{JobRunOutcomes.Quiet}'))
+    internal static string InQuietJobRunSql(string row)
+        => $"(IFNULL({JobRunSql(row, "outcome")}, '') IN ('{JobRunOutcomes.Pending}', '{JobRunOutcomes.Quiet}'))";
+
+    /// <summary>
+    /// True, as SQL over the row named <paramref name="row"/>, for what a worker update keeps in its row besides its steps:
+    /// the worker's message, and words Lumi wrote alongside its work on it.
+    /// </summary>
+    private static string InWorkerUpdateRowSql(string row)
+        => $"(({row}.role = 'user' OR json_extract({row}.body, '$.isProgress') IS 1) AND {JobRunSql(row, "delivery")} IS '{JobRunRecord.WorkerUpdate}')";
+
+    // What the job run a message belongs to says in one of its fields; the user message at or before it holds the run.
+    private static string JobRunSql(string row, string field) => $"""
+        (SELECT json_extract(w.body, '$.jobRun.{field}')
+         FROM messages w INDEXED BY messages_outline
+         WHERE w.chat_key = {row}.chat_key AND w.role IN ('user', 'assistant', 'system', 'error')
+           AND w.role = 'user' AND w.seq <= {row}.seq
+         ORDER BY w.seq DESC LIMIT 1)
         """;
 
     /// <summary>What the text index holds of a stored message (to quote it), or null when it is gone.</summary>
@@ -88,10 +100,11 @@ internal sealed partial class ChatStore
         Guid chatId, string query, long beforeSeq, bool includeReasoning, bool companion)
         => ReadAsync(chatId, (connection, chatKey) =>
         {
-            var columns = """
+            const string columns = """
                 m.seq, m.role, json_extract(m.body, '$.content'), json_extract(m.body, '$.author'),
-                CASE WHEN m.role = 'tool' OR json_type(m.body, '$.interactionReceipt') IS NOT NULL THEN m.body END
-                """ + (companion ? ", json_extract(m.body, '$.isProgress')" : "");
+                CASE WHEN m.role = 'tool' OR json_type(m.body, '$.interactionReceipt') IS NOT NULL THEN m.body END,
+                json_extract(m.body, '$.isProgress')
+                """;
             // The global text index omits reasoning and tool arguments. In My Lumi the
             // message inside send_message is a bubble; match the decoded words, not JSON.
             string? extra = null;
@@ -141,7 +154,7 @@ internal sealed partial class ChatStore
                         Role = reader.GetString(1),
                         Content = reader.IsDBNull(2) ? "" : reader.GetString(2),
                         Author = reader.IsDBNull(3) ? null : reader.GetString(3),
-                        IsProgress = companion && !reader.IsDBNull(5) ? reader.GetBoolean(5) : null,
+                        IsProgress = reader.IsDBNull(5) ? null : reader.GetBoolean(5),
                     }
                     : ChatStorageJson.DeserializeMessage(reader.GetString(4));
                 message.StorageSeq = reader.GetInt64(0);

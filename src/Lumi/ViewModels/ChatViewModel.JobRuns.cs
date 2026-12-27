@@ -14,7 +14,8 @@ namespace Lumi.ViewModels;
 /// usual, but it shows only if it notifies: the agent reports news, the run fails or is stopped, it needs
 /// the user, or the user joins in. Until it is decided nothing marks the chat unread, moves it up the
 /// list, notifies or publishes its lifecycle events; a run decided quiet keeps all of that, and shows at
-/// most as its job's status row (<see cref="JobRunVisibility"/>).
+/// most as its job's status row (<see cref="JobRunVisibility"/>). A Factory's manager handles what its
+/// workers write the same way, except that its news is what it tells or asks the user.
 /// </summary>
 public partial class ChatViewModel
 {
@@ -22,14 +23,16 @@ public partial class ChatViewModel
     /// Starts a quiet-delivery run on <paramref name="wake"/>, the message that wakes the chat for it.
     /// </summary>
     private JobRunState BeginJobRun(Chat chat, BackgroundJob job, ChatMessage wake)
+        => StartJobRun(chat, wake, new JobRunRecord { JobId = job.Id, Delivery = BackgroundJobNoChangeBehaviors.Normalize(job.NoChangeBehavior) });
+
+    private JobRunState StartJobRun(Chat chat, ChatMessage wake, JobRunRecord record)
     {
         // A run still undecided can't be told apart from what the new wake starts.
         if (CurrentJobRun(chat) is { Outcome: JobRunOutcomes.Pending } previous)
             NotifyJobRun(chat, previous);
 
-        var delivery = BackgroundJobNoChangeBehaviors.Normalize(job.NoChangeBehavior);
-        wake.JobRun = new JobRunRecord { JobId = job.Id, Delivery = delivery };
-        var run = new JobRunState { JobId = job.Id, Delivery = delivery, Wake = wake };
+        wake.JobRun = record;
+        var run = new JobRunState { JobId = record.JobId, Delivery = record.Delivery, Wake = wake };
         GetOrCreateRuntimeState(chat.Id).JobRun = run;
         // The send adds the wake right after this; the refresh then shows its checking row in place of
         // the job's earlier one.
@@ -37,9 +40,23 @@ public partial class ChatViewModel
         return run;
     }
 
+    /// <summary>Starts the turn that handles a worker's message, or goes on with it after an interruption.</summary>
+    private void BeginWorkerUpdate(Chat chat, ChatRuntimeState runtime)
+    {
+        if (chat.Messages.FindLast(static message => message.Role == "user") is not { JobRun: { IsWorkerUpdate: true } record } wake)
+            return;
+
+        // What an interrupted update already told or asked the user stays in view.
+        var outcome = record.Outcome == JobRunOutcomes.Notified ? JobRunOutcomes.Notified : JobRunOutcomes.Pending;
+        var run = StartJobRun(chat, wake, record with { Outcome = outcome });
+        run.Outcome = outcome;
+        run.TurnSequence = runtime.LifecycleTurnSequence;
+    }
+
     /// <summary>
     /// The chat's job run, if it is still the chat's current turn. A run the chat has moved past — the
     /// user sent a message into it, or another turn began — notifies if it was undecided, and is dropped.
+    /// A worker update the user joined has nothing more to say: what follows answers them.
     /// </summary>
     private JobRunState? CurrentJobRun(Chat chat)
     {
@@ -51,11 +68,23 @@ public partial class ChatViewModel
             return run;
 
         if (run.Outcome == JobRunOutcomes.Pending)
-            NotifyJobRun(chat, run);
+        {
+            if (run.IsWorkerUpdate && !HasNews(chat, run))
+                QuietJobRun(chat, run);
+            else
+                NotifyJobRun(chat, run);
+        }
         if (ReferenceEquals(runtime.JobRun, run))
             runtime.JobRun = null;
         return null;
     }
+
+    // A job's agent reports whether it found news. Lumi's news about a worker update is whatever it has for the user.
+    private static bool HasNews(Chat chat, JobRunState run)
+        => run.IsWorkerUpdate
+            ? chat.Messages.SkipWhile(message => message != run.Wake).Skip(1).TakeWhile(static message => message.Role != "user")
+                .Any(JobRunVisibility.ReachesUser)
+            : !run.ReportedNothingNew;
 
     private static bool IsJobRunCurrent(Chat chat, ChatRuntimeState runtime, JobRunState run)
     {
@@ -193,12 +222,32 @@ public partial class ChatViewModel
         if (CurrentJobRun(chat) is not { Outcome: JobRunOutcomes.Pending } run)
             return;
 
-        if (!run.ReportedNothingNew)
-        {
+        if (HasNews(chat, run))
             NotifyJobRun(chat, run);
-            return;
-        }
+        else
+            QuietJobRun(chat, run);
+    }
 
+    /// <summary>
+    /// A worker update is decided once Lumi is ready again, before the next one takes its turn, and again if work it left
+    /// in the background brings news. Its layout then settles too: words that came with more work belong to that work.
+    /// </summary>
+    private void DecideWorkerUpdateAtReady(Chat chat)
+    {
+        if (CurrentJobRun(chat) is not { IsWorkerUpdate: true } run)
+            return;
+
+        if (run.Outcome == JobRunOutcomes.Notified)
+            RefreshJobRunLayout(chat);
+        else if (HasNews(chat, run))
+            NotifyJobRun(chat, run, evenIfQuiet: true);
+        else if (run.Outcome == JobRunOutcomes.Pending)
+            QuietJobRun(chat, run);
+    }
+
+    /// <summary>The run had nothing for the user: nothing it held back is announced.</summary>
+    private void QuietJobRun(Chat chat, JobRunState run)
+    {
         run.Outcome = JobRunOutcomes.Quiet;
         run.HeldEvents.Clear();
         run.HeldAnnouncement = null;

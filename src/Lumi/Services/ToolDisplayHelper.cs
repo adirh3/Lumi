@@ -80,7 +80,8 @@ public static partial class ToolDisplayHelper
         "manage_settings" => "⚙",
         "manage_memories" => "🧠",
         "manage_current_chat" => "💬",
-        "manage_chats" => "🗂",
+        "manage_chats" or FactoryTools.Read => "🗂",
+        _ when FactoryTools.IsPlanEdit(toolName) => "🗂",
         "search_chats" or "read_chat" => "💬",
         "code_review" => "🔍",
         "generate_tests" => "🧪",
@@ -122,7 +123,8 @@ public static partial class ToolDisplayHelper
         "manage_chats" => TranscriptIcons.Chats,
         "generate_tests" => TranscriptIcons.Test,
         "analyze_project" => TranscriptIcons.Mixed,
-        "update_todo" or "manage_todo_list" => TranscriptIcons.Plan,
+        "update_todo" or "manage_todo_list" or FactoryTools.Read => TranscriptIcons.Plan,
+        _ when FactoryTools.IsPlanEdit(toolName) => TranscriptIcons.Plan,
         "sql" => TranscriptIcons.Data,
         "ask_question" or "ask_input" => TranscriptIcons.Question,
         _ when IsSubagentTool(toolName) => TranscriptIcons.Agent,
@@ -290,6 +292,10 @@ public static partial class ToolDisplayHelper
                     : Loc.Tool_UpdatingCurrentChat;
                 return (label, string.IsNullOrWhiteSpace(info) ? null : info);
             }
+            case FactoryTools.Read:
+                return (Loc.Factory_Reading, null);
+            case var _ when FactoryTools.IsPlanEdit(toolName):
+                return (Loc.Factory_Updating, ExtractJsonField(argsJson, "title") ?? ExtractJsonField(argsJson, "id"));
             case "manage_chats":
             {
                 var action = ExtractJsonField(argsJson, "action");

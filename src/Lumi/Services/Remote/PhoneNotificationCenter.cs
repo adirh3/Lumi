@@ -424,9 +424,10 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
     private bool IsChatFinished(Chat chat)
     {
-        if (chat.IsRunning || chat.IsPaused || chat.WaitingSends.Count > 0)
+        if (chat.IsRunning || chat.IsPaused || _main.ChatVM.GetWaitingSends(chat.Id).Count > 0)
             return false;
-        if (!chat.IsSessionActive)
+        // A Factory's finished reply is announced while worker updates still wait to follow it.
+        if (!chat.IsSessionActive || chat.WaitingSends.Count > 0)
             return true;
         return TryGetChatSurface(chat.Id, out var owner)
             && owner.KeepsOnlyDetachedCommands(chat.Id);

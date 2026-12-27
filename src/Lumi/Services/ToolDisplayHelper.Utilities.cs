@@ -94,6 +94,8 @@ public static partial class ToolDisplayHelper
             "manage_current_chat" => string.Equals(ExtractJsonField(argsJson, "action"), "get", StringComparison.OrdinalIgnoreCase)
                 ? Loc.Tool_InspectingCurrentChat : Loc.Tool_UpdatingCurrentChat,
             "manage_chats" => Loc.Tool_OrchestratingChats,
+            FactoryTools.Read => Loc.Factory_Reading,
+            _ when FactoryTools.IsPlanEdit(toolName) => Loc.Factory_Updating,
             "search_chats" => Loc.Tool_SearchingChats,
             "read_chat" => Loc.Tool_ReadingChat,
             "ask_question" => Loc.Tool_AskingQuestion,

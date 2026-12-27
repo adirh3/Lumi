@@ -2494,6 +2494,17 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
+        var cards = context.Request.QueryValue("work") == "cards";
+        var workerUpdates = await Dispatcher.UIThread.InvokeAsync(
+            () => RemoteProjector.BuildWorkerUpdatesAsync(_dataStore, _main.ChatVM.FactoryService, chatId, activityId, cards)).ConfigureAwait(false);
+        if (workerUpdates is not null)
+        {
+            await context.WriteJsonAsync(
+                JsonSerializer.Serialize(workerUpdates, RemoteJsonContext.Default.RemoteActivityDetails),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var capture = await Dispatcher.UIThread.InvokeAsync(() =>
         {
             var chat = _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
@@ -2552,7 +2563,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             messages = messages.Skip(start).Take(end - start).ToList();
         }
 
-        var details = context.Request.QueryValue("work") == "cards"
+        var details = cards
             ? int.TryParse(context.Request.QueryValue("diff"), NumberStyles.None, CultureInfo.InvariantCulture, out var place)
                 ? await _workCards.BuildDiffAsync(
                     capture.Chat.Id,

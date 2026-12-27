@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.Services;
 
 namespace Lumi.ViewModels;
@@ -244,7 +245,9 @@ public sealed partial class ChatHoverCardViewModel : ObservableObject
 
     private void ShowWorkingOn(ChatMessage? prompt)
     {
-        var text = ManagementText.PlainPreview(prompt?.Content, 200);
+        var text = prompt is { JobRun.IsWorkerUpdate: true }
+            ? WorkerUpdatesItem.Reading(prompt)
+            : ManagementText.PlainPreview(prompt?.Content, 200);
         if (text.Length == 0)
             return;
         SectionLabel = Loc.Get("ChatHover_WorkingOn");

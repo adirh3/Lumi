@@ -46,6 +46,8 @@ public sealed partial class ChatOrchestrationService : IDisposable
     // between the busy-check and StartRun so two concurrent sends to the same chat can't both proceed.
     // Only ever touched on the UI thread (inside InvokeUiAsync bodies), so a plain set is safe.
     private readonly HashSet<Guid> _starting = [];
+    // Queued messages that found their chat ready and are starting it. UI thread only, like _starting.
+    private readonly Dictionary<Guid, Task<string>> _queueStarts = [];
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<ChatViewModel, Chat, string, string, string?, string?, ChatRunOptions, CancellationToken, Task>? _sendOverride;
     private bool _isDisposed;
@@ -73,7 +75,8 @@ public sealed partial class ChatOrchestrationService : IDisposable
     /// chat starts the turn for a message from create or send: past every check its send makes and before that turn can
     /// end, so a caller can follow it without missing its end. It is never raised for a message the chat turns away, or
     /// only queues behind work it is still finishing (whose end comes first). A call that doesn't wait still waits for the
-    /// chat to take or refuse the message, so it reports a refusal rather than a delivery.
+    /// chat to take or refuse the message, so it reports a refusal rather than a delivery. <paramref name="prepare"/> sets up
+    /// a chat that create makes, on the UI thread, before it is stored and takes its first message.
     /// </summary>
     public Task<string> ManageChatsAsync(
         string action,
@@ -103,9 +106,14 @@ public sealed partial class ChatOrchestrationService : IDisposable
         string[]? choices = null,
         bool clearProject = false,
         Action<Guid, string>? onTurnStarted = null,
-        bool subChat = false)
+        bool subChat = false,
+        Action<Chat>? prepare = null,
+        string? instructions = null)
     {
         var normalized = NormalizeAction(action);
+        if (instructions is not null && normalized is not ("create" or "new"))
+            return Task.FromResult("Instructions apply only when creating a chat. Use message for a single turn.");
+
         var runOptions = ChatRunOptions.None;
         if (strategy is { Length: > 0 })
         {
@@ -120,8 +128,9 @@ public sealed partial class ChatOrchestrationService : IDisposable
         return normalized switch
         {
             "list" or "show" or "search" => ListChatsAsync(query ?? identifier, project, limit),
-            "create" or "new" => CreateChatAsync(title, message, project, agent, skills, model, reasoningEffort, runOptions, worktree, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, subChat, cancellationToken),
+            "create" or "new" => CreateChatAsync(title, message, instructions, project, agent, skills, model, reasoningEffort, runOptions, worktree, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, subChat, prepare, cancellationToken),
             "send" or "message" or "reply" => SendMessageAsync(identifier, message, model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onChatLinked, onTurnStarted, cancellationToken),
+            "queue" => QueueAsync(),
             "stop" => StopChatAsync(identifier, sourceChatId, cancellationToken),
             "steer" => SteerChatAsync(identifier, message, model, reasoningEffort, sourceChatId, cancellationToken),
             "answer" => AnswerQuestionAsync(identifier, questionId, answer, choices, sourceChatId, cancellationToken),
@@ -131,8 +140,10 @@ public sealed partial class ChatOrchestrationService : IDisposable
             "pin" => SetPinnedAsync(identifier, isPinned: true, cancellationToken),
             "unpin" => SetPinnedAsync(identifier, isPinned: false, cancellationToken),
             _ => Task.FromResult(
-                $"Unknown manage_chats action \"{action}\". Use list, create, send, status, steer, stop, answer, edit, create_tag, pin, or unpin.")
+                $"Unknown manage_chats action \"{action}\". Use list, create, send, queue, status, steer, stop, answer, edit, create_tag, pin, or unpin.")
         };
+
+        async Task<string> QueueAsync() => (await QueueMessageAsync(identifier, message, sourceChatId, cancellationToken)).Report;
     }
 
     // ── list ────────────────────────────────────────────────────────────────
@@ -376,6 +387,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
     private async Task<string> CreateChatAsync(
         string? title,
         string? message,
+        string? instructions,
         string? project,
         string? agent,
         string[]? skills,
@@ -389,6 +401,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         Action<Guid, string>? onChatLinked,
         Action<Guid, string>? onTurnStarted,
         bool subChat,
+        Action<Chat>? prepare,
         CancellationToken cancellationToken)
     {
         var trimmedMessage = string.IsNullOrWhiteSpace(message) ? null : message.Trim();
@@ -447,6 +460,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
             var chat = new Chat
             {
                 Title = resolvedTitle,
+                Instructions = string.IsNullOrWhiteSpace(instructions) ? null : instructions.Trim(),
                 CreatedAt = now,
                 UpdatedAt = now,
                 ParentChatId = parentChat?.Id,
@@ -473,6 +487,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 inheritedWorktree = true;
             }
 
+            prepare?.Invoke(chat);
             _dataStore.Data.Chats.Add(chat);
             _dataStore.MarkChatChanged(chat);
             // Capture the display names + project working dir here (on the UI thread) so the header can be
@@ -526,7 +541,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
 
         if (trimmedMessage is null)
         {
-            header.Append(" No message was sent yet — use manage_chats action=send with this id to start it.");
+            header.Append(" No message was sent yet — use manage_chats action=queue with this id to start it.");
             return header.ToString();
         }
 
@@ -731,6 +746,49 @@ public sealed partial class ChatOrchestrationService : IDisposable
 
         return await InvokeUiAsync(() => DescribeReply(chat)).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Adds a message after the reply a chat is writing, as Queue does in the composer, or starts it now if the chat is
+    /// ready. It waits for the chat to take the message, never for the answer.
+    /// </summary>
+    internal Task<(bool Accepted, string Report)> QueueMessageAsync(
+        string? identifier, string? message, Guid? sourceChatId, CancellationToken cancellationToken) =>
+        InvokeUiAsync(async () =>
+        {
+            if (string.IsNullOrWhiteSpace(message))
+                return (false, "A message is required to queue.");
+            var (chat, error) = ResolveChat(identifier);
+            if (chat is null)
+                return (false, error!);
+            if (chat.Id == sourceChatId)
+                return (false, "That id is the current chat. Queue messages for a different chat.");
+
+            // Until a chat has taken its first message there is no reply to queue behind.
+            if (_queueStarts.TryGetValue(chat.Id, out var starting))
+                await starting.WaitAsync(cancellationToken).ConfigureAwait(true);
+            if (chat.IsPaused)
+                return (false, $"Chat {Quote(chat.Title)} is paused and takes no messages until it is resumed.");
+            if (FindOwner(chat.Id) is { } owner && owner.CanQueueExternalMessage(chat))
+            {
+                return owner.QueueExternalMessage(chat, message.Trim(), BuildAuthor(sourceChatId), senderChatId: sourceChatId)
+                    ? (true, $"Queued in chat {Quote(chat.Title)} for after its current reply. Do not resend it.")
+                    : (false, $"Chat {Quote(chat.Title)} did not take the message.");
+            }
+
+            var accepted = false;
+            var start = StartOrRunAsync(chat, message.Trim(), null, null, ChatRunOptions.None, wait: false, timeoutSeconds: null,
+                sourceChatId, (_, _) => accepted = true, cancellationToken);
+            _queueStarts[chat.Id] = start;
+            try
+            {
+                var report = await start.ConfigureAwait(true);
+                return (accepted, report);
+            }
+            finally
+            {
+                _queueStarts.Remove(chat.Id);
+            }
+        });
 
     // ── active chat controls ────────────────────────────────────────────────
 

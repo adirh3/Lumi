@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Threading.Tasks;
 using Lumi.Models;
+using Lumi.Services.MyLumi;
 using Microsoft.Data.Sqlite;
 
 namespace Lumi.Services.Storage;
@@ -112,7 +113,8 @@ internal sealed partial class ChatStore
                     CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.delivery') END,
                     CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.outcome') END,
                     CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.status') END,
-                    CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.checkedAt') END
+                    CASE WHEN role = 'user' THEN json_extract(body, '$.jobRun.checkedAt') END,
+                    CASE WHEN role = 'user' THEN json_array_length(body, '$.jobRun.additionalReports') END
                 FROM messages INDEXED BY messages_outline
                 WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND seq < $before
                 ORDER BY seq;
@@ -153,7 +155,8 @@ internal sealed partial class ChatStore
                     json_extract(body, '$.jobRun.delivery'),
                     json_extract(body, '$.jobRun.outcome'),
                     json_extract(body, '$.jobRun.status'),
-                    json_extract(body, '$.jobRun.checkedAt')
+                    json_extract(body, '$.jobRun.checkedAt'),
+                    json_array_length(body, '$.jobRun.additionalReports')
                 FROM messages INDEXED BY messages_outline
                 WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'user' AND seq < $before
                 ORDER BY seq;
@@ -191,6 +194,7 @@ internal sealed partial class ChatStore
                             System.Globalization.DateTimeStyles.RoundtripKind, out var checkedAt)
                 ? checkedAt
                 : null,
+            AdditionalReportCount = reader.IsDBNull(first + 5) ? 0 : reader.GetInt32(first + 5),
         };
     }
 
@@ -265,7 +269,8 @@ internal sealed partial class ChatStore
                            json_extract(body, '$.jobRun.delivery'),
                            json_extract(body, '$.jobRun.outcome'),
                            json_extract(body, '$.jobRun.status'),
-                           json_extract(body, '$.jobRun.checkedAt')
+                           json_extract(body, '$.jobRun.checkedAt'),
+                           json_array_length(body, '$.jobRun.additionalReports')
                        FROM messages INDEXED BY messages_outline
                        WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'user'
                            AND seq < $before
@@ -364,13 +369,14 @@ internal sealed partial class ChatStore
             """, chatKey, ("$role", role), ("$before", beforeSeq)).FirstOrDefault(), (ChatMessage?)null);
 
     public Task<ChatMessage?> ReadLatestChatReplyAsync(Guid chatId, long beforeSeq)
-        => ReadAsync(chatId, (connection, chatKey) => ReadMessages(connection, """
+        => ReadAsync(chatId, (connection, chatKey) => ReadMessages(connection, $"""
             SELECT seq, body FROM messages INDEXED BY messages_outline
             WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'assistant'
               AND seq < $before AND text_length > 0 AND parent_tool_call_id IS NULL
               AND json_extract(body, '$.isProgress') IS NOT 1 AND json_extract(body, '$.isStreaming') IS NOT 1
               AND json_extract(body, '$.isInterrupted') IS NOT 1
               AND trim(json_extract(body, '$.content'), char(9, 10, 11, 12, 13, 32)) <> ''
+              AND trim(json_extract(body, '$.content'), '`*_.' || char(9, 10, 11, 12, 13, 32)) <> '{CompanionText.SilenceMarker}' COLLATE NOCASE
             ORDER BY seq DESC LIMIT 1;
             """, chatKey, ("$before", beforeSeq)).FirstOrDefault(), (ChatMessage?)null);
 
@@ -603,6 +609,26 @@ internal sealed partial class ChatStore
                 chatKey, ("$seq", found[0].StorageSeq)) ?? 0);
             return (found[0], index);
         }, null);
+
+    /// <summary>
+    /// What a worker updates row lists of the exchanges stored before <paramref name="beforeSeq"/>, from the one the user
+    /// message <paramref name="firstId"/> starts through the one <paramref name="lastId"/> starts, or through the last one
+    /// when that isn't among them: the messages that started them, and Lumi's changes to the plan and words to the team.
+    /// </summary>
+    public Task<List<ChatMessage>> ReadWorkerUpdatesAsync(Guid chatId, Guid firstId, Guid lastId, long beforeSeq)
+        => ReadAsync(chatId, (connection, chatKey) => ReadMessages(connection, $"""
+            SELECT seq, body FROM messages
+            WHERE chat_key = $chat AND seq < $before
+              AND (role = 'user' OR tool_name IN ('manage_chats', '{FactoryTools.Work}',
+                  '{FactoryTools.Decision}', '{FactoryTools.Goal}', '{FactoryTools.Delivery}'))
+              AND seq >= (SELECT seq FROM messages INDEXED BY messages_by_id WHERE chat_key = $chat AND id = $first)
+              AND seq < COALESCE((
+                  SELECT seq FROM messages INDEXED BY messages_outline
+                  WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'user'
+                    AND seq > (SELECT seq FROM messages INDEXED BY messages_by_id WHERE chat_key = $chat AND id = $last)
+                  ORDER BY seq LIMIT 1), $before)
+            ORDER BY seq;
+            """, chatKey, ("$first", firstId.ToByteArray()), ("$last", lastId.ToByteArray()), ("$before", beforeSeq)), new List<ChatMessage>());
 
     /// <summary>
     /// A tool call and everything nested under it — the inner activity of a sub-agent run, at any

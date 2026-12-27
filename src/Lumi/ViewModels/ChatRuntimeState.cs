@@ -270,6 +270,8 @@ internal sealed class JobRunState
 
     public required string Delivery { get; init; }
 
+    public bool IsWorkerUpdate => Delivery == JobRunRecord.WorkerUpdate;
+
     /// <summary>The message that woke the chat for the run.</summary>
     public required ChatMessage Wake { get; init; }
 

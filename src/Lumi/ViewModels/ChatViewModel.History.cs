@@ -45,6 +45,7 @@ public partial class ChatViewModel
                 CopyCompanionText))
         {
             JobRunRows = () => _jobRunRows,
+            WorkerUpdates = _workerUpdates ??= new(_dataStore, this),
             OpenBrowserComment = RequestBrowserCommentJump,
         };
 
