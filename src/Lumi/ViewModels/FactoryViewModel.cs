@@ -33,6 +33,7 @@ public sealed partial class FactoryViewModel : ObservableObject
 
     [ObservableProperty] private bool _needsUser;
     [ObservableProperty] private bool _isPaused;
+    [ObservableProperty] private bool _canResume;
     [ObservableProperty] private bool _showPauseControl;
 
     /// <summary>Someone's work was cut off and waits for the user to resume the Factory.</summary>
@@ -60,21 +61,16 @@ public sealed partial class FactoryViewModel : ObservableObject
     public bool HasDeliveries => Deliveries.Count > 0;
     public bool HasOtherWork => OtherWork.Count > 0;
     public bool HasDecisions => Decisions.Count > 0;
-    public bool CanResume => IsPaused || NeedsResume;
 
-    partial void OnIsPausedChanged(bool value) => OnPropertyChanged(nameof(CanResume));
-
-    partial void OnNeedsResumeChanged(bool value)
-    {
-        PauseError = null;
-        OnPropertyChanged(nameof(CanResume));
-    }
+    partial void OnNeedsResumeChanged(bool value) => PauseError = null;
 
     /// <summary>Holds everyone, or resumes them, from whichever chat the page is beside. A second click needn't wait for the first.</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private async Task TogglePause()
+    private Task TogglePause() => SetPausedAsync(!CanResume);
+
+    internal async Task SetPausedAsync(bool paused)
     {
-        PauseError = await _service.SetPausedAsync(Manager, paused: !CanResume);
+        PauseError = await _service.SetPausedAsync(Manager, paused);
         RefreshTeam();
     }
 
@@ -140,7 +136,10 @@ public sealed partial class FactoryViewModel : ObservableObject
         NeedsUser = Workers.Any(static row => row.State == ChatListState.NeedsYouNow);
         NeedsResume = _service.TeamNeedsResume(Manager);
         var started = _service.HasStarted(Manager);
-        ShowPauseControl = CanResume || started && (Manager.CanPause || Workers.Any(static row => row.Chat.CanPause));
+        // The page can hold active work while the manager's bar offers to resume interrupted work.
+        var running = Manager.CanPause || Workers.Any(static row => row.Chat.CanPause);
+        CanResume = IsPaused || NeedsResume && !running;
+        ShowPauseControl = CanResume || started && running;
         SetIfChanged(WorkingFaces, IsPaused ? [] : Workers.Where(static row => row.State == ChatListState.Working).Select(static row => row.Face).ToList(),
             faces => WorkingFaces = faces);
         Status = PauseError ?? (IsPaused ? Loc.Jobs_StatePaused

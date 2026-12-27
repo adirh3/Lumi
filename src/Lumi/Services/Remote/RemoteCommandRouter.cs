@@ -1295,7 +1295,8 @@ internal sealed partial class RemoteCommandRouter
         if (owner.CancelExternalSendReservation(chat.Id))
             return Success(Loc.Remote_PendingTurnStartCanceledSuccess, chat.Id);
 
-        if (!owner.IsChatBusy(chat.Id))
+        // In a paused chat Stop means Cancel task, even with no active turn on this surface.
+        if (!chat.IsPaused && !owner.IsChatBusy(chat.Id))
             return Success(Loc.Remote_ChatAlreadyStopped, chat.Id);
 
         var error = await owner.TryStopGenerationAsync().ConfigureAwait(true);

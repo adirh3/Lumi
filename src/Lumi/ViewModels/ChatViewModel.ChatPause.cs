@@ -199,15 +199,17 @@ public partial class ChatViewModel : IContinuation
     private bool FactoryNeedsResume => Factory is { NeedsResume: true } factory && CurrentChat?.Id == factory.ManagerId;
 
     [RelayCommand]
-    private async Task TogglePause()
+    private Task TogglePause() => SetCurrentChatPausedAsync(!IsPaused);
+
+    private async Task SetCurrentChatPausedAsync(bool paused)
     {
         if (Factory is { } factory && CurrentChat?.Id == factory.ManagerId)
         {
-            await factory.TogglePauseCommand.ExecuteAsync(null);
+            await factory.SetPausedAsync(paused);
             PauseError = factory.PauseError;
         }
         else if (CurrentChat is { } chat)
-            await TrySetChatPausedAsync(chat, !chat.IsPaused);
+            await TrySetChatPausedAsync(chat, paused);
     }
 
     [RelayCommand]
@@ -217,7 +219,7 @@ public partial class ChatViewModel : IContinuation
             return;
         if (chat.IsPaused || FactoryNeedsResume)
         {
-            await TogglePause();
+            await SetCurrentChatPausedAsync(false);
             return;
         }
 
@@ -272,7 +274,13 @@ public partial class ChatViewModel : IContinuation
         if (runtime.StopOperation is { IsCompleted: false } stopping)
             return SetPauseAfterTransitionAsync(chat, paused, reservation, stopping);
         if (runtime.PauseResumeOperation is { IsCompleted: false } pending)
+        {
+            // Resume has marked the worker active but may still be preparing its model. A team
+            // pause must cancel that preparation before waiting for the transition to settle.
+            if (paused && runtime.IsContinuationTurn && !CanResumeIndividually(chat))
+                ReleaseChatCancellation(chat.Id, cancel: true);
             return SetPauseAfterTransitionAsync(chat, paused, reservation, pending);
+        }
 
         Task<string?>? operation = null;
         operation = runtime.PauseResumeOperation = RunAsync();

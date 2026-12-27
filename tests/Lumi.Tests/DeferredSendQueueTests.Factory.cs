@@ -733,8 +733,10 @@ public sealed partial class DeferredSendQueueTests
         try
         {
             connection.SetState(ConnectionState.Disconnected);
-            pending = resume ? team.ResumeAsync(worker.Chat)
-                : factory.ManageTeamAsync(lead.Chat, "queue", "Matching", "Find duplicates");
+            if (resume)
+                pending = team.ResumeAsync(worker.Chat);
+            else
+                pending = factory.ManageTeamAsync(lead.Chat, "queue", "Matching", "Find duplicates");
             await WaitUntilAsync(() => worker.Host.ViewModel.IsResumePending || worker.Host.ViewModel.IsExternalSendReserved(worker.Chat.Id));
             Assert.False(pending.IsCompleted);
             Assert.Null(await factory.SetPausedAsync(lead.Chat, true));
@@ -765,6 +767,75 @@ public sealed partial class DeferredSendQueueTests
             Assert.Contains("Check sizes", Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString());
         }
     });
+
+    [Fact]
+    public Task FactoryPause_DuringModelPreparationDoesNotSubmitTheContinuation() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = await team.OpenAsync("Matching", new AbortRpc { LiveModel = "gpt-6-luna", HoldNextModelRead = release });
+        var vm = worker.Host.ViewModel;
+        worker.Chat.LastModelUsed = worker.Rpc.LiveModel;
+        vm.ApplyModelSelection(worker.Rpc.LiveModel, null);
+        worker.BeginTurn();
+        await vm.TogglePauseCommand.ExecuteAsync(null);
+
+        var resume = team.ResumeAsync(worker.Chat);
+        await worker.Rpc.ModelReadStarted.Task.WaitAsync(FactoryTimeout);
+        var pause = vm.FactoryService!.SetPausedAsync(team.Lead.Chat, true);
+        release.TrySetResult();
+        Assert.Null(await resume.WaitAsync(FactoryTimeout));
+        Assert.Null(await pause.WaitAsync(FactoryTimeout));
+
+        Assert.Equal(0, worker.Rpc.EmptyBatchCount);
+        Assert.True(worker.Chat.PauseNeedsContinuation);
+        Assert.True(worker.Rpc.DrainPaused);
+        Assert.Null(await team.ResumeAsync(team.Lead.Chat));
+        Assert.Equal(1, worker.Rpc.EmptyBatchCount);
+    });
+
+    [Fact]
+    public Task FactoryPause_PhoneCancelReachesWorkersWhenOnlyTheyWereRunning() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        var worker = await team.OpenAsync("Matching");
+        worker.BeginTurn();
+        Assert.Null(await lead.Host.ViewModel.FactoryService!.SetPausedAsync(lead.Chat, true));
+        Assert.True(worker.Chat.PauseNeedsContinuation);
+
+        using var main = new MainViewModel(lead.Host.DataStore, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false);
+        main.ChatSurfaceRegistry.Attach(lead.Host.ViewModel);
+        var router = new RemoteCommandRouter(lead.Host.DataStore, main);
+        var result = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.StopGeneration)
+            .With("chatId", lead.Chat.Id.ToString()), CancellationToken.None);
+
+        Assert.True(result.Ok, result.Error);
+        Assert.False(lead.Chat.IsPaused);
+        Assert.False(worker.Chat.IsPaused);
+        Assert.False(worker.Chat.PauseNeedsContinuation);
+        Assert.Equal(0, worker.Rpc.EmptyBatchCount);
+    });
+
+    [Fact]
+    public Task FactoryPause_ThePageCanPauseRunningWorkWhileAnInterruptedWorkerNeedsResume() =>
+        WithFactoryAsync(["Matching", "Safety"], async team =>
+        {
+            var active = await team.OpenAsync("Matching");
+            var interrupted = await team.OpenAsync("Safety");
+            interrupted.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
+            var manager = team.Lead.Host.ViewModel;
+            var page = manager.Factory!;
+            active.BeginTurn();
+
+            Assert.True(page.ShowPauseControl);
+            Assert.False(page.CanResume);
+            Assert.True(manager.ShowContinuationStatus);
+            await manager.ResumeChatCommand.ExecuteAsync(null);
+            Assert.Equal(1, interrupted.Rpc.EmptyBatchCount);
+            Assert.Equal(0, active.Rpc.AbortCount);
+            await page.TogglePauseCommand.ExecuteAsync(null);
+            Assert.True(active.Chat.IsPaused);
+            Assert.True(interrupted.Chat.IsPaused);
+        });
 
     [Fact]
     public Task FactoryPause_AWorkerCannotResumeItsTurnWhileTheTeamIsPaused() => WithFactoryAsync(["Matching"], async team =>
