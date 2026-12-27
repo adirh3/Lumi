@@ -6820,6 +6820,40 @@ public sealed partial class DeferredSendQueueTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task ASteerAnotherChatSent_StillShowsThatChat_WhenTheQueueSendsIt()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            using var host = DeferredSendHost.Create();
+            // A namesake leaves the sender's id as the only way to find it.
+            var manager = new Chat { Title = "PR manager" };
+            host.DataStore.Data.Chats.AddRange([manager, new Chat { Title = "PR manager" }]);
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc);
+            host.MarkRuntimeBusy(turnInProgress: true);
+            host.Runtime.PendingSessionUserMessageCount = 1;
+            Assert.Equal(ChatViewModel.SteerResult.Submitted, await host.ViewModel.SteerManagedMessageAsync(
+                host.Chat, "check the notes", RemoteChatSender.AuthorFor(manager.Title), senderChatId: manager.Id));
+            var steer = Assert.Single(host.ViewModel.Messages).Message;
+            Assert.Equal(manager.Id, Assert.Single(UserBubbles(host)).Sender!.ChatId);
+            Assert.Equal(SteerWithdrawal.Taken, await host.ViewModel.WithdrawPendingSteerAsync(steer, PendingSteerAction.Queue));
+
+            host.MarkRuntimeTerminal();
+            host.ApplyDisplayedRuntimeState();
+            await host.DrainAsync();
+
+            // The first send steered it; a second can only be the queue's.
+            Assert.Equal(2, rpc.SendCount);
+            Assert.Contains("check the notes", rpc.SentMessages[^1].GetProperty("prompt").GetString());
+            var bubble = Assert.Single(UserBubbles(host));
+            Assert.Same(steer, bubble.Message);
+            Assert.Equal(manager.Id, bubble.Sender!.ChatId);
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
