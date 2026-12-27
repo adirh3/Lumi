@@ -72,18 +72,14 @@ public partial class ChatViewModel : IContinuation
             validateBeforeSubmit?.Invoke();
             runtime.LastSessionActivityUtc = DateTimeOffset.UtcNow;
 
-            // A new session can still be empty after a failed model/effort change. Keep the replay
-            // pending until submission; after this boundary a lost response is not safe to replay.
-            // An agent that saves nothing before the first message can have started over since.
-            if (chat.RuntimeSessionId is null || !agent.Capabilities.PersistsOnCreate && chat.RuntimeSessionId != agent.SessionId)
-            {
-                chat.RuntimeSessionId = agent.SessionId;
-                QueueSaveChatIndex(chat);
-            }
             var configuration = agent.ModelOptions;
             await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
-            if (chat.NeedsCompanionHandover && ReferenceEquals(CachedSession(chat.Id), agent))
+            // An agent that saves nothing before the first message can reject it (e.g. an unsupported
+            // attachment). Only a submitted prompt establishes that session and consumes its replay.
+            if (ReferenceEquals(CachedSession(chat.Id), agent)
+                && (chat.NeedsCompanionHandover || !agent.Capabilities.PersistsOnCreate && chat.RuntimeSessionId != agent.SessionId))
             {
+                chat.RuntimeSessionId = agent.SessionId;
                 chat.NeedsCompanionHandover = false;
                 QueueSaveChatIndex(chat);
             }

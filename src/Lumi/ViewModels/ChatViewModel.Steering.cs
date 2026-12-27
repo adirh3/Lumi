@@ -44,9 +44,10 @@ public partial class ChatViewModel
         Guid? senderChatId = null)
     {
         RestoreQueuedExternalModelSelection(activeChat, queuedMessage);
+        var acceptedModel = AcceptedTurnModel(activeChat, queuedMessage);
         if (BlockSendForByokOnly(
                 activeChat,
-                ResolveSelectedModelForChat(activeChat),
+                acceptedModel ?? ResolveSelectedModelForChat(activeChat),
                 prompt,
                 consumeComposerPrompt))
         {
@@ -72,14 +73,13 @@ public partial class ChatViewModel
         // executing on the previous provider, queue the prompt for the next turn instead of
         // leaking it into the previous provider. This must run before any attachment/transcript
         // mutation so a deferred prompt is neither consumed nor rendered as "steering".
-        var sessionNeedsRefresh =
-            session is not null
-            && !hasQueuedSends
-            && (!IsCachedSessionReadyForUse(chatId)
-                || (runtime is not null && HasRunningTurnProviderMismatch(activeChat, runtime))
-                || session.WouldChangeAccount(ResolveSelectedModelForChat(activeChat)));
+        bool CanSteerInto(IAgentSession candidate, ChatRuntimeState state) =>
+            CanSteerImmediately(state)
+            && IsCachedSessionReadyForUse(chatId, acceptedModel)
+            && !HasRunningTurnProviderMismatch(activeChat, state, acceptedModel)
+            && !candidate.WouldChangeAccount(acceptedModel ?? ResolveSelectedModelForChat(activeChat));
 
-        if (hasQueuedSends || session?.Capabilities.CanSteer != true || runtime is null || !CanSteerImmediately(runtime) || sessionNeedsRefresh)
+        if (hasQueuedSends || session?.Capabilities.CanSteer != true || runtime is null || !CanSteerInto(session, runtime))
         {
             // This surface can send into an off-screen runtime, but it can only drain its displayed chat's queue.
             if (!isCurrent)
@@ -87,7 +87,7 @@ public partial class ChatViewModel
             if (QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId, referencedChats,
                     replyTo, comments, senderChatId) is null)
                 return SteerResult.Rejected;
-            if (CurrentChat?.Id == chatId && CanStartTurnOnReadySession(activeChat))
+            if (CurrentChat?.Id == chatId && CanStartTurnOnReadySession(activeChat, acceptedModel))
                 ScheduleQueuedBusySendDrain(chatId);
             if (consumeComposerPrompt)
             {
@@ -213,10 +213,7 @@ public partial class ChatViewModel
             // configuration change, UseBYOKOnly toggle, GitHub account switch, or cross-provider
             // model switch could have occurred while we waited. If so, do NOT inject into the old
             // provider or account; requeue instead.
-            bool CanSubmitToSession() => session.IsConnected && CanSteerImmediately(runtime)
-                && IsCachedSessionReadyForUse(chatId)
-                && !HasRunningTurnProviderMismatch(activeChat, runtime)
-                && !session.WouldChangeAccount(ResolveSelectedModelForChat(activeChat));
+            bool CanSubmitToSession() => session.IsConnected && CanSteerInto(session, runtime);
 
             // If the reply ended during preparation, this send can start a new turn while background
             // work continues. Apply the latest tool setting only in that case, not to an active steer.

@@ -198,7 +198,9 @@ If a project defines its own Antigravity connectors in `mcp_config.json` or a po
 plugin's `mcp.json`, or imports plugins through `plugins.json`, Gemini can start
 connectors you didn't choose in Lumi.
 Lumi names the conflicting file instead of starting Gemini there. You can still use
-another agent in that folder.
+another agent in that folder. Gemini also runs project hooks without asking Lumi.
+If the project has a `hooks.json` with hooks, Lumi won't start Gemini there in
+Ask first, Auto-review or chats started through programmatic access.
 
 A chat stays on the agent it started with, and can't run in the sandbox there. My Lumi
 moves to another one with its next message, and takes its latest messages along.

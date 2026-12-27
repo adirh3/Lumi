@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lumi.Localization;
 using Microsoft.Copilot;
+using Microsoft.Copilot.Rpc;
 
 namespace Lumi.Services.Acp;
 
@@ -65,7 +66,8 @@ internal static class AntigravityCli
     private static AcpLaunch PrepareLaunch(string home, SessionOptionsBase options, bool ask)
     {
         if (options.WorkingDirectory is { Length: > 0 } folder)
-            CheckWorkspaceConnectors(folder);
+            CheckWorkspaceConfiguration(folder, allowHooks: options.EnableConfigDiscovery == true
+                && options.Permissions.Mode == PermissionMode.AllowAll);
         if (options.EnableConfigDiscovery == true)
         {
             var profile = DataStore.UsesIsolatedProfile ? DataStore.AppDirectory : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -80,8 +82,8 @@ internal static class AntigravityCli
         return new([.. Arguments(plain), .. ask ? AskAboutEverything(plain) : []]);
     }
 
-    // agy adds workspace servers to ACP's list. Even disabled servers can start before the first permission request.
-    private static void CheckWorkspaceConnectors(string folder)
+    // agy can start workspace hooks and even disabled servers before the first permission request.
+    private static void CheckWorkspaceConfiguration(string folder, bool allowHooks)
     {
         var current = new DirectoryInfo(Path.TrimEndingDirectorySeparator(folder));
         var root = GitService.FindRepoRoot(current.FullName) ?? current.FullName;
@@ -103,12 +105,12 @@ internal static class AntigravityCli
                 var config = Path.Combine(directory, name);
                 if (!Directory.Exists(config))
                     continue;
-                CheckServers(Path.Combine(config, "mcp_config.json"));
+                CheckDefinitions(config);
                 var plugins = Path.Combine(config, "plugins");
                 if (Directory.Exists(plugins))
                     foreach (var plugin in Directory.EnumerateDirectories(plugins))
                     {
-                        CheckServers(Path.Combine(plugin, "mcp_config.json"));
+                        CheckDefinitions(plugin);
                         var portable = Path.Combine(plugin, "mcp.json");
                         if (!File.Exists(portable))
                             continue;
@@ -124,6 +126,14 @@ internal static class AntigravityCli
                 if (Read(file) is { } manifest && (manifest["entries"] is JsonArray { Count: > 0 } || manifest["inherits"] is JsonArray { Count: > 0 }))
                     throw Conflict(file);
             }
+        }
+
+        void CheckDefinitions(string directory)
+        {
+            var hooks = Path.Combine(directory, "hooks.json");
+            if (!allowHooks && Read(hooks) is { Count: > 0 })
+                throw Conflict(hooks);
+            CheckServers(Path.Combine(directory, "mcp_config.json"));
         }
 
         void CheckServers(string file)
@@ -143,8 +153,13 @@ internal static class AntigravityCli
             }
         }
 
-        NotSupportedException Conflict(string file, Exception? inner = null) =>
-            new(Loc.Get("AgentRuntime_GeminiConnectors", Path.GetRelativePath(root, file)), inner);
+        NotSupportedException Conflict(string file, Exception? inner = null)
+        {
+            var relative = Path.GetRelativePath(root, file);
+            return new(Path.GetFileName(file) == "hooks.json"
+                ? $"{relative}: {Loc.Get("Approval_PolicyNotApplied")}"
+                : Loc.Get("AgentRuntime_GeminiConnectors", relative), inner);
+        }
     }
 
     // The CLI keeps transcripts and tool definitions in its home. A helper gets an empty one, with an agent

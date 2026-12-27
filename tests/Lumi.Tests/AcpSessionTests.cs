@@ -1042,6 +1042,23 @@ public sealed class AcpSessionTests
     }
 
     [Fact]
+    public void AntigravityDoesNotLoadWorkspaceHooksOutsideLumisApprovals()
+    {
+        var folder = Path.Combine(TestProfile.Root, $"agy-hooks-{Guid.NewGuid():N}");
+        var service = AntigravityCli.Create("must-not-start", null);
+        var hooks = Path.Combine(folder, ".agents", "hooks.json");
+        DataStore.WriteAllTextAtomic(hooks, File.ReadAllText(Path.Combine(DataStore.AppDirectory, "antigravity", "config", "hooks.json")));
+        var options = new CreateSessionOptions { WorkingDirectory = folder, EnableConfigDiscovery = false };
+        options.Permissions.Mode = PermissionMode.Manual;
+        var error = Assert.Throws<NotSupportedException>(() => service.PrepareLaunch!(options, true));
+        Assert.Contains("hooks.json", error.Message);
+        options.EnableConfigDiscovery = true;
+        Assert.Throws<NotSupportedException>(() => service.PrepareLaunch!(options, true));
+        options.Permissions.Mode = PermissionMode.AllowAll;
+        service.PrepareLaunch!(options, true);
+    }
+
+    [Fact]
     public void AntigravitySharesRulesAndSkillsOnlyWithChatsUsingDiscovery()
     {
         var service = AntigravityCli.Create("must-not-start", null);

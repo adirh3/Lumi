@@ -679,6 +679,23 @@ public sealed class AcpAgentTests
     });
 
     [SkippableFact]
+    public Task MyLumiDoesNotSteerAQueuedMessageIntoTheAgentThatWasOpening() => WithMyLumiAsync(async (vm, chat) =>
+    {
+        Task? queued = null;
+        await vm.SendExternalMessageAsync(chat, "js{await sleep(300); say(state.model)}js", "Phone", onAccepted: () =>
+        {
+            TalkOn(vm, chat, "agent:two:pro");
+            vm.PromptText = "For the second agent";
+            queued = vm.SendMessageCommand.ExecuteAsync(null);
+            TalkOn(vm, chat, "agent:one:flash");
+        });
+        await queued!;
+        await SettleAsync(vm);
+        Assert.Equal(["flash", "pro"], chat.Messages.Where(message => message.Role == "assistant").Select(message => message.Content));
+        Assert.Equal(("two", "agent:one:flash"), (chat.AgentRuntimeId, chat.LastModelUsed));
+    });
+
+    [SkippableFact]
     public Task MyLumiKeepsAnAcceptedSendWhenTheNextAgentChangesDuringStartup() => WithMyLumiAsync(async (vm, companion) =>
     {
         companion.RuntimeCanPause = true; // The previous Copilot session is gone.
@@ -1085,6 +1102,24 @@ public sealed class AcpAgentTests
         Assert.Contains("correction", prompt);
         Assert.DoesNotContain("discard", prompt);
         Assert.EndsWith("continue", prompt);
+    });
+
+    [SkippableFact]
+    public Task ARejectedFirstAttachmentKeepsTheConversationForTheNextAgentSend() => OnUiAsync(async () =>
+    {
+        var chat = new Chat
+        {
+            AgentRuntimeId = "local", LastModelUsed = "agent:local:flash",
+            Messages = [new() { Role = "user", Content = "Remember COBALT." }]
+        };
+        var data = new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false, NotificationsEnabled = false } };
+        using var vm = CreateSurface(data, Local(AcpPeer.Service()));
+        await vm.LoadChatAsync(chat);
+        vm.AddBrowserComment(new("tab", "https://example.org/", "Example", null, 0, 0, 20, 20, "Y3JvcA=="), "Region", "Check this");
+        vm.PromptText = "Look here";
+        await vm.SendMessageCommand.ExecuteAsync(null);
+        Assert.Contains(Loc.Get("AgentRuntime_Incompatible"), Assert.Single(chat.Messages, message => message.Role == "error").Content);
+        Assert.Contains("Remember COBALT.", await SendAsync(vm, "What was the word?"));
     });
 
     [SkippableFact]
