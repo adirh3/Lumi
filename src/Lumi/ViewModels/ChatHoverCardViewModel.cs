@@ -3,7 +3,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
-using Lumi.Remote.Protocol;
 using Lumi.Services;
 
 namespace Lumi.ViewModels;

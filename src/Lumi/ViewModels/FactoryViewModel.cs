@@ -138,8 +138,7 @@ public sealed partial class FactoryViewModel : ObservableObject
 
         IsPaused = Manager.IsPaused;
         NeedsUser = Workers.Any(static row => row.State == ChatListState.NeedsYouNow);
-        // While its manager works, a worker that failed is the manager's to pick up.
-        NeedsResume = !Manager.IsRunning && (_service.NeedsResume(Manager) || Workers.Any(static row => row.IsInterrupted));
+        NeedsResume = _service.TeamNeedsResume(Manager);
         var started = _service.HasStarted(Manager);
         ShowPauseControl = CanResume || started && (Manager.CanPause || Workers.Any(static row => row.Chat.CanPause));
         SetIfChanged(WorkingFaces, IsPaused ? [] : Workers.Where(static row => row.State == ChatListState.Working).Select(static row => row.Face).ToList(),
@@ -190,7 +189,6 @@ public sealed partial class FactoryWorkerRow(Chat chat, FactoryFace face) : Obse
     internal Chat Chat { get; } = chat;
     public Guid Id => Chat.Id;
     public FactoryFace Face { get; } = face;
-    internal bool IsInterrupted { get; private set; }
 
     public bool IsWorking => State == ChatListState.Working;
     public bool NeedsUser => State is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;
@@ -207,7 +205,6 @@ public sealed partial class FactoryWorkerRow(Chat chat, FactoryFace face) : Obse
     {
         Title = Chat.Title;
         State = Chat.ListState;
-        IsInterrupted = needsResume;
         Activity = State switch
         {
             ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput => Loc.NeedsYou_Title,

@@ -2326,9 +2326,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     window.HiddenExchanges);
         }
 
-        var startsInQuietJobRun = window.TotalMessageCount > 0
-            && !startsHidden
-            && RemoteProjector.StartsInQuietJobRun(messages, window.StartMessageIndex);
+        var startingRun = startsHidden ? null : RemoteProjector.JobRunAtStart(messages, window.StartMessageIndex);
         var transcript = RemoteProjector.BuildTranscript(
             capture.Chat,
             window,
@@ -2343,7 +2341,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             capture.RunningBackgroundToolCallIds,
             imagePaths,
             jobRunRows,
-            startsInQuietJobRun,
+            startingRun,
             workCards,
             finished);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)

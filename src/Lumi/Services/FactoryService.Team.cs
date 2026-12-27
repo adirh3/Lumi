@@ -39,6 +39,9 @@ internal sealed partial class FactoryService : IDisposable
 
     public Chat? Manager(Chat participant) => _store.FindChat(_store.FactoryManagerId(participant));
 
+    public Skill? RoleFor(Chat chat) => _store.FactoryManagerId(chat) is not { } managerId ? null
+        : managerId == chat.Id ? FactorySkills.Manager : FactorySkills.Worker;
+
     /// <summary>The Factory's workers, in the order they joined.</summary>
     public IEnumerable<Chat> Workers(Chat manager) =>
         _store.GetSubChats(manager.Id).Where(_store.IsFactoryWorker).OrderBy(static chat => chat.CreatedAt);
@@ -58,6 +61,11 @@ internal sealed partial class FactoryService : IDisposable
         chat is { IsPaused: false, IsRunning: false, IsSessionActive: false }
         && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, CopilotSessionId.Length: > 0 } || chat.WaitingSends.Count > 0)
         && !_sessions.SnapshotSurfaces().Any(surface => surface.IsChatRuntimeActive(chat.Id));
+
+    // A running manager handles interruptions itself. A phone can ask before the team has a page on the PC.
+    public bool TeamNeedsResume(Chat manager) =>
+        _store.IsFactoryManager(manager) && !manager.IsPaused && !manager.IsRunning
+        && (NeedsResume(manager) || Workers(manager).Any(NeedsResume));
 
     /// <summary>Someone on the caller's team, by title, chat id, <c>manager</c> or <c>me</c>.</summary>
     public Chat? FindParticipant(Chat caller, string? identifier)
@@ -170,11 +178,7 @@ internal sealed partial class FactoryService : IDisposable
         _reported.Remove(worker.Id);
         _assignmentChanges.TryRemove(worker.Id, out _);
         var plan = _store.GetFactory(manager)!;
-        _store.SetFactory(manager, plan with
-        {
-            WorkerIds = Array.FindAll(plan.WorkerIds, id => id != worker.Id),
-            WorkItems = plan.WorkItems.ConvertAll(item => item.Owner == worker.Id && item.IsOpen ? item with { Owner = manager.Id } : item)
-        });
+        _store.SetFactory(manager, plan.WithoutWorker(worker.Id, manager.Id));
         worker.Instructions = null;
         _store.MarkChatChanged(worker);
         _sessions.ApplyToSurfaces(surface => surface.OnFactoryRoleChanged(worker));

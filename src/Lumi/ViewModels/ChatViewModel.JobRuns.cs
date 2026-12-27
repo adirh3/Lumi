@@ -53,6 +53,15 @@ public partial class ChatViewModel
         run.TurnSequence = runtime.LifecycleTurnSequence;
     }
 
+    private void ConfirmJobRunSubmission(Chat chat, ChatMessage? wake)
+    {
+        if (wake?.JobRun is not { AwaitingSubmission: true } run)
+            return;
+
+        wake.JobRun = run with { AwaitingSubmission = false };
+        QueueSaveChat(chat, saveIndex: false);
+    }
+
     /// <summary>
     /// The chat's job run, if it is still the chat's current turn. A run the chat has moved past — the
     /// user sent a message into it, or another turn began — notifies if it was undecided, and is dropped.
@@ -317,7 +326,14 @@ public partial class ChatViewModel
     /// so their exchanges show. Returns true when a message changed.
     /// </summary>
     private bool SettleInterruptedJobRuns(Chat chat)
-        => !OwnsLiveChat(chat.Id) && JobRunVisibility.SettleInterrupted(chat.Messages);
+    {
+        if (OwnsLiveChat(chat.Id))
+            return false;
+
+        if (_dataStore.IsFactoryManager(chat))
+            RequeueUnsentUpdate(chat, chat.Messages.FindLast(static m => m.JobRun is { AwaitingSubmission: true, Outcome: JobRunOutcomes.Pending }));
+        return JobRunVisibility.SettleInterrupted(chat.Messages);
+    }
 
     // ── Layout ──────────────────────────────────────────────────────────────
 

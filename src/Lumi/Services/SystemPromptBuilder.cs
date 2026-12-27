@@ -68,14 +68,17 @@ public static class SystemPromptBuilder
         IReadOnlyList<Chat>? activeChats = null,
         bool isCompanion = false,
         bool offersSources = false,
-        string? chatInstructions = null)
-        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs, brief, activeChats, isCompanion, offersSources, chatInstructions);
+        string? chatInstructions = null,
+        Skill? chatOrchestration = null)
+        => Build(settings, agent, project, allSkills, activeSkills, memories, DetectPlatform(), backgroundJobs,
+            brief, activeChats, isCompanion, offersSources, chatInstructions, chatOrchestration);
 
     /// <param name="brief">The scope's brief from the daily context curator: the project's, or the one across
     /// projects for a chat outside them.</param>
     /// <param name="activeChats">The project's other chats active since that brief was written.</param>
     /// <param name="isCompanion">The prompt is My Lumi's: its bubbles take a visual block only now and then and
     /// never an interactive one, so the push to use them is left out, and its companion section closes the prompt.</param>
+    /// <param name="chatOrchestration">The skill for a scoped manage_chats tool, in place of the general instructions.</param>
     internal static string Build(UserSettings settings, LumiAgent? agent, Project? project,
         List<Skill> allSkills, List<Skill> activeSkills, List<Memory> memories,
         PromptPlatform platform,
@@ -84,7 +87,8 @@ public static class SystemPromptBuilder
         IReadOnlyList<Chat>? activeChats = null,
         bool isCompanion = false,
         bool offersSources = false,
-        string? chatInstructions = null)
+        string? chatInstructions = null,
+        Skill? chatOrchestration = null)
     {
         var userName = settings.UserName ?? "there";
         var timeOfDay = GetTimeOfDay();
@@ -629,8 +633,7 @@ public static class SystemPromptBuilder
             """;
         if (isCompanion)
             prompt = WithoutRichPresentation(prompt);
-        // The Factory replaces manage_chats with its team-only tool.
-        if (activeSkills.Contains(FactorySkills.Manager) || activeSkills.Contains(FactorySkills.Worker))
+        if (chatOrchestration is not null)
             prompt = RemoveSection(prompt, "## Orchestrating Chats", "## Background Jobs");
         var promptBuilder = new StringBuilder(prompt);
 
@@ -686,6 +689,8 @@ public static class SystemPromptBuilder
         // File-based Copilot skills are deliberately NOT included: they are activated per-turn
         // through the SDK slash command, which is what makes them one-shot.
         var selectedSkills = activeSkills.Where(skill => loadedSkillIds.Add(skill.Id)).ToList();
+        if (chatOrchestration is not null && loadedSkillIds.Add(chatOrchestration.Id))
+            selectedSkills.Add(chatOrchestration);
         if (selectedSkills.Count > 0)
         {
             promptBuilder.Append("\n\n--- Active Skills (use these to help the user) ---\n");

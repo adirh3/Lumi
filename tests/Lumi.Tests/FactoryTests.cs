@@ -58,6 +58,7 @@ public sealed class FactoryTests : IDisposable
         using (var storage = OpenStorage())
         {
             using var env = new Env(manager, team, storage);
+            await env.Store.SaveChatAsync(team[0]);
             async Task<string> Manage(Chat caller, FactoryChange change) => await env.Factory.ManageAsync(caller, change);
 
             await Manage(manager, new("create", "delivery", Title: "First review"));
@@ -279,6 +280,33 @@ public sealed class FactoryTests : IDisposable
     });
 
     [Fact]
+    public Task Team_RemovingAWorkerWithAutoSaveOffRestoresOnlyItsOpenWorkToTheManager() => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory("Finance");
+        var worker = team[0];
+        using (var storage = OpenStorage())
+        {
+            using var env = new Env(manager, team, storage);
+            await env.Store.SaveChatAsync(worker);
+            await env.Factory.ManageAsync(manager, new("create", "work_item", Title: "Budget", Owner: "Finance"));
+            await env.Factory.ManageAsync(manager, new("create", "work_item", Title: "Quote", Status: "done", Owner: "Finance"));
+            env.Store.Data.Settings.AutoSaveChats = false;
+            await env.Factory.ManageAsync(manager, new("update", "work_item", "W1", Title: "Unsaved change"));
+            env.Sessions.DetachSubChat(worker);
+            // Move to top level saves the chat's metadata even when the plan isn't being saved.
+            await storage.UpdateChatMetadataAsync([(worker.Id, worker.UpdatedAt.ToUnixTimeMilliseconds(), ChatStorageJson.SerializeChat(worker))]);
+        }
+
+        using var reopened = OpenStorage();
+        var store = new DataStore(new AppData(), reopened);
+        var plan = store.GetFactory(store.FindChat(manager.Id)!)!;
+        Assert.Empty(plan.WorkerIds);
+        Assert.Equal("Budget", plan.WorkItems[0].Title);
+        Assert.Equal(manager.Id, plan.WorkItems[0].Owner);
+        Assert.Equal(worker.Id, plan.WorkItems[1].Owner);
+    });
+
+    [Fact]
     public Task Team_LeavesOutAWorkerThatNeverStarted() => OnUiAsync(async () =>
     {
         var (manager, _) = CreateFactory();
@@ -372,13 +400,16 @@ public sealed class FactoryTests : IDisposable
     // ── The manager's chat ──
 
     [Fact]
-    public void OnlyFactoryParticipantsLoseTheOrdinaryCrossChatInstructions()
+    public Task OnlyFactoryParticipantsLoseTheOrdinaryCrossChatInstructions() => OnUiAsync(() =>
     {
-        static string Prompt(Skill skill) => SystemPromptBuilder.Build(new UserSettings(), null, null, [], [skill], []);
+        var (manager, team) = CreateFactory("Matching");
+        using var env = new Env(manager, team);
+        string Prompt(Chat chat) => SystemPromptBuilder.Build(new UserSettings(), null, null, [],
+            [new Skill { Name = FactorySkills.Worker.Name }], [], chatOrchestration: env.Factory.RoleFor(chat));
 
-        foreach (var role in new[] { FactorySkills.Manager, FactorySkills.Worker })
+        foreach (var participant in new[] { manager, team[0] })
         {
-            var prompt = Prompt(role);
+            var prompt = Prompt(participant);
             Assert.Contains("manage_chats queue", prompt);
             Assert.Contains("save_factory_work_item", prompt);
             Assert.Contains("record_factory_decision", prompt);
@@ -387,10 +418,12 @@ public sealed class FactoryTests : IDisposable
             Assert.DoesNotContain("`wait=true`", prompt);
             Assert.Contains("## Background Jobs", prompt);
         }
-        Assert.DoesNotContain("set_factory_goal", Prompt(FactorySkills.Worker));
-        Assert.DoesNotContain("save_factory_delivery", Prompt(FactorySkills.Worker));
-        Assert.Contains("`create_tag`", Prompt(new Skill { Name = FactorySkills.Worker.Name }));
-    }
+        Assert.Contains("set_factory_goal", Prompt(manager));
+        Assert.DoesNotContain("set_factory_goal", Prompt(team[0]));
+        Assert.DoesNotContain("save_factory_delivery", Prompt(team[0]));
+        Assert.Contains("`create_tag`", Prompt(new Chat()));
+        return Task.CompletedTask;
+    });
 
     [Fact]
     public void WorkerUpdates_AreOneRow_UntilLumiHasSomethingForTheUser()
@@ -437,6 +470,19 @@ public sealed class FactoryTests : IDisposable
         Assert.Equal(expected, cards.Turns.SelectMany(static turn => turn.Items)
             .Select(static item => item.Kind == RemoteProtocol.ItemKinds.Activity ? Assert.Single(item.Cards!).Label : item.Text));
         Assert.Equal("Glad you like it.", ChatPreviewHelper.FromMessages(messages));
+    }
+
+    [Fact]
+    public void WorkerUpdate_RawPageStartingAfterTheWakeKeepsOnlyTheNews()
+    {
+        var (manager, team) = CreateFactory("Matching");
+        var messages = Update(manager, team[0], "Report", JobRunOutcomes.Notified, "All photos found.",
+            new ChatMessage { Role = "assistant", IsProgress = true, Content = "Looking at the plan" }).ToList();
+        var window = RemoteProjector.SelectTranscriptWindow(messages, beforeMessageIndex: null, maxMessages: 3);
+        Assert.Equal(1, window.StartMessageIndex);
+        var transcript = RemoteProjector.BuildTranscript(manager, window, new RemoteChatStatus(), true, true, 1,
+            startingRun: RemoteProjector.JobRunAtStart(messages, window.StartMessageIndex));
+        Assert.Equal("All photos found.", Assert.Single(transcript.Turns.SelectMany(turn => turn.Items)).Text);
     }
 
     [Fact]
@@ -671,6 +717,44 @@ public sealed class FactoryTests : IDisposable
         finally
         {
             window.Close();
+            env.Sessions.Release(vm);
+        }
+    });
+
+    [Fact]
+    public Task Page_ClosingAndReopeningAFactoryIsLocalToTheWindow() => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory("Matching");
+        manager.Messages.Add(Say("user", "Build it"));
+        using var env = new Env(manager, team);
+        var vm = await env.Sessions.AcquireChatAsync(manager);
+        Window Host() => new() { Width = 900, Height = 700, Content = new ChatWorkspaceView { DataStore = env.Store, DataContext = vm } };
+        var first = Host();
+        var second = Host();
+        first.Show();
+        second.Show();
+        try
+        {
+            static Button Find(Window window, string name) =>
+                window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
+            async Task Click(Window window, string name)
+            {
+                new ButtonAutomationPeer(Find(window, name)).Invoke();
+                await PumpAsync(window);
+            }
+            await PumpAsync(first);
+            await Click(first, "WorkspaceCloseButton");
+            Assert.True(Find(first, "HeaderFactoryButton").IsEffectivelyVisible);
+            Assert.False(Find(second, "HeaderFactoryButton").IsEffectivelyVisible);
+            await Click(second, "WorkspaceCloseButton");
+            await Click(first, "HeaderFactoryButton");
+            Assert.False(Find(first, "HeaderFactoryButton").IsEffectivelyVisible);
+            Assert.True(Find(second, "HeaderFactoryButton").IsEffectivelyVisible);
+        }
+        finally
+        {
+            first.Close();
+            second.Close();
             env.Sessions.Release(vm);
         }
     });

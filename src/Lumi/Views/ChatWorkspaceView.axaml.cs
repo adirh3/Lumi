@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using Lumi.Presence;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -63,6 +64,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
 
     public ChatWorkspaceView()
     {
+        OpenFactoryCommand = new RelayCommand(() => _workspace?.ShowFactory());
         InitializeComponent();
         // Native pages (the browser, file previews) draw above the overlay layer, so they make way
         // while a full-screen image, chart or diagram viewer covers the window.
@@ -124,6 +126,8 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     public Func<Guid, bool>? CanShowDesktopPanel { get; set; }
 
     public ChatView? ChatView => _chatView;
+
+    public IRelayCommand OpenFactoryCommand { get; }
 
     public WorkspacePage WorkspacePage => _workspace?.Page ?? WorkspacePage.Overview;
 

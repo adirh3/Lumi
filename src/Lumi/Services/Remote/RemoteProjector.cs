@@ -524,21 +524,20 @@ internal static class RemoteProjector
         => ChatPreviewHelper.FromMessages(messages);
 
     /// <summary>
-    /// True when the message at <paramref name="index"/> belongs to a quiet job run whose wake comes
-    /// before it, so a window starting there shows nothing of it until the next user message.
+    /// The run whose wake preceded the page, so a page starting inside it keeps the same visibility rules.
     /// </summary>
-    internal static bool StartsInQuietJobRun(IReadOnlyList<ChatMessage> messages, int index)
+    internal static JobRunRecord? JobRunAtStart(IReadOnlyList<ChatMessage> messages, int index)
     {
         if (index < messages.Count && messages[index].Role == "user")
-            return false;
+            return null;
 
         for (var position = Math.Min(index, messages.Count) - 1; position >= 0; position--)
         {
             if (messages[position].Role == "user")
-                return JobRunVisibility.IsQuiet(messages[position].JobRun);
+                return messages[position].JobRun;
         }
 
-        return false;
+        return null;
     }
 
     private static readonly Guid AgentSelectionEpoch = Guid.NewGuid();
@@ -1190,7 +1189,7 @@ internal static class RemoteProjector
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
         IReadOnlySet<string>? authorizedImagePaths = null,
         IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
-        bool startsInQuietJobRun = false,
+        JobRunRecord? startingRun = null,
         RemoteWorkCards? workCards = null,
         RemoteFinishedTurns.Reading? finished = null)
     {
@@ -1220,8 +1219,9 @@ internal static class RemoteProjector
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         var imagePaths = windowImagePaths;
 
+        var inQuietJobRun = JobRunVisibility.IsQuiet(startingRun);
         if (chat.IsCompanion)
-            return BuildCompanionTranscript(transcript, window, imagePaths, runningBackgroundToolCallIds, startsInQuietJobRun);
+            return BuildCompanionTranscript(transcript, window, imagePaths, runningBackgroundToolCallIds, inQuietJobRun);
 
         RemoteTranscriptTurn EnsureTurn()
         {
@@ -1251,9 +1251,8 @@ internal static class RemoteProjector
             EnsureTurn().Items.Add(compactActivity);
         }
 
-        var inQuietJobRun = startsInQuietJobRun;
         var shownSkills = new ShownSkills();
-        var inWorkerUpdate = false;
+        var inWorkerUpdate = startingRun is { IsWorkerUpdate: true };
         foreach (var message in window.Messages)
         {
             // A quiet job run shows at most as its job's status row, as on the desktop (JobRunVisibility), and a

@@ -1841,7 +1841,8 @@ normal session system message at create and resume. The SDK's `Instructions.Orga
 for organization guidance, not chat-specific instructions.
 `FactoryService` keeps the plan and runs the team on top of `ChatOrchestrationService`, which knows
 nothing about Factories. How to reach the goal, and when it is met, is up to the models:
-`FactorySkills` tells each role how to work in place of the general `manage_chats` instructions.
+`FactoryService.RoleFor` supplies the appropriate `FactorySkills` role in place of the general
+`manage_chats` instructions (`SystemPromptBuilder`'s `chatOrchestration`).
 `FactoryTools.ForWorker` and `ForManager` register the operations each role can perform. Both read
 the plan (`read_factory`), save work (`save_factory_work_item`) and record decisions
 (`record_factory_decision`). Only a manager gets `set_factory_goal` and `save_factory_delivery`.
@@ -1866,7 +1867,8 @@ read. The manager can still steer an affected worker when a decision needs its a
 Workers' reports wake an idle manager immediately. While it replies they queue, never steer. It can
 inspect them with `read_factory` section `updates` without consuming them. After queued human messages,
 `TryTakeWaitingSend` takes the pending reports as one turn: the oldest starts it, with the others on
-`JobRunRecord.AdditionalReports`. The queue gets them back in order on a failed send. The prompt,
+`JobRunRecord.AdditionalReports`. Until submission is confirmed, the wake keeps `AwaitingSubmission`;
+on a failed send or a restart during preparation the reports return to the queue in order for Resume. The prompt,
 history and expandable row preserve individual attribution, even after a worker leaves. `JobRunVisibility`
 counts reports, not turns, on desktop and phone. The Workspace's Factory page is shared across the team.
 If a worker changes its work or records a decision after its last report was taken, the manager gets

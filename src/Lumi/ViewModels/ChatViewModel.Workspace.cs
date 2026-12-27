@@ -390,7 +390,6 @@ public partial class ChatViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHeaderWorkspaceActive))]
     [NotifyPropertyChangedFor(nameof(IsHeaderDesktopActive))]
-    [NotifyPropertyChangedFor(nameof(ShowHeaderFactory))]
     private bool _isWorkspacePanelOpen;
 
     /// <summary>
@@ -401,7 +400,6 @@ public partial class ChatViewModel
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsHeaderWorkspaceActive))]
     [NotifyPropertyChangedFor(nameof(IsHeaderDesktopActive))]
-    [NotifyPropertyChangedFor(nameof(ShowHeaderFactory))]
     private WorkspacePage _workspacePage = WorkspacePage.Overview;
 
     /// <summary>The header toggle names live agents too, so its tooltip says what the Workspace is busy with.</summary>

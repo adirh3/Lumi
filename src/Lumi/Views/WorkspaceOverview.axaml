@@ -643,7 +643,7 @@
           <!-- ── The Factory this chat takes part in ── -->
           <Button x:Name="WsFactoryCard" Classes="ws-card"
                   IsVisible="{Binding Factory, Converter={x:Static ObjectConverters.IsNotNull}}"
-                  Command="{Binding OpenFactoryCommand}"
+                  Command="{Binding $parent[views:ChatWorkspaceView].OpenFactoryCommand}"
                   AutomationProperties.Name="{loc:Str Factory_Title}">
             <Grid ColumnDefinitions="Auto,*,Auto">
               <Border Classes="ws-tile accent">

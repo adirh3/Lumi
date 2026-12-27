@@ -2350,8 +2350,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var features = service.Capabilities;
         var allSkills = _dataStore.Data.Skills;
         var activeSkills = ResolveSkillsByIds(chat.ActiveSkillIds);
-        if (_dataStore.FactoryManagerId(chat) is { } managerId)
-            activeSkills.Add(chat.Id == managerId ? FactorySkills.Manager : FactorySkills.Worker);
         var project = chat.ProjectId.HasValue
             ? _dataStore.Data.Projects.FirstOrDefault(p => p.Id == chat.ProjectId)
             : null;
@@ -2387,7 +2385,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             activeChats,
             isCompanion: chat.IsCompanion,
             offersSources: Sources is not null && SourceTools.IsAllowed(activeAgent, SourceTools.ReadName),
-            chatInstructions: chat.Instructions);
+            chatInstructions: chat.Instructions,
+            chatOrchestration: FactoryService?.RoleFor(chat));
 
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
         using var mcpPlan = localApi
@@ -4255,6 +4254,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 targetChat,
                 ChatLifecycleEventTypes.Error,
                 Loc.Status_BackgroundSessionCanceled);
+            RequeueUnsentUpdate(targetChat, userMsg);
             if (CurrentChat?.Id == targetChat.Id)
             {
                 StatusText = errorText;
@@ -5050,7 +5050,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ?? (consumeComposerPrompt ? DraftRunOptions : ChatRunOptions.None);
         if (BlockComposerSend(guardChat, prompt, runOptions, consumeComposerPrompt, requestedModel))
         {
-            if (guardChat is not null && queuedMessage is not null)
+            if (guardChat is not null && queuedMessage is not null && !RequeueUnsentUpdate(guardChat, queuedMessage))
             {
                 MarkQueuedBusySendFailed(queuedMessage);
                 ScheduleQueuedBusySendDrain(guardChat.Id);
@@ -5121,8 +5121,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     MarkQueuedBusySendFailed(queuedMessage);
                     if (CurrentChat is not null)
                     {
+                        RequeueUnsentUpdate(CurrentChat, queuedMessage);
                         FailQueuedBusySends(CurrentChat.Id);
-                        RequeueUnsentUpdate(CurrentChat);
                     }
                 }
                 else if (!consumeComposerPrompt && CurrentChat is not null)
@@ -5569,9 +5569,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 ChatLifecycleEventTypes.Error,
                 Loc.Status_SessionCanceled);
             // Terminal failure with no further session events to release the queue.
+            RequeueUnsentUpdate(targetChat, userMsg);
             FailQueuedBusySends(targetChat.Id);
             ClearPendingTurnTracking(targetChat.Id);
-            RequeueUnsentUpdate(targetChat);
 
             if (CurrentChat?.Id == targetChat.Id)
             {
@@ -5722,6 +5722,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return (true, null);
         }
 
+        ConfirmJobRunSubmission(chat, startingMessage);
         if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, pendingAssistantCount))
         {
             return (true, null);
@@ -6356,8 +6357,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             if (classification.RetryOriginalMessage && HasPendingSends(chat.Id))
                 classification = classification with { Disposition = SessionFailureDisposition.Fatal };
             // No session.idle/abort event will follow. Only a resumable reply can keep its queue.
+            RequeueUnsentUpdate(chat, runtime.JobRun?.Wake);
             FailQueuedBusySends(chat.Id);
-            RequeueUnsentUpdate(chat);
 
             var errorMsg = new ChatMessage
             {

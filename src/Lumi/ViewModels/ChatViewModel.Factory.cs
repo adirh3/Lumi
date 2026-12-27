@@ -22,7 +22,6 @@ public partial class ChatViewModel
 
     /// <summary>The Factory the open chat takes part in, for its page and the header; null in any other chat.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowHeaderFactory))]
     private FactoryViewModel? _factory;
 
     // One for every builder of this chat's transcript, so an opened row stays open across them.
@@ -79,20 +78,11 @@ public partial class ChatViewModel
         OnPropertyChanged(nameof(PauseStatusDescription));
     }
 
-    /// <summary>Raised to show the Factory's page beside the chat.</summary>
-    public event Action? FactoryShowRequested;
-
-    [RelayCommand]
-    private void OpenFactory() => FactoryShowRequested?.Invoke();
-
     /// <summary>Opens the chat behind a row of the page. The one the page is beside is open already.</summary>
     [RelayCommand(CanExecute = nameof(CanOpenFactoryChat))]
     private void OpenFactoryChat(Guid id) => OpenChatRequested?.Invoke(id);
 
     private bool CanOpenFactoryChat(Guid id) => id != CurrentChat?.Id;
-
-    /// <summary>The header names the Factory while its page is out of view.</summary>
-    public bool ShowHeaderFactory => Factory is not null && !(IsWorkspacePanelOpen && WorkspacePage == WorkspacePage.Factory);
 
     /// <summary>
     /// What workers write to their manager waits for a fresh turn, which shows as a worker update
@@ -108,16 +98,17 @@ public partial class ChatViewModel
     }
 
     private static JobRunRecord NewWorkerUpdate(Chat manager) =>
-        new() { JobId = manager.Id, Delivery = JobRunRecord.WorkerUpdate };
+        new() { JobId = manager.Id, Delivery = JobRunRecord.WorkerUpdate, AwaitingSubmission = true };
 
     /// <summary>
-    /// After a send failed: a worker's message goes back to the front of the queue, since the worker counts on it, and waits
-    /// there with the others for the user to resume the Factory.
+    /// The batch a send couldn't submit goes back to the queue for an explicit Resume. Other messages may have
+    /// entered the transcript since the batch was taken, so use the wake itself.
     /// </summary>
-    private void RequeueUnsentUpdate(Chat chat)
+    private bool RequeueUnsentUpdate(Chat chat, ChatMessage? unsent)
     {
-        if (HasUnfinishedSession(chat) || chat.Messages is not [.., { JobRun: { IsWorkerUpdate: true } run } unsent])
-            return;
+        if (unsent?.JobRun is not { IsWorkerUpdate: true, AwaitingSubmission: true } run
+            || HasUnfinishedSession(chat) || !chat.Messages.Contains(unsent))
+            return false;
 
         RemoveQueuedBusySend(chat.Id, unsent);
         if (run.AdditionalReports is { } reports)
@@ -126,6 +117,7 @@ public partial class ChatViewModel
         chat.WaitingSends.Insert(0, unsent);
         SaveWaitingSends(chat);
         Factory?.RefreshTeam();
+        return true;
     }
 
     /// <summary>"/factory build me an app" is the Factory option, and what follows it the goal.</summary>

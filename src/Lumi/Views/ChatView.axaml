@@ -334,6 +334,9 @@
 
     <Styles x:Key="Chat.HeaderStyles">
     <StyleInclude Source="avares://Lumi.UI/Styles/ChatHeader.axaml" />
+    <Style Selector="Button#HeaderFactoryButton:not(.available), Border#ChatIsland.factory-open Button#HeaderFactoryButton">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="#HeaderFactoryButton TextBlock.header-pill-text.needs-you">
       <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
@@ -1023,8 +1026,8 @@
                 <Button x:Name="HeaderFactoryButton"
                         Theme="{StaticResource StrataGlassButton}"
                         Classes="header-pill"
-                        IsVisible="{Binding ShowHeaderFactory}"
-                        Command="{Binding OpenFactoryCommand}"
+                        Classes.available="{Binding Factory, Converter={x:Static ObjectConverters.IsNotNull}}"
+                        Command="{Binding $parent[views:ChatWorkspaceView].OpenFactoryCommand}"
                         AutomationProperties.Name="{loc:Str Factory_Title}"
                         AutomationProperties.HelpText="{Binding Factory?.Summary}">
                   <StackPanel Orientation="Horizontal" Spacing="8">

@@ -74,6 +74,7 @@ public partial class ChatViewModel : IContinuation
 
             var configuration = agent.ModelOptions;
             await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
+            ConfirmJobRunSubmission(chat, startingMessage);
             // An agent that saves nothing before the first message can reject it (e.g. an unsupported
             // attachment). Only a submitted prompt establishes that session and consumes its replay.
             if (ReferenceEquals(CachedSession(chat.Id), agent)
@@ -159,10 +160,10 @@ public partial class ChatViewModel : IContinuation
     public bool ShowContinuationStatus =>
         CurrentChat is { } chat && DescribeContinuation(chat).State != RemoteContinuation.None;
     public bool IsTranscriptStreaming => IsStreaming && !IsPaused;
-    public string PauseStatusTitle => FactoryNeedsResume && !IsPaused && !IsResumePending
+    public string PauseStatusTitle => FactoryNeedsResume && !IsResumePending
         ? Loc.Factory_Interrupted : ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
     public string PauseStatusDescription => PauseStatusDetail
-        ?? (FactoryNeedsResume && !IsPaused && !IsResumePending ? Loc.Factory_InterruptedDescription
+        ?? (FactoryNeedsResume && !IsResumePending ? Loc.Factory_InterruptedDescription
             : ComposerWords.PauseDescription(IsPaused, IsPausePending, IsResumePending));
 
     /// <summary>What is particular about this pause: the step a resume is at, or why the last change failed.</summary>
@@ -178,7 +179,7 @@ public partial class ChatViewModel : IContinuation
             return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
         var state = chat.IsPausePending ? RemoteContinuation.Pausing
             : chat.IsPaused ? RemoteContinuation.Paused
-            : CanResumeInterruptedTurn(chat) || (CurrentChat?.Id == chat.Id && FactoryNeedsResume) ? RemoteContinuation.Interrupted
+            : CanResumeInterruptedTurn(chat) || FactoryService?.TeamNeedsResume(chat) == true ? RemoteContinuation.Interrupted
             : RemoteContinuation.None;
         return (state, state != RemoteContinuation.None && ReferenceEquals(CurrentChat, chat) ? PauseError : null);
     }

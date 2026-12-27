@@ -33,7 +33,20 @@ public partial class DataStore
         if (!_factories.TryGetValue(manager.Id, out var entry))
             return null;
 
-        return entry.Plan ??= _chatStore!.ReadFactory(manager.Id) with { WorkerIds = entry.Workers };
+        if (entry.Plan is not null)
+            return entry.Plan;
+
+        // Moving or deleting a chat persists even with Auto-Save off. Its work then still has its old owner on disk.
+        var plan = _chatStore!.ReadFactory(manager.Id) with { WorkerIds = entry.Workers };
+        foreach (var id in entry.Workers)
+            if (FindChat(id)?.ParentChatId != manager.Id)
+                plan = plan.WithoutWorker(id, manager.Id);
+
+        if (plan.WorkerIds.Length != entry.Workers.Length)
+            SetFactory(manager, plan);
+        else
+            entry.Plan = plan;
+        return plan;
     }
 
     internal void SetFactory(Chat manager, FactoryState plan) => _factories[manager.Id] = new FactoryEntry(plan.WorkerIds, plan);

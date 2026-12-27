@@ -2046,6 +2046,10 @@ public sealed record JobRunRecord
 
     public Guid JobId { get; init; }
 
+    /// <summary>Its wake is in the transcript, but the session hasn't taken the message yet.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AwaitingSubmission { get; init; }
+
     /// <summary>The wake itself is the first report. The others retain their senders and ids for history and retry.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ChatMessage[]? AdditionalReports { get; init; }

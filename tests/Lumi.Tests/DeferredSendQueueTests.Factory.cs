@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,6 +9,8 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.Services.Remote;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
@@ -274,6 +277,85 @@ public sealed partial class DeferredSendQueueTests
     }, () => new AbortRpc { FirstSendReply = Task.FromException(new InvalidOperationException("Copilot could not take the message.")) });
 
     [Fact]
+    public Task FactoryQueue_AFailedUserFollowUpDoesNotStrandTheBatchBeingSubmitted()
+    {
+        var reply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return WithFactoryAsync(["Matching", "Safety"], async team =>
+        {
+            var lead = team.Lead;
+            lead.BeginTurn();
+            await team.TellManagerAsync("Matching", "Found 12 copies");
+            await team.TellManagerAsync("Safety", "Checked the backups");
+            var ids = lead.Chat.WaitingSends.Select(message => message.Id).ToArray();
+            lead.Answer("On it.");
+            await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+            Assert.True(lead.Host.ViewModel.QueueExternalMessage(lead.Chat, "How long?", "Phone"));
+            reply.SetException(new InvalidOperationException("Copilot did not take the batch."));
+            await WaitUntilAsync(() => lead.Items<ErrorMessageItem>().Any());
+
+            Assert.Equal(ids, lead.Chat.WaitingSends.Select(message => message.Id));
+            Assert.Equal(MessageSteerState.Failed, Assert.Single(lead.Chat.Messages, message => message.Content == "How long?").SteerDelivery);
+            await lead.Host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+            await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+            var batch = Assert.Single(lead.Chat.Messages, message => message.JobRun is { IsWorkerUpdate: true });
+            Assert.Equal(ids, new[] { batch.Id, Assert.Single(batch.JobRun!.AdditionalReports!).Id });
+            Assert.Empty(lead.Chat.WaitingSends);
+        }, () => new AbortRpc { FirstSendReply = reply.Task });
+    }
+
+    [Fact]
+    public Task FactoryQueue_ClosingDuringPreparationRestoresTheReportsForOneExplicitResume()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        return WithFactoryAsync(["Matching", "Safety"], async team =>
+        {
+            var lead = team.Lead;
+            lead.BeginTurn();
+            await team.TellManagerAsync("Matching", "Found 12 copies");
+            await team.TellManagerAsync("Safety", "Checked the backups");
+            var ids = lead.Chat.WaitingSends.Select(message => message.Id).ToArray();
+            lead.Host.MarkRuntimeTerminal();
+            lead.Host.Runtime.NeedsInteractiveModeRestore = true;
+            var sending = lead.Host.DrainAsync();
+            var path = Path.Combine(TestProfile.Root, $"factory-queue-{Guid.NewGuid():N}.db");
+            try
+            {
+                await lead.Rpc.RunPreparationReceived.Task.WaitAsync(FactoryTimeout);
+                Assert.Empty(lead.Rpc.SentMessages);
+                using var storage = new ChatStore(path);
+                var closing = new DataStore(new AppData { Chats = [lead.Chat, team["Matching"], team["Safety"]] }, storage);
+                closing.SetFactory(lead.Chat, lead.Host.DataStore.GetFactory(lead.Chat)!);
+                foreach (var chat in closing.Data.Chats)
+                    await closing.SaveChatAsync(chat);
+            }
+            finally
+            {
+                release.TrySetResult();
+                await sending;
+            }
+
+            using var reopened = new ChatStore(path);
+            var store = new DataStore(new AppData(), reopened);
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            var manager = store.FindChat(lead.Chat.Id)!;
+            var vm = await sessions.AcquireChatAsync(manager);
+            using var rpc = new AbortRpc(sessionId: manager.CopilotSessionId);
+            new DeferredSendHost(vm, manager).AttachSession(rpc, subscribe: true);
+            Assert.True(vm.ShowContinuationStatus);
+            Assert.Equal(ids, manager.WaitingSends.Select(message => message.Id));
+            Assert.Empty(rpc.SentMessages);
+            await vm.ResumeChatCommand.ExecuteAsync(null);
+            await rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+            Assert.Contains("Checked the backups", Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+            var batch = Assert.Single(manager.Messages);
+            Assert.Equal(ids, new[] { batch.Id, Assert.Single(batch.JobRun!.AdditionalReports!).Id });
+            Assert.Empty(manager.WaitingSends);
+            sessions.Release(vm);
+        }, () => new AbortRpc { RunPreparation = release.Task });
+    }
+
+    [Fact]
     public Task FactoryWorker_IsHeardByTheUser_OnlyWhenTheyWroteToIt() => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
@@ -408,12 +490,16 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(Loc.Subagent_StatusInterrupted, page.Status);
         Assert.True(team.Lead.Host.ViewModel.ShowContinuationStatus);
         Assert.Equal("Work interrupted", team.Lead.Host.ViewModel.PauseStatusTitle);
+        Assert.Equal(RemoteContinuation.Interrupted,
+            RemoteProjector.BuildStatus(worker.Host.DataStore, worker.Host.ViewModel, team.Lead.Chat).Continuation);
 
         await team.Lead.Host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
 
         Assert.Null(team.Lead.Host.ViewModel.PauseError);
         Assert.Equal(1, worker.Rpc.EmptyBatchCount);
         Assert.True(worker.Chat.IsRunning);
+        Assert.Equal(RemoteContinuation.None,
+            RemoteProjector.BuildStatus(worker.Host.DataStore, worker.Host.ViewModel, team.Lead.Chat).Continuation);
         Assert.False(team.Lead.Chat.IsRunning);
         Assert.Empty(team.Lead.Chat.Messages);
     });

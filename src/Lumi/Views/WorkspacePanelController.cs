@@ -251,7 +251,7 @@ internal sealed class WorkspacePanelController : IDisposable
     public void ShowAgents()
         => Navigate(WorkspacePage.Agents, _agentsPage ??= new SubagentRunView { DataContext = _vm });
 
-    private void ShowFactory()
+    public void ShowFactory()
     {
         if (_vm.Factory is not { } factory)
             return;
@@ -466,7 +466,6 @@ internal sealed class WorkspacePanelController : IDisposable
         _vm.DiffShowRequested += OnDiffShowRequested;
         _vm.DiffHideRequested += OnDiffHideRequested;
         _vm.GitChangesShowRequested += OnGitChangesShowRequested;
-        _vm.FactoryShowRequested += OnFactoryShowRequested;
         _vm.PlanShowRequested += OnPlanShowRequested;
         _vm.PlanHideRequested += OnPlanHideRequested;
         _vm.SkillShowRequested += OnSkillShowRequested;
@@ -493,7 +492,6 @@ internal sealed class WorkspacePanelController : IDisposable
         _vm.DiffShowRequested -= OnDiffShowRequested;
         _vm.DiffHideRequested -= OnDiffHideRequested;
         _vm.GitChangesShowRequested -= OnGitChangesShowRequested;
-        _vm.FactoryShowRequested -= OnFactoryShowRequested;
         _vm.PlanShowRequested -= OnPlanShowRequested;
         _vm.PlanHideRequested -= OnPlanHideRequested;
         _vm.SkillShowRequested -= OnSkillShowRequested;
@@ -564,7 +562,6 @@ internal sealed class WorkspacePanelController : IDisposable
     });
     private void OnDiffShowRequested(FileChangeItem item) => PostIfActive(() => ShowDiff(item));
     private void OnGitChangesShowRequested(GitChangesViewModel changes) => PostIfActive(() => ShowGitChanges(changes));
-    private void OnFactoryShowRequested() => PostIfActive(ShowFactory);
     private void OnPlanShowRequested() => PostIfActive(ShowPlan);
     private void OnPlanHideRequested() => PostIfActive(() => ClosePage(WorkspacePage.Plan));
     private void OnSkillShowRequested() => PostIfActive(ShowSkill);
@@ -923,6 +920,7 @@ internal sealed class WorkspacePanelController : IDisposable
     /// <summary>Mirrors the current page to the view-model and refreshes this view's header.</summary>
     private void MirrorPage()
     {
+        _parts.ChatPane.Classes.Set("factory-open", _page == WorkspacePage.Factory);
         _vm.WorkspacePage = _page;
         RefreshHeader();
     }

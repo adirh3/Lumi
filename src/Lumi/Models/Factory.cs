@@ -19,6 +19,12 @@ public sealed record FactoryState(string Goal)
     [JsonIgnore]
     public IEnumerable<FactoryDecision> CurrentDecisions
         => Decisions.Where(decision => !Decisions.Any(newer => newer.Replaces == decision.Id));
+
+    internal FactoryState WithoutWorker(Guid workerId, Guid managerId) => this with
+    {
+        WorkerIds = Array.FindAll(WorkerIds, id => id != workerId),
+        WorkItems = WorkItems.ConvertAll(item => item.Owner == workerId && item.IsOpen ? item with { Owner = managerId } : item)
+    };
 }
 
 /// <summary>A piece of work and the chat that owns it. Status: todo, in_progress, blocked, done or cancelled.</summary>
