@@ -20,6 +20,31 @@
       </Button>
     </DataTemplate>
 
+    <DataTemplate DataType="ui:IMessageSender">
+      <Button x:Name="MessageSender" Classes="message-sender"
+              Command="{Binding OpenCommand}"
+              IsEnabled="{Binding CanOpen}"
+              ToolTip.Tip="{ui:Str OpenChat}"
+              AutomationProperties.Name="{Binding Title}"
+              AutomationProperties.HelpText="{Binding Caption}">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <ContentControl Content="{Binding Profile}" VerticalAlignment="Center"
+                          IsVisible="{Binding Profile, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Border Classes="message-sender-tile" IsVisible="{Binding Profile, Converter={x:Static ObjectConverters.IsNull}}">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Chats}" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+            <TextBlock Classes="message-sender-title" Text="{Binding Title}" />
+            <TextBlock Classes="message-sender-caption" Text="{Binding Caption}"
+                       IsVisible="{Binding Caption, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+          <sc:StrataLineIcon Grid.Column="2" Classes="message-sender-chevron"
+                             Data="{x:Static sc:StrataIcons.ChevronRight}"
+                             IsVisible="{Binding CanOpen}" />
+        </Grid>
+      </Button>
+    </DataTemplate>
+
     <DataTemplate DataType="ui:IChatChip">
       <Button x:Name="LinkedChatChip" Classes="transcript-chip"
               Command="{Binding OpenCommand, TargetNullValue={x:Static ui:NoCommand.Instance}}"
@@ -79,6 +104,7 @@
                               RegenerateCommand="{Binding ResendCommand}"
                               CanFork="{Binding CanFork}"
                               ForkMenuHeader="{ui:Str Menu_ForkAndEdit}"
+                              Classes.relayed="{Binding HasSender}"
                               Classes.editing-source="{Binding IsBeingEdited}"
                               Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}"
                               Classes.steer-pending="{Binding Source.IsSteerInProgress}">
@@ -90,6 +116,9 @@
           </sc:StrataChatMessage.Transitions>
           <sc:StrataChatMessage.Content>
             <StackPanel Spacing="6">
+              <lc:OptionalPart IsWanted="{Binding HasSender}" Margin="-6,-4,-6,0">
+                <ContentControl Content="{Binding Sender}" HorizontalContentAlignment="Stretch" />
+              </lc:OptionalPart>
               <lc:OptionalPart IsWanted="{Binding HasReply}">
                 <ContentControl Content="{Binding DisplayReply}" HorizontalContentAlignment="Stretch" />
               </lc:OptionalPart>
@@ -100,8 +129,11 @@
                   </ItemsControl.ItemsPanel>
                 </ItemsControl>
               </lc:OptionalPart>
-              <lc:TranscriptTextContent Text="{Binding Content}" IsVisible="{Binding HasContent}"
-                                        PlainTextSize="{DynamicResource Font.SizeMessage}" />
+              <sc:StrataReadMore x:Name="UserMessageFold" IsVisible="{Binding HasContent}"
+                                 CollapsedHeight="{Binding CollapsedTextHeight}" IsExpanded="{Binding IsExpanded}"
+                                 Classes.motion-disabled="{Binding $self.(ui:UIMotion.IsOff)}">
+                <lc:TranscriptTextContent Text="{Binding Content}" PlainTextSize="{DynamicResource Font.SizeMessage}" />
+              </sc:StrataReadMore>
               <lc:OptionalPart IsWanted="{Binding HasAttachments}">
                 <ItemsControl ItemsSource="{Binding DisplayAttachments}">
                   <ItemsControl.ItemsPanel>

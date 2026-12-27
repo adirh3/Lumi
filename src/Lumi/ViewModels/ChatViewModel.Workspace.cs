@@ -570,7 +570,8 @@ public partial class ChatViewModel
             message.Message.Attachments.Count,
             message.Message.ActiveSkills.Count,
             ResolveMessageTurn(message.Message.Id),
-            RaiseWorkspaceJump));
+            RaiseWorkspaceJump,
+            TranscriptRailMarks.SenderLabel(message.Author)));
     }
 
     private string? ResolveMessageTurn(Guid messageId)
@@ -967,12 +968,13 @@ public partial class WorkspaceUserMessageItem : ObservableObject
         int attachmentCount,
         int skillCount,
         string? targetTurnStableId,
-        Action<string?>? jumpAction)
+        Action<string?>? jumpAction,
+        string? senderLabel = null)
     {
         Number = number;
         NumberLabel = $"#{number}";
         Preview = BuildPreview(content, attachmentCount);
-        MetaText = BuildMetaText(timestampText, attachmentCount, skillCount);
+        MetaText = BuildMetaText(timestampText, attachmentCount, skillCount, senderLabel);
         TargetTurnStableId = targetTurnStableId;
         _jumpAction = jumpAction;
     }
@@ -990,11 +992,13 @@ public partial class WorkspaceUserMessageItem : ObservableObject
             : Loc.Workspace_EmptyMessage;
     }
 
-    private static string BuildMetaText(string timestampText, int attachmentCount, int skillCount)
+    private static string BuildMetaText(string timestampText, int attachmentCount, int skillCount, string? senderLabel)
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(timestampText))
             parts.Add(timestampText);
+        if (senderLabel is not null)
+            parts.Add(senderLabel);
         if (attachmentCount > 0)
             parts.Add(attachmentCount == 1 ? Loc.Workspace_OneFile : Loc.Get(nameof(Loc.Workspace_FileCount), attachmentCount));
         if (skillCount > 0)

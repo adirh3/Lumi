@@ -62,6 +62,7 @@ internal sealed class RemoteEventHub : IDisposable
     private readonly HashSet<Guid> _workMovedChatIds = [];
     private readonly HashSet<Guid> _deletedChatIds = [];
     private HashSet<Guid> _archivedChatIds = [];
+    private readonly HashSet<Guid> _chatsWithSenderLinks = [];
     private readonly HashSet<Guid> _chatStateDirtyIds = [];
     private readonly HashSet<Guid> _linkedChatIds = [];
     private readonly Dictionary<Guid, ChatRowState> _chatRowStates = [];
@@ -722,9 +723,17 @@ internal sealed class RemoteEventHub : IDisposable
         return signature.ToString();
     }
 
+    internal void NoteSenderLinks(Guid chatId) => _chatsWithSenderLinks.Add(chatId);
+
     private void OnChatDeleted(Guid chatId)
     {
         MarkLinkedChatDirty(chatId);
+        // A cached window can now link to a missing chat. Its next projection checks the links again.
+        _chatsWithSenderLinks.Remove(chatId);
+        foreach (var recipient in _chatsWithSenderLinks)
+            MarkTranscriptDirty(recipient);
+        _chatsWithSenderLinks.Clear();
+
         if (!HasChatListSubscriber())
             return;
 

@@ -15,6 +15,7 @@ namespace Lumi.Mobile.ViewModels;
 public sealed record MessageSource
 {
     public static MessageSource None { get; } = new();
+    public bool ShowsLikePc { get; init; }
 
     /// <summary>A model's name as the user knows it, and what stands for one nobody noted.</summary>
     public Func<string?, string?>? DisplayModel { get; init; }
@@ -76,6 +77,16 @@ public sealed class ChatChipViewModel(Guid chatId, string? title, Action<Guid, s
     public Guid ChatId => chatId;
     public string Title { get; } = string.IsNullOrWhiteSpace(title) ? Strings.Get("OpenChat") : title;
     public ICommand? OpenCommand { get; } = open is null ? null : new RelayCommand(() => open(chatId, title ?? ""));
+}
+
+public sealed class MessageSenderViewModel(Guid? chatId, string sentAs, Action<Guid, string>? open) : IMessageSender
+{
+    public Guid? ChatId => chatId;
+    public string SentAs => sentAs;
+    public string Title => sentAs.Length > 0 ? sentAs : Strings.Get("SentFromAnotherChat");
+    public string? Caption => sentAs.Length > 0 ? Strings.Get("SentFromAnotherChat") : null;
+    public bool CanOpen => OpenCommand is not null;
+    public ICommand? OpenCommand { get; } = chatId is { } id && open is not null ? new RelayCommand(() => open(id, sentAs)) : null;
 }
 
 public sealed record RunOptionBadge(string Id, string Label, string IconKey) : IRunOptionChip

@@ -654,7 +654,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                     }
                     else
                     {
-                        runTask = StartRun(executor, reservation, chat, message, author, modelOverride, effortOverride, runOptions,
+                        runTask = StartRun(executor, reservation, chat, message, author, sourceChatId, modelOverride, effortOverride, runOptions,
                             onTurnStarted is null ? null : () =>
                             {
                                 // Raised inside the chat's own turn start, which a follower that fails must never break.
@@ -803,7 +803,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
             _sessionStore.Retain(owner);
             try
             {
-                var result = await owner.SteerManagedMessageAsync(chat, message.Trim(), BuildAuthor(sourceChatId))
+                var result = await owner.SteerManagedMessageAsync(chat, message.Trim(), BuildAuthor(sourceChatId), senderChatId: sourceChatId)
                     .ConfigureAwait(true);
                 return result switch
                 {
@@ -985,7 +985,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
     // ── run plumbing ──────────────────────────────────────────────────────────
 
     private Task<string?> StartRun(ChatViewModel executor, ChatViewModel.ExternalSendReservation reservation, Chat chat,
-        string message, string author, string? modelOverride, string? effortOverride, ChatRunOptions runOptions,
+        string message, string author, Guid? sourceChatId, string? modelOverride, string? effortOverride, ChatRunOptions runOptions,
         Action? onTurnStarted, Action? onAccepted)
     {
         // RunCoreAsync yields (await Task.Yield()) before running any of its body, guaranteeing this _runs
@@ -994,7 +994,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         // _runs entry that wedges the chat into a false "busy" state until the app restarts.
         var projectId = chat.ProjectId;
         var projectDirectory = _dataStore.Data.Projects.FirstOrDefault(project => project.Id == projectId)?.WorkingDirectory;
-        var task = RunCoreAsync(executor, reservation, chat, message, author, modelOverride, effortOverride,
+        var task = RunCoreAsync(executor, reservation, chat, message, author, sourceChatId, modelOverride, effortOverride,
             runOptions, projectId, projectDirectory, onTurnStarted, onAccepted, _lifetimeCts.Token);
         _runs[chat.Id] = new OrchestrationRun(_now(), executor, task);
         return task;
@@ -1006,6 +1006,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         Chat chat,
         string message,
         string author,
+        Guid? sourceChatId,
         string? modelOverride,
         string? effortOverride,
         ChatRunOptions runOptions,
@@ -1034,7 +1035,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 await executor.SendExternalMessageAsync(chat, message, author, token, modelOverride, effortOverride,
                     onAccepted: onAccepted,
                     reservationToken: reservation.Token, reservedProjectId: projectId, reservedProjectDirectory: projectDirectory,
-                    runOptions: runOptions, onTurnStarted: onTurnStarted).ConfigureAwait(true);
+                    runOptions: runOptions, onTurnStarted: onTurnStarted, senderChatId: sourceChatId).ConfigureAwait(true);
             return null;
         }
         catch (OperationCanceledException)

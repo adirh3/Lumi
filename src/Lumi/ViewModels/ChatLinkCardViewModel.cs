@@ -100,7 +100,8 @@ public sealed partial class ChatLinkCardViewModel : ObservableObject
         if (_messageId is not null)
         {
             SectionLabel = message is null ? null
-                : message.Role == "user" ? Loc.Author_You
+                : message.Role == "user"
+                    ? Lumi.Remote.Protocol.RemoteChatSender.TitleOf(message.Author) is { Length: > 0 } sender ? sender : Loc.Author_You
                 : string.IsNullOrWhiteSpace(message.Author) ? Loc.Author_Lumi : message.Author;
         }
         else

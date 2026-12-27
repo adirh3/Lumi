@@ -442,7 +442,11 @@ internal sealed class TranscriptTurnView : Decorator
         {
             AssistantItemViewModel answer => 10 + Math.Ceiling(answer.Text.Length / 44d) * 25
                                                 + (answer.ShowsActions ? 40 : 0),
-            UserTurnItemViewModel user => 66 + Math.Ceiling(user.Text.Length / 42d) * 24,
+            UserTurnItemViewModel user => 66 + (user.HasSender ? 48 : 0) + ((Math.Ceiling(user.Text.Length / 42d) * 24) switch
+            {
+                var text when user.IsExpanded || text <= user.CollapsedTextHeight + 64 => text,
+                _ => user.CollapsedTextHeight + 40
+            }),
             WorkCardViewModel or FileChangesItemViewModel => 48,
             _ => 64d
         });

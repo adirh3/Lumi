@@ -1930,7 +1930,8 @@ public partial class TranscriptBuilder
                 _openSkillAction,
                 _sendSteeredNowAsync,
                 _openReplySourceAction,
-                _openChatAction) { OpenBrowserComment = OpenBrowserComment };
+                _openChatAction,
+                MessageSenderItem.Of(msgVm.Message, _dataStore.Data, _openChatAction)) { OpenBrowserComment = OpenBrowserComment };
             if (!IsRebuildingTranscript && _dataStore.Data.Settings.ShowAnimations)
                 userItem.RequestEntranceAnimation();
             AppendToCurrentTurn(userItem, TurnStableIdFor($"message:{msgVm.Message.Id}"));

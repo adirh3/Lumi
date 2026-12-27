@@ -2488,6 +2488,32 @@ public sealed class RemoteEndToEndTests
         }
     }
 
+    [Fact]
+    public Task DeletingASender_RemovesTheLinkFromACachedHandoff()
+    {
+        var sender = new Chat { Title = "Manager" };
+        var chat = new Chat { Title = "Worker" };
+        var author = RemoteChatSender.AuthorFor(sender.Title);
+        chat.Messages.Add(new ChatMessage { Role = "user", Content = "Check it.", Author = author, SenderChatId = sender.Id });
+        return RunAsync(async rig =>
+        {
+            await PairAsync(rig);
+            var initial = Assert.IsType<RemoteTranscript>(await rig.Client.GetTranscriptAsync(
+                chat.Id, null, 48, null, CancellationToken.None));
+            Assert.Equal(sender.Id, Assert.Single(initial.Turns.SelectMany(turn => turn.Items)).LinkedChatId);
+
+            var deleted = await rig.Client.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.DeleteChat)
+                .With("chatId", sender.Id.ToString()), CancellationToken.None);
+            Assert.True(deleted.Ok, deleted.Error);
+            var updated = Assert.IsType<RemoteTranscript>(await rig.Client.GetTranscriptAsync(
+                chat.Id, null, 48, initial.TranscriptVersion, CancellationToken.None));
+            var handoff = Assert.Single(updated.Turns.SelectMany(turn => turn.Items));
+            Assert.Equal(author, handoff.Author);
+            Assert.Null(handoff.LinkedChatId);
+            Assert.Equal(sender.Id, chat.Messages[0].SenderChatId);
+        }, data => data.Chats.AddRange([sender, chat]));
+    }
+
     /// <summary>
     /// The phone names the latest window it already shows; the real server answers an identical
     /// projection with no body, and any change it can show — an in-memory edit no event announced,

@@ -8,6 +8,91 @@
          Chips, files, quotes, errors, agents and job wakes, on the same glass as Lumi's work (WorkCards), and
          in the user's bubble a light glass on its colour. Each app includes these rules inside its transcript,
          named Transcript, after WorkCards. -->
+    <!-- The sender's host includes the button padding so it doesn't clip the rounded hover and focus ring. -->
+    <Style Selector="#Transcript Button#MessageSender.message-sender">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="MinHeight" Value="{DynamicResource Size.MessageSender}" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <Border Name="PART_Wash" Background="{TemplateBinding Background}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+              <Border.Transitions>
+                <Transitions>
+                  <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.14" />
+                </Transitions>
+              </Border.Transitions>
+            </Border>
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Padding="{TemplateBinding Padding}"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalContentAlignment="Stretch" />
+            <Border Name="PART_FocusRing" IsHitTestVisible="False"
+                    BorderThickness="1" BorderBrush="Transparent"
+                    CornerRadius="{TemplateBinding CornerRadius}" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="#Transcript Button#MessageSender.message-sender:pointerover, #Transcript Button#MessageSender.message-sender:pressed">
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassRowHover}" />
+    </Style>
+    <Style Selector="#Transcript Button#MessageSender.message-sender:disabled">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="#Transcript Button#MessageSender.message-sender:focus-visible /template/ Border#PART_FocusRing">
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#MessageSender Border.message-sender-tile">
+      <Setter Property="Width" Value="30" />
+      <Setter Property="Height" Value="30" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush">
+        <SolidColorBrush Color="{DynamicResource Color.AccentDefault}" Opacity="0.28" />
+      </Setter>
+    </Style>
+    <Style Selector="#MessageSender Border.message-sender-tile > sc|StrataLineIcon">
+      <Setter Property="Width" Value="15" />
+      <Setter Property="Height" Value="15" />
+      <Setter Property="StrokeThickness" Value="1.8" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+    <Style Selector="#MessageSender TextBlock.message-sender-title">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMessageSender}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="#MessageSender TextBlock.message-sender-caption">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMessageSenderCaption}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+    <Style Selector="#MessageSender sc|StrataLineIcon.message-sender-chevron">
+      <Setter Property="Width" Value="12" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="StrokeThickness" Value="2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Opacity" Value="0.6" />
+    </Style>
+    <Style Selector="#MessageSender:pointerover sc|StrataLineIcon.message-sender-chevron">
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+
     <!-- A source's site initial, like a favicon. -->
     <Style Selector="#Transcript Border#SourceInitial.source-initial">
       <Setter Property="Width" Value="{DynamicResource Size.MessageMark}" />

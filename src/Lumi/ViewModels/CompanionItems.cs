@@ -305,13 +305,14 @@ public sealed partial class CompanionEventItem : CompanionTranscriptItem, ICompa
     }
 
     /// <summary>A message another chat sent Lumi (<c>manage_chats</c>): a line naming that chat, which Lumi relays.</summary>
-    public CompanionEventItem(ChatMessage message, string senderTitle)
+    public CompanionEventItem(ChatMessage message, string senderTitle, MessageSenderItem? sender = null)
         : base($"companion-event:{message.Id}")
     {
         IsChatEvent = true;
         Text = senderTitle.Length > 0
             ? string.Format(CultureInfo.CurrentCulture, Loc.MyLumi_UpdateFromChat, senderTitle)
             : Loc.MyLumi_UpdateFromAnotherChat;
+        _open = sender is { CanOpen: true } ? () => sender.OpenCommand.Execute(null) : null;
     }
 
     public string Text { get; }

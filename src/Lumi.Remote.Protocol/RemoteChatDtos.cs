@@ -637,6 +637,7 @@ public sealed class RemoteTranscriptItem
     public RemoteQuestion? Question { get; set; }
     public RemoteInputRequest? InputRequest { get; set; }
     public RemoteInteractionReceipt? InteractionReceipt { get; set; }
+    /// <summary>A chat this item leads to: one Lumi started or messaged, or, on a user message, the chat that sent it.</summary>
     public Guid? LinkedChatId { get; set; }
     /// <summary>My Lumi: how the chat its card opens stands now, by the state's name. Null once that chat is gone.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

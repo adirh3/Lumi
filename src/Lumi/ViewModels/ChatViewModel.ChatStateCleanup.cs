@@ -343,14 +343,15 @@ public partial class ChatViewModel
         ChatRunOptions runOptions = ChatRunOptions.None,
         List<ChatReference>? referencedChats = null,
         MessageReply? replyTo = null,
-        List<MessageComment>? comments = null)
+        List<MessageComment>? comments = null,
+        Guid? senderChatId = null)
     {
         if (existing is null && string.IsNullOrWhiteSpace(prompt) && !CarriesComments(chatId, authorOverride, comments))
             return null;
 
         var message = existing ?? CreateQueuedBusySend(
             chatId, prompt, authorOverride, remoteRequestId: remoteRequestId, runOptions: runOptions,
-            referencedChats: referencedChats, replyTo: replyTo, comments: comments);
+            referencedChats: referencedChats, replyTo: replyTo, comments: comments, senderChatId: senderChatId);
         if (message is null)
             return null;
 
@@ -390,7 +391,8 @@ public partial class ChatViewModel
         ChatRunOptions runOptions = ChatRunOptions.None,
         List<ChatReference>? referencedChats = null,
         MessageReply? replyTo = null,
-        List<MessageComment>? comments = null)
+        List<MessageComment>? comments = null,
+        Guid? senderChatId = null)
     {
         var chat = CurrentChat?.Id == chatId
             ? CurrentChat
@@ -403,6 +405,7 @@ public partial class ChatViewModel
         if (message is not null)
         {
             message.RemoteRequestId = remoteRequestId;
+            message.SenderChatId = senderChatId;
             AddQueuedSendToTranscript(chat, message);
         }
         return message;

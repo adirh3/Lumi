@@ -3842,7 +3842,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             JobRunRequest? jobRun = null,
             List<ChatReference>? referencedChats = null,
             MessageReply? replyTo = null,
-            List<MessageComment>? comments = null)
+            List<MessageComment>? comments = null,
+            Guid? senderChatId = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
@@ -3953,6 +3954,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             Role = "user",
             Content = prompt,
             Author = author,
+            SenderChatId = senderChatId,
             RemoteRequestId = remoteRequestId,
             InteractionReceipt = interactionReceipt,
             ReferencedChats = WithParentOnFirstMessage(targetChat, referencedChats),
@@ -7734,11 +7736,17 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         // Re-add the user message as a fresh entry
         ClearPersistedSuggestions(CurrentChat);
+        // Regeneration repeats the handoff. An edit replaces it with the reader's own words.
+        var editedHandoff = wasEdited && Remote.Protocol.RemoteChatSender.TitleOf(userMessage.Author) is not null;
+        var author = editedHandoff
+            ? (onAccepted is null ? _dataStore.Data.Settings.UserName ?? Loc.Author_You : "Lumi Mobile")
+            : userMessage.Author;
         var newUserMsg = new ChatMessage
         {
             Role = "user",
             Content = prompt,
-            Author = userMessage.Author,
+            Author = author,
+            SenderChatId = editedHandoff ? null : userMessage.SenderChatId,
             RemoteRequestId = remoteRequestId,
             Model = userMessage.Model,
             ReasoningEffort = userMessage.ReasoningEffort,

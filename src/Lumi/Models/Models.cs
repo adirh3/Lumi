@@ -138,6 +138,13 @@ public class ChatMessage
     public string Content { get => _content; set => SetPersisted(ref _content, value); }
     private string? _author;
     public string? Author { get => _author; set => SetPersisted(ref _author, value); }
+    private Guid? _senderChatId;
+    /// <summary>
+    /// The chat that sent this user message with <c>manage_chats</c>; <see cref="Author"/> keeps the title it had
+    /// then. Null for every other message, and for those sent before Lumi kept this.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SenderChatId { get => _senderChatId; set => SetPersisted(ref _senderChatId, value); }
     private string? _remoteRequestId;
     /// <summary>Authenticated mobile request that created this user message, when applicable.</summary>
     public string? RemoteRequestId { get => _remoteRequestId; set => SetPersisted(ref _remoteRequestId, value); }
@@ -443,6 +450,7 @@ public class ChatMessage
         Role = Role,
         Content = Content,
         Author = Author,
+        SenderChatId = SenderChatId,
         RemoteRequestId = RemoteRequestId,
         Timestamp = Timestamp,
         ToolName = ToolName,

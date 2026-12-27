@@ -173,6 +173,19 @@ public sealed class MobileSubChatTests
         shell.OpenParentChatCommand.Execute(null);
         Assert.Equal(parent.Id, shell.ChatList.SelectedChatId);
 
+        // A message another chat sent opens that chat, when the PC says which one it was.
+        RemoteTranscriptItem Sent(Guid? sender) => new()
+        {
+            Id = "u1", Kind = RemoteProtocol.ItemKinds.User, Text = "Check it", Author = RemoteChatSender.AuthorFor("Second"), LinkedChatId = sender
+        };
+        var handoff = new UserTurnItemViewModel(Sent(null), new MessageSource { OpenChat = (id, _) => shell.OpenLinkedChat(id) });
+        Assert.False(handoff.Sender!.CanOpen);
+        Assert.Equal(parent.Id, shell.ChatList.SelectedChatId);
+        handoff.Update(Sent(second.Id));
+        handoff.Sender.OpenCommand!.Execute(null);
+        Assert.Equal(second.Id, shell.ChatList.SelectedChatId);
+        shell.OpenLinkedChat(parent.Id);
+
         shell.OpenChatActionsCommand.Execute(shell.ChatList.FindChat(second.Id));
         await shell.PromoteActionChatCommand.ExecuteAsync(null);
         var promote = Assert.Single(Received(desktop, RemoteProtocol.Actions.PromoteSubChat));

@@ -97,6 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>השיחה הזו תימחק מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>תת-צ׳אט חדש</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>העברה לרמה העליונה</value></data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>מצ׳אט אחר</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>תת-צ׳אט של {0}</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>השיחה הזו ותת-הצ׳אט שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>השיחה הזו ו-{0} תתי-הצ׳אטים שלה יימחקו מהטלפון ומהמחשב. לא ניתן לבטל את הפעולה.</value></data>

@@ -130,6 +130,34 @@ public static class DebugAgentHarness
 
     public static IReadOnlyList<LumiChatMessage> CreateTextSelectionFixtureMessages() =>
     [
+        // Another chat's instructions: they open with that chat, on neutral glass, and fold.
+        new LumiChatMessage
+        {
+            Role = "user", Author = Lumi.Remote.Protocol.RemoteChatSender.AuthorFor("Release manager"),
+            SenderChatId = Guid.NewGuid(),
+            Content = """
+                Check the release notes before the next build. This is a synthetic message from another chat.
+
+                ## What to check
+
+                1. Every change since the last release is listed once.
+                2. Links open the pull request they name.
+                3. The summary fits on one screen.
+
+                ## How to report
+
+                - Say what you changed and why.
+                - List anything you decided to leave alone.
+                - Don't publish anything; a person does that.
+
+                If a note is unclear, compare it with the pull request instead of guessing.
+                """
+        },
+        new LumiChatMessage
+        {
+            Role = "assistant", Author = "Lumi", Model = "gpt-5.5",
+            Content = "The notes are complete, and every link opens its pull request."
+        },
         new LumiChatMessage
         {
             Role = "user",

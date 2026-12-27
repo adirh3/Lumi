@@ -92,7 +92,25 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
     [ObservableProperty] private bool _isEditEnabled = true;
 
     public string? Author => _source.Author;
-    public string? ExternalSender => Lumi.Remote.Protocol.RemoteUserMessageContent.ExternalSenderLabel(Author, showMobileOrigin: true);
+
+    /// <summary>The chat that sent this message, when it isn't the user's own words; the bubble opens with it.</summary>
+    public MessageSenderItem? Sender { get; }
+    public bool HasSender => Sender is not null;
+
+    /// <summary>Where the user's own message came from, above its bubble, when that wasn't this window (their phone).</summary>
+    public string? ExternalSender => Author is "Lumi Mobile" ? Author : null;
+
+    /// <summary>Whether a long message shows whole rather than its beginning.</summary>
+    [ObservableProperty] private bool _isExpanded;
+
+    /// <summary>
+    /// How much of a long message shows until it is opened. The user knows what they wrote, so theirs folds only
+    /// when it would fill the screen; another chat's instructions are mostly for Lumi, so they keep to a few lines.
+    /// </summary>
+    public double CollapsedTextHeight => HasSender ? SentTextHeight : OwnTextHeight;
+    internal const double SentTextHeight = 150;
+    internal const double OwnTextHeight = 280;
+
     public string? TimestampToolTip => string.IsNullOrEmpty(TimestampText) ? null : _source.TimestampToolTip;
     public ChatMessage Message => _source.Message;
 
@@ -146,6 +164,7 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
     public bool HasRunOptions => RunOptions.Count > 0;
     public List<RunOptionChipItem>? DisplayRunOptions => HasRunOptions ? RunOptions : null;
 
+    IMessageSender? IUserMessage.Sender => Sender;
     IReplyQuote? IUserMessage.DisplayReply => DisplayReply;
     IEnumerable? IUserMessage.DisplayComments => DisplayComments;
     IEnumerable? IUserMessage.DisplayAttachments => DisplayAttachments;
@@ -167,7 +186,8 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
         Action<SkillReference>? openSkillAction = null,
         Func<ChatMessageViewModel, Task>? sendSteeredNowAsync = null,
         Action<MessageReply>? openReplySourceAction = null,
-        Action<Guid>? openChatAction = null)
+        Action<Guid>? openChatAction = null,
+        MessageSenderItem? sender = null)
         : base($"message:user:{source.Message.Id}")
     {
         _source = source;
@@ -178,7 +198,10 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
         Attachments = source.Message.Attachments.Select(fp => new FileAttachmentItem(fp)).ToList();
         Skills = filteredSkills ?? source.Message.ActiveSkills.ToList();
         SkillChips = Skills.Select(s => new SkillChipItem(s, () => openSkillAction?.Invoke(s))).ToList();
+        Sender = sender;
+        // A sub-chat's first message brings its parent along; when the parent sent it, the sender already says so.
         ReferencedChats = source.Message.ReferencedChats?
+            .Where(reference => reference.ChatId != sender?.ChatId)
             .Select(reference => new LinkedChatChipItem(
                 reference.ChatId,
                 reference.Title,
@@ -332,6 +355,62 @@ public partial class LinkedChatChipItem : IChatChip
 
     [RelayCommand]
     private void Open() => _openAction?.Invoke();
+}
+
+/// <summary>
+/// The chat that sent a user message with <c>manage_chats</c>: its title as it is now, and where it lives (its agent
+/// and project). Clicking it opens that chat, unless the chat is gone.
+/// </summary>
+public sealed class MessageSenderItem : LinkedChatChipItem, IMessageSender
+{
+    private MessageSenderItem(Chat? chat, string title, string caption, Action? open)
+        : base(chat?.Id ?? Guid.Empty, title, open)
+    {
+        Caption = caption;
+        Profile = chat?.IsCompanion == true ? MyLumiProfile.Current : null;
+        CanOpen = chat is not null && open is not null;
+    }
+
+    public string Caption { get; }
+
+    /// <summary>My Lumi sent it, so it wears My Lumi's face.</summary>
+    public ICompanionProfile? Profile { get; }
+    public bool CanOpen { get; }
+
+    /// <summary>The chat that sent <paramref name="message"/>, or null when no chat did.</summary>
+    internal static MessageSenderItem? Of(ChatMessage message, AppData data, Action<Guid>? openChat)
+    {
+        if (Lumi.Remote.Protocol.RemoteChatSender.TitleOf(message.Author) is not { } sentAs)
+            return null;
+
+        var chat = FindChat(message.SenderChatId, sentAs, data.Chats);
+        var title = string.IsNullOrWhiteSpace(chat?.Title) ? sentAs : chat.Title;
+        var origin = chat?.IsCompanion == true ? Loc.Chat_SentFromMyLumi
+            : chat is null && message.SenderChatId is not null ? Loc.Chat_SentFromDeletedChat
+            : Loc.Chat_SentFromAnotherChat;
+        var caption = string.Join(" · ", new[]
+        {
+            title.Length > 0 ? origin : null,
+            data.Agents.Find(agent => agent.Id == chat?.AgentId)?.Name,
+            data.Projects.Find(project => project.Id == chat?.ProjectId)?.Name,
+        }.Where(static part => !string.IsNullOrWhiteSpace(part)));
+        return new MessageSenderItem(chat, title.Length > 0 ? title : origin, caption,
+            chat is null || openChat is null ? null : () => openChat(chat.Id));
+    }
+
+    // Messages from before Lumi kept the sender's id only have its title, which finds the chat while it is the only
+    // one with it.
+    private static Chat? FindChat(Guid? id, string title, List<Chat> chats)
+    {
+        if (id is { } chatId)
+            return chats.Find(chat => chat.Id == chatId);
+        if (title.Length == 0)
+            return null;
+        var at = chats.FindIndex(HasTitle);
+        return at >= 0 && chats.FindIndex(at + 1, HasTitle) < 0 ? chats[at] : null;
+
+        bool HasTitle(Chat chat) => string.Equals(chat.Title, title, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>A Strategy option pill shown on a sent user message (Autopilot, Parallel, Research).</summary>

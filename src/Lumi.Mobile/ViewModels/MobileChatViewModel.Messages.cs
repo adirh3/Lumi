@@ -12,6 +12,7 @@ public sealed partial class MobileChatViewModel
 
     private MessageSource Messages => _messages ??= new MessageSource
     {
+        ShowsLikePc = ShowsLikePc,
         DisplayModel = model => DisplayModel(model) ?? (ShowsLikePc ? Strings.Get("Chat_ModelNotRecorded") : null),
         OpenActions = OpenMessageActions,
         CanEdit = message => ShowsLikePc && !IsBusy && CanEdit(message.Id, message.Text)

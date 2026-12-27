@@ -56,6 +56,34 @@ public sealed class ChatStyleScopeTests
     });
 
     [Fact]
+    public Task SenderHover_FitsInsideTheBubbleWithoutClippingItsCorners() => WithWindowAsync(async (window, chat) =>
+    {
+        window.FindControl<Border>("AgentDebugMap")!.IsVisible = false;
+        var model = Assert.IsType<ChatViewModel>(chat.DataContext);
+        var conversation = new Chat { Title = "Worker" };
+        conversation.Messages.Add(new ChatMessage
+        {
+            Role = "user", Author = Remote.Protocol.RemoteChatSender.AuthorFor("Manager"), Content = "Check the notes."
+        });
+        await model.LoadChatAsync(conversation);
+        var panel = chat.FindControl<TranscriptViewport>("Transcript")!;
+        await RenderUntilAsync(window, () => !chat.IsChatSurfaceLoading && !panel.HasPendingWork);
+        var sender = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MessageSender");
+        var wash = sender.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Wash");
+        window.MouseMove(wash.TranslatePoint(new Point(2, wash.Bounds.Height / 2), window)!.Value);
+        Pump(window);
+        Assert.True(sender.IsPointerOver);
+        Assert.True(wash.CornerRadius.TopLeft > 0);
+        foreach (var parent in wash.GetVisualAncestors().TakeWhile(v => v is not StrataChatMessage))
+        {
+            if (!parent.ClipToBounds && parent is not Border { Name: "PART_Bubble" })
+                continue;
+            var bounds = new Rect(wash.TranslatePoint(default, parent)!.Value, wash.Bounds.Size);
+            Assert.True(new Rect(parent.Bounds.Size).Contains(bounds), $"{parent} clips {bounds} to {parent.Bounds.Size}");
+        }
+    }, data => data.Chats.Add(new Chat { Title = "Manager" }));
+
+    [Fact]
     public Task OrdinaryPrompt_BuildsEditAndSteerDetailsOnlyWhenRequested() => WithWindowAsync(async (window, chat) =>
     {
         var model = Assert.IsType<ChatViewModel>(chat.DataContext);

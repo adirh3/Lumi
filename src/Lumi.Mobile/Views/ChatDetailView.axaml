@@ -1517,6 +1517,16 @@
     <Style Selector="ItemsControl#Transcript:not(.desktop)">
       <Setter Property="FlowDirection" Value="LeftToRight" />
     </Style>
+    <!-- Read more, at touch size: it reaches over the faded text and the bubble's padding rather than pushing them apart. -->
+    <Style Selector="#Transcript:not(.desktop) sc|StrataReadMore#UserMessageFold > Button#PART_Toggle">
+      <Setter Property="Padding" Value="0,14" />
+      <Setter Property="Margin" Value="0,-10,0,-10" />
+      <Setter Property="behaviors:TouchScrollClickGuard.IsEnabled" Value="True" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataReadMore#UserMessageFold > Button#PART_Toggle TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+    </Style>
+
     <!-- With a finger: a long press selects words of an answer in place, and opens the menu of the user's own message,
          which also says when it was sent once it is tapped. -->
     <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user" x:DataType="vm:UserTurnItemViewModel">
@@ -1525,8 +1535,10 @@
       <Setter Property="behaviors:MessageLongPress.IsEnabled" Value="True" />
       <Setter Property="behaviors:MessageLongPress.Command" Value="{Binding OpenActionsCommand}" />
     </Style>
-    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user /template/ Border#PART_Bubble">
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user:not(.relayed) /template/ Border#PART_Bubble">
       <Setter Property="Background" Value="{DynamicResource Brush.ChatUserSurfaceFill}" />
+    </Style>
+    <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:user /template/ Border#PART_Bubble">
       <Setter Property="Padding" Value="14,10,14,11" />
     </Style>
     <Style Selector="#Transcript:not(.desktop) sc|StrataChatMessage:assistant">

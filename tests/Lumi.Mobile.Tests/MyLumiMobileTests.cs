@@ -420,21 +420,26 @@ public sealed class MyLumiMobileTests
     public void AnUpdateAnotherChatSentLumiIsAQuietLine_NotTheUsersBubble()
     {
         var chatId = Guid.NewGuid();
+        var worker = Guid.NewGuid();
         var chat = new MobileChatViewModel(new RecordingSink());
+        (Guid Id, string Title)? opened = null;
+        chat.LinkedChatOpenRequested += (id, title) => opened = (id, title);
         chat.Reset(chatId, "Pixel");
         chat.ApplyTranscript(Companion(chatId, revision: 1,
             Turn("t0", Bubble("u0", RemoteProtocol.ItemKinds.User, "find 3 fun facts about Eilat")),
             Turn("t1", new RemoteTranscriptItem
             {
                 Id = "m1", Kind = RemoteProtocol.ItemKinds.User, Text = "Three verified fun facts: …",
-                Author = RemoteChatSender.AuthorFor("Eilat Facts"), Timestamp = DateTimeOffset.Now
+                Author = RemoteChatSender.AuthorFor("Eilat Facts"), LinkedChatId = worker, Timestamp = DateTimeOffset.Now
             }, Bubble("a1", RemoteProtocol.ItemKinds.Assistant, "Here they are 😊"))));
 
         var items = chat.Turns.SelectMany(static turn => turn.Items).ToList();
         var line = Assert.IsType<CompanionEventItemViewModel>(items[1]);
         Assert.True(line.IsChatEvent);
-        Assert.False(line.CanOpen);
+        Assert.True(line.CanOpen);
         Assert.Equal(Strings.Get("CompanionChatUpdate", "Eilat Facts"), line.Text);
+        line.OpenCommand.Execute(null);
+        Assert.Equal((worker, "Eilat Facts"), opened);
         Assert.Equal(
             ["find 3 fun facts about Eilat", "Here they are 😊"],
             items.OfType<CompanionBubbleItemViewModel>().Select(static bubble => bubble.Text));

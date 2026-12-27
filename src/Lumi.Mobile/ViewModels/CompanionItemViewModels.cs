@@ -456,6 +456,8 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
 {
     private readonly JobWakeItemViewModel? _wake;
     private readonly string? _sender;
+    private readonly Action<Guid, string>? _openChat;
+    private Guid? _senderChatId;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasTimeHeader))]
@@ -467,10 +469,11 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
         Update(item);
     }
 
-    /// <summary>An update another chat sent Lumi, named by that chat's title ("" when it had none).</summary>
-    public CompanionEventItemViewModel(RemoteTranscriptItem item, string sender) : base(item)
+    /// <summary>An update another chat sent Lumi, named by that chat's title ("" when it had none), which it opens.</summary>
+    public CompanionEventItemViewModel(RemoteTranscriptItem item, string sender, Action<Guid, string> openChat) : base(item)
     {
         _sender = sender;
+        _openChat = openChat;
         Update(item);
     }
 
@@ -483,7 +486,7 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
 
     /// <summary>It came from another chat, so the line wears the chat icon rather than the clock.</summary>
     public bool IsChatEvent => _wake?.IsChatEvent ?? true;
-    public bool CanOpen => _wake?.HasActions == true;
+    public bool CanOpen => _wake?.HasActions ?? _senderChatId is not null;
     ICommand ICompanionEvent.OpenCommand => OpenCommand;
 
     public DateTimeOffset? Timestamp { get; private set; }
@@ -493,6 +496,8 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
     public override void Update(RemoteTranscriptItem item)
     {
         _wake?.Update(item);
+        _senderChatId = item.LinkedChatId;
+        OnPropertyChanged(nameof(CanOpen));
         Timestamp = item.Timestamp;
         OnPropertyChanged(nameof(Text));
     }
@@ -502,7 +507,9 @@ public sealed partial class CompanionEventItemViewModel : TranscriptItemViewMode
     {
         if (_wake?.CanOpenSourceChat == true)
             _wake.OpenSourceChatCommand.Execute(null);
-        else
-            _wake?.OpenJobCommand.Execute(null);
+        else if (_wake is not null)
+            _wake.OpenJobCommand.Execute(null);
+        else if (_senderChatId is { } chatId)
+            _openChat?.Invoke(chatId, _sender ?? "");
     }
 }

@@ -41,7 +41,8 @@ internal static class TranscriptRailMarks
     /// <summary>The longest answer quoted under a card's preview.</summary>
     internal const int AnswerLength = 60;
 
-    internal readonly record struct UserMessageMark(string Text, DateTimeOffset? SentAt);
+    /// <param name="Sender">The mark's caption when another chat sent the message (see <see cref="SenderLabel"/>).</param>
+    internal readonly record struct UserMessageMark(string Text, DateTimeOffset? SentAt, string? Sender = null);
 
     /// <summary>
     /// A place on the rail besides a user's message: a receipt, a question, a form or an approval.
@@ -96,7 +97,7 @@ internal static class TranscriptRailMarks
                 var files = string.IsNullOrWhiteSpace(text)
                     ? string.Join(", ", user.Attachments.Select(static attachment => attachment.FileName))
                     : null;
-                return new UserMessageMark(Preview(text, files), user.Message.Timestamp);
+                return new UserMessageMark(Preview(text, files), user.Message.Timestamp, SenderLabel(user.Message.Author));
             }
 
             // In My Lumi, the user's message is its first bubble.
@@ -111,6 +112,12 @@ internal static class TranscriptRailMarks
 
         return null;
     }
+
+    /// <summary>Which chat sent a message, for its preview; null for the user's own.</summary>
+    internal static string? SenderLabel(string? author)
+        => Lumi.Remote.Protocol.RemoteChatSender.TitleOf(author) is not { } title ? null
+            : title.Length > 0 ? Loc.Get(nameof(Loc.Chat_SentFrom), title)
+            : Loc.Chat_SentFromAnotherChat;
 
     /// <summary>An item that shows one of the user's own messages: a user message, or one of the user's bubbles in My Lumi.</summary>
     internal static bool IsUserMessage(TranscriptItem item)

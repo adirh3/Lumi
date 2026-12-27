@@ -3330,6 +3330,7 @@ public sealed class ChatStorageTests : IDisposable
             Role = "tool",
             Content = "{\"a\":1}",
             Author = "Lumi",
+            SenderChatId = Guid.NewGuid(),
             RemoteRequestId = "r1",
             Timestamp = new DateTimeOffset(2026, 10, 20, 12, 30, 15, TimeSpan.FromHours(3)),
             ToolName = "task",

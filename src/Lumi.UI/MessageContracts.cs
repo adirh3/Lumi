@@ -12,8 +12,12 @@ namespace Lumi.UI;
 /// <summary>A message of the user's: its words, what it answers and what went with it.</summary>
 public interface IUserMessage : INotifyPropertyChanged
 {
-    /// <summary>Who sent it when it wasn't the user here: another chat, or one of the user's devices.</summary>
+    /// <summary>A device label in the metadata, or a chat that opens the bubble with its own header.</summary>
     string? ExternalSender { get; }
+    IMessageSender? Sender { get; }
+    bool HasSender { get; }
+    bool IsExpanded { get; set; }
+    double CollapsedTextHeight { get; }
     string Content { get; }
     bool HasContent { get; }
     string TimestampText { get; }
@@ -110,6 +114,14 @@ public interface IChatChip
 {
     string Title { get; }
     ICommand? OpenCommand { get; }
+}
+
+/// <summary>The chat that sent a message. Its name remains even when it can no longer be opened.</summary>
+public interface IMessageSender : IChatChip
+{
+    string? Caption { get; }
+    bool CanOpen { get; }
+    ICompanionProfile? Profile => null;
 }
 
 /// <summary>How a message asked Lumi to work: on its own, in parallel, with research.</summary>

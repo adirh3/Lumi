@@ -97,6 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>此对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>新建子对话</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>移至顶层</value></data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>来自另一个聊天</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>{0} 的子对话</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>此对话及其子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>此对话及其 {0} 个子对话将从手机和计算机中删除。此操作无法撤销。</value></data>

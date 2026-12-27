@@ -97,6 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>Эта беседа будет удалена с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>Новый подчат</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>Переместить на верхний уровень</value></data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>Из другого чата</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>Подчат для {0}</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Эта беседа и её подчат будут удалены с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Эта беседа и её подчаты ({0}) будут удалены с вашего телефона и компьютера. Это действие нельзя отменить.</value></data>

@@ -598,7 +598,8 @@ public sealed class PopulatedTemplateRenderTests
                             Items =
                             [
                                 new RemoteTranscriptItem { Id = "u2", Kind = RemoteProtocol.ItemKinds.User, Timestamp = answered,
-                                    Author = "Lumi Manager · Device checks", Text = "Run them on my Fold." },
+                                    Author = "Lumi Manager · Device checks", LinkedChatId = Guid.NewGuid(),
+                                    Text = string.Join("\n", Enumerable.Range(1, 40).Select(static step => $"{step}. Run it on my Fold.")) },
                                 new RemoteTranscriptItem
                                 {
                                     Id = "row2", Kind = RemoteProtocol.ItemKinds.Activity,
@@ -649,7 +650,26 @@ public sealed class PopulatedTemplateRenderTests
                     file => file.Classes.Contains("transcript-file"));
                 var delegated = window.GetVisualDescendants().OfType<StrataTheme.Controls.StrataChatMessage>()
                     .Single(message => message.DataContext is UserTurnItemViewModel { Id: "u2" });
-                Assert.Equal("Lumi Manager · Device checks", Named<TextBlock>(delegated, "PART_Author").Text);
+                // Another chat's message isn't the user's: it opens with that chat, whose name opens it, and a long
+                // one folds until asked for the rest.
+                var relayed = delegated.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "PART_Bubble");
+                Assert.Same(window.FindResource(window.ActualThemeVariant, "Brush.GlassFill"), relayed.Background);
+                Assert.NotSame(bubble.Background, relayed.Background);
+                var sender = Named<Button>(delegated, "MessageSender");
+                Assert.True(sender.Bounds.Height >= 48);
+                Assert.True(sender.IsEffectivelyEnabled);
+                Assert.Equal(["Device checks", Lumi.Mobile.Localization.ChatSessionStrings.Get("SentFromAnotherChat")], sender.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text));
+                var message = Named<StrataTheme.Controls.StrataReadMore>(delegated, "UserMessageFold");
+                var folded = message.Bounds.Height;
+                Assert.InRange(folded, 180, 230);
+                var readMore = Named<Button>(message, "PART_Toggle");
+                Assert.True(readMore.Bounds.Height >= 44, $"Read more is {readMore.Bounds.Height:0} dp tall.");
+                ((UserTurnItemViewModel)delegated.DataContext!).IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(message.Bounds.Height > folded * 3);
+                ((UserTurnItemViewModel)delegated.DataContext!).IsExpanded = false;
+                Dispatcher.UIThread.RunJobs();
 
                 // The closing answer carries the turn's files, then its sources, then the footer.
                 Assert.DoesNotContain(shell.Chat.Turns[0].DisplayItems, item => item is FileItemViewModel);

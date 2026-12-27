@@ -3019,6 +3019,7 @@ internal static class RemoteProjector
             Kind = RemoteProtocol.ItemKinds.User,
             Text = RemoteProtocol.TruncateForMobile(text, RemoteProtocol.MobileUserTextLimit),
             Author = message.Author,
+            LinkedChatId = message.SenderChatId,
             RequestId = message.RemoteRequestId,
             Timestamp = message.Timestamp,
             QuoteAuthor = message.ReplyTo is { } reply ? reply.Author ?? Loc.Author_Lumi : null,
@@ -3040,7 +3041,7 @@ internal static class RemoteProjector
                          || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
             Attachments = attachments,
             ReferencedChats = message.ReferencedChats is { Count: > 0 } chats
-                ? chats.Select(static chat => new RemoteChatLink(
+                ? chats.Where(chat => chat.ChatId != message.SenderChatId).Select(static chat => new RemoteChatLink(
                     chat.ChatId, BoundRequired(chat.Title, RemoteProtocol.MobileTranscriptTitleLimit))).ToList()
                 : null,
             RunOptions = FormatRunOptionsOrNull(message.RunOptions)

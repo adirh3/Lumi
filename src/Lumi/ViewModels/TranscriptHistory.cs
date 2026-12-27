@@ -56,6 +56,9 @@ internal sealed class TranscriptHistorySegment
     /// </summary>
     public string? FirstMessageStart { get; init; }
 
+    /// <summary>Which chat sent that message, for its preview; null for the user's own.</summary>
+    public string? FirstMessageSender { get; init; }
+
     /// <inheritdoc cref="FirstMessageStart"/>
     public DateTimeOffset? FirstMessageAt { get; init; }
 
@@ -389,6 +392,7 @@ internal sealed class TranscriptHistory
                 StartsWithUserMessage = StartsWithUsersOwnMessage(
                     messages[0].Role, messages[0].Author, messages[0].Content, messages[0].InteractionReceipt is not null),
                 FirstMessageStart = ChatStore.OutlineTextStart(MessageCommentFormatter.TextStart(messages[0])),
+                FirstMessageSender = TranscriptRailMarks.SenderLabel(messages[0].Author),
                 FirstMessageAt = messages[0].Timestamp,
                 RailInputs = messages
                     .Select(TranscriptRailMarks.Describe)
@@ -1073,6 +1077,7 @@ internal sealed class TranscriptHistory
                 StartsWithUserMessage = StartsWithUsersOwnMessage(
                     outline[first].Role, outline[first].Author, outline[first].TextStart, outline[first].IsReceipt),
                 FirstMessageStart = outline[first].TextStart,
+                FirstMessageSender = TranscriptRailMarks.SenderLabel(outline[first].Author),
                 FirstMessageAt = outline[first].Timestamp,
                 RailInputs = railInputs is null ? [] : railInputs,
             };

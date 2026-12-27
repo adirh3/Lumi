@@ -97,6 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>Dieses Gespräch wird von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>Neuer Unter-Chat</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>Auf oberste Ebene verschieben</value></data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>Aus einem anderen Chat</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>Unter-Chat von {0}</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Dieses Gespräch und sein Unter-Chat werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Dieses Gespräch und seine {0} Unter-Chats werden von deinem Smartphone und Computer gelöscht. Das lässt sich nicht rückgängig machen.</value></data>

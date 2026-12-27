@@ -239,6 +239,7 @@
   <data name="MoveToTopLevel" xml:space="preserve">
     <value>نقل إلى المستوى الأعلى</value>
   </data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>من محادثة أخرى</value></data>
   <data name="SubChatOf" xml:space="preserve">
     <value>محادثة فرعية من {0}</value>
   </data>

@@ -74,7 +74,6 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
     [NotifyPropertyChangedFor(nameof(Content), nameof(HasContent), nameof(IsEditEnabled))]
     private string _text = "";
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ExternalSender))]
     private string _author = Strings.Get("You");
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TimestampText), nameof(TimestampToolTip))]
@@ -117,9 +116,22 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
         Update(item);
     }
 
-    public string? ExternalSender => RemoteUserMessageContent.ExternalSenderLabel(Author);
+    public string? ExternalSender => null;
     public string Content => Strings.LocalizeMobileTruncation(Text) ?? "";
     public bool HasContent => !string.IsNullOrWhiteSpace(Text);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSender), nameof(CollapsedTextHeight))]
+    private MessageSenderViewModel? _sender;
+    IMessageSender? IUserMessage.Sender => Sender;
+    public bool HasSender => Sender is not null;
+
+    /// <summary>Whether a long message shows whole rather than its beginning, kept while the PC updates the row.</summary>
+    [ObservableProperty] private bool _isExpanded;
+
+    /// <summary>How much of a long message shows until it is opened: less of another chat's than of the user's own.</summary>
+    public double CollapsedTextHeight => _source.ShowsLikePc ? (HasSender ? 150 : 280) : (HasSender ? 168 : 312);
+
     public string TimestampText => TranscriptTime.Format(Timestamp);
     public string? TimestampToolTip => TranscriptTime.Describe(Timestamp);
 
@@ -168,6 +180,10 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
         // Sent with comments alone, the text only lists them for phones that don't show them.
         Text = item.HasOnlyComments && item.Comments is { Count: > 0 } ? "" : content.Text;
         Author = string.IsNullOrWhiteSpace(item.Author) ? Strings.Get("You") : item.Author!;
+        if (RemoteChatSender.TitleOf(Author) is not { } title)
+            Sender = null;
+        else if (Sender is null || Sender.ChatId != item.LinkedChatId || Sender.SentAs != title)
+            Sender = new MessageSenderViewModel(item.LinkedChatId, title, _source.OpenChat);
         Timestamp = item.Timestamp;
         SteerState = item.SteerState;
         CanSendNow = item.CanSendNow;
@@ -834,7 +850,7 @@ public static class TranscriptItemFactory
         RemoteProtocol.ItemKinds.User when RemoteJobWake.IsJobWake(item.Author, item.Text) =>
             new CompanionEventItemViewModel(item, messages),
         RemoteProtocol.ItemKinds.User when RemoteChatSender.TitleOf(item.Author) is { } sender =>
-            new CompanionEventItemViewModel(item, sender),
+            new CompanionEventItemViewModel(item, sender, companion.OpenChat),
         RemoteProtocol.ItemKinds.User when item.InteractionReceipt is null => new CompanionBubbleItemViewModel(item, companion, messages),
         RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.File => new CompanionBubbleItemViewModel(item, companion, messages),
         RemoteProtocol.ItemKinds.Chat => new CompanionChatCardItemViewModel(item, companion),

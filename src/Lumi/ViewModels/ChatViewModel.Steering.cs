@@ -39,7 +39,8 @@ public partial class ChatViewModel
         string? remoteRequestId = null,
         List<ChatReference>? referencedChats = null,
         MessageReply? replyTo = null,
-        List<MessageComment>? comments = null)
+        List<MessageComment>? comments = null,
+        Guid? senderChatId = null)
     {
         RestoreQueuedExternalModelSelection(activeChat, queuedMessage);
         if (BlockSendForByokOnly(
@@ -84,7 +85,7 @@ public partial class ChatViewModel
             if (!isCurrent)
                 return SteerResult.Rejected;
             if (QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId, referencedChats,
-                    replyTo, comments) is null)
+                    replyTo, comments, senderChatId) is null)
                 return SteerResult.Rejected;
             if (CurrentChat?.Id == chatId && CanStartTurnOnReadySession(activeChat))
                 ScheduleQueuedBusySendDrain(chatId);
@@ -112,7 +113,7 @@ public partial class ChatViewModel
             if (queuedViewModel is null)
             {
                 QueueSteerPrompt(chatId, prompt, queuedMessage, authorOverride, explicitAttachmentPaths, remoteRequestId, referencedChats,
-                    replyTo, comments);
+                    replyTo, comments, senderChatId);
                 return SteerResult.Queued;
             }
         }
@@ -122,6 +123,7 @@ public partial class ChatViewModel
             Role = "user",
             Content = prompt,
             Author = authorOverride ?? _dataStore.Data.Settings.UserName ?? Loc.Author_You,
+            SenderChatId = senderChatId,
             RemoteRequestId = remoteRequestId,
             ActiveSkills = isCurrent
                 ? BuildSkillReferences(ActiveSkillIds, _activeExternalSkillNames)
@@ -259,12 +261,13 @@ public partial class ChatViewModel
         string? remoteRequestId,
         List<ChatReference>? referencedChats,
         MessageReply? replyTo = null,
-        List<MessageComment>? comments = null)
+        List<MessageComment>? comments = null,
+        Guid? senderChatId = null)
     {
         if (queuedMessage is not null || explicitAttachmentPaths is null)
         {
             return QueueBusySendPrompt(chatId, prompt, queuedMessage, authorOverride, remoteRequestId,
-                referencedChats: referencedChats, replyTo: replyTo, comments: comments);
+                referencedChats: referencedChats, replyTo: replyTo, comments: comments, senderChatId: senderChatId);
         }
 
         // QueueBusySendPrompt intentionally snapshots the desktop composer. Present only the
@@ -276,7 +279,7 @@ public partial class ChatViewModel
         {
             ReplacePendingAttachments(explicitAttachmentPaths);
             return QueueBusySendPrompt(chatId, prompt, queuedMessage, authorOverride, remoteRequestId,
-                referencedChats: referencedChats, replyTo: replyTo, comments: comments);
+                referencedChats: referencedChats, replyTo: replyTo, comments: comments, senderChatId: senderChatId);
         }
         finally
         {
@@ -308,7 +311,7 @@ public partial class ChatViewModel
 
     internal Task<SteerResult> SteerManagedMessageAsync(
         Chat targetChat, string prompt, string author, string? requestId = null, List<ChatReference>? referencedChats = null,
-        MessageReply? replyTo = null, List<MessageComment>? comments = null) =>
+        MessageReply? replyTo = null, List<MessageComment>? comments = null, Guid? senderChatId = null) =>
         SteerActiveTurnAsync(
             targetChat,
             prompt,
@@ -319,7 +322,8 @@ public partial class ChatViewModel
             remoteRequestId: requestId,
             referencedChats: referencedChats,
             replyTo: replyTo,
-            comments: comments);
+            comments: comments,
+            senderChatId: senderChatId);
 
     internal enum StopAndSendResult { Failed, Queued, Stopped }
 

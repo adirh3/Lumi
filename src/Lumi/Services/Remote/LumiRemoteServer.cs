@@ -2345,7 +2345,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
         if (workCards is null)
             KeepToOlderRows(transcript.Turns.SelectMany(static turn => turn.Items));
-        else if (transcript.IsCompanion)
+        else
             await ShowHowLinkedChatsStandAsync(transcript).ConfigureAwait(false);
         if (scoped)
         {
@@ -2367,18 +2367,27 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     }
 
     /// <summary>
-    /// My Lumi's cards say how the chats they open stand now, live, as on the desktop. A phone that shows My Lumi doesn't
-    /// follow its list of chats, so the cards bring it.
+    /// The PC knows which senders still exist and how the chats on My Lumi's cards stand now.
     /// </summary>
     private async Task ShowHowLinkedChatsStandAsync(RemoteTranscript transcript)
     {
-        var cards = RemoteProjector.LinkedChatCards(transcript);
-        if (cards.Count == 0)
+        var cards = transcript.IsCompanion ? RemoteProjector.LinkedChatCards(transcript) : null;
+        var handoffs = transcript.Turns.SelectMany(static turn => turn.Items)
+            .Where(static item => item is { Kind: RemoteProtocol.ItemKinds.User, LinkedChatId: not null })
+            .ToList();
+        if (cards is not { Count: > 0 } && handoffs.Count == 0)
             return;
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
-            foreach (var card in cards)
+            foreach (var item in handoffs)
+            {
+                if (_dataStore.FindChat(item.LinkedChatId) is null)
+                    item.LinkedChatId = null;
+                else
+                    _hub?.NoteSenderLinks(transcript.ChatId);
+            }
+            foreach (var card in cards ?? [])
             {
                 _hub?.FollowLinkedChat(card.LinkedChatId!.Value);
                 if (_dataStore.FindChat(card.LinkedChatId) is { } chat)
@@ -2395,6 +2404,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
     {
         foreach (var item in items)
         {
+            if (item.Kind == RemoteProtocol.ItemKinds.User)
+                item.LinkedChatId = null;
             item.QuoteMessageId = null;
             item.CanRetry = false;
             item.Skills = null;
@@ -4128,6 +4139,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             Role = message.Role,
             Content = message.Content,
             Author = message.Author,
+            SenderChatId = message.SenderChatId,
             RemoteRequestId = message.RemoteRequestId,
             Timestamp = message.Timestamp,
             ToolName = message.ToolName,

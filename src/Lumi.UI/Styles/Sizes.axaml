@@ -3,6 +3,10 @@
   <!-- Sizes of what Lumi draws itself, the same at every density. Both apps merge them after the theme's, and the
        phone's Density.Touch restates them for a finger. -->
 
+  <x:Double x:Key="Size.MessageSender">0</x:Double>
+  <x:Double x:Key="Font.SizeMessageSender">13</x:Double>
+  <x:Double x:Key="Font.SizeMessageSenderCaption">11.5</x:Double>
+
   <!-- ── Over the list of chats ──
        What waits, summed up; My Lumi's row (its face, its name, when it wrote and what), or the invitation to it. -->
   <x:Double x:Key="Font.SizeInbox">12</x:Double>

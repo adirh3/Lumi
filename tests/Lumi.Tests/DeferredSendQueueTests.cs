@@ -378,7 +378,9 @@ public sealed partial class DeferredSendQueueTests
             Assert.Contains("Submitted steering", steered);
             Assert.Equal("immediate", rpc.LastSendMode);
             Assert.Equal(0, rpc.AbortCount);
-            Assert.Equal("Lumi Manager · Manager", Assert.Single(host.Chat.Messages).Author);
+            var sent = Assert.Single(host.Chat.Messages);
+            Assert.Equal("Lumi Manager · Manager", sent.Author);
+            Assert.Equal(other.Id, sent.SenderChatId);
             Assert.Empty(other.Messages);
 
             var stopped = await tool.ManageChatsAsync("stop", host.Chat.Id.ToString(), sourceChatId: other.Id);
@@ -3016,6 +3018,9 @@ public sealed partial class DeferredSendQueueTests
             using var rpc = new AbortRpc { EventsReply = eventsReply };
             host.AttachSession(rpc);
             var original = host.AddTranscriptMessage("Say hello.", MessageSteerState.None);
+            original.Message.Author = RemoteChatSender.AuthorFor("Manager");
+            original.Message.SenderChatId = Guid.NewGuid();
+            host.DataStore.Data.Settings.UserName = "Alex";
             var localSends = 0;
             host.ViewModel.UserMessageSent += () => localSends++;
             host.BeginEdit(original.Message);
@@ -3026,7 +3031,10 @@ public sealed partial class DeferredSendQueueTests
             try
             {
                 await rpc.EventsRequests.WaitAsync(timeout.Token); // The resend is reading history for rewind.
-                Assert.Equal("Say hello twice.", Assert.Single(host.Chat.Messages).Content);
+                var replacement = Assert.Single(host.Chat.Messages);
+                Assert.Equal("Say hello twice.", replacement.Content);
+                Assert.Equal("Alex", replacement.Author);
+                Assert.Null(replacement.SenderChatId);
                 Assert.Equal(1, localSends);
                 Assert.True(host.ViewModel.IsPreparingEditedResend);
                 Assert.False(host.ViewModel.IsComposerBusy);
@@ -3233,7 +3241,10 @@ public sealed partial class DeferredSendQueueTests
     public async Task RemoteMessageEdit_AcceptedEditCarriesItsReceiptAndKeepsTheDesktopDraft()
     {
         using var host = DeferredSendHost.Create();
-        var original = new ChatMessage { Role = "user", Content = "Replace this turn." };
+        var original = new ChatMessage
+        {
+            Role = "user", Content = "Replace this turn.", Author = RemoteChatSender.AuthorFor("Manager")
+        };
         var answer = new ChatMessage { Role = "assistant", Content = "An answer the edit removes." };
         host.Chat.Messages.Add(original);
         host.Chat.Messages.Add(answer);
@@ -3251,6 +3262,7 @@ public sealed partial class DeferredSendQueueTests
         var edited = Assert.Single(host.Chat.Messages, message => message.Role == "user");
         Assert.NotEqual(original.Id, edited.Id);
         Assert.Contains("The corrected turn.", edited.Content);
+        Assert.Equal("Lumi Mobile", edited.Author);
         Assert.DoesNotContain(answer, host.Chat.Messages);
         Assert.Equal("edit-request", edited.RemoteRequestId);
         Assert.Equal("phone", host.Chat.LastRemoteDeviceId);
@@ -5896,7 +5908,7 @@ public sealed partial class DeferredSendQueueTests
         }
 
         public void QueuePrompt(string prompt, Guid? chatId = null, string? authorOverride = null)
-            => Invoke("QueueBusySendPrompt", chatId ?? Chat.Id, prompt, null, authorOverride, null, ChatRunOptions.None, null, null, null);
+            => Invoke("QueueBusySendPrompt", chatId ?? Chat.Id, prompt, null, authorOverride, null, ChatRunOptions.None, null, null, null, null);
 
         public void BeginEdit(ChatMessage message)
             => Invoke("BeginComposerEdit", message);

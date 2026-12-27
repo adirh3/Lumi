@@ -698,7 +698,7 @@ public sealed class MyLumiTests
             // A message queued behind the reply it came during shows as not sent when its turn comes, never as sending forever.
             var queued = (ChatMessage)typeof(ChatViewModel)
                 .GetMethod("QueueBusySendPrompt", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(vm, [chat.Id, "and the pharmacy?", null, null, null, ChatRunOptions.None, null, null, null])!;
+                .Invoke(vm, [chat.Id, "and the pharmacy?", null, null, null, ChatRunOptions.None, null, null, null, null])!;
             await (Task)typeof(ChatViewModel)
                 .GetMethod("DrainQueuedBusySendAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(vm, [chat.Id, false])!;

@@ -638,6 +638,32 @@ public static class DesignPreview
                     }
                 ]
             },
+            // Another chat's instructions: they open with that chat and fold.
+            new()
+            {
+                Id = "turn-relayed",
+                FinalAnswerId = "answer-relayed",
+                Items =
+                [
+                    new()
+                    {
+                        Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Timestamp = now.AddMinutes(-3),
+                        Author = RemoteChatSender.AuthorFor("Release manager"), LinkedChatId = Guid.NewGuid(),
+                        Text = "Get the device checks ready for the 1.0.2 beta. You own this one end to end.\n\n"
+                            + "1. Run the whole suite on the Fold, folded and unfolded, and keep the logs.\n"
+                            + "2. Repeat it on the Tab S10 in split screen; the side sheets broke there last time.\n"
+                            + "3. Compare the keyboard gap with last week's screenshots.\n\n"
+                            + "Don't publish anything and don't change the build number. If a device is missing, say so instead of "
+                            + "skipping it. When you're done, report what passed, what failed and anything you decided not to check."
+                    },
+                    new()
+                    {
+                        Id = "answer-relayed", Kind = RemoteProtocol.ItemKinds.Assistant, Author = "Lumi", Model = "gpt-6.1-sol",
+                        Timestamp = now.AddMinutes(-2), IsProgress = false,
+                        Text = "Ready: the Fold and the Tab S10 are connected, and last week's screenshots are at hand."
+                    }
+                ]
+            },
             new()
             {
                 Id = "turn-3",

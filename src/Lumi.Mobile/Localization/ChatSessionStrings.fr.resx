@@ -97,6 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>Cette conversation sera supprimée du téléphone et de l’ordinateur. Cette action est irréversible.</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>Nouveau sous-chat</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>Déplacer au niveau supérieur</value></data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>D’une autre conversation</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>Sous-chat de {0}</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Cette conversation et son sous-chat seront supprimés du téléphone et de l’ordinateur. Cette action est irréversible.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Cette conversation et ses {0} sous-chats seront supprimés du téléphone et de l’ordinateur. Cette action est irréversible.</value></data>

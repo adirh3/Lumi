@@ -97,6 +97,7 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>Esta conversación se eliminará de tu teléfono y equipo. No se puede deshacer.</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>Nuevo subchat</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>Mover al nivel superior</value></data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>De otro chat</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>Subchat de {0}</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>Esta conversación y su subchat se eliminarán de tu teléfono y equipo. No se puede deshacer.</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>Esta conversación y sus {0} subchats se eliminarán de tu teléfono y equipo. No se puede deshacer.</value></data>

@@ -135,7 +135,8 @@ public partial class TranscriptBuilder
                 {
                     _companionComposing = false;
                     _lastBubbleOutgoing = null;
-                    var update = new CompanionEventItem(message, sender);
+                    var update = new CompanionEventItem(message, sender,
+                        MessageSenderItem.Of(message, _dataStore.Data, _openChatAction));
                     TakeCompanionTimeHeader(update);
                     AppendToCurrentTurn(update, TurnStableIdFor($"companion-event:{message.Id}"));
                     FinalizeCurrentTurn();

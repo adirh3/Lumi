@@ -590,6 +590,9 @@
   </UserControl.Styles>
 
   <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:MyLumiProfile">
+      <lc:CompanionAvatarView Profile="{Binding}" Width="30" Height="30" />
+    </DataTemplate>
 
     <!-- What going back did to the files Lumi had changed: under the message an edit sent in place of the
          edited one. It opens into the files put back, those left as they were and why. -->

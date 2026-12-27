@@ -372,7 +372,8 @@ public partial class ChatViewModel
                 message.Attachments.Count,
                 message.ActiveSkills.Count,
                 StoredJumpTarget(message.Id, message.Id.ToString()),
-                RaiseWorkspaceJump));
+                RaiseWorkspaceJump,
+                TranscriptRailMarks.SenderLabel(message.Author)));
         }
 
         foreach (var activity in rows.Activities)

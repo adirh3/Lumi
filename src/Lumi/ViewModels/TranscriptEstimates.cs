@@ -9,6 +9,9 @@ internal static class TranscriptEstimates
     private const double Line = 22;
     private const double Work = 48;
     private const double Gap = TranscriptLayoutMetrics.TurnSpacing;
+    private const double UserBubble = 56;
+    private const double Sender = 46;
+    private const double ReadMore = 28;
 
     public static IEnumerable<(int First, TranscriptSummary Summary)> History(
         IReadOnlyList<ChatOutlineEntry> outline, long tailStartSeq, bool companion, IReadOnlySet<Guid> jobRows)
@@ -58,12 +61,25 @@ internal static class TranscriptEstimates
             answer = entry;
         }
 
-        var height = user is { } u ? OutlineText(56, u.TextLength, 80, 12) : default;
+        var height = user is not { } u ? default
+            : Lumi.Remote.Protocol.RemoteChatSender.TitleOf(u.Author) is null
+                ? OutlineText(UserBubble, u.TextLength, 80, FoldedLines(UserMessageItem.OwnTextHeight))
+                : OutlineText(UserBubble + Sender, u.TextLength, 80, FoldedLines(UserMessageItem.SentTextHeight));
         if (user.HasValue && (work || answer.HasValue)) height += new TranscriptHeight(Gap);
         if (work) height += new TranscriptHeight(Work);
         if (answer is { } a) height += OutlineText(40, a.TextLength, 90, 160);
         return height.AtReferenceWidth < TranscriptLayoutMetrics.MinimumEstimatedTurnHeight
             ? new(TranscriptLayoutMetrics.MinimumEstimatedTurnHeight) : height;
+    }
+
+    private static int FoldedLines(double textHeight) => (int)Math.Round((textHeight + ReadMore) / Line);
+
+    private static TranscriptHeight UserMessage(UserMessageItem user)
+    {
+        var chrome = UserBubble + (user.HasSender ? Sender : 0);
+        var whole = Text(user.Content, chrome, 80);
+        var folded = chrome + user.CollapsedTextHeight + ReadMore;
+        return user.IsExpanded || whole.AtReferenceWidth <= folded ? whole : new(folded);
     }
 
     private static TranscriptHeight OutlineText(double chrome, int length, double columns, int cap)
@@ -84,7 +100,7 @@ internal static class TranscriptEstimates
             height += item switch
             {
                 CompanionTranscriptItem => CompanionLayoutEstimate.Item(item),
-                UserMessageItem user => Text(user.Content, 56, 80),
+                UserMessageItem user => UserMessage(user),
                 AssistantMessageItem answer => Text(answer.Content, 40, 90),
                 ErrorMessageItem error => Text(error.Content, 40, 90),
                 TurnSummaryItem { IsExpanded: true } summary => new TranscriptHeight(Work) + Items(summary.InnerItems),
