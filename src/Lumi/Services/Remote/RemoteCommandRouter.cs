@@ -1292,10 +1292,10 @@ internal sealed partial class RemoteCommandRouter
         if (owner is null || owner.CurrentChat?.Id != chat.Id)
             return Fail(Loc.Remote_ChatLiveSurfaceActivationFailed, chat.Id);
 
-        if (owner.CancelExternalSendReservation(chat.Id))
+        // In a paused chat Stop means Cancel task, even when a message was still being saved.
+        if (owner.CancelExternalSendReservation(chat.Id) && !chat.IsPaused)
             return Success(Loc.Remote_PendingTurnStartCanceledSuccess, chat.Id);
 
-        // In a paused chat Stop means Cancel task, even with no active turn on this surface.
         if (!chat.IsPaused && !owner.IsChatBusy(chat.Id))
             return Success(Loc.Remote_ChatAlreadyStopped, chat.Id);
 

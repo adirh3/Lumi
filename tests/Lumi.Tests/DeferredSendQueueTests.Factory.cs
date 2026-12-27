@@ -793,12 +793,15 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(1, worker.Rpc.EmptyBatchCount);
     });
 
-    [Fact]
-    public Task FactoryPause_PhoneCancelReachesWorkersWhenOnlyTheyWereRunning() => WithFactoryAsync(["Matching"], async team =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FactoryPause_PhoneCancelReachesWorkersWhenOnlyTheyWereRunning(bool savingReceipt) => WithFactoryAsync(["Matching"], async team =>
     {
         var lead = team.Lead;
         var worker = await team.OpenAsync("Matching");
         worker.BeginTurn();
+        using var receipt = savingReceipt ? lead.Host.ViewModel.TryReserveExternalSend(lead.Chat.Id, isSavingReceipt: true) : null;
         Assert.Null(await lead.Host.ViewModel.FactoryService!.SetPausedAsync(lead.Chat, true));
         Assert.True(worker.Chat.PauseNeedsContinuation);
 
@@ -809,6 +812,8 @@ public sealed partial class DeferredSendQueueTests
             .With("chatId", lead.Chat.Id.ToString()), CancellationToken.None);
 
         Assert.True(result.Ok, result.Error);
+        if (savingReceipt)
+            Assert.True(receipt?.IsCancellationRequested);
         Assert.False(lead.Chat.IsPaused);
         Assert.False(worker.Chat.IsPaused);
         Assert.False(worker.Chat.PauseNeedsContinuation);
