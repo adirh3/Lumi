@@ -187,6 +187,13 @@ Claude Code is already signed in on this computer, there is nothing to sign in t
 **Add an AI account > More agents** lists dozens of others, and **Your own agent** takes
 any command that speaks the Agent Client Protocol (ACP).
 
+In regular chats, Claude Code reads your personal `CLAUDE.md`, rules and user settings.
+Your Claude rules can further restrict what it can do. Gemini picks up your personal
+`GEMINI.md` and `AGENTS.md`, rules and skills from `.gemini`. Both keep Lumi's
+approvals, connectors and sub-agent controls. Lumi doesn't turn on your personal
+startup hooks or import another CLI's chat history. Background AI features don't
+receive these personal instructions.
+
 A chat stays on the agent it started with, and can't run in the sandbox there. My Lumi
 moves to another one with its next message, and takes its latest messages along.
 Claude and Gemini can also run [AI Features](#ai-features), without a second account.

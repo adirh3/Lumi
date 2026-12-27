@@ -247,7 +247,7 @@ runtime acts on the configuration itself, `AcpAgentSession` does it for the CLI:
 | Attached files | A link to each, and a PNG, JPEG or WebP picture of up to 20 MB itself as well, when the CLI takes pictures |
 | Steering | A message sent during the reply, for a CLI that supports it, through its own request for that where it has one (`_session/steering`). It counts as taken once the agent has finished what it was saying (`AcpTurn.TakeIn`), as with Copilot |
 | Connectors, including those Copilot would discover by itself | Lumi's bundled Copilot runtime opens them for every agent, in a session that is never prompted (`AcpConnectors`, `IAgentService.OpenConnectorsAsync`), so it takes no model request and needs no GitHub sign-in (only GitHub's own connector does). Sign-ins and keys stay there, and signing in, switching off, restarting and GitHub's own connector work as in a Copilot chat. One the runtime would discover by itself is opened from the runtime's own definition of it (`SessionServers`, `ConnectorSession`), because the SDK's types leave out some of that, such as the port a sign-in returns to. The CLI borrows their tools through `AcpToolServer`. It reads those only when a session opens, so a change, such as signing in, reopens it before the next message. A CLI without resume support starts fresh with the transcript. Reopening waits if it would stop a command or sub-agent. Connector apps (MCP Apps) aren't shown |
-| Sub-agents | Lumi's own `task` tool (`AcpAgentSession.Subagents`) runs each in a session of its own, with the chat's folder, model, tools, connectors and approvals, and tells of it in Copilot's events, so the chat shows the same cards. One in the background leaves the chat free, and its report starts the agent's next turn. Claude's and Antigravity's own sub-agents are turned away, because they tell nobody what they do or when they are done. Any other agent is told to use Lumi's |
+| Sub-agents | Lumi's own `task` tool (`AcpAgentSession.Subagents`) runs each in a separate session of the same CLI, with the chat's folder, model, tools, connectors, personal configuration and approvals, and tells of it in Copilot's events, so the chat shows the same cards. One in the background leaves the chat free, and its report starts the agent's next turn. Claude's and Antigravity's native delegation tools are turned away so the chat can track and stop every run. Any other agent is told to use Lumi's |
 | Approval modes and rules | `AcpApprovals` applies the native rules, then the chat's mode decides or the usual card appears. For Lumi tools and connectors the decision happens once at the bridge, on the actual call, whether or not the CLI asks first. For the CLI's own tools Lumi relies on its permission requests. In Auto-review the CLI's own reviewer settles routine work. It can't know the chat's rules, so with a Never or Always ask rule the CLI asks instead. Where the request still doesn't tell what a call does, a chat with such rules asks a person |
 | Tool names in the transcript | Mapped to Copilot's (`AcpToolCall`, and the vendor's `ReadTool`) |
 | Model list | Read from a session that is opened for it and never prompted (`AcpAgentService.ReadModelsAsync`), so a new chat offers exactly what its session will have, with each model's efforts |
@@ -300,11 +300,20 @@ runs chats with Full access only. A profile is for one whose modes, tools or ses
 settings need more than ACP says, as `ClaudeCode` and `AntigravityCli` do
 (`AgentRuntimeRegistry.Create`).
 
+**Personal configuration.** Only a chat with `EnableConfigDiscovery` and its delegated
+sessions opt in, on both create and resume. Model discovery opens a session too, so it
+and chats with discovery off call `PrepareLaunch` without personal configuration. AI features keep their own
+stricter `PrepareHelper` launch. Neither profile changes the user's files to configure a chat.
+
 **Claude** runs its maker's `claude-agent-acp`, which contains Claude Code, as it is
 published. It shares your own Claude Code's sign-in (`~\.claude`), except in an isolated
-profile. Your Claude settings, rules, hooks and connectors stay out of Lumi's chats,
-and its tools for what Lumi does itself (sub-agents, skills, questions, timers, plan
-mode, worktrees) are switched off per session. On Windows its PowerShell tool is
+profile. Claude loads the `user` source (personal `CLAUDE.md`, rules and preferences),
+not `project` or `local`. A personal deny rule can remove a tool. Lumi keeps the
+connection, selected persona and explicit ask rules, sets `strictMcpConfig`, and turns
+off personal hooks, inline skill shell commands and credential/header helper commands
+for the session. Organization-managed policy still applies. Claude's own tools for
+what Lumi does itself (sub-agents, skills, questions, timers, plan mode, worktrees)
+are switched off per session. On Windows its PowerShell tool is
 switched on, since Lumi's instructions are written for PowerShell there. Anthropic's
 terms ask for its own sign-in with every method it offers, an unmodified Claude Code,
 and no logos.
@@ -313,6 +322,12 @@ and no logos.
 `agy acp --process-per-session` in the chat's folder, with a CLI home of its own
 (`antigravity` in Lumi's app data). The sign-in is shared with your own CLI, but its
 saved permissions, hooks, connectors and conversations aren't.
+Lumi's `config/rules.json` and `config/skills.json` point Antigravity at your
+`.gemini` instruction files, rules, skill folders and corresponding discovery
+manifests. Antigravity handles activation and reads the originals. Its
+`--include-default-customizations=false` doesn't exclude manifests, so sessions
+without discovery use a separate `plain` home. In isolated profiles `.gemini`
+and Claude's `claude` folder are under `DataStore.AppDirectory`.
 The hooks Lumi keeps in that home turn away the CLI's own sub-agents, timers and
 questions, and point the model to Lumi's `task`, `manage_jobs` and `ask_question`. A
 project's own `.agents/hooks.json` still runs, and the CLI doesn't ask Lumi about its

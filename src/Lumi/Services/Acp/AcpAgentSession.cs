@@ -19,7 +19,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private static readonly TimeSpan StartLimit = TimeSpan.FromSeconds(45);
 
     private readonly AcpAgentService _owner;
-    private readonly AcpHelper? _helper;
+    private readonly AcpLaunch? _helper;
     private readonly SessionOptionsBase _options;
     private readonly AcpApprovals _approvals;
     private readonly AcpSkills _skills;
@@ -59,7 +59,7 @@ internal sealed partial class AcpAgentSession : IAgentSession
     private volatile bool _isResting;
 
     /// <param name="lead">The session a sub-agent works for. The two share the chat's approvals and connectors.</param>
-    public AcpAgentSession(AcpAgentService owner, SessionOptionsBase options, AcpAgentSession? lead = null, AcpHelper? helper = null)
+    public AcpAgentSession(AcpAgentService owner, SessionOptionsBase options, AcpAgentSession? lead = null, AcpLaunch? helper = null)
     {
         _owner = owner;
         _helper = helper;
@@ -152,7 +152,9 @@ internal sealed partial class AcpAgentSession : IAgentSession
 
     private async Task StartAsync(string? id, CancellationToken ct)
     {
-        _connection = new(_owner.Start(_options.WorkingDirectory, _asksAboutEverything = ShouldAskAboutEverything, _helper?.Arguments), OnNotified, OnRequestedAsync, OnExited);
+        _asksAboutEverything = ShouldAskAboutEverything;
+        var launch = _helper ?? _owner.PrepareLaunch?.Invoke(_options.EnableConfigDiscovery == true, _asksAboutEverything);
+        _connection = new(_owner.Start(_options.WorkingDirectory, _asksAboutEverything, launch?.Arguments), OnNotified, OnRequestedAsync, OnExited);
         var agent = await RequestAsync("initialize", new()
         {
             ["protocolVersion"] = 1, ["clientCapabilities"] = _owner.ClientCapabilities(),
@@ -186,11 +188,11 @@ internal sealed partial class AcpAgentSession : IAgentSession
                 ["mode"] = _helper is not null && systemPrompt?["mode"]?["override"] is JsonObject ? "override" : "append",
                 ["content"] = new JsonArray(Text(_instructions))
             };
-        var meta = _helper?.Metadata ?? _owner.DescribeSession?.Invoke(supports, _instructions, _asksAboutEverything);
+        var meta = launch?.Metadata ?? _owner.DescribeSession?.Invoke(supports, _instructions, _asksAboutEverything);
         if (meta is not null)
             setup["_meta"] = meta;
-        // Unlike DescribeSession, a helper's own metadata only sets restrictions, not instructions.
-        if (!takesInstructions && (meta is null || _helper?.Metadata is not null) && !_isResting)
+        // Unlike DescribeSession, launch metadata only sets restrictions, not instructions.
+        if (!takesInstructions && (meta is null || launch?.Metadata is not null) && !_isResting)
             _unsentInstructions = _instructions; // One that rested has them in its conversation.
 
         JsonNode opened;

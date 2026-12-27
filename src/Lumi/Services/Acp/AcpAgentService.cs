@@ -8,8 +8,8 @@ using Microsoft.Copilot;
 
 namespace Lumi.Services.Acp;
 
-/// <summary>How a CLI disables its own tools for one AI feature. Null arguments keep its usual command line.</summary>
-internal sealed record AcpHelper(string[]? Arguments = null, JsonObject? Metadata = null);
+/// <summary>Per-session CLI arguments or ACP metadata. Null keeps the agent's usual choice.</summary>
+internal sealed record AcpLaunch(string[]? Arguments = null, JsonObject? Metadata = null);
 
 internal sealed class AcpResumeUnsupportedException() : NotSupportedException(Loc.Get("AgentRuntime_Incompatible"));
 
@@ -68,7 +68,7 @@ internal sealed class AcpAgentService : IAgentService
     /// <summary>
     /// Arguments that have the agent ask about everything it does, reading included. They hold for the whole process, and
     /// a chat that leaves routine work to the agent's reviewer runs without them. None are needed when
-    /// <see cref="DescribeSession"/> says it.
+    /// <see cref="PrepareLaunch"/> says it.
     /// </summary>
     public Func<string[]>? AskAboutEverything { get; init; }
 
@@ -81,8 +81,11 @@ internal sealed class AcpAgentService : IAgentService
     /// </summary>
     public Func<JsonNode, string, bool, JsonObject?>? DescribeSession { get; init; }
 
+    /// <summary>Before each start: whether to load personal configuration and whether to ask about everything.</summary>
+    public Func<bool, bool, AcpLaunch>? PrepareLaunch { get; init; }
+
     /// <summary>Given an empty directory, restricts a fresh session. Not standard ACP.</summary>
-    public Func<string, AcpHelper>? PrepareHelper { get; init; }
+    public Func<string, AcpLaunch>? PrepareHelper { get; init; }
 
     /// <summary>Reads the agent's own tools, by name and arguments; null for one it doesn't know.</summary>
     public Func<string, JsonObject, AcpToolCall?>? ReadTool { get; init; }
@@ -135,7 +138,7 @@ internal sealed class AcpAgentService : IAgentService
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(1));
         var known = _modelSession;
         _modelSession = null;
-        var options = new CreateSessionOptions { WorkingDirectory = Path.GetTempPath() };
+        var options = new CreateSessionOptions { WorkingDirectory = Path.GetTempPath(), EnableConfigDiscovery = false };
         IAgentSession opened;
         try
         {

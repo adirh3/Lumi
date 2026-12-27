@@ -16,6 +16,12 @@ internal static class ClaudeCode
         "CronList", "ScheduleWakeup", "Monitor", "RemoteTrigger", "EnterPlanMode", "ExitPlanMode", "EnterWorktree", "ExitWorktree"
     ];
 
+    // claude-agent-acp's cliProbeOptions: these commands run independently of hooks and tool approvals.
+    private static readonly string[] HelperCommands =
+    [
+        "apiKeyHelper", "customHeadersHelper", "proxyAuthHelper", "awsCredentialExport", "awsAuthRefresh", "gcpAuthRefresh", "otelHeadersHelper"
+    ];
+
     public static AcpAgentService Create(string command, IAgentService? connectorHost) => new(command)
     {
         Name = AgentCatalog.NameOf(AgentCatalog.Claude),
@@ -27,33 +33,45 @@ internal static class ClaudeCode
         AskMode = "default",
         ReviewMode = "auto",
         AskAboutEverything = static () => [],
-        // It reads none by itself without the user's settings, and only ever CLAUDE.md.
+        // Claude reads its own user instructions. Lumi supplies the repository instructions, including AGENTS.md.
         AgentsFileLimit = 0,
         // It then tells of commands that go on in the background, and of work it starts by itself.
         ClientCapabilities = static () => new()
         {
             ["_meta"] = new JsonObject { ["jetbrains"] = new JsonObject { ["air"] = new JsonObject { ["version"] = 1, ["capabilities"] = new JsonArray("asyncTasks") } } }
         },
-        DescribeSession = static (_, _, asksAboutEverything) => DescribeSession(asksAboutEverything),
-        PrepareHelper = static _ => new(Metadata: DescribeSession(asksAboutEverything: false, helper: true)),
+        PrepareLaunch = static (personal, ask) => new(Metadata: DescribeSession(personal, ask)),
+        PrepareHelper = static _ => new(Metadata: DescribeSession(personal: false, asksAboutEverything: false, helper: true)),
         ReadTool = ReadTool
     };
 
-    private static JsonObject DescribeSession(bool asksAboutEverything, bool helper = false)
+    private static JsonObject DescribeSession(bool personal, bool asksAboutEverything, bool helper = false)
     {
         var environment = new JsonObject { ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1" };
         // Lumi's instructions there are written for PowerShell, and some accounts would have only Git Bash.
         if (OperatingSystem.IsWindows()) environment["CLAUDE_CODE_USE_POWERSHELL_TOOL"] = "1";
         var options = new JsonObject
         {
-            // The rules and hooks in the user's own settings would let it act without asking Lumi, and its connectors would run
-            // without Lumi knowing. Lumi gives it the project's instructions and keeps the memories.
-            ["settingSources"] = new JsonArray(),
+            ["settingSources"] = personal ? new JsonArray("user") : new JsonArray(),
             ["strictMcpConfig"] = true,
             // Lumi suggests what to say next, and this would cost a request after every reply.
             ["promptSuggestions"] = false,
             ["env"] = environment
         };
+        var settings = new JsonObject();
+        if (personal)
+        {
+            // Keep the connection and persona the chat chose, even with a different provider or agent in settings.json.
+            environment["CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST"] = "1";
+            settings["agent"] = "";
+            settings["env"] = environment.DeepClone();
+            settings["disableAllHooks"] = true;
+            settings["disableSkillShellExecution"] = true;
+            options["managedSettings"] = new JsonObject { ["allowManagedHooksOnly"] = true };
+
+            foreach (var key in HelperCommands)
+                settings[key] = "";
+        }
         if (helper)
         {
             // No built-ins, even ones that normally run without asking. Explicit MCP tools still work.
@@ -65,13 +83,12 @@ internal static class ClaudeCode
             options["disallowedTools"] = new JsonArray([.. Replaced.Select(static tool => (JsonNode)tool)]);
         if (asksAboutEverything)
             // On its own it runs what it takes for reading without a word, which a rule of the user's can restrict.
-            options["settings"] = new JsonObject
+            settings["permissions"] = new JsonObject
             {
-                ["permissions"] = new JsonObject
-                {
-                    ["ask"] = new JsonArray("Bash", "PowerShell", "Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch")
-                }
+                ["ask"] = new JsonArray("Bash", "PowerShell", "Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch")
             };
+        if (settings.Count > 0)
+            options["settings"] = settings;
         return new() { ["claudeCode"] = new JsonObject { ["options"] = options } };
     }
 

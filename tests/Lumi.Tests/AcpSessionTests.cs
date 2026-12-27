@@ -1001,6 +1001,78 @@ public sealed class AcpSessionTests
             File.ReadAllText(Path.Combine(home, "antigravity-cli", "lumi-asks", "settings.json")));
     }
 
+    [SkippableFact]
+    public async Task ClaudeLoadsPersonalSettingsOnlyForTheChatAndItsDelegates()
+    {
+        var claude = ClaudeCode.Create(AcpPeer.Node, null);
+        var discovery = new List<bool>();
+        var service = new AcpAgentService(AcpPeer.Node, "-e", AcpPeer.Script, "tells")
+        {
+            Capabilities = claude.Capabilities, AskMode = "ask", ReviewMode = "review",
+            AskAboutEverything = claude.AskAboutEverything, PrepareHelper = claude.PrepareHelper,
+            PrepareLaunch = (personal, ask) => { discovery.Add(personal); return claude.PrepareLaunch!(personal, ask); }
+        };
+        const string inspect = "say(JSON.stringify(setup._meta.claudeCode.options))";
+        await service.GetModelsAsync();
+        Assert.Equal([false], discovery);
+
+        await using var chat = await Conversation.OpenAsync(service, options => options.EnableConfigDiscovery = true);
+        var options = JsonNode.Parse(await chat.RunAsync(inspect))!;
+        Assert.Equal("""["user"]""", options["settingSources"]!.ToJsonString());
+        Assert.True((bool)options["strictMcpConfig"]!);
+        Assert.Contains(options["disallowedTools"]!.AsArray(), tool => (string?)tool == "Agent");
+        Assert.Contains(options["settings"]!["permissions"]!["ask"]!.AsArray(), tool => (string?)tool == "Read");
+        var child = await chat.RunAsync($"say(await call('task', {{description:'Report settings',prompt:'js{{{inspect}}}js'}}))");
+        Assert.True(JsonNode.DeepEquals(options, JsonNode.Parse(child)));
+
+        // Switching into Auto-review reopens the session without forcing a prompt on every read.
+        await chat.ApplyAsync(PermissionMode.Assisted);
+        var reviewed = JsonNode.Parse(await chat.RunAsync(inspect))!;
+        Assert.True(JsonNode.DeepEquals(options["settingSources"], reviewed["settingSources"]));
+        Assert.Null(reviewed["settings"]!["permissions"]);
+        Assert.True((bool)reviewed["settings"]!["disableAllHooks"]!);
+        Assert.Equal("", (string?)reviewed["settings"]!["apiKeyHelper"]);
+
+        await using var limited = await Conversation.OpenAsync(service, options => options.EnableConfigDiscovery = false);
+        Assert.Empty(JsonNode.Parse(await limited.RunAsync(inspect))!["settingSources"]!.AsArray());
+        var helper = await service.RunHelperAsync(new() { SystemPrompt = "Helper" }, $"js{{{inspect}}}js", TimeSpan.FromSeconds(20), default);
+        var isolated = JsonNode.Parse(helper!)!;
+        Assert.Empty(isolated["settingSources"]!.AsArray());
+        Assert.Empty(isolated["tools"]!.AsArray());
+    }
+
+    [Fact]
+    public void AntigravitySharesRulesAndSkillsOnlyWithChatsUsingDiscovery()
+    {
+        var service = AntigravityCli.Create("must-not-start", null);
+        var launch = service.PrepareLaunch!;
+        var home = Path.Combine(DataStore.AppDirectory, "antigravity");
+        var personal = Path.Combine(DataStore.AppDirectory, ".gemini");
+        JsonNode Manifest(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(home, "config", file)))!;
+        string[] Sources(string file) => [.. Manifest(file)["entries"]!.AsArray().Select(entry => (string)entry!["path"]!)];
+        launch(true, true);
+        Assert.Contains(Path.Combine(personal, "GEMINI.md"), Sources("rules.json"));
+        Assert.Contains(Path.Combine(personal, "config", "rules"), Sources("rules.json"));
+        Assert.Contains(Path.Combine(personal, "config", "skills"), Sources("skills.json"));
+        Assert.Null(Manifest("rules.json")["inherits"]);
+
+        var rules = Path.Combine(personal, "config", "rules.json");
+        DataStore.WriteAllTextAtomic(rules, """{"entries":[]}""");
+        launch(true, false);
+        Assert.Equal(rules, (string?)Assert.Single(Manifest("rules.json")["inherits"]!.AsArray())!["path"]);
+        Assert.Null(Manifest("skills.json")["inherits"]);
+
+        var helper = service.PrepareHelper!(Path.Combine(TestProfile.Root, "agy-helper"));
+        foreach (var restricted in new[] { launch(false, true), launch(false, false), helper })
+        {
+            var args = restricted.Arguments!;
+            var folder = args[Array.IndexOf(args, "--gemini-dir") + 1];
+            Assert.True(File.Exists(Path.Combine(folder, "config", "hooks.json")));
+            Assert.False(File.Exists(Path.Combine(folder, "config", "rules.json")));
+            Assert.False(File.Exists(Path.Combine(folder, "config", "skills.json")));
+        }
+    }
+
 
     [Theory]
     [InlineData("the task tool of the lumi MCP server", "invoke_subagent", "define_subagent", "swarm", "run_workflow")]

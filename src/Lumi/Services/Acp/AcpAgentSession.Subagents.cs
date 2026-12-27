@@ -130,7 +130,8 @@ internal sealed partial class AcpAgentSession
         var isOther = model is not null && model != _model?.Current;
         return new()
         {
-            WorkingDirectory = _options.WorkingDirectory, Model = isOther ? model : _model?.Current,
+            WorkingDirectory = _options.WorkingDirectory, EnableConfigDiscovery = _options.EnableConfigDiscovery,
+            Model = isOther ? model : _model?.Current,
             Inference = new() { ReasoningEffort = isOther ? null : _thoughtLevel?.Current },
             SystemMessage = new()
             {
