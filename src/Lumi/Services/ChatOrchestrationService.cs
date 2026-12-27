@@ -658,7 +658,9 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 var executor = await ResolveExecutorAsync(chat).ConfigureAwait(true);
                 try
                 {
-                    if (runOptions == ChatRunOptions.Research
+                    if (executor.IsExternalSendPaused(chat, sourceChatId))
+                        error = Loc.Get("Chat_PausedSendBlocked");
+                    else if (runOptions == ChatRunOptions.Research
                         && executor.ResearchUnavailableReason(modelOverride ?? executor.ResolveSelectedModelForChat(chat)) is not null)
                     {
                         error = "Research requires a Copilot model and is unavailable in own-accounts-only mode.";

@@ -3523,6 +3523,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     internal bool IsChatBusyForSend(Guid chatId)
         => HasPendingAssistantWork(chatId) || IsExternalSendReserved(chatId);
 
+    internal bool IsExternalSendPaused(Chat chat, Guid? senderChatId)
+        => chat.IsPaused || FactoryService?.BlocksExternalSend(chat, senderChatId) == true;
+
     private bool HasPendingAssistantWork(Guid chatId)
         => _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.IsPaused == true
            || IsAssistantBusy(chatId)
@@ -3833,7 +3836,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
 
-        if (targetChat.IsPaused || senderChatId is null && FactoryService?.IsWorkerOnHold(targetChat) == true)
+        if (IsExternalSendPaused(targetChat, senderChatId))
             throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
         if (_dataStore.Data.Settings.MyLumi.IsAsleep(targetChat))
             throw new InvalidOperationException(Loc.MyLumi_OffSendBlocked);
@@ -3931,6 +3934,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             throw new InvalidOperationException(Loc.Chat_ProjectChangedDuringStart);
 
         validateBeforeSend?.Invoke();
+        if (IsExternalSendPaused(targetChat, senderChatId))
+            throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
         // Keep the phone's place until its receipt is saved. Follow-ups can arrive during the write.
         using var receiptReservation = reservationToken is null && remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 }
             ? TryReserveExternalSend(targetChat.Id, isSavingReceipt: true)
@@ -4005,7 +4010,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // unread state follows what the user can actually see, not what this surface has loaded. A
         // change-only job's run, and what a Factory's team writes to each other, is unread only once
         // it turns out to have news.
-        if (!IsChatOnScreen(targetChat.Id) && userMsg.JobRun is null && !AnswersTeam(targetChat))
+        var markedUnread = !targetChat.HasUnreadMessages && !IsChatOnScreen(targetChat.Id)
+            && userMsg.JobRun is null && !AnswersTeam(targetChat);
+        if (markedUnread)
             targetChat.HasUnreadMessages = true;
 
         if (remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 })
@@ -4013,6 +4020,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             var previousDeviceId = targetChat.LastRemoteDeviceId;
             var previousRequestId = targetChat.LastRemoteRequestId;
             var previousUpdatedAt = targetChat.UpdatedAt;
+            var previousPreview = targetChat.Preview;
             targetChat.LastRemoteDeviceId = remoteDeviceId;
             targetChat.LastRemoteRequestId = remoteRequestId;
             targetChat.UpdatedAt = DateTimeOffset.Now;
@@ -4024,9 +4032,30 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             }
             catch
             {
+                WithdrawPhoneMessage();
+                throw;
+            }
+
+            // Stop or Pause can win while SQLite commits. Withdraw the message and receipt on disk too, before
+            // releasing the reservation, so retrying the request after a restart isn't a false success.
+            var cancelled = reservationToken is { } savedToken && IsExternalSendReservationCanceled(targetChat.Id, savedToken);
+            if (cancelled || IsExternalSendPaused(targetChat, senderChatId))
+            {
+                WithdrawPhoneMessage();
+                await _dataStore.SaveChatAsync(targetChat);
+                if (cancelled)
+                    throw new OperationCanceledException(Loc.Chat_TurnStartCanceled);
+                throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
+            }
+
+            void WithdrawPhoneMessage()
+            {
                 targetChat.LastRemoteDeviceId = previousDeviceId;
                 targetChat.LastRemoteRequestId = previousRequestId;
                 targetChat.UpdatedAt = previousUpdatedAt;
+                targetChat.Preview = previousPreview;
+                if (markedUnread)
+                    targetChat.HasUnreadMessages = false;
                 if (clearedDraftRunOptions && targetChat.DraftRunOptions == ChatRunOptions.None)
                     targetChat.DraftRunOptions = previousDraftRunOptions;
                 targetChat.AgentRuntimeId = previousRuntimeId;
@@ -4039,7 +4068,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     if (clearedDraftRunOptions && !IsEditingMessage)
                         OnPropertyChanged(nameof(ComposerRunOptions));
                 }
-                throw;
             }
         }
         else

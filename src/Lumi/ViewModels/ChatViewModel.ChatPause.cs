@@ -382,6 +382,9 @@ public partial class ChatViewModel : IContinuation
             resumeToken.ThrowIfCancellationRequested();
             if (!restored || CachedSession(chat.Id) is not { } resumedSession)
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
+            // A team pause skips an already paused worker, including one reconnecting here.
+            if (!CanResumeIndividually(chat))
+                return PauseError = Loc.Factory_ResumeTeam;
 
             var cancellation = new CancellationTokenSource();
             _ctsSources[chat.Id] = cancellation;

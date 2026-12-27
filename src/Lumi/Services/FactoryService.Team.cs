@@ -23,8 +23,8 @@ internal sealed partial class FactoryService : IDisposable
 
     private readonly ChatSessionStore _sessions;
     private readonly CancellationTokenSource _lifetime = new();
-    // Only until create hands off the first assignment. Cancel can arrive while a checkout is being prepared.
-    private readonly Dictionary<Guid, bool> _cancelledStarts = [];
+    // Both create and queue can still be opening the same worker when the team is cancelled.
+    private readonly Dictionary<Guid, (int Count, bool Cancelled)> _startingAssignments = [];
     // Workers whose last report still covers their changes this turn.
     private readonly HashSet<Guid> _reported = [];
     // Plan writes run on the UI thread; parallel SDK callbacks must be able to take the notices without waiting for it.
@@ -88,9 +88,14 @@ internal sealed partial class FactoryService : IDisposable
     }
 
     /// <summary>The participant of <paramref name="chat"/>'s Factory that wrote a message in it, or null when no one of the team did.</summary>
-    public Chat? SenderOf(Chat chat, ChatMessage? message) =>
-        message?.SenderChatId is { } id && id != chat.Id && _store.FactoryManagerId(chat) is { } managerId
+    public Chat? SenderOf(Chat chat, ChatMessage? message) => Teammate(chat, message?.SenderChatId);
+
+    private Chat? Teammate(Chat chat, Guid? senderId) =>
+        senderId is { } id && id != chat.Id && _store.FactoryManagerId(chat) is { } managerId
         && _store.FindChat(id) is { } sender && _store.FactoryManagerId(sender) == managerId ? sender : null;
+
+    // A teammate's assignment can join the paused queue. Other senders must wait for Resume.
+    public bool BlocksExternalSend(Chat chat, Guid? senderId) => IsWorkerOnHold(chat) && Teammate(chat, senderId) is null;
 
     /// <summary>
     /// <c>manage_chats</c> for the participants of a Factory: who is on the team, messages to them and, for the manager, its
@@ -127,10 +132,20 @@ internal sealed partial class FactoryService : IDisposable
             case "steer" when target != manager:
                 return await chats.ManageChatsAsync("steer", id, message: message, sourceChatId: caller.Id, cancellationToken: cancellationToken);
             case "queue" or "send" or "steer":
-                var (accepted, report) = await chats.QueueMessageAsync(id, message, caller.Id, cancellationToken);
-                if (accepted && target == manager)
-                    _reported.Add(caller.Id);
-                return report;
+                if (target != manager)
+                    BeginAssignment(target);
+                try
+                {
+                    var (accepted, report) = await chats.QueueMessageAsync(id, message, caller.Id, cancellationToken);
+                    if (accepted && target == manager)
+                        _reported.Add(caller.Id);
+                    return report;
+                }
+                finally
+                {
+                    if (target != manager)
+                        EndAssignment(target);
+                }
             case "stop" when leads:
                 return await chats.ManageChatsAsync("stop", id, sourceChatId: caller.Id, cancellationToken: cancellationToken);
             default:
@@ -161,7 +176,7 @@ internal sealed partial class FactoryService : IDisposable
                 {
                     worker = chat;
                     if (hasAssignment)
-                        _cancelledStarts[chat.Id] = false;
+                        BeginAssignment(chat);
                     chat.ApprovalMode = manager.ApprovalMode;
                     var plan = _store.GetFactory(manager)!;
                     _store.SetFactory(manager, plan with { WorkerIds = [.. plan.WorkerIds, chat.Id] });
@@ -169,8 +184,8 @@ internal sealed partial class FactoryService : IDisposable
         }
         finally
         {
-            if (worker is not null)
-                _cancelledStarts.Remove(worker.Id);
+            if (worker is not null && hasAssignment)
+                EndAssignment(worker);
         }
         if (worker is null)
             return report;
@@ -226,8 +241,8 @@ internal sealed partial class FactoryService : IDisposable
     {
         var team = Workers(manager).ToList();
         foreach (var worker in team)
-            if (_cancelledStarts.ContainsKey(worker.Id))
-                _cancelledStarts[worker.Id] = true;
+            if (_startingAssignments.TryGetValue(worker.Id, out var pending))
+                _startingAssignments[worker.Id] = (pending.Count, true);
 
         foreach (var worker in team.Where(static worker => worker.IsPaused))
         {
@@ -245,11 +260,26 @@ internal sealed partial class FactoryService : IDisposable
         return null;
     }
 
+    private void BeginAssignment(Chat worker)
+    {
+        var (count, cancelled) = _startingAssignments.GetValueOrDefault(worker.Id);
+        _startingAssignments[worker.Id] = (count + 1, cancelled);
+    }
+
+    private void EndAssignment(Chat worker)
+    {
+        var (count, cancelled) = _startingAssignments[worker.Id];
+        if (count == 1)
+            _startingAssignments.Remove(worker.Id);
+        else
+            _startingAssignments[worker.Id] = (count - 1, cancelled);
+    }
+
     public bool ShouldHoldAssignment(Chat chat, ChatMessage message)
     {
         if (message.SenderChatId is null || !_store.IsFactoryWorker(chat) || SenderOf(chat, message) is null)
             return false;
-        if (_cancelledStarts.GetValueOrDefault(chat.Id))
+        if (_startingAssignments.GetValueOrDefault(chat.Id).Cancelled)
             throw new OperationCanceledException("The Factory cancelled this assignment.");
         return IsWorkerOnHold(chat);
     }

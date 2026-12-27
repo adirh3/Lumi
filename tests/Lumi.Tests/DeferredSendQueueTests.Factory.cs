@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -372,6 +373,59 @@ public sealed partial class DeferredSendQueueTests
         }, storage: storage);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FactoryQueue_StopOrTeamPauseWhileSavingThePhoneReceiptWithdrawsTheUnsentMessage(bool pauseTeam)
+    {
+        using var storage = new ChatStore(Path.Combine(TestProfile.Root, $"factory-stop-{Guid.NewGuid():N}.db"));
+        await WithFactoryAsync(["Matching"], async team =>
+        {
+            var target = pauseTeam ? await team.OpenAsync("Matching") : team.Lead;
+            var chat = target.Chat;
+            var vm = target.Host.ViewModel;
+            chat.Messages.Add(new ChatMessage { Role = "user", Content = "Check the photos" });
+            chat.LastRemoteDeviceId = "phone";
+            chat.LastRemoteRequestId = "previous";
+            await target.Host.DataStore.SaveChatAsync(chat);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = storage.Writer.Enqueue(null, (_, _) => release.Task.Wait(FactoryTimeout));
+            var phone = vm.StartExternalMessageAsync(chat, "Publish the photos", "Lumi Mobile",
+                remoteDeviceId: "phone", remoteRequestId: "cancelled");
+            try
+            {
+                Assert.Equal("cancelled", chat.LastRemoteRequestId);
+                if (pauseTeam)
+                {
+                    team.Lead.BeginTurn();
+                    Assert.Null(await vm.FactoryService!.SetPausedAsync(team.Lead.Chat, true));
+                }
+                else
+                {
+                    using var main = new MainViewModel(target.Host.DataStore, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false);
+                    main.ChatSurfaceRegistry.Attach(vm);
+                    var router = new RemoteCommandRouter(target.Host.DataStore, main);
+                    var stopped = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.StopGeneration)
+                        .With("chatId", chat.Id.ToString()), CancellationToken.None);
+                    Assert.True(stopped.Ok, stopped.Error);
+                    Assert.Equal(Loc.Remote_PendingTurnStartCanceledSuccess, stopped.Message);
+                }
+            }
+            finally
+            {
+                release.TrySetResult();
+                await held;
+            }
+
+            Assert.False((await phone).Accepted);
+            Assert.Empty(target.Rpc.SentMessages);
+            Assert.False(chat.HasUnreadMessages);
+            Assert.Equal("previous", chat.LastRemoteRequestId);
+            Assert.Equal("previous", storage.LoadChats().Single(row => row.Chat.Id == chat.Id).Chat.LastRemoteRequestId);
+            Assert.Equal("Check the photos", Assert.Single(await storage.ReadAllAsync(chat.Id)).Content);
+        }, storage: storage);
+    }
+
     [Fact]
     public Task FactoryQueue_AFailedUserFollowUpDoesNotStrandTheBatchBeingSubmitted()
     {
@@ -639,6 +693,80 @@ public sealed partial class DeferredSendQueueTests
     });
 
     [Fact]
+    public Task FactoryPause_AnUnrelatedChatCannotStartAnIdleWorker() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var worker = await team.OpenAsync("Matching");
+        var other = new Chat { Title = "Other chat" };
+        worker.Host.DataStore.Data.Chats.Add(other);
+        team.Lead.BeginTurn();
+        Assert.Null(await worker.Host.ViewModel.FactoryService!.SetPausedAsync(team.Lead.Chat, true));
+
+        var result = await worker.Host.ViewModel.OrchestrationService!.ManageChatsAsync("send",
+            worker.Chat.Id.ToString(), message: "Start a new album", sourceChatId: other.Id, wait: true);
+
+        Assert.Empty(worker.Rpc.SentMessages);
+        Assert.Empty(worker.Chat.Messages);
+        Assert.Contains("paused", result);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FactoryPause_WhileConnectingHoldsAResumeOrCancelsAnAssignment(bool resume) => WithFactoryAsync(["Matching"], async team =>
+    {
+        var worker = await team.OpenAsync("Matching");
+        var factory = worker.Host.ViewModel.FactoryService!;
+        var lead = team.Lead;
+        lead.BeginTurn();
+        if (resume)
+        {
+            worker.BeginTurn();
+            await worker.Host.ViewModel.TogglePauseCommand.ExecuteAsync(null);
+            Assert.True(worker.Chat.PauseNeedsContinuation);
+        }
+
+        await using var connection = new TestCopilot.SimulatedConnection();
+        var gate = (SemaphoreSlim)typeof(CopilotService).GetField("_connectGate", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(TestCopilot.Shared)!;
+        await gate.WaitAsync();
+        Task pending;
+        try
+        {
+            connection.SetState(ConnectionState.Disconnected);
+            pending = resume ? team.ResumeAsync(worker.Chat)
+                : factory.ManageTeamAsync(lead.Chat, "queue", "Matching", "Find duplicates");
+            await WaitUntilAsync(() => worker.Host.ViewModel.IsResumePending || worker.Host.ViewModel.IsExternalSendReserved(worker.Chat.Id));
+            Assert.False(pending.IsCompleted);
+            Assert.Null(await factory.SetPausedAsync(lead.Chat, true));
+            if (!resume)
+                Assert.Null(await lead.Host.StopGenerationAsync().WaitAsync(FactoryTimeout));
+        }
+        finally
+        {
+            connection.SetState(ConnectionState.Connected);
+            gate.Release();
+        }
+
+        await pending.WaitAsync(FactoryTimeout);
+        await worker.Host.ViewModel.OrchestrationService!.WaitForRunsAsync().WaitAsync(FactoryTimeout);
+        Assert.Equal(0, worker.Rpc.EmptyBatchCount);
+        Assert.Empty(worker.Rpc.SentMessages);
+        if (resume)
+        {
+            Assert.True(worker.Chat.IsPaused);
+            Assert.Null(await team.ResumeAsync(lead.Chat));
+            Assert.Equal(1, worker.Rpc.EmptyBatchCount);
+        }
+        else
+        {
+            Assert.Empty(worker.Chat.Messages);
+            await factory.ManageTeamAsync(lead.Chat, "queue", "Matching", "Check sizes");
+            await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+            Assert.Contains("Check sizes", Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString());
+        }
+    });
+
+    [Fact]
     public Task FactoryPause_AWorkerCannotResumeItsTurnWhileTheTeamIsPaused() => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
@@ -701,13 +829,14 @@ public sealed partial class DeferredSendQueueTests
             worker.IsRunning = true;
 
             // The page's button pauses, then resumes, before Copilot has stopped the manager's reply.
-            lead.Host.ViewModel.TogglePauseCommand.Execute(null);
+            var pause = lead.Host.ViewModel.TogglePauseCommand.ExecuteAsync(null);
             await lead.Rpc.AbortReceived.Task.WaitAsync(FactoryTimeout);
             Assert.True(lead.Chat.IsPaused);
-            lead.Host.ViewModel.TogglePauseCommand.Execute(null);
+            var resume = lead.Host.ViewModel.TogglePauseCommand.ExecuteAsync(null);
             abort.SetResult(new AbortResult { Success = true });
-            await WaitUntilAsync(() => !lead.Chat.IsPaused);
+            await Task.WhenAll(pause, resume).WaitAsync(FactoryTimeout);
 
+            Assert.False(lead.Chat.IsPaused);
             Assert.Equal([true, false], paused);
         }, () => new AbortRpc { AbortReply = abort });
     }
