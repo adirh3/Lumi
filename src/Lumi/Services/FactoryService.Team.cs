@@ -204,11 +204,17 @@ internal sealed partial class FactoryService : IDisposable
     /// <summary>A Factory pauses and resumes as one: its manager, and every worker with something to hold or pick up.</summary>
     public async Task<string?> SetPausedAsync(Chat manager, bool paused)
     {
-        // All at once: a Resume that comes before everyone has stopped finds each of them paused already.
-        var team = Workers(manager).Where(worker => paused ? worker.CanPause : worker.IsPaused || NeedsResume(worker)).Prepend(manager).ToList();
+        // Pause everyone at once. On Resume, let the manager leave Pause before taking the list: a worker
+        // that finished preparing its first assignment in the meantime may now be holding it.
+        if (!paused && await _sessions.SetOneChatPausedAsync(manager, false) is { } resumeError)
+            return resumeError;
+
+        var team = Workers(manager).Where(worker => paused ? worker.CanPause : worker.IsPaused || NeedsResume(worker)).ToList();
+        if (paused)
+            team.Insert(0, manager);
         var errors = await Task.WhenAll(team.Select(chat => _sessions.SetOneChatPausedAsync(chat, paused)));
         var failed = Array.FindIndex(errors, static error => error is not null);
-        return failed > 0 ? $"{team[failed].Title}: {errors[failed]}" : errors[0];
+        return failed < 0 ? null : team[failed] == manager ? errors[failed] : $"{team[failed].Title}: {errors[failed]}";
     }
 
     /// <summary>Ends what the workers of a paused Factory were doing, instead of resuming it.</summary>

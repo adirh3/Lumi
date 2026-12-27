@@ -3572,7 +3572,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
     }
 
-    internal ExternalSendReservation? TryReserveExternalSend(Guid chatId, bool isEditedResend = false)
+    internal ExternalSendReservation? TryReserveExternalSend(Guid chatId, bool isEditedResend = false, bool isSavingReceipt = false)
     {
         lock (_externalSendReservationLock)
         {
@@ -3585,7 +3585,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             _externalSendReservations[chatId] = new ExternalSendReservationState(
                 token,
                 cancellation,
-                isEditedResend);
+                isEditedResend,
+                isSavingReceipt);
             return new ExternalSendReservation(this, chatId, token, cancellation);
         }
     }
@@ -3647,7 +3648,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     private sealed record ExternalSendReservationState(
         Guid Token,
         CancellationTokenSource Cancellation,
-        bool IsEditedResend);
+        bool IsEditedResend,
+        bool IsSavingReceipt);
 
     internal readonly record struct ExternalMessageStartResult(
         bool Accepted,
@@ -3929,11 +3931,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             throw new InvalidOperationException(Loc.Chat_ProjectChangedDuringStart);
 
         validateBeforeSend?.Invoke();
-        // A queued turn can already have a drain posted. Keep the phone's place until its receipt is saved
-        // and the runtime takes over the reservation, as it does for a first send.
-        using var receiptReservation = reservationToken is null && targetChat.WaitingSends.Count > 0
-            && remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 }
-            ? TryReserveExternalSend(targetChat.Id) ?? throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_AlreadyRunning), targetChat.Title))
+        // Keep the phone's place until its receipt is saved. Follow-ups can arrive during the write.
+        using var receiptReservation = reservationToken is null && remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 }
+            ? TryReserveExternalSend(targetChat.Id, isSavingReceipt: true)
+                ?? throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_AlreadyRunning), targetChat.Title))
             : null;
         reservationToken ??= receiptReservation?.Token;
 
