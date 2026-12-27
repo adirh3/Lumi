@@ -489,6 +489,7 @@ internal static class AppDataSnapshotFactory
         {
             Id = source.Id,
             IsCompanion = source.IsCompanion,
+            NeedsCompanionHandover = source.NeedsCompanionHandover,
             LocalApiKeyId = source.LocalApiKeyId,
             LocalApiWorkingDirectory = source.LocalApiWorkingDirectory,
             Title = source.Title,

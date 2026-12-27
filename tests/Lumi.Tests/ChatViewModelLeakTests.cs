@@ -3593,7 +3593,7 @@ public sealed class ChatViewModelLeakTests
     }
 
     [Fact]
-    public void BuildResendPrompt_AppendsPromptAdditions_ForEditedResend()
+    public async Task BuildResendPrompt_AppendsPromptAdditions_ForEditedResend()
     {
         var retainedContext = new List<ChatMessage>
         {
@@ -3601,14 +3601,9 @@ public sealed class ChatViewModelLeakTests
         };
         const string promptAdditions = "\n\n[Activated skill context]";
 
-        var prompt = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildResendPrompt",
-            retainedContext,
-            "Edited question",
-            true,
-            false,
-            promptAdditions);
+        using var vm = new ChatViewModel(CreateDataStore(), TestCopilot.Shared);
+        var prompt = await InvokePrivate<Task<string>>(vm, "BuildResendPromptAsync",
+            new Chat(), retainedContext, "Edited question", true, false, promptAdditions, CancellationToken.None);
 
         Assert.Contains("Latest user message (edited):", prompt);
         Assert.Contains("Edited question", prompt);
@@ -3616,7 +3611,7 @@ public sealed class ChatViewModelLeakTests
     }
 
     [Fact]
-    public void BuildResendPrompt_AppendsPromptAdditions_ForRecoveredResend()
+    public async Task BuildResendPrompt_AppendsPromptAdditions_ForRecoveredResend()
     {
         var retainedContext = new List<ChatMessage>
         {
@@ -3624,14 +3619,9 @@ public sealed class ChatViewModelLeakTests
         };
         const string promptAdditions = "\n\n[Workspace skill instructions]";
 
-        var prompt = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildResendPrompt",
-            retainedContext,
-            "Retry question",
-            false,
-            true,
-            promptAdditions);
+        using var vm = new ChatViewModel(CreateDataStore(), TestCopilot.Shared);
+        var prompt = await InvokePrivate<Task<string>>(vm, "BuildResendPromptAsync",
+            new Chat(), retainedContext, "Retry question", false, true, promptAdditions, CancellationToken.None);
 
         Assert.Contains("The previous backend chat session is unavailable.", prompt);
         Assert.Contains("Retry question", prompt);

@@ -3455,6 +3455,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 chat.AgentRuntimeId = AgentRuntimeRegistry.RuntimeId(requestedModel ?? chat.LastModelUsed);
                 // One it had there before hasn't heard what was said since.
                 chat.RuntimeSessionId = null;
+                // Opening can fail (for example, sign-in). A retry is still a handover, even after a restart.
+                chat.NeedsCompanionHandover = true;
             }
             return true;
         }
@@ -4120,8 +4122,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 targetChat.LastReasoningEffortUsed = reasoningEffortOverride!.Trim();
 
             modelPrompt += await BuildReferencedChatsContextAsync(userMsg, cts.Token);
-            var basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt, targetChat.IsCompanion)
+            var basePrompt = needsReplayPrompt || targetChat.NeedsCompanionHandover
+                ? await BuildSessionReplayAsync(targetChat, retainedContext, modelPrompt, cts.Token)
                 : modelPrompt;
             // Background/orchestrated turns carry the skill selection persisted on the chat, not the
             // live composer state — the target chat is usually not the displayed one.
@@ -4164,7 +4166,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                         targetChat.ActiveExternalSkillNames,
                         cts.Token);
                     sendOptions.Prompt = skillDirectives
-                        + BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt, targetChat.IsCompanion)
+                        + await BuildSessionReplayAsync(targetChat, retainedContext, modelPrompt, cts.Token)
                         + promptAdditions;
                 }
                 await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
@@ -5446,8 +5448,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             skillDirectives = await ActivateTurnExternalSkillsAsync(agent, targetChat, sessionLostSkillLoads, turnToken);
             // The chats this message brings in travel with it, so a recovery replay keeps them too.
             modelPrompt += await BuildReferencedChatsContextAsync(userMsg, turnToken);
-            basePrompt = needsReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(await WithStoredHistoryAsync(targetChat, retainedContext, turnToken), modelPrompt, targetChat.IsCompanion)
+            basePrompt = needsReplayPrompt || targetChat.NeedsCompanionHandover
+                ? await BuildSessionReplayAsync(targetChat, retainedContext, modelPrompt, turnToken)
                 : modelPrompt;
             sendOptions = new MessageOptions { Prompt = skillDirectives + basePrompt + promptAdditions };
             ApplyMessageAttachments(sendOptions, attachments, userMsg?.Comments);
@@ -5489,8 +5491,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 // Pending activation may have failed on the stale handle even when its history survives.
                 skillDirectives = await ActivateTurnExternalSkillsAsync(recovered, targetChat, sessionLostHistory, cts.Token);
                 if (sessionLostHistory)
-                    basePrompt = BuildSessionRecoveryReplayPrompt(
-                        await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token), modelPrompt, targetChat.IsCompanion);
+                    basePrompt = await BuildSessionReplayAsync(targetChat, retainedContext, modelPrompt, cts.Token);
                 sendOptions.Prompt = skillDirectives + basePrompt + promptAdditions;
                 await PrepareTurnTrackingAsync(targetChat, recovered, localUserMessageCount, localAssistantMessageCount,
                     verifyWithLiveEvents: true, cts.Token, retry: true);
@@ -5729,19 +5730,26 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     private int CountCompletedAssistantMessages(Chat chat)
         => _dataStore.CountAnsweredAssistantMessages(chat);
 
-    /// <summary>
-    /// The conversation before a send for a replacement session: the chat's stored history followed by
-    /// <paramref name="tailContext"/>, the part of the live tail before the message being sent.
-    /// </summary>
-    private async Task<List<ChatMessage>> WithStoredHistoryAsync(Chat chat, List<ChatMessage> tailContext, CancellationToken ct)
+    private async Task<string> BuildSessionReplayAsync(
+        Chat chat, List<ChatMessage> tailContext, string latestPrompt, CancellationToken ct, bool wasEdited = false)
     {
-        if (chat.IsCompanion)
-            return await ReadCompanionHandoverAsync(chat, tailContext, ct);
+        if (chat.NeedsCompanionHandover)
+            return BuildReplayPrompt(
+                await ReadCompanionHandoverAsync(chat, tailContext, ct),
+                latestPrompt,
+                "This chat goes on from an earlier session. Its latest messages are below. Older ones aren't included.",
+                "Pick up where it left off.",
+                "Latest message:");
+
+        // A replacement on the same runtime gets the stored conversation and the tail before this message.
         var history = await _dataStore.ReadHistoryConversationAsync(chat, ct);
         if (history.Count == 0)
-            return tailContext;
-        history.AddRange(tailContext);
-        return history;
+            history = tailContext;
+        else
+            history.AddRange(tailContext);
+        return wasEdited
+            ? BuildEditedReplayPrompt(history, latestPrompt)
+            : BuildSessionRecoveryReplayPrompt(history, latestPrompt);
     }
 
     /// <summary>Messages before the one being sent, counting the chat's stored history.</summary>
@@ -7815,14 +7823,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
             // The resent turn reads the chats it brings in again, as they are now.
             modelPrompt += await BuildReferencedChatsContextAsync(newUserMsg, cts.Token);
-            resendPrompt = BuildResendPrompt(
-                (wasEdited && !historyRewound) || shouldReplayPrompt
-                    ? await WithStoredHistoryAsync(resendChat, retainedContext, cts.Token)
-                    : retainedContext,
-                modelPrompt,
-                wasEdited && !historyRewound,
-                shouldReplayPrompt,
-                promptAdditions);
+            resendPrompt = await BuildResendPromptAsync(resendChat, retainedContext, modelPrompt,
+                wasEdited && !historyRewound, shouldReplayPrompt, promptAdditions, cts.Token);
 
             resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
             ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
@@ -7864,14 +7866,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     sessionWasReplaced || resendOptions is null, cts.Token, userMessage);
                 if (sessionWasReplaced || resendOptions is null)
                 {
-                    resendPrompt = BuildResendPrompt(
-                        sessionWasReplaced
-                            ? await WithStoredHistoryAsync(targetChat, retainedContext, cts.Token)
-                            : retainedContext,
-                        modelPrompt,
+                    resendPrompt = await BuildResendPromptAsync(targetChat, retainedContext, modelPrompt,
                         wasEdited: sessionWasReplaced && wasEdited,
                         shouldReplayPrompt: sessionWasReplaced && !wasEdited,
-                        promptAdditions);
+                        promptAdditions, cts.Token);
                     resendOptions = new MessageOptions { Prompt = skillDirectives + resendPrompt };
                     ApplyMessageAttachments(resendOptions, attachments, newUserMsg.Comments);
                 }
@@ -8007,33 +8005,21 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
     }
 
-    internal static string BuildSessionRecoveryReplayPrompt(List<ChatMessage> retainedContext, string latestPrompt, bool isCompanion = false)
-        => isCompanion
-            ? BuildReplayPrompt(
-                retainedContext,
-                latestPrompt,
-                "This chat goes on from an earlier session. Its latest messages are below. Older ones aren't included.",
-                "Pick up where it left off.",
-                "Latest message:")
-            : BuildReplayPrompt(
-                retainedContext,
-                latestPrompt,
-                "The previous backend chat session is unavailable. Continue using ONLY the conversation context below.",
-                "Treat the transcript as the complete conversation history so far.",
-                "Latest user message:");
+    internal static string BuildSessionRecoveryReplayPrompt(List<ChatMessage> retainedContext, string latestPrompt)
+        => BuildReplayPrompt(
+            retainedContext,
+            latestPrompt,
+            "The previous backend chat session is unavailable. Continue using ONLY the conversation context below.",
+            "Treat the transcript as the complete conversation history so far.",
+            "Latest user message:");
 
-    private static string BuildResendPrompt(
-        List<ChatMessage> retainedContext,
-        string prompt,
-        bool wasEdited,
-        bool shouldReplayPrompt,
-        string promptAdditions)
+    private async Task<string> BuildResendPromptAsync(
+        Chat chat, List<ChatMessage> tailContext, string prompt, bool wasEdited,
+        bool shouldReplayPrompt, string promptAdditions, CancellationToken ct)
     {
-        var resendPrompt = wasEdited
-            ? BuildEditedReplayPrompt(retainedContext, prompt)
-            : shouldReplayPrompt
-                ? BuildSessionRecoveryReplayPrompt(retainedContext, prompt)
-                : prompt;
+        var resendPrompt = wasEdited || shouldReplayPrompt || chat.NeedsCompanionHandover
+            ? await BuildSessionReplayAsync(chat, tailContext, prompt, ct, wasEdited)
+            : prompt;
 
         return resendPrompt + promptAdditions;
     }

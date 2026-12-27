@@ -12,6 +12,7 @@ using Lumi.Services;
 using Lumi.Services.Acp;
 using Lumi.Services.Capabilities;
 using Lumi.Services.Remote;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Lumi.Views.Controls;
 using Microsoft.Copilot;
@@ -738,6 +739,59 @@ public sealed class CopilotAccountsIntegrationTests
             vm.ApplyModelSelection(work, null);
             Assert.True(await vm.EnsureSessionAsync(chat, ct));
             await exercise(vm, chat, runtime, personal, ct);
+        }, ct);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MyLumiReplaysStoredHistoryWhenCopilotReplacesItsSession(bool external)
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await ui.Dispatch(async () =>
+        {
+            await using var runtime = new AccountRuntime(startWithWorkSaved: true);
+            await runtime.StartAsync(ct);
+            await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+            var copilot = TestCopilot.Shared;
+            await copilot.GetModelCatalogAsync(ct);
+            var work = CopilotAccountSelection.For("github:work", AccountRuntime.SharedModel);
+            var chat = new Chat { IsCompanion = true, LastModelUsed = work, CopilotSessionId = "lost" };
+            for (var i = 1; i <= 25; i++)
+            {
+                chat.Messages.Add(new() { Role = "user", Content = $"Question {i}." });
+                chat.Messages.Add(new() { Role = "assistant", Content = $"Answer {i}." });
+            }
+            chat.Messages.Add(new() { Role = "error", Content = "Session not found", FailureDisposition = SessionFailureDisposition.RebuildSession });
+            using var storage = new ChatStore(Path.Combine(TestProfile.Root, $"companion-{chat.Id}.db"));
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat],
+                Settings = new() { PreferredModel = work, MyLumi = new() { Enabled = true, ChatId = chat.Id } }
+            }, storage);
+            await store.SaveChatAsync(chat, ct);
+            Assert.True(store.TryReleaseChatMessages(chat));
+            using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
+            using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities);
+            await vm.LoadChatAsync(chat, ct);
+            Assert.DoesNotContain(chat.Messages, message => message.Content == "Question 1.");
+
+            if (external)
+                await vm.SendExternalMessageAsync(chat, "Continue", "Phone", ct);
+            else
+            {
+                vm.PromptText = "Continue";
+                await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            }
+
+            var prompt = Assert.Single(runtime.Sent).Key;
+            Assert.Equal(50, prompt.Split('\n').Count(line => line.StartsWith("User: ", StringComparison.Ordinal)
+                || line.StartsWith("Assistant: ", StringComparison.Ordinal)));
+            Assert.Contains("User: Question 1.", prompt);
+            Assert.Contains("Assistant: Answer 25.", prompt);
+            Assert.Contains("Latest user message:\nContinue", prompt);
         }, ct);
     }
 

@@ -414,13 +414,12 @@ public partial class ChatViewModel : ICompanionEdit
         return string.Join("\n", notes);
     }
 
-    // How much of its chat the companion takes along to a new session, and how far back to look for that among its work.
+    // How much of its chat the companion takes to another agent, and how far back to look for that among its work.
     private const int CompanionHandoverMessages = 40;
     private const int CompanionHandoverRows = 200;
 
     /// <summary>
-    /// The latest bubbles, for a session that starts without the old one's history. The chat goes back for months, and what
-    /// matters of that is in its memories. Its work on an answer, and the cues it got, stay out.
+    /// Only the latest visible bubbles go to another agent, never the work behind them or hidden cues.
     /// </summary>
     private async Task<List<ChatMessage>> ReadCompanionHandoverAsync(Chat chat, List<ChatMessage> tailContext, CancellationToken ct)
     {

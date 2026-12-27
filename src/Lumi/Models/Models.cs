@@ -1196,6 +1196,10 @@ public class Chat : INotifyPropertyChanged, IChatRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsCompanion { get; set; }
 
+    /// <summary>My Lumi changed runtimes, but the new one hasn't taken its first message yet.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NeedsCompanionHandover { get; set; }
+
     /// <summary>Only the local integration that created this chat can address it through the API.</summary>
     public Guid? LocalApiKeyId { get; set; }
 

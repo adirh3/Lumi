@@ -82,6 +82,11 @@ public partial class ChatViewModel : IContinuation
             }
             var configuration = agent.ModelOptions;
             await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
+            if (chat.NeedsCompanionHandover && ReferenceEquals(CachedSession(chat.Id), agent))
+            {
+                chat.NeedsCompanionHandover = false;
+                QueueSaveChatIndex(chat);
+            }
             if (agent.ModelOptions != configuration)
                 UpdateAgentOptions(runtime, agent);
         }

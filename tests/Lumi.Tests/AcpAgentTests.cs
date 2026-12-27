@@ -636,6 +636,48 @@ public sealed class AcpAgentTests
         Assert.DoesNotContain(companion.Messages, message => message.Role == "error");
     });
 
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MyLumiStillHandsOverOnlyRecentBubblesAfterSignInFails(bool retry) => OnUiAsync(async () =>
+    {
+        var chat = new Chat
+        {
+            IsCompanion = true, CopilotSessionId = "previous", LastModelUsed = "agent:local:flash",
+            Messages = [.. Enumerable.Range(1, 45).Select(i => new ChatMessage { Role = "user", Content = $"Earlier {i}." })]
+        };
+        var data = new AppData { Chats = [chat], Settings = new() { AutoSaveChats = false, NotificationsEnabled = false,
+            MyLumi = new() { Enabled = true, ChatId = chat.Id } } };
+        using (var vm = CreateSurface(data, Local(AcpPeer.Service("reject-open"))))
+        {
+            await vm.LoadChatAsync(chat);
+            vm.PromptText = "First on the new agent";
+            await vm.SendMessageCommand.ExecuteAsync(null);
+            Assert.Contains("sign in again", Assert.Single(chat.Messages, m => m.Role == "error").Content);
+        }
+
+        var saved = ChatStorageJson.DeserializeChat(ChatStorageJson.SerializeChat(chat));
+        saved.Messages = chat.Messages;
+        data.Chats = [saved];
+        using var reopened = CreateSurface(data, Local(AcpPeer.Service()));
+        await reopened.LoadChatAsync(saved);
+        if (retry)
+        {
+            LastError(reopened).RetryCommand!.Execute(null);
+            await WaitFor(() => saved.Messages.Last().Role == "assistant");
+            await SettleAsync(reopened);
+        }
+        else
+            await SendAsync(reopened, "Continue");
+
+        var handover = saved.Messages.Last().Content;
+        Assert.Equal(40, handover.Split('\n').Count(line => line.StartsWith("User: ", StringComparison.Ordinal)));
+        Assert.DoesNotContain("Earlier 1.", handover);
+        Assert.Contains("Earlier 45.", handover);
+        Assert.Contains("Latest message:", handover);
+        Assert.Equal("Thanks!", await SendAsync(reopened, "Thanks!"));
+    });
+
     [SkippableFact]
     public Task MyLumiKeepsAnAcceptedSendWhenTheNextAgentChangesDuringStartup() => WithMyLumiAsync(async (vm, companion) =>
     {
@@ -1128,7 +1170,7 @@ public sealed class AcpAgentTests
         Assert.Equal([("agent:local:pro", "Pro", "Local")], settings.DefaultModelOptions.Where(option => AgentRuntimeRegistry.IsAgentModel(option.Id))
             .Select(option => (option.Id, option.DisplayName, option.ProviderName)));
 
-        settings.DefaultModel = "agent:local:pro";
+        await SettingsTool.RunAsync(data.Settings, [settings], "set", "PreferredModel", "agent:local:pro");
         Assert.Equal(("agent:local:pro", "gpt-6-luna"), (data.Settings.NewChatModel, data.Settings.PreferredModel));
         Assert.Equal("Pro", ChatViewModel.FormatModelDisplay("agent:local:pro"));
         settings.DefaultModel = "gpt-6-luna";

@@ -197,18 +197,21 @@ option, event and result types.
   (`AgentRuntimeRegistry.Moves`). A message already accepted stays with its runtime,
   even during setup. A message that waits for a change of runtime also keeps its
   chosen account, even if another agent reports back or the user changes the next pick.
-  Its next message lets go of the old session and opens one
-  on the other agent, which is told its latest bubbles
-  (`ReadCompanionHandoverAsync`). Older ones it knows only through its memories.
+  Its next message lets go of the old session and opens one on the other agent,
+  which gets up to 40 recent bubbles (`ReadCompanionHandoverAsync`). The handover
+  stays pending until that agent takes a message (`Chat.NeedsCompanionHandover`),
+  even if sign-in fails. Replacing a lost session on the same runtime replays the
+  stored conversation as in any other chat (`BuildSessionReplayAsync`).
 - A chat that another program starts (`lumi ask`, `lumi acp`, HTTP) runs on the default
   agent only in a project the user shared, and only if the agent asks before it reads as
   well (`ChatViewModel.CanServePrograms`): Claude and Gemini do. Without a project such a
   chat has no tools but its own, and an agent's can't be taken away, so it stays on
   `PreferredModel`.
 - Agents' models are offered wherever a new chat picks one: the composer, starters
-  and paired phones (`ChatViewModel.NewChatModels`). The phone's Chat defaults lists
-  and accepts the same available models as Settings (`SettingsViewModel.AvailableDefaultModels`),
-  not retired picks a chat remembers. Its model sheet asks for the agents' models
+  and paired phones (`ChatViewModel.NewChatModels`). The phone's Chat defaults and
+  `manage_settings` use `SettingsViewModel.AvailableDefaultModels`, including the
+  individual Copilot Fusion tiers grouped in the picker, not retired picks a chat
+  remembers. The phone's model sheet asks for the agents' models
   without requesting the launchpad (`refreshAgentModels=true` on the snapshot),
   and updates as they arrive without clearing the search. A draft that inherits its
   agent follows a new default; an explicit choice stays with the draft (`DraftAgentPick`).
