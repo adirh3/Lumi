@@ -1854,7 +1854,10 @@ When changing the tool schemas, also run `FactoryTests` with
 regular test host allows reflection, including in its simulated Copilot RPC.
 
 A manager can create a chat without a message, assign it work by owner, then queue its first
-message. A registered worker survives a restart even before that message. A replacement can take
+message. Team pause requires `AgentCapabilities.CanPause`: `RuntimeBlockReason` checks the
+manager's strategy and a worker's model, including a first pick made in the worker's own chat.
+An unsupported `/factory` stays in the composer rather than sending the goal as ordinary chat.
+A registered worker survives a restart even before that message. A replacement can take
 over a work item without deleting the previous worker's chat.
 `BuildSendPromptAdditions` appends a bounded view of the plan to each send. `DescribeForPrompt` shows
 up to eight open items (the worker's own, or everyone's for the manager), blockers and work in

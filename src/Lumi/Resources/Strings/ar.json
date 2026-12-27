@@ -1410,6 +1410,7 @@
   "Composer_AutopilotUnavailable": "تعذّر على Copilot تفعيل التنفيذ التلقائي لهذه الرسالة.",
   "Factory_Title": "Factory",
   "Factory_Strategy": "حقّق هدفًا كبيرًا مع فريق من المحادثات",
+  "Factory_RequiresPause": "لاستخدام Factory، اختر نموذجًا يدعم الإيقاف المؤقت.",
   "Factory_Unavailable": "يبدأ Factory في محادثة خاصة به. افتح محادثة جديدة، أو استخدم محادثة رئيسية لا تدير Factory بعد.",
   "Factory_Goal": "الهدف",
   "Factory_Manager": "المدير",

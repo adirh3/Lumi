@@ -61,7 +61,7 @@ internal sealed partial class FactoryService : IDisposable
     /// <summary>A participant's work was cut off, or messages wait for it, and nothing is running to pick them up.</summary>
     public bool NeedsResume(Chat chat) =>
         chat is { IsPaused: false, IsRunning: false, IsSessionActive: false }
-        && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, CopilotSessionId.Length: > 0 } || chat.WaitingSends.Count > 0)
+        && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 } || chat.WaitingSends.Count > 0)
         && !_sessions.SnapshotSurfaces().Any(surface => surface.IsChatRuntimeActive(chat.Id));
 
     // A running manager handles interruptions itself. A phone can ask before the team has a page on the PC.
@@ -141,6 +141,8 @@ internal sealed partial class FactoryService : IDisposable
     {
         if (string.IsNullOrWhiteSpace(title))
             return "Give the worker a title.";
+        if (!string.IsNullOrWhiteSpace(model) && !_sessions.AgentRuntimes.ForModel(model.Trim()).Capabilities.CanPause)
+            return "Factory workers need a model that supports Pause. Choose another model or omit model to use the manager's.";
         // A title also names a participant in the team's tools.
         if (FindParticipant(manager, title) is not null)
             return $"\"{title.Trim()}\" is already on the team. Send it a message, or choose another title.";

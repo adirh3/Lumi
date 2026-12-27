@@ -1410,6 +1410,7 @@
   "Composer_AutopilotUnavailable": "Copilot 无法为此消息启用自动运行。",
   "Factory_Title": "Factory",
   "Factory_Strategy": "让一组聊天协作完成大目标",
+  "Factory_RequiresPause": "要使用 Factory，请选择支持暂停的模型。",
   "Factory_Unavailable": "Factory 在独立的聊天中启动。请打开新聊天，或使用尚未管理 Factory 的顶层聊天。",
   "Factory_Goal": "目标",
   "Factory_Manager": "负责人",

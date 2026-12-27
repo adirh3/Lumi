@@ -27,7 +27,7 @@ public partial class ChatViewModel
 
     /// <summary>Why the chosen agent can't take the message, shown over the composer.</summary>
     public string? AgentNotice => !AgentRuntimeRegistry.IsAgentModel(SelectedModel) ? null
-        : RuntimeBlockReason(CurrentChat, SelectedModel, DraftRunOptions);
+        : RuntimeBlockReason(CurrentChat, SelectedModel, RequestedDraftOptions);
 
     private bool HasAgentChoices(Chat? chat) => _agentRuntimes.Available.Count > 0
         || chat?.AgentRuntimeId is not null || AgentRuntimeRegistry.IsAgentModel(chat?.LastModelUsed);
@@ -175,6 +175,8 @@ public partial class ChatViewModel
         var capabilities = CapabilitiesFor(chat, model);
         if (!CanSandbox(chat, capabilities))
             return Loc.Get("AgentRuntime_Sandbox", owner.Name);
+        if (!capabilities.CanPause && RequiresTeamPause(chat, runOptions))
+            return Loc.Factory_RequiresPause;
         if (!capabilities.HasRunOptions && runOptions != ChatRunOptions.None || chat is { LocalApiKeyId: not null } && !CanServePrograms(capabilities, chat.ProjectId))
             return Loc.Get("AgentRuntime_Incompatible");
         return null;

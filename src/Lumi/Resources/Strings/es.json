@@ -1410,6 +1410,7 @@
   "Composer_AutopilotUnavailable": "Copilot no pudo activar el autopiloto para este mensaje.",
   "Factory_Title": "Factory",
   "Factory_Strategy": "Alcanza un gran objetivo con un equipo de chats",
+  "Factory_RequiresPause": "Para usar Factory, elige un modelo que permita pausar el trabajo.",
   "Factory_Unavailable": "Factory empieza en un chat propio. Abre un chat nuevo o usa uno principal que aún no gestione una Factory.",
   "Factory_Goal": "Objetivo",
   "Factory_Manager": "Responsable",

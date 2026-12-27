@@ -1160,10 +1160,11 @@ sub-chats.
 ### Factory
 
 For something too big for one reply, give Lumi the goal and let a team of chats work towards it for
-days or weeks. In a new chat, or any main chat, choose **+ → Strategy → Factory**, or type `/factory`
+days or weeks. In a new chat, or a main chat, choose **+ → Strategy → Factory**, or type `/factory`
 followed by the goal. In an existing chat, the conversation stays where it is and that chat becomes
 the manager. A chat manages one Factory. Come back to it for the next delivery, or start a separate
-chat for another Factory.
+chat for another Factory. The manager and workers need models that support **Pause** so you can
+hold the whole team at once. External agents that only support **Stop** can still run ordinary chats.
 
 Describe the outcome you want, not a list of tasks. Lumi looks at what is already there, asks about
 choices that matter and proposes what you would get, in order. It asks before starting work. Each

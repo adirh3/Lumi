@@ -1410,6 +1410,7 @@
   "Composer_AutopilotUnavailable": "Copilot はこのメッセージの自動実行を有効にできませんでした。",
   "Factory_Title": "Factory",
   "Factory_Strategy": "チャットのチームで大きな目標に取り組む",
+  "Factory_RequiresPause": "Factory を使うには、一時停止に対応したモデルを選んでください。",
   "Factory_Unavailable": "Factory は専用のチャットで始まります。新しいチャットを開くか、まだ Factory を管理していない親チャットを使ってください。",
   "Factory_Goal": "目標",
   "Factory_Manager": "統括",

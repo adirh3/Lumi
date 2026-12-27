@@ -124,6 +124,53 @@ public sealed class FactoryTests : IDisposable
 
     // ── The team ──
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AModelWithoutPauseCannotTakeAFactoryCommandOrAWorkersFirstTurn(bool worker) => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory("Matching");
+        using var env = new Env(manager, team);
+        var recorder = new AcpAgentTests.Recorder(new AgentCapabilities());
+        var agent = new AgentRuntime("local", "Local", recorder);
+        env.Sessions.AgentRuntimes.Connect(agent);
+        var vm = worker ? await env.Sessions.AcquireChatAsync(team[0]) : env.Sessions.AcquireDraft(null);
+        try
+        {
+            vm.SelectedModel = agent.Selection();
+            var draft = worker ? "Find duplicates" : "/factory Organize the photos";
+            vm.PromptText = draft;
+            await vm.SendMessageCommand.ExecuteAsync(null);
+
+            Assert.Null(recorder.Configuration);
+            Assert.Equal(draft, vm.PromptText);
+            Assert.Equal(Loc.Factory_RequiresPause, vm.AgentNotice);
+            Assert.Equal(ChatRunOptions.None, vm.DraftRunOptions);
+            if (worker)
+            {
+                var blocked = await Assert.ThrowsAsync<InvalidOperationException>(() => vm.SendExternalMessageAsync(
+                    team[0], "Find duplicates", RemoteChatSender.AuthorFor(manager.Title), modelOverride: agent.Selection(),
+                    senderChatId: manager.Id));
+                Assert.Equal(Loc.Factory_RequiresPause, blocked.Message);
+                Assert.Null(team[0].AgentRuntimeId);
+                Assert.Contains("supports Pause", await env.Factory.ManageTeamAsync(manager, "create", title: "Review", model: agent.Selection()));
+                Assert.Same(team[0], Assert.Single(env.Factory.Workers(manager)));
+            }
+            else
+            {
+                Assert.Null(vm.CurrentChat);
+                vm.PromptText = "Ordinary request";
+                Assert.Null(vm.AgentNotice);
+            }
+            vm.SelectedModel = "gpt-6-luna";
+            Assert.Null(vm.AgentNotice);
+        }
+        finally
+        {
+            env.Sessions.Release(vm);
+        }
+    });
+
     [Fact]
     public Task Prompt_PreservesConstraintsAndBlockedWorkWhenThePlanIsCrowded() => OnUiAsync(async () =>
     {

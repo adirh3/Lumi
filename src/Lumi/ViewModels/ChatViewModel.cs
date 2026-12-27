@@ -4056,7 +4056,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             if (jobRun?.Run is { } queuedRun)
                 NotifyJobRun(targetChat, queuedRun);
             // A background report from the old agent can start a steerable turn before this message is sent.
-            userMsg.RequiresFreshTurn = !service.Capabilities.HasModelQueue || AgentRuntimeRegistry.Moves(targetChat, modelRoute.SelectionToken);
+            userMsg.RequiresFreshTurn |= !service.Capabilities.HasModelQueue || AgentRuntimeRegistry.Moves(targetChat, modelRoute.SelectionToken);
             userMsg.SteerDelivery = MessageSteerState.Queued;
             if (ResolveQueuedViewModel(userMsg) is { } queuedViewModel)
                 queuedViewModel.SteerState = MessageSteerState.Queued;
@@ -4986,8 +4986,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
-        TakeFactoryCommand();
-        await SendMessageCore(PromptText, consumeComposerPrompt: true);
+        if (TryTakeFactoryCommand())
+            await SendMessageCore(PromptText, consumeComposerPrompt: true);
     }
 
     /// <summary>

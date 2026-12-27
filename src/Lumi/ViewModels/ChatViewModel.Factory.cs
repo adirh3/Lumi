@@ -31,6 +31,10 @@ public partial class ChatViewModel
         && (CurrentChat is null || CurrentChat is { ParentChatId: null, IsCompanion: false, LocalApiKeyId: null } chat
             && !_dataStore.IsFactoryManager(chat));
 
+    // Pause on a manager holds the whole team, including a worker whose first model the user picks.
+    private bool RequiresTeamPause(Chat? chat, ChatRunOptions options) =>
+        options == ChatRunOptions.Factory || chat is not null && _dataStore.IsFactoryWorker(chat);
+
     private void StartFactory(Chat chat, string goal)
     {
         _dataStore.SetFactory(chat, new FactoryState(goal));
@@ -47,8 +51,9 @@ public partial class ChatViewModel
         {
             RefreshFactory();
             RefreshComposerRunOptions();
+            OnPropertyChanged(nameof(AgentNotice));
         }
-        else if (!_sessionCache.ContainsKey(chat.Id))
+        else if (CachedSession(chat.Id) is null)
             return;
 
         InvalidateSessionConfiguration(chat);
@@ -132,16 +137,38 @@ public partial class ChatViewModel
         return true;
     }
 
-    /// <summary>"/factory build me an app" is the Factory option, and what follows it the goal.</summary>
-    private void TakeFactoryCommand()
-    {
-        const string command = "/factory";
-        if (PromptText?.TrimStart() is not { } draft || !draft.StartsWith(command, StringComparison.OrdinalIgnoreCase)
-            || draft.Length > command.Length && !char.IsWhiteSpace(draft[command.Length]))
-            return;
+    private const string FactoryCommand = "/factory";
 
+    private static bool IsFactoryCommand(string? text)
+    {
+        var draft = text.AsSpan().TrimStart();
+        return draft.StartsWith(FactoryCommand, StringComparison.OrdinalIgnoreCase)
+            && (draft.Length == FactoryCommand.Length || char.IsWhiteSpace(draft[FactoryCommand.Length]));
+    }
+
+    partial void OnPromptTextChanged(string? oldValue, string? newValue)
+    {
+        if (IsFactoryCommand(oldValue) != IsFactoryCommand(newValue))
+            OnPropertyChanged(nameof(AgentNotice));
+    }
+
+    private ChatRunOptions RequestedDraftOptions =>
+        !IsEditingMessage && IsFactoryCommand(PromptText) ? ChatRunOptions.Factory : DraftRunOptions;
+
+    private bool TryTakeFactoryCommand()
+    {
+        if (PromptText is not { } draft || !IsFactoryCommand(draft))
+            return true;
+
+        // A draft drops strategies its runtime can't use. Never turn an explicit command into a normal send.
+        if (RuntimeBlockReason(CurrentChat, SelectedModel, ChatRunOptions.Factory) is { } reason)
+        {
+            StatusText = reason;
+            return false;
+        }
         SetDraftRunOptions(ChatRunOptions.Factory);
-        PromptText = draft[command.Length..].TrimStart();
+        PromptText = draft.TrimStart()[FactoryCommand.Length..].TrimStart();
+        return true;
     }
 
     /// <summary>What the team queued for a chat whose work is cancelled no longer applies.</summary>
