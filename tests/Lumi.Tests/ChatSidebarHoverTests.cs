@@ -190,6 +190,13 @@ public sealed class ChatSidebarHoverTests
                 Assert.Same(activeChat, vm.ChatVM.CurrentChat);
                 Assert.True(window.FindControl<Button>("SidebarNewChatButton")!.Focus(NavigationMethod.Tab));
                 await WaitFor(() => !preview.IsOpen);
+
+                vm.SelectChat(unanswered, false, true);
+                Assert.True(RowFor(answered).Focus(NavigationMethod.Tab));
+                await Task.Delay(650);
+                Assert.False(preview.IsOpen);
+                Assert.Same(activeChat, vm.ChatVM.CurrentChat);
+                vm.CancelChatSelectionCommand.Execute(null);
             }
             finally
             {

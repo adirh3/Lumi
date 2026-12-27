@@ -11,6 +11,15 @@ namespace Lumi.Views.Controls;
 /// </summary>
 public sealed partial class ChatRowContent : Panel
 {
+    public static readonly StyledProperty<bool> IsSelectingProperty =
+        AvaloniaProperty.Register<ChatRowContent, bool>(nameof(IsSelecting));
+
+    public static readonly StyledProperty<bool> IsBatchSelectedProperty =
+        AvaloniaProperty.Register<ChatRowContent, bool>(nameof(IsBatchSelected));
+
+    public bool IsSelecting { get => GetValue(IsSelectingProperty); set => SetValue(IsSelectingProperty, value); }
+    public bool IsBatchSelected { get => GetValue(IsBatchSelectedProperty); set => SetValue(IsBatchSelectedProperty, value); }
+
     public static readonly StyledProperty<ICommand?> PinCommandProperty =
         AvaloniaProperty.Register<ChatRowContent, ICommand?>(nameof(PinCommand));
 

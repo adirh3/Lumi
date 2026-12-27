@@ -71,5 +71,6 @@ public sealed partial class ChatGroups : ItemsControl
         }
         if (RowHint is { } hint)
             AutomationProperties.SetHelpText(e.Container, hint);
+        ListAttached?.Invoke();
     }
 }

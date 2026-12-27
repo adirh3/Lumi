@@ -38,14 +38,21 @@ public partial class MainViewModel
         // Like the sidebar's grouping, archiving keeps a parent and its sub-chats together.
         var root = _dataStore.FindChat(chat.ParentChatId) ?? chat;
         var archived = !root.IsArchived;
-        foreach (var member in _dataStore.GetSubChats(root.Id).Prepend(root))
-        {
-            member.IsArchived = archived;
-            _dataStore.MarkChatChanged(member);
-        }
+        SetChatFamilyArchived(root, archived);
         RefreshChatList();
         ProjectsVM.RefreshSelectedProjectChats();
         await _dataStore.SaveAsync();
+    }
+
+    private void SetChatFamilyArchived(Chat root, bool archived, System.Collections.Generic.IEnumerable<Chat>? children = null)
+    {
+        foreach (var member in (children ?? _dataStore.GetSubChats(root.Id)).Prepend(root))
+        {
+            if (archived)
+                member.IsPinned = false;
+            member.IsArchived = archived;
+            _dataStore.MarkChatChanged(member);
+        }
     }
 
     private void RevealArchivedChat(Chat chat)

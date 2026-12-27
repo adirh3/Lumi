@@ -638,9 +638,17 @@ window-wide default. Chip and selection fills still provide contrast independent
 - **Archive chats.** Right-click a chat or open its title menu and choose **Archive**.
   It moves with its parent and sub-chats into **Archived**, below the active chats.
   This section starts collapsed and follows the same project, tag and status filters.
-  Choose **Unarchive** to bring the family back, preserving its pins and history.
+  Archiving also unpins the family. Choose **Unarchive** to bring it back with its
+  history intact; it stays unpinned until you pin it again.
   Archived chats remain searchable and their running sessions and jobs continue.
   Opening an archived search result expands the section without unarchiving it.
+- **Select several desktop chats.** Use **Select chats** above the chat list, Ctrl-click
+  (Cmd-click on macOS) to toggle chats, or Shift-click to select a range across headings.
+  Selection never opens their conversations. The selection bar offers Archive, Unarchive,
+  and More actions for Pin, Unpin, Move to Project and Tag. **Select all matching** includes
+  offscreen matches in the current project, tag and status filters; expand Archived first
+  to include archived matches. Archive and pin act on whole families; moving a parent
+  includes its sub-chats, while tagging affects only the selected chats. Escape cancels.
 - **Chat tags** are colored tag icons with a name. In Comfortable, narrowing the list to a project
   hides the repeated project name but keeps the tag. Right-click a chat and choose **Tag** to apply or remove a tag,
   or **Tag → Manage tags** to edit your tags. Each chat can have one tag.

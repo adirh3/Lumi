@@ -56,6 +56,8 @@ public partial class MainWindow
 
     private void OnChatListHoverMoved(object? sender, PointerEventArgs e)
     {
+        if (DataContext is MainViewModel { IsSelectingChats: true })
+            return;
         if (ProjectSwitchRevealHost.IsOpen || UnreadRevealHost.IsVisible
             || e.Pointer.Type != PointerType.Mouse || e.Source is not Visual source)
             return;
@@ -100,13 +102,14 @@ public partial class MainWindow
     {
         if (e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional)
             || e.Source is not ListBoxItem { DataContext: Chat chat } row
-            || DataContext is not MainViewModel { IsCompactDensity: true } vm)
+            || DataContext is not MainViewModel { IsCompactDensity: true, IsSelectingChats: false } vm)
             return;
 
         // Let BringIntoView finish before starting the same preview a resting pointer gets.
         Dispatcher.UIThread.Post(() =>
         {
-            if (row.IsFocused && row.DataContext == chat && !ProjectSwitchRevealHost.IsOpen && !vm.IsUnreadPanelOpen)
+            if (!vm.IsSelectingChats && row.IsFocused && row.DataContext == chat
+                && !ProjectSwitchRevealHost.IsOpen && !vm.IsUnreadPanelOpen)
             {
                 BeginChatHover(vm, row, chat, delay: true);
                 row.LostFocus += OnChatListHoverExited;
@@ -116,6 +119,8 @@ public partial class MainWindow
 
     private void BeginChatHover(MainViewModel vm, ListBoxItem row, Chat chat, bool delay)
     {
+        if (vm.IsSelectingChats)
+            return;
         DismissChatHoverPreview();
         _chatHoverRow = row;
         _chatHoverChat = chat;
@@ -171,6 +176,8 @@ public partial class MainWindow
         {
             if (delay)
                 await Task.Delay(ChatHoverOpenDelay, token);
+            if (vm.IsSelectingChats)
+                return;
             reply = await vm.DataStore.ReadLatestChatReplyAsync(chat, token);
             if (chat.ListState is ChatListState.Working or ChatListState.NeedsYouNow)
                 prompt = await vm.DataStore.ReadLastChatMessageAsync(chat, "user", withText: true, token);

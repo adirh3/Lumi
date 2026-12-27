@@ -124,7 +124,8 @@
     <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
   </Style>
   <Style Selector="ListBox.chat-list ListBoxItem:selected /template/ Border#LayoutRoot,
-                   ListBox.chat-list ListBoxItem:selected:pointerover /template/ Border#LayoutRoot">
+                   ListBox.chat-list ListBoxItem:selected:pointerover /template/ Border#LayoutRoot,
+                   ListBox.chat-list ListBoxItem.bulk-selected /template/ Border#LayoutRoot">
     <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
   </Style>
   <Style Selector="ListBox.chat-list ListBoxItem">
@@ -288,7 +289,8 @@
   </Style>
   <Style Selector="ListBoxItem:not(:pointerover):not(:focus-within) Button.row-pin:not(.pinned),
 
-                   lc|ChatRowContent Button.row-pin.sub-chat">
+                   lc|ChatRowContent Button.row-pin.sub-chat,
+                   lc|ChatRowContent[IsSelecting=True] Button.row-pin">
     <Setter Property="IsVisible" Value="False" />
   </Style>
   <Style Selector="lc|ChatRowContent Button.row-pin.pinned">
