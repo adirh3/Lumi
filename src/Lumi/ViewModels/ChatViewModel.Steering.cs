@@ -206,7 +206,7 @@ public partial class ChatViewModel
             ApplyMessageAttachments(sendOptions, attachments, userMsg.Comments);
 
             // SendAsync confirms queue acceptance; the event stream confirms actual consumption.
-            await AcquireByokRateSlotAsync(activeChat, token);
+            await AcquireByokRateSlotAsync(activeChat, token, queuedMessage);
 
             // Stop or session setup may have changed ownership while skills/rate limiting were awaited.
             // Revalidate session readiness and running-turn provider after the rate-limit await: a
@@ -447,7 +447,7 @@ public partial class ChatViewModel
         // The message has already been inserted into the transcript and owns the consumed attachment
         // payload. Passing it as `existing` preserves that instance and restores it to the queue front.
         QueueBusySendPrompt(chatId, prompt, userMessage);
-        if (CurrentChat is { } chat && chat.Id == chatId && CanStartTurnOnReadySession(chat))
+        if (CurrentChat is { } chat && chat.Id == chatId && CanStartTurnOnReadySession(chat, AcceptedTurnModel(chat, userMessage)))
             ScheduleQueuedBusySendDrain(chatId);
     }
 

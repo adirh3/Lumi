@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lumi.Localization;
 using Microsoft.Copilot;
-using Microsoft.Copilot.Rpc;
 
 namespace Lumi.Services.Acp;
 
@@ -66,8 +65,7 @@ internal static class AntigravityCli
     private static AcpLaunch PrepareLaunch(string home, SessionOptionsBase options, bool ask)
     {
         if (options.WorkingDirectory is { Length: > 0 } folder)
-            CheckWorkspaceConfiguration(folder, allowHooks: options.EnableConfigDiscovery == true
-                && options.Permissions.Mode == PermissionMode.AllowAll);
+            CheckWorkspaceConfiguration(folder);
         if (options.EnableConfigDiscovery == true)
         {
             var profile = DataStore.UsesIsolatedProfile ? DataStore.AppDirectory : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -83,7 +81,7 @@ internal static class AntigravityCli
     }
 
     // agy can start workspace hooks and even disabled servers before the first permission request.
-    private static void CheckWorkspaceConfiguration(string folder, bool allowHooks)
+    private static void CheckWorkspaceConfiguration(string folder)
     {
         var current = new DirectoryInfo(Path.TrimEndingDirectorySeparator(folder));
         var root = GitService.FindRepoRoot(current.FullName) ?? current.FullName;
@@ -131,7 +129,8 @@ internal static class AntigravityCli
         void CheckDefinitions(string directory)
         {
             var hooks = Path.Combine(directory, "hooks.json");
-            if (!allowHooks && Read(hooks) is { Count: > 0 })
+            // Even Full access honors Never and Always ask rules, which agy's hooks don't consult.
+            if (Read(hooks) is { Count: > 0 })
                 throw Conflict(hooks);
             CheckServers(Path.Combine(directory, "mcp_config.json"));
         }
@@ -155,10 +154,8 @@ internal static class AntigravityCli
 
         NotSupportedException Conflict(string file, Exception? inner = null)
         {
-            var relative = Path.GetRelativePath(root, file);
-            return new(Path.GetFileName(file) == "hooks.json"
-                ? $"{relative}: {Loc.Get("Approval_PolicyNotApplied")}"
-                : Loc.Get("AgentRuntime_GeminiConnectors", relative), inner);
+            var key = Path.GetFileName(file) == "hooks.json" ? "AgentRuntime_GeminiHooks" : "AgentRuntime_GeminiConnectors";
+            return new(Loc.Get(key, Path.GetRelativePath(root, file)), inner);
         }
     }
 

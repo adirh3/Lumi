@@ -1,6 +1,7 @@
 {
   "AgentRuntime_Incompatible": "此智能体不支持该操作。",
   "AgentRuntime_GeminiConnectors": "Gemini 可能会从 {0} 启动你未在 Lumi 中选择的连接器。请改用其他文件夹，或与其他智能体开始新对话。",
+  "AgentRuntime_GeminiHooks": "Gemini 可能会在不检查你的审批规则的情况下运行 {0} 中的脚本。请改用其他文件夹，或与其他智能体开始新对话。",
   "AgentRuntime_Locked": "请新建聊天以切换智能体运行环境。",
   "AgentRuntime_Sandbox": "{0} 无法在此聊天的沙箱中运行。请为此聊天或其项目关闭沙箱，或选择其他模型。",
   "AgentRuntime_Stopped": "{0} 意外停止。请重新发送消息以继续。",

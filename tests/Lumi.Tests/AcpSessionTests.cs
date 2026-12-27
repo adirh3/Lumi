@@ -1054,7 +1054,10 @@ public sealed class AcpSessionTests
         Assert.Contains("hooks.json", error.Message);
         options.EnableConfigDiscovery = true;
         Assert.Throws<NotSupportedException>(() => service.PrepareLaunch!(options, true));
+        // Full access still honors Never and Always ask rules, and the mode can change after launch.
         options.Permissions.Mode = PermissionMode.AllowAll;
+        Assert.Throws<NotSupportedException>(() => service.PrepareLaunch!(options, true));
+        DataStore.WriteAllTextAtomic(hooks, "{}");
         service.PrepareLaunch!(options, true);
     }
 

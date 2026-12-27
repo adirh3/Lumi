@@ -696,6 +696,33 @@ public sealed class AcpAgentTests
     });
 
     [SkippableFact]
+    public Task SteeringAnAcceptedAgentMessageDoesNotSpendTheNextModelsRateLimit() => WithPeerAsync(async (vm, data) =>
+    {
+        var chat = new Chat { IsCompanion = true, LastModelUsed = "agent:local:flash" };
+        data.Chats.Add(chat);
+        data.Settings.MyLumi = new() { Enabled = true, ChatId = chat.Id };
+        var endpoint = new ByokEndpoint { Name = "Private", ProviderType = "openai", BaseUrl = "https://private.example/v1",
+            WireApi = "completions", ApiKeyMode = ByokApiKeyMode.None };
+        var model = new ByokModel { EndpointId = endpoint.Id, ModelId = "local", DisplayName = "Local", MaxRequestsPerMinute = 1 };
+        data.Settings.ByokEndpoints.Add(endpoint);
+        data.Settings.ByokModels.Add(model);
+        await vm.LoadChatAsync(chat);
+
+        Task? queued = null;
+        await vm.SendExternalMessageAsync(chat, "js{await sleep(300); say('First')}js", "Phone", onAccepted: () =>
+        {
+            vm.PromptText = "Follow-up";
+            queued = vm.SendMessageCommand.ExecuteAsync(null);
+            TalkOn(vm, chat, ByokConfigHelper.BuildModelToken(model));
+        });
+        await queued!;
+        await SettleAsync(vm);
+        Assert.Contains("Follow-up", chat.Messages.Last().Content);
+        Assert.Equal(ByokConfigHelper.BuildModelToken(model), vm.ResolveSelectedModelForChat(chat));
+        Assert.False(TestCopilot.Shared.ByokRateLimiter.IsRateLimited(model.Id));
+    });
+
+    [SkippableFact]
     public Task MyLumiKeepsAnAcceptedSendWhenTheNextAgentChangesDuringStartup() => WithMyLumiAsync(async (vm, companion) =>
     {
         companion.RuntimeCanPause = true; // The previous Copilot session is gone.

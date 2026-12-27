@@ -1,6 +1,7 @@
 {
   "AgentRuntime_Incompatible": "Este agente não oferece suporte a isso.",
   "AgentRuntime_GeminiConnectors": "O Gemini pode iniciar, a partir de {0}, conectores que você não selecionou no Lumi. Use outra pasta ou inicie uma nova conversa com outro agente.",
+  "AgentRuntime_GeminiHooks": "O Gemini pode executar scripts de {0} sem verificar suas regras de aprovação. Use outra pasta ou inicie uma nova conversa com outro agente.",
   "AgentRuntime_Locked": "Inicie uma nova conversa para mudar o ambiente de execução do agente.",
   "AgentRuntime_Sandbox": "{0} não pode ser executado no sandbox desta conversa. Desative o sandbox para esta conversa ou seu projeto, ou escolha outro modelo.",
   "AgentRuntime_Stopped": "{0} parou inesperadamente. Envie sua mensagem novamente para continuar.",

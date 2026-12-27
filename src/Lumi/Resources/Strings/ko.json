@@ -1,6 +1,7 @@
 {
   "AgentRuntime_Incompatible": "이 에이전트에서는 지원하지 않아요.",
   "AgentRuntime_GeminiConnectors": "Gemini는 {0}을 통해 Lumi에서 선택하지 않은 커넥터를 시작할 수 있어요. 다른 폴더를 사용하거나 다른 에이전트와 새 채팅을 시작하세요.",
+  "AgentRuntime_GeminiHooks": "Gemini는 승인 규칙을 확인하지 않고 {0}의 스크립트를 실행할 수 있어요. 다른 폴더를 사용하거나 다른 에이전트와 새 채팅을 시작하세요.",
   "AgentRuntime_Locked": "에이전트 실행 환경을 변경하려면 새 채팅을 시작하세요.",
   "AgentRuntime_Sandbox": "{0}은(는) 이 채팅의 샌드박스에서 실행할 수 없어요. 이 채팅이나 프로젝트의 샌드박스를 끄거나 다른 모델을 선택하세요.",
   "AgentRuntime_Stopped": "{0}이(가) 예기치 않게 중지됐어요. 계속하려면 메시지를 다시 보내세요.",

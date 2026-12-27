@@ -1,6 +1,7 @@
 {
   "AgentRuntime_Incompatible": "Cet agent ne prend pas cela en charge.",
   "AgentRuntime_GeminiConnectors": "Gemini peut démarrer depuis {0} des connecteurs que vous n’avez pas sélectionnés dans Lumi. Utilisez un autre dossier ou démarrez une nouvelle discussion avec un autre agent.",
+  "AgentRuntime_GeminiHooks": "Gemini peut exécuter des scripts depuis {0} sans vérifier vos règles d’approbation. Utilisez un autre dossier ou démarrez une nouvelle discussion avec un autre agent.",
   "AgentRuntime_Locked": "Ouvrez une nouvelle discussion pour changer d’environnement d’exécution de l’agent.",
   "AgentRuntime_Sandbox": "{0} ne peut pas fonctionner dans le bac à sable de cette discussion. Désactivez le bac à sable pour cette discussion ou son projet, ou choisissez un autre modèle.",
   "AgentRuntime_Stopped": "{0} s’est arrêté de manière inattendue. Renvoyez votre message pour continuer.",

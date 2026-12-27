@@ -338,11 +338,11 @@ without discovery use a separate `plain` home. In isolated profiles `.gemini`
 and Claude's `claude` folder are under `DataStore.AppDirectory`.
 The hooks Lumi keeps in that home turn away the CLI's own sub-agents, timers and
 questions, and point the model to Lumi's `task`, `manage_jobs` and `ask_question`. A
-project's own `.agents/hooks.json` runs without asking Lumi, so workspace hooks
-require both Full access and configuration discovery. Programmatic chats never
-enable discovery. Antigravity adds workspace connectors to those passed over ACP,
-and even a disabled server can start during discovery. `CheckWorkspaceConfiguration` refuses to
-start it with workspace server definitions, including native `mcp_config.json` and
+project's own `.agents/hooks.json` runs without asking Lumi, even before the
+chat's rules can be installed. Antigravity also adds workspace connectors to those
+passed over ACP, and even a disabled server can start during discovery.
+`CheckWorkspaceConfiguration` refuses to start it with workspace hooks or
+server definitions, including native `mcp_config.json` and
 portable Agent Plugins `mcp.json` in bundled plugins, or
 with a workspace `plugins.json` importing plugins that only the CLI can resolve.
 The home also has a folder per connector name, where the model looks up its
