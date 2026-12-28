@@ -1115,6 +1115,23 @@ Do not resubmit unchanged hints: this backend resets an already active hint to
 `None` when it is requested again.
 The native browser fixture checks the actual macOS window material through its
 main-window, scaling and detached-window phases.
+
+In full screen nothing is behind the window, so macOS replaces that vibrancy with
+one flat colour from the wallpaper. `MacFullScreenGlass` puts the wallpaper itself
+inside the window, where that part of it is on the screen, under the same material,
+so going full screen looks like stretching the window. The small window is left to
+macOS: the glass is made ahead, stays hidden, shows with the resize that starts the
+zoom, and fades out when AppKit says the zoom back is over. Of a wallpaper that
+follows the appearance it takes the first picture in Light and the last in Dark.
+It never reads one from a place macOS asks about first, such as Desktop or iCloud
+Drive (`WindowMaterials.CanReadWallpaper`); macOS's flat colour stays then. It also
+stays for wallpapers macOS doesn't name, such as moving ones, albums and colours:
+macOS gives the path of its default picture for them, so that one is used only when
+the user's wallpaper settings say it is theirs (`WindowMaterials.IsDefaultWallpaper`).
+A window's capture of itself shows this glass but not the small window's, which
+comes out as plain gray, so judge the small window on the screen. Both turn opaque
+gray while the window is inactive, so activate it before comparing them.
+
 Solid remains opaque. Check the actual transparency level and composited screen
 pixels, not only the requested hint or an Avalonia-rendered screenshot; macOS
 accessibility settings can also suppress the native effect.
