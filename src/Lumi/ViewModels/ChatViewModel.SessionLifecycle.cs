@@ -12,6 +12,7 @@ using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.MyLumi;
 
 using ChatMessage = Lumi.Models.ChatMessage;
 
@@ -1177,7 +1178,7 @@ public partial class ChatViewModel
             runtime.KeptDetachedShellIds.UnionWith(agent.KeptCommandIds);
             MarkAssistantIdle(runtime);
             if (wasBusy)
-                DecideActivityAtReady(chat);
+                DecideJobRunAtIdle(chat, assistantOnly: true);
             if (updateDisplayed)
             {
                 _transcriptBuilder.AppendModelLabel(turnModelId);
@@ -1201,15 +1202,16 @@ public partial class ChatViewModel
 
         void AnnounceReply(bool aborted, bool stoppedByUser)
         {
-            var request = chat.Messages.FindLast(static message => message.Role == "user");
-            if (request?.ReplyToSender == true)
+            if (runtime.ReplyToSenderOnly)
             {
                 runtime.PendingReplyAttention = null;
                 return;
             }
 
             // An internal turn or companion message may have nothing to say.
-            if ((chat.IsCompanion || request?.Activity is not null) && !stoppedByUser && LatestAnswerText(chat) is null)
+            var answer = LatestAnswerText(chat);
+            if ((chat.IsCompanion || runtime.BackgroundTurn?.Wake.Activity is not null)
+                && !stoppedByUser && CompanionText.IsSilence(answer))
             {
                 runtime.PendingReplyAttention = null;
                 QueueAutonomousMemoryCheckpoint(chat);
@@ -1217,7 +1219,7 @@ public partial class ChatViewModel
             }
 
             chat.ReplyAwaitsInput = !aborted && !stoppedByUser
-                && InteractiveResponseState.FindInputTitle(LatestAnswerText(chat)) is not null;
+                && InteractiveResponseState.FindInputTitle(answer) is not null;
 
             var hasBackgroundWork = runtime.HasPendingBackgroundWork
                 || Volatile.Read(ref runtime.ActiveSubagentExecutionDepth) > 0
@@ -1235,7 +1237,7 @@ public partial class ChatViewModel
                 runtime.PendingReplyAttention = new ChatAttention(
                     chat.Id,
                     ChatAttentionKind.Reply,
-                    LatestAnswerText(chat) ?? "");
+                    answer ?? "");
                 // A background input can follow before session.idle. It isn't a reply the user is waiting for.
                 if (ChatQueue.OnlyActivities(chat))
                 {
@@ -1644,6 +1646,11 @@ public partial class ChatViewModel
 
                     if (toolStatus == "InProgress")
                         toolMsg.MarkToolStarted(toolStartedAt);
+
+                    // A message sent while working is already news, even if the final answer is NO_REPLY.
+                    if (toolMsg.ToolName == CompanionText.SendMessageTool && ChatRunVisibility.ReachesUser(toolMsg)
+                        && CurrentJobRun(chat) is { Wake.Activity: not null } update)
+                        NotifyJobRun(chat, update, evenIfQuiet: true);
 
                     if (shouldSaveCachedFailureOutput)
                         QueueSaveChat(chat, saveIndex: false);

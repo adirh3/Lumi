@@ -226,18 +226,12 @@ public partial class ChatViewModel
             {
                 if (CurrentChat?.Id != chatId)
                 {
-                    SetPendingSteerState(messageViewModel, MessageSteerState.Failed);
+                    SetPendingSteerState(chatId, messageViewModel, MessageSteerState.Failed);
                     return SteerResult.Failed;
                 }
                 RequeueMaterializedSteer(chatId, prompt, userMsg, messageViewModel);
                 return SteerResult.Queued;
             }
-
-            // A steer joins the current reply. Another chat cannot take that reply away from the user.
-            if (userMsg.ReplyToSender && IsAssistantBusy(chatId)
-                && activeChat.Messages.FindLast(message => message != userMsg && message.Role == "user"
-                    && message.SteerDelivery is not (MessageSteerState.Queued or MessageSteerState.Failed)) is { ReplyToSender: false })
-                userMsg.ReplyToSender = false;
 
             // Register only at submission: an idle/turn-end event during preparation can't confirm
             // an unsent steer, but a consumption event from SendAsync must find it.
@@ -250,7 +244,7 @@ public partial class ChatViewModel
         catch (Exception ex)
         {
             UnregisterPendingSteer(chatId, messageViewModel);
-            SetPendingSteerState(messageViewModel, MessageSteerState.Failed);
+            SetPendingSteerState(chatId, messageViewModel, MessageSteerState.Failed);
 
             Debug.WriteLine($"[Steer] Immediate send failed for chat {chatId}: {ex.Message}");
             return SteerResult.Failed;
@@ -449,7 +443,7 @@ public partial class ChatViewModel
         ChatMessageViewModel messageViewModel)
     {
         UnregisterPendingSteer(chatId, messageViewModel);
-        SetPendingSteerState(messageViewModel, MessageSteerState.Queued);
+        SetPendingSteerState(chatId, messageViewModel, MessageSteerState.Queued);
         messageViewModel.CanSendNowWhenQueued = true;
 
         // The message has already been inserted into the transcript and owns the consumed attachment
@@ -554,7 +548,7 @@ public partial class ChatViewModel
         if (pendingMessages.Count == 0)
             _pendingSteerConfirmations.Remove(chatId);
 
-        SetPendingSteerState(message, MessageSteerState.Steered);
+        SetPendingSteerState(chatId, message, MessageSteerState.Steered);
     }
 
     private void ResolvePendingSteersAsDelivered(Guid chatId)
@@ -569,14 +563,17 @@ public partial class ChatViewModel
             return;
 
         foreach (var message in pendingMessages)
-            SetPendingSteerState(message, resolvedState);
+            SetPendingSteerState(chatId, message, resolvedState);
     }
 
-    private void SetPendingSteerState(ChatMessageViewModel pending, MessageSteerState state)
+    private void SetPendingSteerState(Guid chatId, ChatMessageViewModel pending, MessageSteerState state)
     {
         var message = ResolveQueuedViewModel(pending.Message) ?? pending;
-        if (message.SteerState == MessageSteerState.Steering)
-            message.SteerState = state;
+        if (message.SteerState != MessageSteerState.Steering)
+            return;
+        message.SteerState = state;
+        if (state == MessageSteerState.Steered && _runtimeStates.TryGetValue(chatId, out var runtime))
+            runtime.IncludeSteer(message.Message);
     }
 
     private static bool CanSteerImmediately(ChatRuntimeState runtime)

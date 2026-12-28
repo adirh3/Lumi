@@ -133,8 +133,9 @@ internal sealed class ChatRuntimeState
     /// <summary>True while "Switch now" interrupts the running step to continue it on the picked model.</summary>
     public bool IsSwitchingModel { get; set; }
 
-    /// <summary>True while reconnecting or restoring a paused or interrupted chat before the resumed turn starts.</summary>
-    public bool IsResuming { get; set; }
+    /// <summary>Cancels a reconnect or restore before the resumed turn has its own cancellation source.</summary>
+    public CancellationTokenSource? ResumeSetup { get; set; }
+    public bool IsResuming => ResumeSetup is not null;
 
     public int ActiveToolCount { get; set; }
 
@@ -169,6 +170,12 @@ internal sealed class ChatRuntimeState
     public long PendingTurnSequence { get; set; }
 
     public long LifecycleTurnSequence { get; set; }
+
+    // Once the user participates, a later steer from another chat can't take their answer away.
+    public bool ReplyToSenderOnly { get; private set; }
+
+    public void BeginReply(ChatMessage? input) => ReplyToSenderOnly = input?.ReplyToSender == true;
+    public void IncludeSteer(ChatMessage input) => ReplyToSenderOnly &= input.ReplyToSender;
 
     public Services.LocalApi.LocalChatTurn? LocalTurn { get; set; }
 

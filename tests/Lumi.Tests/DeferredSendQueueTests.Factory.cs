@@ -543,20 +543,42 @@ public sealed partial class DeferredSendQueueTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("Reading what Matching found", Assert.Single(team.Lead.Items<ChatActivityItem>()).Label);
 
-        worker.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "How is it going?" });
-        worker.BeginTurn();
+        worker.Host.ViewModel.PromptText = "How is it going?";
+        await worker.Host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+        await worker.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
         if (managerSteers)
         {
             worker.StartAnswering("progress");
             Dispatcher.UIThread.RunJobs();
             Assert.Contains("Submitted steering", await team.Factory.ManageTeamAsync(
                 team.Lead.Chat, "steer", "Matching", message: "Leave the originals alone."));
+            Assert.True(worker.Chat.Messages.Last(message => message.Role == "user").ReplyToSender);
         }
         worker.Answer("Almost done.");
 
         Assert.Equal(["Almost done."], worker.Replies);
         Assert.True(worker.Chat.HasUnreadMessages);
     });
+
+    [Fact]
+    public Task FactoryWorker_TheUserJoiningAnAssignmentGetsTheReplyEvenAfterAnotherSteer() =>
+        WithFactoryAsync(["Matching"], async team =>
+        {
+            var worker = await team.OpenAsync("Matching");
+            await team.Factory.ManageTeamAsync(team.Lead.Chat, "queue", "Matching", message: "Find copies");
+            await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+            worker.StartAnswering("assignment");
+            Dispatcher.UIThread.RunJobs();
+
+            worker.Host.ViewModel.PromptText = "Where are they?";
+            await worker.Host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+            Assert.Contains("Submitted steering", await team.Factory.ManageTeamAsync(
+                team.Lead.Chat, "steer", "Matching", message: "Don't delete anything."));
+            worker.Answer("They're in the archive.");
+
+            Assert.Equal(["They're in the archive."], worker.Replies);
+            Assert.True(worker.Chat.HasUnreadMessages);
+        });
 
     [Theory]
     [InlineData(true)]

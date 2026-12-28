@@ -43,12 +43,10 @@ public partial class ChatViewModel
     }
 
     /// <summary>Starts an internal turn, or continues one without hiding anything already shown.</summary>
-    private void BeginChatActivity(Chat chat, ChatRuntimeState runtime)
+    private void BeginChatActivity(Chat chat, ChatRuntimeState runtime, ChatMessage? wake)
     {
-        if (chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend)
-            is not { Activity: { } activity } wake)
+        if (wake?.Activity is not { } activity)
             return;
-
         var outcome = activity.Outcome == JobRunOutcomes.Notified ? JobRunOutcomes.Notified : JobRunOutcomes.Pending;
         wake.Activity = activity with { Outcome = outcome };
         var run = StartBackgroundTurn(chat, wake);
@@ -226,33 +224,20 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// Decides the chat's job run when its session goes idle: quiet if the agent reported nothing new,
-    /// otherwise news.
+    /// Inbox updates settle at assistant idle, before a queued send can start. Jobs wait for session
+    /// idle and their explicit outcome. Further background work can still bring news about an update.
     /// </summary>
-    private void DecideJobRunAtIdle(Chat chat)
+    private void DecideJobRunAtIdle(Chat chat, bool assistantOnly = false)
     {
-        if (CurrentJobRun(chat) is not { Outcome: JobRunOutcomes.Pending } run)
+        if (CurrentJobRun(chat) is not { } run)
             return;
-
-        if (HasNews(chat, run))
-            NotifyJobRun(chat, run);
-        else
-            QuietJobRun(chat, run);
-    }
-
-    /// <summary>
-    /// An activity is decided once Lumi is ready again, before the next one takes its turn, and again if work it left
-    /// in the background brings news. Its layout then settles too: words that came with more work belong to that work.
-    /// </summary>
-    private void DecideActivityAtReady(Chat chat)
-    {
-        if (CurrentJobRun(chat) is not { Wake.Activity: not null } run)
+        if (assistantOnly ? run.Wake.Activity is null : run.Outcome != JobRunOutcomes.Pending)
             return;
 
         if (run.Outcome == JobRunOutcomes.Notified)
             RefreshJobRunLayout(chat);
         else if (HasNews(chat, run))
-            NotifyJobRun(chat, run, evenIfQuiet: true);
+            NotifyJobRun(chat, run, evenIfQuiet: assistantOnly);
         else if (run.Outcome == JobRunOutcomes.Pending)
             QuietJobRun(chat, run);
     }

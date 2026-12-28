@@ -1782,13 +1782,16 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         PublishChatLifecycleEvent(chat, eventType, detail);
     }
 
-    internal void BeginChatLifecycleTurn(Chat chat)
+    internal void BeginChatLifecycleTurn(Chat chat, ChatMessage? input = null)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
         runtime.LocalTurn?.Finish(cancelled: true);
         lock (runtime)
             runtime.LifecycleTurnSequence++;
-        BeginChatActivity(chat, runtime);
+        input ??= chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend
+            && message.SteerDelivery is not (MessageSteerState.Queued or MessageSteerState.Failed));
+        runtime.BeginReply(input);
+        BeginChatActivity(chat, runtime, input);
     }
 
 
@@ -4125,7 +4128,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 needsSessionSetup = true;
 
             targetChat.RuntimeCanPause = service.Capabilities.CanPause;
-            BeginChatLifecycleTurn(targetChat);
+            BeginChatLifecycleTurn(targetChat, userMsg);
             if (jobRun?.Run is { } startedRun)
                 startedRun.TurnSequence = runtime.LifecycleTurnSequence;
             BeginInteractionReceiptTurn(runtime, userMsg);
@@ -5377,7 +5380,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             UserMessageSent?.Invoke();
         }
 
-        BeginChatLifecycleTurn(targetChat);
+        BeginChatLifecycleTurn(targetChat, userMsg);
         if (_agentRuntimes.Available.Count > 0 && userMsg is not null && targetChat.Messages.Count == 1)
             RebuildModelOptions();
         BeginInteractionReceiptTurn(GetOrCreateRuntimeState(targetChat.Id), userMsg);
@@ -7802,7 +7805,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var resendChat = targetChat;
         var resendRuntime = GetOrCreateRuntimeState(resendChat.Id);
         resendChat.Messages.Add(newUserMsg);
-        BeginChatLifecycleTurn(resendChat);
+        BeginChatLifecycleTurn(resendChat, newUserMsg);
         long resendTurn;
         lock (resendRuntime)
             resendTurn = resendRuntime.LifecycleTurnSequence;

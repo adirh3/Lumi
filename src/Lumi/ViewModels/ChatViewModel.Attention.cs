@@ -130,7 +130,7 @@ public partial class ChatViewModel
             }
             if (message.Role == "assistant"
                 && message.IsProgress != true
-                && !Services.MyLumi.CompanionText.IsSilence(message.Content))
+                && !string.IsNullOrWhiteSpace(message.Content))
             {
                 return message.Content;
             }

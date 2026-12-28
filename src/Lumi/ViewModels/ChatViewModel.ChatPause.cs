@@ -274,7 +274,9 @@ public partial class ChatViewModel : IContinuation
         if (runtime.PauseResumeOperation is { IsCompleted: false } pending)
         {
             // A second Pause can arrive during reconnect or model preparation, before the continuation is submitted.
-            if (paused && (runtime.IsResuming || runtime.IsContinuationTurn))
+            if (paused && runtime.ResumeSetup is { } setup)
+                setup.Cancel();
+            else if (paused && runtime.IsContinuationTurn)
                 ReleaseChatCancellation(chat.Id, cancel: true);
             return SetPauseAfterTransitionAsync(chat, paused, reservation, pending);
         }
@@ -297,7 +299,7 @@ public partial class ChatViewModel : IContinuation
             {
                 if (ReferenceEquals(runtime.PauseResumeOperation, operation))
                     runtime.PauseResumeOperation = null;
-                runtime.IsResuming = false;
+                runtime.ResumeSetup = null;
                 if (!_isDisposed)
                 {
                     void FinishOnUi()
@@ -336,7 +338,7 @@ public partial class ChatViewModel : IContinuation
 
         PauseError = null;
         var continuationStarted = false;
-        var resumeToken = CancellationToken.None;
+        var resumeToken = reservation?.CancellationToken ?? CancellationToken.None;
         try
         {
             if (paused)
@@ -369,13 +371,13 @@ public partial class ChatViewModel : IContinuation
             if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId) || _pendingSessionInvalidations.Contains(chat.Id))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
             var service = _agentRuntimes.ForChat(chat).RequireService();
-            var cancellation = reservation is null ? new CancellationTokenSource()
-                : CancellationTokenSource.CreateLinkedTokenSource(reservation.CancellationToken);
-            _ctsSources[chat.Id] = cancellation;
-            resumeToken = cancellation.Token;
-            if (!service.IsConnected || NeedsSessionSetup(chat))
+            // Reconfiguring releases the old session's cancellation source, not this pending resume.
+            using var setup = !service.IsConnected || NeedsSessionSetup(chat)
+                ? CancellationTokenSource.CreateLinkedTokenSource(resumeToken) : null;
+            if (setup is not null)
             {
-                runtime.IsResuming = true;
+                runtime.ResumeSetup = setup;
+                resumeToken = setup.Token;
                 SetSessionSetupStatus(chat, !service.IsConnected ? Loc.Status_Connecting : Loc.Status_Resuming);
                 if (CurrentChat?.Id == chat.Id)
                     NotifyChatPausePropertiesChanged();
@@ -389,13 +391,18 @@ public partial class ChatViewModel : IContinuation
             resumeToken.ThrowIfCancellationRequested();
             if (!restored || CachedSession(chat.Id) is not { } resumedSession)
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
+
+            var cancellation = new CancellationTokenSource();
+            _ctsSources[chat.Id] = cancellation;
+            // Stop cancels and disposes this source, including during a same-ID account reload.
+            resumeToken = cancellation.Token;
             ClearManualStopRequested(chat.Id);
             BeginChatLifecycleTurn(chat);
             continuationStarted = true;
             runtime.IsContinuationTurn = true;
             runtime.IsComposerAutopilot = resumeInterrupted
                 ? chat.UnfinishedTurn == UnfinishedChatTurn.Autopilot : chat.PauseContinuesAutopilot;
-            runtime.IsResuming = false;
+            runtime.ResumeSetup = null;
             MarkRuntimeActive(runtime, Loc.Status_Thinking);
             reservation?.Dispose();
             if (!resumeInterrupted)
@@ -482,11 +489,10 @@ public partial class ChatViewModel : IContinuation
                     }
                 }
             }
-            else
+            else if (!resumeInterrupted || continuationStarted)
             {
                 ReleaseChatCancellation(chat.Id, cancel: true);
-                if (!resumeInterrupted || continuationStarted)
-                    MarkRuntimeTerminal(runtime);
+                MarkRuntimeTerminal(runtime);
                 if (!resumeInterrupted)
                 {
                     chat.PauseNeedsContinuation = true;

@@ -303,6 +303,52 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
+    public async Task BackgroundInbox_MyLumiShowsAMessageWhileItWorksAndAnnouncesItOnlyOnce()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            var chat = new Chat { IsCompanion = true, Title = "Pixel" };
+            using var host = DeferredSendHost.Create(chat);
+            host.DataStore.Data.Settings.MyLumi = new() { Enabled = true, ChatId = chat.Id };
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+            var vm = host.ViewModel;
+            var replies = new List<string>();
+            host.ChatEvents.AttentionRaised += attention =>
+            {
+                if (attention.Kind == ChatAttentionKind.Reply)
+                    replies.Add(attention.Text);
+            };
+            var before = chat.UpdatedAt;
+            await vm.SendExternalMessageAsync(chat, "Arrived", RemoteChatSender.AuthorFor("Parcel"), senderChatId: Guid.NewGuid());
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Arrived" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "delivery" } });
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(vm.IsJobRunQuiet(chat));
+            Assert.Equal(before, chat.UpdatedAt);
+            Assert.False(chat.HasUnreadMessages);
+
+            rpc.Emit(new ToolExecutionStartEvent { Data = new ToolExecutionStartData
+            {
+                ToolCallId = "tell", ToolName = "send_message", Arguments = JsonSerializer.SerializeToElement(new { message = "It's here!" })
+            } });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal("It's here!", Assert.Single(vm.TranscriptTurns.SelectMany(t => t.Items).OfType<CompanionBubbleItem>()).Text);
+            rpc.Emit(new ToolExecutionCompleteEvent { Data = new ToolExecutionCompleteData { ToolCallId = "tell", Success = true } });
+            rpc.Emit(new AssistantMessageEvent { Data = new AssistantMessageData
+                { MessageId = "silent", Content = "NO_REPLY", Phase = "final_answer" } });
+            rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "delivery" } });
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(["It's here!"], replies);
+            Assert.True(chat.HasUnreadMessages);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Drain_AnUnavailableActivityStaysSavedWithoutHoldingUpOrdinaryMessages()
     {
         using var ui = HeadlessTestSession.Start();
