@@ -129,7 +129,7 @@ public sealed class FactoryTests : IDisposable
     // ── The team ──
 
     [Fact]
-    public Task Sidebar_ResumesAPausedTeamThroughItsManager() => OnUiAsync(async () =>
+    public Task Sidebar_CanResumeOneWorkerOrThePausedTeam() => OnUiAsync(async () =>
     {
         var (manager, team) = CreateFactory("Matching");
         var worker = team[0];
@@ -140,11 +140,16 @@ public sealed class FactoryTests : IDisposable
         worker.IsPaused = true;
         Assert.True(main.ToggleChatPauseCommand.CanExecute(worker));
         manager.IsPaused = true;
-        Assert.False(main.ToggleChatPauseCommand.CanExecute(worker));
+        Assert.True(main.ToggleChatPauseCommand.CanExecute(worker));
         Assert.True(main.ToggleChatPauseCommand.CanExecute(manager));
         var card = new ChatHoverCardViewModel(main, worker);
         card.Refresh(null, false, null);
-        Assert.False(card.ShowsResume);
+        Assert.True(card.ShowsResume);
+
+        await main.ToggleChatPauseCommand.ExecuteAsync(worker);
+        Assert.True(manager.IsPaused);
+        Assert.False(worker.IsPaused);
+        worker.IsPaused = true;
 
         await main.ResumeAllChatsCommand.ExecuteAsync(null);
         Assert.Null(main.BulkChatPauseError);

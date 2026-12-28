@@ -659,7 +659,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 var executor = await ResolveExecutorAsync(chat).ConfigureAwait(true);
                 try
                 {
-                    if (executor.IsExternalSendPaused(chat, sourceChatId))
+                    if (chat.IsPaused)
                         error = Loc.Get("Chat_PausedSendBlocked");
                     else if (runOptions == ChatRunOptions.Research
                         && executor.ResearchUnavailableReason(modelOverride ?? executor.ResolveSelectedModelForChat(chat)) is not null)
@@ -756,7 +756,8 @@ public sealed partial class ChatOrchestrationService : IDisposable
     /// can post a folded activity. The public manage_chats tool cannot supply delivery metadata.
     /// </summary>
     internal Task<(bool Accepted, string Report)> QueueMessageAsync(
-        string? identifier, string? message, Guid? sourceChatId, CancellationToken cancellationToken, ChatActivity? activity = null) =>
+        string? identifier, string? message, Guid? sourceChatId, CancellationToken cancellationToken, ChatActivity? activity = null,
+        Action<Guid, string>? onTurnStarted = null) =>
         InvokeUiAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(message))
@@ -783,7 +784,11 @@ public sealed partial class ChatOrchestrationService : IDisposable
 
             var accepted = false;
             var start = StartOrRunAsync(chat, message.Trim(), null, null, ChatRunOptions.None, wait: false, timeoutSeconds: null,
-                sourceChatId, (_, _) => accepted = true, cancellationToken, activity);
+                sourceChatId, (id, title) =>
+                {
+                    accepted = true;
+                    onTurnStarted?.Invoke(id, title);
+                }, cancellationToken, activity);
             _queueStarts[chat.Id] = start;
             try
             {

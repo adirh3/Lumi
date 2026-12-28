@@ -49,19 +49,9 @@ internal sealed class ChatConfiguration
     /// <summary>Called on the runtime thread after a root tool, never on a child agent's behalf.</summary>
     public Func<string?>? NextToolContext { get; init; }
     public Func<ChatMessage, string, string>? FormatPrompt { get; init; }
-    public Func<Guid, ChatDelivery>? Incoming { get; init; }
-    public ChatExecutionHold? ExecutionHold { get; init; }
+    public Func<Guid, bool>? ReplyToSender { get; init; }
     public IChatPauseTarget? PauseTarget { get; init; }
     public Func<ChatWorkspacePage?>? Workspace { get; init; }
-}
-
-/// <summary>How to deliver a message from another chat. The default is an ordinary conversation turn.</summary>
-internal readonly record struct ChatDelivery(bool ReplyToSender = false, bool DeferWhileHeld = false);
-
-/// <summary>Borrow another chat's pause without copying its state. Only that owner can release the hold.</summary>
-internal sealed record ChatExecutionHold(Chat Owner, Func<string> Describe)
-{
-    public string? Reason => Owner.IsPaused ? Describe() : null;
 }
 
 internal sealed class ChatStrategies : IDisposable

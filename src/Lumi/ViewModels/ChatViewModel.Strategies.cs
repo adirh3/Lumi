@@ -17,7 +17,6 @@ public partial class ChatViewModel
 
     [ObservableProperty] private ChatWorkspacePage? _strategyPage;
     private IChatPauseTarget? _pauseTarget;
-    private Chat? _holdOwner;
 
     private ChatConfiguration? ConfigurationFor(Chat? chat) => Strategies?.Configuration(chat);
 
@@ -49,17 +48,12 @@ public partial class ChatViewModel
         _pauseTarget = configuration?.PauseTarget;
         if (_pauseTarget is not null)
             _pauseTarget.PropertyChanged += OnPauseTargetChanged;
-        if (_holdOwner is not null)
-            _holdOwner.PropertyChanged -= OnPauseTargetChanged;
-        _holdOwner = configuration?.ExecutionHold?.Owner;
-        if (_holdOwner is not null)
-            _holdOwner.PropertyChanged += OnPauseTargetChanged;
         NotifyContinuationStatusChanged();
     }
 
     private void OnPauseTargetChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(IChatPauseTarget.NeedsResume) or nameof(Chat.IsPaused))
+        if (e.PropertyName == nameof(IChatPauseTarget.NeedsResume))
             NotifyContinuationStatusChanged();
     }
 

@@ -45,20 +45,19 @@ internal sealed partial class FactoryService
             TurnContext = () => DescribeForPrompt(chat),
             NextToolContext = leads ? null : () => TakeAssignmentChanges(chat.Id),
             FormatPrompt = (message, text) => NameTeamSender(_store, chat, message) + text,
-            Incoming = leads ? null : sender => DeliveryFor(chat, sender),
-            ExecutionHold = !leads && Manager(chat) is { } manager ? new(manager, static () => Loc.Factory_ResumeTeam) : null,
+            ReplyToSender = leads ? null : sender => IsAssignment(chat, sender),
             PauseTarget = leads ? PageFor(chat) : null,
             Workspace = () => PageFor(chat),
         };
     }
 
-    private ChatDelivery DeliveryFor(Chat chat, Guid sender)
+    private bool IsAssignment(Chat chat, Guid sender)
     {
         if (_store.Teammate(chat, sender) is null)
-            return default;
+            return false;
         if (_startingAssignments.GetValueOrDefault(chat.Id).Cancelled)
             throw new OperationCanceledException("The Factory cancelled this assignment.");
-        return new(ReplyToSender: true, DeferWhileHeld: true);
+        return true;
     }
 
     internal static string NameTeamSender(DataStore store, Chat chat, ChatMessage message)

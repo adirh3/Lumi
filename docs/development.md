@@ -1883,10 +1883,9 @@ shared controls: the window owns its page, scroll position and dismissal.
 
 Keep policy at the caller and enforcement at the point of use:
 
-- A user command can target an `IChatPauseTarget`. The strategy uses the existing single-chat
-  controls to carry it out. A live execution hold can prevent a chat from starting or resuming
-  independently, even if the hold arrived while it was connecting. A model switch still controls
-  just one session.
+- A user command can target an `IChatPauseTarget`. The strategy applies the existing single-chat
+  controls to each participant. Each chat owns its own pause; resuming one doesn't release
+  another. A model switch still controls just one session.
 - `ChatOrchestrationService.QueueMessageAsync` starts a ready chat or queues behind the assistant.
   An optional `ChatActivity` requests an internal turn. `ChatQueue` prioritizes ordinary messages
   and batches only waiting inputs with the same kind and non-null group key. Inputs from an

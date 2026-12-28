@@ -1414,7 +1414,6 @@
   "Factory_Title": "Factory",
   "Factory_Strategy": "Достичь большой цели с командой чатов",
   "Factory_RequiresPause": "Для работы в Factory выберите модель, которая поддерживает паузу.",
-  "Factory_ResumeTeam": "Чтобы продолжить этот чат, возобновите работу Factory.",
   "Factory_Unavailable": "Factory запускается в отдельном чате. Откройте новый чат или используйте основной чат, который ещё не управляет Factory.",
   "Factory_Goal": "Цель",
   "Factory_Manager": "Руководитель",

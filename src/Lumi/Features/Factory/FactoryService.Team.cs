@@ -103,7 +103,8 @@ internal sealed partial class FactoryService : IChatStrategy
                 try
                 {
                     var (accepted, report) = await chats.QueueMessageAsync(id, message, caller.Id, cancellationToken,
-                        activity: target == manager ? WorkerUpdates.For(manager) : null);
+                        activity: target == manager ? WorkerUpdates.For(manager) : null,
+                        onTurnStarted: target == manager ? null : (_, _) => PauseLateAssignment(manager, target));
                     if (accepted && target == manager)
                         _reported.Add(caller.Id);
                     return report;
@@ -139,7 +140,11 @@ internal sealed partial class FactoryService : IChatStrategy
         {
             report = await _sessions.OrchestrationService.ManageChatsAsync("create", title: title, message: message, agent: agent,
                 instructions: instructions, skills: skills, model: model, reasoningEffort: reasoningEffort, worktree: worktree, sourceChatId: manager.Id,
-                onTurnStarted: (_, _) => started = true, subChat: true, prepare: chat =>
+                onTurnStarted: (_, _) =>
+                {
+                    started = true;
+                    PauseLateAssignment(manager, worker!);
+                }, subChat: true, prepare: chat =>
                 {
                     worker = chat;
                     if (hasAssignment)
@@ -190,12 +195,11 @@ internal sealed partial class FactoryService : IChatStrategy
     /// <summary>A Factory pauses and resumes as one: its manager, and every worker with something to hold or pick up.</summary>
     public async Task<string?> SetPausedAsync(Chat manager, bool paused)
     {
-        // Pause everyone at once. On Resume, let the manager leave Pause before taking the list: a worker
-        // that finished preparing its first assignment in the meantime may now be holding it.
+        // Resume the manager first: a first assignment could still be opening its worker.
         if (!paused && await _sessions.SetOneChatPausedAsync(manager, false, resumeInterrupted: true) is { } resumeError)
             return resumeError;
 
-        var team = Workers(manager).Where(worker => paused ? worker.CanPause : worker.IsPaused || NeedsResume(worker)).ToList();
+        var team = Workers(manager).Where(worker => worker.IsPaused || (paused ? worker.CanPause : NeedsResume(worker))).ToList();
         if (paused)
             team.Insert(0, manager);
         var errors = await Task.WhenAll(team.Select(chat => _sessions.SetOneChatPausedAsync(chat, paused, resumeInterrupted: true)));
@@ -225,6 +229,19 @@ internal sealed partial class FactoryService : IChatStrategy
             }
         }
         return null;
+    }
+
+    // A send that was still opening its chat when Pause took the team snapshot now has a turn to pause.
+    private void PauseLateAssignment(Chat manager, Chat worker)
+    {
+        if (manager.IsPaused)
+            DataStore.ObserveFailure(PauseAsync(), "Pausing a newly started assignment");
+
+        async Task PauseAsync()
+        {
+            if (await _sessions.SetOneChatPausedAsync(worker, true) is { } error)
+                Trace.TraceWarning("[Factory] Pausing the assignment in {0} failed: {1}", worker.Id, error);
+        }
     }
 
     private void BeginAssignment(Chat worker)

@@ -125,9 +125,7 @@ public partial class ChatViewModel : IQueuedSends
 
     private void ApplyDelivery(Chat chat, ChatMessage message)
     {
-        if (message.SenderChatId is not { } sender || ConfigurationFor(chat)?.Incoming is not { } incoming)
-            return;
-        message.ReplyToSender = incoming(sender).ReplyToSender;
+        message.ReplyToSender = message.SenderChatId is { } sender && ConfigurationFor(chat)?.ReplyToSender?.Invoke(sender) == true;
     }
 
     private bool RestoreUnsubmittedActivity(Chat chat, ChatMessage? message)

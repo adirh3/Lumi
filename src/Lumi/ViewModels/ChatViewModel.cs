@@ -3841,7 +3841,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
 
-        if (IsExternalSendPaused(targetChat, senderChatId))
+        if (targetChat.IsPaused)
             throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
         if (_dataStore.Data.Settings.MyLumi.IsAsleep(targetChat))
             throw new InvalidOperationException(Loc.MyLumi_OffSendBlocked);
@@ -3939,7 +3939,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             throw new InvalidOperationException(Loc.Chat_ProjectChangedDuringStart);
 
         validateBeforeSend?.Invoke();
-        if (IsExternalSendPaused(targetChat, senderChatId))
+        if (targetChat.IsPaused)
             throw new InvalidOperationException(Loc.Get("Chat_PausedSendBlocked"));
         // Keep the phone's place until its receipt is saved. Follow-ups can arrive during the write.
         using var receiptReservation = reservationToken is null && remoteDeviceId is { Length: > 0 } && remoteRequestId is { Length: > 0 }
@@ -3991,13 +3991,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         else
         {
             ApplyDelivery(targetChat, userMsg);
-            if (HoldForPause(targetChat))
-            {
-                EnterTranscript(targetChat, userMsg);
-                QueueBusySendPrompt(targetChat.Id, userMsg.Content, userMsg);
-                onAccepted?.Invoke();
-                return;
-            }
             if (activity is not null)
             {
                 userMsg.Activity = activity with { AwaitingSubmission = true };
@@ -4052,7 +4045,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // Stop or Pause can win while SQLite commits. Withdraw the message and receipt on disk too, before
             // releasing the reservation, so retrying the request after a restart isn't a false success.
             var cancelled = reservationToken is { } savedToken && IsExternalSendReservationCanceled(targetChat.Id, savedToken);
-            if (cancelled || IsExternalSendPaused(targetChat, senderChatId))
+            if (cancelled || targetChat.IsPaused)
             {
                 WithdrawPhoneMessage();
                 await _dataStore.SaveChatAsync(targetChat);
@@ -5125,8 +5118,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return;
         }
 
-        if (consumeComposerPrompt && guardChat is not null)
-            HoldForPause(guardChat);
         if (CurrentChat is { IsPaused: true } pausedChat)
         {
             if (isSilentRetry)

@@ -1414,7 +1414,6 @@
   "Factory_Title": "Factory",
   "Factory_Strategy": "Atteindre un grand objectif avec une équipe de discussions",
   "Factory_RequiresPause": "Pour utiliser Factory, choisissez un modèle qui permet de mettre le travail en pause.",
-  "Factory_ResumeTeam": "Relancez Factory pour poursuivre cette discussion.",
   "Factory_Unavailable": "Factory démarre dans sa propre discussion. Ouvrez une nouvelle discussion, ou utilisez une discussion principale qui ne gère pas encore de Factory.",
   "Factory_Goal": "Objectif",
   "Factory_Manager": "Responsable",

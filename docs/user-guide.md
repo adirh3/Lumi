@@ -1201,8 +1201,8 @@ bigger team uses more. **Move to top level** takes a worker out of the team and 
 
 The Factory page shows **Pause** only while the manager or a worker has work running, including in
 the background. **Pause** on the page or in the manager's chat holds the whole team; in a worker's
-own chat it holds just that worker. While the whole team is paused, use **Resume** on the Factory
-page or in the manager's chat. A worker can't resume on its own. **Cancel task** ends what was
+own chat it holds just that worker. **Resume** in a worker's chat lets just that worker go on.
+Use **Resume** on the Factory page or in the manager's chat for the rest. **Cancel task** ends what was
 paused instead. If Lumi was closed or lost its connection while the team worked, the chat offers
 **Resume**; nothing runs again until you choose it.
 

@@ -1425,7 +1425,6 @@
   "Factory_Title": "Factory",
   "Factory_Strategy": "Reach a big goal with a team of chats",
   "Factory_RequiresPause": "To use Factory, choose a model that supports Pause.",
-  "Factory_ResumeTeam": "Resume the Factory to continue this chat.",
   "Factory_Unavailable": "Factory starts in a chat of its own. Open a new chat, or use a main chat that doesn’t manage a Factory yet.",
   "Factory_Goal": "Goal",
   "Factory_Manager": "Manager",

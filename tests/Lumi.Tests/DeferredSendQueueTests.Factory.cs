@@ -668,7 +668,7 @@ public sealed partial class DeferredSendQueueTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task FactoryPause_AnIdleWorkerDoesNotStartFromThePhoneOrComposerUntilResume(bool cancelWorker) => WithFactoryAsync(["Matching"], async team =>
+    public Task FactoryPause_AnIdleWorkerCanStartFromThePhoneOrComposer(bool phone) => WithFactoryAsync(["Matching"], async team =>
     {
         var lead = team.Lead;
         var worker = await team.OpenAsync("Matching");
@@ -678,32 +678,23 @@ public sealed partial class DeferredSendQueueTests
         Assert.Null(await factory.SetPausedAsync(lead.Chat, true));
         Assert.False(worker.Chat.IsPaused);
 
-        var blocked = await Assert.ThrowsAsync<InvalidOperationException>(() => vm.SendExternalMessageAsync(
-            worker.Chat, "Check sizes", "Lumi Mobile", remoteDeviceId: "phone", remoteRequestId: "receipt"));
-        Assert.Equal(Loc.Get("Chat_PausedSendBlocked"), blocked.Message);
-        Assert.Null(worker.Chat.LastRemoteRequestId);
-        vm.PromptText = "Find duplicates";
-        await vm.SendMessageCommand.ExecuteAsync(null);
-        Assert.Empty(worker.Rpc.SentMessages);
-        Assert.True(Assert.Single(worker.Chat.Messages).IsPendingPausedSend);
-        Assert.False(vm.ShowContinuationStatus);
-
-        if (cancelWorker)
-            await vm.StopGenerationCommand.ExecuteAsync(null);
+        if (phone)
+            await vm.SendExternalMessageAsync(worker.Chat, "Find duplicates", "Lumi Mobile",
+                remoteDeviceId: "phone", remoteRequestId: "receipt");
         else
-            await vm.ResumeChatCommand.ExecuteAsync(null);
-        Dispatcher.UIThread.RunJobs();
-        Assert.True(lead.Chat.IsPaused);
-        Assert.True(worker.Chat.IsPaused);
-        Assert.Empty(worker.Rpc.SentMessages);
-
-        Assert.Null(await factory.SetPausedAsync(lead.Chat, false));
+        {
+            vm.PromptText = "Find duplicates";
+            await vm.SendMessageCommand.ExecuteAsync(null);
+        }
         await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
         Assert.Contains("Find duplicates", Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString());
+        Assert.True(lead.Chat.IsPaused);
+        Assert.False(worker.Chat.IsPaused);
+        Assert.Empty(lead.Rpc.SentMessages);
     });
 
     [Fact]
-    public Task FactoryPause_AnUnrelatedChatCannotStartAnIdleWorker() => WithFactoryAsync(["Matching"], async team =>
+    public Task FactoryPause_DoesNotChangeDeliveryFromAnUnrelatedChat() => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
         var other = new Chat { Title = "Other chat" };
@@ -711,12 +702,14 @@ public sealed partial class DeferredSendQueueTests
         team.Lead.BeginTurn();
         Assert.Null(await team.Factory.SetPausedAsync(team.Lead.Chat, true));
 
-        var result = await worker.Host.ViewModel.OrchestrationService!.ManageChatsAsync("send",
-            worker.Chat.Id.ToString(), message: "Start a new album", sourceChatId: other.Id, wait: true);
+        await worker.Host.ViewModel.OrchestrationService!.ManageChatsAsync("send",
+            worker.Chat.Id.ToString(), message: "Start a new album", sourceChatId: other.Id);
 
-        Assert.Empty(worker.Rpc.SentMessages);
-        Assert.Empty(worker.Chat.Messages);
-        Assert.Contains("paused", result);
+        await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        var input = Assert.Single(worker.Chat.Messages);
+        Assert.Equal(other.Id, input.SenderChatId);
+        Assert.False(input.ReplyToSender);
+        Assert.True(team.Lead.Chat.IsPaused);
     });
 
     [Theory]
@@ -853,24 +846,20 @@ public sealed partial class DeferredSendQueueTests
         });
 
     [Fact]
-    public Task FactoryPause_AnAlreadyPausedWorkerUpdatesItsResumeBarWhenTheManagerPauses() => WithFactoryAsync(["Matching"], async team =>
+    public Task FactoryPause_AnAlreadyPausedWorkerKeepsItsOwnResumeBar() => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
         var vm = worker.Host.ViewModel;
         vm.SetChatPaused(worker.Chat, true);
-        var shown = vm.ShowContinuationStatus;
-        Assert.True(shown);
-        vm.PropertyChanged += (_, change) =>
-        {
-            if (change.PropertyName == nameof(ChatViewModel.ShowContinuationStatus))
-                shown = vm.ShowContinuationStatus;
-        };
+        Assert.True(vm.ShowContinuationStatus);
 
         team.Lead.BeginTurn();
         Assert.Null(await team.Factory.SetPausedAsync(team.Lead.Chat, true));
         Assert.True(worker.Chat.IsPaused);
-        Assert.False(vm.ShowContinuationStatus);
-        Assert.False(shown);
+        Assert.True(vm.ShowContinuationStatus);
+        await vm.ResumeChatCommand.ExecuteAsync(null);
+        Assert.False(worker.Chat.IsPaused);
+        Assert.True(team.Lead.Chat.IsPaused);
     });
 
     [Theory]
@@ -903,7 +892,7 @@ public sealed partial class DeferredSendQueueTests
     });
 
     [Fact]
-    public Task FactoryPause_AWorkerCannotResumeItsTurnWhileTheTeamIsPaused() => WithFactoryAsync(["Matching"], async team =>
+    public Task FactoryPause_AWorkerCanResumeWithoutRestartingTheRestOfTheTeam() => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
         var factory = team.Factory;
@@ -912,9 +901,9 @@ public sealed partial class DeferredSendQueueTests
         Assert.True(worker.Chat.PauseNeedsContinuation);
 
         // The sidebar and a phone can ask to resume a chat without going through its pause bar.
-        Assert.Equal(Loc.Factory_ResumeTeam, await team.ResumeAsync(worker.Chat));
-        Assert.Equal(0, worker.Rpc.EmptyBatchCount);
-        Assert.True(worker.Chat.IsPaused);
+        Assert.Null(await team.ResumeAsync(worker.Chat));
+        Assert.Equal(1, worker.Rpc.EmptyBatchCount);
+        Assert.False(worker.Chat.IsPaused);
         Assert.True(team.Lead.Chat.IsPaused);
 
         Assert.Null(await team.ResumeAsync(team.Lead.Chat));
