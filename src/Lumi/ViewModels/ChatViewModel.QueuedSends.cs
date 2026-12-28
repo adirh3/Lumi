@@ -142,18 +142,22 @@ public partial class ChatViewModel : IQueuedSends
     }
 
     // Cancelling a paused task drops its internal inputs, not drafts the person still wants to send.
-    private void DiscardPausedInputs(Chat chat)
+    private bool DiscardPausedInputs(Chat chat)
     {
-        chat.WaitingSends.RemoveAll(ChatQueue.IsAvailableActivity);
+        var changed = chat.WaitingSends.RemoveAll(ChatQueue.IsAvailableActivity) > 0;
+        if (changed)
+            chat.NotifyQueueChanged();
         if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var held))
-            return;
+            return changed;
         foreach (var message in held.Where(static message => message.ReplyToSender || message.Activity is not null).ToArray())
         {
             held.Remove(message);
             MarkQueuedBusySendFailed(message);
+            changed = true;
         }
         if (held.Count == 0)
             _queuedBusySendPrompts.Remove(chat.Id);
+        return changed;
     }
 
     // Background inputs hold a session for delivery but never take precedence over the user.

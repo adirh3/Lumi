@@ -6718,13 +6718,14 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var settledStatus = preservePause ? Loc.Get("Chat_Paused") : Loc.Status_Stopped;
         MarkRuntimeSettled(runtime, settledStatus, keptShells.Select(shell => shell.Id).ToList());
         runtime.LocalTurn?.Finish(cancelled: true);
+        var discardedInputs = false;
         if (!preservePause)
         {
             // Cancel task explicitly discards a paused continuation; Stop on a running reply does not.
             if (chat.IsPaused)
             {
                 SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
-                DiscardPausedInputs(chat);
+                discardedInputs = DiscardPausedInputs(chat);
             }
             runtime.IsComposerAutopilot = false;
             chat.PauseNeedsContinuation = false;
@@ -6764,7 +6765,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             _transcriptBuilder.CollapseCompletedBlocksInCurrentTurn();
         }
 
-        if (stoppedTools || canceledQuestions)
+        // An index write deliberately preserves the old queue. Commit cancellations with the final pause state.
+        if (discardedInputs)
+            await SaveChatAsync(chat, saveIndex: false);
+        else if (stoppedTools || canceledQuestions)
             QueueSaveChat(chat, saveIndex: false);
 
         // Post after cleanup. IsStopping also blocks an earlier idle-event drain until this operation

@@ -173,7 +173,10 @@ internal sealed class WorkspacePanelController : IDisposable
 
         WireViewModel();
         SyncPageContent();
-        RefreshVisibility();
+        if (_strategyView is not null)
+            ShowStrategyPage();
+        else
+            RefreshVisibility();
         _parts.Panel.AttachedToVisualTree += OnDesktopPanelAttached;
         _parts.Panel.DetachedFromVisualTree += OnDesktopPanelDetached;
         _parts.Panel.PropertyChanged += OnDesktopVisibilityChanged;

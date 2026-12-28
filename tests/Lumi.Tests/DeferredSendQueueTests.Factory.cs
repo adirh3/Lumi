@@ -522,8 +522,10 @@ public sealed partial class DeferredSendQueueTests
         }, () => new AbortRpc { RunPreparation = release.Task });
     }
 
-    [Fact]
-    public Task FactoryWorker_IsHeardByTheUser_OnlyWhenTheyWroteToIt() => WithFactoryAsync(["Matching"], async team =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FactoryWorker_IsHeardByTheUser_OnlyWhenTheyWroteToIt(bool managerSteers) => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
         await team.Factory.ManageTeamAsync(team.Lead.Chat, "queue", "Matching", message: "Find copies");
@@ -543,6 +545,13 @@ public sealed partial class DeferredSendQueueTests
 
         worker.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "How is it going?" });
         worker.BeginTurn();
+        if (managerSteers)
+        {
+            worker.StartAnswering("progress");
+            Dispatcher.UIThread.RunJobs();
+            Assert.Contains("Submitted steering", await team.Factory.ManageTeamAsync(
+                team.Lead.Chat, "steer", "Matching", message: "Leave the originals alone."));
+        }
         worker.Answer("Almost done.");
 
         Assert.Equal(["Almost done."], worker.Replies);
@@ -912,6 +921,39 @@ public sealed partial class DeferredSendQueueTests
         Assert.False(worker.Chat.IsPaused);
         Assert.Equal(1, worker.Rpc.EmptyBatchCount);
     });
+
+    [Fact]
+    public async Task FactoryPause_CancellingDoesNotRestoreTheReportsOnRestart()
+    {
+        var path = Path.Combine(TestProfile.Root, $"cancel-activity-{Guid.NewGuid():N}.db");
+        Guid manager = default;
+        using (var storage = new ChatStore(path))
+        {
+            await WithFactoryAsync(["Matching"], async team =>
+            {
+                var lead = team.Lead;
+                manager = lead.Chat.Id;
+                lead.Host.DataStore.Data.Settings.AutoSaveChats = true;
+                lead.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "Check for duplicates" });
+                lead.BeginTurn();
+                await team.TellManagerAsync("Matching", "Found 12 copies");
+                await lead.Host.ViewModel.TogglePauseCommand.ExecuteAsync(null);
+                await lead.Host.DataStore.SaveChatAsync(lead.Chat);
+                var saved = storage.LoadChats().Single(row => row.Chat.Id == manager).Chat;
+                Assert.True(saved.IsPaused);
+                Assert.Single(saved.WaitingSends);
+
+                await lead.Host.ViewModel.StopGenerationCommand.ExecuteAsync(null);
+                Assert.Empty(lead.Chat.WaitingSends);
+                await storage.Writer.WhenAllSettled();
+            }, storage: storage);
+        }
+
+        using var reopened = new ChatStore(path);
+        var restored = reopened.LoadChats().Single(row => row.Chat.Id == manager).Chat;
+        Assert.Empty(restored.WaitingSends);
+        Assert.False(restored.IsPaused);
+    }
 
     [Fact]
     public Task FactoryPause_HoldsUpdates_AndCancelDropsThemWithTheWorkersItPaused() => WithFactoryAsync(["Matching", "Safety"], async team =>

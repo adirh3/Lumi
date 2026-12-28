@@ -233,6 +233,12 @@ public partial class ChatViewModel
                 return SteerResult.Queued;
             }
 
+            // A steer joins the current reply. Another chat cannot take that reply away from the user.
+            if (userMsg.ReplyToSender && IsAssistantBusy(chatId)
+                && activeChat.Messages.FindLast(message => message != userMsg && message.Role == "user"
+                    && message.SteerDelivery is not (MessageSteerState.Queued or MessageSteerState.Failed)) is { ReplyToSender: false })
+                userMsg.ReplyToSender = false;
+
             // Register only at submission: an idle/turn-end event during preparation can't confirm
             // an unsent steer, but a consumption event from SendAsync must find it.
             RegisterPendingSteer(chatId, messageViewModel);

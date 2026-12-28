@@ -970,8 +970,10 @@ public sealed class FactoryTests : IDisposable
         }
     });
 
-    [Fact]
-    public Task Page_IsTheSameOne_BesideEveryChatOfTheTeam() => OnUiAsync(async () =>
+    [Theory]
+    [InlineData(900)]
+    [InlineData(620)]
+    public Task Page_IsTheSameOne_BesideEveryChatOfTheTeam(double width) => OnUiAsync(async () =>
     {
         var (manager, team) = CreateFactory("Matching", "Safety");
         foreach (var chat in team.Prepend(manager))
@@ -988,7 +990,7 @@ public sealed class FactoryTests : IDisposable
         var opened = new List<Guid>();
         working.OpenChatRequested += opened.Add;
         var view = new ChatWorkspaceView { DataStore = env.Store, DataContext = managing };
-        var window = new Window { Width = 900, Height = 700, Content = view };
+        var window = new Window { Width = width, Height = 700, Content = view };
         window.Show();
         try
         {
@@ -997,6 +999,12 @@ public sealed class FactoryTests : IDisposable
             Button Worker(string title) => window.GetVisualDescendants().OfType<Button>().Single(button => button.DataContext is FactoryWorkerRow row && row.Title == title);
             ScrollViewer? Page() => window.GetVisualDescendants().OfType<FactoryView>().FirstOrDefault()?.GetVisualDescendants().OfType<ScrollViewer>().First();
 
+            if (width == 620)
+            {
+                Assert.Null(Page());
+                new ButtonAutomationPeer(Find("HeaderFactoryButton")!).Invoke();
+                await PumpAsync(window);
+            }
             Assert.Null(Find("FactoryManagerButton"));
             Assert.True(Worker("Matching").IsEffectivelyEnabled);
             var page = Assert.IsType<FactoryViewModel>(managing.StrategyPage);
@@ -1006,7 +1014,7 @@ public sealed class FactoryTests : IDisposable
 
             view.DataContext = working;
             await PumpAsync(window);
-            Assert.Equal(120, Page()!.Offset.Y);
+            Assert.Equal(120, Assert.IsType<ScrollViewer>(Page()).Offset.Y);
             Assert.Same(page, working.StrategyPage);
             Assert.True(page.Deliveries[0].ShowsWork);
             // The worker the page is beside is marked, and the manager is a click away.
