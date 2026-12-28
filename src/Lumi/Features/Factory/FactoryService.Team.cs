@@ -5,15 +5,16 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using Avalonia.Threading;
 using Lumi.Models;
+using Lumi.Services;
 using Lumi.ViewModels;
 
-namespace Lumi.Services;
+namespace Lumi.Features.Factory;
 
 /// <summary>
 /// The team: workers are sub-chats with a responsibility, and participants talk by sending messages to each other's
 /// chats. Creating, queueing and stopping are what <see cref="ChatOrchestrationService"/> does for any chat.
 /// </summary>
-internal sealed partial class FactoryService : IDisposable
+internal sealed partial class FactoryService : IChatStrategy
 {
     /// <summary>What reaches the manager when the worker ends without reporting its latest work.</summary>
     internal const string StoppedNotice = "My turn ended without a final report. Check the latest plan.";
@@ -41,14 +42,8 @@ internal sealed partial class FactoryService : IDisposable
 
     public Chat? Manager(Chat participant) => _store.FindChat(_store.FactoryManagerId(participant));
 
-    public bool IsWorkerOnHold(Chat chat) => _store.IsFactoryWorker(chat) && Manager(chat)?.IsPaused == true;
-
-    public Skill? RoleFor(Chat chat) => _store.FactoryManagerId(chat) is not { } managerId ? null
-        : managerId == chat.Id ? FactorySkills.Manager : FactorySkills.Worker;
-
     /// <summary>The Factory's workers, in the order they joined.</summary>
-    public IEnumerable<Chat> Workers(Chat manager) =>
-        _store.GetSubChats(manager.Id).Where(_store.IsFactoryWorker).OrderBy(static chat => chat.CreatedAt);
+    public IEnumerable<Chat> Workers(Chat manager) => _store.FactoryWorkers(manager);
 
     /// <summary>The page of the Factory a chat takes part in: the same one, as the user left it, for everyone on the team.</summary>
     public FactoryViewModel? PageFor(Chat? participant) => participant is not null && Manager(participant) is { } manager
@@ -61,41 +56,12 @@ internal sealed partial class FactoryService : IDisposable
     }
 
     /// <summary>A participant's work was cut off, or messages wait for it, and nothing is running to pick them up.</summary>
-    public bool NeedsResume(Chat chat) =>
-        chat is { IsPaused: false, IsRunning: false, IsSessionActive: false }
-        && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 } || chat.WaitingSends.Count > 0)
-        && !_sessions.SnapshotSurfaces().Any(surface => surface.IsChatRuntimeActive(chat.Id));
+    public bool NeedsResume(Chat chat) => _sessions.NeedsResume(chat);
 
     // A running manager handles interruptions itself. A phone can ask before the team has a page on the PC.
     public bool TeamNeedsResume(Chat manager) =>
         _store.IsFactoryManager(manager) && !manager.IsPaused && !manager.IsRunning
         && (NeedsResume(manager) || Workers(manager).Any(NeedsResume));
-
-    /// <summary>Someone on the caller's team, by title, chat id, <c>manager</c> or <c>me</c>.</summary>
-    public Chat? FindParticipant(Chat caller, string? identifier)
-    {
-        if (Manager(caller) is not { } manager)
-            return null;
-        var name = identifier?.Trim();
-        return name switch
-        {
-            "me" => caller,
-            "manager" => manager,
-            _ => Workers(manager).Prepend(manager).FirstOrDefault(chat => Guid.TryParse(name, out var id)
-                ? chat.Id == id
-                : chat.Title.Equals(name, StringComparison.OrdinalIgnoreCase))
-        };
-    }
-
-    /// <summary>The participant of <paramref name="chat"/>'s Factory that wrote a message in it, or null when no one of the team did.</summary>
-    public Chat? SenderOf(Chat chat, ChatMessage? message) => Teammate(chat, message?.SenderChatId);
-
-    private Chat? Teammate(Chat chat, Guid? senderId) =>
-        senderId is { } id && id != chat.Id && _store.FactoryManagerId(chat) is { } managerId
-        && _store.FindChat(id) is { } sender && _store.FactoryManagerId(sender) == managerId ? sender : null;
-
-    // A teammate's assignment can join the paused queue. Other senders must wait for Resume.
-    public bool BlocksExternalSend(Chat chat, Guid? senderId) => IsWorkerOnHold(chat) && Teammate(chat, senderId) is null;
 
     /// <summary>
     /// <c>manage_chats</c> for the participants of a Factory: who is on the team, messages to them and, for the manager, its
@@ -119,7 +85,7 @@ internal sealed partial class FactoryService : IDisposable
                 ? await CreateWorkerAsync(manager, title, instructions, message, agent, skills, model, reasoningEffort, worktree)
                 : "Only the manager adds workers. Ask it for help.";
         }
-        if (FindParticipant(caller, identifier) is not { } target || target == caller)
+        if (_store.FindParticipant(caller, identifier) is not { } target || target == caller)
             return "Choose someone else on the team: manager, or a worker's title or chat id.";
 
         var chats = _sessions.OrchestrationService;
@@ -136,7 +102,8 @@ internal sealed partial class FactoryService : IDisposable
                     BeginAssignment(target);
                 try
                 {
-                    var (accepted, report) = await chats.QueueMessageAsync(id, message, caller.Id, cancellationToken);
+                    var (accepted, report) = await chats.QueueMessageAsync(id, message, caller.Id, cancellationToken,
+                        activity: target == manager ? WorkerUpdates.For(manager) : null);
                     if (accepted && target == manager)
                         _reported.Add(caller.Id);
                     return report;
@@ -161,7 +128,7 @@ internal sealed partial class FactoryService : IDisposable
         if (!string.IsNullOrWhiteSpace(model) && !_sessions.AgentRuntimes.ForModel(model.Trim()).Capabilities.CanPause)
             return "Factory workers need a model that supports Pause. Choose another model or omit model to use the manager's.";
         // A title also names a participant in the team's tools.
-        if (FindParticipant(manager, title) is not null)
+        if (_store.FindParticipant(manager, title) is not null)
             return $"\"{title.Trim()}\" is already on the team. Send it a message, or choose another title.";
         // Without an initial message the manager can assign work before starting the chat.
         Chat? worker = null;
@@ -214,7 +181,7 @@ internal sealed partial class FactoryService : IDisposable
         _store.SetFactory(manager, plan.WithoutWorker(worker.Id, manager.Id));
         worker.Instructions = null;
         _store.MarkChatChanged(worker);
-        _sessions.ApplyToSurfaces(surface => surface.OnFactoryRoleChanged(worker));
+        _sessions.Strategies.Refresh(worker);
         await SaveAsync(manager);
         if (_store.Data.Settings.AutoSaveChats)
             await _store.SaveChatAsync(worker);
@@ -225,13 +192,13 @@ internal sealed partial class FactoryService : IDisposable
     {
         // Pause everyone at once. On Resume, let the manager leave Pause before taking the list: a worker
         // that finished preparing its first assignment in the meantime may now be holding it.
-        if (!paused && await _sessions.SetOneChatPausedAsync(manager, false) is { } resumeError)
+        if (!paused && await _sessions.SetOneChatPausedAsync(manager, false, resumeInterrupted: true) is { } resumeError)
             return resumeError;
 
         var team = Workers(manager).Where(worker => paused ? worker.CanPause : worker.IsPaused || NeedsResume(worker)).ToList();
         if (paused)
             team.Insert(0, manager);
-        var errors = await Task.WhenAll(team.Select(chat => _sessions.SetOneChatPausedAsync(chat, paused)));
+        var errors = await Task.WhenAll(team.Select(chat => _sessions.SetOneChatPausedAsync(chat, paused, resumeInterrupted: true)));
         var failed = Array.FindIndex(errors, static error => error is not null);
         return failed < 0 ? null : team[failed] == manager ? errors[failed] : $"{team[failed].Title}: {errors[failed]}";
     }
@@ -275,19 +242,10 @@ internal sealed partial class FactoryService : IDisposable
             _startingAssignments[worker.Id] = (count - 1, cancelled);
     }
 
-    public bool ShouldHoldAssignment(Chat chat, ChatMessage message)
-    {
-        if (message.SenderChatId is null || !_store.IsFactoryWorker(chat) || SenderOf(chat, message) is null)
-            return false;
-        if (_startingAssignments.GetValueOrDefault(chat.Id).Cancelled)
-            throw new OperationCanceledException("The Factory cancelled this assignment.");
-        return IsWorkerOnHold(chat);
-    }
-
     private void WorkerChangedPlan(Chat manager, Chat worker)
     {
         // A pending report will start a turn with the updated plan. One already taken may have been just progress.
-        if (!manager.WaitingSends.Exists(m => m.SenderChatId == worker.Id && m.JobRun is { IsWorkerUpdate: true }))
+        if (!manager.WaitingSends.Exists(m => m.SenderChatId == worker.Id && m.Activity?.Kind == WorkerUpdates.Kind.Id))
             _reported.Remove(worker.Id);
     }
 
@@ -352,7 +310,7 @@ internal sealed partial class FactoryService : IDisposable
         try
         {
             var (accepted, report) = await _sessions.OrchestrationService.QueueMessageAsync(
-                manager.Id.ToString(), notice, worker.Id, _lifetime.Token);
+                manager.Id.ToString(), notice, worker.Id, _lifetime.Token, activity: WorkerUpdates.For(manager));
             if (!accepted)
                 Trace.TraceWarning("[Factory] The manager did not hear that {0} stopped: {1}", worker.Id, report);
         }

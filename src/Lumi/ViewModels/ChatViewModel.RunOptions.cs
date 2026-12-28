@@ -34,10 +34,8 @@ public partial class ChatViewModel
                     Loc.Get(researchAvailable ? "Composer_ResearchDetail" : "Composer_ResearchRequiresCopilot"),
                     static () => StrataIcons.Search, draft.HasFlag(ChatRunOptions.Research),
                     IsEnabled: researchAvailable || draft == ChatRunOptions.Research),
-                .. CanStartFactory || draft == ChatRunOptions.Factory
-                    ? new[] { new StrataComposerDraftOption(nameof(ChatRunOptions.Factory), Loc.Factory_Title, Loc.Factory_Strategy,
-                        static () => StrataIcons.People, draft == ChatRunOptions.Factory) }
-                    : [],
+                .. ChatStrategies.Definitions.Where(item => draft == item.Activation || ActivationError(item) is null)
+                    .Select(item => item.ComposerOption(draft == item.Activation))
             ];
         }
     }
@@ -63,8 +61,7 @@ public partial class ChatViewModel
             nameof(ChatRunOptions.Autopilot) => ChatRunOptions.Autopilot,
             nameof(ChatRunOptions.Parallel) => ChatRunOptions.Parallel,
             nameof(ChatRunOptions.Research) => ChatRunOptions.Research,
-            nameof(ChatRunOptions.Factory) => ChatRunOptions.Factory,
-            _ => ChatRunOptions.None
+            _ => ChatStrategies.Definitions.FirstOrDefault(item => item.Id == id)?.Activation ?? ChatRunOptions.None
         };
         if (option == ChatRunOptions.None)
             return;
@@ -74,10 +71,13 @@ public partial class ChatViewModel
             SetDraftRunOptions(draft & ~option);
         else if (option == ChatRunOptions.Research && ResearchUnavailableReason(SelectedModel) is not null)
             return;
-        else if (option is ChatRunOptions.Research or ChatRunOptions.Factory || draft is ChatRunOptions.Research or ChatRunOptions.Factory)
+        else if (Exclusive(option) || Exclusive(draft))
             SetDraftRunOptions(option);
         else
             SetDraftRunOptions(draft | option);
+
+        static bool Exclusive(ChatRunOptions options) =>
+            options == ChatRunOptions.Research || ChatStrategies.FromOption(options) is not null;
     }
 
     internal void SetDraftRunOptions(ChatRunOptions options, bool syncToChat = true)

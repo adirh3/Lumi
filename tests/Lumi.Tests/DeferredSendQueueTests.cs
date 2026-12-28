@@ -167,6 +167,32 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
+    public async Task Drain_AnUnavailableActivityStaysSavedWithoutHoldingUpOrdinaryMessages()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await using var connection = new TestCopilot.SimulatedConnection();
+            var input = new ChatMessage { Role = "user", Content = "Private input", Activity = new() { Kind = "uninstalled" } };
+            var chat = new Chat { WaitingSends = [input] };
+            using var host = DeferredSendHost.Create(ChatStorageJson.DeserializeChat(ChatStorageJson.SerializeChat(chat)));
+            using var rpc = new AbortRpc();
+            host.AttachSession(rpc, subscribe: true);
+
+            await host.DrainAsync();
+            Assert.Empty(host.Chat.Messages);
+            Assert.False(host.ViewModel.OwnsLiveChat(host.Chat.Id));
+            Assert.False(host.ViewModel.CanQueueExternalMessage(host.Chat));
+            Assert.Empty(host.ViewModel.QueuedSends);
+
+            Assert.True(host.ViewModel.QueueExternalMessage(host.Chat, "Keep going", "Phone"));
+            await host.DrainAsync();
+            Assert.Equal("Keep going", Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+            Assert.Equal(input.Id, Assert.Single(host.Chat.WaitingSends).Id);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Drain_WhileChatStillRunning_KeepsPromptQueuedInOrder()
     {
         using var host = DeferredSendHost.Create();

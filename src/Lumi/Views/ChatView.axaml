@@ -111,13 +111,14 @@
       <Setter Property="MinWidth" Value="0" />
     </Style>
 
-    <!-- Worker reports use the same line as folded work. -->
-    <Style Selector="#Transcript sc|StrataTurnSummary.worker-updates /template/ sc|StrataLineIcon#PART_Glyph">
-      <Setter Property="Data" Value="{x:Static sc:StrataIcons.People}" />
+    <!-- Internal activities use the same line as folded work. -->
+    <Style Selector="#Transcript sc|StrataTurnSummary.activity /template/ sc|StrataLineIcon#PART_Glyph"
+           x:DataType="vm:ChatActivityItem">
+      <Setter Property="Data" Value="{Binding Glyph}" />
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
     </Style>
-    <Style Selector="#Transcript sc|StrataTurnSummary.worker-updates.reading /template/ TextBlock#PART_Label">
+    <Style Selector="#Transcript sc|StrataTurnSummary.activity.reading /template/ TextBlock#PART_Label">
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
       <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
       <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.45" />
@@ -125,7 +126,7 @@
       <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
       <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
     </Style>
-    <Style Selector="#Transcript TextBlock.worker-update">
+    <Style Selector="#Transcript TextBlock.activity-line">
       <Setter Property="FontSize" Value="13" />
       <Setter Property="LineHeight" Value="20" />
       <Setter Property="TextWrapping" Value="Wrap" />
@@ -133,7 +134,7 @@
       <Setter Property="MaxLines" Value="4" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
     </Style>
-    <Style Selector="#Transcript sc|StrataLineIcon.worker-update">
+    <Style Selector="#Transcript sc|StrataLineIcon.activity-line">
       <Setter Property="Width" Value="16" />
       <Setter Property="Height" Value="16" />
       <Setter Property="Margin" Value="0,2,0,0" />
@@ -334,11 +335,8 @@
 
     <Styles x:Key="Chat.HeaderStyles">
     <StyleInclude Source="avares://Lumi.UI/Styles/ChatHeader.axaml" />
-    <Style Selector="Button#HeaderFactoryButton:not(.available), Border#ChatIsland.factory-open Button#HeaderFactoryButton">
+    <Style Selector="ContentControl#HeaderStrategyAction:not(.available), Border#ChatIsland.strategy-open ContentControl#HeaderStrategyAction">
       <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="#HeaderFactoryButton TextBlock.header-pill-text.needs-you">
-      <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
     </Style>
     <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton">
       <Setter Property="ToolTip.Tip" Value="{Binding HeaderActivityText}" />
@@ -797,8 +795,8 @@
                              Margin="0,4" />
     </DataTemplate>
 
-    <DataTemplate DataType="vm:WorkerUpdatesItem">
-      <sc:StrataTurnSummary Classes="worker-updates"
+    <DataTemplate DataType="vm:ChatActivityItem">
+      <sc:StrataTurnSummary Classes="activity"
                             Classes.reading="{Binding IsReading}"
                             Label="{Binding Label}"
                             IsExpanded="{Binding IsExpanded}"
@@ -808,20 +806,20 @@
                         VerticalScrollBarVisibility="Auto"
                         HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="9">
-              <TextBlock Classes="worker-update" Text="{Binding EarlierText}"
+              <TextBlock Classes="activity-line" Text="{Binding EarlierText}"
                          IsVisible="{Binding EarlierText, Converter={x:Static ObjectConverters.IsNotNull}}" />
               <ItemsControl ItemsSource="{Binding Lines}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate><StackPanel Spacing="9" /></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="vm:WorkerUpdateLine">
+                  <DataTemplate DataType="vm:ChatActivityLine">
                     <Grid ColumnDefinitions="20,*" ColumnSpacing="9">
-                      <lc:WorkerTile Face="{Binding Face}" VerticalAlignment="Top" />
-                      <sc:StrataLineIcon Classes="worker-update"
+                      <lc:ChatBadgeTile Face="{Binding Face}" VerticalAlignment="Top" />
+                      <sc:StrataLineIcon Classes="activity-line"
                                          Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
                                          IsVisible="{Binding IconKey, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                      <TextBlock Grid.Column="1" Classes="worker-update" Text="{Binding DisplayText}" />
+                      <TextBlock Grid.Column="1" Classes="activity-line" Text="{Binding DisplayText}" />
                     </Grid>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -1023,33 +1021,9 @@
               <!-- The actions stay together on the right, or below the title on a narrow split. -->
               <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" HorizontalAlignment="Right"
                          ItemSpacing="8" LineSpacing="6">
-                <Button x:Name="HeaderFactoryButton"
-                        Theme="{StaticResource StrataGlassButton}"
-                        Classes="header-pill"
-                        Classes.available="{Binding Factory, Converter={x:Static ObjectConverters.IsNotNull}}"
-                        Command="{Binding $parent[views:ChatWorkspaceView].OpenFactoryCommand}"
-                        AutomationProperties.Name="{loc:Str Factory_Title}"
-                        AutomationProperties.HelpText="{Binding Factory?.Summary}">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <sc:StrataLineIcon Width="16" Height="16" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource Brush.TextSecondary}"
-                                       Data="{x:Static sc:StrataIcons.People}"
-                                       IsVisible="{Binding !Factory?.WorkingFaces.Count, TargetNullValue=False}" />
-                    <ItemsControl ItemsSource="{Binding Factory?.WorkingFaces}" VerticalAlignment="Center"
-                                  IsVisible="{Binding !!Factory?.WorkingFaces.Count, TargetNullValue=False}">
-                      <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
-                      </ItemsControl.ItemsPanel>
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="vm:FactoryFace">
-                          <lc:WorkerTile Face="{Binding}" />
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <TextBlock Classes="header-pill-text" Classes.needs-you="{Binding Factory?.NeedsUser, TargetNullValue=False}"
-                               Text="{Binding Factory?.Summary}" />
-                  </StackPanel>
-                </Button>
+                <ContentControl x:Name="HeaderStrategyAction" Content="{Binding StrategyPage}"
+                                ContentTemplate="{Binding StrategyPage?.ChatActionTemplate}"
+                                Classes.available="{Binding StrategyPage, Converter={x:Static ObjectConverters.IsNotNull}}" />
                 <Button x:Name="HeaderRunningButton"
                         Theme="{StaticResource StrataGlassButton}"
                         Classes="header-pill"

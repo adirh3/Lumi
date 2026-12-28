@@ -80,7 +80,6 @@ internal sealed class WorkspacePanelController : IDisposable
     private const double PanelMinWidth = 280;
     private const double ChatMinWidth = 220;
     private const double AutoOpenMinHostWidth = 1040;
-    private const double FactoryMinHostWidth = 680;
 
     private enum PanelLayout { Hidden, Compact, Wide }
 
@@ -92,7 +91,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private readonly Func<Guid, bool>? _canShowBrowserPanel;
     private readonly Func<Guid, bool>? _canShowDesktopPanel;
     private readonly DesktopPreviewHostState _desktopState;
-    private readonly HashSet<Guid> _closedFactories;
+    private readonly HashSet<Guid> _closedStrategyPages;
     private readonly bool _ownsDesktopState;
     private TopLevel? _desktopTopLevel;
     private bool _isDesktopHostRegistered;
@@ -138,7 +137,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private DesktopPreviewView? _desktopView;
     private EmbeddedAppView? _appView;
     private EmbeddedAppItem? _headerApp;
-    private FactoryView? _factoryView;
+    private Control? _strategyView;
 
     public WorkspacePanelController(
         Control host,
@@ -149,7 +148,7 @@ internal sealed class WorkspacePanelController : IDisposable
         Func<Guid, bool>? canShowBrowserPanel = null,
         Func<Guid, bool>? canShowDesktopPanel = null,
         DesktopPreviewHostState? desktopState = null,
-        HashSet<Guid>? closedFactories = null,
+        HashSet<Guid>? closedStrategyPages = null,
         WorkspacePanelController? previous = null)
     {
         _host = host;
@@ -161,12 +160,13 @@ internal sealed class WorkspacePanelController : IDisposable
         _canShowDesktopPanel = canShowDesktopPanel;
         _ownsDesktopState = desktopState is null;
         _desktopState = desktopState ?? new DesktopPreviewHostState(viewModel);
-        _closedFactories = closedFactories ?? [];
+        _closedStrategyPages = closedStrategyPages ?? [];
 
-        // Moving between the chats of a Factory leaves its page as it is, scrolled where it was and as wide.
-        if (previous is { _page: WorkspacePage.Factory, _factoryView: { } factoryView } && factoryView.DataContext == viewModel.Factory)
+        // A shared page keeps its width and scroll position within this window only.
+        if (previous is { _page: WorkspacePage.Strategy, _strategyView: { } view }
+            && viewModel.StrategyPage is { } page && ReferenceEquals(view.DataContext, page))
         {
-            _factoryView = factoryView;
+            _strategyView = view;
             _wideChatWidth = previous._wideChatWidth;
             _widePanelWidth = previous._widePanelWidth;
         }
@@ -250,26 +250,24 @@ internal sealed class WorkspacePanelController : IDisposable
     public void ShowAgents()
         => Navigate(WorkspacePage.Agents, _agentsPage ??= new SubagentRunView { DataContext = _vm });
 
-    public void ShowFactory()
+    public void ShowStrategyPage()
     {
-        if (_vm.Factory is not { } factory)
+        if (_vm.StrategyPage is not { } page)
             return;
 
-        _closedFactories.Remove(factory.ManagerId);
-        if (_factoryView?.DataContext != factory)
-            _factoryView = new FactoryView { DataContext = factory };
-        _factoryView!.Chat = _vm;
-        Navigate(WorkspacePage.Factory, _factoryView, ensureChatVisible: false);
+        _closedStrategyPages.Remove(page.Key);
+        if (!ReferenceEquals(_strategyView?.DataContext, page))
+        {
+            _strategyView = page.PageTemplate.Build(page) ?? throw new InvalidOperationException($"Cannot build '{page.Title}'.");
+            _strategyView.DataContext = page;
+        }
+        Navigate(WorkspacePage.Strategy, _strategyView!, ensureChatVisible: false);
         // Back leads to the overview, which this chat doesn't keep open by itself.
         _transientOpen = true;
     }
 
-    /// <summary>
-    /// The chats of a Factory rest on its page, wherever the two fit side by side, until the user closes it. The overview is
-    /// one step back.
-    /// </summary>
-    private bool RestsOnFactory => _vm.Factory is { } factory && !_closedFactories.Contains(factory.ManagerId)
-        && _host.Bounds.Width >= FactoryMinHostWidth;
+    private bool RestsOnStrategy => _vm.StrategyPage is { } page && !_closedStrategyPages.Contains(page.Key)
+        && _host.Bounds.Width >= page.AutoOpenWidth;
 
     public void ShowDiff(FileChangeItem fileChange)
     {
@@ -383,8 +381,8 @@ internal sealed class WorkspacePanelController : IDisposable
         // opened to show a page leaves the preference untouched.
         if (ResolvePreferenceVisible())
             _vm.SaveWorkspacePanelPreference(false);
-        if (_vm.Factory is { } factory)
-            _closedFactories.Add(factory.ManagerId);
+        if (_vm.StrategyPage is { } page)
+            _closedStrategyPages.Add(page.Key);
 
         HidePanel();
     }
@@ -394,9 +392,9 @@ internal sealed class WorkspacePanelController : IDisposable
         // The Browser and the Desktop light their own header buttons, so from their pages the
         // Workspace button brings the overview back rather than closing what the user is looking at.
         var onOtherTool = IsOpen && _page is (WorkspacePage.Browser or WorkspacePage.Desktop);
-        if (_vm.Factory is not null && (!IsOpen || onOtherTool))
+        if (_vm.StrategyPage is not null && (!IsOpen || onOtherTool))
         {
-            ShowFactory();
+            ShowStrategyPage();
             return;
         }
 
@@ -423,8 +421,8 @@ internal sealed class WorkspacePanelController : IDisposable
     /// <summary>Re-resolves visibility after the content, the host size or the preference changed.</summary>
     public void RefreshVisibility()
     {
-        if (_panelShown != true && _page == WorkspacePage.Overview && RestsOnFactory)
-            ShowFactory();
+        if (_panelShown != true && _page == WorkspacePage.Overview && RestsOnStrategy)
+            ShowStrategyPage();
         else
             _ = ApplyPanelState();
     }
@@ -596,14 +594,14 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         switch (e.PropertyName)
         {
-            case nameof(ChatViewModel.Factory):
-                if (_vm.Factory is null)
+            case nameof(ChatViewModel.StrategyPage):
+                if (_vm.StrategyPage is null)
                 {
-                    ClosePage(WorkspacePage.Factory);
-                    _factoryView = null;
+                    ClosePage(WorkspacePage.Strategy);
+                    _strategyView = null;
                 }
-                else if (RestsOnFactory)
-                    ShowFactory();
+                else if (RestsOnStrategy)
+                    ShowStrategyPage();
                 break;
             case nameof(ChatViewModel.PlanContent) when _planMarkdown is not null:
                 _planMarkdown.Markdown = _vm.PlanContent;
@@ -728,8 +726,8 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         switch (page)
         {
-            case WorkspacePage.Factory when _vm.Factory is not null:
-                ShowFactory();
+            case WorkspacePage.Strategy when _vm.StrategyPage is not null:
+                ShowStrategyPage();
                 return true;
             case WorkspacePage.Plan when _vm.HasPlan:
                 ShowPlan();
@@ -771,15 +769,15 @@ internal sealed class WorkspacePanelController : IDisposable
 
     /// <summary>
     /// Drops every page and closes the panel, unless the user keeps the workspace open (then the
-    /// overview stays) or the chat rests on its Factory. A closing panel keeps its content while it
+    /// overview stays) or the chat has its own default page. A closing panel keeps its content while it
     /// slides away, then resets.
     /// </summary>
     private void HidePanel(bool preserveDesktopIntent = false)
     {
         _transientOpen = false;
-        if (IsOpen && RestsOnFactory)
+        if (IsOpen && RestsOnStrategy)
         {
-            ShowFactory();
+            ShowStrategyPage();
             _history.Clear();
             return;
         }
@@ -919,7 +917,7 @@ internal sealed class WorkspacePanelController : IDisposable
     /// <summary>Mirrors the current page to the view-model and refreshes this view's header.</summary>
     private void MirrorPage()
     {
-        _parts.ChatPane.Classes.Set("factory-open", _page == WorkspacePage.Factory);
+        _parts.ChatPane.Classes.Set("strategy-open", _page == WorkspacePage.Strategy);
         _vm.WorkspacePage = _page;
         RefreshHeader();
     }
@@ -928,7 +926,7 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         var (title, subtitle) = _page switch
         {
-            WorkspacePage.Factory => (Loc.Factory_Title, (string?)null),
+            WorkspacePage.Strategy => (_vm.StrategyPage?.Title, (string?)null),
             WorkspacePage.Plan => (_vm.PlanTitle, _vm.PlanProgressLabel),
             WorkspacePage.Agents => _vm.SelectedSubagentRun is { } run
                 ? (run.DisplayName, (string?)Loc.Workspace_Agents)
@@ -946,7 +944,7 @@ internal sealed class WorkspacePanelController : IDisposable
         };
 
         Header.Page = _page;
-        Header.Factory = _page == WorkspacePage.Factory ? _vm.Factory : null;
+        Header.StrategyPage = _page == WorkspacePage.Strategy ? _vm.StrategyPage : null;
         Header.Title = string.IsNullOrWhiteSpace(title) ? Loc.Workspace_Title : title;
         Header.Subtitle = subtitle;
         var app = _page == WorkspacePage.App ? _vm.SelectedApp : null;
@@ -1150,10 +1148,10 @@ internal sealed class WorkspacePanelController : IDisposable
     // ── Panel visibility & layout ────────────────────────────────────────────────────
 
     /// <summary>The overview's own visibility: the saved choice, or "auto" when unset — show it once the
-    /// chat has content and the window is wide enough to keep a comfortable reading column. A Factory's
-    /// chat has its Factory page there instead (<see cref="RestsOnFactory"/>).</summary>
+    /// chat has content and the window is wide enough to keep a comfortable reading column.
+    /// A strategy can supply the default page instead (<see cref="RestsOnStrategy"/>).</summary>
     private bool ResolvePreferenceVisible()
-        => _vm.Factory is null
+        => _vm.StrategyPage is null
            && (_dataStore.Data.Settings.WorkspacePanelOpen
                ?? (_vm.HasWorkspaceContent && _host.Bounds.Width >= AutoOpenMinHostWidth));
 

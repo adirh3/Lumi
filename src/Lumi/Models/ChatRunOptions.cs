@@ -9,8 +9,6 @@ public enum ChatRunOptions
     Autopilot = 1,
     Parallel = 2,
     Research = 4,
-    /// <summary>Makes the chat the manager of a <see cref="FactoryState">Factory</see> with this message; it never travels with one.</summary>
-    Factory = 8,
 }
 
 internal static class ChatRunOptionsParser

@@ -130,16 +130,15 @@ public sealed class PhoneNotificationSuggestionTests
     });
 
     [Fact]
-    public Task AFactorysAnswer_IsDelivered_WhileOnlyItsWorkersMessagesWait() => RunAsync((rig, _) =>
+    public Task AnAnswer_IsDelivered_WhileOnlyInternalActivitiesWait() => RunAsync((rig, _) =>
     {
         var chat = Assert.Single(rig.Data.Chats);
         rig.Data.Settings.SuggestFollowUps = false;
-        rig.Main.DataStore.SetFactory(chat, new("Find any photo"));
         // The first of them follows the answer before its session comes to rest.
         chat.IsSessionActive = true;
         chat.WaitingSends.Add(new ChatMessage
         {
-            Role = "user", Content = "Found 12 copies", JobRun = new() { JobId = chat.Id, Delivery = JobRunRecord.WorkerUpdate }
+            Role = "user", Content = "Found 12 copies", Activity = new() { Kind = "scan" }
         });
 
         rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Finding photos works."));
@@ -162,12 +161,14 @@ public sealed class PhoneNotificationSuggestionTests
         rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Earlier finished reply."));
         Assert.Equal(1, rig.Center.WaitingCount);
 
-        var wake = new ChatMessage { Role = "user", Content = "Quiet check" };
-        chat.Messages.Add(wake);
-        runtime.JobRun = new JobRunState
+        var wake = new ChatMessage
         {
-            JobId = Guid.NewGuid(),
-            Delivery = BackgroundJobNoChangeBehaviors.Silent,
+            Role = "user", Content = "Quiet check",
+            JobRun = new() { JobId = Guid.NewGuid(), Delivery = BackgroundJobNoChangeBehaviors.Silent }
+        };
+        chat.Messages.Add(wake);
+        runtime.BackgroundTurn = new BackgroundTurnState
+        {
             Wake = wake
         };
         runtime.IsBusy = true;
@@ -177,7 +178,7 @@ public sealed class PhoneNotificationSuggestionTests
         Assert.Equal("Earlier finished reply.", Assert.Single(rig.Center.Delivered).Text);
 
         // Once settled with only a detached shell kept from an earlier Stop, finished replies still deliver.
-        runtime.JobRun = null;
+        runtime.BackgroundTurn = null;
         runtime.IsBusy = false;
         runtime.KeptDetachedShellIds.Add("dev-server");
         runtime.IsSessionActive = true;

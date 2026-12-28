@@ -30,8 +30,8 @@ public enum WorkspacePage
     Browser,
     Desktop,
     App,
-    /// <summary>What the chats of a Factory rest on instead of the overview.</summary>
-    Factory,
+    /// <summary>A default page contributed by the chat's active strategy.</summary>
+    Strategy,
 }
 
 /// <summary>
@@ -102,7 +102,7 @@ public partial class ChatViewModel
 
     /// <summary>Nothing to show from this chat, the repository, the browser or the desktop.</summary>
     public bool ShowWorkspaceEmptyState => !HasWorkspaceContent && !HasWorkspaceGit && !ShowBrowserToggle && !ShowDesktopToggle
-        && Factory is null;
+        && StrategyPage is null;
 
     /// <summary>True when an error was recorded this chat (the presence layer answers new errors).</summary>
     [ObservableProperty] private bool _hasErrorActivities;
@@ -498,7 +498,7 @@ public partial class ChatViewModel
             var message = messageVm.Message;
             // A job run that found nothing new is not shown, so nothing it did is listed either.
             if (string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
-                inQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
+                inQuietJobRun = ChatRunVisibility.IsQuiet(message.Run);
             if (inQuietJobRun)
                 continue;
 
@@ -559,7 +559,7 @@ public partial class ChatViewModel
 
     private static bool IsWorkspaceUserMessage(ChatMessageViewModel message)
         => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)
-           && message.Message.JobRun is null
+           && message.Message.Run is null
            && !JobWakeItem.IsJobWakeMessage(message);
 
     private void TryAppendUserMessage(List<WorkspaceUserMessageItem> userMessages, ChatMessageViewModel message)

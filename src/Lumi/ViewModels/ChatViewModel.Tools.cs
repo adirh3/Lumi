@@ -177,7 +177,7 @@ public partial class ChatViewModel
             tools = tools.Where(tool => allowedToolNames.Contains(tool.Name)).ToList();
         }
 
-        AddFactoryTools(chatId, tools);
+        AddConfiguredTools(chatId, tools);
         return tools;
     }
 

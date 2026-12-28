@@ -33,8 +33,7 @@ internal sealed partial class ChatStore
 
         return Read(connection =>
         {
-            // What a quiet job run says, and what a worker update keeps in its row, shows nowhere, so search does
-            // not find it (JobRunVisibility).
+            // Only the user-facing part of a background turn belongs in search.
             using var command = CreateCommand(connection, null, $"""
                 SELECT c.id,
                        IFNULL(MAX(CASE WHEN t.role = 'user' THEN t.rowid END), 0),
@@ -42,7 +41,7 @@ internal sealed partial class ChatStore
                 FROM messages_text t
                 JOIN chats c ON c.chat_key = t.chat_key
                 JOIN messages m ON m.message_key = t.rowid
-                WHERE messages_text MATCH $text AND NOT {InQuietJobRunSql("m")} AND NOT {InWorkerUpdateRowSql(connection, "m")}
+                WHERE messages_text MATCH $text AND NOT {HiddenInTranscriptSql(connection, "m")}
                 GROUP BY t.chat_key;
                 """);
             command.Parameters.AddWithValue("$text", ChatSearchText.Phrase(text));
@@ -55,35 +54,27 @@ internal sealed partial class ChatStore
     }
 
     /// <summary>
-    /// True, as SQL over the row named <paramref name="row"/>, when the message belongs to a quiet job
-    /// run: the user message at or before it woke the chat for a run that did not notify the user.
+    /// Apply visibility before counting a page. Inspect only the nearest wake; only activities
+    /// need to pass the candidate's own text to the same predicate as the live transcript.
     /// </summary>
-    internal static string InQuietJobRunSql(string row)
-        => $"(IFNULL({JobRunSql(row, "outcome")}, '') IN ('{JobRunOutcomes.Pending}', '{JobRunOutcomes.Quiet}'))";
-
-    /// <summary>
-    /// A worker update can notify by sharing a file or asking a question without a visible reply.
-    /// Keep its internal messages out of search and recent context as <see cref="JobRunVisibility.ReachesUser"/> does.
-    /// </summary>
-    private static string InWorkerUpdateRowSql(SqliteConnection connection, string row)
+    private static string HiddenInTranscriptSql(SqliteConnection connection, string row)
     {
-        connection.CreateFunction("lumi_is_silence", static (string? text) => CompanionText.IsSilence(text), isDeterministic: true);
+        connection.CreateFunction("lumi_reaches_user",
+            static (string role, bool progress, string? text, string? tool, bool app) =>
+                ChatRunVisibility.ReachesUser(role, progress, text, tool, app), isDeterministic: true);
         return $"""
-            ({JobRunSql(row, "delivery")} IS '{JobRunRecord.WorkerUpdate}' AND
-             ({row}.role IN ('user', 'system') OR
-              ({row}.role = 'assistant' AND (json_extract({row}.body, '$.isProgress') IS 1
-                                            OR lumi_is_silence(json_extract({row}.body, '$.content'))))))
+            IFNULL((SELECT CASE
+                WHEN json_extract(w.body, '$.activity.kind') IS NOT NULL THEN
+                    json_extract(w.body, '$.activity.outcome') IS NOT '{JobRunOutcomes.Notified}'
+                    OR NOT lumi_reaches_user({row}.role, json_extract({row}.body, '$.isProgress') IS 1,
+                        json_extract({row}.body, '$.content'), {row}.tool_name, json_extract({row}.body, '$.embeddedApp') IS NOT NULL)
+                ELSE json_extract(w.body, '$.jobRun.outcome') IN ('{JobRunOutcomes.Pending}', '{JobRunOutcomes.Quiet}') END
+                FROM messages w INDEXED BY messages_outline
+                WHERE w.chat_key = {row}.chat_key AND w.role IN ('user', 'assistant', 'system', 'error')
+                  AND w.role = 'user' AND w.seq <= {row}.seq
+                ORDER BY w.seq DESC LIMIT 1), 0)
             """;
     }
-
-    // What the job run a message belongs to says in one of its fields; the user message at or before it holds the run.
-    private static string JobRunSql(string row, string field) => $"""
-        (SELECT json_extract(w.body, '$.jobRun.{field}')
-         FROM messages w INDEXED BY messages_outline
-         WHERE w.chat_key = {row}.chat_key AND w.role IN ('user', 'assistant', 'system', 'error')
-           AND w.role = 'user' AND w.seq <= {row}.seq
-         ORDER BY w.seq DESC LIMIT 1)
-        """;
 
     /// <summary>What the text index holds of a stored message (to quote it), or null when it is gone.</summary>
     public string? ReadSearchText(long messageKey)
@@ -125,7 +116,7 @@ internal sealed partial class ChatStore
             else if (includeReasoning)
                 extra = "m.role = 'reasoning' AND lumi_contains(json_extract(m.body, '$.content'), $query)";
             // My Lumi omits quiet runs entirely. Ordinary chats still need their wake for the status row.
-            var visible = companion ? $" AND NOT {InQuietJobRunSql("m")}" : "";
+            var visible = companion ? $" AND NOT {HiddenInTranscriptSql(connection, "m")}" : "";
             var sql = HasTextIndex && ChatSearchText.CanLookUp(query)
                 ? $"""
                    SELECT {columns}

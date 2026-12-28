@@ -62,7 +62,7 @@ internal sealed class ChatSalvage
             source.Open();
             salvage.CopyTable("chats", "chat_key", salvage.CopyChats);
             salvage.CopyTable("messages", "message_key", salvage.CopyMessages);
-            salvage.CopyFactories();
+            salvage.CopyChatState();
         }
         catch (Exception ex)
         {
@@ -73,23 +73,23 @@ internal sealed class ChatSalvage
         return salvage.Finish();
     }
 
-    private void CopyFactories()
+    private void CopyChatState()
     {
         using var read = _source.CreateCommand();
-        read.CommandText = "SELECT 1 FROM sqlite_schema WHERE name = 'factories';";
+        read.CommandText = "SELECT 1 FROM sqlite_schema WHERE name = 'chat_state';";
         if (read.ExecuteScalar() is null)
             return;
 
         using var transaction = _target.BeginTransaction();
-        read.CommandText = "SELECT manager_id, workers, plan FROM factories;";
+        read.CommandText = "SELECT chat_id, name, header, body FROM chat_state;";
         using var reader = read.ExecuteReader();
         using var insert = _target.CreateCommand();
         insert.Transaction = transaction;
         insert.CommandText = """
-            INSERT OR IGNORE INTO factories(manager_id, workers, plan)
-            SELECT id, $workers, $plan FROM chats WHERE id = $id AND json_valid($workers) AND json_valid($plan);
+            INSERT OR IGNORE INTO chat_state(chat_id, name, header, body)
+            SELECT id, $name, $header, $body FROM chats WHERE id = $id AND json_valid($header) AND json_valid($body);
             """;
-        var parameters = AddParameters(insert, "$id", "$workers", "$plan");
+        var parameters = AddParameters(insert, "$id", "$name", "$header", "$body");
         while (reader.Read())
         {
             for (var i = 0; i < parameters.Length; i++)

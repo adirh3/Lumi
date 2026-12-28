@@ -55,8 +55,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     private ChatViewModel? _attachedChatViewModel;
     // Local dismissal survives rebinds without keeping evicted chat surfaces alive.
     private readonly ConditionalWeakTable<ChatViewModel, DesktopPreviewHostState> _desktopStates = new();
-    // The Factories whose page the user closed in this window, by the chat that manages them.
-    private readonly HashSet<Guid> _closedFactories = [];
+    private readonly HashSet<Guid> _closedStrategyPages = [];
 
     // The decoupled ambient-glow layer: a single self-contained controller owns the visual and
     // observes already-public view-model state. No production view pushes to it.
@@ -64,7 +63,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
 
     public ChatWorkspaceView()
     {
-        OpenFactoryCommand = new RelayCommand(() => _workspace?.ShowFactory());
+        OpenStrategyCommand = new RelayCommand(() => _workspace?.ShowStrategyPage());
         InitializeComponent();
         // Native pages (the browser, file previews) draw above the overlay layer, so they make way
         // while a full-screen image, chart or diagram viewer covers the window.
@@ -127,7 +126,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
 
     public ChatView? ChatView => _chatView;
 
-    public IRelayCommand OpenFactoryCommand { get; }
+    public IRelayCommand OpenStrategyCommand { get; }
 
     public WorkspacePage WorkspacePage => _workspace?.Page ?? WorkspacePage.Overview;
 
@@ -359,7 +358,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
             canShowBrowserPanel: chatId => CanShowBrowserPanel?.Invoke(chatId) != false,
             canShowDesktopPanel: chatId => CanShowDesktopPanel?.Invoke(chatId) != false,
             desktopState: _desktopStates.GetValue(chatViewModel, static vm => new DesktopPreviewHostState(vm)),
-            closedFactories: _closedFactories,
+            closedStrategyPages: _closedStrategyPages,
             previous: previous);
 
         if (_workspaceHeaderBar is not null)

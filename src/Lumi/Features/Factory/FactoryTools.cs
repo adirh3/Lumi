@@ -1,9 +1,12 @@
 using System.Text.Json;
 using Avalonia.Threading;
+using Lumi.Localization;
 using Lumi.Models;
+using Lumi.Services;
+using Lumi.ViewModels;
 using Microsoft.Extensions.AI;
 
-namespace Lumi.Services;
+namespace Lumi.Features.Factory;
 
 /// <summary>Each role gets its own callable operations. FactoryService checks the live team again at invocation.</summary>
 internal sealed class FactoryTools(FactoryService factory, Chat chat)
@@ -15,6 +18,16 @@ internal sealed class FactoryTools(FactoryService factory, Chat chat)
     public const string Delivery = "save_factory_delivery";
 
     public static bool IsPlanEdit(string name) => name is Work or Decision or Goal or Delivery;
+
+    internal static readonly ChatToolInfo[] Metadata =
+    [
+        new(Read, "🗂", TranscriptIcons.Plan, static () => Loc.Factory_Reading, SkipsApproval: true),
+        Edit(Work), Edit(Decision), Edit(Goal), Edit(Delivery)
+    ];
+
+    private static ChatToolInfo Edit(string name) => new(name, "🗂", TranscriptIcons.Plan, static () => Loc.Factory_Updating,
+        static args => ToolDisplayHelper.ExtractJsonField(args, "title") ?? ToolDisplayHelper.ExtractJsonField(args, "id"),
+        SkipsApproval: true);
 
     private const string ReadHelp = "Read the shared plan. Narrow a section by id, words in query, or for work items an owner (me, manager, a title or chat id). offset continues a long list.";
     private const string WorkHelp = "Give a title to create, or a W id to update. Omitted fields stay unchanged. Link to a delivery (D id), parent (W id) or dependsOn (W ids). Empty delivery or parent clears it. Put evidence in result.";

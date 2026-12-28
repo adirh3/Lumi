@@ -1,9 +1,14 @@
 using System.Text.Json.Serialization;
 
-namespace Lumi.Models;
+namespace Lumi.Features.Factory;
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(FactoryState))]
+[JsonSerializable(typeof(Guid[]))]
+internal partial class FactoryJson : JsonSerializerContext;
 
 /// <summary>
-/// The plan belongs to one manager chat. Each edit replaces it whole (<see cref="Services.FactoryService"/>).
+/// The plan belongs to one manager chat. Each edit replaces it whole (<see cref="FactoryService"/>).
 /// </summary>
 public sealed record FactoryState(string Goal)
 {

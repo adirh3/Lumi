@@ -1,0 +1,79 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:f="using:Lumi.Features.Factory"
+                    xmlns:vm="using:Lumi.ViewModels"
+                    xmlns:views="using:Lumi.Views"
+                    xmlns:lc="using:Lumi.Views.Controls"
+                    xmlns:sc="using:StrataTheme.Controls"
+                    xmlns:loc="using:Lumi.Localization"
+                    x:Class="Lumi.Features.Factory.FactoryTemplates"
+                    x:CompileBindings="True">
+
+  <DataTemplate x:Key="Page" x:DataType="f:FactoryViewModel">
+    <f:FactoryView Chat="{Binding $parent[views:ChatWorkspaceView].((vm:ChatViewModel)DataContext)}" />
+  </DataTemplate>
+
+  <DataTemplate x:Key="ChatAction" x:DataType="f:FactoryViewModel">
+    <Button x:Name="HeaderFactoryButton" Theme="{StaticResource StrataGlassButton}" Classes="header-pill"
+            Command="{Binding $parent[views:ChatWorkspaceView].OpenStrategyCommand}"
+            AutomationProperties.Name="{loc:Str Factory_Title}" AutomationProperties.HelpText="{Binding Summary}">
+      <Button.Styles>
+        <Style Selector="TextBlock.header-pill-text.needs-you">
+          <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+        </Style>
+      </Button.Styles>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <sc:StrataLineIcon Width="16" Height="16" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Brush.TextSecondary}"
+                           Data="{x:Static sc:StrataIcons.People}" IsVisible="{Binding !WorkingFaces.Count}" />
+        <ItemsControl ItemsSource="{Binding WorkingFaces}" VerticalAlignment="Center"
+                      IsVisible="{Binding !!WorkingFaces.Count}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="f:FactoryFace">
+              <lc:ChatBadgeTile Face="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Classes="header-pill-text" Classes.needs-you="{Binding NeedsUser}" Text="{Binding Summary}" />
+      </StackPanel>
+    </Button>
+  </DataTemplate>
+
+  <DataTemplate x:Key="HeaderActions" x:DataType="f:FactoryViewModel">
+    <Button x:Name="WorkspacePauseFactoryButton" Classes="subtle"
+            Height="28" MinHeight="0" Padding="9,0,11,0" FontSize="12.5"
+            IsVisible="{Binding ShowPauseControl}" Command="{Binding TogglePauseCommand}">
+      <Panel>
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !CanResume}">
+          <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="2" Data="{x:Static sc:StrataIcons.Pause}" />
+          <TextBlock Text="{loc:Str Chat_Pause}" VerticalAlignment="Center" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding CanResume}">
+          <sc:StrataLineIcon Width="15" Height="15" StrokeThickness="2" Data="M8.5 6 L17.5 12 L8.5 18 Z" />
+          <TextBlock Text="{loc:Str Chat_Resume}" VerticalAlignment="Center" />
+        </StackPanel>
+      </Panel>
+    </Button>
+  </DataTemplate>
+
+  <DataTemplate x:Key="Overview" x:DataType="f:FactoryViewModel">
+    <Button x:Name="WsFactoryCard" Classes="ws-card"
+            Command="{Binding $parent[views:ChatWorkspaceView].OpenStrategyCommand}"
+            AutomationProperties.Name="{loc:Str Factory_Title}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Border Classes="ws-tile accent">
+          <sc:StrataLineIcon Width="17" Height="17" Foreground="{DynamicResource Brush.AccentDefault}"
+                             Data="{x:Static sc:StrataIcons.People}" />
+        </Border>
+        <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
+          <TextBlock Classes="ws-kicker" Text="{loc:Str Factory_Title}" />
+          <TextBlock Classes="ws-title" Text="{Binding Goal}" />
+        </StackPanel>
+        <PathIcon Grid.Column="2" Classes="ws-chevron" Data="{x:Static vm:WorkspaceIcons.Chevron}" />
+      </Grid>
+    </Button>
+  </DataTemplate>
+</ResourceDictionary>

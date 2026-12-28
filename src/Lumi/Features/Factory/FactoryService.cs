@@ -2,8 +2,9 @@ using System.IO;
 using System.Text;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
+using Lumi.Services;
 
-namespace Lumi.Services;
+namespace Lumi.Features.Factory;
 
 /// <summary>An edit from a plan tool. A value left out stays as it is.</summary>
 internal sealed record FactoryChange(string Action, string Type, string? Id = null, string? Title = null,
@@ -28,7 +29,7 @@ internal sealed partial class FactoryService
             return NotInAFactory;
         if (offset < 0)
             return "offset must not be negative.";
-        var ownerId = owner is null ? (Guid?)null : FindParticipant(caller, owner)?.Id;
+        var ownerId = owner is null ? (Guid?)null : _store.FindParticipant(caller, owner)?.Id;
         if (owner is not null && ownerId is null)
             return "Unknown owner. Use me, manager, or a worker's title or chat id.";
 
@@ -50,7 +51,7 @@ internal sealed partial class FactoryService
         {
             "overview" or "workers" => Workers(manager).Select(worker => (worker.Id.ToString(),
                 $"{worker.Title} · {(NeedsResume(worker) ? "Interrupted" : worker.ListState)}" + Link("instructions", worker.Instructions))),
-            "updates" => manager.WaitingSends.Where(static message => message.JobRun is { IsWorkerUpdate: true })
+            "updates" => manager.WaitingSends.Where(static message => message.Activity?.Kind == WorkerUpdates.Kind.Id)
                 .Select(static message => (message.Id.ToString(), $"{RemoteChatSender.TitleOf(message.Author)}: {message.Content}")),
             "work_items" => board.WorkItems.Where(item => ownerId is null || item.Owner == ownerId).Select(static item => (item.Id,
                 $"[{item.Status}] {item.Title} · owner {item.Owner}" + Link("delivery", item.Delivery) + Link("parent", item.Parent)
@@ -172,7 +173,7 @@ internal sealed partial class FactoryService
             : board.WorkItems.Find(item => item.Id == change.Id);
         if (current is null)
             return (null, "Unknown work item. Use its W id.");
-        var owner = change.Owner is null ? current.Owner : FindParticipant(caller, change.Owner)?.Id;
+        var owner = change.Owner is null ? current.Owner : _store.FindParticipant(caller, change.Owner)?.Id;
         if (owner is null)
             return (null, "Unknown owner. Use me, manager, or a worker's title or chat id.");
         if (!leads && (current.Owner != caller.Id || owner != caller.Id))
@@ -280,13 +281,6 @@ internal sealed partial class FactoryService
             Manager: {manager.Id}. You: {caller.Id}. Goal: {Brief(board.Goal, 1200)}
             {string.Join('\n', [.. guidance, .. work, .. decisions])}
             """.TrimEnd();
-    }
-
-    /// <summary>What a work item or delivery is called, by its id.</summary>
-    public string? TitleOf(Chat manager, string? id)
-    {
-        var plan = _store.GetFactory(manager);
-        return plan?.WorkItems.Find(item => item.Id == id)?.Title ?? plan?.Deliveries.Find(delivery => delivery.Id == id)?.Title;
     }
 
     private static string Brief(string text, int limit, string more = "…") => text.Length > limit ? text[..limit] + more : text;

@@ -12,7 +12,7 @@ internal static class ChatPreviewHelper
     public static string? FromMessages(IReadOnlyList<ChatMessage> messages, bool companion = false)
     {
         // A quiet job run (still checking, or without news) is not what the chat last said to anyone.
-        var quiet = JobRunVisibility.QuietMask(messages);
+        var quiet = ChatRunVisibility.QuietMask(messages);
         for (var index = messages.Count - 1; index >= 0; index--)
         {
             var message = messages[index];

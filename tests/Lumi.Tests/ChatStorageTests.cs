@@ -55,6 +55,41 @@ public sealed class ChatStorageTests : IDisposable
         => JsonSerializer.Serialize(message, AppDataJsonContext.Default.ChatMessage);
 
     [Fact]
+    public async Task NamedChatStateRestoresOnlyWhatIsReadAndFollowsTheOwningChat()
+    {
+        var loads = 0;
+        var json = AppDataJsonContext.Default;
+        var notes = new ChatStateKey<string[], string>("notes", json.StringArray, json.String, (_, _, _, body) =>
+        {
+            loads++;
+            return body;
+        });
+        var outline = new ChatStateKey<string[], string>("outline", json.StringArray, json.String);
+        var store = OpenDataStore(out _);
+        var chat = new Chat();
+        store.Data.Chats.Add(chat);
+        notes.Set(store, chat, ["first"], "the notes");
+        outline.Set(store, chat, ["old"], "a draft");
+        await store.SaveChatAsync(chat);
+        outline.Set(store, chat, ["new"], "the outline");
+        await store.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out var database);
+        var restored = Assert.Single(reopened.Data.Chats);
+        Assert.Equal("first", Assert.Single(Assert.IsType<string[]>(notes.Index(reopened, restored.Id))));
+        Assert.Equal("new", Assert.Single(Assert.IsType<string[]>(outline.Index(reopened, restored.Id))));
+        Assert.Equal("the outline", outline.Read(reopened, restored));
+        Assert.Equal(0, loads);
+        Assert.Equal("the notes", notes.Read(reopened, restored));
+        Assert.Equal("the notes", notes.Read(reopened, restored));
+        Assert.Equal(1, loads);
+        await reopened.DeleteChatFileAsync(chat.Id);
+        Assert.Null(notes.Index(reopened, chat.Id));
+        Assert.Empty(database.LoadChatStateIndex());
+    }
+
+    [Fact]
     public async Task InactiveReplyIsWrittenWhileItsUsageReadIsStillPending()
     {
         var dataStore = OpenDataStore(out var store);
@@ -887,7 +922,7 @@ public sealed class ChatStorageTests : IDisposable
             // What the server reads its activity from keeps each check's wake in its place, unread.
             var activity = page.Source.SliceExcept(0, page.Window.EndMessageIndex, page.Window.HiddenExchanges);
             Assert.Equal(2 + 350, activity.Count);
-            Assert.All(activity.Skip(2), wake => Assert.True(JobRunVisibility.IsQuietWake(wake)));
+            Assert.All(activity.Skip(2), wake => Assert.True(ChatRunVisibility.IsQuietWake(wake)));
 
             // Only the page holding the exchange that shows was read, not the 1,050 messages of checks.
             Assert.True(page.Source.ReadMessageCount <= 256, $"{page.Source.ReadMessageCount} stored messages were read.");

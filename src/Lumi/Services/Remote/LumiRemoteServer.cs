@@ -2355,7 +2355,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     window.HiddenExchanges);
         }
 
-        var startingRun = startsHidden ? null : RemoteProjector.JobRunAtStart(messages, window.StartMessageIndex);
+        var startingRun = startsHidden ? null : RemoteProjector.RunAtStart(messages, window.StartMessageIndex);
         var transcript = RemoteProjector.BuildTranscript(
             capture.Chat,
             window,
@@ -2522,12 +2522,12 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         }
 
         var cards = context.Request.QueryValue("work") == "cards";
-        var workerUpdates = await Dispatcher.UIThread.InvokeAsync(
-            () => RemoteProjector.BuildWorkerUpdatesAsync(_dataStore, _main.ChatVM.FactoryService, chatId, activityId, cards)).ConfigureAwait(false);
-        if (workerUpdates is not null)
+        var grouped = await Dispatcher.UIThread.InvokeAsync(
+            () => RemoteProjector.BuildGroupedActivityAsync(_dataStore, chatId, activityId, cards)).ConfigureAwait(false);
+        if (grouped is not null)
         {
             await context.WriteJsonAsync(
-                JsonSerializer.Serialize(workerUpdates, RemoteJsonContext.Default.RemoteActivityDetails),
+                JsonSerializer.Serialize(grouped, RemoteJsonContext.Default.RemoteActivityDetails),
                 cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -4222,6 +4222,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             InputKind = message.InputKind, InputDefinition = message.InputDefinition,
             InputAnswer = message.InputAnswer, InputCanceled = message.InputCanceled,
             JobRun = message.JobRun,
+            Activity = message.Activity,
+            ReplyToSender = message.ReplyToSender,
             InteractionReceipt = message.InteractionReceipt?.Clone(),
             InteractionStates = message.InteractionStates is null
                 ? null : new Dictionary<string, string>(message.InteractionStates, StringComparer.Ordinal),

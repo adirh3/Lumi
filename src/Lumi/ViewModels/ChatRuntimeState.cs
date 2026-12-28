@@ -172,8 +172,8 @@ internal sealed class ChatRuntimeState
 
     public Services.LocalApi.LocalChatTurn? LocalTurn { get; set; }
 
-    /// <summary>The quiet-delivery job run the chat's current turn belongs to, if any.</summary>
-    public JobRunState? JobRun { get; set; }
+    /// <summary>The quiet job or internal activity behind this turn, if any.</summary>
+    public BackgroundTurnState? BackgroundTurn { get; set; }
 
     /// <summary>
     /// A completed assistant reply waiting for <c>session.idle</c> (no attached background work or
@@ -260,18 +260,12 @@ internal sealed class ChatRuntimeState
 }
 
 /// <summary>
-/// A quiet-delivery job run in flight. Its outcome is decided once: pending until then, it becomes
+/// A background turn in flight. Its outcome starts pending and becomes
 /// notified as soon as anything is news, or quiet when the session goes idle after the agent reported
 /// nothing new. Until it is decided it holds back what a reply would announce.
 /// </summary>
-internal sealed class JobRunState
+internal sealed class BackgroundTurnState
 {
-    public required Guid JobId { get; init; }
-
-    public required string Delivery { get; init; }
-
-    public bool IsWorkerUpdate => Delivery == JobRunRecord.WorkerUpdate;
-
     /// <summary>The message that woke the chat for the run.</summary>
     public required ChatMessage Wake { get; init; }
 

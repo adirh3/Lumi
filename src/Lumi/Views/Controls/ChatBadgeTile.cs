@@ -8,11 +8,11 @@ using Lumi.ViewModels;
 
 namespace Lumi.Views.Controls;
 
-/// <summary>A worker's letter on a tint of its colour, at the size of a line of text.</summary>
-public sealed class WorkerTile : Border
+/// <summary>A chat's initial on a tint of its colour, at the size of a line of text.</summary>
+public sealed class ChatBadgeTile : Border
 {
-    public static readonly StyledProperty<FactoryFace?> FaceProperty =
-        AvaloniaProperty.Register<WorkerTile, FactoryFace?>(nameof(Face));
+    public static readonly StyledProperty<ChatBadge?> FaceProperty =
+        AvaloniaProperty.Register<ChatBadgeTile, ChatBadge?>(nameof(Face));
 
     private readonly TextBlock _letter = new()
     {
@@ -22,7 +22,7 @@ public sealed class WorkerTile : Border
         VerticalAlignment = VerticalAlignment.Center,
     };
 
-    public WorkerTile()
+    public ChatBadgeTile()
     {
         Width = Height = 20;
         CornerRadius = new CornerRadius(6);
@@ -31,7 +31,7 @@ public sealed class WorkerTile : Border
         Paint();
     }
 
-    public FactoryFace? Face
+    public ChatBadge? Face
     {
         get => GetValue(FaceProperty);
         set => SetValue(FaceProperty, value);

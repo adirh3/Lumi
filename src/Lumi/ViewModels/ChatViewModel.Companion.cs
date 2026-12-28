@@ -458,7 +458,7 @@ public partial class ChatViewModel : ICompanionEdit
         var projects = _dataStore.Data.Projects.ToDictionary(project => project.Id, project => project.Name);
         var recent = _dataStore.Data.Chats.ToArray()
             .Where(other => !other.IsCompanion
-                            && !_dataStore.IsFactoryWorker(other)
+                            && ChatStrategies.IsPersonal(_dataStore, other)
                             && other.UpdatedAt > since
                             && (other.MessageCount > 0 || other.Messages.Count > 0))
             .OrderByDescending(other => other.UpdatedAt)

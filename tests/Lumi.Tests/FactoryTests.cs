@@ -14,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.Features.Factory;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
@@ -103,7 +104,7 @@ public sealed class FactoryTests : IDisposable
         using var connection = new SqliteConnection($"Data Source={Path.Combine(_directory, "lumi.db")};Pooling=False");
         connection.Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "DROP TABLE factories; PRAGMA user_version = 2;";
+        command.CommandText = "DROP TABLE chat_state; PRAGMA user_version = 2;";
         command.ExecuteNonQuery();
 
         using var upgraded = OpenStorage();
@@ -114,14 +115,15 @@ public sealed class FactoryTests : IDisposable
         store.SetFactory(manager, new FactoryState("Open the cafe"));
         var finance = AddWorker(store, manager, "Finance");
         await store.SaveChatAsync(manager);
-        Assert.Equal("Open the cafe", upgraded.ReadFactory(manager.Id).Goal);
+        using (var persisted = OpenStorage())
+            Assert.Equal("Open the cafe", new DataStore(new AppData(), persisted).GetFactory(manager)!.Goal);
         Assert.Equal(manager.Id, store.FactoryManagerId(finance));
         Assert.Null(store.FactoryManagerId(ordinary));
         await store.LoadChatMessagesAsync(ordinary);
         Assert.Equal("Calculate the kitchen costs.", Assert.Single(ordinary.Messages).Content);
         await store.DeleteChatFileAsync(manager.Id);
         Assert.Null(store.FactoryManagerId(finance));
-        Assert.Empty(upgraded.LoadFactoryTeams());
+        Assert.Empty(upgraded.LoadChatStateIndex());
     }
 
     // ── The team ──
@@ -214,7 +216,7 @@ public sealed class FactoryTests : IDisposable
             await factory.ManageAsync(manager, new("create", "work_item", Title: $"Photo {i}", Owner: "Matching"));
         await factory.ManageAsync(manager, new("create", "work_item", Title: "Missing drive", Owner: "Matching", Status: "blocked"));
 
-        var prompt = factory.DescribeForPrompt(team[0]);
+        var prompt = env.Sessions.Strategies.Configuration(team[0])!.TurnContext!();
         Assert.Contains("K1 constraint: Keep originals", prompt);
         Assert.Contains("K3 decision: Use blue", prompt);
         Assert.DoesNotContain("Use red", prompt);
@@ -235,7 +237,7 @@ public sealed class FactoryTests : IDisposable
         var factory = env.Factory;
         var vm = await env.Sessions.AcquireChatAsync(worker);
         var hooks = ChatViewModel.BuildSessionHooks();
-        vm.AddFactoryWorkerHook(worker, hooks);
+        vm.AddTurnContextHook(worker, hooks);
         async Task<string?> Next(PostToolUseHookInput input) =>
             (await hooks.OnPostToolUse!(input, new HookInvocation()))?.AdditionalContext;
         await factory.ManageAsync(manager, new("create", "work_item", Title: "Export", Owner: "Matching", Status: "in_progress"));
@@ -398,6 +400,14 @@ public sealed class FactoryTests : IDisposable
         Assert.Contains("did not join the team", report);
         Assert.Empty(env.Factory.Workers(manager));
         Assert.Equal(manager.Id, env.Store.GetFactory(manager)!.WorkItems[0].Owner);
+
+        var refused = Assert.Single(env.Store.GetSubChats(manager.Id));
+        env.Sessions.DetachSubChat(refused);
+        env.Factory.Start(refused, "Find the originals");
+        var configuration = env.Sessions.Strategies.Configuration(refused)!;
+        Assert.Same(FactorySkills.Manager, configuration.Orchestration);
+        Assert.NotNull(configuration.PauseTarget);
+        Assert.Contains(configuration.Tools!(), tool => tool.Name == FactoryTools.Delivery);
     });
 
     [Fact]
@@ -483,7 +493,7 @@ public sealed class FactoryTests : IDisposable
         var (manager, team) = CreateFactory("Matching");
         using var env = new Env(manager, team);
         string Prompt(Chat chat) => SystemPromptBuilder.Build(new UserSettings(), null, null, [],
-            [new Skill { Name = FactorySkills.Worker.Name }], [], chatOrchestration: env.Factory.RoleFor(chat));
+            [new Skill { Name = FactorySkills.Worker.Name }], [], chatOrchestration: env.Sessions.Strategies.Configuration(chat)?.Orchestration);
 
         foreach (var participant in new[] { manager, team[0] })
         {
@@ -518,7 +528,7 @@ public sealed class FactoryTests : IDisposable
             Say("user", "Great!"), Say("assistant", "Glad you like it."),
             .. Update(manager, team[1], "Trying again", JobRunOutcomes.Pending),
         ];
-        var rows = JobRunVisibility.Rows(JobRunVisibility.Entries(messages));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages));
 
         var builder = new TranscriptBuilder(new DataStore(new AppData()), _ => { }, (_, _) => { }, _ => { }, (_, _) => Task.CompletedTask, () => null)
         {
@@ -529,7 +539,7 @@ public sealed class FactoryTests : IDisposable
             {
                 UserMessageItem user => user.Content,
                 AssistantMessageItem answer => answer.Content,
-                WorkerUpdatesItem row => row.Label,
+                ChatActivityItem row => row.Label,
                 TurnModelItem => null,
                 _ => item.GetType().Name
             }).OfType<string>();
@@ -606,7 +616,7 @@ public sealed class FactoryTests : IDisposable
         var window = RemoteProjector.SelectTranscriptWindow(messages, beforeMessageIndex: null, maxMessages: 3);
         Assert.Equal(1, window.StartMessageIndex);
         var transcript = RemoteProjector.BuildTranscript(manager, window, new RemoteChatStatus(), true, true, 1,
-            startingRun: RemoteProjector.JobRunAtStart(messages, window.StartMessageIndex));
+            startingRun: RemoteProjector.RunAtStart(messages, window.StartMessageIndex));
         Assert.Equal("All photos found.", Assert.Single(transcript.Turns.SelectMany(turn => turn.Items)).Text);
     }
 
@@ -616,7 +626,7 @@ public sealed class FactoryTests : IDisposable
         var (manager, team) = CreateFactory("Finance", "Compliance");
         var wake = Update(manager, team[0], "Check the margin", JobRunOutcomes.Quiet).First();
         var extra = Update(manager, team[1], "Check the permit", JobRunOutcomes.Pending).First();
-        wake.JobRun = wake.JobRun! with { AdditionalReports = [extra] };
+        wake.Activity = wake.Activity! with { AdditionalInputs = [extra] };
         manager.Messages.AddRange([wake, Say("assistant", "NO_REPLY"), Say("user", "Next"), Say("assistant", "Ready")]);
         using (var storage = OpenStorage())
         {
@@ -632,18 +642,18 @@ public sealed class FactoryTests : IDisposable
         var restored = store.FindChat(manager.Id)!;
         await store.LoadChatMessagesAsync(restored);
         var outline = await store.ReadChatOutlineAsync(restored);
-        Assert.Equal(2, Assert.Single(JobRunVisibility.Rows(JobRunVisibility.Entries(outline))).Value.RunCount);
-        Assert.Equal(2, Assert.Single(JobRunVisibility.Rows(await reopened.ReadJobRunEntriesAsync(manager.Id))).Value.RunCount);
-        var reports = await WorkerUpdatesReader.ReadAsync(store, sessions.Factory, restored, wake.Id, wake.Id);
+        Assert.Equal(2, Assert.Single(ChatRunVisibility.Rows(ChatRunVisibility.Entries(outline))).Value.RunCount);
+        Assert.Equal(2, Assert.Single(ChatRunVisibility.Rows(await reopened.ReadJobRunEntriesAsync(manager.Id))).Value.RunCount);
+        var reports = await WorkerUpdates.ReadAsync(store, restored, wake.Id, wake.Id);
         Assert.Equal(["Finance: Check the margin", "Compliance: Check the permit"], reports.Select(report => report.NamedText));
-        var phone = await RemoteProjector.BuildWorkerUpdatesAsync(store, sessions.Factory, manager.Id, $"{wake.Id:N}-{wake.Id:N}");
+        var phone = await RemoteProjector.BuildGroupedActivityAsync(store, manager.Id, $"{wake.Id:N}-{wake.Id:N}");
         Assert.Equal(2, phone!.Tools.Count);
-        var card = await RemoteProjector.BuildWorkerUpdatesAsync(store, sessions.Factory, manager.Id, phone.ActivityId, cards: true);
+        var card = await RemoteProjector.BuildGroupedActivityAsync(store, manager.Id, phone.ActivityId, cards: true);
         Assert.Equal(["Finance: Check the margin", "Compliance: Check the permit"], card!.Steps!.Select(step => step.Name));
         Assert.Empty(await store.SearchHistoryTextAsync(restored, "permit", includeReasoning: false));
 
         var replay = typeof(ChatViewModel).GetMethod("BuildSessionRecoveryReplayPrompt", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var saved = await store.ReadWorkerUpdatesAsync(restored, wake.Id, wake.Id);
+        var saved = await store.ReadActivityAsync(restored, wake.Id, wake.Id, WorkerUpdates.Steps);
         var prompt = (string)replay.Invoke(null, [saved.ToList(), "What next?"])!;
         Assert.Contains("Chat \"Finance\": Check the margin", prompt);
         Assert.Contains("Chat \"Compliance\": Check the permit", prompt);
@@ -681,22 +691,22 @@ public sealed class FactoryTests : IDisposable
         Assert.Equal(2, env.Factory.Workers(manager).Count());
         await env.Store.LoadChatMessagesAsync(manager);
         Assert.Equal("The originals are safe", manager.Messages[0].Content);
-        var wakes = (await env.Store.ReadChatOutlineAsync(manager)).Where(static entry => entry.JobRun is not null).Select(static entry => entry.Id).ToList();
+        var wakes = (await env.Store.ReadChatOutlineAsync(manager)).Where(static entry => entry.Run is ChatActivity).Select(static entry => entry.Id).ToList();
 
-        var lines = await WorkerUpdatesReader.ReadAsync(env.Store, env.Factory, manager, wakes[0], wakes[2]);
+        var lines = await WorkerUpdates.ReadAsync(env.Store, manager, wakes[0], wakes[2]);
         Assert.Equal(
             ["Matching: Found 12 duplicates", "To Safety: Keep the originals", "Safety: No final report sent.", "Updated the plan: Goal",
                 "Updated the plan: Check sizes", "Updated the plan: Compare contents",
                 "Updated the plan: Photo browser", "Matching: No duplicates left"],
             lines.Select(static line => line.NamedText));
-        Assert.Equal(["M", "S", "M"], lines.Where(line => line.Worker is not null).Select(line => line.Face?.Letter));
-        Assert.DoesNotContain(await env.Store.ReadWorkerUpdatesAsync(manager, wakes[0], wakes[2]), static message => message.Role is "assistant" or "reasoning");
-        lines = await WorkerUpdatesReader.ReadAsync(env.Store, env.Factory, manager, wakes[2], manager.Messages[0].Id);
+        Assert.Equal(["M", "S", "M"], lines.Where(line => line.Author is not null).Select(line => line.Face?.Letter));
+        Assert.DoesNotContain(await env.Store.ReadActivityAsync(manager, wakes[0], wakes[2], WorkerUpdates.Steps), static message => message.Role is "assistant" or "reasoning");
+        lines = await WorkerUpdates.ReadAsync(env.Store, manager, wakes[2], manager.Messages[0].Id);
         Assert.Equal(["No duplicates left", "The originals are safe"], lines.Select(static line => line.Text));
 
-        var details = await RemoteProjector.BuildWorkerUpdatesAsync(env.Store, env.Factory, manager.Id, $"{wakes[0]:N}-{wakes[1]:N}");
+        var details = await RemoteProjector.BuildGroupedActivityAsync(env.Store, manager.Id, $"{wakes[0]:N}-{wakes[1]:N}");
         Assert.Equal(7, details!.Tools.Count);
-        Assert.Null(await RemoteProjector.BuildWorkerUpdatesAsync(env.Store, env.Factory, manager.Id, wakes[0].ToString("N")));
+        Assert.Null(await RemoteProjector.BuildGroupedActivityAsync(env.Store, manager.Id, wakes[0].ToString("N")));
 
         // Search finds what the chat shows: the answer, not the updates around it.
         Assert.Equal(1, Assert.Single(await env.Store.SearchHistoryTextAsync(manager, "duplicates", includeReasoning: false)).Occurrences);
@@ -707,8 +717,8 @@ public sealed class FactoryTests : IDisposable
         Assert.Equal("Cleanup works: no duplicates left.", (await env.Store.ReadLatestChatReplyAsync(manager))?.Content);
 
         Loc.Load("he");
-        var translated = await WorkerUpdatesReader.ReadAsync(env.Store, env.Factory, manager, wakes[0], wakes[1]);
-        Assert.Equal("לא נשלח דיווח סופי.", Assert.Single(translated, line => line.Worker == "Safety").Text);
+        var translated = await WorkerUpdates.ReadAsync(env.Store, manager, wakes[0], wakes[1]);
+        Assert.Equal("לא נשלח דיווח סופי.", Assert.Single(translated, line => line.Author == "Safety").Text);
         Assert.Contains(translated, line => line.Text == "Found 12 duplicates");
     });
 
@@ -809,7 +819,8 @@ public sealed class FactoryTests : IDisposable
         var (manager, team) = CreateFactory(Enumerable.Range(1, 24).Select(i => $"Worker {i}").ToArray());
         using var env = new Env(manager, team);
         var vm = await env.Sessions.AcquireChatAsync(manager);
-        var view = new FactoryView { DataContext = vm.Factory, Chat = vm };
+        var page = Assert.IsType<FactoryViewModel>(vm.StrategyPage);
+        var view = new FactoryView { DataContext = page, Chat = vm };
         var window = new Window { Width = 420, Height = 520, Content = view };
         window.Show();
         try
@@ -835,7 +846,7 @@ public sealed class FactoryTests : IDisposable
             await PumpAsync(window);
             Assert.True(workers.Offset.Y > 0);
             var offset = workers.Offset.Y;
-            vm.Factory!.RefreshTeam();
+            page.RefreshTeam();
             await PumpAsync(window);
             Assert.Equal(offset, workers.Offset.Y);
             Assert.Equal(before, deliveries.TranslatePoint(default, window)!.Value.Y);
@@ -893,8 +904,9 @@ public sealed class FactoryTests : IDisposable
             var scroller = Assert.IsType<ScrollViewer>(Find("FactoryWorkersScroller"));
             Assert.True(scroller.Extent.Height <= scroller.Viewport.Height);
 
-            await ClickAsync(Row(vm.Factory!.Workers[0]));
-            await ClickAsync(Row(vm.Factory.Deliveries[0].Work[0]));
+            var factory = Assert.IsType<FactoryViewModel>(vm.StrategyPage);
+            await ClickAsync(Row(factory.Workers[0]));
+            await ClickAsync(Row(factory.Deliveries[0].Work[0]));
             Assert.Equal([team[0].Id, team[1].Id], opened);
 
             await ClickAsync((Button)Find("WorkspaceCloseButton")!);
@@ -902,7 +914,7 @@ public sealed class FactoryTests : IDisposable
             await env.Factory.ManageAsync(manager, new("update", "delivery", "D2", Status: "in_progress"));
             await PumpAsync(window);
             Assert.Null(Find("FactoryPage"));
-            Assert.Equal(Loc.Factory_Title, vm.Factory.Summary);
+            Assert.Equal(Loc.Factory_Title, factory.Summary);
 
             await ClickAsync((Button)Find("HeaderFactoryButton")!);
             Assert.NotNull(Find("FactoryPage"));
@@ -987,14 +999,16 @@ public sealed class FactoryTests : IDisposable
 
             Assert.Null(Find("FactoryManagerButton"));
             Assert.True(Worker("Matching").IsEffectivelyEnabled);
-            managing.Factory!.Deliveries[0].ToggleCommand.Execute(null);
+            var page = Assert.IsType<FactoryViewModel>(managing.StrategyPage);
+            page.Deliveries[0].ToggleCommand.Execute(null);
             Page()!.Offset = new Vector(0, 120);
             await PumpAsync(window);
 
             view.DataContext = working;
             await PumpAsync(window);
             Assert.Equal(120, Page()!.Offset.Y);
-            Assert.True(working.Factory!.Deliveries[0].ShowsWork);
+            Assert.Same(page, working.StrategyPage);
+            Assert.True(page.Deliveries[0].ShowsWork);
             // The worker the page is beside is marked, and the manager is a click away.
             Assert.False(Worker("Matching").IsEffectivelyEnabled);
             Assert.True(Worker("Safety").IsEffectivelyEnabled);
@@ -1015,15 +1029,15 @@ public sealed class FactoryTests : IDisposable
             Assert.True(manager.IsPaused);
             Assert.True(team[1].IsPaused);
             team[1].IsSessionActive = false;
-            Assert.Equal("Paused", working.Factory.Status);
+            Assert.Equal("Paused", page.Status);
             Assert.False(working.ShowContinuationStatus);
             manager.PauseNeedsContinuation = true;
             new ButtonAutomationPeer(Find("WorkspacePauseFactoryButton")!).Invoke();
             await PumpAsync(window);
             Assert.True(manager.IsPaused);
-            Assert.Contains("Couldn't resume", working.Factory.Status);
+            Assert.Contains("Couldn't resume", page.Status);
             manager.IsPaused = false;
-            Assert.Null(working.Factory.Status);
+            Assert.Null(page.Status);
             Assert.Null(Find("WorkspacePauseFactoryButton"));
 
             new ButtonAutomationPeer(Find("WorkspaceCloseButton")!).Invoke();
@@ -1034,7 +1048,7 @@ public sealed class FactoryTests : IDisposable
 
             // A worker that leaves the team has no Factory to show.
             env.Sessions.DetachSubChat(team[0]);
-            Assert.Null(working.Factory);
+            Assert.Null(working.StrategyPage);
         }
         finally
         {
@@ -1076,7 +1090,7 @@ public sealed class FactoryTests : IDisposable
         yield return new()
         {
             Role = "user", Author = RemoteChatSender.AuthorFor(worker.Title), SenderChatId = worker.Id, Content = text,
-            JobRun = new() { JobId = manager.Id, Delivery = JobRunRecord.WorkerUpdate, Outcome = outcome }
+            Activity = new() { GroupKey = manager.Id, Kind = WorkerUpdates.Kind.Id, Outcome = outcome }
         };
         yield return Say("reasoning", "Thinking about it");
         yield return action ?? Tool("read_factory", "{}");
@@ -1119,7 +1133,7 @@ public sealed class FactoryTests : IDisposable
         public ChatSurfaceRegistry Registry { get; } = new();
         public DataStore Store { get; }
         public ChatSessionStore Sessions { get; }
-        public FactoryService Factory => Sessions.Factory;
+        public FactoryService Factory => Assert.IsType<FactoryService>(Sessions.Strategies[FactoryService.Definition]);
 
         public void Dispose()
         {

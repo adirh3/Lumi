@@ -1370,7 +1370,7 @@ internal sealed partial class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (chat.WaitingSends.Find(message => message.Id == messageId) is not { } message)
+        if (_main.ChatVM.FindWaitingSend(chat.Id, messageId) is not { } message)
             return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
         if (!RemoteProjector.CanEditQueuedMessage(message))
             return Fail(Loc.Remote_QueuedMessageNotEditable, chat.Id);
@@ -1386,7 +1386,7 @@ internal sealed partial class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (chat.WaitingSends.Find(message => message.Id == messageId) is not { } message)
+        if (_main.ChatVM.FindWaitingSend(chat.Id, messageId) is not { } message)
             return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
 
         var owner = TryResolveRegisteredOwner(chat.Id);

@@ -2,11 +2,11 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:sc="using:StrataTheme.Controls"
-             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:vm="using:Lumi.Features.Factory"
              xmlns:lc="using:Lumi.Views.Controls"
              xmlns:loc="using:Lumi.Localization"
-             xmlns:views="using:Lumi.Views"
-             x:Class="Lumi.Views.FactoryView"
+             xmlns:views="using:Lumi.Features.Factory"
+             x:Class="Lumi.Features.Factory.FactoryView"
              x:DataType="vm:FactoryViewModel"
              x:CompileBindings="True">
 
@@ -31,7 +31,7 @@
               Classes.blocked="{Binding IsBlocked}"
               Classes.planned="{Binding IsPlanned}"
               Classes.done="{Binding IsDone}"
-              Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
+              Command="{Binding $parent[views:FactoryView].Chat?.OpenLinkedChatCommand}"
               CommandParameter="{Binding Owner}"
               AutomationProperties.Name="{Binding Title}">
         <Grid ColumnDefinitions="20,*,Auto,Auto" ColumnSpacing="9">
@@ -43,7 +43,7 @@
           <sc:StrataLineIcon Classes="check done" Data="{x:Static sc:StrataIcons.Check}" IsVisible="{Binding IsDone}" />
           <TextBlock Grid.Column="1" Classes="work-title" Text="{Binding Title}" />
           <TextBlock Grid.Column="2" Classes="blocked-label" Text="{loc:Str Factory_Blocked}" IsVisible="{Binding IsBlocked}" />
-          <lc:WorkerTile Grid.Column="3" Face="{Binding Face}" />
+          <lc:ChatBadgeTile Grid.Column="3" Face="{Binding Face}" />
         </Grid>
       </Button>
     </DataTemplate>
@@ -289,8 +289,8 @@
         <Panel>
           <TextBlock Classes="label" Text="{loc:Str Factory_Goal}" />
           <Button x:Name="FactoryManagerButton" Classes="factory-row manager"
-                  Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
-                  CommandParameter="{Binding ManagerId}"
+                  Command="{Binding $parent[views:FactoryView].Chat?.OpenLinkedChatCommand}"
+                  CommandParameter="{Binding Key}"
                   AutomationProperties.Name="{loc:Str Factory_Manager}">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Image Source="{DynamicResource Image.LumiMark}" Width="15" Height="15" />
@@ -314,12 +314,12 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:FactoryWorkerRow">
                 <Button Classes="factory-row worker"
-                        Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
+                        Command="{Binding $parent[views:FactoryView].Chat?.OpenLinkedChatCommand}"
                         CommandParameter="{Binding Id}"
                         AutomationProperties.Name="{Binding Title}"
                         AutomationProperties.HelpText="{Binding Activity}">
                   <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="11">
-                    <lc:WorkerTile Face="{Binding Face}" />
+                    <lc:ChatBadgeTile Face="{Binding Face}" />
                     <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
                       <Run FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}" /><Run Text="   " /><Run Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding Activity, Mode=OneWay}" />
                     </TextBlock>
@@ -382,7 +382,7 @@
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="vm:FactoryFileRow">
                         <Button Classes="file"
-                                Command="{Binding $parent[views:FactoryView].Chat.OpenFilePreviewCommand}"
+                                Command="{Binding $parent[views:FactoryView].Chat?.OpenFilePreviewCommand}"
                                 CommandParameter="{Binding Path}"
                                 AutomationProperties.Name="{Binding Name}">
                           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -438,7 +438,7 @@
             <DataTemplate x:DataType="vm:FactoryDecisionRow">
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="11" MinHeight="33">
                 <TextBlock FontSize="13.5" LineHeight="20" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,5" Text="{Binding Title}" />
-                <lc:WorkerTile Grid.Column="1" Face="{Binding Face}" />
+                <lc:ChatBadgeTile Grid.Column="1" Face="{Binding Face}" />
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>

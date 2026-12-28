@@ -133,6 +133,8 @@ public partial class ChatViewModel
             ReferencedChats = consumeComposerPrompt ? TakeReferencedChats(chatId, prompt) : referencedChats
         };
 
+        if (queuedMessage is null)
+            ApplyDelivery(activeChat, userMsg);
         if (attachments is { Count: > 0 })
             userMsg.Attachments = attachments.OfType<AttachmentFile>().Select(a => a.Path).ToList();
 

@@ -1177,7 +1177,7 @@ public partial class ChatViewModel
             runtime.KeptDetachedShellIds.UnionWith(agent.KeptCommandIds);
             MarkAssistantIdle(runtime);
             if (wasBusy)
-                DecideWorkerUpdateAtReady(chat);
+                DecideActivityAtReady(chat);
             if (updateDisplayed)
             {
                 _transcriptBuilder.AppendModelLabel(turnModelId);
@@ -1201,17 +1201,15 @@ public partial class ChatViewModel
 
         void AnnounceReply(bool aborted, bool stoppedByUser)
         {
-            // A worker's answer to its team is not a reply to the user.
-            if (_dataStore.IsFactoryWorker(chat) && AnswersTeam(chat))
+            var request = chat.Messages.FindLast(static message => message.Role == "user");
+            if (request?.ReplyToSender == true)
             {
                 runtime.PendingReplyAttention = null;
                 return;
             }
 
-            // My Lumi chose to say nothing (NO_REPLY after a reminder, a thanks): nothing new to read or hear, though
-            // what the user told it, news it answered with a reaction, may be worth remembering. A Factory's manager
-            // can end a worker update the same way.
-            if ((chat.IsCompanion || _dataStore.IsFactoryManager(chat)) && !stoppedByUser && LatestAnswerText(chat) is null)
+            // An internal turn or companion message may have nothing to say.
+            if ((chat.IsCompanion || request?.Activity is not null) && !stoppedByUser && LatestAnswerText(chat) is null)
             {
                 runtime.PendingReplyAttention = null;
                 QueueAutonomousMemoryCheckpoint(chat);
@@ -1238,8 +1236,8 @@ public partial class ChatViewModel
                     chat.Id,
                     ChatAttentionKind.Reply,
                     LatestAnswerText(chat) ?? "");
-                // Worker updates follow at once, before session.idle, and are nothing the user waits for.
-                if (OnlyWorkerUpdatesWait(chat))
+                // A background input can follow before session.idle. It isn't a reply the user is waiting for.
+                if (ChatQueue.OnlyActivities(chat))
                 {
                     PublishFinishedReplyAttention(chat, runtime.PendingReplyAttention, agentName);
                     runtime.PendingReplyAttention = null;

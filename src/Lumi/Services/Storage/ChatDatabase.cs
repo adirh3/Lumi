@@ -25,7 +25,7 @@ namespace Lumi.Services.Storage;
 /// </remarks>
 internal sealed class ChatDatabase
 {
-    public const int SchemaVersion = 3;
+    public const int SchemaVersion = 4;
 
     /// <summary>The <c>min_reader_version</c> this Lumi's schema requires (see the remarks).</summary>
     private const int MinimumReaderVersion = 1;
@@ -145,7 +145,7 @@ internal sealed class ChatDatabase
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = (version == 0 ? SchemaV1 + TextIndexSchema : "") + FactorySchema;
+            command.CommandText = (version == 0 ? SchemaV1 + TextIndexSchema : "") + ChatStateSchema;
             command.ExecuteNonQuery();
         }
 
@@ -354,11 +354,13 @@ internal sealed class ChatDatabase
         }
     }
 
-    private const string FactorySchema = """
-        CREATE TABLE IF NOT EXISTS factories (
-            manager_id BLOB PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
-            workers    TEXT NOT NULL,
-            plan       TEXT NOT NULL
+    private const string ChatStateSchema = """
+        CREATE TABLE IF NOT EXISTS chat_state (
+            chat_id BLOB NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+            name    TEXT NOT NULL,
+            header  TEXT NOT NULL,
+            body    TEXT NOT NULL,
+            PRIMARY KEY(chat_id, name)
         ) WITHOUT ROWID;
         """;
 

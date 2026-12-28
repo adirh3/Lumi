@@ -171,7 +171,7 @@ public partial class ChatViewModel
 
         // The launchpad watches shared chats and the event hub while shown; release them for the same reason.
         _launchpad?.Shutdown();
-        RefreshFactory();
+        RefreshChatConfiguration();
 
         lock (_chatLoadSync)
         {
@@ -406,6 +406,7 @@ public partial class ChatViewModel
         {
             message.RemoteRequestId = remoteRequestId;
             message.SenderChatId = senderChatId;
+            ApplyDelivery(chat, message);
             AddQueuedSendToTranscript(chat, message);
         }
         return message;
@@ -491,8 +492,7 @@ public partial class ChatViewModel
 
         QueueSaveChat(chat, saveIndex: true, touchIndex: true);
         ChatUpdated?.Invoke();
-        // A worker update leaves the reader where they are.
-        if (message.JobRun is null)
+        if (message.Run is null)
             UserMessageSent?.Invoke();
     }
 
@@ -530,10 +530,10 @@ public partial class ChatViewModel
             return false;
         }
 
-        if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId) || HoldForTeamPause(current))
+        if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId) || HoldForPause(current))
             return false;
 
-        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault() ?? current.WaitingSends.FirstOrDefault();
+        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault() ?? ChatQueue.Next(current);
         if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current, AcceptedTurnModel(current, next)))
             return false;
 
@@ -544,7 +544,7 @@ public partial class ChatViewModel
             return false;
 
         await SendMessageCore(message.Content, consumeComposerPrompt: false, message);
-        // A worker update that could not be sent is back in the queue, which waits for the user now.
+        // An input that could not be submitted may be back in the queue awaiting explicit Resume.
         return !current.WaitingSends.Contains(message);
     }
 
@@ -648,9 +648,8 @@ public partial class ChatViewModel
             viewModel.SteerState = MessageSteerState.Failed;
         else
             message.SteerDelivery = MessageSteerState.Failed;
-        // No turn will read this worker update; it stays listed in its row.
-        if (message.JobRun is { IsWorkerUpdate: true } update)
-            message.JobRun = update with { Outcome = JobRunOutcomes.Quiet };
+        if (message.Activity is { } activity)
+            message.Activity = activity with { Outcome = JobRunOutcomes.Quiet };
 
         if (wasPendingPausedSend
             && _dataStore.Data.Chats.Find(chat => chat.Messages.Contains(message)) is { } chat)

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Text.Json;
 using System.Threading.Tasks;
 using Lumi.Models;
 using Microsoft.Data.Sqlite;
@@ -40,27 +39,6 @@ internal sealed partial class ChatStore : IDisposable
     public event Action<ChatContentChange>? ChatContentCommitted;
 
     // ── Chat rows ───────────────────────────────────────────────────────────
-
-    public Dictionary<Guid, Guid[]> LoadFactoryTeams() => Read(connection =>
-    {
-        var teams = new Dictionary<Guid, Guid[]>();
-        using var command = CreateCommand(connection, null, "SELECT manager_id, workers FROM factories;");
-        using var reader = command.ExecuteReader();
-        while (reader.Read())
-            teams.Add(ReadGuid(reader, 0), JsonSerializer.Deserialize(reader.GetString(1), ChatStorageJsonContext.Default.GuidArray)
-                ?? throw new JsonException("A Factory has no worker list."));
-        return teams;
-    });
-
-    public FactoryState ReadFactory(Guid managerId) => Read(connection =>
-    {
-        using var command = CreateCommand(connection, null, "SELECT plan FROM factories WHERE manager_id = $id;");
-        command.Parameters.AddWithValue("$id", managerId.ToByteArray());
-        return command.ExecuteScalar() is string json
-            ? JsonSerializer.Deserialize(json, ChatStorageJsonContext.Default.FactoryState)
-                ?? throw new JsonException("A Factory has no plan.")
-            : throw new InvalidOperationException($"No Factory for chat {managerId}.");
-    });
 
     /// <summary>Reads every chat row. Used once at startup.</summary>
     public IReadOnlyList<StoredChat> LoadChats()
@@ -239,17 +217,9 @@ internal sealed partial class ChatStore : IDisposable
         {
             var chatKey = UpsertChatRow(connection, transaction, batch.ChatId, batch.UpdatedAtMs, batch.MetadataJson);
 
-            if (batch.Factory is { } plan)
-            {
-                using var save = CreateCommand(connection, transaction, """
-                    INSERT INTO factories(manager_id, workers, plan) VALUES ($id, $workers, $plan)
-                    ON CONFLICT(manager_id) DO UPDATE SET workers = excluded.workers, plan = excluded.plan;
-                    """);
-                save.Parameters.AddWithValue("$id", batch.ChatId.ToByteArray());
-                save.Parameters.AddWithValue("$workers", JsonSerializer.Serialize(plan.WorkerIds, ChatStorageJsonContext.Default.GuidArray));
-                save.Parameters.AddWithValue("$plan", JsonSerializer.Serialize(plan, ChatStorageJsonContext.Default.FactoryState));
-                save.ExecuteNonQuery();
-            }
+            if (batch.State is { } state)
+                foreach (var document in state)
+                    WriteState(connection, transaction, batch.ChatId, document);
 
             if (batch.DeleteFromSeq is { } fromSeq)
             {

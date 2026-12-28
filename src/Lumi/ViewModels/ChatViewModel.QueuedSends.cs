@@ -73,7 +73,7 @@ public partial class ChatViewModel : IQueuedSends
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task QueueMessage()
     {
-        if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null || !TryTakeFactoryCommand())
+        if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null || !TryTakeStrategyCommand())
             return;
 
         var prompt = PromptText?.Trim() ?? "";
@@ -117,51 +117,63 @@ public partial class ChatViewModel : IQueuedSends
 
     private void SaveWaitingSends(Chat chat)
     {
+        chat.NotifyQueueChanged();
         if (_dataStore.Data.Settings.AutoSaveChats)
             QueueSaveChat(chat, saveIndex: false);
         SyncQueuedSends();
     }
 
-    // A report holds its session for delivery but never takes precedence over a new user message.
+    private void ApplyDelivery(Chat chat, ChatMessage message)
+    {
+        if (message.SenderChatId is not { } sender || ConfigurationFor(chat)?.Incoming is not { } incoming)
+            return;
+        message.ReplyToSender = incoming(sender).ReplyToSender;
+    }
+
+    private bool RestoreUnsubmittedActivity(Chat chat, ChatMessage? message)
+    {
+        if (message?.Activity is not { AwaitingSubmission: true } || HasUnfinishedSession(chat) || !chat.Messages.Contains(message))
+            return false;
+
+        RemoveQueuedBusySend(chat.Id, message);
+        ChatQueue.Restore(chat, message);
+        SaveWaitingSends(chat);
+        return true;
+    }
+
+    // Cancelling a paused task drops its internal inputs, not drafts the person still wants to send.
+    private void DiscardPausedInputs(Chat chat)
+    {
+        chat.WaitingSends.RemoveAll(ChatQueue.IsAvailableActivity);
+        if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var held))
+            return;
+        foreach (var message in held.Where(static message => message.ReplyToSender || message.Activity is not null).ToArray())
+        {
+            held.Remove(message);
+            MarkQueuedBusySendFailed(message);
+        }
+        if (held.Count == 0)
+            _queuedBusySendPrompts.Remove(chat.Id);
+    }
+
+    // Background inputs hold a session for delivery but never take precedence over the user.
     private bool HasLiveWaitingSends(Guid chatId, bool aheadOfUser = false)
         => CachedSession(chatId) is not null
-           && _dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { WaitingSends.Count: > 0 } chat
-           && !HasUnfinishedSession(chat) && (!aheadOfUser || !OnlyWorkerUpdatesWait(chat));
-
-    private static bool OnlyWorkerUpdatesWait(Chat chat) => chat.WaitingSends.Count > 0
-        && chat.WaitingSends.TrueForAll(static message => message.JobRun is { IsWorkerUpdate: true });
+           && _dataStore.FindChat(chatId) is { } chat && ChatQueue.Next(chat) is { } next
+           && !HasUnfinishedSession(chat) && (!aheadOfUser || next.Activity is null);
 
     private bool HasPendingSends(Guid chatId)
-        => _queuedBusySendPrompts.ContainsKey(chatId) || _dataStore.FindChat(chatId)?.WaitingSends.Count > 0;
+        => _queuedBusySendPrompts.ContainsKey(chatId) || ChatQueue.Next(_dataStore.FindChat(chatId)) is not null;
 
-    /// <summary>The queued messages the user sees: worker updates wait for a Factory's manager out of sight.</summary>
-    private static IReadOnlyList<ChatMessage> ShownWaitingSends(Chat chat)
-        => chat.WaitingSends.Exists(static message => message.JobRun is { IsWorkerUpdate: true })
-            ? chat.WaitingSends.FindAll(static message => message.JobRun is not { IsWorkerUpdate: true }) : chat.WaitingSends;
-
-    /// <summary>
-    /// Takes the oldest queued message, the user's before a worker update, and adds it to the end of the transcript, ready to send.
-    /// </summary>
+    /// <summary>Takes the next queued turn and adds it to the end of the transcript, ready to send.</summary>
     private bool TryTakeWaitingSend(Chat chat, bool afterExplicitStop, out ChatMessage message)
     {
         message = null!;
-        if (chat.WaitingSends.Count == 0 || (!afterExplicitStop && HasUnfinishedSession(chat)))
+        if (ChatQueue.Next(chat) is not { } next || (!afterExplicitStop && HasUnfinishedSession(chat)))
             return false;
 
-        if (ShownWaitingSends(chat) is [var shown, ..])
-        {
-            message = shown;
-            chat.WaitingSends.Remove(message);
-        }
-        else
-        {
-            // Only worker reports remain. Take just those already waiting, without delaying an idle manager.
-            message = chat.WaitingSends[0];
-            message.RequiresFreshTurn = true;
-            if (chat.WaitingSends.Count > 1)
-                message.JobRun = message.JobRun! with { AdditionalReports = [.. chat.WaitingSends.Skip(1)] };
-            chat.WaitingSends.Clear();
-        }
+        message = next;
+        ChatQueue.Take(chat, message);
         EnterTranscript(chat, message);
         return true;
     }
@@ -177,16 +189,13 @@ public partial class ChatViewModel : IQueuedSends
         SyncQueuedSends();
     }
 
-    /// <summary>
-    /// Keeps follow-ups for a resumable reply. Otherwise, surface them as not delivered as before. Worker updates stay
-    /// queued until the user resumes the Factory.
-    /// </summary>
+    /// <summary>Only a visible follow-up can become a failed user message. Activities wait for Resume.</summary>
     private void FailWaitingSends(Guid chatId)
     {
         if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is not { } owner || HasUnfinishedSession(owner))
             return;
 
-        foreach (var message in ShownWaitingSends(owner).ToArray())
+        foreach (var message in ChatQueue.Visible(owner).ToArray())
         {
             owner.WaitingSends.Remove(message);
             EnterTranscript(owner, message);
@@ -206,12 +215,11 @@ public partial class ChatViewModel : IQueuedSends
 
     /// <summary>
     /// A paused chat holds its sends in the transcript, where they survive a restart; queued messages join
-    /// that hold after the sends already deferred, the order they would have been sent in. Worker updates
-    /// stay queued.
+    /// that hold after the sends already deferred, the order they would have been sent in. Activities stay queued.
     /// </summary>
     private void HoldWaitingSendsForPause(Chat chat)
     {
-        if (ShownWaitingSends(chat).ToArray() is not { Length: > 0 } held)
+        if (ChatQueue.Visible(chat).ToArray() is not { Length: > 0 } held)
             return;
 
         if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
@@ -295,7 +303,7 @@ public partial class ChatViewModel : IQueuedSends
     /// <summary>Shows the current chat's queued messages, updating the list in place.</summary>
     private void SyncQueuedSends()
     {
-        IReadOnlyList<ChatMessage> waiting = CurrentChat is { } chat ? ShownWaitingSends(chat) : [];
+        IReadOnlyList<ChatMessage> waiting = CurrentChat is { } chat ? ChatQueue.Visible(chat) : [];
 
         for (var i = QueuedSends.Count - 1; i >= 0; i--)
         {

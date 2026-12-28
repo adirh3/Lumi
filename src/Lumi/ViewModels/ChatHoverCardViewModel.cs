@@ -244,8 +244,8 @@ public sealed partial class ChatHoverCardViewModel : ObservableObject
 
     private void ShowWorkingOn(ChatMessage? prompt)
     {
-        var text = prompt is { JobRun.IsWorkerUpdate: true }
-            ? WorkerUpdatesItem.Reading(prompt)
+        var text = prompt?.Activity is { } activity
+            ? ChatStrategies.Activity(activity.Kind)?.Describe(prompt, null) ?? Loc.Status_Thinking
             : ManagementText.PlainPreview(prompt?.Content, 200);
         if (text.Length == 0)
             return;

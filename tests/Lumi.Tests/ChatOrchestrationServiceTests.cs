@@ -642,6 +642,80 @@ public sealed class ChatOrchestrationServiceTests
     }
 
     [Fact]
+    public async Task Queue_AnOrdinaryChatMessageStaysVisibleAndKeepsItsSender()
+    {
+        using var session = HeadlessTestSession.Start();
+        var source = new Chat { Title = "Estimate" };
+        var target = new Chat { Title = "Shopping" };
+        var (_, registry, sessions) = CreateEnvironment(CreateData(source, target));
+        using (registry)
+        using (sessions)
+        {
+            string? result = null;
+            await session.Dispatch(async () =>
+            {
+                var owner = await sessions.AcquireChatAsync(target);
+                try
+                {
+                    using var receipt = owner.TryReserveExternalSend(target.Id, isSavingReceipt: true);
+                    result = await sessions.OrchestrationService.ManageChatsAsync("queue", target.Id.ToString(),
+                        message: "Include the shelves", sourceChatId: source.Id);
+                }
+                finally
+                {
+                    sessions.Release(owner);
+                }
+            }, CancellationToken.None);
+
+            Assert.Contains("Queued", result);
+            var message = Assert.Single(ChatQueue.Visible(target));
+            Assert.Equal("Include the shelves", message.Content);
+            Assert.Equal(source.Id, message.SenderChatId);
+            Assert.False(message.ReplyToSender);
+            Assert.Null(message.Run);
+        }
+    }
+
+    [Fact]
+    public void BackgroundInputsYieldToTheUserAndBatchOnlyMatchingSources()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        static ChatMessage Input(string kind, Guid? group) =>
+            new() { Content = kind, Activity = new ChatActivity { Kind = kind, GroupKey = group } };
+
+        var one = Input("scan", first);
+        var two = Input("scan", first);
+        var other = Input("scan", second);
+        var distinct = Input("notice", first);
+        var user = new ChatMessage { Content = "Change the folder" };
+        var chat = new Chat { WaitingSends = [one, other, user, distinct, two] };
+
+        Assert.Equal(user, Assert.Single(ChatQueue.Visible(chat)));
+        Assert.Same(user, ChatQueue.Next(chat));
+        ChatQueue.Take(chat, user);
+        ChatQueue.Take(chat, one);
+        Assert.Same(two, Assert.Single(one.Activity!.AdditionalInputs!));
+        Assert.True(one.RequiresFreshTurn);
+        Assert.Empty(ChatQueue.Visible(chat));
+        Assert.Equal([other, distinct], chat.WaitingSends);
+
+        var later = Input("scan", first);
+        chat.WaitingSends.Add(later);
+        ChatQueue.Restore(chat, one);
+        Assert.Equal([one, two, other, distinct, later], chat.WaitingSends);
+        Assert.Null(one.Activity!.AdditionalInputs);
+        ChatQueue.Take(chat, one);
+        Assert.Equal([two, later], one.Activity.AdditionalInputs);
+
+        var single = Input("scan", null);
+        chat.WaitingSends = [single, Input("scan", null)];
+        ChatQueue.Take(chat, single);
+        Assert.Null(single.Activity!.AdditionalInputs);
+        Assert.Single(chat.WaitingSends);
+    }
+
+    [Fact]
     public async Task ManageChatsTool_StandingInstructionsAreLocalToTheCreatedChatAndSurviveResume()
     {
         const string instructions = "Use metric measurements for this estimate.";

@@ -1866,17 +1866,54 @@ session. Create, resume, and read-only resume await BYOK catalog preparation wit
 thread. The catalog copies the account and model settings before reading credentials. Windows
 Credential Manager reads run on a worker because its native API is synchronous.
 
-A Factory belongs to one ordinary manager chat. The `factories` table (schema 3) uses the manager's
-chat ID as its key and cascades on deletion. `DataStore.Factories.cs` loads just membership at startup;
-the plan is read on demand and written with the manager only when it changes. A worker must be both
-on the team and a sub-chat of the manager. Messages keep the sending chat's ID, so a rename or
-another chat taking its name cannot reassign a report.
+### Chat strategies
+
+A strategy is a client of the chat system, not a new runtime. Put its policy, tools, state and
+templates in `src\Lumi\Features\<name>` and register its definition in `Features\BuiltInStrategies.cs`.
+The definition supplies a stable ID (also the slash command), a unique activation bit for drafts
+and queued messages, a composer option, a capability check and a cheap way to recognize its chats.
+Activation is exclusive and consumed before submission; it is not a provider run mode.
+
+`ChatSessionStore` owns one instance per strategy across windows. `ChatConfiguration` contributes
+role instructions, scoped tools, prompt formatting and context to the existing turn builders.
+Tool labels, icons and approval classification come from the trusted built-in definition, not
+model arguments. `ChatUsage` controls whether a chat counts as personal activity and whether its
+first message references its parent. An optional `ChatWorkspacePage` supplies templates, never
+shared controls: the window owns its page, scroll position and dismissal.
+
+Keep policy at the caller and enforcement at the point of use:
+
+- A user command can target an `IChatPauseTarget`. The strategy uses the existing single-chat
+  controls to carry it out. A live execution hold can prevent a chat from starting or resuming
+  independently, even if the hold arrived while it was connecting. A model switch still controls
+  just one session.
+- `ChatOrchestrationService.QueueMessageAsync` starts a ready chat or queues behind the assistant.
+  An optional `ChatActivity` requests an internal turn. `ChatQueue` prioritizes ordinary messages
+  and batches only waiting inputs with the same kind and non-null group key. Inputs from an
+  unavailable strategy stay saved without occupying the session. The registered kind
+  formats the batch and describes its collapsed row and details. `ChatRunVisibility` is shared by
+  live and stored history, search, Ask Lumi and devices; an activity isn't a `BackgroundJob`.
+- `ChatStateKey<TIndex, TValue>` names a document in `chat_state` (schema 4). Supply source-generated
+  JSON types and immutable snapshots. Only the small header is loaded at startup. Changed documents
+  follow Auto-Save, share the owning chat's SQLite transaction and are deleted with it.
+
+The isolation check for a new strategy is to build the app without its directory and registration
+line and run the normal chat tests. Don't introduce switches on strategy IDs, tool names or
+individual roles in the chat engine, database, remote projections or shared views.
+
+#### Factory
+
+A Factory belongs to one ordinary manager chat. `FactoryStateStore` uses the worker IDs as the
+index and the plan as the body of the manager's document. A worker must be both on the team and
+a sub-chat of the manager. Messages keep the sending chat's ID, so a rename or another chat
+taking its name cannot reassign a report.
+
 Any chat created by `manage_chats` can have `instructions` (`Chat.Instructions`), included via the
 normal session system message at create and resume. The SDK's `Instructions.OrganizationText` is
 for organization guidance, not chat-specific instructions.
 `FactoryService` keeps the plan and runs the team on top of `ChatOrchestrationService`, which knows
 nothing about Factories. How to reach the goal, and when it is met, is up to the models:
-`FactoryService.RoleFor` supplies the appropriate `FactorySkills` role in place of the general
+`FactoryService.Configure` supplies the appropriate `FactorySkills` role in place of the general
 `manage_chats` instructions (`SystemPromptBuilder`'s `chatOrchestration`).
 `FactoryTools.ForWorker` and `ForManager` register the operations each role can perform. Both read
 the plan (`read_factory`), save work (`save_factory_work_item`) and record decisions
@@ -1899,20 +1936,22 @@ up to eight open items (the worker's own, or everyone's for the manager), blocke
 progress first, and up to five current entries, constraints before decisions before other notes.
 The counts point to `read_factory` for the rest. During a worker's turn, a manager's changes to
 the requirements, links or ownership of its in-progress work, or a cancellation, reach its next
-successful root tool result through `AddFactoryWorkerHook`. Changes to the same item coalesce;
+successful root tool result through `NextToolContext`. Changes to the same item coalesce;
 this is information, not a stop or rollback. Only the manager can reopen cancelled work, so a late
 worker completion can't undo a cancellation. Other changes wait for another message or an explicit
 read. The manager can still steer an affected worker when a decision needs its attention now.
 Workers' reports wake an idle manager immediately. While it replies they queue, never steer. It can
 inspect them with `read_factory` section `updates` without consuming them. After queued human messages,
-`TryTakeWaitingSend` takes the pending reports as one turn: the oldest starts it, with the others on
-`JobRunRecord.AdditionalReports`. Until submission is confirmed, the wake keeps `AwaitingSubmission`;
+`ChatQueue.Take` takes the pending reports as one turn: the oldest starts it, with the others on
+`ChatActivity.AdditionalInputs`. Until submission is confirmed, the wake keeps `AwaitingSubmission`;
 on a failed send or a restart during preparation the reports return to the queue in order for Resume. The prompt,
-history and expandable row preserve individual attribution, even after a worker leaves. `JobRunVisibility`
+history and expandable row preserve individual attribution, even after a worker leaves. `ChatRunVisibility`
 counts reports, not turns, on desktop and phone. The Workspace's Factory page is shared across the team.
 If a worker changes its work or records a decision after its last report was taken, the manager gets
 the usual end-of-turn notice unless the worker reports again. A report still waiting already covers
 that change. A wake never decides that the work is done or that a delivery is ready.
+
+### Local MCP proxy
 
 The local MCP proxy is organized by responsibility:
 

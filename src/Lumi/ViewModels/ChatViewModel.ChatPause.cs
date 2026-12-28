@@ -76,7 +76,7 @@ public partial class ChatViewModel : IContinuation
             // From here the session may record the message. A parallel run's message can't carry its ID.
             NoteHandOff(chat, agent, (runOptions & ChatRunOptions.Parallel) == 0 ? options.ClientTurnId : null);
             await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
-            ConfirmJobRunSubmission(chat, startingMessage);
+            ConfirmActivitySubmission(chat, startingMessage);
             // An agent that saves nothing before the first message can reject it (e.g. an unsupported
             // attachment). Only a submitted prompt establishes that session and consumes its replay.
             if (ReferenceEquals(CachedSession(chat.Id), agent)
@@ -162,17 +162,31 @@ public partial class ChatViewModel : IContinuation
     public bool ShowContinuationStatus =>
         CurrentChat is { } chat && DescribeContinuation(chat).State != RemoteContinuation.None;
     public bool IsTranscriptStreaming => IsStreaming && !IsPaused;
-    public string PauseStatusTitle => FactoryNeedsResume && !IsResumePending
-        ? Loc.Factory_Interrupted : ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
+    public string PauseStatusTitle => _pauseTarget is { NeedsResume: true } target && !IsResumePending
+        ? target.InterruptedTitle : ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
     public string PauseStatusDescription => PauseStatusDetail
-        ?? (FactoryNeedsResume && !IsResumePending ? Loc.Factory_InterruptedDescription
+        ?? (_pauseTarget is { NeedsResume: true } target && !IsResumePending ? target.InterruptedDescription
             : ComposerWords.PauseDescription(IsPaused, IsPausePending, IsResumePending));
 
     /// <summary>What is particular about this pause: the step a resume is at, or why the last change failed.</summary>
     private string? PauseStatusDetail => CurrentChat is { } chat ? DescribeContinuation(chat).Detail : null;
 
-    // While the team is held, its Factory page owns Resume, not the worker's sidebar or pause bar.
-    internal bool CanResumeIndividually(Chat chat) => FactoryService?.IsWorkerOnHold(chat) != true;
+    // A hold belongs to its issuer. An idle chat need not be paused until it has a send to retain.
+    private string? ExecutionHold(Chat chat) => ConfigurationFor(chat)?.ExecutionHold?.Reason;
+    internal bool CanResumeIndividually(Chat chat) => ExecutionHold(chat) is null;
+
+    internal bool IsExternalSendPaused(Chat chat, Guid? sender) =>
+        chat.IsPaused || ExecutionHold(chat) is not null
+            && (sender is null || ConfigurationFor(chat)?.Incoming?.Invoke(sender.Value).DeferWhileHeld != true);
+
+    private bool HoldForPause(Chat chat)
+    {
+        if (CanResumeIndividually(chat))
+            return false;
+        if (!chat.IsPaused)
+            SetChatPaused(chat, true);
+        return true;
+    }
 
     /// <summary>How a chat whose work is held or broke off stands, for its bar here and on another device.</summary>
     internal (RemoteContinuation State, string? Detail) DescribeContinuation(Chat chat)
@@ -184,7 +198,7 @@ public partial class ChatViewModel : IContinuation
             return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
         var state = chat.IsPausePending ? RemoteContinuation.Pausing
             : chat.IsPaused ? RemoteContinuation.Paused
-            : CanResumeInterruptedTurn(chat) || FactoryService?.TeamNeedsResume(chat) == true ? RemoteContinuation.Interrupted
+            : CanResumeInterruptedTurn(chat) || ConfigurationFor(chat)?.PauseTarget?.NeedsResume == true ? RemoteContinuation.Interrupted
             : RemoteContinuation.None;
         return (state, state != RemoteContinuation.None && ReferenceEquals(CurrentChat, chat) ? PauseError : null);
     }
@@ -197,19 +211,13 @@ public partial class ChatViewModel : IContinuation
     [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(PauseStatusDescription))]
     private string? _pauseError;
 
-    // The open chat manages a Factory with someone who was cut off, and nothing picks their work up by itself.
-    private bool FactoryNeedsResume => Factory is { NeedsResume: true } factory && CurrentChat?.Id == factory.ManagerId;
-
     [RelayCommand]
     private Task TogglePause() => SetCurrentChatPausedAsync(!IsPaused);
 
     private async Task SetCurrentChatPausedAsync(bool paused)
     {
-        if (Factory is { } factory && CurrentChat?.Id == factory.ManagerId)
-        {
-            await factory.SetPausedAsync(paused);
-            PauseError = factory.PauseError;
-        }
+        if (_pauseTarget is { } target)
+            PauseError = await target.SetPausedAsync(paused);
         else if (CurrentChat is { } chat)
             await TrySetChatPausedAsync(chat, paused);
     }
@@ -219,7 +227,7 @@ public partial class ChatViewModel : IContinuation
     {
         if (CurrentChat is not { } chat)
             return;
-        if (chat.IsPaused || FactoryNeedsResume)
+        if (chat.IsPaused || _pauseTarget?.NeedsResume == true)
         {
             await SetCurrentChatPausedAsync(false);
             return;
@@ -238,7 +246,7 @@ public partial class ChatViewModel : IContinuation
             if (reservation is not null)
                 return await TrySetChatPausedAsync(chat, paused: false, reservation: reservation);
         }
-        else if (chat.WaitingSends.Count > 0)
+        else if (ChatQueue.Next(chat) is not null)
             ScheduleQueuedBusySendDrain(chat.Id);
 
         return null;
@@ -277,8 +285,7 @@ public partial class ChatViewModel : IContinuation
             return SetPauseAfterTransitionAsync(chat, paused, reservation, stopping);
         if (runtime.PauseResumeOperation is { IsCompleted: false } pending)
         {
-            // Resume has marked the worker active but may still be preparing its model. A team
-            // pause must cancel that preparation before waiting for the transition to settle.
+            // A hold that arrives during model preparation must win before the continuation is submitted.
             if (paused && runtime.IsContinuationTurn && !CanResumeIndividually(chat))
                 ReleaseChatCancellation(chat.Id, cancel: true);
             return SetPauseAfterTransitionAsync(chat, paused, reservation, pending);
@@ -338,8 +345,8 @@ public partial class ChatViewModel : IContinuation
         var resumeInterrupted = reservation is not null;
         if (resumeInterrupted ? !CanResumeInterruptedTurn(chat) : chat.IsPaused == paused)
             return null;
-        if (!paused && !CanResumeIndividually(chat))
-            return PauseError = Loc.Factory_ResumeTeam;
+        if (!paused && ExecutionHold(chat) is { } hold)
+            return PauseError = hold;
 
         PauseError = null;
         var continuationStarted = false;
@@ -392,9 +399,9 @@ public partial class ChatViewModel : IContinuation
             resumeToken.ThrowIfCancellationRequested();
             if (!restored || CachedSession(chat.Id) is not { } resumedSession)
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
-            // A team pause skips an already paused worker, including one reconnecting here.
-            if (!CanResumeIndividually(chat))
-                return PauseError = Loc.Factory_ResumeTeam;
+            // A hold may have been placed while the paused session was reconnecting.
+            if (ExecutionHold(chat) is { } newHold)
+                return PauseError = newHold;
 
             var cancellation = new CancellationTokenSource();
             _ctsSources[chat.Id] = cancellation;

@@ -175,8 +175,9 @@ public partial class ChatViewModel
         var capabilities = CapabilitiesFor(chat, model);
         if (!CanSandbox(chat, capabilities))
             return Loc.Get("AgentRuntime_Sandbox", owner.Name);
-        if (!capabilities.CanPause && RequiresTeamPause(chat, runOptions))
-            return Loc.Factory_RequiresPause;
+        var strategy = ChatStrategies.FromOption(runOptions) ?? Strategies?.For(chat);
+        if (strategy?.RuntimeBlock(capabilities) is { } reason)
+            return reason;
         if (!capabilities.HasRunOptions && runOptions != ChatRunOptions.None || chat is { LocalApiKeyId: not null } && !CanServePrograms(capabilities, chat.ProjectId))
             return Loc.Get("AgentRuntime_Incompatible");
         return null;

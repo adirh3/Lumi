@@ -1,21 +1,23 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using Avalonia.Controls.Templates;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.UI;
+using Lumi.ViewModels;
 
-namespace Lumi.ViewModels;
+namespace Lumi.Features.Factory;
 
 /// <summary>
 /// A Factory as its page and its chats' headers show it: the goal, who is working on what, the deliveries with the work inside
 /// them, and the decisions that stand. The whole team shares one (<see cref="FactoryService.PageFor"/>), so the page stays as
 /// the user left it while they move between its chats.
 /// </summary>
-public sealed partial class FactoryViewModel : ObservableObject
+public sealed partial class FactoryViewModel : ChatWorkspacePage, IChatPauseTarget
 {
     private readonly FactoryService _service;
     private readonly DataStore _store;
@@ -24,9 +26,6 @@ public sealed partial class FactoryViewModel : ObservableObject
     [ObservableProperty] private string? _deliveriesSummary;
     [ObservableProperty] private IReadOnlyList<FactoryWorkRow> _otherWork = [];
     [ObservableProperty] private IReadOnlyList<FactoryDecisionRow> _decisions = [];
-
-    /// <summary>What the page's header says beside its title, when the Factory isn't simply at work.</summary>
-    [ObservableProperty] private string? _status;
 
     /// <summary>What a chat's header says about the Factory while its page is closed.</summary>
     [ObservableProperty] private string _summary = "";
@@ -50,7 +49,19 @@ public sealed partial class FactoryViewModel : ObservableObject
     }
 
     internal Chat Manager { get; }
-    public Guid ManagerId => Manager.Id;
+    public override Guid Key => Manager.Id;
+    public override string Title => Loc.Factory_Title;
+    public override double AutoOpenWidth => 680;
+    private FactoryTemplates? _templates;
+    private FactoryTemplates Templates => _templates ??= new();
+    public override IDataTemplate PageTemplate => (IDataTemplate)Templates["Page"]!;
+    public override IDataTemplate ChatActionTemplate => (IDataTemplate)Templates["ChatAction"]!;
+    public override IDataTemplate HeaderActionsTemplate => (IDataTemplate)Templates["HeaderActions"]!;
+    public override IDataTemplate OverviewTemplate => (IDataTemplate)Templates["Overview"]!;
+
+    string IChatPauseTarget.InterruptedTitle => Loc.Factory_Interrupted;
+    string IChatPauseTarget.InterruptedDescription => Loc.Factory_InterruptedDescription;
+    Task<string?> IChatPauseTarget.CancelPausedAsync() => _service.CancelPausedWorkersAsync(Manager);
 
     /// <summary>Why the last Pause or Resume didn't work, until someone on the team pauses or goes on.</summary>
     internal string? PauseError { get; private set; }
@@ -69,10 +80,11 @@ public sealed partial class FactoryViewModel : ObservableObject
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task TogglePause() => SetPausedAsync(!CanResume);
 
-    internal async Task SetPausedAsync(bool paused)
+    public async Task<string?> SetPausedAsync(bool paused)
     {
         PauseError = await _service.SetPausedAsync(Manager, paused);
         RefreshTeam();
+        return PauseError;
     }
 
     private void OnParticipantChanged(object? sender, PropertyChangedEventArgs e)
@@ -82,7 +94,7 @@ public sealed partial class FactoryViewModel : ObservableObject
         if (e.PropertyName == nameof(Chat.ListState) && sender is Chat worker && worker != Manager)
             MoveWorker(worker);
         if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.IsRunning) or nameof(Chat.IsPaused) or nameof(Chat.UnfinishedTurn)
-            or nameof(Chat.Title))
+            or nameof(Chat.Title) or nameof(Chat.WaitingSends))
             RefreshTeam();
     }
 

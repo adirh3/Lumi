@@ -119,8 +119,8 @@ internal sealed class ChatWriteBatch
     /// <summary>The chat's metadata JSON, so the row exists even before the index is saved.</summary>
     public required string MetadataJson { get; init; }
 
-    /// <summary>Only when the plan changed. Its first write shares the transaction creating its manager.</summary>
-    public FactoryState? Factory { get; init; }
+    /// <summary>Only changed documents, saved in the same transaction as their owning chat.</summary>
+    public ChatDocument[]? State { get; init; }
 
     public required long UpdatedAtMs { get; init; }
     public required long NextSeq { get; init; }
@@ -195,7 +195,7 @@ internal readonly record struct ChatOutlineEntry(
     bool IsReceipt = false,
     string? ReceiptTitle = null,
     string? ReceiptSummary = null,
-    JobRunRecord? JobRun = null);
+    ChatRunRecord? Run = null);
 
 /// <summary>The newest exchange of a chat, read to become its live tail.</summary>
 internal sealed record ChatTailRead(

@@ -1,7 +1,7 @@
 using Lumi.Models;
 using Lumi.Services.MyLumi;
 
-namespace Lumi.Services;
+namespace Lumi.Features.Factory;
 
 /// <summary>What the chats of a Factory know about working in one. How to reach the goal is theirs to decide.</summary>
 internal static class FactorySkills

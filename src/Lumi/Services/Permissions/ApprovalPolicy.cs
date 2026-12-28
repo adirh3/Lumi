@@ -37,8 +37,6 @@ public static class ApprovalPolicy
         "ask_question", "ask_input", "announce_file", "recall_memory", "search_chats", "read_chat",
         // My Lumi only talks to the user with these: a message while it works, a reaction.
         "send_message", "react",
-        // A Factory's plan is what its page tells the user.
-        FactoryTools.Read, FactoryTools.Work, FactoryTools.Decision, FactoryTools.Goal, FactoryTools.Delivery,
         "lumi_browser_look", "lumi_browser_find", "lumi_browser_screenshot",
         "ui_list_windows", "ui_inspect", "ui_find", "ui_read", "ui_screenshot",
         "image_generation",
@@ -55,7 +53,8 @@ public static class ApprovalPolicy
 
     public static IReadOnlyList<string> LumiToolGroups { get; } = [BrowserGroup, DesktopGroup, WebGroup, LumiDataGroup, ChatsGroup];
 
-    public static bool SkipsApproval(string toolName) => HarmlessTools.Contains(toolName);
+    public static bool SkipsApproval(string toolName) =>
+        HarmlessTools.Contains(toolName) || ChatStrategies.Tool(toolName)?.SkipsApproval == true;
 
     public static IReadOnlyList<string> ToolsInGroup(string group)
         => ToolGroups.TryGetValue(group, out var tools) ? tools : [];

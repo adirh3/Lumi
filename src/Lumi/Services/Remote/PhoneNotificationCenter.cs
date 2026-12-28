@@ -426,8 +426,8 @@ internal sealed class PhoneNotificationCenter : IDisposable
     {
         if (chat.IsRunning || chat.IsPaused || _main.ChatVM.GetWaitingSends(chat.Id).Count > 0)
             return false;
-        // A Factory's finished reply is announced while worker updates still wait to follow it.
-        if (!chat.IsSessionActive || chat.WaitingSends.Count > 0)
+        // An internal turn can follow a finished answer without delaying its notification.
+        if (!chat.IsSessionActive || ChatQueue.OnlyActivities(chat))
             return true;
         return TryGetChatSurface(chat.Id, out var owner)
             && owner.KeepsOnlyDetachedCommands(chat.Id);

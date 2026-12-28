@@ -884,12 +884,6 @@ public sealed class SubChatTests
 
             // A sub-chat that has started brings nothing on its own.
             Assert.Null(await SendAndReadReferencesAsync(store, started, "Next step", null));
-
-            // A Factory's worker reads the plan, never its manager's whole chat.
-            var worker = new Chat { Title = "Checks", ParentChatId = parent.Id };
-            store.SetFactory(parent, new FactoryState("Ship it") { WorkerIds = [worker.Id] });
-            store.Data.Chats.Add(worker);
-            Assert.Null(await SendAndReadReferencesAsync(store, worker, "Start with the tests", null));
         }, CancellationToken.None);
 
         // Sends as a phone does, and reads the message's chats once it is taken, before any model request.

@@ -5,7 +5,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Lumi.ViewModels;
 
-namespace Lumi.Views;
+namespace Lumi.Features.Factory;
 
 /// <summary>The Workspace's Factory page (<see cref="FactoryViewModel"/>), beside one of the Factory's chats.</summary>
 public partial class FactoryView : UserControl

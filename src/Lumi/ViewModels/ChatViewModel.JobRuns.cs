@@ -14,64 +14,66 @@ namespace Lumi.ViewModels;
 /// usual, but it shows only if it notifies: the agent reports news, the run fails or is stopped, it needs
 /// the user, or the user joins in. Until it is decided nothing marks the chat unread, moves it up the
 /// list, notifies or publishes its lifecycle events; a run decided quiet keeps all of that, and shows at
-/// most as its job's status row (<see cref="JobRunVisibility"/>). A Factory's manager handles what its
-/// workers write the same way, except that its news is what it tells or asks the user.
+/// most as its job's status row (<see cref="ChatRunVisibility"/>). An internal activity uses the same
+/// mechanism, but its news is determined by what it actually tells, asks or shares with the user.
 /// </summary>
 public partial class ChatViewModel
 {
     /// <summary>
     /// Starts a quiet-delivery run on <paramref name="wake"/>, the message that wakes the chat for it.
     /// </summary>
-    private JobRunState BeginJobRun(Chat chat, BackgroundJob job, ChatMessage wake)
-        => StartJobRun(chat, wake, new JobRunRecord { JobId = job.Id, Delivery = BackgroundJobNoChangeBehaviors.Normalize(job.NoChangeBehavior) });
+    private BackgroundTurnState BeginJobRun(Chat chat, BackgroundJob job, ChatMessage wake)
+    {
+        wake.JobRun = new JobRunRecord { JobId = job.Id, Delivery = BackgroundJobNoChangeBehaviors.Normalize(job.NoChangeBehavior) };
+        return StartBackgroundTurn(chat, wake);
+    }
 
-    private JobRunState StartJobRun(Chat chat, ChatMessage wake, JobRunRecord record)
+    private BackgroundTurnState StartBackgroundTurn(Chat chat, ChatMessage wake)
     {
         // A run still undecided can't be told apart from what the new wake starts.
         if (CurrentJobRun(chat) is { Outcome: JobRunOutcomes.Pending } previous)
             NotifyJobRun(chat, previous);
 
-        wake.JobRun = record;
-        var run = new JobRunState { JobId = record.JobId, Delivery = record.Delivery, Wake = wake };
-        GetOrCreateRuntimeState(chat.Id).JobRun = run;
+        var run = new BackgroundTurnState { Wake = wake };
+        GetOrCreateRuntimeState(chat.Id).BackgroundTurn = run;
         // The send adds the wake right after this; the refresh then shows its checking row in place of
         // the job's earlier one.
         RefreshJobRunLayout(chat);
         return run;
     }
 
-    /// <summary>Starts the turn that handles a worker's message, or goes on with it after an interruption.</summary>
-    private void BeginWorkerUpdate(Chat chat, ChatRuntimeState runtime)
+    /// <summary>Starts an internal turn, or continues one without hiding anything already shown.</summary>
+    private void BeginChatActivity(Chat chat, ChatRuntimeState runtime)
     {
         if (chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend)
-            is not { JobRun: { IsWorkerUpdate: true } record } wake)
+            is not { Activity: { } activity } wake)
             return;
 
-        // What an interrupted update already told or asked the user stays in view.
-        var outcome = record.Outcome == JobRunOutcomes.Notified ? JobRunOutcomes.Notified : JobRunOutcomes.Pending;
-        var run = StartJobRun(chat, wake, record with { Outcome = outcome });
+        var outcome = activity.Outcome == JobRunOutcomes.Notified ? JobRunOutcomes.Notified : JobRunOutcomes.Pending;
+        wake.Activity = activity with { Outcome = outcome };
+        var run = StartBackgroundTurn(chat, wake);
         run.Outcome = outcome;
         run.TurnSequence = runtime.LifecycleTurnSequence;
     }
 
-    private void ConfirmJobRunSubmission(Chat chat, ChatMessage? wake)
+    private void ConfirmActivitySubmission(Chat chat, ChatMessage? wake)
     {
-        if (wake?.JobRun is not { AwaitingSubmission: true } run)
+        if (wake?.Activity is not { AwaitingSubmission: true } activity)
             return;
 
-        wake.JobRun = run with { AwaitingSubmission = false };
+        wake.Activity = activity with { AwaitingSubmission = false };
         QueueSaveChat(chat, saveIndex: false);
     }
 
     /// <summary>
     /// The chat's job run, if it is still the chat's current turn. A run the chat has moved past — the
     /// user sent a message into it, or another turn began — notifies if it was undecided, and is dropped.
-    /// A worker update the user joined has nothing more to say: what follows answers them.
+    /// If the user joins a quiet activity, what follows answers them instead.
     /// </summary>
-    private JobRunState? CurrentJobRun(Chat chat)
+    private BackgroundTurnState? CurrentJobRun(Chat chat)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
-        if (runtime.JobRun is not { } run)
+        if (runtime.BackgroundTurn is not { } run)
             return null;
 
         if (IsJobRunCurrent(chat, runtime, run))
@@ -79,24 +81,24 @@ public partial class ChatViewModel
 
         if (run.Outcome == JobRunOutcomes.Pending)
         {
-            if (run.IsWorkerUpdate && !HasNews(chat, run))
+            if (run.Wake.Activity is not null && !HasNews(chat, run))
                 QuietJobRun(chat, run);
             else
                 NotifyJobRun(chat, run);
         }
-        if (ReferenceEquals(runtime.JobRun, run))
-            runtime.JobRun = null;
+        if (ReferenceEquals(runtime.BackgroundTurn, run))
+            runtime.BackgroundTurn = null;
         return null;
     }
 
-    // A job's agent reports whether it found news. Lumi's news about a worker update is whatever it has for the user.
-    private static bool HasNews(Chat chat, JobRunState run)
-        => run.IsWorkerUpdate
+    // A job reports its outcome explicitly. For a folded activity, only user-facing outputs count.
+    private static bool HasNews(Chat chat, BackgroundTurnState run)
+        => run.Wake.Activity is not null
             ? chat.Messages.SkipWhile(message => message != run.Wake).Skip(1).TakeWhile(static message => message.Role != "user")
-                .Any(JobRunVisibility.ReachesUser)
+                .Any(ChatRunVisibility.ReachesUser)
             : !run.ReportedNothingNew;
 
-    private static bool IsJobRunCurrent(Chat chat, ChatRuntimeState runtime, JobRunState run)
+    private static bool IsJobRunCurrent(Chat chat, ChatRuntimeState runtime, BackgroundTurnState run)
     {
         if (run.TurnSequence >= 0)
         {
@@ -122,7 +124,7 @@ public partial class ChatViewModel
     /// </summary>
     internal bool IsJobRunQuiet(Chat chat)
         => _runtimeStates.TryGetValue(chat.Id, out var runtime)
-           && runtime.JobRun is { Outcome: not JobRunOutcomes.Notified } run
+           && runtime.BackgroundTurn is { Outcome: not JobRunOutcomes.Notified } run
            && IsJobRunCurrent(chat, runtime, run);
 
     private bool IsOpenChatJobRunQuiet() => CurrentChat is { } chat && IsJobRunQuiet(chat);
@@ -202,10 +204,10 @@ public partial class ChatViewModel
     internal string? RecordJobRunOutcome(Guid chatId, bool notify, string? status)
     {
         var chat = _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
-        if (chat is null || CurrentJobRun(chat) is not { } run || run.Outcome == JobRunOutcomes.Quiet)
+        if (chat is null || CurrentJobRun(chat) is not { Wake.JobRun: not null } run || run.Outcome == JobRunOutcomes.Quiet)
             return "This chat's current turn is not a job run with quiet delivery; there is nothing to report.";
 
-        var normalized = JobRunVisibility.NormalizeStatus(status);
+        var normalized = ChatRunVisibility.NormalizeStatus(status);
         if (normalized.Length > 0)
             run.Status = normalized;
         if (run.Outcome == JobRunOutcomes.Notified)
@@ -239,12 +241,12 @@ public partial class ChatViewModel
     }
 
     /// <summary>
-    /// A worker update is decided once Lumi is ready again, before the next one takes its turn, and again if work it left
+    /// An activity is decided once Lumi is ready again, before the next one takes its turn, and again if work it left
     /// in the background brings news. Its layout then settles too: words that came with more work belong to that work.
     /// </summary>
-    private void DecideWorkerUpdateAtReady(Chat chat)
+    private void DecideActivityAtReady(Chat chat)
     {
-        if (CurrentJobRun(chat) is not { IsWorkerUpdate: true } run)
+        if (CurrentJobRun(chat) is not { Wake.Activity: not null } run)
             return;
 
         if (run.Outcome == JobRunOutcomes.Notified)
@@ -256,7 +258,7 @@ public partial class ChatViewModel
     }
 
     /// <summary>The run had nothing for the user: nothing it held back is announced.</summary>
-    private void QuietJobRun(Chat chat, JobRunState run)
+    private void QuietJobRun(Chat chat, BackgroundTurnState run)
     {
         run.Outcome = JobRunOutcomes.Quiet;
         run.HeldEvents.Clear();
@@ -271,7 +273,7 @@ public partial class ChatViewModel
     /// The run is news: it shows like any reply. Releases what it held back, marks the chat unread when
     /// unseen and moves it up the list. Only a failure or a stop overturns a run already decided quiet.
     /// </summary>
-    private void NotifyJobRun(Chat chat, JobRunState run, bool evenIfQuiet = false)
+    private void NotifyJobRun(Chat chat, BackgroundTurnState run, bool evenIfQuiet = false)
     {
         if (run.Outcome == JobRunOutcomes.Notified || (run.Outcome == JobRunOutcomes.Quiet && !evenIfQuiet))
             return;
@@ -298,10 +300,17 @@ public partial class ChatViewModel
     }
 
     /// <summary>Records the run's outcome on its wake message and its job.</summary>
-    private void SettleJobRun(Chat chat, JobRunState run, string outcome, DateTimeOffset at, bool recordNotified)
+    private void SettleJobRun(Chat chat, BackgroundTurnState run, string outcome, DateTimeOffset at, bool recordNotified)
     {
+        if (run.Wake.Activity is { } activity)
+        {
+            run.Wake.Activity = activity with { Outcome = outcome, CheckedAt = at };
+            _dataStore.MarkChatChanged(chat);
+            return;
+        }
         var status = run.Status.Length > 0 ? run.Status : null;
-        run.Wake.JobRun = (run.Wake.JobRun ?? new JobRunRecord { JobId = run.JobId, Delivery = run.Delivery }) with
+        var record = run.Wake.JobRun ?? throw new InvalidOperationException("The background turn has no delivery record.");
+        run.Wake.JobRun = record with
         {
             Outcome = outcome,
             Status = status,
@@ -309,7 +318,7 @@ public partial class ChatViewModel
         };
         _dataStore.MarkChatChanged(chat);
 
-        if (FindBackgroundJob(run.JobId) is not { } job)
+        if (FindBackgroundJob(record.JobId) is not { } job)
             return;
         lock (job.SyncRoot)
         {
@@ -331,25 +340,24 @@ public partial class ChatViewModel
         if (OwnsLiveChat(chat.Id))
             return false;
 
-        if (_dataStore.IsFactoryManager(chat))
-            RequeueUnsentUpdate(chat, chat.Messages.FindLast(static m => m.JobRun is { AwaitingSubmission: true, Outcome: JobRunOutcomes.Pending }));
-        return JobRunVisibility.SettleInterrupted(chat.Messages);
+        RestoreUnsubmittedActivity(chat, chat.Messages.FindLast(static m => m.Activity is { AwaitingSubmission: true, Outcome: JobRunOutcomes.Pending }));
+        return ChatRunVisibility.SettleInterrupted(chat.Messages);
     }
 
     // ── Layout ──────────────────────────────────────────────────────────────
 
-    private IReadOnlyDictionary<Guid, JobRunRow> _jobRunRows = new Dictionary<Guid, JobRunRow>();
+    private IReadOnlyDictionary<Guid, ChatRunRow> _jobRunRows = new Dictionary<Guid, ChatRunRow>();
 
     /// <summary>The open chat's job status rows, over its stored history and live tail.</summary>
-    private IReadOnlyDictionary<Guid, JobRunRow> ComputeJobRunRows()
+    private IReadOnlyDictionary<Guid, ChatRunRow> ComputeJobRunRows()
     {
         if (CurrentChat is not { IsCompanion: false } chat)
-            return new Dictionary<Guid, JobRunRow>();
+            return new Dictionary<Guid, ChatRunRow>();
 
         var tail = chat.Messages.ToArray();
         return HasTranscriptHistory
             ? _history.JobRunRowsWith(tail)
-            : JobRunVisibility.Rows(JobRunVisibility.Entries(tail));
+            : ChatRunVisibility.Rows(ChatRunVisibility.Entries(tail));
     }
 
     /// <summary>
@@ -404,5 +412,5 @@ internal sealed class JobRunRequest(BackgroundJob job)
 {
     public BackgroundJob Job { get; } = job;
 
-    public JobRunState? Run { get; set; }
+    public BackgroundTurnState? Run { get; set; }
 }

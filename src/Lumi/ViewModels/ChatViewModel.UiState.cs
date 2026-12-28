@@ -1408,7 +1408,7 @@ public partial class ChatViewModel
             RebuildModelOptions();
         // The surface's builder lays out the chat it shows from now on, a new chat's first message included.
         _transcriptBuilder.IsCompanionChat = value?.IsCompanion == true;
-        RefreshFactory();
+        RefreshChatConfiguration();
         RefreshComposerRunOptions();
         CancelVoice();
         OnPropertyChanged(nameof(IsPreparingEditedResend));

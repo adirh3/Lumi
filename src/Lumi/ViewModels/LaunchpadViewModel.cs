@@ -1502,7 +1502,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, I
 
     private static HashSet<Guid> AutomationChatIds(DataStore dataStore) => dataStore.SnapshotBackgroundJobs()
         .Where(static job => job.IsEnabled).Select(static job => job.ChatId)
-        .Concat(dataStore.Data.Chats.ToArray().Where(dataStore.IsFactoryWorker).Select(static chat => chat.Id)).ToHashSet();
+        .Concat(dataStore.Data.Chats.ToArray().Where(chat => !ChatStrategies.IsPersonal(dataStore, chat)).Select(static chat => chat.Id)).ToHashSet();
 
     /// <summary>
     /// The starters the new chat offers, the phone's included: every one the user kept, in their order, then the places

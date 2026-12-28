@@ -240,7 +240,7 @@ public partial class ChatViewModel
             AddFileEditsBefore(message.StorageSeq);
             // A job run that found nothing new is not shown, so nothing it did is listed either.
             if (message.Role == "user")
-                inQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
+                inQuietJobRun = ChatRunVisibility.IsQuiet(message.Run);
             if (inQuietJobRun)
                 continue;
 
@@ -248,7 +248,7 @@ public partial class ChatViewModel
             {
                 case "user":
                     exchange = message.StorageSeq;
-                    if (message.JobRun is null && !RemoteJobWake.IsJobWake(message.Author, message.Content))
+                    if (message.Run is null && !RemoteJobWake.IsJobWake(message.Author, message.Content))
                         rows.UserMessages.Add(message);
                     // A job's wake or a form's receipt shows as itself, without the skills it carries.
                     if (TranscriptBuilder.ShowsAsUserMessage(message.Role, message.Author, message.Content, message.InteractionReceipt is not null))

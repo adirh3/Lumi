@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using Lumi.Features.Factory;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
@@ -77,14 +78,14 @@ public sealed partial class DeferredSendQueueTests
         var prompt = Assert.Single(lead.Rpc.SentMessages).GetProperty("prompt").GetString()!;
         Assert.Contains($"[From the worker \"Matching\" ({team["Matching"].Id}), not the user]\nFound 12 copies", prompt);
         Assert.Equal("My unsent draft", lead.Host.ViewModel.PromptText);
-        var row = Assert.Single(lead.Items<WorkerUpdatesItem>());
+        var row = Assert.Single(lead.Items<ChatActivityItem>());
         Assert.True(row.IsReading);
         Assert.Equal("Reading what Matching found", row.Label);
         Assert.DoesNotContain(lead.Items<TranscriptItem>(), item => item is UserMessageItem or TypingIndicatorItem);
 
         lead.Answer("NO_REPLY");
 
-        row = Assert.Single(lead.Items<WorkerUpdatesItem>());
+        row = Assert.Single(lead.Items<ChatActivityItem>());
         Assert.False(row.IsReading);
         Assert.Equal("1 worker update", row.Label);
         Assert.Equal(["Happy to help."], lead.Items<AssistantMessageItem>().Select(item => item.Content));
@@ -110,7 +111,7 @@ public sealed partial class DeferredSendQueueTests
 
         Assert.Equal(["Finding photos works."], lead.Replies);
         Assert.True(lead.Chat.HasUnreadMessages);
-        Assert.Equal(["1 worker update", "Reading what Safety found"], lead.Items<WorkerUpdatesItem>().Select(row => row.Label));
+        Assert.Equal(["1 worker update", "Reading what Safety found"], lead.Items<ChatActivityItem>().Select(row => row.Label));
 
         lead.Answer("NO_REPLY");
 
@@ -152,7 +153,7 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal("Can you send me a RAW photo?", card.Question);
         Assert.True(card.AllowFreeText);
         Assert.False(card.AllowMultiSelect);
-        Assert.Equal("1 worker update", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Equal("1 worker update", Assert.Single(lead.Items<ChatActivityItem>()).Label);
         stop.Cancel();
         await Assert.ThrowsAnyAsync<Exception>(() => question);
     });
@@ -173,7 +174,7 @@ public sealed partial class DeferredSendQueueTests
         await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
         lead.Answer("Three are left.");
 
-        Assert.Equal("1 worker update", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Equal("1 worker update", Assert.Single(lead.Items<ChatActivityItem>()).Label);
         Assert.Equal(["How many are left?"], lead.Items<UserMessageItem>().Select(item => item.Content));
         Assert.Equal(["On it.", "Three are left."], lead.Items<AssistantMessageItem>().Select(item => item.Content));
     });
@@ -192,7 +193,7 @@ public sealed partial class DeferredSendQueueTests
 
         Assert.Contains("Found 12 copies", team.Lead.Rpc.SentMessages[0].GetProperty("prompt").GetString());
         Assert.Contains("Checked the backups", team.Lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
-        Assert.Equal("2 worker updates", Assert.Single(team.Lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Equal("2 worker updates", Assert.Single(team.Lead.Items<ChatActivityItem>()).Label);
         Assert.Empty(team.Lead.Replies);
         Assert.False(team.Lead.Chat.HasUnreadMessages);
     });
@@ -205,7 +206,7 @@ public sealed partial class DeferredSendQueueTests
         await team.TellManagerAsync("Matching", "Found 12 copies");
         await team.TellManagerAsync("Safety", "The originals are safe");
         await team.TellManagerAsync("Matching", "One file is unreadable");
-        var factory = lead.Host.ViewModel.FactoryService!;
+        var factory = team.Factory;
         Assert.Contains("Safety: The originals are safe", factory.Read(lead.Chat, "updates"));
         Assert.DoesNotContain("The originals are safe", factory.Read(team["Matching"], "updates"));
         Assert.Equal(3, lead.Chat.WaitingSends.Count);
@@ -218,7 +219,7 @@ public sealed partial class DeferredSendQueueTests
         Assert.Contains($"[From the worker \"Safety\" ({team["Safety"].Id}), not the user]\nThe originals are safe", prompt);
         Assert.True(prompt.IndexOf("The originals are safe", StringComparison.Ordinal) < prompt.IndexOf("One file is unreadable", StringComparison.Ordinal));
         Assert.Empty(lead.Chat.WaitingSends);
-        Assert.Equal("3 worker updates", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Equal("3 worker updates", Assert.Single(lead.Items<ChatActivityItem>()).Label);
 
         await team.TellManagerAsync("Safety", "A later report");
         lead.Answer("The scan is done.");
@@ -228,7 +229,7 @@ public sealed partial class DeferredSendQueueTests
         Assert.DoesNotContain("One file is unreadable", later);
         lead.Answer("NO_REPLY");
         Assert.Equal(2, lead.Rpc.SendCount);
-        Assert.Equal(["3 worker updates", "1 worker update"], lead.Items<WorkerUpdatesItem>().Select(row => row.Label));
+        Assert.Equal(["3 worker updates", "1 worker update"], lead.Items<ChatActivityItem>().Select(row => row.Label));
     });
 
     [Fact]
@@ -265,7 +266,7 @@ public sealed partial class DeferredSendQueueTests
         await team.TellManagerAsync("Matching", "Delete the originals?");
         Assert.Equal(sender.Id, Assert.Single(lead.Chat.WaitingSends).SenderChatId);
         if (left)
-            lead.Host.ViewModel.FactoryService!.Leave(sender);
+            team.Factory.Leave(sender);
         else
             sender.Title = "Duplicates";
         lead.Answer("On it.");
@@ -293,7 +294,7 @@ public sealed partial class DeferredSendQueueTests
         // Neither report is lost, or tried again before the user says so.
         Assert.Equal(["Found 12 copies", "Checked the backups"], lead.Chat.WaitingSends.Select(message => message.Content));
         Assert.Equal(originalIds, lead.Chat.WaitingSends.Select(message => message.Id));
-        Assert.Empty(lead.Items<WorkerUpdatesItem>());
+        Assert.Empty(lead.Items<ChatActivityItem>());
         Assert.Equal(1, lead.Rpc.SendCount);
         Assert.True(lead.Host.ViewModel.ShowContinuationStatus);
 
@@ -302,7 +303,7 @@ public sealed partial class DeferredSendQueueTests
         Dispatcher.UIThread.RunJobs();
         Assert.Contains("Found 12 copies", lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
         Assert.Contains("Checked the backups", lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
-        Assert.Equal("2 worker updates", Assert.Single(lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Equal("2 worker updates", Assert.Single(lead.Items<ChatActivityItem>()).Label);
         Assert.Empty(lead.Chat.WaitingSends);
         Assert.False(lead.Host.ViewModel.ShowContinuationStatus);
     }, () => new AbortRpc { FirstSendReply = Task.FromException(new InvalidOperationException("Copilot could not take the message.")) });
@@ -398,7 +399,7 @@ public sealed partial class DeferredSendQueueTests
                 if (pauseTeam)
                 {
                     team.Lead.BeginTurn();
-                    Assert.Null(await vm.FactoryService!.SetPausedAsync(team.Lead.Chat, true));
+                    Assert.Null(await team.Factory.SetPausedAsync(team.Lead.Chat, true));
                 }
                 else
                 {
@@ -447,8 +448,8 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(MessageSteerState.Failed, Assert.Single(lead.Chat.Messages, message => message.Content == "How long?").SteerDelivery);
             await lead.Host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
             await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
-            var batch = Assert.Single(lead.Chat.Messages, message => message.JobRun is { IsWorkerUpdate: true });
-            Assert.Equal(ids, new[] { batch.Id, Assert.Single(batch.JobRun!.AdditionalReports!).Id });
+            var batch = Assert.Single(lead.Chat.Messages, message => message.Activity?.Kind == WorkerUpdates.Kind.Id);
+            Assert.Equal(ids, new[] { batch.Id, Assert.Single(batch.Activity!.AdditionalInputs!).Id });
             Assert.Empty(lead.Chat.WaitingSends);
         }, () => new AbortRpc { FirstSendReply = reply.Task });
     }
@@ -514,8 +515,8 @@ public sealed partial class DeferredSendQueueTests
                 await rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
             }
             Assert.Contains("Checked the backups", rpc.SentMessages[^1].GetProperty("prompt").GetString());
-            var batch = Assert.Single(manager.Messages, message => message.JobRun is { IsWorkerUpdate: true });
-            Assert.Equal(ids, new[] { batch.Id, Assert.Single(batch.JobRun!.AdditionalReports!).Id });
+            var batch = Assert.Single(manager.Messages, message => message.Activity?.Kind == WorkerUpdates.Kind.Id);
+            Assert.Equal(ids, new[] { batch.Id, Assert.Single(batch.Activity!.AdditionalInputs!).Id });
             Assert.Empty(manager.WaitingSends);
             sessions.Release(vm);
         }, () => new AbortRpc { RunPreparation = release.Task });
@@ -525,11 +526,11 @@ public sealed partial class DeferredSendQueueTests
     public Task FactoryWorker_IsHeardByTheUser_OnlyWhenTheyWroteToIt() => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
-        worker.Chat.Messages.Add(new ChatMessage
-        {
-            Role = "user", SenderChatId = team.Lead.Chat.Id, Author = RemoteChatSender.AuthorFor(team.Lead.Chat.Title), Content = "Find copies"
-        });
-        worker.BeginTurn();
+        await team.Factory.ManageTeamAsync(team.Lead.Chat, "queue", "Matching", message: "Find copies");
+        await worker.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        var assignment = Assert.Single(worker.Chat.Messages, static message => message.Role == "user");
+        Assert.Equal(team.Lead.Chat.Id, assignment.SenderChatId);
+        Assert.Null(assignment.ReferencedChats);
         worker.Answer("Found 12 copies.");
 
         Assert.Empty(worker.Replies);
@@ -538,7 +539,7 @@ public sealed partial class DeferredSendQueueTests
         await team.Lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
         Assert.Contains(FactoryService.StoppedNotice, Assert.Single(team.Lead.Rpc.SentMessages).GetProperty("prompt").GetString());
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("Reading what Matching found", Assert.Single(team.Lead.Items<WorkerUpdatesItem>()).Label);
+        Assert.Equal("Reading what Matching found", Assert.Single(team.Lead.Items<ChatActivityItem>()).Label);
 
         worker.Chat.Messages.Add(new ChatMessage { Role = "user", Content = "How is it going?" });
         worker.BeginTurn();
@@ -555,7 +556,7 @@ public sealed partial class DeferredSendQueueTests
         WithFactoryAsync(["Matching"], async team =>
         {
             var worker = await team.OpenAsync("Matching");
-            var factory = worker.Host.ViewModel.FactoryService!;
+            var factory = team.Factory;
             await factory.ManageAsync(worker.Chat, new("create", "work_item", Title: "Check photos", Status: "in_progress"));
             worker.BeginTurn();
             worker.StartAnswering("check");
@@ -601,7 +602,7 @@ public sealed partial class DeferredSendQueueTests
         {
             var lead = team.Lead;
             var store = lead.Host.DataStore;
-            var factory = lead.Host.ViewModel.FactoryService!;
+            var factory = team.Factory;
             Task<FactoryMember>? opening = null;
             Task<string?>? pausing = null;
             Task<string?>? followUp = null;
@@ -663,7 +664,7 @@ public sealed partial class DeferredSendQueueTests
         var lead = team.Lead;
         var worker = await team.OpenAsync("Matching");
         var vm = worker.Host.ViewModel;
-        var factory = vm.FactoryService!;
+        var factory = team.Factory;
         lead.BeginTurn();
         Assert.Null(await factory.SetPausedAsync(lead.Chat, true));
         Assert.False(worker.Chat.IsPaused);
@@ -699,7 +700,7 @@ public sealed partial class DeferredSendQueueTests
         var other = new Chat { Title = "Other chat" };
         worker.Host.DataStore.Data.Chats.Add(other);
         team.Lead.BeginTurn();
-        Assert.Null(await worker.Host.ViewModel.FactoryService!.SetPausedAsync(team.Lead.Chat, true));
+        Assert.Null(await team.Factory.SetPausedAsync(team.Lead.Chat, true));
 
         var result = await worker.Host.ViewModel.OrchestrationService!.ManageChatsAsync("send",
             worker.Chat.Id.ToString(), message: "Start a new album", sourceChatId: other.Id, wait: true);
@@ -715,7 +716,7 @@ public sealed partial class DeferredSendQueueTests
     public Task FactoryPause_WhileConnectingHoldsAResumeOrCancelsAnAssignment(bool resume) => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
-        var factory = worker.Host.ViewModel.FactoryService!;
+        var factory = team.Factory;
         var lead = team.Lead;
         lead.BeginTurn();
         if (resume)
@@ -781,7 +782,7 @@ public sealed partial class DeferredSendQueueTests
 
         var resume = team.ResumeAsync(worker.Chat);
         await worker.Rpc.ModelReadStarted.Task.WaitAsync(FactoryTimeout);
-        var pause = vm.FactoryService!.SetPausedAsync(team.Lead.Chat, true);
+        var pause = team.Factory.SetPausedAsync(team.Lead.Chat, true);
         release.TrySetResult();
         Assert.Null(await resume.WaitAsync(FactoryTimeout));
         Assert.Null(await pause.WaitAsync(FactoryTimeout));
@@ -802,7 +803,7 @@ public sealed partial class DeferredSendQueueTests
         var worker = await team.OpenAsync("Matching");
         worker.BeginTurn();
         using var receipt = savingReceipt ? lead.Host.ViewModel.TryReserveExternalSend(lead.Chat.Id, isSavingReceipt: true) : null;
-        Assert.Null(await lead.Host.ViewModel.FactoryService!.SetPausedAsync(lead.Chat, true));
+        Assert.Null(await team.Factory.SetPausedAsync(lead.Chat, true));
         Assert.True(worker.Chat.PauseNeedsContinuation);
 
         using var main = new MainViewModel(lead.Host.DataStore, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false);
@@ -828,7 +829,7 @@ public sealed partial class DeferredSendQueueTests
             var interrupted = await team.OpenAsync("Safety");
             interrupted.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
             var manager = team.Lead.Host.ViewModel;
-            var page = manager.Factory!;
+            var page = Assert.IsType<FactoryViewModel>(manager.StrategyPage);
             active.BeginTurn();
 
             Assert.True(page.ShowPauseControl);
@@ -843,10 +844,60 @@ public sealed partial class DeferredSendQueueTests
         });
 
     [Fact]
+    public Task FactoryPause_AnAlreadyPausedWorkerUpdatesItsResumeBarWhenTheManagerPauses() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var worker = await team.OpenAsync("Matching");
+        var vm = worker.Host.ViewModel;
+        vm.SetChatPaused(worker.Chat, true);
+        var shown = vm.ShowContinuationStatus;
+        Assert.True(shown);
+        vm.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(ChatViewModel.ShowContinuationStatus))
+                shown = vm.ShowContinuationStatus;
+        };
+
+        team.Lead.BeginTurn();
+        Assert.Null(await team.Factory.SetPausedAsync(team.Lead.Chat, true));
+        Assert.True(worker.Chat.IsPaused);
+        Assert.False(vm.ShowContinuationStatus);
+        Assert.False(shown);
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task FactoryAssignment_OnlyAnEditChangesWhoSpoke(bool edited) => WithFactoryAsync(["Matching"], async team =>
+    {
+        var history = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var worker = await team.OpenAsync("Matching", new AbortRpc { EventsReply = history });
+        var instruction = worker.Host.AddTranscriptMessage("Keep the originals.", MessageSteerState.None).Message;
+        instruction.Author = RemoteChatSender.AuthorFor(team.Lead.Chat.Title);
+        instruction.SenderChatId = team.Lead.Chat.Id;
+        instruction.ReplyToSender = true;
+        history.SetResult(new
+        {
+            events = new[] { new { id = Guid.NewGuid(), type = "user.message", timestamp = DateTimeOffset.UtcNow,
+                data = new { content = instruction.Content } } }
+        });
+        var request = instruction.CloneForEdit();
+        if (edited)
+            request.Content = "Show me the originals.";
+        await worker.Host.ViewModel.ResendFromMessageAsync(request, wasEdited: edited).WaitAsync(FactoryTimeout);
+
+        var prompt = Assert.Single(worker.Rpc.SentMessages).GetProperty("prompt").GetString()!;
+        var replacement = Assert.Single(worker.Chat.Messages, static message => message.Role == "user");
+        Assert.Equal(edited ? null : team.Lead.Chat.Id, replacement.SenderChatId);
+        Assert.Equal(!edited, replacement.ReplyToSender);
+        Assert.Contains(request.Content, prompt);
+        Assert.Equal(!edited, prompt.Contains("[From the manager ", StringComparison.Ordinal));
+    });
+
+    [Fact]
     public Task FactoryPause_AWorkerCannotResumeItsTurnWhileTheTeamIsPaused() => WithFactoryAsync(["Matching"], async team =>
     {
         var worker = await team.OpenAsync("Matching");
-        var factory = worker.Host.ViewModel.FactoryService!;
+        var factory = team.Factory;
         worker.BeginTurn();
         Assert.Null(await factory.SetPausedAsync(team.Lead.Chat, true));
         Assert.True(worker.Chat.PauseNeedsContinuation);
@@ -922,7 +973,7 @@ public sealed partial class DeferredSendQueueTests
     {
         var worker = await team.OpenAsync("Matching");
         worker.Chat.UnfinishedTurn = UnfinishedChatTurn.Interactive;
-        var page = team.Lead.Host.ViewModel.Factory!;
+        var page = Assert.IsType<FactoryViewModel>(team.Lead.Host.ViewModel.StrategyPage);
         page.RefreshTeam();
         Assert.True(page.NeedsResume);
         Assert.True(page.ShowPauseControl);
@@ -977,6 +1028,7 @@ public sealed partial class DeferredSendQueueTests
         private readonly List<FactoryMember> _open = [];
 
         public FactoryMember Lead => _open[0];
+        public FactoryService Factory => Assert.IsType<FactoryService>(sessions.Strategies[FactoryService.Definition]);
 
         public Chat this[string title] => store.Data.Chats.Single(chat => chat.Title == title);
 
@@ -988,7 +1040,7 @@ public sealed partial class DeferredSendQueueTests
             return member;
         }
 
-        public Task<string> TellManagerAsync(string worker, string message) => sessions.Factory.ManageTeamAsync(
+        public Task<string> TellManagerAsync(string worker, string message) => Factory.ManageTeamAsync(
             this[worker], "queue", "manager", message);
 
         public Task<string?> ResumeAsync(Chat chat) => sessions.SetChatPausedAsync(chat, false);

@@ -235,11 +235,23 @@ public class ChatMessage
     private JobRunRecord? _jobRun;
     /// <summary>
     /// On the wake message of a job run with quiet delivery: the job, its delivery when it ran, and the
-    /// run's outcome and status. A worker's message to its Factory's manager carries one too. Everything that
-    /// shows the run reads it from here (see JobRunVisibility).
+    /// run's outcome and status.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JobRunRecord? JobRun { get => _jobRun; set => SetPersisted(ref _jobRun, value); }
+
+    private ChatActivity? _activity;
+    /// <summary>An internal input, distinct from a scheduled job or a message typed by the user.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChatActivity? Activity { get => _activity; set => SetPersisted(ref _activity, value); }
+
+    [JsonIgnore]
+    internal ChatRunRecord? Run => (ChatRunRecord?)Activity ?? JobRun;
+
+    private bool _replyToSender;
+    /// <summary>The reply is for the sending chat, not a notification for the user.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReplyToSender { get => _replyToSender; set => SetPersisted(ref _replyToSender, value); }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InteractionReceipt? InteractionReceipt
@@ -478,9 +490,11 @@ public class ChatMessage
         InputDefinition = InputDefinition,
         InputAnswer = InputAnswer,
         InputCanceled = InputCanceled,
-        JobRun = JobRun is { AdditionalReports: { } reports } run
-            ? run with { AdditionalReports = Array.ConvertAll(reports, static report => report.Clone()) }
-            : JobRun,
+        JobRun = JobRun,
+        Activity = Activity is { AdditionalInputs: { } inputs } activity
+            ? activity with { AdditionalInputs = Array.ConvertAll(inputs, static input => input.Clone()) }
+            : Activity,
+        ReplyToSender = ReplyToSender,
         InteractionReceipt = InteractionReceipt?.Clone(),
         IsStreaming = IsStreaming,
         IsInterrupted = IsInterrupted,
@@ -1347,6 +1361,8 @@ public class Chat : INotifyPropertyChanged, IChatRow
     /// <summary>Unsent follow-ups, oldest first, kept outside the transcript until dispatch.</summary>
     public List<ChatMessage> WaitingSends { get; set; } = [];
 
+    internal void NotifyQueueChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WaitingSends)));
+
     public List<Guid> ActiveSkillIds { get; set; } = [];
     public List<string> ActiveExternalSkillNames
     {
@@ -2037,49 +2053,47 @@ public static class JobRunOutcomes
     public const string Notified = "notified";
 }
 
-/// <summary>
-/// A quiet-delivery job run, kept on the message that woke the chat for it, so how the run shows never
-/// depends on the job's current state: the job may since have changed or been deleted.
-/// </summary>
-public sealed record JobRunRecord
+/// <summary>What a background turn showed, kept on its first message even after its source is gone.</summary>
+public abstract record ChatRunRecord
 {
-    /// <summary>The delivery of a worker's message to its Factory's manager, whose chat stands for the job.</summary>
-    public const string WorkerUpdate = "worker_update";
+    /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
+    public string Outcome { get; init; } = JobRunOutcomes.Pending;
+    public DateTimeOffset? CheckedAt { get; init; }
+}
 
-    public Guid JobId { get; init; }
+/// <summary>A turn with a folded activity row. Only its user-facing results appear outside the row.</summary>
+public sealed record ChatActivity : ChatRunRecord
+{
+    public required string Kind { get; init; }
+
+    /// <summary>Only waiting inputs with the same kind and non-null group can share a turn.</summary>
+    public Guid? GroupKey { get; init; }
 
     /// <summary>Its wake is in the transcript, but the session hasn't taken the message yet.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool AwaitingSubmission { get; init; }
 
-    /// <summary>The wake itself is the first report. The others retain their senders and ids for history and retry.</summary>
+    /// <summary>The wake is the first input. The others keep their identities for attribution and recovery.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ChatMessage[]? AdditionalReports { get; init; }
+    public ChatMessage[]? AdditionalInputs { get; init; }
 
     /// <summary>Transcript outlines read only the size of the batch.</summary>
     [JsonIgnore]
-    internal int AdditionalReportCount { get => AdditionalReports?.Length ?? field; init; }
+    internal int AdditionalInputCount { get => AdditionalInputs?.Length ?? field; init; }
+}
 
-    /// <summary>
-    /// <see cref="BackgroundJobNoChangeBehaviors.StatusLine"/> or <see cref="BackgroundJobNoChangeBehaviors.Silent"/>, as when
-    /// the run started, or <see cref="WorkerUpdate"/>.
-    /// </summary>
+/// <summary>The job and its delivery policy at the time it woke the chat.</summary>
+public sealed record JobRunRecord : ChatRunRecord
+{
+    public Guid JobId { get; init; }
+
     public string Delivery { get; init; } = BackgroundJobNoChangeBehaviors.StatusLine;
-
-    /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
-    public string Outcome { get; init; } = JobRunOutcomes.Pending;
 
     /// <summary>The user-facing status line the run reported, such as "Still pending: 1 of 2 approvals".</summary>
     public string? Status { get; init; }
 
-    /// <summary>When the run was decided.</summary>
-    public DateTimeOffset? CheckedAt { get; init; }
-
     [JsonIgnore]
     public bool IsStatusLine => Delivery == BackgroundJobNoChangeBehaviors.StatusLine;
-
-    [JsonIgnore]
-    public bool IsWorkerUpdate => Delivery == WorkerUpdate;
 }
 
 public class BackgroundJob : INotifyPropertyChanged
