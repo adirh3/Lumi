@@ -42,7 +42,7 @@ internal sealed partial class ChatStore
                 FROM messages_text t
                 JOIN chats c ON c.chat_key = t.chat_key
                 JOIN messages m ON m.message_key = t.rowid
-                WHERE messages_text MATCH $text AND NOT {InQuietJobRunSql("m")} AND NOT {InWorkerUpdateRowSql("m")}
+                WHERE messages_text MATCH $text AND NOT {InQuietJobRunSql("m")} AND NOT {InWorkerUpdateRowSql(connection, "m")}
                 GROUP BY t.chat_key;
                 """);
             command.Parameters.AddWithValue("$text", ChatSearchText.Phrase(text));
@@ -62,11 +62,19 @@ internal sealed partial class ChatStore
         => $"(IFNULL({JobRunSql(row, "outcome")}, '') IN ('{JobRunOutcomes.Pending}', '{JobRunOutcomes.Quiet}'))";
 
     /// <summary>
-    /// True, as SQL over the row named <paramref name="row"/>, for what a worker update keeps in its row besides its steps:
-    /// the worker's message, and words Lumi wrote alongside its work on it.
+    /// A worker update can notify by sharing a file or asking a question without a visible reply.
+    /// Keep its internal messages out of search and recent context as <see cref="JobRunVisibility.ReachesUser"/> does.
     /// </summary>
-    private static string InWorkerUpdateRowSql(string row)
-        => $"(({row}.role = 'user' OR json_extract({row}.body, '$.isProgress') IS 1) AND {JobRunSql(row, "delivery")} IS '{JobRunRecord.WorkerUpdate}')";
+    private static string InWorkerUpdateRowSql(SqliteConnection connection, string row)
+    {
+        connection.CreateFunction("lumi_is_silence", static (string? text) => CompanionText.IsSilence(text), isDeterministic: true);
+        return $"""
+            ({JobRunSql(row, "delivery")} IS '{JobRunRecord.WorkerUpdate}' AND
+             ({row}.role IN ('user', 'system') OR
+              ({row}.role = 'assistant' AND (json_extract({row}.body, '$.isProgress') IS 1
+                                            OR lumi_is_silence(json_extract({row}.body, '$.content'))))))
+            """;
+    }
 
     // What the job run a message belongs to says in one of its fields; the user message at or before it holds the run.
     private static string JobRunSql(string row, string field) => $"""

@@ -561,6 +561,8 @@ public sealed class FactoryTests : IDisposable
             manager.Messages.AddRange(Update(manager, team[0], $"Internal report {i}", JobRunOutcomes.Quiet, "NO_REPLY"));
         manager.Messages.AddRange(Update(manager, team[0], "Internal result", JobRunOutcomes.Notified, "Keep the originals.",
             new ChatMessage { Role = "assistant", Content = "Internal progress", IsProgress = true }));
+        manager.Messages.AddRange(Update(manager, team[0], "Internal file", JobRunOutcomes.Notified, "NO_REPLY",
+            Tool("announce_file", """{"filePath":"photos.csv"}""")));
         manager.Messages.AddRange(Update(manager, team[0], "Internal follow-up", JobRunOutcomes.Quiet, "NO_REPLY"));
 
         static async Task CheckAsync(Chat chat, DataStore store, ChatMessage? streaming = null)
@@ -586,6 +588,9 @@ public sealed class FactoryTests : IDisposable
         var store = new DataStore(new AppData(), reopened);
         var restored = store.FindChat(manager.Id)!;
         await CheckAsync(restored, store);
+        Assert.Equal(["Which photos should I keep?", "Keep the originals."],
+            (await store.ReadRecentChatMessagesAsync(restored, 2, conversationOnly: true, visibleOnly: true)).Select(message => message.Content));
+        Assert.Empty(store.FindChatsContaining("NO_REPLY"));
         await store.LoadChatMessagesAsync(restored);
         restored.Messages.AddRange(Update(restored, team[0], "Internal update", JobRunOutcomes.Pending));
         await CheckAsync(restored, store, new ChatMessage { Role = "assistant", Content = "Internal draft", IsStreaming = true });

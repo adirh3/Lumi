@@ -668,7 +668,7 @@ internal sealed partial class ChatStore
         {
             var query = conversationOnly ? Conversation : "SELECT seq, body FROM messages WHERE chat_key = $chat AND seq < $before";
             if (visibleOnly)
-                query += $" AND NOT {InQuietJobRunSql("messages")} AND NOT {InWorkerUpdateRowSql("messages")}";
+                query += $" AND NOT {InQuietJobRunSql("messages")} AND NOT {InWorkerUpdateRowSql(connection, "messages")}";
             var messages = ReadMessages(connection, query + " ORDER BY seq DESC LIMIT $count;",
                 chatKey, ("$before", beforeSeq), ("$count", Math.Max(0, count)));
             messages.Reverse();
