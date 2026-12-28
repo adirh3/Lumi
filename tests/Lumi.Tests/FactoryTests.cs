@@ -553,6 +553,46 @@ public sealed class FactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task WorkerUpdates_DoNotDisplaceTheVisibleConversationInAskLumi()
+    {
+        var (manager, team) = CreateFactory("Matching");
+        manager.Messages.Add(Say("user", "Which photos should I keep?"));
+        for (var i = 0; i < 24; i++)
+            manager.Messages.AddRange(Update(manager, team[0], $"Internal report {i}", JobRunOutcomes.Quiet, "NO_REPLY"));
+        manager.Messages.AddRange(Update(manager, team[0], "Internal result", JobRunOutcomes.Notified, "Keep the originals.",
+            new ChatMessage { Role = "assistant", Content = "Internal progress", IsProgress = true }));
+        manager.Messages.AddRange(Update(manager, team[0], "Internal follow-up", JobRunOutcomes.Quiet, "NO_REPLY"));
+
+        static async Task CheckAsync(Chat chat, DataStore store, ChatMessage? streaming = null)
+        {
+            var prompt = await SideChatViewModel.AnswerAsync(chat, store, _ => streaming, (text, _, _) => Task.FromResult(text),
+                new SideQuestion(chat.Id, "Why?", null, []), _ => { }, CancellationToken.None);
+            Assert.DoesNotContain("Internal", prompt);
+            Assert.DoesNotContain("NO_REPLY", prompt);
+            Assert.Contains("User: Which photos should I keep?", prompt);
+            Assert.Contains("Lumi: Keep the originals.", prompt);
+        }
+
+        using (var storage = OpenStorage())
+        {
+            var saving = new DataStore(new AppData { Chats = [manager, .. team] }, storage);
+            saving.SetFactory(manager, new FactoryState("Check photos") { WorkerIds = [team[0].Id] });
+            await CheckAsync(manager, saving);
+            await saving.SaveChatAsync(manager);
+            await saving.SaveChatAsync(team[0]);
+        }
+
+        using var reopened = OpenStorage();
+        var store = new DataStore(new AppData(), reopened);
+        var restored = store.FindChat(manager.Id)!;
+        await CheckAsync(restored, store);
+        await store.LoadChatMessagesAsync(restored);
+        restored.Messages.AddRange(Update(restored, team[0], "Internal update", JobRunOutcomes.Pending));
+        await CheckAsync(restored, store, new ChatMessage { Role = "assistant", Content = "Internal draft", IsStreaming = true });
+        Assert.Contains(await store.ReadRecentChatMessagesAsync(restored, 4), message => message.Content == "Internal update");
+    }
+
+    [Fact]
     public void WorkerUpdate_RawPageStartingAfterTheWakeKeepsOnlyTheNews()
     {
         var (manager, team) = CreateFactory("Matching");
@@ -749,6 +789,11 @@ public sealed class FactoryTests : IDisposable
         Assert.Equal(team, env.Factory.Workers(manager));
 
         team[1].IsAwaitingApproval = false;
+        team[3].ReplyAwaitsInput = true;
+        team[3].HasUnreadMessages = true;
+        Assert.True(review.NeedsUser);
+        Assert.Same(review, page.Workers.First());
+        team[3].HasUnreadMessages = false;
         team[2].IsSessionActive = false;
         Assert.Equal(team, page.Workers.Select(row => row.Chat));
     });

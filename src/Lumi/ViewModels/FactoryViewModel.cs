@@ -87,8 +87,12 @@ public sealed partial class FactoryViewModel : ObservableObject
     }
 
     // Only the page orders by activity. Within each group a worker keeps its place as steps change.
-    private static (int Group, DateTimeOffset Joined, Guid Id) WorkerOrder(Chat chat) =>
-        (chat.ListState.IsLive() ? 0 : chat.HasBackgroundActivity ? 1 : 2, chat.CreatedAt, chat.Id);
+    private static (int Group, DateTimeOffset Joined, Guid Id) WorkerOrder(Chat chat)
+    {
+        var state = chat.ListState;
+        var active = state == ChatListState.Working || state.WaitsOnUser();
+        return (active ? 0 : chat.HasBackgroundActivity ? 1 : 2, chat.CreatedAt, chat.Id);
+    }
 
     private void MoveWorker(Chat worker)
     {
@@ -214,7 +218,7 @@ public sealed partial class FactoryWorkerRow(Chat chat, FactoryFace face) : Obse
     public FactoryFace Face { get; } = face;
 
     public bool IsWorking => State == ChatListState.Working;
-    public bool NeedsUser => State is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;
+    public bool NeedsUser => State.WaitsOnUser();
     public bool IsUnread => State == ChatListState.Unread;
 
     partial void OnStateChanged(ChatListState value)

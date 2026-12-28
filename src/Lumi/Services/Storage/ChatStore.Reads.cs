@@ -662,16 +662,14 @@ internal sealed partial class ChatStore
         Guid chatId,
         int count,
         bool conversationOnly = false,
-        long beforeSeq = long.MaxValue)
+        long beforeSeq = long.MaxValue,
+        bool visibleOnly = false)
         => ReadAsync(chatId, (connection, chatKey) =>
         {
-            var messages = ReadMessages(connection, conversationOnly
-                ? """
-                  SELECT seq, body FROM messages INDEXED BY messages_outline
-                  WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND seq < $before
-                  ORDER BY seq DESC LIMIT $count;
-                  """
-                : "SELECT seq, body FROM messages WHERE chat_key = $chat AND seq < $before ORDER BY seq DESC LIMIT $count;",
+            var query = conversationOnly ? Conversation : "SELECT seq, body FROM messages WHERE chat_key = $chat AND seq < $before";
+            if (visibleOnly)
+                query += $" AND NOT {InQuietJobRunSql("messages")} AND NOT {InWorkerUpdateRowSql("messages")}";
+            var messages = ReadMessages(connection, query + " ORDER BY seq DESC LIMIT $count;",
                 chatKey, ("$before", beforeSeq), ("$count", Math.Max(0, count)));
             messages.Reverse();
             return messages;

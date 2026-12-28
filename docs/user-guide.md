@@ -1175,8 +1175,8 @@ You talk to one chat all along, and it is an ordinary one: ask how it is going, 
 an idea. The manager adapts the plan and keeps the decisions the team will need later.
 When the manager is free it hears a worker at once. While it replies, reports wait; your queued
 messages come first, then the manager reads the waiting reports together. The worker updates line
-still counts each report and opens to show who said what. Lumi writes to you when there is something
-to try, to decide or to know.
+still counts each report and opens to show who said what. **Ask Lumi** uses the visible conversation,
+not the team's internal reports. Lumi writes to you when there is something to try, to decide or to know.
 
 If a worker updates the plan after the manager has read its progress report, the manager gets
 another chance to check the result when the worker finishes. While a worker is busy, it hears about

@@ -1122,37 +1122,40 @@ public partial class DataStore
 
     /// <summary>
     /// The newest <paramref name="count"/> messages of a chat (optionally only the conversation:
-    /// user, assistant, system and error messages), oldest first.
+    /// user, assistant, system and error messages), oldest first. For a visible window, skip quiet
+    /// exchanges and the contents of worker update rows before counting the messages.
     /// </summary>
     internal async Task<IReadOnlyList<ChatMessage>> ReadRecentChatMessagesAsync(
         Chat chat,
         int count,
         bool conversationOnly = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool visibleOnly = false)
     {
         var (window, tail) = SnapshotTail(chat);
-        var fromTail = tail
-            .Where(message => !conversationOnly || IsConversationRole(message.Role))
-            .TakeLast(count)
-            .ToList();
+        var fromTail = Recent(tail);
         if (_chatStore is null || fromTail.Count >= count)
             return fromTail;
 
         if (!window.IsLoaded)
         {
-            var stored = await _chatStore.ReadRecentAsync(chat.Id, count, conversationOnly)
+            var stored = await _chatStore.ReadRecentAsync(chat.Id, count, conversationOnly, visibleOnly: visibleOnly)
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
-            return MergeUnloadedTail(stored, tail)
-                .Where(message => !conversationOnly || IsConversationRole(message.Role))
-                .TakeLast(count)
-                .ToList();
+            return Recent(MergeUnloadedTail(stored, tail));
         }
 
-        var older = await _chatStore.ReadRecentAsync(chat.Id, count - fromTail.Count, conversationOnly, window.TailStartSeq)
+        var older = await _chatStore.ReadRecentAsync(chat.Id, count - fromTail.Count, conversationOnly, window.TailStartSeq, visibleOnly)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
         MapAttached(chat, older);
         older.AddRange(fromTail);
         return older;
+
+        List<ChatMessage> Recent(List<ChatMessage> messages)
+        {
+            var hidden = visibleOnly ? JobRunVisibility.QuietMask(messages) : null;
+            return messages.Where((message, i) => hidden?[i] != true && (!conversationOnly || IsConversationRole(message.Role)))
+                .TakeLast(count).ToList();
+        }
     }
 
     /// <summary>
