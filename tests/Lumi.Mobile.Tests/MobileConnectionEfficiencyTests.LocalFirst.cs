@@ -309,6 +309,79 @@ public sealed partial class MobileConnectionEfficiencyTests
         Assert.Empty(MarksOf(pc.Desktop, pc.NeverOpened.Id));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AChatOnThePhoneIsReadOnceWhenItOpensEvenIfItsCopyIsBehind(bool isBehind)
+    {
+        using var temp = new TempDirectory();
+        var pc = await KeepTwoChatsAsync(temp);
+        pc.Desktop.SubscribedVersion = pc.Reads.VersionOf;
+        await using var shell = CreateShell(pc.Desktop, temp.Path, new ManualTimeProvider(), keepsChats: true);
+        shell.ShowStartupSurface();
+        await shell.StartAsync();
+        await WaitUntilAsync(() => shell.IsLive && !shell.Chat.AwaitsPc);
+        if (isBehind)
+        {
+            pc.Notes.UpdatedAt += TimeSpan.FromMinutes(1);
+            pc.Notes.MessageCount += 2;
+            pc.Reads.Chats[pc.Notes.Id] = ("notes-2", "Version 3");
+            await PushChatsAsync(pc.Desktop, shell, ListOf(pc.Trip, pc.Notes, pc.NeverOpened));
+        }
+
+        var reads = pc.Reads.Of(pc.Notes.Id).Length;
+        var marks = MarksOf(pc.Desktop, pc.Notes.Id).Length;
+        var subscriptions = pc.Desktop.Subscriptions.Count;
+        OpenListed(shell, pc.Notes);
+        await WaitUntilAsync(() => MarksOf(pc.Desktop, pc.Notes.Id).Length > marks);
+        await Task.Delay(100);
+
+        // A copy that is behind is read alongside the subscription, whose answer then confirms that read. One that
+        // isn't needs no early read: the one after the subscription confirms it.
+        Assert.Equal("notes-1", Assert.Single(pc.Reads.Of(pc.Notes.Id)[reads..]));
+        Assert.Equal(isBehind, pc.Desktop.Subscriptions.Skip(subscriptions).Any(sent => sent.ReportTranscriptVersion));
+        Assert.Equal(isBehind ? "Version 3" : "Version 2", AnswerText(shell));
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+    }
+
+    [Fact]
+    public async Task ACopyWhoseEarlyReadFailedIsConfirmedByAReadEvenWhenItsVersionIsTheOneReported()
+    {
+        using var temp = new TempDirectory();
+        var pc = await KeepTwoChatsAsync(temp);
+        pc.Desktop.SubscribedVersion = pc.Reads.VersionOf;
+        await using var shell = CreateShell(pc.Desktop, temp.Path, new ManualTimeProvider(), keepsChats: true);
+        shell.ShowStartupSurface();
+        await shell.StartAsync();
+        await WaitUntilAsync(() => shell.IsLive && !shell.Chat.AwaitsPc);
+        // The chat's row moved, so it is read early, but its messages are still those the phone has.
+        pc.Notes.UpdatedAt += TimeSpan.FromMinutes(1);
+        await PushChatsAsync(pc.Desktop, shell, ListOf(pc.Trip, pc.Notes, pc.NeverOpened));
+
+        var asked = pc.Desktop.Reads.Count;
+        var reads = pc.Reads.Of(pc.Notes.Id).Length;
+        var marks = MarksOf(pc.Desktop, pc.Notes.Id).Length;
+        pc.Desktop.NotFoundByLumi[pc.Notes.Id] = false;
+        var failure = pc.Desktop.NotFoundGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        OpenListed(shell, pc.Notes);
+        await WaitUntilAsync(() => pc.Desktop.Reads.Count > asked);
+
+        // The desktop primes the chat's new scope with its status, which the copy didn't have.
+        await PushAsync(pc.Desktop, shell, RemoteProtocol.Events.ChatStatus, JsonSerializer.Serialize(
+            new RemoteChatStatus { ChatId = pc.Notes.Id, HasUnreadMessages = true },
+            RemoteJsonContext.Default.RemoteChatStatus));
+        Assert.Equal("Version 2", AnswerText(shell));
+        Assert.True(shell.Chat.IsConfirmingTranscript);
+
+        pc.Desktop.NotFoundByLumi.Clear();
+        failure.SetResult();
+        await WaitUntilAsync(() => MarksOf(pc.Desktop, pc.Notes.Id).Length > marks);
+        await Task.Delay(100);
+        Assert.Equal("notes-1", Assert.Single(pc.Reads.Of(pc.Notes.Id)[reads..]));
+        Assert.Equal("Version 2", AnswerText(shell));
+        Assert.False(shell.Chat.IsConfirmingTranscript);
+    }
+
     [Fact]
     public async Task StorageThatDoesNotAnswerLeavesTheChatToThePc()
     {
@@ -608,15 +681,20 @@ public sealed partial class MobileConnectionEfficiencyTests
     }
 
     /// <summary>The PC's chats change, and the phone has taken it in.</summary>
-    private static async Task PushChatsAsync(EfficiencyDesktop desktop, MobileShellViewModel shell, RemoteChatPage page)
+    private static Task PushChatsAsync(EfficiencyDesktop desktop, MobileShellViewModel shell, RemoteChatPage page) =>
+        PushAsync(desktop, shell, RemoteProtocol.Events.Chats,
+            JsonSerializer.Serialize(page, RemoteJsonContext.Default.RemoteChatPage));
+
+    /// <summary>The PC pushes an event, and the phone has taken it in.</summary>
+    private static async Task PushAsync(EfficiencyDesktop desktop, MobileShellViewModel shell, string name, string data)
     {
         var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         shell.Client.FrameReceived += frame =>
         {
-            if (frame.Event == RemoteProtocol.Events.Chats)
+            if (frame.Event == name)
                 taken.TrySetResult();
         };
-        desktop.Push(RemoteProtocol.Events.Chats, JsonSerializer.Serialize(page, RemoteJsonContext.Default.RemoteChatPage));
+        desktop.Push(name, data);
         await taken.Task.WaitAsync(WaitTimeout);
     }
 

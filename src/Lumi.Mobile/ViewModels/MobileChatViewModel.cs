@@ -54,6 +54,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>Statuses a transcript carried. They leave <see cref="StatusVersion"/> alone, so Stop counts them
     /// separately.</summary>
     private long _transcriptStatusCount;
+    /// <summary>The newest status applied to this chat, and the <see cref="StatusVersion"/> it left.</summary>
+    private RemoteChatStatus? _appliedStatus;
+    private long _appliedStatusVersion;
     private long _copilotUsageVersion;
     private readonly Dictionary<Guid, string> _pendingStopRequestIds = [];
     private readonly Dictionary<ChatSurfaceIdentity, DraftState> _drafts = [];
@@ -578,8 +581,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>
     /// The chat shows the phone's copy, or an early read, that the desktop has not confirmed yet. It is shown at once,
-    /// but it neither sends, answers, edits nor reacts until a read made after the subscription confirms what it
-    /// shows: the chat may have moved on in between.
+    /// but it neither sends, answers, edits nor reacts until a read made after the subscription, or the version the
+    /// desktop reported with it, confirms what it shows: the chat may have moved on in between.
     /// </summary>
     internal bool IsConfirmingTranscript
     {
@@ -2505,6 +2508,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsUploading = HasAttachmentUpload;
             _revision = -1;
             _transcriptVersion = null;
+            _appliedStatus = null;
+            _appliedStatusVersion = 0;
             _pendingEchoBaselineRevision = null;
             _pendingEchoRequestId = null;
             _hasAuthoritativeTranscript = chatId == Guid.Empty;
@@ -2950,6 +2955,20 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     internal int ReadThroughMessageCount { get; private set; }
 
+    /// <summary>What the chat shows was read from the desktop, rather than from the phone's copy.</summary>
+    internal bool HasAuthoritativeTranscript => _hasAuthoritativeTranscript;
+
+    /// <summary>
+    /// The desktop's newest status for this chat, or null once something else has moved its status or
+    /// read state, such as a list frame or a change made on this phone.
+    /// </summary>
+    internal RemoteChatStatus? CurrentStatus =>
+        _appliedStatus is { } status
+        && _appliedStatusVersion == StatusVersion
+        && (status.HasUnreadMessages is null || status.HasUnreadMessages == HasUnreadMessages)
+            ? status
+            : null;
+
     /// <summary>The next refresh must read the whole window.</summary>
     internal void ForgetTranscriptVersion() => _transcriptVersion = null;
 
@@ -3033,6 +3052,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
             Interlocked.Increment(ref _statusVersion);
         else
             _transcriptStatusCount++;
+        _appliedStatus = status;
+        _appliedStatusVersion = StatusVersion;
 
         // Status and transcript frames are independent. The desktop can report busy and then idle
         // before the transcript carrying the first reasoning/tool/assistant row reaches the phone.
