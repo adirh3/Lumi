@@ -1558,6 +1558,15 @@ Automatic transcript invalidations queue one catch-up read without superseding t
 same surface's in-flight response, so ongoing desktop activity cannot hold the
 phone's initial history or subsequent updates until activity stops. Explicit
 history navigation and chat switches still supersede older reads.
+Try again (`canRetryError`) names the terminal error (`retry_error`, `errorId`), never a user
+message to edit. The PC checks it again after reconnecting and acknowledges the retry when
+it takes the turn. A silent retry leaves its error in the transcript; `LastRetriedErrorId`
+keeps a late tap from restarting that turn after Stop. Cancel task names just the current
+pause (`cancel_paused_task`, `pauseId`), even when its turn is already idle. Restoring or
+re-entering a pause issues a fresh id. `chat-header-v1` and `continuation` still provide
+header details and Resume. Shared bars get `pauseId` instead of `isPaused`, so a preview
+client that used Stop for Cancel shows only Resume; a client predating the shared cards
+still gets the list flag. Neither recovery action falls back to Edit or Stop.
 `MobileMotionTests` covers these send boundaries;
 run `MobileMotionRenderTests` in its own test process for the Skia pixel checks.
 

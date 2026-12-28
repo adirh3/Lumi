@@ -2479,6 +2479,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             PlanContent = null;
             IsPlanOpen = false;
             IsPaused = false;
+            _pauseId = null;
             (Continuation, ContinuationDetail) = (RemoteContinuation.None, null);
             IsRunSettingsSheetOpen = false;
             IsModelSheetOpen = false;
@@ -3100,6 +3101,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
         SyncApprovals(status.Approvals);
+        _pauseId = status.PauseId;
         IsPaused = status.IsPaused;
         RuntimeCanPause = status.RuntimeCanPause;
         (Continuation, ContinuationDetail) = (status.Continuation, status.ContinuationDetail);

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using CommunityToolkit.Mvvm.ComponentModel;
 using Lumi.Remote.Protocol;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -18,7 +17,6 @@ public sealed partial class MobileChatViewModel
         CanEdit = message => ShowsLikePc && !IsBusy && CanEdit(message.Id, message.Text)
             && (!IsComposerEditing || message.IsBeingEdited),
         Edit = EditMessage,
-        Resend = message => _ = SendAgainAsync(message),
         Retry = error => _ = TryAgainAsync(error),
         SendNow = message => SendSteeredNowCommand.Execute(message),
         OpenPage = url => PageRequested?.Invoke(url),
@@ -75,38 +73,42 @@ public sealed partial class MobileChatViewModel
         ReturnToComposer();
     }
 
-    /// <summary>Sends the message an error answered again. The error offers it again when the PC didn't take it.</summary>
+    /// <summary>The PC owns the retry decision and the original prompt, including anything not in this window.</summary>
     private async Task TryAgainAsync(ErrorItemViewModel error)
     {
-        var turn = Turns.FirstOrDefault(turn => turn.Items.Contains(error));
-        error.ShowRetryButton = !await SendAgainAsync(turn?.Items.FirstOrDefault() as UserTurnItemViewModel);
-    }
-
-    /// <returns>Whether the PC took it.</returns>
-    private async Task<bool> SendAgainAsync(UserTurnItemViewModel? message)
-    {
-        if (message is null || !message.HasContent || !CanEdit(message.Id, message.Text))
+        if (AwaitsPc || IsLoading || !HasChat || !IsLatestWindow || IsWorking || IsPaused
+            || !Turns.Any(turn => turn.Items.Contains(error)))
         {
-            ErrorText = Strings.Get("MessageEditUnavailable");
-            return false;
+            error.FinishRetry(accepted: false);
+            return;
         }
 
         var surface = CurrentSurface;
         var activation = _surfaceActivationGeneration;
         var host = Volatile.Read(ref _hostGeneration);
         ErrorText = null;
-        var result = await SendMessageEditAsync(surface.ChatId, message.Id, message.Text, Guid.NewGuid().ToString("N"));
+        RemoteCommandResult result;
+        try
+        {
+            result = await _sink.SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.RetryError)
+            {
+                RequestId = error.RetryRequestId ??= Guid.NewGuid().ToString("N")
+            }.With("chatId", surface.ChatId.ToString()).With("errorId", error.Id));
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning($"[Mobile] Retry failed: {ex}");
+            result = new RemoteCommandResult { Error = Strings.Get("ActionIncomplete"), IsOutcomeUnknown = true };
+        }
+        if (!IsAmbiguousFailure(result))
+            error.RetryRequestId = null;
+        error.FinishRetry(result.Ok);
         if (!IsCurrentHost(host) || !IsCurrentSurfaceActivation(surface, activation))
-            return result.Ok;
+            return;
 
         if (!result.Ok)
-        {
-            ErrorText = result.Error ?? Strings.Get("MessageEditFailed");
-            return false;
-        }
-
-        ChatActivitySubmitted?.Invoke(surface.ChatId, message.Text);
-        MessageEditAccepted?.Invoke(surface.ChatId);
-        return true;
+            ErrorText = result.Error ?? Strings.Get("ActionIncomplete");
+        else
+            MessageEditAccepted?.Invoke(surface.ChatId);
     }
 }

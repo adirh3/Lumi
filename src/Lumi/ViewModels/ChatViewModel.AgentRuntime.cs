@@ -11,6 +11,8 @@ namespace Lumi.ViewModels;
 public partial class ChatViewModel
 {
     private readonly AgentRuntimeRegistry _agentRuntimes;
+
+    internal AgentRuntime RuntimeFor(Chat chat) => _agentRuntimes.ForChat(chat);
     private readonly List<IDisposable> _runtimeObservers = [];
     private readonly Dictionary<string, AgentEfforts> _agentEfforts = new(StringComparer.Ordinal);
     private bool _pickedDraftAgent;

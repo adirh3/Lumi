@@ -361,6 +361,7 @@
     "Lumi.Mobile.Tests.RemoteProtocolTests.EventFrame_PreservesMultiLinePayloads",
     "Lumi.Mobile.Tests.RemoteProtocolTests.EventFrame_RoundTripsThroughTheReader",
     "Lumi.Mobile.Tests.RemoteProtocolTests.EventFrame_ToleratesCarriageReturns",
+    "Lumi.Mobile.Tests.RemoteProtocolTests.MixedVersionsKeepResumeWithoutOfferingUnsafeEditOrStop",
     "Lumi.Mobile.Tests.RemoteProtocolTests.ModelDefaultsRoundTripWithoutReflectionAndRemainOptionalForOlderDesktops",
     "Lumi.Mobile.Tests.RemoteProtocolTests.SessionActivityRoundTripsSeparatelyFromAssistantActivity",
     "Lumi.Mobile.Tests.RemoteProtocolTests.Snapshot_RoundTripsThroughTheSourceGeneratedContext",

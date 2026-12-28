@@ -833,8 +833,8 @@ public sealed partial class DeferredSendQueueTests
         using var main = new MainViewModel(lead.Host.DataStore, TestCopilot.Shared, new UpdateService(), startBackgroundJobs: false);
         main.ChatSurfaceRegistry.Attach(lead.Host.ViewModel);
         var router = new RemoteCommandRouter(lead.Host.DataStore, main);
-        var result = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.StopGeneration)
-            .With("chatId", lead.Chat.Id.ToString()), CancellationToken.None);
+        var result = await router.ExecuteAsync(new RemoteCommand(RemoteProtocol.Actions.CancelPausedTask)
+            .With("chatId", lead.Chat.Id.ToString()).With("pauseId", lead.Chat.PauseId.ToString()), CancellationToken.None);
 
         Assert.True(result.Ok, result.Error);
         if (savingReceipt)

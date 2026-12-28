@@ -202,8 +202,14 @@ public sealed class RemoteChatStatus
     /// <summary>This chat has a live browser. Titles, URLs and pixels travel only on explicit attachment.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasBrowser { get; set; }
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool IsPaused { get; set; }
+    [JsonIgnore]
+    public bool IsPaused { get => _paused || PauseId is not null; set => _paused = value; }
+    private bool _paused;
+
+    // A shared bar reads "continuation" for Resume. Preview clients also offer unconditional Stop
+    // when they see "isPaused", so a named pause travels by id instead. Older lists need the flag.
+    [JsonInclude, JsonPropertyName("isPaused"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool LegacyPaused { get => _paused && PauseId is null; set => _paused = value; }
     /// <summary>The main assistant is working, independently of background session activity.</summary>
     public bool IsBusy { get; set; }
     public bool IsStreaming { get; set; }
@@ -222,6 +228,9 @@ public sealed class RemoteChatStatus
     /// <summary>For the running session, even if My Lumi's next message will go to another agent.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? RuntimeCanPause { get; set; }
+    /// <summary>The current pause only. A later pause, even of the same turn, gets another id.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? PauseId { get; set; }
     /// <summary>Its work is held, or its reply broke off and can go on.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public RemoteContinuation Continuation { get; set; }
@@ -695,7 +704,9 @@ public sealed class RemoteTranscriptItem
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HasOnlyComments { get; set; }
-    /// <summary>An error the chat ended on that sending its message again may get past.</summary>
+    /// <summary>The host accepts retry_error for this error's id while it still ends the chat.</summary>
+    // Preview clients treated "canRetry" as permission to edit and truncate from the user message.
+    [JsonPropertyName("canRetryError")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanRetry { get; set; }
     /// <summary>The skills a message used that the messages before it didn't show, as on the desktop.</summary>

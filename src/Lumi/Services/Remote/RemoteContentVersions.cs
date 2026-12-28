@@ -108,6 +108,8 @@ internal static class RemoteContentVersions
         // The compact window treats the live tail differently while the assistant works.
         hash.Add(status.IsBusy);
         hash.Add(status.IsStreaming);
+        hash.Add(status.IsPaused);
+        hash.Add(chat.LastRetriedErrorId);
         hash.Add(status.IsSessionActive);
         hash.Add(status.IsAwaitingInput);
         hash.Add(unacknowledgedTailCount);

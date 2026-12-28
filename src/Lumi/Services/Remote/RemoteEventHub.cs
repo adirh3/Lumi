@@ -250,20 +250,20 @@ internal sealed class RemoteEventHub : IDisposable
         if (currentChatId is not { } chatId || currentChatId == previousChatId)
             return;
         if (_dataStore.Data.Chats.FirstOrDefault(chat => chat.Id == chatId) is { } chat
-            && !change.Client.EnqueueStatus(BuildStatusFrames(chat, includeSlim: false)))
+            && !change.Client.EnqueueStatus(BuildStatusFrames(chat, includeSlim: false, workCards: change.Client.HasWorkCards)))
         {
             RemoveClient(change.Client);
         }
     }
 
     /// <summary>
-    /// Serializes one status for every phone. Compact-status phones that already hold the same plan
-    /// and composer catalogs receive the slim frame instead.
+    /// Serializes one status for every phone, except for pauses on phones from before the shared cards.
+    /// Compact-status phones that already hold the same plan and composer catalogs receive the slim frame instead.
     /// </summary>
-    private RemoteStatusFrames BuildStatusFrames(Chat chat, bool includeSlim)
+    private RemoteStatusFrames BuildStatusFrames(Chat chat, bool includeSlim, bool workCards)
     {
         var owner = RemoteProjector.ResolveChatOwner(_main, chat.Id);
-        var status = RemoteProjector.BuildStatus(_dataStore, owner ?? _main.ChatVM, chat);
+        var status = RemoteProjector.BuildStatus(_dataStore, owner ?? _main.ChatVM, chat, workCards);
         status.DetailsVersion = RemoteContentVersions.StatusDetails(status);
         var full = StatusFrameBytes(status);
 
@@ -1315,9 +1315,9 @@ internal sealed class RemoteEventHub : IDisposable
 
                 bool Wants(RemoteEventClient client) =>
                     client.WantsChat(chatId) || (includeChatList && client.WantsChatList);
-                var frames = BuildStatusFrames(
-                    chat,
-                    includeSlim: _clients.Values.Any(client => client.WantsCompactStatus && Wants(client)));
+                var includeSlim = _clients.Values.Any(client => client.WantsCompactStatus && Wants(client));
+                var frames = BuildStatusFrames(chat, includeSlim, workCards: true);
+                RemoteStatusFrames? legacyPause = null;
                 // Lumi's last words are the turn's answer once it is done, which none of its messages says.
                 if (_workMovedChatIds.Remove(chatId) && !frames.ListActivity.IsRunning)
                     MarkTranscriptDirty(chatId);
@@ -1325,8 +1325,12 @@ internal sealed class RemoteEventHub : IDisposable
                 {
                     // A phone that shows only the list hears about this chat when its row's running
                     // or unread state changes; the running flag that flickers at every agent step does not.
-                    if (Wants(client)
-                        && !client.EnqueueStatus(frames, listOnly: !client.WantsChat(chatId)))
+                    if (!Wants(client))
+                        continue;
+                    var status = chat.IsPaused && !client.HasWorkCards
+                        ? legacyPause ??= BuildStatusFrames(chat, includeSlim, workCards: false)
+                        : frames;
+                    if (!client.EnqueueStatus(status, listOnly: !client.WantsChat(chatId)))
                     {
                         RemoveClient(client);
                     }

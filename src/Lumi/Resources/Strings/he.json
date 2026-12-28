@@ -3956,6 +3956,7 @@
   "Remote_ChatAlreadyStartingTurn": "כבר מתחיל סבב תגובה בשיחה הזאת.",
   "Remote_AgentChangeWhileEditing": "כדי לשנות את הסוכן, יש לסיים או לבטל את עריכת ההודעה במחשב.",
   "Remote_ChatAlreadyStopped": "השיחה הזאת כבר נעצרה.",
+  "Remote_ChatActionExpired": "השיחה השתנתה. כדאי לבדוק את ההודעות האחרונות לפני ניסיון נוסף.",
   "Remote_ChatAvailable": "השיחה זמינה.",
   "Remote_ChatCreated": "השיחה נוצרה.",
   "Remote_ChatDeleteFailed": "לא ניתן למחוק את השיחה.",

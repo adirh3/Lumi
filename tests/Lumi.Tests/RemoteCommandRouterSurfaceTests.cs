@@ -2692,7 +2692,7 @@ public sealed class RemoteCommandRouterSurfaceTests
                 BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(rig.DetachedSurface, automaticSteering
                 ? [rig.DetachedChat.Id]
-                : [queued.Content, false, queued, false]));
+                : [queued.Content, false, queued, false, null]));
         await redelivery;
         Assert.Equal(privateSelection, rig.DetachedSurface.SelectedModel);
         Assert.Equal(privateSelection, rig.DetachedSurface.ResolveSelectedModelForChat(rig.DetachedChat));

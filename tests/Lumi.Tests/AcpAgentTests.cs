@@ -1058,8 +1058,10 @@ public sealed class AcpAgentTests
         Assert.Equal("session/resume", await SendAsync(vm, "js{say(setup.method)}js"));
     }, AcpPeer.Service(steers: false));
 
-    [SkippableFact]
-    public Task AnAgentThatDisappearsSaysSoAndCanBeRetried() => WithPeerAsync(async (vm, _) =>
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AnAgentThatDisappearsSaysSoAndCanBeRetried(bool remote) => WithPeerAsync(async (vm, _) =>
     {
         vm.PromptText = "js{if(setup.method==='session/new') process.exit(1); say('back')}js";
         await vm.SendMessageCommand.ExecuteAsync(null);
@@ -1067,7 +1069,10 @@ public sealed class AcpAgentTests
         var chat = vm.CurrentChat!;
         Assert.Contains(Loc.Get("AgentRuntime_Stopped", "Local"), chat.Messages.Last().Content);
         Assert.True(LastError(vm).ShowRetryButton);
-        LastError(vm).RetryCommand!.Execute(null);
+        if (remote)
+            Assert.Null(await vm.RetryErrorAsync(chat, chat.Messages[^1].Id, CancellationToken.None));
+        else
+            LastError(vm).RetryCommand!.Execute(null);
         await WaitFor(() => chat.Messages.Last().Content == "back");
         await SettleAsync(vm);
         Assert.Single(chat.Messages, message => message.Role == "user");

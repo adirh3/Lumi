@@ -3901,6 +3901,7 @@
   "Remote_ChatAlreadyStartingTurn": "이미 턴을 시작 중인 채팅이에요.",
   "Remote_AgentChangeWhileEditing": "에이전트를 변경하기 전에 컴퓨터에서 메시지 편집을 완료하거나 취소하세요.",
   "Remote_ChatAlreadyStopped": "이미 중지된 채팅이에요.",
+  "Remote_ChatActionExpired": "채팅이 변경되었어요. 최신 메시지를 확인한 후 다시 시도하세요.",
   "Remote_ChatAvailable": "채팅을 사용할 수 있어요.",
   "Remote_ChatCreated": "채팅을 만들었어요.",
   "Remote_ChatDeleteFailed": "채팅을 삭제하지 못했어요.",

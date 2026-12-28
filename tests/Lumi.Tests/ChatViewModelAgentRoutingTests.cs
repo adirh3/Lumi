@@ -1439,7 +1439,7 @@ public sealed class ChatViewModelAgentRoutingTests
             "SendMessageCore",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        var result = method!.Invoke(viewModel, [prompt, consumeComposerPrompt, null, false]);
+        var result = method!.Invoke(viewModel, [prompt, consumeComposerPrompt, null, false, null]);
         await Assert.IsAssignableFrom<Task>(result);
     }
 

@@ -3901,6 +3901,7 @@
   "Remote_ChatAlreadyStartingTurn": "Этот чат уже начинает новый ход.",
   "Remote_AgentChangeWhileEditing": "Прежде чем менять агента, завершите или отмените редактирование сообщения на компьютере.",
   "Remote_ChatAlreadyStopped": "Этот чат уже остановлен.",
+  "Remote_ChatActionExpired": "Чат изменился. Проверьте последние сообщения перед повторной попыткой.",
   "Remote_ChatAvailable": "Чат доступен.",
   "Remote_ChatCreated": "Чат создан.",
   "Remote_ChatDeleteFailed": "Чат не может быть удален.",

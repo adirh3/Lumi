@@ -3901,6 +3901,7 @@
   "Remote_ChatAlreadyStartingTurn": "Cette conversation démarre déjà un tour.",
   "Remote_AgentChangeWhileEditing": "Terminez ou annulez la modification du message sur votre ordinateur avant de changer d’agent.",
   "Remote_ChatAlreadyStopped": "Cette conversation est déjà arrêtée.",
+  "Remote_ChatActionExpired": "Cette conversation a changé. Vérifiez les derniers messages avant de réessayer.",
   "Remote_ChatAvailable": "Conversation disponible.",
   "Remote_ChatCreated": "Conversation créée.",
   "Remote_ChatDeleteFailed": "La conversation n’a pas pu être supprimée.",

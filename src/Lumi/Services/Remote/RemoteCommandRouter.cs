@@ -82,6 +82,8 @@ internal sealed partial class RemoteCommandRouter
             RemoteProtocol.Actions.GetQueuedMessage => GetQueuedMessage(command),
             RemoteProtocol.Actions.RemoveQueuedMessage => await RemoveQueuedMessageAsync(command, cancellationToken),
             RemoteProtocol.Actions.EditMessage => await EditMessageAsync(command, cancellationToken),
+            RemoteProtocol.Actions.RetryError => await RetryErrorAsync(command, cancellationToken),
+            RemoteProtocol.Actions.CancelPausedTask => await StopGenerationAsync(command, cancelPause: true),
             RemoteProtocol.Actions.StopGeneration => await StopGenerationAsync(command),
             RemoteProtocol.Actions.AnswerQuestion => await AnswerQuestionAsync(command),
             RemoteProtocol.Actions.AnswerApproval => await AnswerApprovalAsync(command),
@@ -774,6 +776,20 @@ internal sealed partial class RemoteCommandRouter
         return Success(Loc.Remote_StarterNoted);
     }
 
+    private async Task<RemoteCommandResult> RetryErrorAsync(RemoteCommand command, CancellationToken cancellationToken)
+    {
+        if (ResolveExplicitChat(command) is not { } chat || IsSleepingCompanion(chat))
+            return Fail(Loc.Remote_ChatNotFound);
+        if (command.GetGuid("errorId") is not { } errorId)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "errorId"), chat.Id);
+
+        using var lease = await ResolveChatOwnerAsync(chat, inBackground: true);
+        if (lease.Surface is not { } owner)
+            return Fail(Loc.Remote_ChatOpenFailed, chat.Id);
+        var error = await owner.RetryErrorAsync(chat, errorId, cancellationToken);
+        return error is null ? Success(Loc.Remote_MessageSent, chat.Id) : Fail(error, chat.Id);
+    }
+
     private async Task<RemoteCommandResult> EditMessageAsync(RemoteCommand command, CancellationToken cancellationToken)
     {
         if (ResolveExplicitChat(command) is not { } chat || IsSleepingCompanion(chat))
@@ -1282,21 +1298,31 @@ internal sealed partial class RemoteCommandRouter
         return error is null ? new RemoteCommandResult { Ok = true } : Fail(error);
     }
 
-    private async Task<RemoteCommandResult> StopGenerationAsync(RemoteCommand command)
+    private async Task<RemoteCommandResult> StopGenerationAsync(RemoteCommand command, bool cancelPause = false)
     {
-        if (ResolveChat(command) is not { } chat)
+        if ((cancelPause ? ResolveExplicitChat(command) : ResolveChat(command)) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
 
-        using var lease = await ResolveChatOwnerAsync(chat, command).ConfigureAwait(true);
+        var pauseId = command.GetGuid("pauseId");
+        if (cancelPause && (pauseId is null || chat.PauseId != pauseId))
+            return Fail(Loc.Get("Remote_ChatActionExpired"), chat.Id);
+
+        using var lease = await ResolveChatOwnerAsync(chat, cancelPause || command.KeepHostInBackground).ConfigureAwait(true);
         var owner = lease.Surface;
         if (owner is null || owner.CurrentChat?.Id != chat.Id)
             return Fail(Loc.Remote_ChatLiveSurfaceActivationFailed, chat.Id);
 
-        // In a paused chat Stop means Cancel task, even when a message was still being saved.
-        if (owner.CancelExternalSendReservation(chat.Id) && !chat.IsPaused)
+        // A settled pause has no live work. Conversely, a newer send (even one still starting)
+        // is never what the pause bar asked to cancel.
+        if (cancelPause)
+        {
+            if (chat.PauseId != pauseId || owner.DescribeContinuation(chat).State is not
+                (RemoteContinuation.Paused or RemoteContinuation.Pausing))
+                return Fail(Loc.Get("Remote_ChatActionExpired"), chat.Id);
+        }
+        else if (owner.CancelExternalSendReservation(chat.Id))
             return Success(Loc.Remote_PendingTurnStartCanceledSuccess, chat.Id);
-
-        if (!chat.IsPaused && !owner.IsChatBusy(chat.Id))
+        else if (!owner.IsChatBusy(chat.Id))
             return Success(Loc.Remote_ChatAlreadyStopped, chat.Id);
 
         var error = await owner.TryStopGenerationAsync().ConfigureAwait(true);

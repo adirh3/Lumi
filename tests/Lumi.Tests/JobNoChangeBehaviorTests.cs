@@ -604,6 +604,24 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
     }
 
     [Fact]
+    public void AHiddenJobAfterAnErrorRetiresItsRetry()
+    {
+        var job = new BackgroundJob { Name = "Watch", Prompt = "Check progress." };
+        var messages = new List<ChatMessage>
+        {
+            new() { Role = "user", Content = "First question" },
+            new() { Role = "error", Content = "Interrupted", FailureDisposition = SessionFailureDisposition.RetrySameSession }
+        };
+        messages.AddRange(QuietRun(job, "Pending", At, BackgroundJobNoChangeBehaviors.Silent));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages));
+        var window = RemoteProjector.SelectCompactTranscriptWindow(messages, null, 4, jobRunRows: rows);
+        Assert.Equal("error", window.Messages[^1].Role);
+        var transcript = RemoteProjector.BuildTranscript(new Chat(), window, new RemoteChatStatus(), true, true, 1,
+            compact: true, jobRunRows: rows);
+        Assert.False(Assert.Single(transcript.Turns.SelectMany(t => t.Items), i => i.Kind == RemoteProtocol.ItemKinds.Error).CanRetry);
+    }
+
+    [Fact]
     public void PhonePageStillShowsAnOversizedAnswerBeforeSilentRuns()
     {
         var job = new BackgroundJob { Name = "BAMI", Prompt = "Check BAMI." };
