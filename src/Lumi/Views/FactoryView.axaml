@@ -305,29 +305,35 @@
 
       <StackPanel x:Name="FactoryWorkers" Grid.Row="1" Classes="section" IsVisible="{Binding HasWorkers}">
         <TextBlock Classes="label" Text="{loc:Str Factory_Workers}" />
-        <ItemsControl ItemsSource="{Binding Workers}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:FactoryWorkerRow">
-              <Button Classes="factory-row worker"
-                      Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
-                      CommandParameter="{Binding Id}"
-                      AutomationProperties.Name="{Binding Title}"
-                      AutomationProperties.HelpText="{Binding Activity}">
-                <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="11">
-                  <lc:WorkerTile Face="{Binding Face}" />
-                  <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
-                    <Run FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}" /><Run Text="   " /><Run Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding Activity, Mode=OneWay}" />
-                  </TextBlock>
-                  <Panel Grid.Column="2">
-                    <Border Classes="dot working" IsVisible="{Binding IsWorking}" />
-                    <Border Classes="dot needs-you" IsVisible="{Binding NeedsUser}" />
-                    <Border Classes="dot" IsVisible="{Binding IsUnread}" />
-                  </Panel>
-                </Grid>
-              </Button>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        <ScrollViewer x:Name="FactoryWorkersScroller" MaxHeight="200" Margin="-8,0"
+                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" AllowAutoHide="False">
+          <ItemsControl ItemsSource="{Binding Workers}" Margin="8,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:FactoryWorkerRow">
+                <Button Classes="factory-row worker"
+                        Command="{Binding $parent[views:FactoryView].Chat.OpenFactoryChatCommand}"
+                        CommandParameter="{Binding Id}"
+                        AutomationProperties.Name="{Binding Title}"
+                        AutomationProperties.HelpText="{Binding Activity}">
+                  <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="11">
+                    <lc:WorkerTile Face="{Binding Face}" />
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                      <Run FontWeight="SemiBold" Text="{Binding Title, Mode=OneWay}" /><Run Text="   " /><Run Foreground="{DynamicResource Brush.TextSecondary}" Text="{Binding Activity, Mode=OneWay}" />
+                    </TextBlock>
+                    <Panel Grid.Column="2">
+                      <Border Classes="dot working" IsVisible="{Binding IsWorking}" />
+                      <Border Classes="dot needs-you" IsVisible="{Binding NeedsUser}" />
+                      <Border Classes="dot" IsVisible="{Binding IsUnread}" />
+                    </Panel>
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </StackPanel>
 
       <StackPanel x:Name="FactoryDeliveries" Classes="section">

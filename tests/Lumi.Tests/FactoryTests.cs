@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -495,6 +497,8 @@ public sealed class FactoryTests : IDisposable
             Assert.Contains("## Background Jobs", prompt);
         }
         Assert.Contains("set_factory_goal", Prompt(manager));
+        Assert.Contains("fresh worker", Prompt(manager));
+        Assert.DoesNotContain("fresh worker", Prompt(team[0]));
         Assert.DoesNotContain("set_factory_goal", Prompt(team[0]));
         Assert.DoesNotContain("save_factory_delivery", Prompt(team[0]));
         Assert.Contains("`create_tag`", Prompt(new Chat()));
@@ -726,6 +730,73 @@ public sealed class FactoryTests : IDisposable
         Assert.Null(page.Status);
     });
 
+    [Fact]
+    public Task Page_ActiveWorkersMoveAheadOfIdleOnesWithoutChangingTheTeam() => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory("Matching", "Safety", "Import", "Review");
+        team[2].IsSessionActive = true;
+        team[3].IsRunning = true;
+        using var env = new Env(manager, team);
+        var page = env.Factory.PageFor(manager)!;
+        var review = page.Workers.Single(row => row.Chat == team[3]);
+        Assert.Equal(["Review", "Import", "Matching", "Safety"], page.Workers.Select(row => row.Title));
+
+        team[1].IsAwaitingApproval = true;
+        team[3].IsRunning = false;
+        Assert.Equal(["Safety", "Import", "Matching", "Review"], page.Workers.Select(row => row.Title));
+        await env.Factory.ManageAsync(manager, new("create", "work_item", Title: "Check imports", Owner: "Review"));
+        Assert.Same(review, page.Workers.Last());
+        Assert.Equal(team, env.Factory.Workers(manager));
+
+        team[1].IsAwaitingApproval = false;
+        team[2].IsSessionActive = false;
+        Assert.Equal(team, page.Workers.Select(row => row.Chat));
+    });
+
+    [Fact]
+    public Task Page_LongWorkerListScrollsWithoutMovingThePlan() => OnUiAsync(async () =>
+    {
+        var (manager, team) = CreateFactory(Enumerable.Range(1, 24).Select(i => $"Worker {i}").ToArray());
+        using var env = new Env(manager, team);
+        var vm = await env.Sessions.AcquireChatAsync(manager);
+        var view = new FactoryView { DataContext = vm.Factory, Chat = vm };
+        var window = new Window { Width = 420, Height = 520, Content = view };
+        window.Show();
+        try
+        {
+            await PumpAsync(window);
+            var workers = Assert.IsType<ScrollViewer>(view.FindControl<ScrollViewer>("FactoryWorkersScroller"));
+            var deliveries = view.FindControl<StackPanel>("FactoryDeliveries")!;
+            var before = deliveries.TranslatePoint(default, window)!.Value.Y;
+            Assert.InRange(before, 0, window.Bounds.Height - deliveries.Bounds.Height);
+            Assert.True(workers.Extent.Height > workers.Viewport.Height);
+
+            team[^1].IsRunning = true;
+            await PumpAsync(window);
+            var promoted = Assert.Single(workers.GetVisualDescendants().OfType<Button>(),
+                button => button.IsEffectivelyVisible && button.DataContext is FactoryWorkerRow row && row.Chat == team[^1]);
+            Assert.Equal(0, promoted.TranslatePoint(default, workers)!.Value.Y);
+
+            var pointer = workers.TranslatePoint(new Point(30, 40), window)!.Value;
+            window.MouseWheel(pointer, new Vector(0, -2), RawInputModifiers.None);
+            await PumpAsync(window);
+            Assert.True(workers.Offset.Y > 0);
+            team[^1].IsRunning = false;
+            await PumpAsync(window);
+            Assert.True(workers.Offset.Y > 0);
+            var offset = workers.Offset.Y;
+            vm.Factory!.RefreshTeam();
+            await PumpAsync(window);
+            Assert.Equal(offset, workers.Offset.Y);
+            Assert.Equal(before, deliveries.TranslatePoint(default, window)!.Value.Y);
+        }
+        finally
+        {
+            window.Close();
+            env.Sessions.Release(vm);
+        }
+    });
+
     [Theory]
     [InlineData("en", 820)]
     [InlineData("he", 820)]
@@ -769,6 +840,8 @@ public sealed class FactoryTests : IDisposable
             var deliveries = Find("FactoryDeliveries")!.Bounds;
             var workers = Find("FactoryWorkers")!.Bounds;
             Assert.True(width > 1000 ? deliveries.Right < workers.X : workers.Bottom < deliveries.Y);
+            var scroller = Assert.IsType<ScrollViewer>(Find("FactoryWorkersScroller"));
+            Assert.True(scroller.Extent.Height <= scroller.Viewport.Height);
 
             await ClickAsync(Row(vm.Factory!.Workers[0]));
             await ClickAsync(Row(vm.Factory.Deliveries[0].Work[0]));

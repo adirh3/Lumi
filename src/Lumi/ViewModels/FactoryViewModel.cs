@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -78,9 +79,32 @@ public sealed partial class FactoryViewModel : ObservableObject
     {
         if (e.PropertyName == nameof(Chat.IsPaused))
             PauseError = null;
+        if (e.PropertyName == nameof(Chat.ListState) && sender is Chat worker && worker != Manager)
+            MoveWorker(worker);
         if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.IsRunning) or nameof(Chat.IsPaused) or nameof(Chat.UnfinishedTurn)
             or nameof(Chat.Title))
             RefreshTeam();
+    }
+
+    // Only the page orders by activity. Within each group a worker keeps its place as steps change.
+    private static (int Group, DateTimeOffset Joined, Guid Id) WorkerOrder(Chat chat) =>
+        (chat.ListState.IsLive() ? 0 : chat.HasBackgroundActivity ? 1 : 2, chat.CreatedAt, chat.Id);
+
+    private void MoveWorker(Chat worker)
+    {
+        var order = WorkerOrder(worker);
+        var from = -1;
+        var to = 0;
+        for (var i = 0; i < Workers.Count; i++)
+        {
+            var chat = Workers[i].Chat;
+            if (chat == worker)
+                from = i;
+            else if (WorkerOrder(chat).CompareTo(order) < 0)
+                to++;
+        }
+        if (from >= 0 && from != to)
+            Workers.Move(from, to);
     }
 
     /// <summary>Shows the plan and the team as they stand now.</summary>
@@ -90,7 +114,7 @@ public sealed partial class FactoryViewModel : ObservableObject
             return;
 
         var faces = FactoryFace.ForTeam(_store.GetSubChats(Manager.Id));
-        var team = _service.Workers(Manager).ToList();
+        var team = _service.Workers(Manager).OrderBy(WorkerOrder).ToList();
         Sync(Workers, team, static row => row.Chat, worker =>
         {
             worker.PropertyChanged += OnParticipantChanged;

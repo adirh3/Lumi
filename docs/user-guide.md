@@ -1184,17 +1184,20 @@ changes to the work it has in progress after its next successful tool call. This
 action already underway.
 
 The **Factory** page sits beside the chat. It shows the goal, each worker and the step it is on, the
-deliveries with the work inside the one being made, and the decisions that stand, yours included. Click
-a delivery to see its result, its files and the work that went into it. Click a worker, or a piece of
-work, to open that worker's chat: the page stays where it is and marks the worker you are with, and
+deliveries with the work inside the one being made, and the decisions that stand, yours included.
+Workers handling a request or waiting for your input come first, followed by those with background
+activity. On a large team, you can scroll the worker list without moving the plan.
+Click a delivery to see its result, its files and the work that went into it. Click a worker or a piece
+of work to open that worker's chat: the page stays where it is and marks the worker you are with, and
 **Manager** takes you back. If you close the page, the header of each of these chats still shows who is
 working, and a click there brings the page back.
 
-Workers are [sub-chats](#sub-chats), folded under the Factory in the sidebar. Open one to see
-everything it does, and write to it whenever you like. A worker's reply notifies you only when you
-wrote to that worker; questions and approvals always reach you. Workers start with the Factory's
-approval mode. Each runs its own model session, so a bigger team uses more. **Move to top level** takes
-a worker out of the team and keeps its chat.
+The manager can reuse a worker when its earlier work helps, or start a fresh chat for a different
+problem, a new approach or an independent check. Workers are [sub-chats](#sub-chats), folded under
+the Factory in the sidebar. Open one to see everything it does, and write to it whenever you like.
+A worker's reply notifies you only when you wrote to that worker; questions and approvals always
+reach you. Workers start with the Factory's approval mode. Each runs its own model session, so a
+bigger team uses more. **Move to top level** takes a worker out of the team and keeps its chat.
 
 The Factory page shows **Pause** only while the manager or a worker has work running, including in
 the background. **Pause** on the page or in the manager's chat holds the whole team; in a worker's

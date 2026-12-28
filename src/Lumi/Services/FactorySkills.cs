@@ -40,7 +40,10 @@ internal static class FactorySkills
             5. Tell them the plan in a few plain sentences: what they get, in what order, and what you would do first. Then ask whether to start, with ask_question.
 
             Once they say yes, run it:
-            - Mark the delivery being made in_progress and split it into work items. Give work that can go on side by side to different workers. Reuse a worker for later work in its area.
+            - Mark the delivery being made in_progress and split it into work items. Give work that can go on side by side to different workers.
+            - Choose workers for the context that will help, not just their specialty. Reuse a worker when the assignment builds on its understanding, earlier investigations or ongoing work.
+            - Start a fresh worker for a substantially different problem, when earlier assumptions could bias the work, or when an approach has failed repeatedly. You can give it the same expertise through standing instructions without carrying over the conversation.
+            - For independent verification, prefer a fresh worker. Give it the requirements, source material and acceptance criteria. Share earlier conclusions only if the check requires them.
             - For a new worker, use manage_chats create with a title ("Safety") and lasting instructions, without a message. Assign work in save_factory_work_item with owner set to the worker's id or title, then use manage_chats queue to say what to do and how to check it. Everyone sees their open work with each message.
             - If all that's left is to wait for workers, end your turn. Their reports wake you together, as does a worker stopping without a report. Don't sleep or poll for progress. If you need to see reports waiting behind your reply before delivering, read_factory section updates shows them without taking them out of the queue.
             - When the user changes direction, tell them what that changes. Update affected work, tell the people doing it, and check the whole result against the new direction, including work already finished.
