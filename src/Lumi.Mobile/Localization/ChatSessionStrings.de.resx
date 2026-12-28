@@ -1075,6 +1075,22 @@
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>Chat pausiert — dein Entwurf bleibt hier</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>Modell nicht erfasst</value></data>
   <data name="Chat_Placeholder" xml:space="preserve"><value>Nachricht an Lumi…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>Der Anbieter hat nicht rechtzeitig geantwortet. Versuche es erneut oder prüfe seinen Status und deine Verbindung.</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>Fragen</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>Lumi fragen</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>Temporär</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>Lumi zur Auswahl fragen</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>Dieser Nebenchat erscheint nicht im Verlauf.</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>Frage zu diesem Chat stellen…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>Nachfrage stellen…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>Ausgewählter Text</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>Zitat entfernen</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>Nebenchat minimieren</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>Nebenchat wieder öffnen</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>Nebenchat schließen und leeren (Esc)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>Lumi konnte nicht antworten. Versuche es erneut oder prüfe das Modell unter Einstellungen → KI-Funktionen.</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>Denke nach…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>Benötigt ein Modell deiner Konten</value></data>
   <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>Dazu fragen…</value></data>
   <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>Nachricht hinzufügen oder Kommentare senden…</value></data>
   <data name="Chat_EditPlaceholder" xml:space="preserve"><value>Deine Nachricht bearbeiten...</value></data>

@@ -1303,6 +1303,7 @@ would be styled and bound in every row.
 
 | Piece | Contract | Drawn by |
 |---|---|---|
+| Ask Lumi: temporary side conversation, selection, composer and minimized button | `SideChatSession` | `SideChatHost` |
 | Lumi's work: thoughts, steps, groups, plans, changed files, "Worked for" | `WorkContracts` | `WorkCardTemplates`, `WorkRowTemplates` |
 | Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes, what asks for approval | `MessageContracts` | `MessageTemplates` |
 | My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |

@@ -1073,6 +1073,22 @@
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>채팅 일시 중지됨 — 초안은 여기에 남아요</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>모델이 기록되지 않음</value></data>
   <data name="Chat_Placeholder" xml:space="preserve"><value>Lumi에게 메시지 보내기…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>제공업체가 제때 응답하지 않았어요. 다시 시도하거나 서비스 상태와 연결을 확인해 주세요.</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>질문</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>Lumi에게 질문</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>임시 채팅</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>선택한 내용에 대해 Lumi에게 질문</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>이 별도 채팅은 기록에 남지 않아요.</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>이 채팅에 대해 질문하세요…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>이어서 질문하세요…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>선택한 텍스트</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>인용 삭제</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>별도 채팅 최소화</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>별도 채팅 다시 열기</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>별도 채팅 닫고 내용 지우기 (Esc)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>Lumi가 답변하지 못했어요. 다시 시도하거나 설정 → AI 기능에서 모델을 확인하세요.</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>생각 중…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>내 계정의 모델 필요</value></data>
   <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>이 내용에 대해 질문하기…</value></data>
   <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>메시지를 추가하거나 댓글을 보내세요…</value></data>
   <data name="Chat_EditPlaceholder" xml:space="preserve"><value>메시지 편집...</value></data>

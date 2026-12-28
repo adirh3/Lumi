@@ -220,6 +220,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         _capabilities.Contains(RemoteProtocol.Capabilities.VoiceInputV1);
     public bool SupportsRepliesAndComments =>
         _capabilities.Contains(RemoteProtocol.Capabilities.RepliesCommentsV1);
+    public bool SupportsSideQuestions => _capabilities.Contains(RemoteProtocol.Capabilities.SideQuestionsV1);
 
     /// <summary>True once this host has proven a compatible protocol; a resume can skip the handshake.</summary>
     public bool HasCompatibleBootstrap => _hasCompatibleBootstrap;
@@ -603,6 +604,47 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         ApplyAuth(request);
         return await SendJsonAsync(request, RemoteJsonContext.Default.RemoteChatDetails, cancellationToken, isSideRequest: true)
             .ConfigureAwait(false);
+    }
+
+    internal async Task<string> AskSideQuestionAsync(SideQuestion question, Action<string> chunk, CancellationToken token)
+    {
+        if (!SupportsSideQuestions || BaseUrl is not { Length: > 0 } url || string.IsNullOrEmpty(Token))
+            throw new InvalidOperationException("The PC is not available for side questions.");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, url + RemoteProtocol.Routes.SideQuestion)
+        {
+            Content = JsonContent(question, RemoteJsonContext.Default.SideQuestion)
+        };
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        ApplyAuth(request);
+        using var deadline = CreateDeadline(token, _requestDeadline);
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+        deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+        var frames = new RemoteEventFrame.Reader();
+        string? answer = null;
+        await ReadEventLinesAsync(stream, line =>
+        {
+            if (frames.Push(line) is not { } frame)
+                return;
+            switch (frame.Event)
+            {
+                case SideQuestion.Delta:
+                    chunk(JsonSerializer.Deserialize(frame.Data, RemoteJsonContext.Default.String) ?? "");
+                    break;
+                case SideQuestion.Answer:
+                    answer = JsonSerializer.Deserialize(frame.Data, RemoteJsonContext.Default.String);
+                    break;
+                case SideQuestion.Blocked:
+                    throw new Lumi.ViewModels.SideQuestionBlockedException();
+                case SideQuestion.Error:
+                    throw new InvalidOperationException("The PC could not answer the side question.");
+            }
+        }, token, TimeSpan.FromMinutes(2)).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return answer ?? throw new EndOfStreamException("The PC disconnected before finishing its answer.");
     }
 
     public async Task<string?> FindPromptCompletionAsync(string prefix, Guid? projectId, CancellationToken cancellationToken)

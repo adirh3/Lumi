@@ -211,6 +211,13 @@
         <Border x:Name="RunSettingsSideInset">
           <ScrollViewer Classes="mobile-scroll" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="0,0,0,8">
+            <Button x:Name="ChatAskButton" Classes="sheet-item"
+                    IsVisible="{Binding Chat.CanAskLumi}" Command="{Binding Chat.OpenSideChatCommand}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <sc:StrataLineIcon Classes="sheet-leading" Data="{x:Static sc:StrataIcons.ChatSpark}" />
+                <TextBlock Grid.Column="1" Text="{loc:Str Chat_AskLumi}" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
             <Button x:Name="PlanButton" Classes="sheet-item"
                     IsVisible="{Binding Chat.HasPlan}"
                     Command="{Binding Chat.OpenPlanFromRunSettingsCommand}">
@@ -438,6 +445,13 @@
                          FontSize="{DynamicResource Font.SizeCaption}" TextWrapping="Wrap" />
             </Grid>
 
+            <Button x:Name="CompanionCardAskButton" Classes="sheet-item" Margin="8,12,8,0"
+                    IsVisible="{Binding Chat.CanAskLumi}" Command="{Binding Chat.OpenSideChatCommand}">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                <sc:StrataLineIcon Classes="sheet-leading" Data="{x:Static sc:StrataIcons.ChatSpark}" />
+                <TextBlock Grid.Column="1" Text="{loc:Str Chat_AskLumi}" VerticalAlignment="Center" />
+              </Grid>
+            </Button>
             <Button x:Name="CompanionCardEditButton" Classes="sheet-item" Margin="8,12,8,0"
                     IsVisible="{Binding CanSetUpMyLumi}" IsEnabled="{Binding CanEditMyLumi}"
                     Command="{Binding OpenMyLumiSetupCommand}">

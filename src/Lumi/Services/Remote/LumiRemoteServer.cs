@@ -961,6 +961,9 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 case RemoteProtocol.Routes.FileSuggestions:
                     await HandleFileSuggestionsAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
+                case RemoteProtocol.Routes.SideQuestion:
+                    await HandleSideQuestionAsync(context, device, cancellationToken).ConfigureAwait(false);
+                    return;
                 case RemoteProtocol.Routes.PromptCompletion:
                     await HandlePromptCompletionAsync(context, cancellationToken).ConfigureAwait(false);
                     return;
@@ -3426,6 +3429,32 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         EndPoint? localEndPoint,
         CancellationToken cancellationToken)
     {
+        var client = await TryRegisterPrivateStreamAsync(stream, device, remoteEndPoint, localEndPoint, cancellationToken)
+            .ConfigureAwait(false);
+        if (client is null)
+            return null;
+
+        // A stream closed meanwhile (the device was revoked, the network changed) takes nothing.
+        var joined = await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!client.Enqueue(_phoneNotifications.BuildSyncFrame()))
+                return false;
+
+            _phoneNotifications.AddListener(client);
+            return true;
+        });
+        if (joined)
+            return client;
+
+        _streams.TryRemove(client.Id, out _);
+        client.Dispose();
+        return null;
+    }
+
+    private async Task<RemoteEventClient?> TryRegisterPrivateStreamAsync(
+        Stream stream, RemotePairedDevice device, EndPoint? remoteEndPoint, EndPoint? localEndPoint,
+        CancellationToken cancellationToken)
+    {
         RemoteEventClient client;
         await _networkPolicyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -3456,21 +3485,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             _networkPolicyGate.Release();
         }
 
-        // A stream closed meanwhile (the device was revoked, the network changed) takes nothing.
-        var joined = await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            if (!client.Enqueue(_phoneNotifications.BuildSyncFrame()))
-                return false;
-
-            _phoneNotifications.AddListener(client);
-            return true;
-        });
-        if (joined)
-            return client;
-
-        _streams.TryRemove(client.Id, out _);
-        client.Dispose();
-        return null;
+        return client;
     }
 
     private async Task<RemoteCommandResult> SendTestNotificationToAsync(RemotePairedDevice device, string? requestId)

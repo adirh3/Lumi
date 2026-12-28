@@ -73,6 +73,8 @@ public partial class ChatViewModel : IContinuation
             runtime.LastSessionActivityUtc = DateTimeOffset.UtcNow;
 
             var configuration = agent.ModelOptions;
+            // From here the session may record the message. A parallel run's message can't carry its ID.
+            NoteHandOff(chat, agent, (runOptions & ChatRunOptions.Parallel) == 0 ? options.ClientTurnId : null);
             await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
             ConfirmJobRunSubmission(chat, startingMessage);
             // An agent that saves nothing before the first message can reject it (e.g. an unsupported

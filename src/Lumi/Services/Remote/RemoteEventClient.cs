@@ -55,6 +55,7 @@ internal sealed class RemoteEventClient : IDisposable
     private int _queuedBytes;
     private RemoteEventSubscription _subscription;
     private bool _overflowed;
+    private bool _complete;
     private bool _disposed;
     private long _lastFlushTimestamp;
     private long _backgroundSince = NotInBackground;
@@ -398,7 +399,15 @@ internal sealed class RemoteEventClient : IDisposable
         return true;
     }
 
-    /// <summary>Writes batches until the client disconnects or the server shuts down.</summary>
+    /// <summary>End a finite response once its last frame has been flushed.</summary>
+    public void Complete()
+    {
+        lock (_queueGate)
+            _complete = true;
+        Signal();
+    }
+
+    /// <summary>Writes batches until completion, disconnection or shutdown.</summary>
     public async Task RunAsync(CancellationToken cancellationToken, bool pingAfterBootstrap = false)
     {
         // A busy WebKit reader can withhold the last chunk until another write (WebKit 330332).
@@ -431,8 +440,10 @@ internal sealed class RemoteEventClient : IDisposable
                 }
 
                 batch.Clear();
+                bool lastBatch;
                 lock (_queueGate)
                 {
+                    lastBatch = _complete;
                     while (_queue.First is { } node)
                     {
                         _queue.RemoveFirst();
@@ -450,6 +461,8 @@ internal sealed class RemoteEventClient : IDisposable
                     }
                 }
 
+                if (lastBatch && batch.Count == 0)
+                    return;
                 if (batch.Count == 0)
                     continue;
 
@@ -465,6 +478,8 @@ internal sealed class RemoteEventClient : IDisposable
                 _hasFlushed = true;
                 Interlocked.Add(ref _writtenFrames, batch.Count);
                 Interlocked.Increment(ref _flushCount);
+                if (lastBatch)
+                    return;
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or System.IO.IOException

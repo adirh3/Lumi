@@ -4059,7 +4059,7 @@ public sealed partial class DeferredSendQueueTests
             var applyRecoveredIdle = typeof(ChatViewModel).GetMethod(
                 "ApplyRecoveredIdleAsync",
                 BindingFlags.Instance | BindingFlags.NonPublic)!;
-            await (Task)applyRecoveredIdle.Invoke(host.ViewModel, [host.Chat])!;
+            await (Task)applyRecoveredIdle.Invoke(host.ViewModel, [host.Chat, null])!;
             Dispatcher.UIThread.RunJobs();
 
             var reply = Assert.Single(replies);
@@ -6169,10 +6169,10 @@ public sealed partial class DeferredSendQueueTests
                 UserMessageObserved = true,
                 AssistantTurnEnded = true,
                 AssistantMessages = [message]
-            }, 0, false)!;
+            }, 0, false, null)!;
 
         public Task WaitForRecoveredTurnAsync(int userCount, int previousAssistantCount)
-            => (Task)Invoke("WaitForRecoveredTurnAsync", CachedSession, Chat, userCount, previousAssistantCount, CancellationToken.None)!;
+            => (Task)Invoke("WaitForRecoveredTurnAsync", CachedSession, Chat, userCount, previousAssistantCount, CancellationToken.None, null)!;
 
         public void TrackBackgroundShell(string toolCallId)
             => Invoke("TrackBackgroundShell", toolCallId);
@@ -6478,16 +6478,29 @@ public sealed partial class DeferredSendQueueTests
         public async Task<object> GetEvents(object request)
         {
             EventsRequests.Release();
+            if (EventsSource is { } source)
+                return source();
             return EventsReply is null ? new { events = Array.Empty<object>() } : await EventsReply.Task;
         }
 
         /// <summary>The mode of every history rewind asked of the session, in order.</summary>
         public List<string> RewindModes { get; } = [];
 
+        /// <summary>The event every history rewind went back to before, in order.</summary>
+        public List<string> RewindEventIds { get; } = [];
+
         [JsonRpcMethod("session.history.rewind", UseSingleObjectParameterDeserialization = true)]
-        public object Rewind(Dictionary<string, object> request)
+        public async Task<object> Rewind(Dictionary<string, object> request)
         {
             RewindModes.Add(Assert.IsType<string>(request["mode"]));
+            RewindEventIds.Add(Assert.IsType<string>(request["eventId"]));
+            if (Interlocked.Exchange(ref _heldRewind, null) is { } held)
+            {
+                RewindReceived.TrySetResult();
+                await held.Task;
+            }
+            if (Interlocked.Exchange(ref _lostRewindAnswer, null) is { } lose)
+                lose();
             return new { outcome = "success", restoredFiles = new[] { "notes.md" }, skippedFiles = Array.Empty<object>() };
         }
 
@@ -6565,6 +6578,12 @@ public sealed partial class DeferredSendQueueTests
                 Newtonsoft.Json.JsonConvert.SerializeObject(request)));
             LastSendMode = request.GetValueOrDefault("mode") is { } mode ? Assert.IsType<string>(mode) : null;
             SendReceived.TrySetResult();
+            if (Interlocked.Exchange(ref _nextSendFailure, null) is { } failure)
+            {
+                if (Interlocked.Exchange(ref _sendFailureGate, null) is { } gate)
+                    await gate;
+                throw new InvalidOperationException(failure);
+            }
             if (SendCount == 1 && FirstSendReply is { } reply)
                 await reply;
             if (SendCount == 2)
@@ -6591,6 +6610,11 @@ public sealed partial class DeferredSendQueueTests
         [JsonRpcMethod("session.commands.invoke", UseSingleObjectParameterDeserialization = true)]
         public async Task<object> InvokeCommand(Dictionary<string, object> request)
         {
+            if (SkillCommand is { } skill && Equals(request["name"], skill))
+            {
+                InvokedSkills.Add(skill);
+                return new { kind = "agent-prompt", prompt = "Skill directive: " + skill, displayPrompt = skill };
+            }
             Assert.Equal("research", request["name"]);
             ResearchInput = Assert.IsType<string>(request["input"]);
             await WaitForRunPreparationAsync();

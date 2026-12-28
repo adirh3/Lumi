@@ -70,6 +70,12 @@
               <Button.Flyout>
                 <MenuFlyout Placement="BottomEdgeAlignedRight" VerticalOffset="-4"
                             ItemContainerTheme="{StaticResource ChatTitleMenuItem}">
+                  <MenuItem Header="{loc:Str Chat_AskLumi}" IsVisible="{Binding Chat.CanAskLumi}"
+                            Command="{Binding Chat.OpenSideChatCommand}">
+                    <MenuItem.Icon>
+                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChatSpark}" Width="17" Height="17" />
+                    </MenuItem.Icon>
+                  </MenuItem>
                   <MenuItem x:Name="CompanionEditProfileItem" Header="{loc:Str MyLumi_MenuEditProfile}"
                             Command="{Binding OpenHeaderDetailsCommand}">
                     <MenuItem.Icon>
@@ -266,6 +272,11 @@
                         <MenuItem x:Name="ChatTitlePromoteSubChatItem" Header="{loc:Str Menu_MoveToTopLevel}">
                           <MenuItem.Icon>
                             <PathIcon Data="{DynamicResource Icon.MoveUpLeft}" Width="15" Height="15" />
+                          </MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem x:Name="ChatTitleAskItem" Header="{loc:Str Chat_AskLumi}">
+                          <MenuItem.Icon>
+                            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChatSpark}" Width="17" Height="17" />
                           </MenuItem.Icon>
                         </MenuItem>
                         <MenuItem x:Name="ChatTitlePlanItem" Header="{loc:Str Plan}">

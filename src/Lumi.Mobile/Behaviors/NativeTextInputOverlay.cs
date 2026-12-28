@@ -151,8 +151,9 @@ public sealed class NativeTextInputOverlay
         var ancestors = control.GetVisualAncestors().ToArray();
         var shell = ancestors.OfType<MobileShellView>().FirstOrDefault()?.DataContext
             as MobileShellViewModel;
-        if (ancestors.OfType<ChatDetailView>().Any()
-            && (shell?.HasPageOverlay == true
+        if (ancestors.OfType<ChatDetailView>().FirstOrDefault() is { } chat
+            && (chat.IsCoveredComposerInput(control)
+                || shell?.HasPageOverlay == true
                 || shell?.IsFilePreviewCoveringChat == true
                 || shell?.IsFilePreviewMoving == true))
             return true;

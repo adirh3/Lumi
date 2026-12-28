@@ -23,6 +23,54 @@ namespace Lumi.Mobile.Tests;
 [Collection("Headless mobile UI")]
 public sealed class MobileMessageActionsTests
 {
+    [Theory]
+    [InlineData(360, "en")]
+    [InlineData(720, "he")]
+    public Task AskLumiKeepsTheSelectionAndSideDraftSeparateUntilTheChatChanges(double width, string language) =>
+        RunUiAsync(width, async (shell, view, window, server) =>
+        {
+            var chat = shell.Chat;
+            var host = Named<Lumi.Views.Controls.SideChatHost>(view, "SideChatHost");
+            var answer = Assert.IsType<AssistantItemViewModel>(chat.Turns[0].Items[1]);
+            var selection = new StrataTextSelectionRequest("message", new Border { DataContext = answer });
+            Assert.False(chat.AskAboutSelectionCommand.CanExecute(selection));
+            server.Capabilities.Add(RemoteProtocol.Capabilities.SideQuestionsV1);
+            await shell.Client.HelloAsync(server.BaseUrl, CancellationToken.None);
+            chat.RefreshReplyCapabilities();
+            chat.IsConfirmingTranscript = true;
+            Assert.False(chat.AskAboutSelectionCommand.CanExecute(selection));
+            chat.IsConfirmingTranscript = false;
+            chat.PromptText = "main draft";
+            chat.IsBusy = true;
+            await SettleAsync(window);
+            await LongPressAsync(window, AnswerWord(view, window, "message"));
+            Assert.Equal("message", StrataTextSelection.GetTouchSelectionText());
+            var ask = AssertButtonHit(window, BarButton(ChatSessionStrings.Get("Chat_Ask")));
+            window.TouchEnd(window.TouchBegin(ask), ask);
+            await SettleAsync(window);
+            Assert.False(StrataTextSelection.HasTouchSelection());
+            var side = Assert.IsType<Lumi.ViewModels.SideChatSession>(host.Content);
+            Assert.Equal("message", side.Selection);
+            side.Draft = "side draft";
+            await SettleAsync(window);
+            var minimize = Named<Button>(host, "SideChatMinimize");
+            Assert.True(minimize.Bounds.Width >= 48 && minimize.Bounds.Height >= 48);
+            Assert.True(Named<Button>(host, "PART_SendButton").Bounds.Height >= 48);
+            Assert.False(Named<Panel>(view, "ComposerLayer").IsHitTestVisible);
+            Tap(window, minimize);
+            await SettleAsync(window);
+            Assert.True(Named<Panel>(view, "ComposerLayer").IsHitTestVisible);
+            Tap(window, Named<Button>(host, "SideChatRestore"));
+            await SettleAsync(window);
+            Assert.False(side.IsMinimized);
+            Assert.Equal("side draft", side.Draft);
+            Assert.Equal("message", side.Selection);
+            Assert.Equal("main draft", chat.PromptText);
+            Assert.True(chat.IsBusy);
+            chat.Reset(Guid.NewGuid(), "Next");
+            Assert.Null(host.Content);
+        }, language: language);
+
     [Fact]
     public async Task EditSendsExplicitIdsAndPreservesTheConversationAndComposerUntilAccepted()
     {

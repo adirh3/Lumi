@@ -201,7 +201,8 @@ public static class DesignPreview
             RemoteProtocol.Capabilities.MessageEditingV1,
             RemoteProtocol.Capabilities.CompanionSetupV1,
             RemoteProtocol.Capabilities.RunOptionsV1,
-            RemoteProtocol.Capabilities.RepliesCommentsV1);
+            RemoteProtocol.Capabilities.RepliesCommentsV1,
+            RemoteProtocol.Capabilities.SideQuestionsV1);
         shell.RestoreFilterPreference();
         shell.ChatList.Apply(Page(shell.PreviewChatGroups, null, null, shell.ChatList.Filter));
         shell.Chat.RefreshReplyCapabilities();

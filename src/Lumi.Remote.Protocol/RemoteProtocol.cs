@@ -258,6 +258,7 @@ public static class RemoteProtocol
         /// <summary>Authenticated bounded file autocomplete for an explicit chat or project.</summary>
         public const string FileSuggestions = "/lumi/file-suggestions";
         public const string PromptCompletion = "/lumi/prompt-completion";
+        public const string SideQuestion = "/lumi/side-question";
         public const string GitChanges = "/lumi/git-changes";
         public const string GitDiff = "/lumi/git-diff";
         public const string BrowserTicket = "/lumi/browser/ticket";
@@ -416,6 +417,7 @@ public static class RemoteProtocol
         /// (<see cref="RemoteTranscriptItem.QuoteText"/>, <see cref="RemoteTranscriptItem.Comments"/>).
         /// </summary>
         public const string RepliesCommentsV1 = "replies-comments-v1";
+        public const string SideQuestionsV1 = "side-questions-v1";
 
         /// <summary>
         /// The desktop can be one of the user's devices: it keeps one <see cref="RemoteHello.HostId"/>, can be listed on
@@ -471,6 +473,7 @@ public static class RemoteProtocol
             VoiceInputV1,
             ChatDefaultsV1,
             RepliesCommentsV1,
+            SideQuestionsV1,
             DevicesV1,
             WorkCardsV1,
             ChatHeaderV1
