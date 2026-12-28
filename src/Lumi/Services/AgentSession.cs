@@ -143,6 +143,18 @@ internal interface IAgentSession : IAsyncDisposable
     Task<SessionRewindResult> RewindAsync(string turn, RewindFilesPreview? files, CancellationToken ct) =>
         throw new NotSupportedException();
     Task<RewindFilesPreview> PreviewRewindAsync(string turn, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>
+    /// The turn whose message was sent with <paramref name="clientTurnId"/>, once the session settles: its event, or
+    /// none when the session never recorded the message. Not confirmed when it doesn't settle in time.
+    /// </summary>
+    Task<(bool Confirmed, string? EventId)> FindRecordedTurnAsync(string clientTurnId, TimeSpan settleBudget, CancellationToken ct) =>
+        throw new NotSupportedException();
+    /// <summary>
+    /// Goes back to before that stopped turn. A lost answer is settled by what the chat's session
+    /// (<paramref name="owningSession"/>, null once the chat has another) still records.
+    /// </summary>
+    Task<SessionRewindResult> RewindStoppedTurnAsync(string turnEventId, string clientTurnId, RewindFilesPreview? files,
+        Func<Task<IAgentSession?>> owningSession, TimeSpan settleBudget) => throw new NotSupportedException();
     /// <summary>Stops the reply, but not the sub-agents and commands in the background.</summary>
     Task<bool> InterruptMainTurnAsync() => throw new NotSupportedException();
     Task ContinueAsync(CancellationToken ct) => throw new NotSupportedException();
@@ -418,6 +430,12 @@ internal class CopilotAgentSession(CopilotService owner, CopilotSession session)
         SessionRewind.RewindAsync(session, turn, files, ct);
     public Task<RewindFilesPreview> PreviewRewindAsync(string turn, CancellationToken ct) =>
         SessionRewind.PreviewFilesAsync(session, turn, ct);
+    public Task<(bool Confirmed, string? EventId)> FindRecordedTurnAsync(string clientTurnId, TimeSpan settleBudget, CancellationToken ct) =>
+        SessionRewind.FindRecordedTurnAsync(session, clientTurnId, settleBudget, ct);
+    public Task<SessionRewindResult> RewindStoppedTurnAsync(string turnEventId, string clientTurnId, RewindFilesPreview? files,
+        Func<Task<IAgentSession?>> owningSession, TimeSpan settleBudget) =>
+        SessionRewind.RewindStoppedTurnAsync(session, turnEventId, clientTurnId, files,
+            async () => await owningSession() is CopilotAgentSession live ? live.Session : null, settleBudget);
     public Task<IList<TaskInfo>> ListTasksAsync(CancellationToken ct = default) => CopilotSessionTasks.ListAsync(session, ct);
     public Task<TaskProgress?> GetTaskProgressAsync(string id) => CopilotSessionTasks.GetProgressAsync(session, id);
     public async Task<bool> CancelTaskAsync(string id) => (await session.Rpc.Tasks.CancelAsync(id)).Cancelled;

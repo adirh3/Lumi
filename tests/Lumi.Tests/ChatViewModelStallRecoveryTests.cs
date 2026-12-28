@@ -108,7 +108,8 @@ public sealed class ChatViewModelStallRecoveryTests
             chat,
             analysis,
             0,
-            true);
+            true,
+            null!);
 
         Assert.False(handled);
         Assert.Equal(0, runtime.ActiveToolCount);

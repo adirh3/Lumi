@@ -119,10 +119,15 @@ public partial class ChatViewModel
         QueueSaveChat(chat, saveIndex: true, touchIndex: true);
     }
 
-    private async Task FinalizeRecoveredAssistantMessagesAsync(Chat chat)
+    /// <summary>Ends the chat's turn once its replies were recovered, and says whether it did: with
+    /// <paramref name="ownsRequest"/>, only if the request recovery works for still has the chat when the dispatched
+    /// step runs, since a newer request queued ahead of it runs first.</summary>
+    private async Task<bool> FinalizeRecoveredAssistantMessagesAsync(Chat chat, Func<bool>? ownsRequest = null)
     {
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        return await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (ownsRequest?.Invoke() == false)
+                return false;
             var runtime = GetOrCreateRuntimeState(chat.Id);
             ReconcileInProgressSubagentTools(chat, "Completed");
             PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.TurnEnd);
@@ -131,6 +136,7 @@ public partial class ChatViewModel
             PublishTerminalChatLifecycleEventOnce(chat, ChatLifecycleEventTypes.Idle);
             if (CurrentChat?.Id == chat.Id)
                 ApplyDisplayedRuntimeState(runtime);
+            return true;
         });
     }
 
@@ -139,7 +145,8 @@ public partial class ChatViewModel
         Chat chat,
         int expectedSessionUserMessageCount,
         int assistantCountBeforeRecovery,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<bool>? ownsRequest = null)
     {
         var sawRecoveredTurnActivity = false;
         var turnActivity = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -183,8 +190,11 @@ public partial class ChatViewModel
             session,
             expectedSessionUserMessageCount,
             ct);
-        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, assistantCountBeforeRecovery))
+        if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, assistantCountBeforeRecovery, ownsRequest: ownsRequest))
             return true;
+        // A newer request took the chat while recovery waited: its turn isn't this recovery's to settle.
+        if (ownsRequest?.Invoke() == false)
+            return false;
 
         if (recoveredAnalysis.ActiveToolCount > 0)
         {
@@ -195,19 +205,27 @@ public partial class ChatViewModel
         return sawRecoveredTurnActivity || CountCompletedAssistantMessages(chat) > assistantCountBeforeRecovery;
     }
 
-    private void PreparePendingTurnTracking(
+    /// <summary>
+    /// A turn's pending tracking as <see cref="PreparePendingTurnTracking"/> started it, so the request that sent the
+    /// turn clears its own tracking (<see cref="ClearPendingTurnTrackingOf"/>) and never a newer turn's.
+    /// </summary>
+    private readonly record struct PendingTurn(ChatRuntimeState Runtime, long Sequence);
+
+    private PendingTurn PreparePendingTurnTracking(
         Chat chat,
         int expectedSessionUserMessageCount,
         int localAssistantMessageCount)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
         CancellationTokenSource? oldPostToolReconciliationCts;
+        long sequence;
 
         lock (runtime)
         {
             oldPostToolReconciliationCts = runtime.PostToolReconciliationCts;
             runtime.PostToolReconciliationCts = null;
             runtime.PendingTurnSequence++;
+            sequence = runtime.PendingTurnSequence;
             runtime.PendingSessionUserMessageCount = expectedSessionUserMessageCount;
             runtime.PendingAssistantMessageCount = localAssistantMessageCount;
             runtime.ActiveToolCount = 0;
@@ -218,6 +236,25 @@ public partial class ChatViewModel
 
         oldPostToolReconciliationCts?.Cancel();
         oldPostToolReconciliationCts?.Dispose();
+        return new PendingTurn(runtime, sequence);
+    }
+
+    /// <summary>
+    /// Clears <paramref name="turn"/>'s tracking while it is still the chat's pending turn. Once a newer turn has
+    /// started its own, or the turn's tracking was settled, nothing changes.
+    /// </summary>
+    private void ClearPendingTurnTrackingOf(Guid chatId, PendingTurn turn)
+    {
+        if (!_runtimeStates.TryGetValue(chatId, out var runtime) || !ReferenceEquals(runtime, turn.Runtime))
+            return;
+
+        lock (runtime)
+        {
+            if (runtime.PendingTurnSequence != turn.Sequence)
+                return;
+        }
+
+        ClearPendingTurnTracking(chatId);
     }
 
     private void ClearPendingTurnTracking(Guid chatId)
@@ -489,35 +526,41 @@ public partial class ChatViewModel
             : PostToolRecoveryProbeResult.NoChange;
     }
 
+    /// <summary>
+    /// Settles the chat's turn as the session recorded it, and says whether it did. With <paramref name="ownsRequest"/>,
+    /// it acts only while the request it recovers still has the chat: checked when settling starts, after the turn's
+    /// replies are added, and inside each dispatched step that adds the replies or ends the turn, since a newer request
+    /// queued ahead of such a step runs first.
+    /// </summary>
     private async Task<bool> ApplyRecoveredTurnStateAsync(
         Chat chat,
         PendingTurnRecoveryAnalysis analysis,
         int assistantCountBeforeTurn,
-        bool treatCompletedTurnAsIdle = false)
+        bool treatCompletedTurnAsIdle = false,
+        Func<bool>? ownsRequest = null)
     {
-        if (!analysis.UserMessageObserved)
+        if (!analysis.UserMessageObserved || ownsRequest?.Invoke() == false)
             return false;
 
         await ApplyRecoveredToolStatusesAsync(chat, analysis);
-        await SyncRecoveredTurnAssistantMessagesAsync(chat, analysis, assistantCountBeforeTurn);
+        await SyncRecoveredTurnAssistantMessagesAsync(chat, analysis, assistantCountBeforeTurn, ownsRequest);
+        if (ownsRequest?.Invoke() == false)
+            return false;
 
         switch (analysis.TerminalState)
         {
             case PendingTurnTerminalState.Idle:
-                await ApplyRecoveredIdleAsync(chat);
-                return true;
+                return await ApplyRecoveredIdleAsync(chat, ownsRequest);
 
             case PendingTurnTerminalState.Error:
-                await ApplyRecoveredErrorAsync(chat, analysis.ErrorMessage ?? Loc.Status_CopilotStoppedResponding);
-                return true;
+                return await ApplyRecoveredErrorAsync(
+                    chat, analysis.ErrorMessage ?? Loc.Status_CopilotStoppedResponding, ownsRequest);
 
             case PendingTurnTerminalState.Abort:
-                await ApplyRecoveredAbortAsync(chat);
-                return true;
+                return await ApplyRecoveredAbortAsync(chat, ownsRequest);
 
             case PendingTurnTerminalState.Shutdown:
-                await ApplyRecoveredShutdownAsync(chat);
-                return true;
+                return await ApplyRecoveredShutdownAsync(chat, ownsRequest);
         }
 
         if (analysis.ActiveToolCount > 0)
@@ -528,8 +571,7 @@ public partial class ChatViewModel
         if (CanTreatCompletedTurnAsIdle(analysis)
             && (treatCompletedTurnAsIdle || HasRecoveredFinalAnswer(chat, analysis)))
         {
-            await ApplyRecoveredIdleAsync(chat);
-            return true;
+            return await ApplyRecoveredIdleAsync(chat, ownsRequest);
         }
 
         return false;
@@ -623,14 +665,22 @@ public partial class ChatViewModel
         }
     }
 
+    /// <summary>
+    /// Adds the replies the session recorded for the chat's turn that the chat doesn't have yet. With
+    /// <paramref name="ownsRequest"/>, they're added only if the request recovery works for still has the chat when the
+    /// dispatched append runs: a newer request may have added its own message by then, and the older reply never goes
+    /// after it.
+    /// </summary>
     private async Task SyncRecoveredTurnAssistantMessagesAsync(
-        Chat chat, PendingTurnRecoveryAnalysis analysis, int assistantCountBeforeTurn)
+        Chat chat, PendingTurnRecoveryAnalysis analysis, int assistantCountBeforeTurn, Func<bool>? ownsRequest = null)
     {
         if (analysis.AssistantMessages.Count == 0 || !_runtimeStates.ContainsKey(chat.Id))
             return;
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (ownsRequest?.Invoke() == false)
+                return;
             // Reconnecting resets the runtime counters, so use the count saved before the send.
             var existingTurnAssistantCount = Math.Max(
                 0,
@@ -642,12 +692,14 @@ public partial class ChatViewModel
         });
     }
 
-    private async Task ApplyRecoveredIdleAsync(Chat chat)
+    private async Task<bool> ApplyRecoveredIdleAsync(Chat chat, Func<bool>? ownsRequest = null)
     {
         ClearManualStopRequested(chat.Id);
         ClearPendingTurnTracking(chat.Id);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        var settled = await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (ownsRequest?.Invoke() == false)
+                return false;
             var runtime = GetOrCreateRuntimeState(chat.Id);
             // A recovered Idle terminal means the turn genuinely completed, so mirror the main
             // SessionIdleEvent handler and resolve any still-pending steer as delivered (never stuck).
@@ -684,18 +736,24 @@ public partial class ChatViewModel
                 QueueChatCompletionFollowUps(chat);
             }
             QueueSaveChat(chat, saveIndex: false, releaseIfInactive: CurrentChat?.Id != chat.Id);
+            return true;
         });
+        if (!settled)
+            return false;
 
         // Mirror the main SessionIdleEvent handler: the chat is free again.
         ScheduleQueuedBusySendDrain(chat.Id);
+        return true;
     }
 
-    private async Task ApplyRecoveredErrorAsync(Chat chat, string message)
+    private async Task<bool> ApplyRecoveredErrorAsync(Chat chat, string message, Func<bool>? ownsRequest = null)
     {
         ClearManualStopRequested(chat.Id);
         ClearPendingTurnTracking(chat.Id);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        return await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (ownsRequest?.Invoke() == false)
+                return false;
             var runtime = GetOrCreateRuntimeState(chat.Id);
             // Mirror the main session.error handler: the turn errored before the agent could consume any
             // pending steer, so resolve them as "Not delivered".
@@ -732,16 +790,18 @@ public partial class ChatViewModel
             }
 
             QueueSaveChat(chat, saveIndex: false, releaseIfInactive: CurrentChat?.Id != chat.Id);
+            return true;
         });
-
     }
 
-    private async Task ApplyRecoveredAbortAsync(Chat chat)
+    private async Task<bool> ApplyRecoveredAbortAsync(Chat chat, Func<bool>? ownsRequest = null)
     {
         var wasUserStopRequested = WasManualStopRequested(chat.Id);
         ClearPendingTurnTracking(chat.Id);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        var settled = await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (ownsRequest?.Invoke() == false)
+                return false;
             // A recovered Abort terminal (user stop OR unexpected/connection-lost abort) tore the turn down
             // before the agent consumed any pending steer, so resolve them as "Not delivered". Placed before
             // the branch so it also covers the early-returning unexpected-abort path.
@@ -755,7 +815,7 @@ public partial class ChatViewModel
                     chat,
                     ChatLifecycleEventTypes.Aborted,
                     Loc.Status_RecoveredRunAborted);
-                return;
+                return true;
             }
 
             var runtime = GetOrCreateRuntimeState(chat.Id);
@@ -777,18 +837,24 @@ public partial class ChatViewModel
             }
 
             QueueSaveChat(chat, saveIndex: false, releaseIfInactive: CurrentChat?.Id != chat.Id);
+            return true;
         });
+        if (!settled)
+            return false;
 
         // Recovery idle is a real "chat is free" transition, not only a post-Stop one.
         ScheduleQueuedBusySendDrain(chat.Id);
+        return true;
     }
 
-    private async Task ApplyRecoveredShutdownAsync(Chat chat)
+    private async Task<bool> ApplyRecoveredShutdownAsync(Chat chat, Func<bool>? ownsRequest = null)
     {
         ClearManualStopRequested(chat.Id);
         ClearPendingTurnTracking(chat.Id);
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        return await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            if (ownsRequest?.Invoke() == false)
+                return false;
             // Mirror the main SessionShutdownEvent handler: the subscription is about to be detached, so
             // resolve any pending steer as "Not delivered" now — nothing else will ever run to unstick it.
             ResolvePendingSteersAsFailed(chat.Id);
@@ -801,6 +867,7 @@ public partial class ChatViewModel
                 chat,
                 wasActive: CurrentChat?.Id == chat.Id && _activeSession?.SessionId == chat.RuntimeSessionId);
             QueueSaveChat(chat, saveIndex: true, releaseIfInactive: CurrentChat?.Id != chat.Id, touchIndex: true);
+            return true;
         });
     }
 }
