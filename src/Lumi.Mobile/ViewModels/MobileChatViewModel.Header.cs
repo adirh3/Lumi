@@ -19,6 +19,8 @@ public sealed partial class MobileChatViewModel : IContinuation
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     private bool _isPaused;
 
+    private Guid? _pauseId;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanPauseChat))]
     private bool? _runtimeCanPause;
@@ -40,12 +42,28 @@ public sealed partial class MobileChatViewModel : IContinuation
         ComposerWords.PauseTitle(IsHeld, Continuation == RemoteContinuation.Pausing, IsResumePending);
     public string PauseStatusDescription => ContinuationDetail
         ?? ComposerWords.PauseDescription(IsHeld, Continuation == RemoteContinuation.Pausing, IsResumePending);
-    bool IContinuation.IsPaused => IsPaused;
-    ICommand IContinuation.StopGenerationCommand => StopCommand;
+    bool IContinuation.IsPaused => IsPaused && _pauseId is not null;
+    ICommand IContinuation.StopGenerationCommand => CancelPausedTaskCommand;
     ICommand IContinuation.ResumeChatCommand => ResumeChatCommand;
     ICommand? IContinuation.SkipConnectorStartupCommand => null;
 
     private bool IsHeld => Continuation is RemoteContinuation.Pausing or RemoteContinuation.Paused;
+
+    [RelayCommand]
+    private async Task CancelPausedTaskAsync()
+    {
+        if (AwaitsPc || !IsHeld || !IsPaused || _pauseId is not { } pauseId)
+            return;
+
+        var surface = CurrentSurface;
+        var activation = _surfaceActivationGeneration;
+        var host = Volatile.Read(ref _hostGeneration);
+        ContinuationDetail = null;
+        var error = await AskPcAsync(new RemoteCommand(RemoteProtocol.Actions.CancelPausedTask)
+            .With("pauseId", pauseId.ToString()));
+        if (IsCurrentHost(host) && IsCurrentSurfaceActivation(surface, activation) && _pauseId == pauseId && error is not null)
+            ContinuationDetail = error;
+    }
 
     /// <summary>Goes on with a chat that is held, or with a reply that broke off.</summary>
     [RelayCommand]

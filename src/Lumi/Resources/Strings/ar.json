@@ -3869,6 +3869,7 @@
   "Remote_ChatAlreadyStartingTurn": "تبدأ هذه المحادثة جولة بالفعل.",
   "Remote_AgentChangeWhileEditing": "أكمل تعديل الرسالة على الكمبيوتر أو ألغِه قبل تغيير الوكيل.",
   "Remote_ChatAlreadyStopped": "هذه المحادثة متوقفة بالفعل.",
+  "Remote_ChatActionExpired": "تغيّرت هذه المحادثة. راجع أحدث الرسائل قبل المحاولة مجددًا.",
   "Remote_ChatAvailable": "المحادثة متاحة.",
   "Remote_ChatCreated": "أُنشئت المحادثة.",
   "Remote_ChatDeleteFailed": "تعذّر حذف المحادثة.",

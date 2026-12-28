@@ -514,6 +514,7 @@ internal static class AppDataSnapshotFactory
             WorktreePath = source.WorktreePath,
             LastRemoteDeviceId = source.LastRemoteDeviceId,
             LastRemoteRequestId = source.LastRemoteRequestId,
+            LastRetriedErrorId = source.LastRetriedErrorId,
             MessageCount = source.MessageCount,
             Preview = source.Preview,
             LastModelUsed = source.LastModelUsed,

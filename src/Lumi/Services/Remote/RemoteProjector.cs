@@ -573,7 +573,7 @@ internal static class RemoteProjector
             : new RemoteCopilotUsage();
     }
 
-    public static RemoteChatStatus BuildStatus(DataStore dataStore, ChatViewModel chatVm, Chat chat)
+    public static RemoteChatStatus BuildStatus(DataStore dataStore, ChatViewModel chatVm, Chat chat, bool workCards = true)
     {
         var chatId = chat.Id;
         var isActive = chatVm.CurrentChat?.Id == chatId;
@@ -592,6 +592,7 @@ internal static class RemoteProjector
             HasBrowser = OffersLiveBrowser(dataStore) && chatVm.HasBrowserService(chatId),
             IsBusy = isBusy,
             IsPaused = chat.IsPaused,
+            PauseId = workCards ? chat.PauseId : null,
             IsStreaming = isStreaming,
             // Only while the run works: a run decided quiet stays current until the next message, and an idle
             // frame that still said so would hide Lumi typing the reply to that message.
@@ -609,7 +610,7 @@ internal static class RemoteProjector
             MobileUnreadMark = chat.MobileUnreadMark,
             Model = model,
             ModelSwitch = chatVm.GetModelSwitchState(chat),
-            Continuation = continuation,
+            Continuation = workCards || !chat.IsPaused ? continuation : RemoteContinuation.None,
             ContinuationDetail = continuationDetail,
             Running = isActive ? RemoteHeaderProjector.Summarize(chatVm) : null,
             ContextCurrentTokens = isActive ? chatVm.ContextCurrentTokens : RemoteHeaderProjector.StoredTokens(chat),
@@ -1192,7 +1193,8 @@ internal static class RemoteProjector
         IReadOnlyDictionary<Guid, JobRunRow>? jobRunRows = null,
         bool startsInQuietJobRun = false,
         RemoteWorkCards? workCards = null,
-        RemoteFinishedTurns.Reading? finished = null)
+        RemoteFinishedTurns.Reading? finished = null,
+        AgentRuntime? runtime = null)
     {
         var transcript = new RemoteTranscript
         {
@@ -1321,10 +1323,15 @@ internal static class RemoteProjector
                             message.Content,
                             RemoteProtocol.MobileAssistantTextLimit),
                         Timestamp = message.Timestamp,
-                        // As the PC's own card: only where the chat ended, and only what trying again may get past.
                         CanRetry = window.IsLatestWindow && ReferenceEquals(message, window.Messages[^1])
-                                   && !status.IsBusy && !status.IsStreaming
-                                   && CopilotService.ClassifyPersistedSendFailure(message.FailureDisposition, message.Content).Recoverable
+                                   && window.HiddenExchanges.LastOrDefault()?.End != window.EndMessageIndex
+                                   && chat.LastRetriedErrorId != message.Id
+                                   && !status.IsBusy && !status.IsStreaming && !status.IsPaused && !status.IsAwaitingInput
+                                   && ChatViewModel.TryGetRetryPrompt(window.Messages,
+                                       runtime is null
+                                           ? CopilotService.ClassifyPersistedSendFailure(message.FailureDisposition, message.Content)
+                                           : runtime.Service?.ClassifyPersistedSendFailure(message.FailureDisposition, message.Content),
+                                       out _)
                     });
                     break;
 
@@ -3241,6 +3248,7 @@ internal static class RemoteProjector
             HasBrowser = transcript.Status.HasBrowser,
             IsBusy = transcript.Status.IsBusy,
             IsPaused = transcript.Status.IsPaused,
+            PauseId = transcript.Status.PauseId,
             IsStreaming = transcript.Status.IsStreaming,
             IsQuietJobRun = transcript.Status.IsQuietJobRun,
             IsAwaitingInput = transcript.Status.IsAwaitingInput,
@@ -3576,6 +3584,7 @@ internal static class RemoteProjector
             HasBrowser = status.HasBrowser,
             IsBusy = status.IsBusy,
             IsPaused = status.IsPaused,
+            PauseId = status.PauseId,
             IsStreaming = status.IsStreaming,
             IsQuietJobRun = status.IsQuietJobRun,
             IsAwaitingInput = status.IsAwaitingInput,

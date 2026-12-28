@@ -658,6 +658,8 @@ public static class RemoteProtocol
         public const string MarkAllChatsRead = "mark_all_chats_read";
         /// <summary>Pauses the chat (<c>paused=true</c>), or resumes a paused or interrupted one.</summary>
         public const string SetChatPaused = "set_chat_paused";
+        /// <summary>Discards only the pause identified by the chat status's pauseId.</summary>
+        public const string CancelPausedTask = "cancel_paused_task";
         /// <summary>
         /// Starts summarizing the chat's older history to make room in its context window, as Compact now does. The answer
         /// doesn't wait for it: the context part of <see cref="Routes.ChatDetails"/> stays busy until it is done.
@@ -688,6 +690,8 @@ public static class RemoteProtocol
         /// </summary>
         public const string GetQueuedMessage = "get_queued_message";
         public const string EditMessage = "edit_message";
+        /// <summary>Retries the terminal failure identified by errorId, never an edit of a user message.</summary>
+        public const string RetryError = "retry_error";
         public const string StopGeneration = "stop_generation";
         public const string RevokeDevice = "revoke_device";
         public const string AnswerQuestion = "answer_question";

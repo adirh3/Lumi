@@ -3869,6 +3869,7 @@
   "Remote_ChatAlreadyStartingTurn": "Ese chat ya está iniciando un turno.",
   "Remote_AgentChangeWhileEditing": "Termina o cancela la edición del mensaje en tu ordenador antes de cambiar de agente.",
   "Remote_ChatAlreadyStopped": "Ese chat ya está detenido.",
+  "Remote_ChatActionExpired": "Este chat ha cambiado. Revisa los últimos mensajes antes de volver a intentarlo.",
   "Remote_ChatAvailable": "Chat disponible.",
   "Remote_ChatCreated": "Chat creado.",
   "Remote_ChatDeleteFailed": "No se pudo eliminar el chat.",

@@ -6001,7 +6001,7 @@ public sealed partial class DeferredSendQueueTests
             => (Task)Invoke("DrainQueuedBusySendAsync", chatId ?? Chat.Id, false)!;
 
         public Task SendCoreAsync(string prompt, bool consumeComposerPrompt = false)
-            => (Task)Invoke("SendMessageCore", prompt, consumeComposerPrompt, null, false)!;
+            => (Task)Invoke("SendMessageCore", prompt, consumeComposerPrompt, null, false, null)!;
 
         public Task RetryAfterConnectionLossAsync()
             => (Task)Invoke("RetryAfterConnectionLossAsync")!;

@@ -99,7 +99,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         IReadOnlySet<string> RunningBackgroundToolCallIds,
         string? TranscriptVersion = null,
         int UnacknowledgedTailCount = 0,
-        bool IsUnchanged = false);
+        bool IsUnchanged = false,
+        AgentRuntime? Runtime = null);
 
     private sealed record ActivityCapture(
         Chat Chat,
@@ -2200,7 +2201,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 chat.WorktreePath);
             var runningBackgroundToolCallIds =
                 (owner ?? _main.ChatVM).GetRunningBackgroundShellIds(chatId);
-            var status = RemoteProjector.BuildStatus(_dataStore, owner ?? _main.ChatVM, chat);
+            var status = RemoteProjector.BuildStatus(_dataStore, owner ?? _main.ChatVM, chat, workCards is not null);
             if (scoped)
             {
                 status.DetailsVersion = RemoteContentVersions.StatusDetails(status);
@@ -2252,7 +2253,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             if (loaded is not null && owner?.OwnsLiveChat(chatId) != true)
                 InteractionHistory.SettleInterrupted(loaded);
             return new TranscriptCapture(
-                new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion },
+                new Chat { Id = chat.Id, Title = chat.Title, IsCompanion = chat.IsCompanion, LastRetriedErrorId = chat.LastRetriedErrorId },
                 loaded,
                 new TranscriptSource(transcriptWindow.IsLoaded, transcriptWindow.HistoryCount, transcriptWindow.TailStartSeq),
                 status,
@@ -2263,7 +2264,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                 workingDirectory,
                 runningBackgroundToolCallIds,
                 version,
-                unacknowledgedTailCount);
+                unacknowledgedTailCount,
+                Runtime: (owner ?? _main.ChatVM).RuntimeFor(chat));
         });
 
         if (capture is null)
@@ -2374,7 +2376,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             jobRunRows,
             startsInQuietJobRun,
             workCards,
-            finished);
+            finished,
+            capture.Runtime);
         if (transcript.IsLatestWindow && capture.UnacknowledgedTailCount > 0)
             transcript.ReadThroughMessageCount = window.TotalMessageCount - capture.UnacknowledgedTailCount;
         if (workCards is null)

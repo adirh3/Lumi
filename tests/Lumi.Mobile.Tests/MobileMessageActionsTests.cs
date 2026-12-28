@@ -130,35 +130,74 @@ public sealed class MobileMessageActionsTests
         Assert.False(chat.IsMessageActionsOpen);
     }
 
-    [Fact]
-    public async Task TryAgainSendsTheSameMessage_AndIsOfferedAgainWhenThePcDidNotTakeIt()
+    [Theory]
+    [InlineData("""{"isPaused":true,"continuation":"Paused"}""")]
+    [InlineData("""{"continuation":"Interrupted"}""")]
+    public async Task AnOlderHostCanResumeButDoesNotOfferUnscopedCancellation(string json)
     {
         var sink = new EditSink();
+        var chat = CreateChat(sink);
+        var status = System.Text.Json.JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteChatStatus)!;
+        status.ChatId = chat.ChatId;
+        chat.ApplyStatus(status);
+        Lumi.UI.IContinuation bar = chat;
+        Assert.True(bar.ShowContinuationStatus);
+        Assert.False(bar.IsPaused);
+        bar.StopGenerationCommand.Execute(null);
+        Assert.Empty(sink.Commands);
+        sink.Completion.SetResult(new RemoteCommandResult { Ok = true });
+        await chat.ResumeChatCommand.ExecuteAsync(null);
+        var resume = Assert.Single(sink.Commands);
+        Assert.Equal(RemoteProtocol.Actions.SetChatPaused, resume.Action);
+        Assert.False(resume.GetBool("paused"));
+    }
+
+    [Fact]
+    public async Task TryAgainNamesOnlyTheError_AndDoesNotRearmAfterTheChatMovesOn()
+    {
+        var sink = new EditSink { SupportsMessageEditing = false };
         var chat = new MobileChatViewModel(sink, action => action());
         chat.Reset(Guid.NewGuid(), "Failed");
-        var messageId = Guid.NewGuid().ToString("N");
-        chat.ApplyTranscript(new RemoteTranscript
+        var errorId = Guid.NewGuid().ToString("N");
+        var transcript = new RemoteTranscript
         {
             ChatId = chat.ChatId, Revision = 1,
             Turns = [new RemoteTranscriptTurn { Id = "turn", Items =
             [
-                new() { Id = messageId, Kind = RemoteProtocol.ItemKinds.User, Text = "Build it" },
-                new() { Id = "error", Kind = RemoteProtocol.ItemKinds.Error, Text = "The connection dropped.", CanRetry = true }
+                new() { Id = errorId, Kind = RemoteProtocol.ItemKinds.Error, Text = "The connection dropped.", CanRetry = true }
             ] }]
-        });
-        var error = Assert.IsType<ErrorItemViewModel>(chat.Turns[0].Items[1]);
+        };
+        chat.ApplyTranscript(transcript);
+        var error = Assert.IsType<ErrorItemViewModel>(chat.Turns[0].Items[0]);
         Assert.True(error.ShowRetryButton);
 
         error.RetryCommand!.Execute(null);
         Assert.False(error.ShowRetryButton);
         var command = Assert.Single(sink.Commands);
-        Assert.Equal((RemoteProtocol.Actions.EditMessage, messageId, "Build it"),
-            (command.Action, command.Get("messageId"), command.Get("message")));
-        sink.Completion.SetResult(new RemoteCommandResult { Error = "The PC is busy." });
+        Assert.Equal((RemoteProtocol.Actions.RetryError, chat.ChatId, errorId),
+            (command.Action, command.GetGuid("chatId"), command.Get("errorId")));
+        Assert.Null(command.Get("message"));
+        Assert.Null(command.Get("messageId"));
+        chat.ApplyTranscript(transcript);
+        Assert.False(error.ShowRetryButton);
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "Lost reply", IsOutcomeUnknown = true });
         for (var attempt = 0; !error.ShowRetryButton && attempt < 200; attempt++)
             await Task.Delay(10);
         Assert.True(error.ShowRetryButton);
-        Assert.Equal("The PC is busy.", chat.ErrorText);
+        sink.Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        error.RetryCommand.Execute(null);
+        Assert.NotNull(command.RequestId);
+        Assert.Equal(command.RequestId, sink.Commands[1].RequestId);
+        transcript.Revision++;
+        transcript.Turns[0].Items[0].CanRetry = false;
+        transcript.Turns.Add(new RemoteTranscriptTurn { Id = "later", Items =
+            [new() { Id = "later-user", Kind = RemoteProtocol.ItemKinds.User, Text = "More work" }] });
+        chat.ApplyTranscript(transcript);
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "The chat changed." });
+        for (var attempt = 0; chat.ErrorText is null && attempt < 200; attempt++)
+            await Task.Delay(10);
+        Assert.Equal("The chat changed.", chat.ErrorText);
+        Assert.False(error.ShowRetryButton);
     }
 
     /// <summary>In a desktop's window a comment is written, changed and removed in the answer itself, without the sheet.</summary>
