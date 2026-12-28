@@ -1012,7 +1012,9 @@ public sealed class FactoryTests : IDisposable
             Page()!.Offset = new Vector(0, 120);
             await PumpAsync(window);
 
+            // MainWindow clears transient pages when it attaches a new chat surface.
             view.DataContext = working;
+            view.CloseWorkspacePages();
             await PumpAsync(window);
             Assert.Equal(120, Assert.IsType<ScrollViewer>(Page()).Offset.Y);
             Assert.Same(page, working.StrategyPage);

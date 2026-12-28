@@ -269,8 +269,9 @@ internal sealed class WorkspacePanelController : IDisposable
         _transientOpen = true;
     }
 
+    // The width threshold decides whether to open a page, not whether a chat switch may keep it.
     private bool RestsOnStrategy => _vm.StrategyPage is { } page && !_closedStrategyPages.Contains(page.Key)
-        && _host.Bounds.Width >= page.AutoOpenWidth;
+        && (_page == WorkspacePage.Strategy || _host.Bounds.Width >= page.AutoOpenWidth);
 
     public void ShowDiff(FileChangeItem fileChange)
     {
