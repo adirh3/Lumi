@@ -461,6 +461,8 @@ public static class MobilePlatformServices
     /// <summary>A host that can render HTML supplies a sandboxed view of the downloaded file.</summary>
     public static Func<string, string, Control>? HtmlPreviewFactory { get; set; }
 
+    internal static Func<ViewModels.FilePreviewViewModel, DocumentPreview>? DocumentPreviewFactory { get; set; }
+
     /// <summary>A host that can play audio and video in the preview; elsewhere they open in another app.</summary>
     public static IMediaPreviewPlayer? MediaPreviewPlayer { get; set; }
 

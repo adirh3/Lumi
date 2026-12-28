@@ -349,6 +349,54 @@ export function destroyHtmlPreview(frame) {
     frame.src = 'about:blank';
 }
 
+// Avalonia captures pointers that bubble to its container. That takes a click away
+// from a sheet tab or presses the app beneath a player at the player's coordinates.
+// Keep Escape and app shortcuts, including the matching modifier key releases.
+function keepPreviewInput(element) {
+    const stop = event => event.stopPropagation();
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'])
+        element.addEventListener(type, stop);
+    const keepKey = event => {
+        if (!['Escape', 'Control', 'Meta'].includes(event.key) && !event.ctrlKey && !event.metaKey)
+            event.stopPropagation();
+    };
+    element.addEventListener('keydown', keepKey);
+    element.addEventListener('keyup', keepKey);
+}
+
+let documentEvent;
+export function configureDocumentPreviews(notify) {
+    documentEvent = notify;
+}
+
+export function createDocumentPreview(id, bytes, format, title, position) {
+    const host = document.createElement('div');
+    host.setAttribute('aria-label', title);
+    keepPreviewInput(host);
+    const surface = document.createElement('div');
+    host.appendChild(surface);
+    import('/app/documents/viewer.mjs').then(({ mount }) => {
+        if (!host.closed)
+            host.viewer = mount(surface, format, bytes.buffer, (kind, value) => documentEvent(id, kind, value), position);
+    }).catch(error => {
+        console.warn('[Preview] Document viewer unavailable', error.name);
+        if (!host.closed) documentEvent(id, 'failed', '');
+    });
+    return host;
+}
+
+export function documentPreviewAction(host, action) {
+    if (action === 'read') host.viewer?.read();
+    else host.viewer?.zoom(Number(action));
+}
+
+export function destroyDocumentPreview(host) {
+    host.closed = true;
+    host.viewer?.destroy();
+    host.viewer = null;
+    host.remove();
+}
+
 const mediaPreviews = new WeakMap();
 let mediaPreviewFailed = null;
 
@@ -433,20 +481,7 @@ export function createMediaPreview(id, bytes, fileName) {
                 fail();
         });
     }
-    // Avalonia reads input bubbling to its container at offsets relative to the player, so a tap
-    // on Play would also press whatever lies at those coordinates in the app, such as Back.
-    // Keys stay with the focused player too, except Escape and the app's Ctrl/Cmd shortcuts,
-    // whose modifier keys pass both ways so the app sees Ctrl released as it saw it pressed.
-    const keepInPlayer = event => event.stopPropagation();
-    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'])
-        media.addEventListener(type, keepInPlayer);
-    const appKeys = ['Escape', 'Control', 'Meta'];
-    const keepKeyInPlayer = event => {
-        if (!appKeys.includes(event.key) && !event.ctrlKey && !event.metaKey)
-            event.stopPropagation();
-    };
-    media.addEventListener('keydown', keepKeyInPlayer);
-    media.addEventListener('keyup', keepKeyInPlayer);
+    keepPreviewInput(media);
     media.appendChild(source);
     frame.appendChild(media);
     host.appendChild(frame);

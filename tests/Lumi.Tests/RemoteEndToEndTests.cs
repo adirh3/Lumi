@@ -5164,6 +5164,171 @@ public sealed class RemoteEndToEndTests
     });
 
     [Fact]
+    public Task DevicesUsesTheDesktopTableAndRefreshesTheRemoteOriginal() => RunAsync(async viewer =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"lumi-devices-{Guid.NewGuid():N}.csv");
+        await File.WriteAllTextAsync(path, "Name,Count\nApples,3\nOranges,4");
+        var chat = new Chat { Title = "Groceries" };
+        var announcement = new ChatMessage
+        {
+            Role = "tool", ToolName = "announce_file", ToolStatus = "Completed",
+            Content = JsonSerializer.Serialize(new { filePath = path, preview = true })
+        };
+        chat.Messages.Add(new() { Role = "user", Content = "Make a list" });
+        chat.Messages.Add(announcement);
+        chat.MessageCount = chat.Messages.Count;
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var window = new Window { Width = 1200, Height = 800, DataContext = viewer.Main, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "Devices pairing");
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => shell.Chat.Turns.SelectMany(t => t.Items).OfType<FileItemViewModel>().Any(), "the announcement");
+            Assert.Null(shell.Chat.FilePreview); // A stored preview=true is not a live request.
+            var chip = shell.Chat.Turns.SelectMany(t => t.Items).OfType<FileItemViewModel>().Single().Files.Single();
+            Assert.Empty(chip.File.Path);
+            shell.Chat.OpenFilePreviewCommand.Execute(chip.File);
+            await WaitAsync(() => Table() is not null, "the desktop CSV control");
+            var table = Table()!;
+            var first = shell.Chat.FilePreview!;
+            Assert.NotEqual(path, first.LocalPath);
+            Assert.Null(first.Table);
+            table.SearchText = "Oranges";
+            Assert.Single(table.Rows.Cast<Lumi.ViewModels.CsvPreviewRow>());
+            await File.WriteAllTextAsync(path, "Name,Count\nPears,12");
+            var refresh = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PreviewRefreshButton");
+            ((IInvokeProvider)ControlAutomationPeer.CreatePeerForElement(refresh)).Invoke();
+            await WaitAsync(() => Table() is { } next && next != table, "a new copy, not the first download");
+            Assert.Equal("Pears", Assert.Single(Table()!.Rows.Cast<Lumi.ViewModels.CsvPreviewRow>()).Cells[0]);
+            Assert.False(File.Exists(first.LocalPath));
+            var second = shell.Chat.FilePreview!.LocalPath;
+            shell.Chat.CloseFilePreviewCommand.Execute(null);
+            await WaitAsync(() => !File.Exists(second), "release after the closing animation");
+            Assert.Equal("Name,Count\nPears,12", await File.ReadAllTextAsync(path));
+
+            CsvPreviewViewModel? Table() => window.GetVisualDescendants().OfType<CsvPreviewView>()
+                .SingleOrDefault(c => c.IsEffectivelyVisible)?.DataContext as CsvPreviewViewModel;
+        }
+        finally
+        {
+            window.Close();
+            File.Delete(path);
+        }
+    });
+
+    [Fact]
+    public Task OnlyLivePreviewRequestsOpenOnDevicesAndOnlySharedResourcesTravel() => RunAsync(async viewer =>
+    {
+        var directory = Directory.CreateTempSubdirectory("lumi-html-");
+        var page = Path.Combine(directory.FullName, "report.html");
+        var css = Path.Combine(directory.FullName, "theme.css");
+        var other = Path.Combine(directory.FullName, "other.js");
+        const string links = """<link href="theme.css"><script src="other.js"></script><img src="../picture.png">""";
+        var report = links.PadRight(FilePreviewText.MaxCharacters - 1) + "🌅 End of report";
+        await File.WriteAllTextAsync(page, report);
+        await File.WriteAllTextAsync(css, "body{color:blue}");
+        await File.WriteAllTextAsync(other, "private");
+        var chat = new Chat { Title = "Shared resources", MessageCount = 1, Messages = [new ChatMessage { Role = "user", Content = "Show me", Attachments = [css] }] };
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
+        try
+        {
+            await OpenComputerAsync(viewer.Main.Hub, host);
+            var shell = viewer.Main.Hub.Session!;
+            shell.UpdateLayout(1200, 800);
+            await WaitAsync(() => shell.IsConnected && shell.ChatList.FindChat(chat.Id) is not null, "the viewing computer");
+            shell.ChatList.OpenChatCommand.Execute(shell.ChatList.FindChat(chat.Id));
+            await WaitAsync(() => shell.Chat.Turns.Count > 0 && !shell.Chat.AwaitsPc && !shell.Chat.IsLoading, "latest transcript");
+            Assert.True(await host.Main.OpenChatByIdAsync(chat.Id));
+            await WaitAsync(() => host.Server.EventHub?.HasChatSubscriber(chat.Id) == true, "the window's subscription");
+            var message = new ChatMessage
+            {
+                Role = "tool", ToolName = "announce_file", ToolStatus = "InProgress", ToolCallId = "report",
+                Content = JsonSerializer.Serialize(new { filePath = page, preview = true })
+            };
+            chat.Messages.Add(message);
+            var row = new ChatMessageViewModel(message);
+            host.Main.ChatVM.Messages.Add(row);
+            Assert.Null(shell.Chat.FilePreview);
+            message.ToolStatus = "Completed";
+            row.NotifyToolStatusChanged();
+            await WaitAsync(() => shell.Chat.FilePreview?.ShowDesktop == true, "a live desktop preview request");
+            var file = shell.Chat.FilePreview!;
+            Assert.Equal(message.Id, file.MessageId);
+            Assert.Equal("report.html", file.FileName);
+            Assert.Empty(file.File.Path);
+            var assets = await shell.ReadPreviewAssetsAsync(file, CancellationToken.None);
+            var style = Assert.Single(assets!.Items);
+            Assert.True(assets.IsIncomplete);
+            Assert.False(string.IsNullOrWhiteSpace(file.ActionMessage));
+            Assert.Equal("theme.css", style.Key);
+            Assert.Equal("body{color:blue}", Encoding.UTF8.GetString(style.Value));
+            using var resources = new PreviewResources(_ => Task.FromResult<RemoteFileAssets?>(assets));
+            var wrapper = await resources.PrepareHtmlAsync(file.LocalPath!);
+            var html = await File.ReadAllTextAsync(wrapper);
+            Assert.Contains("data:text/css;base64,", html);
+            Assert.Contains("sandbox=\"allow-scripts\"", html);
+            Assert.DoesNotContain("private", html);
+            Assert.Contains("🌅 End of report", WebUtility.HtmlDecode(html));
+            Assert.Equal(await File.ReadAllBytesAsync(page), await File.ReadAllBytesAsync(file.LocalPath!));
+            shell.Chat.CloseFilePreviewCommand.Execute(null);
+            await shell.RefreshTranscriptAsync();
+            Assert.Null(shell.Chat.FilePreview);
+        }
+        finally
+        {
+            File.Delete(page);
+            File.Delete(css);
+            File.Delete(other);
+            directory.Delete();
+        }
+    });
+
+    [Fact]
+    public Task UploadedReportUsesOnlyUnambiguousFilesFromItsOwnMessage() => RunAsync(async viewer =>
+    {
+        var report = new ChatMessage { Role = "user", Author = "Lumi Mobile" };
+        var other = new ChatMessage { Role = "user", Author = "Lumi Mobile" };
+        var chat = new Chat { Title = "Uploaded report", Messages = [report, other], MessageCount = 2 };
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        await WaitAsync(() => shell.IsConnected, "Devices pairing");
+
+        async Task<RemoteAttachment> Upload(string name, string content)
+        {
+            var upload = await shell.Client.UploadAsync(name, Encoding.UTF8.GetBytes(content), default);
+            Assert.True(upload.Ok, upload.Error);
+            return new RemoteAttachment { FileName = upload.FileName!, Path = upload.Path! };
+        }
+
+        report.Content = RemoteUserMessageContent.BuildPrompt("Report",
+        [
+            await Upload("report.html", """<link href="my%20style.css"><script src="chart.js"></script><link href="other.css">"""),
+            await Upload("my style.css", "body{color:blue}"),
+            await Upload("chart.js", "first"),
+            await Upload("chart.js", "second")
+        ]);
+        other.Content = RemoteUserMessageContent.BuildPrompt("Other",
+            [await Upload("other.css", "body{color:red}")]);
+        shell.OpenLinkedChat(chat.Id);
+        await WaitAsync(() => shell.Chat.ChatId == chat.Id && !shell.Chat.IsLoading, "the uploaded report");
+        shell.Chat.OpenFilePreviewCommand.Execute(new RemoteAttachment
+        {
+            FileName = "report.html", MessageId = report.Id, AttachmentIndex = 0
+        });
+        await WaitAsync(() => shell.Chat.FilePreview?.ShowDesktop == true, "the uploaded document");
+        var assets = await shell.ReadPreviewAssetsAsync(shell.Chat.FilePreview!, default);
+        var style = Assert.Single(assets!.Items);
+        Assert.Equal("my style.css", style.Key);
+        Assert.Equal("body{color:blue}", Encoding.UTF8.GetString(style.Value));
+        Assert.True(assets.IsIncomplete);
+        shell.Chat.CloseFilePreviewCommand.Execute(null);
+    });
+
+    [Fact]
     public Task AnnouncedFileCanBeDownloadedByChatAndMessageIdentity() => RunAsync(async rig =>
     {
         var chat = Assert.Single(rig.DataStore.Data.Chats);

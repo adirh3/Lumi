@@ -17,7 +17,10 @@ internal sealed record FilePreviewContent(FilePreviewKind Kind, string? Text = n
         => Path.GetExtension(filePath).ToLowerInvariant() is ".html" or ".htm";
 
     internal static bool IsImageFile(string filePath)
-        => Path.GetExtension(filePath).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".gif" or ".bmp" or ".webp";
+        => RemoteMarkdownImages.HasImageExtension(filePath);
+
+    internal static bool IsMarkdownFile(string filePath)
+        => Path.GetExtension(filePath).ToLowerInvariant() is ".md" or ".markdown" or ".mdown";
 
     internal static async Task<FilePreviewContent> LoadAsync(string filePath, CancellationToken cancellationToken)
     {
@@ -47,7 +50,7 @@ internal sealed record FilePreviewContent(FilePreviewKind Kind, string? Text = n
             return new(FilePreviewKind.Csv, IsTruncated: isTruncated, Csv: csv);
         }
         return new(
-            extension is ".md" or ".markdown" or ".mdown" ? FilePreviewKind.Markdown : FilePreviewKind.Text,
+            IsMarkdownFile(filePath) ? FilePreviewKind.Markdown : FilePreviewKind.Text,
             text, isTruncated);
     }
 }

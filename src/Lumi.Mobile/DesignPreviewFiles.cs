@@ -34,10 +34,35 @@ internal static class DesignPreviewFiles
         ".csv" => Encoding.UTF8.GetBytes(Metrics()),
         ".pdf" => Pdf(),
         ".html" => Encoding.UTF8.GetBytes(Html()),
-        // A real document is a zip; its start is enough for another app to be offered it.
-        ".docx" => [0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00],
+        ".docx" or ".zip" => Asset("avares://Lumi.Mobile/Assets/Preview/Notes.docx"),
+        ".xlsx" => Asset("avares://Lumi.Mobile/Assets/Preview/Budget.xlsx"),
+        ".pptx" => Asset("avares://Lumi.Mobile/Assets/Preview/Trip.pptx"),
+        ".svg" => """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 180"><rect fill="#18426c" width="300" height="180"/><circle cx="150" cy="90" r="60" fill="#4bcbbb"/></svg>"""u8.ToArray(),
+        ".json" => """{"device":"Phone","sizes":[{"width":412,"height":960},{"width":984,"height":1092}]}"""u8.ToArray(),
+        ".wav" => SilentRecording(),
         _ => null
     };
+
+    private static byte[] SilentRecording()
+    {
+        const int bytes = 16000 * 2 * 4;
+        using var stream = new MemoryStream();
+        using var data = new BinaryWriter(stream);
+        data.Write("RIFF"u8);
+        data.Write(bytes + 36);
+        data.Write("WAVEfmt "u8);
+        data.Write(16);
+        data.Write((short)1);
+        data.Write((short)1);
+        data.Write(16000);
+        data.Write(32000);
+        data.Write((short)2);
+        data.Write((short)16);
+        data.Write("data"u8);
+        data.Write(bytes);
+        stream.SetLength(44 + bytes);
+        return stream.ToArray();
+    }
 
     private static string Html()
     {

@@ -591,7 +591,12 @@ public static class DesignPreview
                             new() { FileName = "fold-layout-report.pdf", Extension = ".pdf", MessageId = Guid.NewGuid() },
                             new() { FileName = "fold-layout-metrics.csv", Extension = ".csv", MessageId = Guid.NewGuid() },
                             new() { FileName = "interactive-report.html", Extension = ".html", MessageId = Guid.NewGuid() },
-                            new() { FileName = "Lumi-1.0-release-notes.docx", Extension = ".docx", MessageId = Guid.NewGuid() }
+                            new() { FileName = "Lumi-1.0-release-notes.docx", Extension = ".docx", MessageId = Guid.NewGuid() },
+                            new() { FileName = "Budget.xlsx", Extension = ".xlsx", MessageId = Guid.NewGuid() },
+                            new() { FileName = "Trip.pptx", Extension = ".pptx", MessageId = Guid.NewGuid() },
+                            new() { FileName = "Notes.zip", Extension = ".zip", MessageId = Guid.NewGuid() },
+                            new() { FileName = "Sketch.svg", Extension = ".svg", MessageId = Guid.NewGuid() },
+                            new() { FileName = "Recording.wav", Extension = ".wav", MessageId = Guid.NewGuid() }
                         ]
                     }
                 ]

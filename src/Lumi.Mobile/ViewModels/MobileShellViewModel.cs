@@ -4768,6 +4768,18 @@ public sealed partial class MobileShellViewModel :
                 return;
             }
 
+            case RemoteProtocol.Events.FilePreview:
+            {
+                if (Client.IsDesktop && TryParse(frame.Data, RemoteJsonContext.Default.RemoteFilePreviewRequest) is { } preview)
+                    Post(() =>
+                    {
+                        if (IsDesktopHub && CanReadChatTranscript && Chat.IsLatestWindow && !Chat.AwaitsPc
+                            && Chat.ChatId == preview.ChatId && preview.File is { MessageId: not null, AttachmentIndex: null })
+                            Chat.OpenAttachmentPreview(preview.File);
+                    });
+                return;
+            }
+
             case RemoteProtocol.Events.TranscriptInvalidated:
             {
                 if (TryParse(frame.Data, RemoteJsonContext.Default.RemoteTranscriptInvalidated) is { } invalidated)

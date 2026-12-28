@@ -2475,4 +2475,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} 件の操作が承認を待っています</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>{0} 件すべてを許可</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>検索をクリア</value></data>
+  <data name="FileReader" xml:space="preserve"><value>読みやすく表示</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>元の表示</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>構造</value></data>
+  <data name="FileSource" xml:space="preserve"><value>ソース</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>拡大</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>縮小</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>Lumi に質問</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>Lumi に PDF 変換を依頼</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>パソコンで「{0}」を PDF に変換し、ここで共有してください。元のファイルは残してください。</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>この文書は保護されています。対応するアプリで開いてください。</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>文書が大きすぎてこの端末ではプレビューできません。別のアプリで開いてください。</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>このパソコンでコピーを開く</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>一部のリンク先のファイルを利用できません。ここに表示できるのは、このチャットで共有したファイルだけです。</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>選択範囲が大きすぎます。選択する文字数またはセルの数を減らしてください。</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>このページを表示できませんでした。別のアプリで PDF を開いてください。</value></data>
 </root>

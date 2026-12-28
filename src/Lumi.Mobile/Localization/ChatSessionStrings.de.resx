@@ -1281,4 +1281,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} Aktionen warten auf deine Freigabe</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Alle {0} erlauben</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>Suche löschen</value></data>
+  <data name="FileReader" xml:space="preserve"><value>Lesemodus</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>Original</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>Struktur</value></data>
+  <data name="FileSource" xml:space="preserve"><value>Quelltext</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>Vergrößern</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>Verkleinern</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>Lumi fragen</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>Lumi um PDF-Konvertierung bitten</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>Wandle „{0}“ auf meinem Computer in eine PDF-Datei um und teile sie hier. Behalte das Original.</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>Dieses Dokument ist geschützt. Öffne es in der zugehörigen App.</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>Das Dokument ist zu groß für die Vorschau auf diesem Gerät. Öffne es in einer anderen App.</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>Eine Kopie auf diesem Computer öffnen</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>Einige verknüpfte Dateien sind nicht verfügbar. Hier können nur Dateien aus diesem Chat angezeigt werden.</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>Die Auswahl ist zu groß. Wähle weniger Text oder weniger Zellen aus.</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>Diese Seite konnte nicht angezeigt werden. Öffne die PDF-Datei in einer anderen App.</value></data>
 </root>

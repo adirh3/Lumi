@@ -124,6 +124,32 @@ public sealed partial class MobileShellViewModel : IRemoteFilePreviewSink
     internal Func<Guid, string, CancellationToken, Task<string?>>? DesignPreviewFiles { get; set; }
 #endif
 
+    /// <summary>A desktop viewer can ask for a document's companions, never a path or a directory.</summary>
+    public async Task<RemoteFileAssets?> ReadPreviewAssetsAsync(FilePreviewViewModel preview, CancellationToken token)
+    {
+        if (!IsDesktopHub || !Client.SupportsFilePreview || preview.MessageId is not { } messageId
+            || !ReferenceEquals(preview, Chat.FilePreview))
+            return null;
+
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, token);
+        try
+        {
+            var assets = await Client.ReadFileAssetsAsync(preview.ChatId, messageId, preview.File.AttachmentIndex, linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
+            if (assets?.Items is null)
+                preview.ActionMessage = Client.StateMessage ?? Strings.Get("DownloadFileFailed");
+            else if (assets.IsIncomplete)
+                preview.ActionMessage = Strings.Get("FilePreviewMissingResources");
+            return assets?.Items is null ? null : assets;
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            preview.ActionMessage = Strings.Get("ConnectionChangedAction");
+            return null;
+        }
+    }
+
     public async Task<ProducedFileDownload> DownloadPreviewFileAsync(
         Guid chatId,
         RemoteAttachment file,

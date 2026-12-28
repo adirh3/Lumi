@@ -1281,4 +1281,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} פעולות ממתינות לאישור שלך</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>לאשר את כל {0}</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>ניקוי החיפוש</value></data>
+  <data name="FileReader" xml:space="preserve"><value>מצב קריאה</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>מקור</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>מבנה</value></data>
+  <data name="FileSource" xml:space="preserve"><value>קוד מקור</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>הגדלה</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>הקטנה</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>לשאול את Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>לבקש מ־Lumi להמיר ל־PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>נא להמיר את ״{0}״ ל־PDF במחשב שלי ולשתף כאן את קובץ ה־PDF. יש לשמור את המקור.</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>המסמך מוגן. יש לפתוח אותו ביישום המתאים.</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>המסמך גדול מדי לתצוגה מקדימה במכשיר זה. אפשר לפתוח אותו ביישום אחר.</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>פתיחת עותק במחשב זה</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>חלק מהקבצים המקושרים לא זמינים. רק קבצים ששותפו בצ׳אט הזה יכולים להופיע כאן.</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>הבחירה גדולה מדי. יש לבחור פחות טקסט או פחות תאים.</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>לא ניתן להציג את העמוד הזה. אפשר לפתוח את קובץ ה־PDF באפליקציה אחרת.</value></data>
 </root>

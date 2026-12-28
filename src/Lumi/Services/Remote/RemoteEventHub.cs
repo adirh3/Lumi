@@ -832,6 +832,17 @@ internal sealed class RemoteEventHub : IDisposable
         var chatId = observer.Surface.CurrentChat?.Id ?? observer.CurrentChatId;
         var hasChatSubscriber = chatId is { } observedChatId && HasChatSubscriber(observedChatId);
 
+        // Only a live transition to Completed counts. Hydration and reconnect both start with
+        // completed messages, and must not take over the workspace the user has open.
+        if (e.PropertyName == nameof(ChatMessageViewModel.ToolStatus) && message.ToolStatus == "Completed"
+            && hasChatSubscriber && chatId is { } delivering && !ToolDisplayHelper.IsAgentStep(message.Message)
+            && RemoteProjector.AnnouncedFile(message.Message, previewOnly: true) is { } file)
+        {
+            BroadcastJson(RemoteProtocol.Events.FilePreview, new RemoteFilePreviewRequest(delivering, file),
+                RemoteJsonContext.Default.RemoteFilePreviewRequest, $"file-preview:{delivering:N}",
+                client => client.WindowId.HasValue && client.IsShowingChat(delivering) && client.WantsStreamText(delivering));
+        }
+
         // Streaming assistant/reasoning text goes out on the hot path without pulling the whole
         // transcript. Each phone keeps its own slot: the frame is built when that phone's writer
         // reaches it, from the text the phone already received, so a backlog merges instead of

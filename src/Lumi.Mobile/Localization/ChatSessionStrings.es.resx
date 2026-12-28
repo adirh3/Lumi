@@ -1281,4 +1281,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} acciones esperan tu aprobación</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Permitir las {0}</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>Borrar búsqueda</value></data>
+  <data name="FileReader" xml:space="preserve"><value>Lectura</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>Original</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>Estructura</value></data>
+  <data name="FileSource" xml:space="preserve"><value>Código</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>Acercar</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>Alejar</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>Preguntar a Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>Pedir a Lumi que lo convierta a PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>Convierte «{0}» a PDF en mi ordenador y comparte el PDF aquí. Conserva el original.</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>Este documento está protegido. Ábrelo en su propia aplicación.</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>Este documento es demasiado grande para una vista previa en este dispositivo. Ábrelo en otra aplicación.</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>Abrir una copia en este ordenador</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>Algunos archivos vinculados no están disponibles. Aquí solo se muestran los archivos compartidos en este chat.</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>La selección es demasiado grande. Selecciona menos texto o menos celdas.</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>No se pudo mostrar esta página. Abre el PDF en otra aplicación.</value></data>
 </root>

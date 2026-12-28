@@ -20,6 +20,8 @@ public partial class RemoteChatHost : UserControl
                 ? session.LoadExplorerPictureAsync(block, item, cancellation)
                 : Task.FromResult<byte[]?>(null));
         AvaloniaXamlLoader.Load(this);
+        this.GetControl<MobileShellView>("HubShell").GetControl<Mobile.Views.FilePreviewView>("FilePreviewPane")
+            .DesktopPreviewFactory = CreateFilePreview;
         TakeFiles();
         TakeCards();
         ApplyAccent();

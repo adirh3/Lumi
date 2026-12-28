@@ -1151,18 +1151,28 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         bool preferLocalFile = false,
         int? attachmentIndex = null)
     {
-        var query = $"chatId={chatId}&messageId={messageId}";
-        if (attachmentIndex is { } index)
-            query += FormattableString.Invariant($"&attachmentIndex={index}");
-        return DownloadFileAsync($"{RemoteProtocol.Routes.File}?{query}", chatId, messageId, fileName, preferLocalFile, cancellationToken);
+        var route = FileRoute(chatId, messageId, attachmentIndex);
+        var desktop = preferLocalFile && IsDesktop && SupportsFilePreview;
+        return DownloadFileAsync(desktop ? route + "&desktop=1" : route, chatId, messageId, fileName, preferLocalFile,
+            cancellationToken, desktop ? RemoteProtocol.MaxDesktopPreviewBytes : RemoteProtocol.MaxDownloadBytes);
     }
+
+    internal bool SupportsFilePreview => _capabilities.Contains(RemoteProtocol.Capabilities.FilePreviewV1);
+
+    private static string FileRoute(Guid chatId, Guid messageId, int? index) =>
+        $"{RemoteProtocol.Routes.File}?chatId={chatId}&messageId={messageId}"
+        + (index is null ? "" : FormattableString.Invariant($"&attachmentIndex={index}"));
+
+    internal Task<RemoteFileAssets?> ReadFileAssetsAsync(Guid chatId, Guid messageId, int? index, CancellationToken token) =>
+        GetAsync(FileRoute(chatId, messageId, index) + "&assets=1", RemoteJsonContext.Default.RemoteFileAssets, token,
+            isSideRequest: true);
 
     internal Task<string?> DownloadBrowserFileAsync(Guid chatId, RemoteBrowserDownload file, CancellationToken token) =>
         DownloadFileAsync($"{RemoteProtocol.Routes.BrowserDownload}?chatId={chatId}&id={file.Id}",
             chatId, file.Id, file.Name, preferLocalFile: true, token);
 
     private async Task<string?> DownloadFileAsync(string route, Guid chatId, Guid messageId, string fileName,
-        bool preferLocalFile, CancellationToken cancellationToken)
+        bool preferLocalFile, CancellationToken cancellationToken, long maxBytes = RemoteProtocol.MaxDownloadBytes)
     {
         if (BaseUrl is not { Length: > 0 })
             return null;
@@ -1192,7 +1202,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             }
 
             if (response.Content.Headers.ContentLength is { } declared
-                && declared > RemoteProtocol.MaxDownloadBytes)
+                && declared > maxBytes)
             {
                 SetRequestFailure(Strings.Get("ProducedFileTooLarge"));
                 return null;
@@ -1219,7 +1229,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                         fileName,
                         response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream",
                         source,
-                        RemoteProtocol.MaxDownloadBytes,
+                        maxBytes,
                         deadline.Token)
                     .ConfigureAwait(false);
             }
@@ -1242,7 +1252,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                     if (read == 0)
                         break;
                     total += read;
-                    if (total > RemoteProtocol.MaxDownloadBytes)
+                    if (total > maxBytes)
                         throw new InvalidDataException(Strings.Get("ProducedFileDownloadLimit"));
                     await destination.WriteAsync(buffer.AsMemory(0, read), deadline.Token).ConfigureAwait(false);
                 }
@@ -2641,6 +2651,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         RemoteProtocol.Routes.Chats => RemoteProtocol.MaxChatsJsonBytes,
         RemoteProtocol.Routes.LibraryItem => RemoteProtocol.MaxLibraryItemJsonBytes,
         RemoteProtocol.Routes.FileSuggestions => RemoteProtocol.MaxFileSuggestionsJsonBytes,
+        RemoteProtocol.Routes.File => RemoteFileAssets.MaxJsonBytes,
         RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
         RemoteProtocol.Routes.GitChanges or RemoteProtocol.Routes.GitDiff => RemoteProtocol.MaxGitJsonBytes,
         RemoteProtocol.Routes.Sources => RemoteProtocol.MobileTranscriptJsonByteLimit,

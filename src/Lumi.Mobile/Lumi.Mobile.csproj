@@ -41,6 +41,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="Assets\Preview\*" Condition="'$(Configuration)' == 'Debug'" />
     <AvaloniaResource Include="..\Lumi\Assets\lumi-icon.png" Link="Assets\lumi-icon.png" />
     <AvaloniaResource Include="Assets\Fonts\NotoSansHebrew-Regular.ttf" />
     <AvaloniaResource Include="Assets\Fonts\NotoSansHebrew-OFL.txt" />

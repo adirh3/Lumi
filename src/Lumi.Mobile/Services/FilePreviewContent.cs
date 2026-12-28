@@ -23,8 +23,15 @@ public enum FilePreviewKind
     /// <summary>What Lumi changed in a file, rather than the file.</summary>
     Diff,
 
-    /// <summary>Nothing to draw here (Office documents, archives): it opens in another app.</summary>
-    Unsupported
+    /// <summary>Nothing to draw here: it opens in another app.</summary>
+    Unsupported,
+
+    /// <summary>The desktop application presents the downloaded file itself.</summary>
+    Desktop,
+
+    /// <summary>A packaged, read-only document or picture viewer.</summary>
+    Document,
+    Archive
 }
 
 /// <summary>The desktop's file preview rules at phone limits: what a file is and how it is shown.</summary>
@@ -35,11 +42,6 @@ public static class FilePreviewContent
 
     /// <summary>Highlighting tokenizes on the UI thread, so very long code shows as plain text.</summary>
     public const int MaxHighlightedCharacters = 48_000;
-
-    private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"
-    };
 
     private static readonly HashSet<string> MarkdownExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -54,11 +56,11 @@ public static class FilePreviewContent
     /// <summary>Formats a phone cannot draw. They are never downloaded just to say so.</summary>
     private static readonly HashSet<string> UnsupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".doc", ".docx", ".docm", ".dot", ".dotx", ".xls", ".xlsx", ".xlsm", ".xlsb", ".ppt", ".pptx", ".pptm",
+        ".doc", ".docm", ".dot", ".dotx", ".xls", ".xlsm", ".xlsb", ".ppt", ".pptm",
         ".rtf", ".odt", ".ods", ".odp", ".pages", ".numbers", ".key", ".vsdx", ".one",
-        ".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".cab", ".iso", ".dmg",
+        ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".cab", ".iso", ".dmg",
         ".exe", ".dll", ".msi", ".msix", ".appx", ".apk", ".aab", ".ipa", ".bin", ".so", ".dylib", ".pdb",
-        ".heic", ".heif", ".tif", ".tiff", ".psd", ".ai", ".eps", ".raw", ".ico", ".icns",
+        ".psd", ".ai", ".eps", ".raw", ".ico", ".icns",
         ".ttf", ".otf", ".woff", ".woff2", ".sqlite", ".db", ".mdb", ".accdb", ".parquet", ".pkl"
     };
 
@@ -105,8 +107,13 @@ public static class FilePreviewContent
     public static FilePreviewKind Classify(string fileName)
     {
         var extension = Path.GetExtension(fileName);
-        if (ImageExtensions.Contains(extension))
+        if (RemoteMarkdownImages.HasImageExtension(fileName))
             return FilePreviewKind.Image;
+        if (extension.ToLowerInvariant() is ".docx" or ".xlsx" or ".pptx" or ".svg" or ".tif" or ".tiff"
+            or ".heic" or ".heif" or ".avif")
+            return FilePreviewKind.Document;
+        if (extension.Equals(".zip", StringComparison.OrdinalIgnoreCase))
+            return FilePreviewKind.Archive;
         if (extension.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             return FilePreviewKind.Pdf;
         if (extension.Equals(".html", StringComparison.OrdinalIgnoreCase)

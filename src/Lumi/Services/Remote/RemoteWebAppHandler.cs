@@ -125,9 +125,11 @@ internal sealed class RemoteWebAppHandler(RemoteWebAssetProvider? assets)
             headers["Cross-Origin-Embedder-Policy"] = "require-corp";
             headers["Cache-Control"] = "public, max-age=31536000, immutable";
         }
-        else if (relative == "workerFramePresenter.js")
+        else if (relative == "workerFramePresenter.js"
+                 || relative.StartsWith("documents/", StringComparison.Ordinal)
+                 && relative.EndsWith(".mjs", StringComparison.Ordinal))
         {
-            // Chromium blocks the fallback's frame clock when the app shell is isolated but its worker isn't.
+            // An isolated Chromium shell blocks workers served without its embedder policy.
             headers["Cross-Origin-Embedder-Policy"] = "require-corp";
         }
         else if (relative == "index.html" && assets.HasRenderWorker)

@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -25,6 +26,35 @@ public partial class FilePreviewView : UserControl, IDisposable
     private string? _filePath;
 
     public FilePreviewView() => InitializeComponent();
+
+    internal void ShowBrowser(BrowserView browser) => FilePreviewContentHost.Content = browser;
+    internal Func<string, CancellationToken, Task<string>>? PrepareMarkdown { get; init; }
+
+    // Local chats own a browser page. A file from another computer has an isolated one.
+    // In both cases this is the only decision between a browser and the desktop file viewer.
+    internal static async Task PresentAsync(string path, Func<Task>? showBrowser, Func<string?, Task> showFile)
+    {
+        if (showBrowser is not null && OperatingSystem.IsWindows() && FilePreviewContent.IsHtmlFile(path)
+            && File.Exists(path))
+        {
+            try
+            {
+                await showBrowser();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                                       or InvalidOperationException or COMException
+#if WINDOWS
+                                       or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException
+#endif
+                                       )
+            {
+                await showFile(ex.Message);
+            }
+            return;
+        }
+
+        await showFile(null);
+    }
 
     public async Task ShowFileAsync(string filePath)
     {
@@ -50,12 +80,15 @@ public partial class FilePreviewView : UserControl, IDisposable
                     };
                     break;
                 case FilePreviewKind.Markdown:
+                    var markdown = PrepareMarkdown is null ? content.Text : await PrepareMarkdown(content.Text!, cts.Token);
+                    if (!ReferenceEquals(_loadCts, cts))
+                        return;
                     FilePreviewContentHost.Content = WrapContent(new StrataMarkdown
                     {
                         Name = "FilePreviewMarkdown",
                         IsInline = true,
                         ImageBaseDirectory = Path.GetDirectoryName(Path.GetFullPath(filePath)),
-                        Markdown = content.Text,
+                        Markdown = markdown,
                         Margin = new Thickness(20, 16)
                     });
                     break;

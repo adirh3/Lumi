@@ -1281,4 +1281,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} 项操作正在等待你的批准</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>允许全部 {0} 项</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>清除搜索</value></data>
+  <data name="FileReader" xml:space="preserve"><value>阅读模式</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>原文</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>结构</value></data>
+  <data name="FileSource" xml:space="preserve"><value>源代码</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>放大</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>缩小</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>询问 Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>请 Lumi 转为 PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>请在我的电脑上将“{0}”转换为 PDF，在这里分享 PDF，并保留原件。</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>此文档受保护。请在相应的应用中打开。</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>此文档过大，无法在本设备上预览。请使用其他应用打开。</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>在此电脑上打开副本</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>部分关联文件不可用。这里只能显示在此聊天中共享的文件。</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>所选范围过大。请减少所选文字或单元格的数量。</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>无法显示此页。请在其他应用中打开 PDF。</value></data>
 </root>

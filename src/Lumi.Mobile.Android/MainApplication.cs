@@ -45,6 +45,8 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         MobilePlatformServices.ProducedFileOpener = new AndroidProducedFileOpener(this);
         MobilePlatformServices.PdfPreviewRenderer = new AndroidPdfPreviewRenderer();
         MobilePlatformServices.HtmlPreviewFactory = (path, name) => new AndroidHtmlPreview(path, name);
+        MobilePlatformServices.DocumentPreviewFactory = file => new AndroidDocumentPreview(file);
+        MobilePlatformServices.MediaPreviewPlayer = new AndroidMediaPlayer();
         MobilePlatformServices.TextShare = new AndroidTextShareService(this);
         MobilePlatformServices.PhotoCapture = new AndroidPhotoCapture(this);
         MobilePlatformServices.VoiceRecorder = new AndroidVoiceRecorder(this);

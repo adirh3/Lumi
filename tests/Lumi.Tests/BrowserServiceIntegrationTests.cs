@@ -442,6 +442,26 @@ public sealed class BrowserServiceIntegrationTests(ITestOutputHelper output, Nat
     }
 
     [SkippableFact]
+    public Task ClosingAnHtmlPreviewReleasesPendingNavigation() => RunOnIsolatedPageAsync(
+        "<p>Ready</p>", async (browser, view) =>
+        {
+            const string url = "https://lumi-fixture.invalid/report";
+            var requested = new TaskCompletionSource<CoreWebView2Deferral>(TaskCreationOptions.RunContinuationsAsynchronously);
+            view.AddWebResourceRequestedFilter(url, CoreWebView2WebResourceContext.Document,
+                CoreWebView2WebResourceRequestSourceKinds.All);
+            view.WebResourceRequested += (_, request) =>
+            {
+                request.Response = view.Environment.CreateWebResourceResponse(null, 204, "No Content", "");
+                requested.SetResult(request.GetDeferral());
+            };
+
+            var navigation = browser.NavigateAsync(url);
+            using var held = await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await browser.DisposeAsync();
+            Assert.Contains("tab closed", await navigation.WaitAsync(TimeSpan.FromSeconds(3)));
+        });
+
+    [SkippableFact]
     public async Task UnansweredPageCommandsReleaseTheTabAndExpiredDispatchesDoNotRun()
     {
         Skip.IfNot(Environment.UserInteractive, "Real WebView2 requires an interactive Windows desktop.");
