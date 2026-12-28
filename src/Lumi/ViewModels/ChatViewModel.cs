@@ -1966,17 +1966,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
         var classification = classificationOverride
             ?? service.ClassifyPersistedSendFailure(lastError.FailureDisposition, lastError.Content);
-        if (!classification.Recoverable)
+        if (!TryGetRetryPrompt(chat.Messages, classification, out var original))
             return;
 
-        // A failed session open may never have delivered the prompt. Retry that message, not "Try again".
-        ChatMessage? original = null;
-        if (classification.RetryOriginalMessage)
-        {
-            if (chat.Messages is not [.., { Role: "user", SteerDelivery: MessageSteerState.None } prompt, { Role: "error" }])
-                return;
-            original = prompt;
-        }
         if (classification.RequiresSessionRebuild)
             _pendingSessionInvalidations.Add(chat.Id);
         errorItem.RetryCommand = new RelayCommand(() =>
@@ -1990,6 +1982,61 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 _ = ResendFromMessageAsync(original, wasEdited: false);
         });
         errorItem.ShowRetryButton = true;
+    }
+
+    // A failed session open may never have delivered the prompt. Only that case resends a user message.
+    internal static bool TryGetRetryPrompt(IReadOnlyList<ChatMessage> messages, SendFailureClassification? failure,
+        out ChatMessage? original)
+    {
+        original = null;
+        if (failure is not { Recoverable: true } retry)
+            return false;
+        if (!retry.RetryOriginalMessage)
+            return true;
+        if (messages is not [.., { Role: "user", SteerDelivery: MessageSteerState.None } prompt, { Role: "error" }])
+            return false;
+        original = prompt;
+        return true;
+    }
+
+    internal async Task<string?> RetryErrorAsync(Chat chat, Guid errorId, CancellationToken cancellationToken)
+    {
+        bool StillCurrent() => !_isDisposed && CurrentChat == chat && !IsEditingMessage
+            && !IsChatBusyForSend(chat.Id) && !HasWorkSendsWaitFor(chat.Id)
+            && chat.LastRetriedErrorId != errorId
+            && chat.Messages is [.., { Role: "error" } error] && error.Id == errorId;
+
+        if (!StillCurrent() || chat.IsCompanion || RuntimeFor(chat).Service is not { } service)
+            return Loc.Get("Remote_ChatActionExpired");
+        var error = chat.Messages[^1];
+        var failure = service.ClassifyPersistedSendFailure(error.FailureDisposition, error.Content);
+        if (!TryGetRetryPrompt(chat.Messages, failure, out var original))
+            return Loc.Get("Remote_ChatActionExpired");
+
+        if (!service.IsConnected)
+        {
+            try { await service.ConnectAsync(cancellationToken); }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Trace.TraceWarning("[Chat] Could not connect for retry: {0}", ex.Message);
+                return Loc.Status_CheckAccess;
+            }
+        }
+
+        // A newer reply may have arrived while opening the chat or reconnecting. From here the send
+        // takes ownership synchronously. In particular, never resolve a historical message for retry.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!StillCurrent() || !ReferenceEquals(service, RuntimeFor(chat).Service)
+            || !TryGetRetryPrompt(chat.Messages, failure, out var current) || current != original)
+            return Loc.Get("Remote_ChatActionExpired");
+
+        if (failure.RequiresSessionRebuild)
+            _pendingSessionInvalidations.Add(chat.Id);
+        var result = await StartExternalResendAsync(chat, accepted => original is null
+            ? SendSilentRetryAsync(accepted)
+            : ResendFromMessageAsync(original, wasEdited: false, attachmentsOverride: null,
+                onAccepted: accepted, cancellationToken: cancellationToken));
+        return result.Error;
     }
 
     internal ChatMessage? GetStreamingAssistantMessage(Guid chatId) =>
@@ -5036,7 +5083,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         string? promptText,
         bool consumeComposerPrompt,
         ChatMessage? queuedMessage = null,
-        bool isSilentRetry = false)
+        bool isSilentRetry = false,
+        Action? onAccepted = null)
     {
         // Comments can be sent on their own, with nothing typed.
         if (string.IsNullOrWhiteSpace(promptText)
@@ -5312,6 +5360,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
 
         BeginChatLifecycleTurn(targetChat);
+        if (isSilentRetry && targetChat.Messages is [.., { Role: "error" } retried])
+        {
+            targetChat.LastRetriedErrorId = retried.Id;
+            QueueSaveChat(targetChat, saveIndex: false);
+        }
+        onAccepted?.Invoke();
         if (_agentRuntimes.Available.Count > 0 && userMsg is not null && targetChat.Messages.Count == 1)
             RebuildModelOptions();
         BeginInteractionReceiptTurn(GetOrCreateRuntimeState(targetChat.Id), userMsg);
@@ -5642,7 +5696,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         {
             try
             {
-                await SendMessageCore("Try again", consumeComposerPrompt: false, isSilentRetry: true);
+                await SendSilentRetryAsync();
             }
             catch (Exception ex)
             {
@@ -5650,6 +5704,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             }
         }
     }
+
+    private Task SendSilentRetryAsync(Action? onAccepted = null) =>
+        SendMessageCore("Try again", consumeComposerPrompt: false, isSilentRetry: true, onAccepted: onAccepted);
 
     private async Task<(CancellationTokenSource? TurnCts, string? FailureMessage)> TryRecoverTransportConnectionAsync(
         Chat chat, ChatMessage? startingMessage, Func<bool>? ownsRequest = null,

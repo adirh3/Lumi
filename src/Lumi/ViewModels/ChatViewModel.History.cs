@@ -221,7 +221,7 @@ public partial class ChatViewModel
 
         var edited = original.CloneForEdit();
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
-        // Try again uses the edit route too. Only a change to the words makes a handoff the user's.
+        // Only a change to the words makes a handoff the user's.
         if (RemoteChatSender.TitleOf(original.Author) is not null && text.Trim() != content.Text.Trim())
         {
             edited.Author = "Lumi Mobile";
@@ -233,6 +233,15 @@ public partial class ChatViewModel
             edited.Comments = null;
         if (usesChatSettings)
             ApplyCurrentComposerSelectionsToMessage(edited, GetPersistedReasoningEffortPreference());
+        return await StartExternalResendAsync(chat, accepted =>
+            ResendFromMessageAsync(edited, wasEdited: true, attachmentsOverride: null,
+                remoteDeviceId: remoteDeviceId, remoteRequestId: remoteRequestId,
+                onAccepted: accepted, cancellationToken: cancellationToken));
+    }
+
+    // The PC owns the turn from acceptance, even if a rate limit or session setup delays its first send.
+    private async Task<ExternalMessageStartResult> StartExternalResendAsync(Chat chat, Func<Action, Task> send)
+    {
         var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         _ = RunAsync();
@@ -242,10 +251,7 @@ public partial class ChatViewModel
         {
             try
             {
-                await ResendFromMessageAsync(edited, wasEdited: true, attachmentsOverride: null,
-                    remoteDeviceId: remoteDeviceId, remoteRequestId: remoteRequestId,
-                    onAccepted: () => accepted.TrySetResult(ExternalMessageStartResult.Success),
-                    cancellationToken: cancellationToken).ConfigureAwait(true);
+                await send(() => accepted.TrySetResult(ExternalMessageStartResult.Success)).ConfigureAwait(true);
                 var error = CurrentChat?.Id == chat.Id ? StatusText : Loc.Remote_ChatSurfaceActivationFailed;
                 accepted.TrySetResult(ExternalMessageStartResult.Rejected(
                     string.IsNullOrWhiteSpace(error) ? Loc.Remote_MessageStartFailed : error));
@@ -253,7 +259,7 @@ public partial class ChatViewModel
             catch (Exception ex)
             {
                 if (!accepted.TrySetResult(ExternalMessageStartResult.Rejected(ex.Message)))
-                    Trace.TraceWarning($"[RemoteEdit] Turn failed after acceptance: {ex}");
+                    Trace.TraceWarning($"[RemoteResend] Turn failed after acceptance: {ex}");
             }
         }
     }

@@ -3923,6 +3923,7 @@
   "Remote_ChatAlreadyStartingTurn": "That chat is already starting a turn.",
   "Remote_AgentChangeWhileEditing": "Finish or cancel the message edit on your computer before changing the agent.",
   "Remote_ChatAlreadyStopped": "That chat is already stopped.",
+  "Remote_ChatActionExpired": "This chat has changed. Check its latest messages before trying again.",
   "Remote_ChatAvailable": "Chat available.",
   "Remote_ChatCreated": "Chat created.",
   "Remote_ChatDeleteFailed": "Chat could not be deleted.",

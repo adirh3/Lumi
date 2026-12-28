@@ -1361,6 +1361,9 @@ public class Chat : INotifyPropertyChanged, IChatRow
     public string? LastRemoteDeviceId { get; set; }
     public string? LastRemoteRequestId { get; set; }
 
+    /// <summary>A silent retry leaves its error at the tail until a reply arrives, even if stopped first.</summary>
+    public Guid? LastRetriedErrorId { get; set; }
+
     /// <summary>Last model used in this chat. Restored as the selected model when the chat is reopened.</summary>
     public string? LastModelUsed { get; set; }
 
@@ -1503,6 +1506,10 @@ public class Chat : INotifyPropertyChanged, IChatRow
     [JsonIgnore]
     public bool HasBackgroundActivity => IsSessionActive && !IsRunning && !IsPaused;
 
+    // Restoring a pause also gives it a fresh identity: a request from before the restart is stale.
+    [JsonIgnore]
+    internal Guid? PauseId { get; private set; }
+
     /// <summary>User intent to hold the next safe session step, retained across app restarts.</summary>
     public bool IsPaused
     {
@@ -1511,6 +1518,7 @@ public class Chat : INotifyPropertyChanged, IChatRow
         {
             if (_isPaused == value) return;
             _isPaused = value;
+            PauseId = value ? Guid.NewGuid() : null;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPaused)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));

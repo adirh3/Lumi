@@ -771,7 +771,10 @@ public sealed partial class ErrorItemViewModel : TranscriptItemViewModel, IError
     [NotifyPropertyChangedFor(nameof(Content))]
     private string _text = "";
 
-    /// <summary>The PC can take the message this answers again.</summary>
+    private bool _canRetry;
+    private bool _retryPending;
+    internal string? RetryRequestId { get; set; }
+
     [ObservableProperty] private bool _showRetryButton;
 
     public ErrorItemViewModel(RemoteTranscriptItem item, MessageSource? source = null) : base(item)
@@ -779,6 +782,9 @@ public sealed partial class ErrorItemViewModel : TranscriptItemViewModel, IError
         if (source?.Retry is { } retry)
             RetryCommand = new RelayCommand(() =>
             {
+                if (!ShowRetryButton)
+                    return;
+                _retryPending = true;
                 ShowRetryButton = false;
                 retry(this);
             });
@@ -791,7 +797,15 @@ public sealed partial class ErrorItemViewModel : TranscriptItemViewModel, IError
     public override void Update(RemoteTranscriptItem item)
     {
         Text = item.Text ?? "";
-        ShowRetryButton = item.CanRetry && RetryCommand is not null;
+        _canRetry = item.CanRetry && RetryCommand is not null;
+        ShowRetryButton = _canRetry && !_retryPending;
+    }
+
+    internal void FinishRetry(bool accepted)
+    {
+        _retryPending = false;
+        // A fresher transcript may already have retired this error while its request was in flight.
+        ShowRetryButton = !accepted && _canRetry;
     }
 }
 
