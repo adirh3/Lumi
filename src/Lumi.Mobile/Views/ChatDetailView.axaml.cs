@@ -69,6 +69,7 @@ public partial class ChatDetailView : UserControl
     private bool _transcriptContentChanged;
     private readonly Button _backToMessage;
     private readonly ItemsControl _transcript;
+    private readonly SideChatHost _sideChat;
     private long _positionedGeneration = -1;
     private int? _transcriptGesture;
     private int? _interruptedFling;
@@ -109,6 +110,22 @@ public partial class ChatDetailView : UserControl
         DataTemplates.AddRange(new CompanionTemplates());
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
         _transcript = this.FindControl<ItemsControl>("Transcript")!;
+        _sideChat = this.GetControl<SideChatHost>("SideChatHost");
+        _composerLayer = this.GetControl<Panel>("ComposerLayer");
+        _composerLayer.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsHitTestVisibleProperty)
+                UpdateNativeComposerVisibility();
+        };
+        _sideChat.ReturnFocus = () =>
+        {
+            if (IsInDesktopWindow)
+                _composer?.FocusInput();
+            else if (_sideChat.IsKeyboardFocusWithin)
+                TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
+        };
+        AddHandler(StrataChatMessage.PreparingContextMenuEvent, OnPreparingMessageMenu);
+        AddHandler(StrataChatMessage.AskRequestedEvent, OnSelectionAskRequested);
         this.FindControl<QueuedSendsPanel>("QueuedSendsPanel")!.Serve(this.FindControl<StrataChatComposer>("Composer")!);
         UIMotion.RiseIn(this.FindControl<Panel>("PauseBarHost")!, isComposited: true);
         // A swipe can start on the floating button. Only the transcript should own a fling.
@@ -1319,9 +1336,16 @@ public partial class ChatDetailView : UserControl
         }
     }
 
+    private readonly Panel _composerLayer;
+
+    // Ask Lumi keeps the main composer's layout, but its browser input must not sit over the card.
+    internal bool IsCoveredComposerInput(Control input) =>
+        ReferenceEquals(input, _sharedComposerInput) && !_composerLayer.IsHitTestVisible;
+
     private void UpdateNativeComposerVisibility()
     {
-        var visible = ShouldShowNativeComposerEditor(_shell) && !StrataFullScreenOverlay.IsPresented(this);
+        var visible = ShouldShowNativeComposerEditor(_shell) && _composerLayer.IsHitTestVisible
+            && !StrataFullScreenOverlay.IsPresented(this);
         if (!visible)
             ReleaseComposerFocus();
         if (_nativeComposerEditor is not null)
@@ -1490,6 +1514,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.PropertyChanged += OnChatPropertyChanged;
         shell.Chat.ChatActivitySubmitted += OnChatActivitySubmitted;
         shell.Chat.ChatSurfaceReset += OnChatSurfaceReset;
+        shell.Chat.SideChatRequested += OpenSideChat;
         shell.Chat.TranscriptApplied += OnTranscriptApplied;
         shell.Chat.AttachmentPickRequested += OnPickAttachment;
         shell.Chat.PhotoCaptureRequested += OnTakePhoto;
@@ -1523,6 +1548,8 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.PropertyChanged -= OnChatPropertyChanged;
         _shell.Chat.ChatActivitySubmitted -= OnChatActivitySubmitted;
         _shell.Chat.ChatSurfaceReset -= OnChatSurfaceReset;
+        _shell.Chat.SideChatRequested -= OpenSideChat;
+        _sideChat.CloseSideChat();
         _shell.Chat.TranscriptApplied -= OnTranscriptApplied;
         _shell.Chat.AttachmentPickRequested -= OnPickAttachment;
         _shell.Chat.PhotoCaptureRequested -= OnTakePhoto;
@@ -1845,6 +1872,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnChatSurfaceReset()
     {
+        _sideChat.CloseSideChat();
         ResetRealizations();
         _readingUp = true;
         _backToMessage.IsVisible = false;
@@ -1949,7 +1977,7 @@ public partial class ChatDetailView : UserControl
             else
                 _transcriptEntrance?.Reveal();
             // As on the desktop, a chat opens ready to be typed in, unless it opens where it was being read.
-            if (IsInDesktopWindow && Shell?.IsFollowingTail == true)
+            if (IsInDesktopWindow && Shell?.IsFollowingTail == true && !_sideChat.IsKeyboardFocusWithin)
                 _composer?.FocusInput();
             PlayWelcomeEntrance();
             ScheduleReadingPause();
@@ -2674,12 +2702,61 @@ public partial class ChatDetailView : UserControl
     private static void OnTouchSelectionStarted(object? sender, RoutedEventArgs e) =>
         MobilePlatformServices.LongPressFeedback?.Invoke();
 
-    /// <summary>What the bar over selected words offers after Copy: Reply and Comment, where the PC takes them.</summary>
+    internal bool TryMinimizeSideChat() =>
+        IsEffectivelyVisible && _shell is { HasPageOverlay: false, Chat.HasOpenSheet: false, IsDrawerOverlay: false }
+        && _sideChat.TryMinimize();
+
+    private void OpenSideChat(string? selection)
+    {
+        if (_shell is not { Chat.CanAskLumi: true } shell)
+            return;
+        ReleaseComposerFocus();
+        _sideChat.Open(() => shell.CreateSideChat(!UIMotion.GetIsOff(this)), selection, _transcript);
+    }
+
+    private void OnSelectionAskRequested(object? sender, StrataAskRequestedEventArgs e)
+    {
+        if (e.Source is not Visual source || !_transcript.IsVisualAncestorOf(source))
+            return;
+        e.Handled = true;
+        OpenSideChat(e.Text);
+    }
+
+    private MenuItem CreateAskItem(string? selection)
+    {
+        var chat = _shell?.Chat;
+        var id = chat?.ChatId;
+        return SideChatHost.CreateAskItem(selection, () =>
+        {
+            if (_shell?.Chat == chat && chat?.ChatId == id)
+                OpenSideChat(selection);
+        });
+    }
+
+    private void OnPreparingMessageMenu(object? sender, StrataMessageMenuEventArgs e)
+    {
+        if (!IsInDesktopWindow || _shell?.Chat.CanAskLumi != true
+            || e.Source is not StrataChatMessage { IsEditing: false } message || !_transcript.IsVisualAncestorOf(message))
+            return;
+        e.Items.Insert(0, CreateAskItem(e.SelectedText));
+        e.Items.Insert(1, new Separator());
+    }
+
+    private void OnChatMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (!IsInDesktopWindow || _shell?.Chat.CanAskLumi != true)
+            e.Cancel = true;
+        else if (sender is ContextMenu menu)
+            menu.ItemsSource = new[] { CreateAskItem(StrataTextSelection.GetActiveSelectedText(_transcript)) };
+    }
+
+    /// <summary>Actions for the selected words that the connected PC supports.</summary>
     private void SetTouchSelectionActions(MobileChatViewModel? chat) =>
         StrataTextSelection.SetTouchActions(this, chat is null ? null :
         [
             new StrataTextSelectionAction(Strings.Get("Reply"), StrataIcons.Reply, chat.ReplyToSelectionCommand),
-            new StrataTextSelectionAction(Strings.Get("CommentAction"), StrataIcons.ChatMessage, chat.CommentOnSelectionCommand)
+            new StrataTextSelectionAction(Strings.Get("CommentAction"), StrataIcons.ChatMessage, chat.CommentOnSelectionCommand),
+            new StrataTextSelectionAction(Strings.Get("Chat_Ask"), StrataIcons.ChatSpark, chat.AskAboutSelectionCommand)
         ]);
 
     private void OnMessageShareRequested(object? sender, RoutedEventArgs e)

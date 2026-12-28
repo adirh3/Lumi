@@ -1075,6 +1075,22 @@
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>Conversation suspendue — votre brouillon reste ici</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>Modèle non enregistré</value></data>
   <data name="Chat_Placeholder" xml:space="preserve"><value>Écrivez à Lumi…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>Le fournisseur n’a pas répondu à temps. Réessayez ou vérifiez son état et votre connexion.</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>Demander</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>Demander à Lumi</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>Temporaire</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>Interroger Lumi sur la sélection</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>Cet aparté n’apparaîtra pas dans votre historique.</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>Posez une question sur cette discussion…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>Posez une autre question…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>Texte sélectionné</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>Retirer la citation</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>Réduire l’aparté</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>Rouvrir l’aparté</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>Fermer et effacer l’aparté (Échap)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>Lumi n’a pas pu répondre. Réessayez ou vérifiez le modèle dans Paramètres → Fonctions IA.</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>Réflexion…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>Nécessite un modèle de vos comptes</value></data>
   <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>Poser une question à ce sujet…</value></data>
   <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>Ajoutez un message ou envoyez vos commentaires…</value></data>
   <data name="Chat_EditPlaceholder" xml:space="preserve"><value>Modifiez votre message...</value></data>

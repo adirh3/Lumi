@@ -13,7 +13,7 @@ namespace Lumi.Services;
 public static class MessageReplyFormatter
 {
     /// <summary>Longest selected excerpt kept; a selection is precisely what the user is asking about.</summary>
-    public const int MaxSelectionQuoteLength = 4000;
+    public const int MaxSelectionQuoteLength = SideQuestion.QuoteLimit;
 
     /// <summary>
     /// Longest opening kept for a whole-message reply. The model already holds the full message, so
@@ -45,26 +45,13 @@ public static class MessageReplyFormatter
     /// a word boundary. Everything else is kept verbatim, so the quote can still be found again in
     /// the rendered message (see <see cref="IsRenderingArtifact"/>).
     /// </summary>
-    public static string NormalizeQuote(string? text, int maxLength)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-            return "";
-
-        var builder = new StringBuilder(text.Length);
-        foreach (var ch in text)
-        {
-            if (!IsRenderingArtifact(ch))
-                builder.Append(ch);
-        }
-
-        return Truncate(builder.ToString().Trim(), maxLength);
-    }
+    public static string NormalizeQuote(string? text, int maxLength) => QuotePreview.Normalize(text, maxLength);
 
     /// <summary>
     /// Characters that exist only in rendered text, not in what the user read: U+2005 pads inline
     /// code, U+FFFC stands in for embedded controls, and CR comes from rendered line breaks.
     /// </summary>
-    public static bool IsRenderingArtifact(char ch) => ch is '\u2005' or '\uFFFC' or '\r';
+    public static bool IsRenderingArtifact(char ch) => QuotePreview.IsRenderingArtifact(ch);
 
     /// <summary>One-line preview of a reply's quote for the composer and the transcript.</summary>
     public static string BuildPreview(MessageReply? reply)
@@ -107,8 +94,6 @@ public static class MessageReplyFormatter
 
     /// <summary>Removes markdown markers (fences, links, list/heading prefixes, emphasis) for plain previews.</summary>
     internal static string StripMarkdown(string markdown) => QuotePreview.StripMarkdown(markdown);
-
-    private static string Truncate(string text, int maxLength) => QuotePreview.Truncate(text, maxLength);
 
     // A selection is already rendered text; a whole-message quote is raw markdown. The phone shows quotes by the same rule.
     private static string BuildPreview(string quote, bool isSelection, int maxLength)

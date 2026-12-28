@@ -101,6 +101,7 @@ public partial class DevicesChatHeader : UserControl
                 "ChatTitleNewSubChatItem" => (shell.CanStartSubChatFromOpenChat, shell.StartSubChatFromOpenChatCommand),
                 "ChatTitlePromoteSubChatItem" => (shell.CanPromoteOpenChat, shell.PromoteOpenChatCommand),
                 "ChatTitlePlanItem" => (shell.Chat.HasPlan, shell.Chat.OpenPlanFromRunSettingsCommand),
+                "ChatTitleAskItem" => (shell.Chat.CanAskLumi, shell.Chat.OpenSideChatCommand),
                 "ChatTitleDeleteItem" => (true, shell.DeleteOpenChatCommand),
                 _ => (true, (ICommand)shell.RenameOpenChatCommand)
             };

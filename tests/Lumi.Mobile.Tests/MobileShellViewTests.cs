@@ -1832,6 +1832,49 @@ public sealed class MobileShellViewTests
     }
 
     [Fact]
+    public async Task AskLumiHidesTheBrowserEditorUnderTheCardAndReturnsTheMainDraft()
+    {
+        var presenter = new RecordingNativeTextInputOverlayPresenter();
+        MobilePlatformServices.TextInputOverlayPresenter = presenter;
+        try
+        {
+            await RunAsync(async (shell, window) =>
+            {
+                await using var server = new FakeLumiDesktop();
+                server.Capabilities.Add(RemoteProtocol.Capabilities.SideQuestionsV1);
+                server.Start();
+                await shell.Client.HelloAsync(server.BaseUrl, CancellationToken.None);
+                Pair(shell);
+                shell.IsConnected = true;
+                OpenChat(shell);
+                Layout(window, shell, 412, 892);
+                const string draft = "First line\nSecond line\nThird line\nFourth line";
+                shell.Chat.PromptText = draft;
+                await WaitUntilAsync(() => presenter.Sessions.Any(s => s.IsShown && s.Value == draft));
+                var main = Assert.Single(presenter.Sessions, s => s.IsShown && s.Value == draft);
+
+                shell.Chat.OpenSideChatCommand.Execute(null);
+                Pump(window);
+                var host = Assert.IsType<SideChatHost>(Named(window, "SideChatHost"));
+                var side = Assert.IsType<Lumi.ViewModels.SideChatSession>(host.Content);
+                Assert.False(main.IsShown);
+                var editor = Assert.Single(presenter.Sessions, s => s.IsShown && s.Options.Placeholder == side.Placeholder);
+                editor.SimulateText("A side question");
+                Assert.Equal("A side question", side.Draft);
+                Assert.Equal(draft, shell.Chat.PromptText);
+
+                Assert.True(host.TryMinimize());
+                await WaitUntilAsync(() => main.IsShown && !editor.IsShown);
+                Assert.Equal(draft, main.Value);
+            });
+        }
+        finally
+        {
+            MobilePlatformServices.ResetTextInputOverlayPresenter(presenter);
+        }
+    }
+
+    [Fact]
     public async Task BrowserUpdateDisablesNativeInputsUntilActivationFails()
     {
         var presenter = new RecordingNativeTextInputOverlayPresenter();
@@ -3001,8 +3044,10 @@ public sealed class MobileShellViewTests
             Assert.True(StrataTextSelection.GetIsLongPressSelectionEnabled(assistantText));
             Assert.False(assistantText.GetValue(InputElement.IsHoldingEnabledProperty));
             var actions = StrataTextSelection.GetTouchActions(assistantText)!;
-            Assert.Equal([shell.Chat.ReplyToSelectionCommand, shell.Chat.CommentOnSelectionCommand],
+            Assert.Equal([shell.Chat.ReplyToSelectionCommand, shell.Chat.CommentOnSelectionCommand, shell.Chat.AskAboutSelectionCommand],
                 actions.Select(action => action.Command));
+            Assert.False(shell.Chat.AskAboutSelectionCommand.CanExecute(
+                new StrataTextSelectionRequest("assistant", assistantText)));
         });
     }
 

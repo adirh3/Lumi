@@ -31,6 +31,7 @@ namespace Lumi.Remote.Protocol;
 [JsonSerializable(typeof(RemoteLibraryItem))]
 [JsonSerializable(typeof(RemoteFileSuggestions))]
 [JsonSerializable(typeof(RemotePromptCompletion))]
+[JsonSerializable(typeof(SideQuestion))]
 [JsonSerializable(typeof(RemoteGitChanges))]
 [JsonSerializable(typeof(RemoteGitDiff))]
 [JsonSerializable(typeof(RemoteChatDetails))]

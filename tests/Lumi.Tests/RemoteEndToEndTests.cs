@@ -229,6 +229,85 @@ public sealed class RemoteEndToEndTests
     private static string NewTempDir() =>
         System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lumi-remote-e2e", Guid.NewGuid().ToString("n"));
 
+    private sealed class SideQuestionAgent() : AcpAgentTests.Recorder(new() { HasIsolatedHelpers = true }), IAgentService
+    {
+        public List<string> Prompts { get; } = [];
+        public CancellationToken LastToken { get; private set; }
+        public TaskCompletionSource<string?> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        Task<string?> IAgentService.RunHelperAsync(LightweightSessionOptions options, string prompt, TimeSpan timeout, CancellationToken ct)
+        {
+            Assert.Equal(AiFeatureIds.SideQuestions, options.Feature);
+            Assert.Null(options.Tools);
+            Prompts.Add(prompt);
+            LastToken = ct;
+            options.OnChunk!("Part one");
+            return Prompts.Count == 1 ? Answer.Task.WaitAsync(ct) : new TaskCompletionSource<string?>().Task.WaitAsync(ct);
+        }
+    }
+
+    [Fact]
+    public Task AskLumiInDevicesStreamsOnlyToTheAskingCardAndStopsWithoutChangingTheChat() => RunAsync(async viewer =>
+    {
+        var chat = new Chat { Title = "Analysis", MessageCount = 2 };
+        chat.Messages.Add(new() { Role = "user", Content = "Compare them." });
+        chat.Messages.Add(new() { Role = "assistant", Content = "The second is faster." });
+        var agent = new SideQuestionAgent();
+        await using var host = CreateRig(data =>
+        {
+            data.Chats.Add(chat);
+            data.Settings.AiFeatureModels[AiFeatureIds.SideQuestions] = "agent:local";
+        }, null, agent: new AgentRuntime("local", "Local", agent));
+        await OpenComputerAsync(viewer.Main.Hub, host);
+        var shell = viewer.Main.Hub.Session!;
+        var window = new Window { Width = 1100, Height = 800, Content = new RemoteChatHost { DataContext = shell } };
+        window.Show();
+        try
+        {
+            await WaitAsync(() => shell.IsConnected, "the paired computer");
+            shell.OpenLinkedChat(chat.Id);
+            await WaitAsync(() => shell.Chat.CanAskLumi && Answer() is not null, "the confirmed answer");
+            var answer = Answer()!;
+            Assert.True(answer.CanAsk);
+            shell.Chat.PromptText = "Unsent";
+            answer.RaiseEvent(new StrataAskRequestedEventArgs(StrataChatMessage.AskRequestedEvent, "second"));
+            var card = Assert.Single(window.GetVisualDescendants().OfType<SideChatHost>());
+            var side = Assert.IsType<SideChatSession>(card.Content);
+            Assert.Equal("second", side.Selection);
+            side.Draft = "Why?";
+            var sending = side.SendCommand.ExecuteAsync(null);
+            await WaitAsync(() => sending.IsCompleted || side.Turns.SingleOrDefault()?.Answer == "Part one", "partial answer");
+            Assert.Null(side.Error);
+            Assert.False(sending.IsCompleted);
+            var prompt = Assert.Single(agent.Prompts);
+            Assert.Contains("The second is faster.", prompt);
+            Assert.Contains("Selected text: second", prompt);
+            Assert.Contains("Latest question: Why?", prompt);
+            Assert.DoesNotContain("Unsent", prompt);
+            agent.Answer.SetResult("The final answer.");
+            await sending;
+            Assert.Equal("The final answer.", Assert.Single(side.Turns).Answer);
+            side.Draft = "How much?";
+            var followUp = side.SendCommand.ExecuteAsync(null);
+            await WaitAsync(() => agent.Prompts.Count == 2, "the follow-up");
+            Assert.Contains("Answer: The final answer.", agent.Prompts[1]);
+            side.SendCommand.Cancel();
+            await followUp;
+            await WaitAsync(() => agent.LastToken.IsCancellationRequested, "the PC to stop only its helper");
+            Assert.Equal("How much?", side.Draft);
+            Assert.Equal("Unsent", shell.Chat.PromptText);
+            Assert.Equal(2, chat.Messages.Count);
+            Assert.NotEqual(chat.Id, host.Main.ChatVM.CurrentChat?.Id);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        StrataChatMessage? Answer() => window.GetVisualDescendants().OfType<StrataChatMessage>()
+            .FirstOrDefault(message => message.DataContext is AssistantItemViewModel);
+    });
+
     [Fact]
     public Task PromptCompletion_ReturnsOneScopedMatchOnlyToPairedDevices()
     {

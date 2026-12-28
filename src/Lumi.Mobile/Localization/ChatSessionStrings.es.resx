@@ -1075,6 +1075,22 @@
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>Chat en pausa: tu borrador se queda aquí</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>Modelo no registrado</value></data>
   <data name="Chat_Placeholder" xml:space="preserve"><value>Escribe a Lumi…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>El proveedor no respondió a tiempo. Inténtalo de nuevo o comprueba su estado y tu conexión.</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>Preguntar</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>Preguntar a Lumi</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>Temporal</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>Preguntar a Lumi sobre la selección</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>Este chat aparte no aparecerá en tu historial.</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>Pregunta sobre este chat…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>Haz otra pregunta…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>Texto seleccionado</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>Quitar cita</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>Minimizar chat aparte</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>Volver a abrir el chat aparte</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>Cerrar y vaciar el chat aparte (Esc)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>Lumi no pudo responder. Inténtalo de nuevo o revisa el modelo en Configuración → Funciones de IA.</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>Pensando…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>Necesita un modelo de tus cuentas</value></data>
   <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>Preguntar sobre esto…</value></data>
   <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>Añade un mensaje o envía tus comentarios…</value></data>
   <data name="Chat_EditPlaceholder" xml:space="preserve"><value>Edita tu mensaje...</value></data>

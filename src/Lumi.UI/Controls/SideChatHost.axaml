@@ -1,0 +1,170 @@
+<ContentControl xmlns="https://github.com/avaloniaui"
+                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                xmlns:sc="using:StrataTheme.Controls"
+                xmlns:lc="using:Lumi.Views.Controls"
+                xmlns:vm="using:Lumi.ViewModels"
+                xmlns:ui="using:Lumi.UI"
+                x:Class="Lumi.Views.Controls.SideChatHost"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Bottom" ClipToBounds="False"
+                KeyDown="OnSideChatKeyDown" DragDrop.AllowDrop="False">
+  <ContentControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Lumi.UI/Styles/HeaderPopups.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </ContentControl.Resources>
+  <ContentControl.DataTemplates>
+    <DataTemplate DataType="vm:SideChatSession">
+      <Panel>
+        <FlyoutPresenter x:Name="SideChatCard" Theme="{StaticResource ChatHeaderCardPresenter}"
+                         Width="{Binding $parent[lc:SideChatHost].Bounds.Width}" MaxHeight="500"
+                         HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="22" Padding="12" ClipToBounds="False"
+                         AutomationProperties.Name="{ui:Str Chat_AskLumi}" AutomationProperties.HelpText="{ui:Str Chat_AskHint}"
+                         IsVisible="{Binding !IsMinimized}">
+          <Grid RowDefinitions="Auto,*,Auto">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9" Margin="4,0,0,11">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChatSpark}" Width="22" Height="22"
+                                 Foreground="{DynamicResource Brush.AccentDefault}" VerticalAlignment="Center" />
+              <DockPanel Grid.Column="1" VerticalAlignment="Center" ToolTip.Tip="{ui:Str Chat_AskHint}"
+                         ToolTip.Placement="Top" ToolTip.VerticalOffset="6">
+                <TextBlock DockPanel.Dock="Left" Text="{ui:Str Chat_AskLumi}" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.TextPrimary}" VerticalAlignment="Center" />
+                <Border DockPanel.Dock="Left" Width="3" Height="3" CornerRadius="2" Margin="9,0"
+                        VerticalAlignment="Center" Background="{DynamicResource Brush.TextTertiary}" />
+                <TextBlock Text="{ui:Str Chat_AskTemporary}" FontSize="12" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" Foreground="{DynamicResource Brush.TextSecondary}" />
+              </DockPanel>
+              <Border x:Name="SideChatActions" Grid.Column="2" Background="{StaticResource ChatHeader.MenuChipFill}"
+                      CornerRadius="16" Padding="2">
+                <Border.Styles>
+                  <Style Selector="#SideChatActions Button">
+                    <Setter Property="Width" Value="{DynamicResource SideChat.ActionWidth}" />
+                    <Setter Property="Height" Value="{DynamicResource SideChat.ActionHeight}" />
+                    <Setter Property="MinHeight" Value="0" />
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="BorderThickness" Value="0" />
+                    <Setter Property="CornerRadius" Value="14" />
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+                    <Setter Property="ToolTip.Placement" Value="Top" />
+                    <Setter Property="ToolTip.VerticalOffset" Value="6" />
+                  </Style>
+                  <Style Selector="#SideChatActions Button /template/ Border#PART_Surface">
+                    <Setter Property="BoxShadow" Value="none" />
+                  </Style>
+                  <Style Selector="#SideChatActions Button:pointerover">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+                  </Style>
+                  <Style Selector="Button#SideChatClose:pointerover">
+                    <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+                  </Style>
+                  <Style Selector="Button#SideChatClose:pointerover /template/ Border#PART_Surface">
+                    <Setter Property="Background" Value="{StaticResource ChatHeader.MenuDangerHover}" />
+                  </Style>
+                </Border.Styles>
+                <StackPanel Orientation="Horizontal">
+                  <Button x:Name="SideChatMinimize" Classes="subtle" Click="OnMinimizeSideChat"
+                          AutomationProperties.Name="{ui:Str Chat_AskMinimize}" ToolTip.Tip="{ui:Str Chat_AskMinimize}">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronDown}" Width="20" Height="20" StrokeThickness="2" />
+                  </Button>
+                  <Border Width="1" Height="13" VerticalAlignment="Center" Background="{StaticResource ChatHeader.PillBorder}" />
+                  <Button x:Name="SideChatClose" Classes="subtle" Click="OnCloseSideChat"
+                          AutomationProperties.Name="{ui:Str Chat_AskClose}" ToolTip.Tip="{ui:Str Chat_AskClose}">
+                    <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="19" Height="19" StrokeThickness="2" />
+                  </Button>
+                </StackPanel>
+              </Border>
+            </Grid>
+            <Border Grid.Row="1" VerticalAlignment="Top" Height="1" Background="{StaticResource ChatHeader.MenuDivider}"
+                    IsVisible="{Binding !!Turns.Count}" />
+            <ScrollViewer x:Name="SideChatHistory" Grid.Row="1" ScrollChanged="OnSideChatScrollChanged"
+                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                          Margin="0,1,0,0" sc:StrataTextSelection.IsSelectionScope="True">
+              <ItemsControl ItemsSource="{Binding Turns}" Margin="4,0,6,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:SideChatTurn">
+                    <StackPanel Spacing="11" Margin="0,7,0,14" Loaded="OnSideChatTurnLoaded">
+                      <sc:StrataChatBubble IsOutgoing="True" ShowsActions="False" MaxWidthRatio="0.9"
+                                           QuoteAuthor="{ui:Str Chat_AskQuote}" QuoteText="{Binding Quote}"
+                                           PlaysEntrance="{Binding $parent[lc:SideChatHost].((vm:SideChatSession)Content).AreAnimationsEnabled}">
+                        <lc:TranscriptTextContent PlainTextSize="{DynamicResource SideChat.BodySize}" Text="{Binding Question}" PreferPlainText="True" />
+                      </sc:StrataChatBubble>
+                      <sc:StrataTypingIndicator Label="{ui:Str Status_Thinking}" HorizontalAlignment="Left"
+                                                IsActive="{Binding $parent[lc:SideChatHost].((vm:SideChatSession)Content).AreAnimationsEnabled}"
+                                                IsVisible="{Binding Answer, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                      <lc:TranscriptTextContent PlainTextSize="{DynamicResource SideChat.BodySize}" Text="{Binding Answer}" PreferPlainText="{Binding IsStreaming}"
+                                                IsVisible="{Binding Answer, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+            <StackPanel Grid.Row="2" Spacing="6">
+              <TextBlock x:Name="SideChatError" Text="{Binding Error}" TextWrapping="Wrap" Margin="6,0"
+                         Foreground="{DynamicResource Brush.DangerDefault}" FontSize="12"
+                         IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <sc:StrataChatComposer x:Name="SideChatComposer" Classes="glass" Classes.mobile="{Binding IsTouch}"
+                                     IsMessaging="True" IsCompact="True"
+                                     CanAttach="False" CanVoice="False" Classes.motion-disabled="{Binding !AreAnimationsEnabled}"
+                                     Placeholder="{Binding Placeholder}" PromptText="{Binding Draft, Mode=TwoWay}"
+                                     SendWithEnter="{Binding SendWithEnter}" SendCommand="{Binding SendCommand}"
+                                     StopCommand="{Binding SendCancelCommand}" IsBusy="{Binding SendCommand.IsRunning}"
+                                     AutomationProperties.Name="{ui:Str Chat_AskLumi}">
+                <sc:StrataChatComposer.Styles>
+                  <!-- The card already frosts the transcript. Lift the editor with a lighter top surface. -->
+                  <Style Selector="sc|StrataChatComposer#SideChatComposer.glass /template/ sc|StrataBackdropBlur#PART_Backdrop">
+                    <Setter Property="IsVisible" Value="False" />
+                  </Style>
+                  <Style Selector="sc|StrataChatComposer#SideChatComposer.glass /template/ Border#PART_Root">
+                    <Setter Property="CornerRadius" Value="17" />
+                    <Setter Property="Background">
+                      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Offset="0" Color="#19FFFFFF" />
+                        <GradientStop Offset="1" Color="#0EFFFFFF" />
+                      </LinearGradientBrush>
+                    </Setter>
+                  </Style>
+                  <Style Selector="sc|StrataChatComposer#SideChatComposer:busy /template/ TextBox#PART_Input">
+                    <Setter Property="IsReadOnly" Value="True" />
+                  </Style>
+                </sc:StrataChatComposer.Styles>
+                <sc:StrataChatComposer.AttachmentContent>
+                  <Border x:Name="SideChatQuote" Background="{StaticResource ChatHeader.MenuChipFill}"
+                          Margin="8,8,8,0" Padding="9,6,4,6" CornerRadius="10"
+                          IsVisible="{Binding Selection, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <Grid ColumnDefinitions="3,*,Auto" ColumnSpacing="8">
+                      <Border Background="{DynamicResource Brush.AccentDefault}" CornerRadius="1.5" />
+                      <TextBlock Grid.Column="1" Text="{Binding Selection}" TextWrapping="Wrap" MaxLines="2"
+                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12.5" />
+                      <Button x:Name="SideChatRemoveQuote" Grid.Column="2" Theme="{StaticResource StrataBubbleActionButton}"
+                                Width="{DynamicResource SideChat.QuoteActionSize}" Height="{DynamicResource SideChat.QuoteActionSize}"
+                              Command="{Binding ClearSelectionCommand}" AutomationProperties.Name="{ui:Str Chat_AskRemove}"
+                              ToolTip.Tip="{ui:Str Chat_AskRemove}" ToolTip.Placement="Top">
+                        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" Width="16" Height="16" />
+                      </Button>
+                    </Grid>
+                  </Border>
+                </sc:StrataChatComposer.AttachmentContent>
+              </sc:StrataChatComposer>
+            </StackPanel>
+          </Grid>
+        </FlyoutPresenter>
+        <Button x:Name="SideChatRestore" Theme="{StaticResource StrataGlassButton}" Margin="16" MinHeight="{DynamicResource SideChat.RestoreHeight}"
+                Background="{StaticResource ChatHeader.MenuFill}" BorderBrush="{StaticResource ChatHeader.PillBorder}"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" Padding="12,7" CornerRadius="20"
+                IsVisible="{Binding IsMinimized}" Click="OnRestoreSideChat"
+                AutomationProperties.Name="{ui:Str Chat_AskRestore}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChatSpark}" Width="18" Height="18"
+                               Foreground="{DynamicResource Brush.AccentDefault}" />
+            <TextBlock Text="{ui:Str Chat_AskLumi}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <sc:StrataTypingIndicator Label="" IsVisible="{Binding SendCommand.IsRunning}"
+                                      IsActive="{Binding AreAnimationsEnabled}" />
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronDown}" Width="17" Height="17"
+                               StrokeThickness="2" RenderTransform="rotate(180deg)" RenderTransformOrigin="50%,50%" />
+          </StackPanel>
+        </Button>
+      </Panel>
+    </DataTemplate>
+  </ContentControl.DataTemplates>
+</ContentControl>

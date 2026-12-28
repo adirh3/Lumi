@@ -2269,6 +2269,22 @@
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>المحادثة متوقفة مؤقتًا — تبقى مسودتك هنا</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>النموذج غير مسجّل</value></data>
   <data name="Chat_Placeholder" xml:space="preserve"><value>راسل Lumi…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>لم يستجب المزود في الوقت المحدد. حاول مجددًا، أو تحقق من حالته واتصالك.</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>اسأل</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>اسأل Lumi</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>محادثة مؤقتة</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>اسأل Lumi عن النص المحدد</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>لن تظهر هذه المحادثة الجانبية في سجلك.</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>اسأل عن هذه المحادثة…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>اطرح سؤالًا آخر…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>النص المحدد</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>إزالة الاقتباس</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>تصغير المحادثة الجانبية</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>إعادة فتح المحادثة الجانبية</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>إغلاق المحادثة الجانبية ومسحها (Esc)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>تعذّر على Lumi الإجابة. حاول مجددًا أو راجع النموذج في الإعدادات ← ميزات الذكاء الاصطناعي.</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>جارٍ التفكير…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>يحتاج نموذجًا من حساباتك</value></data>
   <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>اسأل عن هذا…</value></data>
   <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>أضف رسالة، أو أرسل تعليقاتك…</value></data>
   <data name="Chat_EditPlaceholder" xml:space="preserve"><value>حرّر رسالتك...</value></data>

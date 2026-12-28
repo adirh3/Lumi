@@ -3,6 +3,12 @@
   <!-- Sizes of what Lumi draws itself, the same at every density. Both apps merge them after the theme's, and the
        phone's Density.Touch restates them for a finger. -->
 
+  <x:Double x:Key="SideChat.ActionWidth">30</x:Double>
+  <x:Double x:Key="SideChat.ActionHeight">28</x:Double>
+  <x:Double x:Key="SideChat.QuoteActionSize">28</x:Double>
+  <x:Double x:Key="SideChat.RestoreHeight">0</x:Double>
+  <x:Double x:Key="SideChat.BodySize">14</x:Double>
+
   <x:Double x:Key="Size.MessageSender">0</x:Double>
   <x:Double x:Key="Font.SizeMessageSender">13</x:Double>
   <x:Double x:Key="Font.SizeMessageSenderCaption">11.5</x:Double>

@@ -204,11 +204,37 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
 
     internal void RefreshReplyCapabilities()
     {
+        OnPropertyChanged(nameof(CanAskLumi));
         OnPropertyChanged(nameof(SupportsRepliesAndComments));
         OnPropertyChanged(nameof(CanReplyToAnswers));
         ReplyToSelectionCommand.NotifyCanExecuteChanged();
         CommentOnSelectionCommand.NotifyCanExecuteChanged();
         ReplyToMessageCommand.NotifyCanExecuteChanged();
+    }
+
+    public bool CanAskLumi => HasChat && IsConnected && !IsLoading && !AwaitsPc && _sink.SupportsSideQuestions;
+
+    internal event Action<string?>? SideChatRequested;
+
+    [RelayCommand]
+    private void OpenSideChat()
+    {
+        if (!CanAskLumi)
+            return;
+        IsRunSettingsSheetOpen = false;
+        IsCompanionCardOpen = false;
+        SideChatRequested?.Invoke(null);
+    }
+
+    private bool CanAskAboutSelection(StrataTextSelectionRequest? request) =>
+        CanAskLumi && request is { DataContext: TranscriptItemViewModel item }
+        && !string.IsNullOrWhiteSpace(request.Text) && Turns.Any(turn => turn.AllItems.Contains(item));
+
+    [RelayCommand(CanExecute = nameof(CanAskAboutSelection))]
+    private void AskAboutSelection(StrataTextSelectionRequest? request)
+    {
+        if (CanAskAboutSelection(request))
+            SideChatRequested?.Invoke(request!.Text);
     }
 
     // ── Replying ─────────────────────────────────────

@@ -2269,6 +2269,22 @@
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>チャットを一時停止中 — 下書きは残ります</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>モデルの記録なし</value></data>
   <data name="Chat_Placeholder" xml:space="preserve"><value>Lumi にメッセージ…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>プロバイダーが時間内に応答しませんでした。再試行するか、稼働状況と接続を確認してください。</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>質問</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>Lumi に質問</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>一時チャット</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>選択したテキストについて Lumi に質問</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>このサイドチャットは履歴に残りません。</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>このチャットについて質問…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>続けて質問…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>選択したテキスト</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>引用を削除</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>サイドチャットを最小化</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>サイドチャットを再表示</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>サイドチャットを閉じて内容を消去 (Esc)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>Lumi が回答できませんでした。もう一度試すか、設定 → AI 機能でモデルを確認してください。</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>考え中…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>自分のアカウントのモデルが必要</value></data>
   <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>これについて質問…</value></data>
   <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>メッセージを追加するか、コメントを送信…</value></data>
   <data name="Chat_EditPlaceholder" xml:space="preserve"><value>メッセージを編集...</value></data>

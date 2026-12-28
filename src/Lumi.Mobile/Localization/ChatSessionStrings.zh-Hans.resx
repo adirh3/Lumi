@@ -1075,6 +1075,22 @@
   <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>聊天已暂停 — 草稿会保留在这里</value></data>
   <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>未记录模型</value></data>
   <data name="Chat_Placeholder" xml:space="preserve"><value>给 Lumi 发消息…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>提供商未及时响应。请重试，或检查其服务状态和网络连接。</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>提问</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>问问 Lumi</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>临时对话</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>就选中内容询问 Lumi</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>这段临时对话不会出现在聊天记录中。</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>询问与此聊天有关的问题…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>继续提问…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>选中的文本</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>移除引用</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>最小化临时对话</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>重新打开临时对话</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>关闭并清空临时对话 (Esc)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>Lumi 未能回答。请重试，或在“设置 → AI 功能”中检查模型。</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>正在思考…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>需要你账户中的模型</value></data>
   <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>询问这部分内容…</value></data>
   <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>添加消息，或直接发送你的评论…</value></data>
   <data name="Chat_EditPlaceholder" xml:space="preserve"><value>编辑你的消息...</value></data>

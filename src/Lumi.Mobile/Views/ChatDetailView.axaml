@@ -13,6 +13,7 @@
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:st="using:StrataTheme"
              xmlns:ui="using:Lumi.UI"
+             xmlns:shared="using:Lumi.ViewModels"
              x:Class="Lumi.Mobile.Views.ChatDetailView"
              x:DataType="vm:MobileShellViewModel"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
@@ -1658,6 +1659,8 @@
       <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="MaxWidth" Value="900" />
       <Setter Property="CanComment" Value="{Binding CanComment}" />
+      <Setter Property="CanAsk" Value="{Binding $parent[views:ChatDetailView].((vm:MobileShellViewModel)DataContext).Chat.CanAskLumi}" />
+      <Setter Property="AskLabel" Value="{loc:Str Chat_Ask}" />
       <Setter Property="CommentHighlights" Value="{Binding CommentHighlights}" />
     </Style>
     <!-- An edit from here changes a message's words only, so nothing is offered that it couldn't take along. -->
@@ -1880,6 +1883,9 @@
                        ReadingLineGap="{DynamicResource Mobile.Chat.EdgeFadeLength}"
                         IsOnline="{Binding IsLive}"
                         IsStreaming="{Binding Chat.IsStreaming}">
+      <sc:StrataChatShell.ContextMenu>
+        <ContextMenu Opening="OnChatMenuOpening" />
+      </sc:StrataChatShell.ContextMenu>
 
       <sc:StrataChatShell.Header>
         <Panel x:Name="ChatHeaderLayer">
@@ -2231,8 +2237,12 @@
       </sc:StrataChatShell.Transcript>
 
       <sc:StrataChatShell.Composer>
-        <Panel x:Name="ComposerLayer">
+        <Panel x:Name="ComposerLayer" Classes.covered="{Binding !#SideChatSpacer.IsVisible}">
           <Panel.Styles>
+            <Style Selector="Panel#ComposerLayer.covered">
+              <Setter Property="Opacity" Value="0" />
+              <Setter Property="IsHitTestVisible" Value="False" />
+            </Style>
             <StaticResource ResourceKey="Chat.ContextStyles" />
             <StyleInclude Source="avares://Lumi.UI/Styles/ComposerGlass.axaml" />
             <StyleInclude Source="avares://Lumi.UI/Styles/Composer.axaml" />
@@ -2794,6 +2804,23 @@
         </Panel>
       </sc:StrataChatShell.Composer>
     </sc:StrataChatShell>
+
+    <!-- On a phone the open card takes the composer's place above the keyboard. A folded
+         card and a desktop card leave the main draft in reach. -->
+    <Grid ZIndex="20" RowDefinitions="*,Auto"
+          IsVisible="{Binding #SideChatHost.Content, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <lc:SideChatHost x:Name="SideChatHost" />
+      <Border x:Name="SideChatSpacer" Grid.Row="1" Height="{Binding #ComposerLayer.Bounds.Height}" MaxHeight="190"
+              IsHitTestVisible="False">
+        <Border.IsVisible>
+          <MultiBinding Converter="{x:Static BoolConverters.Or}">
+            <Binding Path="IsDesktopHub" />
+            <Binding ElementName="SideChatHost" Path="Content" Converter="{x:Static ObjectConverters.IsNull}" />
+            <Binding ElementName="SideChatHost" Path="((shared:SideChatSession)Content).IsMinimized" FallbackValue="False" />
+          </MultiBinding>
+        </Border.IsVisible>
+      </Border>
+    </Grid>
 
     <Panel>
       <Panel.Styles>

@@ -174,7 +174,8 @@ public partial class ChatView : UserControl
                 if (e.PreviousSize.Height <= 0 && e.NewSize.Height > 0) OnMessageJumpRequested();
             };
         _loadingOverlay = this.FindControl<Panel>("LoadingOverlay");
-        _sideChatHost = this.FindControl<ContentControl>("SideChatHost");
+        _sideChatHost = this.GetControl<SideChatHost>("SideChatHost");
+        _sideChatHost.ReturnFocus = FocusComposer;
         ApplyAgentAutomationLandmarks();
 
 
@@ -352,7 +353,7 @@ public partial class ChatView : UserControl
     {
         DeactivateLaunchpad();
         HideRunningCard();
-        CloseSideChat();
+        _sideChatHost?.CloseSideChat();
         if (_subscribedVm is null) return;
         _subscribedVm.StopVoiceIfRecording();
         _subscribedVm.ScrollToEndRequested -= OnScrollToEndRequested;
@@ -577,7 +578,7 @@ public partial class ChatView : UserControl
             if (chatReferenceChanged)
             {
                 HideRunningCard();
-                CloseSideChat();
+                _sideChatHost?.CloseSideChat();
                 ResetSearchState();
                 StopFlash();
                 ResetUserMessageNavigation();

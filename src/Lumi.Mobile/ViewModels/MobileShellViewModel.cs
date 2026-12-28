@@ -653,6 +653,7 @@ public sealed partial class MobileShellViewModel :
     public bool SupportsRunOptions => Client.SupportsRunOptions;
     public bool SupportsChatReferences => Client.SupportsChatReferences;
     public bool SupportsRepliesAndComments => Client.SupportsRepliesAndComments;
+    public bool SupportsSideQuestions => Client.SupportsSideQuestions;
 
     public ILumiDiscoveryClient Discovery { get; }
 
@@ -4906,6 +4907,21 @@ public sealed partial class MobileShellViewModel :
         {
             return null;
         }
+    }
+
+    internal Lumi.ViewModels.SideChatSession CreateSideChat(bool animationsEnabled)
+    {
+        var chatId = Chat.ChatId;
+        return new(chatId, SendWithEnter, animationsEnabled, async (question, chunk, token) =>
+        {
+            if (!Chat.CanAskLumi || Chat.ChatId != chatId)
+                throw new InvalidOperationException("The conversation is no longer available.");
+            using var request = CreateHostRequest();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, token);
+            var answer = await Client.AskSideQuestionAsync(question, chunk, linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
+            return answer;
+        }) { IsTouch = !IsDesktopHub };
     }
 
     internal async Task<string?> FindPromptCompletionAsync(string prefix, CancellationToken cancellationToken)

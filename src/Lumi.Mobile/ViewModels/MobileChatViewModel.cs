@@ -75,6 +75,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanSubmitInteractions))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     [NotifyPropertyChangedFor(nameof(ShowNewChatWorktree))]
+    [NotifyPropertyChangedFor(nameof(CanAskLumi))]
     private Guid _chatId;
     [ObservableProperty] private string _title = "";
     [ObservableProperty]
@@ -104,6 +105,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
     [NotifyPropertyChangedFor(nameof(CanSubmitInteractions))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
+    [NotifyPropertyChangedFor(nameof(CanAskLumi))]
     private bool _isLoading;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(QueueSendCommand))]
@@ -590,6 +592,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 return;
             NotifySendCommandsCanExecuteChanged();
             OnPropertyChanged(nameof(AwaitsPc));
+            OnPropertyChanged(nameof(CanAskLumi));
             OnPropertyChanged(nameof(CanSubmitInteractions));
             OnPropertyChanged(nameof(CanEditSelectedMessage));
             OnPropertyChanged(nameof(CanReactToSelectedMessage));
@@ -619,13 +622,16 @@ public sealed partial class MobileChatViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _isConnected, value))
+            {
                 OnPropertyChanged(nameof(CanNavigateTranscript));
+                OnPropertyChanged(nameof(CanAskLumi));
+            }
         }
     }
 
     /// <summary>The chat isn't on this phone and the PC can't be reached; it opens as soon as the PC can.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(AwaitsPc))]
+    [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(AwaitsPc), nameof(CanAskLumi))]
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
     private bool _isWaitingForPc;
 
@@ -639,7 +645,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>The app has started and its PC hasn't answered yet: a new chat, with nothing to confirm, waits too.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AwaitsPc))]
+    [NotifyPropertyChangedFor(nameof(AwaitsPc), nameof(CanAskLumi))]
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
     private bool _isBeforeFirstConnection;
 
@@ -5182,6 +5188,7 @@ public interface IRemoteCommandSink
 
     /// <summary>True when the PC takes a message's reply to an answer and its comments on parts of answers.</summary>
     bool SupportsRepliesAndComments => false;
+    bool SupportsSideQuestions => false;
 
     Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command);
 

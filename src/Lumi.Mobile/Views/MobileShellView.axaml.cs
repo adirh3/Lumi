@@ -761,7 +761,8 @@ public partial class MobileShellView : UserControl
     private void OnBackRequested(object? sender, RoutedEventArgs e)
     {
         // The Android system back gesture must dismiss our own overlays before leaving the app.
-        if (!e.Handled && this.FindControl<ChatDetailView>("ChatSurface")?.TryCloseSendMenu() == true)
+        if (!e.Handled && this.FindControl<ChatDetailView>("ChatSurface") is { } chat
+            && (chat.TryCloseSendMenu() || chat.TryMinimizeSideChat()))
         {
             e.Handled = true;
             return;
