@@ -61,6 +61,8 @@ namespace Lumi.Remote.Protocol;
 [JsonSerializable(typeof(RemoteConnectionStatus))]
 [JsonSerializable(typeof(RemoteStreamDelta))]
 [JsonSerializable(typeof(RemoteTranscriptInvalidated))]
+[JsonSerializable(typeof(RemoteFilePreviewRequest))]
+[JsonSerializable(typeof(RemoteFileAssets))]
 [JsonSerializable(typeof(RemoteQuestion))]
 [JsonSerializable(typeof(RemoteInputRequest))]
 [JsonSerializable(typeof(RemoteInteractionReceipt))]

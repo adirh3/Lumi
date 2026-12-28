@@ -213,7 +213,7 @@ public sealed class FilePreviewUiTests
                 // There is deliberately no native window for WebView2 in this headless test.
                 var show = typeof(WorkspacePanelController).GetMethod(
                     "ShowFilePreviewAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                await ((Task)show.Invoke(controller, [path, null])!).WaitAsync(TimeSpan.FromSeconds(10));
+                await ((Task)show.Invoke(controller, [path])!).WaitAsync(TimeSpan.FromSeconds(10));
 
                 Assert.True(vm.HasUsedBrowser);
                 Assert.NotNull(vm.GetBrowserServiceForChat(chat.Id));

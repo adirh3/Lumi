@@ -426,6 +426,8 @@ public static class RemoteProtocol
         /// (<see cref="RemoteEventSubscription.WindowId"/>).
         /// </summary>
         public const string DevicesV1 = "devices-v1";
+        /// <summary>Desktop file previews can request the document's explicitly shared resources.</summary>
+        public const string FilePreviewV1 = "file-preview-v1";
 
         /// <summary>
         /// Lumi's work reaches the phone as the desktop's own cards: a compact transcript asked for with
@@ -475,6 +477,7 @@ public static class RemoteProtocol
             RepliesCommentsV1,
             SideQuestionsV1,
             DevicesV1,
+            FilePreviewV1,
             WorkCardsV1,
             ChatHeaderV1
         ];
@@ -619,6 +622,7 @@ public static class RemoteProtocol
 
     /// <summary>Largest produced file the phone will download into its app cache.</summary>
     public const long MaxDownloadBytes = 64L * 1024 * 1024;
+    public const long MaxDesktopPreviewBytes = 256L * 1024 * 1024;
 
     /// <summary>The answers an approval card can offer.</summary>
     public static class ApprovalAnswers
@@ -843,6 +847,7 @@ public static class RemoteProtocol
 
         /// <summary>A chat transcript changed and should be refetched.</summary>
         public const string TranscriptInvalidated = "transcript-invalidated";
+        public const string FilePreview = "file-preview";
 
         /// <summary>Hot streaming text for the active assistant message.</summary>
         public const string StreamDelta = "stream-delta";

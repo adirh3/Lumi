@@ -2360,6 +2360,37 @@ internal static class RemoteProjector
     private static bool IsAnnouncedFile(ChatMessage message) =>
         string.Equals(message.ToolName, "announce_file", StringComparison.OrdinalIgnoreCase);
 
+    internal static RemoteAttachment? AnnouncedFile(ChatMessage message, bool previewOnly = false)
+    {
+        if (!IsAnnouncedFile(message))
+            return null;
+
+        try
+        {
+            using var arguments = JsonDocument.Parse(message.Content);
+            var root = arguments.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || previewOnly && (!root.TryGetProperty("preview", out var preview) || preview.ValueKind != JsonValueKind.True)
+                || !root.TryGetProperty("filePath", out var file) || file.ValueKind != JsonValueKind.String
+                || file.GetString() is not { } path || string.IsNullOrWhiteSpace(path))
+                return null;
+
+            // A download is authorized by chat/message, never by a client-supplied path.
+            return new RemoteAttachment
+            {
+                FileName = SafeFileName(path),
+                Extension = SafeExtension(path),
+                MessageId = message.Id,
+                SizeText = SizeOf(path)
+            };
+        }
+        catch (JsonException)
+        {
+            // In-progress tools can still have incomplete arguments.
+            return null;
+        }
+    }
+
     private static void AppendToolLike(
         RemoteTranscriptTurn turn,
         ChatMessage message,
@@ -2424,33 +2455,17 @@ internal static class RemoteProjector
         // announce_file is how Lumi hands the user a produced file. The desktop turns it into an
         // attachment chip; rendering it as a raw tool card (which is what falling through to the
         // group below did) buries the deliverable inside collapsed JSON.
-        if (string.Equals(message.ToolName, "announce_file", StringComparison.OrdinalIgnoreCase))
+        if (AnnouncedFile(message) is { } announced)
         {
-            var path = ExtractJsonField(message.Content, "filePath");
-            if (!string.IsNullOrWhiteSpace(path))
+            toolGroup = null;
+            turn.Items.Add(new RemoteTranscriptItem
             {
-                toolGroup = null;
-                turn.Items.Add(new RemoteTranscriptItem
-                {
-                    Id = message.Id.ToString("N"),
-                    Kind = RemoteProtocol.ItemKinds.File,
-                    Timestamp = message.Timestamp,
-                    Attachments =
-                    [
-                        new RemoteAttachment
-                        {
-                            // The phone downloads through the authenticated chat/message route; the
-                            // desktop's absolute filesystem path is neither useful nor disclosed.
-                            Path = "",
-                            FileName = SafeFileName(path!),
-                            Extension = SafeExtension(path!),
-                            MessageId = message.Id,
-                            SizeText = SizeOf(path!)
-                        }
-                    ]
-                });
-                return;
-            }
+                Id = message.Id.ToString("N"),
+                Kind = RemoteProtocol.ItemKinds.File,
+                Timestamp = message.Timestamp,
+                Attachments = [announced]
+            });
+            return;
         }
 
         if (message.ToolName is { Length: > 0 } toolName && TerminalTools.Contains(toolName))

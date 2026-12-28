@@ -25,7 +25,7 @@ internal sealed class AndroidHtmlPreview(string path, string fileName) : NativeC
         return new AndroidViewControlHandle(container);
     }
 
-    private sealed class PreviewContainer(AndroidContext context) : FrameLayout(context)
+    internal sealed class PreviewContainer(AndroidContext context) : FrameLayout(context)
     {
         private CancellationTokenSource? _loadLifetime = new();
 

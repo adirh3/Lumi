@@ -1281,4 +1281,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} actions attendent votre approbation</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Tout autoriser ({0})</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>Effacer la recherche</value></data>
+  <data name="FileReader" xml:space="preserve"><value>Lecture</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>Original</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>Structure</value></data>
+  <data name="FileSource" xml:space="preserve"><value>Source</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>Zoom avant</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>Zoom arrière</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>Demander à Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>Demander à Lumi de convertir en PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>Convertis « {0} » en PDF sur mon ordinateur et partage le PDF ici. Conserve l’original.</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>Ce document est protégé. Ouvrez-le dans son application.</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>Le document est trop volumineux pour un aperçu sur cet appareil. Ouvrez-le dans une autre application.</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>Ouvrir une copie sur cet ordinateur</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>Certains fichiers liés ne sont pas disponibles. Seuls les fichiers partagés dans cette discussion peuvent s’afficher ici.</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>La sélection est trop grande. Sélectionnez moins de texte ou moins de cellules.</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>Impossible d’afficher cette page. Ouvrez le PDF dans une autre application.</value></data>
 </root>

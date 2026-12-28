@@ -1281,4 +1281,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} действий ожидают вашего одобрения</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Одобрить все {0}</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>Сбросить поиск</value></data>
+  <data name="FileReader" xml:space="preserve"><value>Чтение</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>Оригинал</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>Структура</value></data>
+  <data name="FileSource" xml:space="preserve"><value>Исходный код</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>Увеличить</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>Уменьшить</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>Спросить Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>Попросить Lumi преобразовать в PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>Преобразуй «{0}» в PDF на моём компьютере и отправь PDF сюда. Сохрани оригинал.</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>Документ защищён. Откройте его в соответствующем приложении.</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>Документ слишком велик для просмотра на этом устройстве. Откройте его в другом приложении.</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>Открыть копию на этом компьютере</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>Некоторые связанные файлы недоступны. Здесь можно показать только файлы, которыми поделились в этом чате.</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>Выделен слишком большой фрагмент. Выберите меньше текста или ячеек.</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>Не удалось показать эту страницу. Откройте PDF в другом приложении.</value></data>
 </root>

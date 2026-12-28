@@ -521,6 +521,21 @@ public sealed class RemoteActivityDetails
     public RemoteFileDiff? Diff { get; set; }
 }
 
+/// <summary>One live request to show a deliverable. Never part of a saved transcript or a replay.</summary>
+public sealed record RemoteFilePreviewRequest(Guid ChatId, RemoteAttachment File);
+
+/// <summary>Only resources named by a shared document and separately shared in its chat.</summary>
+public sealed class RemoteFileAssets
+{
+    public const int MaxCount = 16;
+    public const int MaxBytes = 4 * 1024 * 1024;
+    public const int MaxJsonBytes = 6 * 1024 * 1024;
+    public Dictionary<string, byte[]> Items { get; set; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsIncomplete { get; set; }
+}
+
 public sealed class RemoteAttachment
 {
     public string Path { get; set; } = "";

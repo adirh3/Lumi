@@ -14,6 +14,7 @@ const useWorkerByDefault = hasWorker && isAndroid;
 // knows its pointer type, so don't download the other runtime on first install.
 const needsPointerHint = hasWorker && !isAndroid && /X11; Linux/.test(userAgent);
 const lazyAssets = new Map(self.lumiAssets.filter(asset => asset.url.startsWith('render-worker/')
+    || asset.url.startsWith('documents/')
     || asset.url.startsWith('fonts/scripts/')
     || ((useWorkerByDefault || needsPointerHint) && asset.url.startsWith('_framework/')))
     .map(asset => [new URL(asset.url, appUrl).href, asset.hash]));
@@ -56,7 +57,7 @@ self.addEventListener('install', event => {
     const updating = self.registration.active != null;
     const precacheWorker = updating && useWorkerByDefault;
     const assets = self.lumiAssets.filter(asset => {
-        if (asset.url.startsWith('fonts/scripts/'))
+        if (asset.url.startsWith('fonts/scripts/') || asset.url.startsWith('documents/'))
             return false;
         if (asset.url.startsWith('render-worker/'))
             return precacheWorker || (useWorkerByDefault && asset.url.endsWith('/renderWorkerRuntime.js'));
@@ -86,7 +87,9 @@ let preparing;
 
 async function missingAssets(cache) {
     const present = new Set((await cache.keys()).map(request => request.url));
-    return self.lumiAssets.filter(asset => !present.has(new URL(asset.url, appUrl).href));
+    // The document engines are optional, integrity-checked on first use, not part of a
+    // working offline shell. Don't download them with a new install or a cache repair.
+    return self.lumiAssets.filter(asset => !asset.url.startsWith('documents/') && !present.has(new URL(asset.url, appUrl).href));
 }
 
 async function prepareOffline(renderer, language) {

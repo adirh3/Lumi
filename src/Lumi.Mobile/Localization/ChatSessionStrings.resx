@@ -645,6 +645,7 @@
   <data name="PdfPagesOne" xml:space="preserve"><value>{0} page</value></data>
   <data name="PdfPagesMany" xml:space="preserve"><value>{0} pages</value></data>
   <data name="PdfPageOf" xml:space="preserve"><value>Page {0} of {1}</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>This page couldn’t be shown. Open the PDF in another app.</value></data>
   <data name="FilePreviewPagesLimited" xml:space="preserve"><value>Showing the first {0} pages. Open the file in another app to see the rest.</value></data>
   <data name="FilePreviewRowsLimited" xml:space="preserve"><value>Showing the first {0} rows. Open the file in another app to see the rest.</value></data>
   <data name="FilePreviewTruncated" xml:space="preserve"><value>Showing the beginning of this file. Open it in another app to see all of it.</value></data>
@@ -1281,4 +1282,18 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} actions are waiting for your approval</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Allow all {0}</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>Clear search</value></data>
+  <data name="FileReader" xml:space="preserve"><value>Reader</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>Original</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>Outline</value></data>
+  <data name="FileSource" xml:space="preserve"><value>Source</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>Zoom in</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>Zoom out</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>Ask Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>Ask Lumi to convert to PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>Convert “{0}” to a PDF on my computer and share the PDF here. Keep the original.</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>This document is protected. Open it in its own app.</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>This document is too large to preview on this device. Open it in another app.</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>Open a copy on this computer</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>Some linked files aren’t available. Only files shared in this chat can appear here.</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>This selection is too large. Select less text or fewer cells.</value></data>
 </root>

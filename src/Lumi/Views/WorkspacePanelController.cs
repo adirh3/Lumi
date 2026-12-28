@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -993,40 +992,32 @@ internal sealed class WorkspacePanelController : IDisposable
         }, DispatcherPriority.Loaded);
     }
 
-    private async Task ShowFilePreviewAsync(string filePath, string? error = null)
+    private Task ShowFilePreviewAsync(string filePath)
     {
-        // HTML previews render in the browser page, where scripts and styles work.
-        if (error is null && OperatingSystem.IsWindows() && FilePreviewContent.IsHtmlFile(filePath)
-            && File.Exists(filePath) && _vm.CurrentChat is { } chat)
+        var chat = _vm.CurrentChat;
+        return FilePreviewView.PresentAsync(filePath, chat is null ? null : async () =>
         {
             var browserService = _vm.GetOrCreateBrowserService(chat.Id);
             _vm.HasUsedBrowser = true;
-            try
-            {
-                if (await ShowBrowserAsync(chat.Id))
-                    await browserService.NavigateAsync(new Uri(Path.GetFullPath(filePath)).AbsoluteUri);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                                       or InvalidOperationException or COMException
-#if WINDOWS
-                                       or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException
-#endif
-                                       )
-            {
-                if (!_isDisposed && _vm.CurrentChat?.Id == chat.Id && _page == WorkspacePage.Browser)
-                {
-                    _vm.PreviewFilePath = filePath;
-                    _vm.IsFilePreviewOpen = true;
-                    // The preview replaces the browser that failed; Back must not return to it.
-                    var fallback = ShowFilePreviewAsync(filePath, ex.Message);
-                    _history.Remove(WorkspacePage.Browser);
-                    await fallback;
-                }
-            }
+            if (await ShowBrowserAsync(chat.Id))
+                await browserService.NavigateAsync(new Uri(Path.GetFullPath(filePath)).AbsoluteUri);
+        }, failure =>
+        {
+            if (failure is null)
+                return ShowFilePageAsync(filePath, null);
+            if (_isDisposed || _vm.CurrentChat?.Id != chat?.Id || _page != WorkspacePage.Browser)
+                return Task.CompletedTask;
+            _vm.PreviewFilePath = filePath;
+            _vm.IsFilePreviewOpen = true;
+            // Back must not return to the browser that failed.
+            var fallback = ShowFilePageAsync(filePath, failure);
+            _history.Remove(WorkspacePage.Browser);
+            return fallback;
+        });
+    }
 
-            return;
-        }
-
+    private async Task ShowFilePageAsync(string filePath, string? error)
+    {
         _fileView ??= new FilePreviewView();
         var alreadyShown = IsOpen && _page == WorkspacePage.FilePreview;
         _filePath = filePath;

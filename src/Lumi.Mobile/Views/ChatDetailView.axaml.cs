@@ -2608,7 +2608,7 @@ public partial class ChatDetailView : UserControl
     {
         try
         {
-            await CopyMessageTextAsync(answer.SelectionText);
+            await CopyMessageTextAsync(this, answer.SelectionText);
         }
         catch (Exception ex)
         {
@@ -2641,7 +2641,7 @@ public partial class ChatDetailView : UserControl
     {
         try
         {
-            await CopyMessageTextAsync(text);
+            await CopyMessageTextAsync(this, text);
         }
         catch (Exception ex)
         {
@@ -2651,9 +2651,9 @@ public partial class ChatDetailView : UserControl
         }
     }
 
-    private async Task CopyMessageTextAsync(string text)
+    internal static async Task CopyMessageTextAsync(Control source, string text)
     {
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard
+        var clipboard = TopLevel.GetTopLevel(source)?.Clipboard
             ?? throw new InvalidOperationException(Strings.Get("CopyMessageFailed"));
         var data = new DataTransfer();
         data.Add(DataTransferItem.CreateText(text));
@@ -2668,7 +2668,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.CloseMessageActionsCommand.Execute(null);
         try
         {
-            await CopyMessageTextAsync(text);
+            await CopyMessageTextAsync(this, text);
         }
         catch (Exception ex)
         {
@@ -2806,6 +2806,35 @@ public partial class ChatDetailView : UserControl
 
         e.Handled = true;
         shell.Chat.OpenAttachmentPreview(file,
-            (chip.FindAncestorOfType<ItemsControl>()?.ItemsSource as IEnumerable<FileChipViewModel>)?.Select(static item => item.File));
+            (chip.FindAncestorOfType<ItemsControl>()?.ItemsSource as IEnumerable<FileChipViewModel>)?.Select(static item => item.File),
+            shell.IsDesktopHub ? (images, index) => OpenDesktopGallery(chip, shell, images, index) : null);
+    }
+
+    // Strata's desktop gallery asks for the current picture on navigation. Supplying bytes rather
+    // than paths also keeps "Show in folder" and "Copy path" off files that live on another PC.
+    private static bool OpenDesktopGallery(Control owner, MobileShellViewModel shell,
+        IReadOnlyList<RemoteAttachment> images, int index)
+    {
+        var chatId = shell.Chat.ChatId;
+        var frames = images.Select((image, i) => new MarkdownImageFrameInfo(
+            new MarkdownImageSource($"{image.MessageId:N}:{i}", image.FileName, null, null), image.FileName, null)).ToArray();
+        return MarkdownImageViewer.Open(owner, frames, index, InteractiveLabels.ForLanguage(Strings.Language),
+            host: null, async (source, token) =>
+            {
+                var picture = images[Array.FindIndex(frames, frame => frame.Source == source)];
+                var download = await shell.DownloadPreviewFileAsync(chatId, picture, token);
+                if (download.Path is not { } path)
+                    throw new IOException(download.Error);
+                try
+                {
+                    if (new FileInfo(path).Length > RemoteProtocol.MaxMarkdownImageBytes)
+                        throw new InvalidDataException(Strings.Get("ProducedFileTooLarge"));
+                    return await File.ReadAllBytesAsync(path, token);
+                }
+                finally
+                {
+                    FilePreviewViewModel.DeleteQuietly(path);
+                }
+            }) is not null;
     }
 }

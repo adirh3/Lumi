@@ -2120,14 +2120,26 @@ text; in the web app and native Android app, HTML renders as an interactive page
 sandbox isolated from Lumi and its pairing credentials; code is highlighted (very long files as
 plain text); text wraps; and a long press selects text in Markdown, code and text files as in
 Lumi's answers, where **Select all** then **Copy** takes the whole file;
-CSV and TSV files are read by the desktop's own rules and become a table whose header stays in place while numbers
-line up on the right; and on Android a
-PDF shows its pages, each drawn only while it is near the screen. In the web app, audio and video
-the browser can play get a player in the pane (inline on an iPhone), so a recording or a clip plays
-without being saved first. A file the phone can't draw or play (an Office document, an archive,
-media in the Android app or in a format the browser lacks) says so and offers another app without
-being downloaded first. If the browser can't decode a recording after all, the pane says so and
-offers another app instead.
+CSV and TSV files use the desktop's parsing rules, with a fixed header and right-aligned numbers.
+PDF pages are drawn as they approach the screen, both on Android and in the web app. Recordings and
+videos play in the pane if the device supports their codecs. SVG drawings switch to **Source**,
+JSON and XML to a collapsible **Outline**, and a ZIP opens as folders and file sizes without
+extracting anything. TIFF, HEIC and AVIF pictures depend on the available decoder.
+
+**Word, Excel and PowerPoint.** Open a `.docx`, `.xlsx` or `.pptx` to read it without Office
+or a third-party upload. The original stays on the computer. The viewer is read-only: fonts and
+complex layouts can differ, and Excel shows saved results without recalculating formulas. On a
+narrow screen switch Word documents and slides to **Reader** for reflowed text, then **Original**
+for the page layout. Reader is a text extraction, not a reproduction of the document. It can
+include speaker notes and review comments. Select text or cells to copy them, **Ask Lumi**, or
+**Comment**. If a selection is too large, Lumi asks you to select less rather than quoting
+only part of it. A question or comment goes into this chat's draft, not straight to the model.
+Tap the draft's quote or the file icon beside a comment to reopen its file.
+
+Documents over the mobile viewer's 24 MiB limit, protected or complex documents and unsupported
+formats can still be opened in another app or saved within the file transfer limit. For a document
+such as an older `.doc`, **Ask Lumi to convert to PDF** prepares an editable request. Nothing
+is converted until you send it. A known unsupported type isn't fetched just to show its actions.
 On a phone the preview covers the chat and Back returns to it. Where two panes fit (the
 Galaxy Z Fold7's unfolded screen, a tablet) the chat moves into the chat list's place and the
 file opens beside it, the two meeting at the fold or either side of a hinge; the composer stays
@@ -2140,6 +2152,17 @@ that file type. Some browsers disallow sharing HTML; use **Download** there. HTM
 the complete file rather than a truncated source listing. Long text, code and Markdown are built
 a part at a time as they near the screen, so even a long report opens at once; a very long file shows its beginning
 (100,000 characters, 2,000 rows or 200 pages) and says so.
+
+**On another desktop in Devices**, previews use the same desktop viewer as local files, including
+the interactive CSV table, image gallery and any Windows preview handlers installed on the computer
+you're using. HTML runs in a separate browser on Windows, not in the other PC's signed-in session.
+Share referenced pictures, styles and scripts in the chat as well; sharing a report doesn't grant
+access to its folder. If a linked file is missing, share it and select **Refresh** to read the
+report again from the other computer. For a report uploaded from a phone, attach its linked
+files to the same message and give each a unique name. **Open a copy**
+and **Save** work on this computer, never on the remote original. The transfer limit is 256 MiB
+between current desktops and 64 MiB on phones and older hosts; attached images have a separate
+20 MiB limit.
 
 Preview every popup without pairing, network calls or real chat data:
 
@@ -2162,9 +2185,9 @@ The device selector includes the Fold7's cover (412×960 dp), its unfolded scree
 and a larger display size (984×1092 and 750×832 dp), book and tabletop postures, and a large
 landscape tablet; the readout shows how many panes the layout uses.
 Open the fixture chat's **Plan** to try a local image and diagram in the production full-screen
-viewers without pairing or downloading anything. Its answers also made an image, a report, a
-source file, a PDF, a CSV table and a Word document: tap one, or start with one open with
-`--open-file`, to judge the file preview at every size:
+viewers without pairing or downloading anything. Try the CSV table, Markdown, source code or
+`Notes.zip` in the simulator. The Android app also has sample Word, Excel and PowerPoint files,
+a PDF, an SVG drawing and a short recording. Tap a file, or start with one open:
 
 ```powershell
 dotnet run --project src\Lumi.Mobile.Desktop\Lumi.Mobile.Desktop.csproj -- --design-preview --open-file fold-layout-metrics.csv

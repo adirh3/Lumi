@@ -1281,4 +1281,19 @@
   <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} ações estão esperando sua aprovação</value></data>
   <data name="Approval_AllowAll" xml:space="preserve"><value>Permitir todas as {0}</value></data>
   <data name="Library_ClearSearch" xml:space="preserve"><value>Limpar busca</value></data>
+  <data name="FileReader" xml:space="preserve"><value>Leitura</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>Original</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>Estrutura</value></data>
+  <data name="FileSource" xml:space="preserve"><value>Código</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>Ampliar</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>Reduzir</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>Perguntar à Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>Pedir à Lumi para converter em PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>Converta “{0}” em PDF no meu computador e compartilhe o PDF aqui. Mantenha o original.</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>Este documento está protegido. Abra-o no aplicativo correspondente.</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>Este documento é grande demais para visualizar neste dispositivo. Abra-o em outro aplicativo.</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>Abrir uma cópia neste computador</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>Alguns arquivos vinculados não estão disponíveis. Só arquivos compartilhados nesta conversa podem aparecer aqui.</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>A seleção é muito grande. Selecione menos texto ou menos células.</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>Não foi possível exibir esta página. Abra o PDF em outro app.</value></data>
 </root>

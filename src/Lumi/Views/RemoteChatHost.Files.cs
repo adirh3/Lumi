@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Styling;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -8,6 +9,8 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Lumi.Mobile.ViewModels;
 using Lumi.Services;
+using Lumi.Services.Remote;
+using Lumi.ViewModels;
 using StrataTheme.Controls;
 
 namespace Lumi.Views;
@@ -18,6 +21,66 @@ namespace Lumi.Views;
 /// </summary>
 public partial class RemoteChatHost
 {
+    private Control CreateFilePreview(FilePreviewViewModel file)
+    {
+        var path = file.LocalPath ?? throw new InvalidOperationException("The download is not ready.");
+        var shell = (MobileShellViewModel)DataContext!;
+        var resources = new PreviewResources(token => shell.ReadPreviewAssetsAsync(file, token));
+        var view = new FilePreviewView { PrepareMarkdown = resources.PrepareMarkdownAsync };
+        view.DetachedFromVisualTree += (_, _) => resources.Dispose();
+        view.Loaded += async (_, _) =>
+        {
+            if (file.IsClosed)
+                return;
+            await FilePreviewView.PresentAsync(path, () => ShowHtmlAsync(view, file, path, resources), error =>
+            {
+                if (file.IsClosed || !view.IsAttachedToVisualTree())
+                    return Task.CompletedTask;
+                if (error is null)
+                    return view.ShowFileAsync(path);
+                view.ShowUnavailable(path, error);
+                return Task.CompletedTask;
+            });
+        };
+        return view;
+    }
+
+    private async Task ShowHtmlAsync(FilePreviewView view, FilePreviewViewModel file, string path, PreviewResources resources)
+    {
+        if (TopLevel.GetTopLevel(this)?.DataContext is not MainViewModel main)
+            throw new InvalidOperationException("There is no desktop window for the preview.");
+
+        string isolatedPath;
+        try
+        {
+            isolatedPath = await resources.PrepareHtmlAsync(path);
+        }
+        catch (OperationCanceledException) when (file.IsClosed || !view.IsAttachedToVisualTree())
+        {
+            return;
+        }
+        if (file.IsClosed || !view.IsAttachedToVisualTree())
+            return;
+
+        // Never navigate a signed-in chat browser to a file from a different computer.
+        var browserView = new BrowserView { ShowBrowserChrome = false };
+        var browser = new BrowserService(Path.Combine(DataStore.AppDirectory, "preview-browser-data"));
+        browserView.DetachedFromVisualTree += async (_, _) =>
+        {
+            browserView.ClearBrowserService();
+            await browser.DisposeAsync();
+        };
+        view.ShowBrowser(browserView);
+        browser.SetTheme(ActualThemeVariant == ThemeVariant.Dark);
+        browserView.SetBrowserService(browser, main.DataStore);
+        await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
+        if (file.IsClosed || !browserView.IsAttachedToVisualTree())
+            return;
+        browserView.RefreshBounds();
+        browserView.ShowCurrentController();
+        await browser.NavigateAsync(new Uri(isolatedPath).AbsoluteUri);
+    }
+
     private void TakeFiles()
     {
         AddHandler(DragDrop.DragEnterEvent, OnDragOver);

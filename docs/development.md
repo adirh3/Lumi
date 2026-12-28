@@ -1658,6 +1658,27 @@ the same app under its own package, label, data and pairing, so a build under
 test installs beside the everyday Lumi app and pairs with a Debug desktop
 without replacing or reconnecting it.
 
+#### File previews
+
+The Android and web heads need Node.js 22.13+ and npm at build time. `build/DocumentPreview.targets`
+restores the locked packages in `tools/DocumentPreview` under the head's intermediate directory,
+without running install scripts. Both heads use `viewer.mjs` and the same read-only OOXML modules;
+only the web head ships PDF.js. The PWA's `documents/` assets are integrity-checked on first use,
+not precached at install or during cache repair, and are shared by the two renderers. The Office
+worker needs a real origin. Serve document modules with `Cross-Origin-Embedder-Policy: require-corp`
+so the isolated Android Chromium shell can start their workers rather than parsing PDFs on the UI
+thread. Don't put the viewer in the opaque HTML attachment sandbox or relax that
+sandbox. Android serves only the viewer assets and the one file through a WebView request handler.
+The PWA passes bytes to the packaged renderer; neither supplies a device credential or a file URL.
+`FilePreviewViewModel` owns the copy, `PdfPreviewViewModel` the visible PDF pages, and the mobile
+chat the drafts made from selections. An opened document is not sent to a model.
+
+The simulator's `--design-preview --open-file Notes.zip` exercises the outline. Use the Android
+fixture below with `Budget.xlsx`, `Trip.pptx`, `Lumi-1.0-release-notes.docx`, `Sketch.svg` or
+`Recording.wav` for native hosts. On a paired PWA, check the actual file chips, Reader and Original,
+switching sheets, quoting a cell without sending, returning through its draft comment, and a PDF
+long enough that earlier pages leave the screen.
+
 For the Android HTML preview's native lifetime check, build a standalone emulator
 APK with `-r android-x64 -p:LumiPreview=true -p:EmbedAssembliesIntoApk=true` and open
 the existing synthetic fixture:
@@ -1741,6 +1762,19 @@ keeps following the list while it is hidden, for the count on the rail (`Follows
 What has no counterpart yet: the Library, the Workspace's overview with its agents and sources, the transcript
 rail, and actions that need a new remote command, such as Fork, Share and Archive.
 `AnotherComputersChatLiesWhereTheWindowsOwnDoes` holds the two layouts to the same places.
+
+`RemoteChatHost` supplies the desktop file presenter to this pane. Once the file downloads,
+`FilePreviewView.PresentAsync` makes the same choice as in `WorkspacePanelController`, and the same
+`FilePreviewView` loads the content. Don't add desktop format cases to the phone. An HTML file gets
+an isolated browser and a sandboxed document; the live browser is not involved. `file-preview-v1`
+allows paired computers to request the desktop transfer budget and, on demand, up to 16 relative
+resources (4 MiB total) through `/lumi/file?…&assets=1`. The server matches references in the
+first 100,000 characters against files already shared in the chat, not a directory listing.
+For a mobile upload, only uniquely named uploads from the same message can supply resources.
+`RemoteFileAssets.IsIncomplete` tells the viewer when some are unavailable. HTML after that
+prefix still streams into the sandboxed document. The ephemeral `file-preview`
+event carries a file identity on completion of a live `announce_file` with `preview: true`, only to
+desktop windows showing that chat's latest exchange. It never rides along on replay or reconnect.
 
 Switching never shows a computer half there. The picker closes and the title names the computer at once; its
 view is built behind what the window shows, which stays until that computer's chats have come in, for 700 ms

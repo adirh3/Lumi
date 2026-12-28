@@ -33,6 +33,7 @@ public sealed partial class PendingCommentViewModel : ObservableObject, IComment
         Comment.Quote, isSelection: true, Remote.Protocol.QuotePreview.CommentLength);
 
     public bool IsBrowserComment => Comment.BrowserSelectionId is not null;
+    public string? FileSourceLabel => _chat.FileSourceLabel(Comment);
 
     /// <summary>What the user wrote; empty when the comment only points at its words.</summary>
     [ObservableProperty]
@@ -291,7 +292,7 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
     [RelayCommand]
     private void JumpToPendingReplySource()
     {
-        if (PendingReply is { } reply)
+        if (PendingReply is { } reply && !ReturnToPreview(reply.MessageId, reply.Quote))
             MessageRequested?.Invoke(reply.MessageId);
     }
 
@@ -370,9 +371,13 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
         if (request is null || ReplyTarget(request.DataContext) is not { } target)
             return;
 
-        var quote = request.Text.Trim();
+        BeginComment(target.MessageId, target.Author, request.Text.Trim());
+    }
+
+    private void BeginComment(Guid messageId, string? author, string quote)
+    {
         // The same words again open their comment rather than a second one.
-        if (PendingComments.FirstOrDefault(item => item.Comment.MessageId == target.MessageId
+        if (PendingComments.FirstOrDefault(item => item.Comment.MessageId == messageId
                                                    && string.Equals(item.Comment.Quote, quote, StringComparison.Ordinal))
             is { } existing)
         {
@@ -381,7 +386,7 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
         }
 
         OpenCommentEditor(new CommentEditorViewModel(
-            new RemoteMessageComment { MessageId = target.MessageId, Quote = quote, Author = target.Author }, existing: null));
+            new RemoteMessageComment { MessageId = messageId, Quote = quote, Author = author }, existing: null));
     }
 
     /// <summary>A pending comment opens in the sheet: from the list, or from its marked words in the answer.</summary>
@@ -458,6 +463,8 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
 
     internal void ShowCommentSource(PendingCommentViewModel comment)
     {
+        if (ReturnToPreview(comment.Comment.MessageId, comment.Comment.Quote))
+            return;
         if (comment.Comment.MessageId != Guid.Empty)
             MessageRequested?.Invoke(comment.Comment.MessageId);
         else if (LiveBrowser is null)
@@ -608,9 +615,9 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
     // ── With the draft ───────────────────────────────
 
     /// <summary>What a draft quotes: the answer it replies to and its comments, as copies the composer no longer changes.</summary>
-    private sealed record MessageQuotes(RemoteMessageReply? Reply, RemoteMessageComment[] Comments)
+    private sealed record MessageQuotes(RemoteMessageReply? Reply, RemoteMessageComment[] Comments, FileSelection[] Files)
     {
-        public static MessageQuotes None { get; } = new(null, []);
+        public static MessageQuotes None { get; } = new(null, [], []);
 
         public bool IsEmpty => Reply is null && Comments.Length == 0;
 
@@ -627,7 +634,8 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
             draft.Reply ?? returned.Reply,
             [.. returned.Comments.Concat(draft.Comments)
                 .DistinctBy(comment => (comment.MessageId, comment.BrowserSelectionId, comment.Quote))
-                .Take(RemoteProtocol.MobileCommentCountLimit)]);
+                .Take(RemoteProtocol.MobileCommentCountLimit)],
+            [.. draft.Files.Concat(returned.Files).DistinctBy(source => (source.File.MessageId, source.Quote))]);
 
         /// <summary>
         /// What is left once the PC turns out to have taken a send it was thought to have missed: the reply and comments
@@ -635,7 +643,8 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
         /// </summary>
         public MessageQuotes Without(MessageQuotes sent) => new(
             Reply is not null && SameReply(Reply, sent.Reply) ? null : Reply,
-            [.. Comments.Where(comment => !sent.Comments.Any(taken => SameComment(comment, taken)))]);
+            [.. Comments.Where(comment => !sent.Comments.Any(taken => SameComment(comment, taken)))],
+            Files);
 
         private static bool SameReply(RemoteMessageReply? first, RemoteMessageReply? second) =>
             first is null || second is null
@@ -652,10 +661,12 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
 
     private MessageQuotes CaptureQuotes() => new(
         PendingReply is { } reply ? Copy(reply) : null,
-        [.. PendingComments.Select(comment => Copy(comment.Comment))]);
+        [.. PendingComments.Select(comment => Copy(comment.Comment))],
+        _fileSelections.Length == 0 ? [] : [.. _fileSelections.Where(IsQuoted)]);
 
     private void RestoreQuotes(MessageQuotes quotes)
     {
+        _fileSelections = quotes.Files;
         PendingReply = quotes.Reply is { } reply ? Copy(reply) : null;
         PendingComments.Clear();
         foreach (var comment in quotes.Comments)
@@ -669,6 +680,7 @@ public sealed partial class MobileChatViewModel : IReplyDraft, ICommentDrafts
         IsCommentsSheetOpen = false;
         PendingReply = null;
         PendingComments.Clear();
+        _fileSelections = [];
     }
 
     private static RemoteMessageReply Copy(RemoteMessageReply reply) => new()
