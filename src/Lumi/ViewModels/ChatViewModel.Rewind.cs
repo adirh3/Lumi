@@ -198,6 +198,108 @@ public partial class ChatViewModel : IMessageEdit
         return PendingTurnRecoveryAnalyzer.SelectEditTruncationTarget(events, userMessagesBefore)?.Id.ToString();
     }
 
+    /// <summary>How long an edit of a stopped message waits for its session to settle before keeping the edit unsent.</summary>
+    private static readonly TimeSpan StoppedTurnSettleBudget = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Each chat's newest message sent to start a turn, while its turn can still be found in the session by the ID
+    /// the message carries. Kept apart from the chat's runtime state, which leaving an idle chat releases, so an
+    /// edit after Stop still finds the turn once the person comes back. UI-thread only.
+    /// </summary>
+    private readonly Dictionary<Guid, SentTurn> _sentTurns = new();
+
+    /// <summary>Starts tracking <paramref name="message"/>'s turn in <paramref name="chat"/>; with none, a turn its edit can't find by an ID.</summary>
+    private void TrackSentTurn(Chat chat, ChatMessage? message)
+    {
+        if (message is null)
+            _sentTurns.Remove(chat.Id);
+        else
+            _sentTurns[chat.Id] = new SentTurn(message.Id, chat.RuntimeSessionId);
+    }
+
+    /// <summary>
+    /// Notes that the chat's newest message goes to Copilot in <paramref name="session"/>: from here the session may
+    /// record it. A message that goes without its ID can't be found by it, so its turn is no longer tracked.
+    /// </summary>
+    private void NoteHandOff(Chat chat, IAgentSession session, string? clientTurnId)
+    {
+        if (!_sentTurns.TryGetValue(chat.Id, out var turn))
+            return;
+        if (string.Equals(turn.ClientTurnId, clientTurnId, StringComparison.Ordinal))
+            turn.HandOff(session.SessionId);
+        else
+            _sentTurns.Remove(chat.Id);
+    }
+
+    /// <summary>
+    /// Settles an edit of the message whose turn Stop interrupted, before the chat cuts anything. Its turn is
+    /// found by the ID the message carried (<see cref="SentTurn"/>), not by counting turns, which a stopped
+    /// turn or a session rebuilt from a replayed transcript throws off: a message Lumi never handed to Copilot
+    /// isn't in the session, and one it handed off is rewound by its own event once the session settles. The
+    /// edit goes to the same session, so the session is resumed first either way. Null when the edit isn't of
+    /// that message, or the chat's session is no longer the one the turn started in (one set up in its place
+    /// holds none of the chat's earlier turns), or it runs on an agent that doesn't rewind: the edit then goes back
+    /// as any other does.
+    /// </summary>
+    private async Task<(StoppedTurnRewind Outcome, RewindFilesOutcome? Files)?> SettleStoppedTurnEditAsync(
+        Chat chat, ChatMessage message, string? model, RewindFilesPreview? restoreFiles, CancellationToken ct)
+    {
+        if (!_sentTurns.TryGetValue(chat.Id, out var turn)
+            || !turn.IsStopped
+            || turn.MessageId != message.Id
+            || turn.SessionId is not { } sessionId
+            || !string.Equals(sessionId, chat.RuntimeSessionId, StringComparison.Ordinal)
+            || !CapabilitiesFor(chat).CanRewind
+            || !EditResumesSession(chat, model))
+        {
+            return null;
+        }
+
+        try
+        {
+            if (await GetOrResumeSessionAsync(chat, ct) is not { } session
+                || !string.Equals(session.SessionId, sessionId, StringComparison.Ordinal))
+            {
+                return (StoppedTurnRewind.Unconfirmed, null);
+            }
+            if (!turn.IsHandedOff)
+                return (StoppedTurnRewind.Unrecorded, null);
+
+            var (confirmed, eventId) = await session.FindRecordedTurnAsync(turn.ClientTurnId, StoppedTurnSettleBudget, ct);
+            if (!confirmed)
+                return (StoppedTurnRewind.Unconfirmed, null);
+            if (eventId is null)
+                return (StoppedTurnRewind.Unrecorded, null);
+            // The edit cuts the chat to match the rewound session, which it does only in the chat on screen.
+            if (CurrentChat?.Id != chat.Id)
+                return (StoppedTurnRewind.Unconfirmed, null);
+
+            // Once asked, the rewind runs to its answer: whether it happened decides what the chat keeps. Copilot may cut
+            // the history and lose its answer, so a failed request is settled by what the session still records.
+            var rewind = await session.RewindStoppedTurnAsync(
+                eventId, turn.ClientTurnId, restoreFiles, OwningSessionAsync, StoppedTurnSettleBudget);
+            return rewind.HistoryRewound
+                ? (StoppedTurnRewind.Rewound, rewind.Files)
+                : (StoppedTurnRewind.Unconfirmed, null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning("[Rewind] Could not confirm the stopped turn an edit replaces: {0}", ex.Message);
+            return (StoppedTurnRewind.Unconfirmed, null);
+        }
+
+        // The chat's session while it is still the one the turn started in.
+        async Task<IAgentSession?> OwningSessionAsync()
+            => await GetOrResumeSessionAsync(chat, CancellationToken.None) is { } live
+               && string.Equals(live.SessionId, sessionId, StringComparison.Ordinal)
+                ? live
+                : null;
+    }
+
     /// <summary>Shows what going back did to the files under <paramref name="message"/>, wherever it is shown.</summary>
     private void ShowFileRewind(ChatMessage message, RewindFilesOutcome outcome)
     {
@@ -208,4 +310,32 @@ public partial class ChatViewModel : IMessageEdit
                 shown.ShowFileRewind(outcome);
         }
     }
+}
+
+/// <summary>
+/// A message sent to start a turn, with the ID it carries to Copilot (<c>ClientTurnId</c>). Copilot keeps the ID on
+/// the message's <c>user.message</c> event, so an edit after Stop finds the turn by it instead of by counting turns.
+/// </summary>
+internal sealed class SentTurn(Guid messageId, string? sessionId)
+{
+    public Guid MessageId { get; } = messageId;
+
+    public string ClientTurnId { get; } = IdOf(messageId);
+
+    /// <summary>The chat's session when the turn started, and from the hand-off the session the message went to.</summary>
+    public string? SessionId { get; private set; } = sessionId;
+
+    /// <summary>True once Lumi handed the message to Copilot: from then on the session may record it.</summary>
+    public bool IsHandedOff { get; private set; }
+
+    /// <summary>True once Stop interrupted the turn.</summary>
+    public bool IsStopped { get; set; }
+
+    public void HandOff(string sessionId)
+    {
+        SessionId = sessionId;
+        IsHandedOff = true;
+    }
+
+    public static string IdOf(Guid messageId) => messageId.ToString("D");
 }
