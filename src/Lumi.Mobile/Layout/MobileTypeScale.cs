@@ -47,6 +47,8 @@ public static class MobileTypeScale
         "Font.SizeWorkAgentMeta",
         "Font.SizeWorkAgentTime",
         "Font.SizeMessage",
+        "Font.SizeMessageSender",
+        "Font.SizeMessageSenderCaption",
         "Font.SizeMessageMeta",
         "Font.SizeMessageFile",
         "Font.SizeMessageFileMeta",

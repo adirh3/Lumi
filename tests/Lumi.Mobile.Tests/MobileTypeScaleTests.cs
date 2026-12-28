@@ -101,6 +101,10 @@ public sealed class MobileTypeScaleTests
             await SettleAsync(window);
 
             var title = Named<TextBlock>(window, "HeaderTitleText").Single();
+            var sender = Named<Button>(window, "MessageSender").Single();
+            var senderLabels = sender.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible).ToArray();
+            var senderSizes = senderLabels.Select(text => text.FontSize).ToArray();
+            Assert.Equal(2, senderSizes.Length);
             var footer = window.GetVisualDescendants().OfType<StrataChatMessage>().First(message => message.DataContext is AssistantItemViewModel)
                 .GetVisualDescendants().OfType<TextBlock>().First(text => text.Name == "PART_Timestamp");
             TextBlock AnswerText() => window.GetVisualDescendants().OfType<StrataMarkdown>().First(markdown => markdown.IsEffectivelyVisible)
@@ -118,6 +122,7 @@ public sealed class MobileTypeScaleTests
             MobileTypeScale.Apply(application, size => size <= 20 ? size * 1.3 : size * 1.15);
             await SettleAsync(window);
             Assert.Equal(20.8, title.FontSize);
+            Assert.Equal(senderSizes.Select(size => Math.Round(size * 1.3, 2)), senderLabels.Select(text => text.FontSize));
             Assert.Equal(16.9, footer.FontSize);
             Assert.Equal(20.8, AnswerText().FontSize);
             Assert.Equal(25.3, application.FindResource("Font.SizeTitle"));

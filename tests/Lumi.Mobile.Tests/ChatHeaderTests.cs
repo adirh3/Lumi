@@ -161,7 +161,7 @@ public sealed class ChatHeaderTests : IDisposable
         Assert.True(chat.Header.IsContextPanelBusy);
 
         pc.Context = new() { CurrentTokens = 50, TokenLimit = 200, ConversationTokens = 50 };
-        await Until(() => chat.Header.HasContextBreakdown);
+        await Until(() => chat.Header is { HasContextBreakdown: true, IsContextPanelBusy: false });
         Assert.Equal(25, chat.Header.ContextUsagePercent);
         pc.Asked.Clear();
         await Task.Delay(100);
