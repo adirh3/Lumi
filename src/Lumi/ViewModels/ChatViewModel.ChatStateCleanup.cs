@@ -490,7 +490,7 @@ public partial class ChatViewModel
         if (CurrentChat?.Id == chatId)
             Messages.Add(new ChatMessageViewModel(message));
 
-        QueueSaveChat(chat, saveIndex: true, touchIndex: true);
+        QueueSaveChat(chat, saveIndex: true, touchIndex: message.Activity is null);
         ChatUpdated?.Invoke();
         if (message.Run is null)
             UserMessageSent?.Invoke();

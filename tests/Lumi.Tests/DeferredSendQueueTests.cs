@@ -167,6 +167,142 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Fact]
+    public async Task BackgroundInbox_MyLumiAcceptsChatInputsBehindTheUserWithoutSteering()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            await TestCopilot.Shared.ConnectAsync();
+            var chat = new Chat { Title = "Pixel", IsCompanion = true };
+            var source = new Chat { Title = "Calendar" };
+            var other = new Chat { Title = "Dinner" };
+            var store = DeferredSendHost.CreateStore(chat);
+            store.Data.Chats.AddRange([source, other]);
+            store.Data.Settings.MyLumi.Enabled = true;
+            store.Data.Settings.MyLumi.ChatId = chat.Id;
+            store.Data.Settings.SuggestFollowUps = false;
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry, static (vm, target) =>
+            {
+                vm.CurrentChat = target;
+                return Task.CompletedTask;
+            });
+            var vm = await sessions.AcquireChatAsync(chat);
+            using var jobs = new BackgroundJobService(store, registry, sessions);
+            using var rpc = new AbortRpc();
+            var host = new DeferredSendHost(vm, chat);
+            host.AttachSession(rpc, subscribe: true);
+            host.PrepareFreshTurn();
+            host.MarkRuntimeBusy();
+            vm.PromptText = "My draft";
+            Task<string> Tell(string action, Chat sender, string text) =>
+                sessions.OrchestrationService.ManageChatsAsync(action, chat.Id.ToString(), message: text, sourceChatId: sender.Id);
+
+            Assert.Contains("Queued", await Tell("send", source, "Free after seven"));
+            Assert.True(vm.QueueExternalMessage(chat, "Keep it local", "Lumi Mobile"));
+            Assert.Contains("Queued", await Tell("steer", other, "Two tables available"));
+            Assert.Contains("Queued", await Tell("queue", other, "One is outside"));
+            var follow = new BackgroundJob
+            {
+                ChatId = chat.Id, SourceChatId = source.Id, Name = "Report back",
+                TriggerType = BackgroundJobTriggerTypes.ChatEvent, ChatEventTypes = [ChatLifecycleEventTypes.Idle],
+                Prompt = Services.MyLumi.MyLumiPrompt.BuildReportBackCue(source.Title, source.Id),
+                IsEnabled = true, IsTemporary = true
+            };
+            store.Data.BackgroundJobs.Add(follow);
+            var finished = new ChatLifecycleEvent(source.Id, source.Title, ChatLifecycleEventTypes.Idle, DateTimeOffset.Now);
+            await jobs.DispatchChatEventAsync(finished).WaitAsync(TimeSpan.FromSeconds(10));
+            await jobs.DispatchChatEventAsync(finished);
+            Assert.Equal(1, follow.RunCount);
+            Assert.False(follow.IsEnabled);
+            Assert.Empty(rpc.SentMessages);
+            Assert.Equal("Keep it local", Assert.Single(vm.GetWaitingSends(chat.Id)).Content);
+            Assert.Equal("My draft", vm.PromptText);
+            host.MarkRuntimeTerminal();
+            await host.DrainAsync();
+            Assert.Contains("Keep it local", Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Keep it local" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "user" } });
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            await rpc.SecondSendReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var report = rpc.SentMessages[1].GetProperty("prompt").GetString()!;
+            Assert.Contains("Calendar", report);
+            Assert.Contains("Dinner", report);
+            Assert.Contains("Free after seven", report);
+            Assert.Contains("Two tables available", report);
+            Assert.Contains("One is outside", report);
+            Assert.Contains(follow.Prompt, report);
+            var wake = Assert.Single(chat.Messages, message => message.Activity is not null);
+            Assert.Equal([other.Id, other.Id, source.Id], wake.Activity!.AdditionalInputs!.Select(m => m.SenderChatId));
+            var details = await RemoteProjector.BuildGroupedActivityAsync(store, chat.Id, $"{wake.Id:N}-{wake.Id:N}");
+            Assert.Equal(4, details!.Tools.Count);
+            Assert.Contains("Calendar", details.Tools[^1].DisplayName);
+            Assert.DoesNotContain("Job instructions", details.Tools[^1].DisplayName);
+            Assert.Empty(chat.WaitingSends);
+            Assert.Equal("My draft", vm.PromptText);
+            sessions.Release(vm);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BackgroundInbox_OnlyResumeTakesSavedUpdatesAndAnOrdinaryReminderStaysAJob()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            await TestCopilot.Shared.ConnectAsync();
+            var path = Path.Combine(TestProfile.Root, $"chat-inbox-{Guid.NewGuid():N}.db");
+            var source = new Chat { Title = "Calendar" };
+            using (var storage = new ChatStore(path))
+            using (var host = DeferredSendHost.Create(new Chat { IsCompanion = true }, storage))
+            {
+                host.DataStore.Data.Settings.AutoSaveChats = true;
+                host.DataStore.Data.Settings.MyLumi = new() { Enabled = true, ChatId = host.Chat.Id };
+                host.Chat.Messages.Add(new() { Role = "user", Content = "Check tomorrow" });
+                Assert.True(host.ViewModel.QueueExternalMessage(host.Chat, "Free at seven",
+                    RemoteChatSender.AuthorFor(source.Title), senderChatId: source.Id));
+                await host.DataStore.SaveChatAsync(host.Chat);
+            }
+
+            using var reopened = new ChatStore(path);
+            var chat = Assert.Single(reopened.LoadChats()).Chat;
+            Assert.Equal(source.Id, Assert.Single(chat.WaitingSends).SenderChatId);
+            using var live = DeferredSendHost.Create(chat, reopened);
+            live.DataStore.Data.Settings.AutoSaveChats = true;
+            live.DataStore.Data.Settings.MyLumi = new() { Enabled = true, ChatId = chat.Id };
+            var vm = live.ViewModel;
+            await vm.LoadChatAsync(chat);
+            using var rpc = new AbortRpc();
+            live.AttachSession(rpc, subscribe: true);
+            Assert.True(vm.ShowContinuationStatus);
+            Assert.Empty(vm.QueuedSends);
+            Assert.Empty(rpc.SentMessages);
+            await vm.ResumeChatCommand.ExecuteAsync(null);
+            await rpc.SendReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains("Free at seven", Assert.Single(rpc.SentMessages).GetProperty("prompt").GetString());
+            Assert.Empty(chat.WaitingSends);
+            Assert.False(vm.ShowContinuationStatus);
+            rpc.Emit(new UserMessageEvent { Data = new UserMessageData { Content = "Free at seven" } });
+            rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "report" } });
+            rpc.Emit(new AssistantMessageEvent { Data = new AssistantMessageData
+                { MessageId = "quiet", Content = "NO_REPLY", Phase = "final_answer" } });
+            rpc.Emit(new AssistantTurnEndEvent { Data = new AssistantTurnEndData { TurnId = "report" } });
+            rpc.Emit(new AssistantIdleEvent { Data = new AssistantIdleData() });
+            rpc.Emit(new SessionIdleEvent { Data = new SessionIdleData() });
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(chat.HasUnreadMessages);
+            Assert.Equal(JobRunOutcomes.Quiet, Assert.Single(chat.Messages, m => m.Activity is not null).Activity!.Outcome);
+
+            await vm.SendBackgroundJobMessageAsync(new BackgroundJob { ChatId = chat.Id, Name = "Lunch", Prompt = "Lunch time" },
+                BackgroundJobService.ScheduledRunContextPrefix + "noon");
+            await rpc.SecondSendReceived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(chat.Messages[^1].Activity);
+            Assert.True(RemoteJobWake.IsJobWake(chat.Messages[^1].Author, chat.Messages[^1].Content));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Drain_AnUnavailableActivityStaysSavedWithoutHoldingUpOrdinaryMessages()
     {
         using var ui = HeadlessTestSession.Start();

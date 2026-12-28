@@ -351,13 +351,13 @@ public partial class ChatViewModel
     /// <summary>The open chat's job status rows, over its stored history and live tail.</summary>
     private IReadOnlyDictionary<Guid, ChatRunRow> ComputeJobRunRows()
     {
-        if (CurrentChat is not { IsCompanion: false } chat)
+        if (CurrentChat is not { } chat)
             return new Dictionary<Guid, ChatRunRow>();
 
         var tail = chat.Messages.ToArray();
         return HasTranscriptHistory
             ? _history.JobRunRowsWith(tail)
-            : ChatRunVisibility.Rows(ChatRunVisibility.Entries(tail));
+            : ChatRunVisibility.Rows(ChatRunVisibility.Entries(tail), chat.IsCompanion);
     }
 
     /// <summary>

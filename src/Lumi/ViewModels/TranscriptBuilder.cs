@@ -713,7 +713,7 @@ public partial class TranscriptBuilder
             _backgroundTurn = msgVm.Message.Run;
         if (ChatRunVisibility.IsHidden(_backgroundTurn, msgVm.Message))
         {
-            if (msgVm.Role == "user" && !IsCompanionChat)
+            if (msgVm.Role == "user" && (!IsCompanionChat || _backgroundTurn is ChatActivity))
                 ProcessJobRunRow(msgVm);
             return;
         }
@@ -1876,6 +1876,13 @@ public partial class TranscriptBuilder
         var turn = TurnStableIdFor($"job-wake:{msgVm.Message.Id}");
         if (_backgroundTurn is ChatActivity activity)
         {
+            if (IsCompanionChat)
+            {
+                NoteCompanionExchange(msgVm.Message.Timestamp);
+                _lastBubbleOutgoing = null;
+                _companionComposing = false;
+                UpdateCompanionTyping();
+            }
             if (ChatStrategies.Activity(activity.Kind) is { } kind)
                 AppendToCurrentTurn(new ChatActivityItem(msgVm.Message, row, kind, Activities), turn);
         }

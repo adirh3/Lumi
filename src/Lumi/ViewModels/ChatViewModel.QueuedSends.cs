@@ -118,6 +118,8 @@ public partial class ChatViewModel : IQueuedSends
     private void SaveWaitingSends(Chat chat)
     {
         chat.NotifyQueueChanged();
+        if (CurrentChat == chat)
+            OnPropertyChanged(nameof(ShowContinuationStatus));
         if (_dataStore.Data.Settings.AutoSaveChats)
             QueueSaveChat(chat, saveIndex: false);
         SyncQueuedSends();
@@ -125,7 +127,15 @@ public partial class ChatViewModel : IQueuedSends
 
     private void ApplyDelivery(Chat chat, ChatMessage message)
     {
-        message.ReplyToSender = message.SenderChatId is { } sender && ConfigurationFor(chat)?.ReplyToSender?.Invoke(sender) == true;
+        if (message.SenderChatId is not { } sender)
+            return;
+        if (ChatQueue.Inbox(_dataStore, chat, message, sender) is { } activity)
+        {
+            message.Activity = activity;
+            message.RequiresFreshTurn = true;
+        }
+        else
+            message.ReplyToSender = ConfigurationFor(chat)?.ReplyToSender?.Invoke(sender) == true;
     }
 
     private bool RestoreUnsubmittedActivity(Chat chat, ChatMessage? message)

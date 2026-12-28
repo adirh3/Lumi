@@ -16,6 +16,9 @@ public partial class ChatViewModel
     internal IReadOnlyList<ChatMessage> GetWaitingSends(Guid chatId)
         => _dataStore.FindChat(chatId) is { } chat ? ChatQueue.Visible(chat) : [];
 
+    internal bool CanQueueChatUpdate(Chat chat) =>
+        ChatStrategies.HasBackgroundInbox(_dataStore, chat) && (chat.IsPaused || CanQueueExternalMessage(chat));
+
     /// <summary>Queue behind an accepted send or live reply, or join activities waiting for Resume.</summary>
     internal bool CanQueueExternalMessage(Chat chat)
     {
@@ -40,8 +43,7 @@ public partial class ChatViewModel
         List<ChatReference>? referencedChats = null,
         MessageReply? replyTo = null,
         List<MessageComment>? comments = null,
-        Guid? senderChatId = null,
-        ChatActivity? activity = null)
+        Guid? senderChatId = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
         if (BlockSendForByokOnly(chat, ResolveSelectedModelForChat(chat), prompt, consumeComposerPrompt: false)
@@ -53,7 +55,6 @@ public partial class ChatViewModel
 
         message.RemoteRequestId = remoteRequestId;
         message.SenderChatId = senderChatId;
-        message.Activity = activity;
         ApplyDelivery(chat, message);
         AddWaitingSend(chat, message);
         if (runOptions != ChatRunOptions.None && chat.DraftRunOptions == runOptions)

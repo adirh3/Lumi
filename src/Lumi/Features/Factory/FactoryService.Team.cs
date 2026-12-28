@@ -94,7 +94,6 @@ internal sealed partial class FactoryService : IChatStrategy
         {
             case "status":
                 return await chats.ManageChatsAsync("status", id, cancellationToken: cancellationToken);
-            // The user may be talking to the manager, so what workers tell it always waits its turn.
             case "steer" when target != manager:
                 return await chats.ManageChatsAsync("steer", id, message: message, sourceChatId: caller.Id, cancellationToken: cancellationToken);
             case "queue" or "send" or "steer":
@@ -103,7 +102,6 @@ internal sealed partial class FactoryService : IChatStrategy
                 try
                 {
                     var (accepted, report) = await chats.QueueMessageAsync(id, message, caller.Id, cancellationToken,
-                        activity: target == manager ? WorkerUpdates.For(manager) : null,
                         onTurnStarted: target == manager ? null : (_, _) => PauseLateAssignment(manager, target));
                     if (accepted && target == manager)
                         _reported.Add(caller.Id);
@@ -199,7 +197,10 @@ internal sealed partial class FactoryService : IChatStrategy
         if (!paused && await _sessions.SetOneChatPausedAsync(manager, false, resumeInterrupted: true) is { } resumeError)
             return resumeError;
 
-        var team = Workers(manager).Where(worker => worker.IsPaused || (paused ? worker.CanPause : NeedsResume(worker))).ToList();
+        // A phone may still be saving its send receipt. Assignments opening a worker pause at their own turn start.
+        var team = Workers(manager).Where(worker => worker.IsPaused || (paused
+            ? worker.CanPause || !_startingAssignments.ContainsKey(worker.Id) && _sessions.IsSendReserved(worker)
+            : NeedsResume(worker))).ToList();
         if (paused)
             team.Insert(0, manager);
         var errors = await Task.WhenAll(team.Select(chat => _sessions.SetOneChatPausedAsync(chat, paused, resumeInterrupted: true)));
@@ -319,7 +320,7 @@ internal sealed partial class FactoryService : IChatStrategy
     private async Task NotifyManagerAsync(Chat worker, string notice)
     {
         if (_lifetime.IsCancellationRequested || worker.IsPaused || worker.IsRunning
-            || Manager(worker) is not { IsPaused: false, IsArchived: false } manager
+            || Manager(worker) is not { IsArchived: false } manager
             // The manager looks at the whole team when it hears that one of them stopped.
             || notice == StoppedNotice && manager.WaitingSends.Any(static message => message.Content == StoppedNotice))
             return;
@@ -327,7 +328,7 @@ internal sealed partial class FactoryService : IChatStrategy
         try
         {
             var (accepted, report) = await _sessions.OrchestrationService.QueueMessageAsync(
-                manager.Id.ToString(), notice, worker.Id, _lifetime.Token, activity: WorkerUpdates.For(manager));
+                manager.Id.ToString(), notice, worker.Id, _lifetime.Token);
             if (!accepted)
                 Trace.TraceWarning("[Factory] The manager did not hear that {0} stopped: {1}", worker.Id, report);
         }

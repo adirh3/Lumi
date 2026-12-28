@@ -9,7 +9,7 @@ namespace Lumi.Features.Factory;
 
 internal sealed partial class FactoryService
 {
-    private static readonly ChatUsage ManagerUsage = new(VisibleHistoryOnly: true);
+    private static readonly ChatUsage ManagerUsage = new(VisibleHistoryOnly: true, BackgroundInbox: true);
     private static readonly ChatUsage WorkerUsage = new(Personal: false, ReferenceParent: false, VisibleHistoryOnly: true);
 
     public static readonly ChatStrategyDefinition Definition = new(
@@ -20,7 +20,7 @@ internal sealed partial class FactoryService
         Create: static (store, sessions) => new FactoryService(store, sessions))
     {
         Tools = FactoryTools.Metadata,
-        Activities = [WorkerUpdates.Kind]
+        Updates = WorkerUpdates.Kind
     };
 
     public string? StartError(Chat? chat) =>

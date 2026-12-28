@@ -23,18 +23,9 @@ public sealed record FactoryFace(string Letter, int Hue) : ChatBadge(Letter, Hue
 /// <summary>The same reports and plan changes appear in the desktop transcript and on other devices.</summary>
 internal static class WorkerUpdates
 {
-    internal static readonly ChatActivityKind Kind = new("worker_update", "worker-updates", "worker-update",
-        TranscriptIcons.Chats, static () => StrataIcons.People, Describe,
-        static count => Loc.Get(nameof(Loc.Factory_EarlierUpdates), count), FormatPrompt, ReadAsync);
-
-    public static ChatActivity For(Chat manager) => new() { Kind = Kind.Id, GroupKey = manager.Id };
-
-    private static string FormatPrompt(DataStore store, Chat chat, ChatMessage message, string text)
-    {
-        var first = FactorySkills.WorkerUpdate + FactoryService.NameTeamSender(store, chat, message) + text;
-        return message.Activity?.AdditionalInputs is not { } reports ? first
-            : first + "\n\n" + string.Join("\n\n", reports.Select(report => FactoryService.NameTeamSender(store, chat, report) + report.Content));
-    }
+    internal static readonly ChatActivityKind Kind = new("worker_update", "worker-update",
+        TranscriptIcons.Chats, static () => StrataIcons.People, Describe, FactorySkills.WorkerUpdate,
+        FactoryService.NameTeamSender, ReadAsync, static (store, chat, sender) => store.Teammate(chat, sender) is not null);
 
     internal static readonly string[] Steps = ["manage_chats", FactoryTools.Work, FactoryTools.Decision, FactoryTools.Goal, FactoryTools.Delivery];
 

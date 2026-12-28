@@ -3691,26 +3691,26 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 Loc.Jobs_ByokOnlyBlocked);
         }
 
-            // A queued chat-event run carries the job as it was when queued: compare with the live status.
-            var liveJob = FindBackgroundJob(job.Id);
-            var prompt = BuildBackgroundJobPrompt(job, triggerContext, liveJob?.LastReportedStatus);
-            if (!job.HasQuietDelivery)
-            {
-                return SendExternalMessageAsync(
-                    targetChat,
-                    prompt,
-                    $"Lumi Job - {job.Name}",
-                    cancellationToken,
-                    validateBeforeSend: validateDelivery);
-            }
+        // A queued chat-event run carries the job as it was when queued: compare with the live status.
+        var prompt = BuildBackgroundJobPrompt(job, triggerContext, FindBackgroundJob(job.Id)?.LastReportedStatus);
+        if (job.HasQuietDelivery)
+            return SendQuietJobMessageAsync(targetChat, job, prompt, cancellationToken, validateDelivery);
 
-            return SendQuietJobMessageAsync(
-                targetChat,
-                job,
-                prompt,
-                cancellationToken,
-                validateDelivery);
-            }
+        // Only an actual chat event has a source. Scheduled reminders and Run now stay job wakes.
+        var author = $"Lumi Job - {job.Name}";
+        var sender = job.IsChatEventTriggered && ChatStrategies.HasBackgroundInbox(_dataStore, targetChat)
+            ? job.SourceChatId : null;
+        if (sender is not null && CanQueueChatUpdate(targetChat))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            validateDelivery?.Invoke();
+            if (!QueueExternalMessage(targetChat, prompt, author, senderChatId: sender))
+                throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_AlreadyRunning), targetChat.Title));
+            return Task.CompletedTask;
+        }
+        return SendExternalMessageAsync(targetChat, prompt, author, cancellationToken,
+            validateBeforeSend: validateDelivery, senderChatId: sender);
+    }
 
     private async Task SendQuietJobMessageAsync(
         Chat targetChat,
@@ -3835,8 +3835,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             List<ChatReference>? referencedChats = null,
             MessageReply? replyTo = null,
             List<MessageComment>? comments = null,
-            Guid? senderChatId = null,
-            ChatActivity? activity = null)
+            Guid? senderChatId = null)
             {
             ArgumentNullException.ThrowIfNull(targetChat);
             validateBeforeSend?.Invoke();
@@ -3991,11 +3990,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         else
         {
             ApplyDelivery(targetChat, userMsg);
-            if (activity is not null)
-            {
+            if (userMsg.Activity is { } activity)
                 userMsg.Activity = activity with { AwaitingSubmission = true };
-                userMsg.RequiresFreshTurn = true;
-            }
         }
 
         // The first message ties the chat to its agent, as one from the composer does.
@@ -4011,7 +4007,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ScrollToEndRequested?.Invoke();
         }
 
-        TryPrepareFirstExternalMessageTitle(targetChat, prompt);
+        if (userMsg.Activity is null)
+            TryPrepareFirstExternalMessageTitle(targetChat, prompt);
 
         // A background surface holds the target chat as its CurrentChat without being on screen, so
         // unread state follows what the user can actually see, not what this surface has loaded.
@@ -4078,7 +4075,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         }
         else
         {
-            QueueSaveChat(targetChat, saveIndex: true, touchIndex: true);
+            QueueSaveChat(targetChat, saveIndex: true, touchIndex: userMsg.Activity is null);
         }
         ChatUpdated?.Invoke();
 
@@ -5308,7 +5305,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 queuedMessage.RunOptions = ChatRunOptions.None;
         }
         // As in SendExternalMessageAsync: what another chat sent, even if it waited here, isn't the user.
-        if (queuedMessage is not null && Remote.Protocol.RemoteChatSender.TitleOf(queuedMessage.Author) is not null)
+        if (queuedMessage?.SenderChatId is not null || Remote.Protocol.RemoteChatSender.TitleOf(queuedMessage?.Author) is not null)
             MarkTurnUnattended(targetChat.Id);
         else
             MarkTurnAttended(targetChat.Id);
@@ -5347,7 +5344,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             else
                 userMsg.SteerDelivery = MessageSteerState.None;
 
-            QueueSaveChat(targetChat, saveIndex: true, touchIndex: true);
+            QueueSaveChat(targetChat, saveIndex: true, touchIndex: userMsg.Activity is null);
             ChatUpdated?.Invoke();
         }
         else if (!isSilentRetry)

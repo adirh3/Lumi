@@ -69,12 +69,14 @@ internal static class ChatRunVisibility
     /// <summary>
     /// What an internal turn tells, asks or shares with the user, and failures. The rest stays in its row.
     /// </summary>
-    public static bool ReachesUser(ChatMessage message) => ReachesUser(message.Role, message.IsProgress == true,
-        message.Content, message.ToolName, message.EmbeddedApp is not null);
+    public static bool ReachesUser(ChatMessage message) => message is { ToolName: "manage_chats", LinkedChatId: not null }
+        || ReachesUser(message.Role, message.IsProgress == true, message.Content, message.ToolName, message.EmbeddedApp is not null);
 
     internal static bool ReachesUser(string role, bool progress, string? text, string? tool, bool hasApp) => role switch
     {
         "assistant" => !progress && !MyLumi.CompanionText.IsSilence(text),
+        "tool" when tool == MyLumi.CompanionText.SendMessageTool =>
+            !MyLumi.CompanionText.IsSilence(MyLumi.CompanionText.ReadSendMessageText(text)),
         "tool" => tool is "ask_question" or "ask_input" or "announce_file" || hasApp,
         "error" => true,
         _ => false
@@ -120,7 +122,7 @@ internal static class ChatRunVisibility
     /// The status rows among <paramref name="entries"/> (a chat's messages in order, or its user
     /// messages), by wake message id. Only user entries matter; others are skipped.
     /// </summary>
-    public static Dictionary<Guid, ChatRunRow> Rows(IEnumerable<ChatRunEntry> entries)
+    public static Dictionary<Guid, ChatRunRow> Rows(IEnumerable<ChatRunEntry> entries, bool companion = false)
     {
         var rows = new Dictionary<Guid, ChatRunRow>();
         // Each job's row in the current streak: the quiet runs since the last exchange that showed.
@@ -138,7 +140,7 @@ internal static class ChatRunVisibility
             }
 
             var run = entry.Run!;
-            if (run is JobRunRecord { IsStatusLine: false })
+            if (run is JobRunRecord jobRun && (companion || !jobRun.IsStatusLine))
                 continue;
 
             var job = run as JobRunRecord;

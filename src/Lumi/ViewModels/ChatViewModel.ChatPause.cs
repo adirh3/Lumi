@@ -181,7 +181,8 @@ public partial class ChatViewModel : IContinuation
             return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
         var state = chat.IsPausePending ? RemoteContinuation.Pausing
             : chat.IsPaused ? RemoteContinuation.Paused
-            : CanResumeInterruptedTurn(chat) || ConfigurationFor(chat)?.PauseTarget?.NeedsResume == true ? RemoteContinuation.Interrupted
+            : CanResumeInterruptedTurn(chat) || ConfigurationFor(chat)?.PauseTarget?.NeedsResume == true
+                || CanResumeInbox(chat) ? RemoteContinuation.Interrupted
             : RemoteContinuation.None;
         return (state, state != RemoteContinuation.None && ReferenceEquals(CurrentChat, chat) ? PauseError : null);
     }
@@ -243,6 +244,10 @@ public partial class ChatViewModel : IContinuation
                || (_runtimeStates.TryGetValue(chat.Id, out var runtime) && runtime.KeepsOnlyDetachedCommands
                    && !HasPendingQuestion(chat.Id) && !HasPendingPermissionRequest(chat.Id)))
            && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
+
+    private bool CanResumeInbox(Chat chat) => !chat.IsRunning && !chat.IsSessionActive
+        && chat.WaitingSends.Exists(ChatQueue.IsAvailableActivity) && !IsChatRuntimeActive(chat.Id)
+        && !IsExternalSendReserved(chat.Id) && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     private static bool HasUnfinishedSession(Chat chat)
         => chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 } && !AgentRuntimeRegistry.Moves(chat);

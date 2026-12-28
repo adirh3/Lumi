@@ -517,6 +517,50 @@ public sealed class MyLumiTests
     }
 
     [Fact]
+    public async Task ChatUpdates_GroupAcrossTurnsAndShowTheAnswerOnDesktopAndPhone()
+    {
+        Loc.Load("en");
+        var chat = new Chat { IsCompanion = true };
+        var source = new Chat { Title = "Dinner" };
+        var store = new DataStore(new AppData { Chats = [chat, source] });
+        ChatMessage Update(string text, string outcome)
+        {
+            var message = Message("user", text, RemoteChatSender.AuthorFor(source.Title));
+            message.SenderChatId = source.Id;
+            message.Activity = new() { Kind = "chat_update", GroupKey = chat.Id, Outcome = outcome };
+            return message;
+        }
+        var first = Update("Found a table", JobRunOutcomes.Quiet);
+        var second = Update("Outside at 7", JobRunOutcomes.Notified);
+        var third = Update("Also available at 8", JobRunOutcomes.Quiet);
+        chat.Messages.AddRange([first, Message("assistant", "NO_REPLY"), second,
+            Message("tool", """{"message":"Checking the menu"}""", toolName: "send_message"),
+            Message("assistant", "Dinner at seven works."), third, Message("assistant", "NO_REPLY")]);
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries(chat.Messages));
+        var builder = CompanionBuilder(store);
+        builder.JobRunRows = () => rows;
+        var desktop = builder.Rebuild(chat.Messages.Select(message => new ChatMessageViewModel(message))).SelectMany(turn => turn.Items).ToList();
+        Assert.Equal(["2 chat updates", "1 chat update"], desktop.OfType<ChatActivityItem>().Select(item => item.Label));
+        Assert.Equal(["Checking the menu", "Dinner at seven works."], desktop.OfType<CompanionBubbleItem>().Select(item => item.Text));
+        Assert.Empty(desktop.OfType<CompanionEventItem>());
+
+        var window = RemoteProjector.SelectCompanionTranscriptWindow(chat.Messages, null, 4, jobRunRows: rows);
+        var phone = RemoteProjector.BuildTranscript(chat, window, new RemoteChatStatus(), true, true, 1, jobRunRows: rows);
+        var items = phone.Turns.SelectMany(turn => turn.Items).ToArray();
+        Assert.Equal(["2 chat updates", "Checking the menu", "Dinner at seven works.", "1 chat update"],
+            items.Select(item => item.Label ?? item.Text));
+        var details = await RemoteProjector.BuildGroupedActivityAsync(store, chat.Id, items[0].ActivityId!);
+        Assert.Equal(["Dinner: Found a table", "Dinner: Outside at 7"], details!.Tools!.Select(tool => tool.DisplayName));
+
+        var latest = RemoteProjector.SelectCompanionTranscriptWindow(chat.Messages, null, 1, jobRunRows: rows);
+        Assert.Equal(third.Id, Assert.Single(latest.Messages).Id);
+        Assert.Equal(5, latest.StartMessageIndex);
+        var earlier = RemoteProjector.SelectCompanionTranscriptWindow(chat.Messages, latest.StartMessageIndex, 4, jobRunRows: rows);
+        Assert.DoesNotContain(earlier.Messages, message => message.Id == first.Id);
+        Assert.Contains(earlier.Messages, message => message.Id == second.Id);
+    }
+
+    [Fact]
     public void ThePhoneReceivesTheChatsLumiStartedAndTheFilesItSharedAsTheirOwnRows()
     {
         Loc.Load("en");

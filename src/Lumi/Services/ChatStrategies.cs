@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Lumi.Features;
 using Lumi.Models;
+using Lumi.Remote.Protocol;
 using Lumi.ViewModels;
 using StrataTheme.Controls;
 using AIFunction = Microsoft.Extensions.AI.AIFunction;
@@ -21,11 +22,12 @@ internal sealed record ChatStrategyDefinition(
 {
     public string Command { get; } = "/" + Id.ToLowerInvariant();
     public IReadOnlyList<ChatToolInfo> Tools { get; init; } = [];
-    public IReadOnlyList<ChatActivityKind> Activities { get; init; } = [];
+    public ChatActivityKind? Updates { get; init; }
 }
 
 /// <summary>Cheap to resolve without loading a chat, its session or its workspace.</summary>
-internal sealed record ChatUsage(bool Personal = true, bool ReferenceParent = true, bool VisibleHistoryOnly = false);
+internal sealed record ChatUsage(bool Personal = true, bool ReferenceParent = true, bool VisibleHistoryOnly = false,
+    bool BackgroundInbox = false);
 
 internal sealed record ChatToolInfo(string Name, string Glyph, string Icon, Func<string> Label,
     Func<string?, string?>? Detail = null, bool SkipsApproval = false);
@@ -60,8 +62,6 @@ internal sealed class ChatStrategies : IDisposable
         .ToDictionary(static definition => definition.Activation);
     private static readonly Dictionary<string, ChatToolInfo> Tools = BuiltInStrategies.All
         .SelectMany(static definition => definition.Tools).ToDictionary(static tool => tool.Name, StringComparer.Ordinal);
-    private static readonly Dictionary<string, ChatActivityKind> Activities = BuiltInStrategies.All
-        .SelectMany(static definition => definition.Activities).ToDictionary(static activity => activity.Id, StringComparer.Ordinal);
 
     private readonly DataStore _store;
     private readonly ChatSessionStore _sessions;
@@ -87,7 +87,8 @@ internal sealed class ChatStrategies : IDisposable
     }
 
     public static ChatToolInfo? Tool(string name) => Tools.GetValueOrDefault(name);
-    public static ChatActivityKind? Activity(string id) => Activities.GetValueOrDefault(id);
+    public static ChatActivityKind? Activity(string id) => id == ChatActivityKind.ChatUpdates.Id
+        ? ChatActivityKind.ChatUpdates : BuiltInStrategies.All.FirstOrDefault(definition => definition.Updates?.Id == id)?.Updates;
     public static IReadOnlyList<ChatStrategyDefinition> Definitions => BuiltInStrategies.All;
 
     public static ChatStrategyDefinition? FromOption(ChatRunOptions option) =>
@@ -104,6 +105,14 @@ internal sealed class ChatStrategies : IDisposable
 
     public static ChatUsage? Usage(DataStore store, Chat chat) => Match(store, chat).Usage;
     public static bool IsPersonal(DataStore store, Chat chat) => Usage(store, chat)?.Personal != false;
+
+    // Only the receiving chat opts in. Neither the sending tool nor the sender's role can make a message quiet.
+    public static bool HasBackgroundInbox(DataStore store, Chat chat) => chat.IsCompanion || Usage(store, chat)?.BackgroundInbox == true;
+
+    public static ChatActivityKind UpdatesFor(DataStore store, Chat chat, Guid sender, ChatMessage message) =>
+        !RemoteJobWake.IsJobWake(message.Author, message.Content)
+        && Match(store, chat).Definition?.Updates is { } updates && updates.IsSender(store, chat, sender)
+            ? updates : ChatActivityKind.ChatUpdates;
 
     public IChatStrategy this[ChatStrategyDefinition definition] => _strategies[definition];
 

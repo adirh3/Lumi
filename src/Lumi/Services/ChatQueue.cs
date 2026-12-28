@@ -8,6 +8,19 @@ namespace Lumi.Services;
 /// </summary>
 internal static class ChatQueue
 {
+    public static ChatActivity? Inbox(DataStore store, Chat chat, ChatMessage message, Guid sender)
+    {
+        if (!ChatStrategies.HasBackgroundInbox(store, chat))
+            return null;
+
+        var kind = ChatStrategies.UpdatesFor(store, chat, sender, message);
+        return new ChatActivity
+        {
+            Kind = kind.Id,
+            GroupKey = message.HasExternalModelSelection || message.RunOptions != ChatRunOptions.None ? null : chat.Id
+        };
+    }
+
     public static bool OnlyActivities(Chat chat) => chat.WaitingSends.Count > 0
         && chat.WaitingSends.TrueForAll(static message => message.Activity is not null);
 

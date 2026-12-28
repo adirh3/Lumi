@@ -905,8 +905,13 @@ public sealed partial class DeferredSendQueueTests
         Assert.Equal(1, worker.Rpc.EmptyBatchCount);
         Assert.False(worker.Chat.IsPaused);
         Assert.True(team.Lead.Chat.IsPaused);
+        Assert.Contains("Queued", await team.TellManagerAsync("Matching", "Ready for review"));
+        Assert.Empty(team.Lead.Rpc.SentMessages);
+        Assert.Equal("Ready for review", Assert.Single(team.Lead.Chat.WaitingSends).Content);
 
         Assert.Null(await team.ResumeAsync(team.Lead.Chat));
+        await team.Lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        Assert.Contains("Ready for review", Assert.Single(team.Lead.Rpc.SentMessages).GetProperty("prompt").GetString());
         Assert.False(worker.Chat.IsPaused);
         Assert.Equal(1, worker.Rpc.EmptyBatchCount);
     });
@@ -958,7 +963,8 @@ public sealed partial class DeferredSendQueueTests
         Assert.True(team["Matching"].IsPaused);
         Assert.False(team["Safety"].IsPaused);
         Assert.Single(lead.Chat.WaitingSends);
-        Assert.Contains("paused", await team.TellManagerAsync("Matching", "Found 12 copies"));
+        Assert.Contains("Queued in paused chat", await team.TellManagerAsync("Matching", "Found 12 copies"));
+        Assert.Equal(2, lead.Chat.WaitingSends.Count);
 
         await lead.Host.ViewModel.StopGenerationCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();

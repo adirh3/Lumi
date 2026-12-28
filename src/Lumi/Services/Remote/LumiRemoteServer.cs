@@ -2326,7 +2326,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
         // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
         var window = capture.Chat.IsCompanion
-            ? RemoteProjector.SelectCompanionTranscriptWindow(messages, beforeMessageIndex, maxMessages)
+            ? RemoteProjector.SelectCompanionTranscriptWindow(messages, beforeMessageIndex, maxMessages, jobRunRows: jobRunRows)
             : compact
                 ? RemoteProjector.SelectCompactTranscriptWindow(
                     messages,

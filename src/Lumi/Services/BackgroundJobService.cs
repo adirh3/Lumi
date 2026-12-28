@@ -169,15 +169,12 @@ public sealed class BackgroundJobService : IDisposable
 
     internal ChatViewModel ResolveChatExecutorForTest(Guid chatId) => ResolveChatExecutor(chatId);
 
-    private bool IsChatBusy(Guid chatId)
+    private bool IsChatBusy(Guid chatId, bool chatUpdate)
     {
-        if (_chatSurfaceRegistry.TryGetLiveOwner(chatId, out var liveSurface))
-            return liveSurface.IsChatBusyForSend(chatId);
-
-        if (_chatSurfaceRegistry.TryGetOwner(chatId, out var visibleSurface))
-            return visibleSurface.IsChatBusyForSend(chatId);
-
-        return _fallbackChatViewModel?.IsChatBusyForSend(chatId) == true;
+        var owner = _chatSurfaceRegistry.TryGetLiveOwner(chatId, out var live) ? live
+            : _chatSurfaceRegistry.TryGetOwner(chatId, out var visible) ? visible : _fallbackChatViewModel;
+        return owner?.IsChatBusyForSend(chatId) == true
+            && !(chatUpdate && _dataStore.FindChat(chatId) is { } chat && owner.CanQueueChatUpdate(chat));
     }
 
     public void Start()
@@ -420,15 +417,16 @@ public sealed class BackgroundJobService : IDisposable
             job,
             job.ConfigurationVersion,
             job.ChatId,
-            SnapshotInvocationJob(job),
+            SnapshotInvocationJob(job, sourceEvent.ChatId),
             sourceEvent,
             new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 
-    private static BackgroundJob SnapshotInvocationJob(BackgroundJob job) => new()
+    private static BackgroundJob SnapshotInvocationJob(BackgroundJob job, Guid? sourceChatId = null) => new()
     {
         Id = job.Id,
         ChatId = job.ChatId,
+        SourceChatId = sourceChatId,
         Name = job.Name,
         Description = job.Description,
         Prompt = job.Prompt,
@@ -867,7 +865,8 @@ public sealed class BackgroundJobService : IDisposable
                 await chatInvocationLock.WaitAsync(ct);
                 try
                 {
-                    if (await WaitForChatAvailableAsync(job, CanDeliver, targetChatId, ct))
+                    if (await WaitForChatAvailableAsync(job, CanDeliver, targetChatId, ct,
+                        chatEventDelivery?.InvocationJob.HasQuietDelivery == false))
                     {
                         BackgroundJob invocationJob;
                         lock (job.SyncRoot)
@@ -1061,14 +1060,15 @@ public sealed class BackgroundJobService : IDisposable
         BackgroundJob job,
         Func<bool> stillRunnable,
         Guid targetChatId,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool chatUpdate)
     {
         var savedWaitingState = false;
         while (true)
         {
             if (!stillRunnable())
                 return false;
-            if (!await IsChatBusyAsync(targetChatId, ct))
+            if (!await IsChatBusyAsync(targetChatId, ct, chatUpdate))
             {
                 return stillRunnable();
             }
@@ -1090,7 +1090,7 @@ public sealed class BackgroundJobService : IDisposable
         }
     }
 
-    private async Task<bool> IsChatBusyAsync(Guid chatId, CancellationToken ct)
+    private async Task<bool> IsChatBusyAsync(Guid chatId, CancellationToken ct, bool chatUpdate)
     {
         if (_isChatBusyOverride is not null)
             return _isChatBusyOverride(chatId);
@@ -1102,7 +1102,7 @@ public sealed class BackgroundJobService : IDisposable
         {
             try
             {
-                tcs.TrySetResult(IsChatBusy(chatId));
+                tcs.TrySetResult(IsChatBusy(chatId, chatUpdate));
             }
             catch (Exception ex)
             {

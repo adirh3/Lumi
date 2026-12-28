@@ -409,7 +409,7 @@ public sealed class ChatSessionStore : IDisposable
         return true;
     }
 
-    private bool IsSendReserved(Chat chat) => _surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id));
+    internal bool IsSendReserved(Chat chat) => _surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id));
 
     public void RefreshCapabilitiesAfterConnectionChange()
     {

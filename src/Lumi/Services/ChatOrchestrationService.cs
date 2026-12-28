@@ -601,14 +601,29 @@ public sealed partial class ChatOrchestrationService : IDisposable
         if (string.IsNullOrWhiteSpace(message))
             return "A message is required to send to a chat.";
 
-        var resolution = await InvokeUiAsync(() => ResolveChat(identifier)).ConfigureAwait(false);
-        if (resolution.Chat is null)
-            return resolution.Error!;
+        var hasOverride = !string.IsNullOrWhiteSpace(model) || !string.IsNullOrWhiteSpace(reasoningEffort) || runOptions != ChatRunOptions.None;
+        var (chat, error, inbox) = await InvokeUiAsync(() =>
+        {
+            var target = ResolveChat(identifier);
+            var queue = target.Chat is { } receiver && sourceChatId is not null
+                && ChatStrategies.HasBackgroundInbox(_dataStore, receiver)
+                && (!hasOverride && wait != true || receiver.IsPaused || IsBusy(receiver.Id) || ChatQueue.Next(receiver) is not null);
+            return (target.Chat, target.Error, queue);
+        }).ConfigureAwait(false);
+        if (chat is null)
+            return error!;
 
-        if (resolution.Chat.Id != sourceChatId)
-            onChatLinked?.Invoke(resolution.Chat.Id, resolution.Chat.Title);
+        if (chat.Id != sourceChatId)
+            onChatLinked?.Invoke(chat.Id, chat.Title);
 
-        return await StartOrRunAsync(resolution.Chat, message.Trim(), model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onTurnStarted, cancellationToken)
+        if (inbox)
+        {
+            if (hasOverride)
+                return "The chat is busy. Send without a model, effort or strategy to queue the update, or wait until the chat is ready.";
+            return (await QueueMessageAsync(chat.Id.ToString(), message, sourceChatId, cancellationToken, onTurnStarted)
+                .ConfigureAwait(false)).Report;
+        }
+        return await StartOrRunAsync(chat, message.Trim(), model, reasoningEffort, runOptions, wait, timeoutSeconds, sourceChatId, onTurnStarted, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -622,8 +637,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         int? timeoutSeconds,
         Guid? sourceChatId,
         Action<Guid, string>? onTurnStarted,
-        CancellationToken cancellationToken,
-        ChatActivity? activity = null)
+        CancellationToken cancellationToken)
     {
         if (sourceChatId is { } source && source == chat.Id)
             return "That id is the current chat — a manager can't send a message to its own chat. Target a different chat.";
@@ -672,7 +686,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                     }
                     else
                     {
-                        runTask = StartRun(executor, reservation, chat, message, author, sourceChatId, activity, modelOverride, effortOverride, runOptions,
+                        runTask = StartRun(executor, reservation, chat, message, author, sourceChatId, modelOverride, effortOverride, runOptions,
                             onTurnStarted is null ? null : () =>
                             {
                                 // Raised inside the chat's own turn start, which a follower that fails must never break.
@@ -752,18 +766,15 @@ public sealed partial class ChatOrchestrationService : IDisposable
 
     /// <summary>
     /// Adds a message after the reply a chat is writing, as Queue does in the composer, or starts it now if the chat is
-    /// ready. It waits for the chat to take the message, never for the answer. Built-in callers
-    /// can post a folded activity. The public manage_chats tool cannot supply delivery metadata.
+    /// ready. It waits for the chat to take the message, never for the answer.
     /// </summary>
     internal Task<(bool Accepted, string Report)> QueueMessageAsync(
-        string? identifier, string? message, Guid? sourceChatId, CancellationToken cancellationToken, ChatActivity? activity = null,
+        string? identifier, string? message, Guid? sourceChatId, CancellationToken cancellationToken,
         Action<Guid, string>? onTurnStarted = null) =>
         InvokeUiAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(message))
                 return (false, "A message is required to queue.");
-            if (activity is not null && ChatStrategies.Activity(activity.Kind) is null)
-                return (false, $"Unknown chat activity '{activity.Kind}'.");
             var (chat, error) = ResolveChat(identifier);
             if (chat is null)
                 return (false, error!);
@@ -773,13 +784,29 @@ public sealed partial class ChatOrchestrationService : IDisposable
             // Until a chat has taken its first message there is no reply to queue behind.
             if (_queueStarts.TryGetValue(chat.Id, out var starting))
                 await starting.WaitAsync(cancellationToken).ConfigureAwait(true);
-            if (chat.IsPaused)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_dataStore.Data.Settings.MyLumi.IsAsleep(chat))
+                return (false, Loc.MyLumi_OffSendBlocked);
+            var inbox = sourceChatId is not null && ChatStrategies.HasBackgroundInbox(_dataStore, chat);
+            if (chat.IsPaused && !inbox)
                 return (false, $"Chat {Quote(chat.Title)} is paused and takes no messages until it is resumed.");
-            if (FindOwner(chat.Id) is { } owner && owner.CanQueueExternalMessage(chat))
+            var owner = FindOwner(chat.Id);
+            if (owner?.CanQueueExternalMessage(chat) == true || inbox && (chat.IsPaused || ChatQueue.Next(chat) is not null))
             {
-                return owner.QueueExternalMessage(chat, message.Trim(), BuildAuthor(sourceChatId), senderChatId: sourceChatId, activity: activity)
-                    ? (true, $"Queued in chat {Quote(chat.Title)} for after its current reply. Do not resend it.")
-                    : (false, $"Chat {Quote(chat.Title)} did not take the message.");
+                var executor = owner ?? await ResolveExecutorAsync(chat).ConfigureAwait(true);
+                try
+                {
+                    if (!executor.QueueExternalMessage(chat, message.Trim(), BuildAuthor(sourceChatId), senderChatId: sourceChatId))
+                        return (false, $"Chat {Quote(chat.Title)} did not take the message.");
+                    return (true, chat.IsPaused
+                        ? $"Queued in paused chat {Quote(chat.Title)} for when it resumes. Do not resend it."
+                        : $"Queued in chat {Quote(chat.Title)} for after its current reply. Do not resend it.");
+                }
+                finally
+                {
+                    if (owner is null)
+                        _sessionStore.Release(executor);
+                }
             }
 
             var accepted = false;
@@ -788,7 +815,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 {
                     accepted = true;
                     onTurnStarted?.Invoke(id, title);
-                }, cancellationToken, activity);
+                }, cancellationToken);
             _queueStarts[chat.Id] = start;
             try
             {
@@ -862,6 +889,8 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 return error!;
             if (chat.Id == sourceChatId)
                 return "This action steers another chat, not the chat making the tool call.";
+            if (sourceChatId is not null && ChatStrategies.HasBackgroundInbox(_dataStore, chat))
+                return (await QueueMessageAsync(chat.Id.ToString(), message, sourceChatId, cancellationToken)).Report;
             if (chat.IsPaused)
                 return $"Chat {Quote(chat.Title)} is paused and cannot be steered.";
             if (chat.IsAwaitingInput || chat.IsAwaitingApproval)
@@ -1054,7 +1083,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
     // ── run plumbing ──────────────────────────────────────────────────────────
 
     private Task<string?> StartRun(ChatViewModel executor, ChatViewModel.ExternalSendReservation reservation, Chat chat,
-        string message, string author, Guid? sourceChatId, ChatActivity? activity, string? modelOverride, string? effortOverride, ChatRunOptions runOptions,
+        string message, string author, Guid? sourceChatId, string? modelOverride, string? effortOverride, ChatRunOptions runOptions,
         Action? onTurnStarted, Action? onAccepted)
     {
         // RunCoreAsync yields (await Task.Yield()) before running any of its body, guaranteeing this _runs
@@ -1063,7 +1092,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
         // _runs entry that wedges the chat into a false "busy" state until the app restarts.
         var projectId = chat.ProjectId;
         var projectDirectory = _dataStore.Data.Projects.FirstOrDefault(project => project.Id == projectId)?.WorkingDirectory;
-        var task = RunCoreAsync(executor, reservation, chat, message, author, sourceChatId, activity, modelOverride, effortOverride,
+        var task = RunCoreAsync(executor, reservation, chat, message, author, sourceChatId, modelOverride, effortOverride,
             runOptions, projectId, projectDirectory, onTurnStarted, onAccepted, _lifetimeCts.Token);
         _runs[chat.Id] = new OrchestrationRun(_now(), executor, task);
         return task;
@@ -1076,7 +1105,6 @@ public sealed partial class ChatOrchestrationService : IDisposable
         string message,
         string author,
         Guid? sourceChatId,
-        ChatActivity? activity,
         string? modelOverride,
         string? effortOverride,
         ChatRunOptions runOptions,
@@ -1105,7 +1133,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 await executor.SendExternalMessageAsync(chat, message, author, token, modelOverride, effortOverride,
                     onAccepted: onAccepted,
                     reservationToken: reservation.Token, reservedProjectId: projectId, reservedProjectDirectory: projectDirectory,
-                    runOptions: runOptions, onTurnStarted: onTurnStarted, senderChatId: sourceChatId, activity: activity).ConfigureAwait(true);
+                    runOptions: runOptions, onTurnStarted: onTurnStarted, senderChatId: sourceChatId).ConfigureAwait(true);
             return null;
         }
         catch (OperationCanceledException)

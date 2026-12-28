@@ -372,9 +372,7 @@ internal sealed class TranscriptHistory
         // The rolled exchanges keep the status rows they were built with.
         _historyJobRuns.AddRange(ChatRunVisibility.Entries(rolled));
         var historyIds = _historyJobRuns.Select(static entry => entry.Id).ToHashSet();
-        _historyJobRunRows = chat.IsCompanion
-            ? []
-            : JobRunRowsWith(tail).Keys.Where(historyIds.Contains).ToHashSet();
+        _historyJobRunRows = JobRunRowsWith(tail).Keys.Where(historyIds.Contains).ToHashSet();
         _tailEarlierToolCalls = EarlierToolCallsOf(tail, rolled, _tailEarlierToolCalls);
         for (var e = 0; e < exchanges.Count; e++)
         {
@@ -1056,7 +1054,7 @@ internal sealed class TranscriptHistory
             .ToList();
         var nextInput = 0;
         _historyJobRuns = ChatRunVisibility.Entries(outline).ToList();
-        var rows = _chat is { IsCompanion: false } chat ? JobRunRowsWith(chat.Messages) : [];
+        var rows = _chat is { } chat ? JobRunRowsWith(chat.Messages) : [];
         _historyJobRunRows = rows.Keys.Where(_historyJobRuns.Select(static entry => entry.Id).ToHashSet().Contains).ToHashSet();
         foreach (var (first, summary) in TranscriptEstimates.History(outline, tailStartSeq, _chat?.IsCompanion == true, _historyJobRunRows))
         {
@@ -1101,7 +1099,7 @@ internal sealed class TranscriptHistory
     /// <paramref name="tail"/>, the messages after it.
     /// </summary>
     public Dictionary<Guid, ChatRunRow> JobRunRowsWith(IEnumerable<ChatMessage> tail)
-        => ChatRunVisibility.Rows(_historyJobRuns.Concat(ChatRunVisibility.Entries(tail)));
+        => ChatRunVisibility.Rows(_historyJobRuns.Concat(ChatRunVisibility.Entries(tail)), _chat?.IsCompanion == true);
 
     /// <summary>
     /// True when <paramref name="rows"/> draws the stored history's status rows other than its layout
