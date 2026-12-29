@@ -1320,7 +1320,7 @@ internal sealed partial class RemoteCommandRouter
                 (RemoteContinuation.Paused or RemoteContinuation.Pausing))
                 return Fail(Loc.Get("Remote_ChatActionExpired"), chat.Id);
         }
-        else if (owner.CancelExternalSendReservation(chat.Id))
+        else if (owner.CancelExternalSendReservation(chat.Id) && !owner.IsChatRuntimeActive(chat.Id))
             return Success(Loc.Remote_PendingTurnStartCanceledSuccess, chat.Id);
         else if (!owner.IsChatBusy(chat.Id))
             return Success(Loc.Remote_ChatAlreadyStopped, chat.Id);

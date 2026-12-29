@@ -1911,20 +1911,31 @@ individual roles in the chat engine, database, remote projections or shared view
 My Lumi and chats with `ChatUsage.BackgroundInbox` receive other chats' `send`, `steer` and
 `queue` messages without interrupting the current reply. An idle chat uses its usual session.
 Otherwise `Chat.WaitingSends` holds the inputs, including their senders, until the chat can take
-them. `ChatQueue` serves queued human messages first, then batches waiting updates with the
-same kind and non-null group key. An unavailable kind stays saved without occupying the session.
+them. This includes updates received while an edit reserves the chat to replace an older message.
+`ChatQueue` serves queued human messages first, then batches waiting updates with the
+same kind and non-null group key. A batch uses the recipient's model at dispatch and keeps
+all its inputs and senders on Retry. An unavailable kind stays saved without occupying the session.
 There is no inbox scheduler, separate model session or user setting.
 
 An inbox input is a `ChatActivity`, not a job. My Lumi still follows a delegated chat with one
-temporary `idle`/`error` job. `BackgroundJobService` checks the subscription and passes the source
-chat ID only for the actual event. A default-delivery event can join the inbox; Run now, scheduled
-reminders and jobs with an explicit quiet policy keep their normal delivery.
+temporary `idle`/`error` job. `BackgroundJobService` keeps the event waiting while the chat is
+paused, busy or changing accounts, so cancelling a paused task can't discard the result and
+changing the subscription can still withdraw it. Waiting doesn't reserve the chat against a due
+reminder. A default-delivery event gets its own validated send with the source chat ID and groups
+with the surrounding inbox updates in the transcript. Run now, scheduled reminders and jobs with
+an explicit quiet policy keep their normal delivery.
 
 `ChatRunVisibility` groups consecutive updates independently of how many turns processed them,
 including across stored history and the live tail. The desktop and phone read attributed details on
 demand. Inbox turns share the quiet-job lifecycle, but settle on what reached the user rather than
 `report_outcome`. A `send_message` bubble shows immediately. A real answer, question, approval
 or error surfaces; background work ending in just `NO_REPLY` doesn't mark the conversation unread.
+Only My Lumi and activity turns interpret that marker as silence in reply previews. A quiet update
+leaves the last reply's unanswered form or choice marked as needing input. An internal
+update waits behind a reply's pending notification until session idle; a queued user follow-up
+still takes precedence and suppresses the intermediate notification. A failed send restores only
+its own unsubmitted batch for Resume. Updates still waiting outside the transcript don't change
+which user message Retry can send.
 
 #### Factory
 
@@ -1971,8 +1982,12 @@ read. The manager can still steer an affected worker when a decision needs its a
 Workers' reports wake an idle manager immediately. While it replies they queue, never steer. It can
 inspect them with `read_factory` section `updates` without consuming them. After queued human messages,
 `ChatQueue.Take` takes the pending reports as one turn: the oldest starts it, with the others on
-`ChatActivity.AdditionalInputs`. Until submission is confirmed, the wake keeps `AwaitingSubmission`;
-on a failed send or a restart during preparation the reports return to the queue in order for Resume. The prompt,
+`ChatActivity.AdditionalInputs`. For both reports and assignments, `Chat.PendingInputId` identifies
+the message being submitted. It is saved with the transcript and queue, so the manager can offer
+Resume before opening a worker. A failed send or a restart during preparation returns the input
+to the queue for Resume, in order. This also applies to a batch sent again with Retry or dispatched
+after Stop. Confirmed submission or explicit cancellation clears the marker; only a turn started for
+that input resumes in the session instead of resending the message. The prompt,
 history and expandable row preserve individual attribution, even after a worker leaves. `ChatRunVisibility`
 counts reports, not turns, on desktop and phone. The Workspace's Factory page is shared across the team.
 If a worker changes its work or records a decision after its last report was taken, the manager gets

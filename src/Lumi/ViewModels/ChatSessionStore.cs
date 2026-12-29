@@ -325,7 +325,8 @@ public sealed class ChatSessionStore : IDisposable
 
     internal bool NeedsResume(Chat chat) =>
         chat is { IsPaused: false, IsRunning: false, IsSessionActive: false }
-        && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 } || ChatQueue.Next(chat) is not null)
+        && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 }
+            || chat.PendingInputId is not null || ChatQueue.Next(chat) is not null)
         && !_surfaces.Any(surface => surface.IsChatRuntimeActive(chat.Id));
 
     public void ApplyToSurfaces(Action<ChatViewModel> action)

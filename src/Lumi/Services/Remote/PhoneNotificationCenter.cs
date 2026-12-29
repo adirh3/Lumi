@@ -425,11 +425,8 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
     private bool IsChatFinished(Chat chat)
     {
-        if (chat.IsRunning || chat.IsPaused)
+        if (chat.IsRunning || chat.IsPaused || chat.WaitingSends.Exists(ChatQueue.IsFollowUp))
             return false;
-        // An internal turn can follow a finished answer without delaying its notification.
-        if (chat.WaitingSends.Count > 0)
-            return ChatQueue.OnlyInternalSends(chat);
         if (!chat.IsSessionActive)
             return true;
         return TryGetChatSurface(chat.Id, out var owner)

@@ -373,17 +373,18 @@ internal sealed partial class ChatStore
             ORDER BY seq DESC LIMIT 1;
             """, chatKey, ("$role", role), ("$before", beforeSeq)).FirstOrDefault(), (ChatMessage?)null);
 
-    public Task<ChatMessage?> ReadLatestChatReplyAsync(Guid chatId, long beforeSeq)
+    public Task<ChatMessage?> ReadLatestChatReplyAsync(Guid chatId, long beforeSeq, bool companion)
         => ReadAsync(chatId, (connection, chatKey) => ReadMessages(connection, $"""
-            SELECT seq, body FROM messages INDEXED BY messages_outline
+            SELECT seq, body FROM messages m INDEXED BY messages_outline
             WHERE chat_key = $chat AND role IN ('user', 'assistant', 'system', 'error') AND role = 'assistant'
               AND seq < $before AND text_length > 0 AND parent_tool_call_id IS NULL
               AND json_extract(body, '$.isProgress') IS NOT 1 AND json_extract(body, '$.isStreaming') IS NOT 1
               AND json_extract(body, '$.isInterrupted') IS NOT 1
               AND trim(json_extract(body, '$.content'), char(9, 10, 11, 12, 13, 32)) <> ''
-              AND trim(json_extract(body, '$.content'), '`*_.' || char(9, 10, 11, 12, 13, 32)) <> '{CompanionText.SilenceMarker}' COLLATE NOCASE
+              AND (NOT $companion OR trim(json_extract(body, '$.content'), '`*_.' || char(9, 10, 11, 12, 13, 32)) <> '{CompanionText.SilenceMarker}' COLLATE NOCASE)
+              AND NOT {HiddenInTranscriptSql(connection, "m")}
             ORDER BY seq DESC LIMIT 1;
-            """, chatKey, ("$before", beforeSeq)).FirstOrDefault(), (ChatMessage?)null);
+            """, chatKey, ("$before", beforeSeq), ("$companion", companion)).FirstOrDefault(), (ChatMessage?)null);
 
     /// <summary>
     /// For each run, the few steps its card summarizes without its work: the latest step that shows

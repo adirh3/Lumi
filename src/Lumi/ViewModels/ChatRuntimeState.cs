@@ -51,8 +51,9 @@ internal sealed class ChatRuntimeState
             LastSessionActivityUtc = DateTimeOffset.UtcNow;
             if (value)
                 IsSessionActive = true;
-            if (Chat is not null)
-                Chat.IsRunning = value;
+            // An inbox turn only replaces the previous reply if it actually has something to say.
+            Chat?.SetRunning(value, keepLastReply: BackgroundTurn is { Wake.Activity: not null } run
+                && run.TurnSequence == LifecycleTurnSequence);
         }
     }
 

@@ -538,6 +538,7 @@ internal static class AppDataSnapshotFactory
             IsArchived = source.IsArchived,
             IsPaused = source.IsPaused,
             UnfinishedTurn = source.UnfinishedTurn,
+            PendingInputId = includeWaitingSends ? source.PendingInputId : null,
             WaitingSends = includeWaitingSends ? source.WaitingSends.Select(static message => message.Clone()).ToList() : [],
             PauseNeedsContinuation = source.PauseNeedsContinuation,
             PauseContinuesAutopilot = source.PauseContinuesAutopilot,

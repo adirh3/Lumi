@@ -13,6 +13,7 @@ using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
 using Lumi.Services.Storage;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
@@ -125,6 +126,39 @@ public sealed partial class DeferredSendQueueTests
         // Its model shows with the answer, not on a line of its own below it.
         Assert.NotEmpty(lead.Items<TurnModelItem>());
         Assert.DoesNotContain(lead.Host.ViewModel.TranscriptTurns, turn => turn.Items.All(static item => item is TurnModelItem));
+    });
+
+    [Fact]
+    public Task FactoryUpdate_OnlyAVisibleAnswerReplacesAnUnreadForm() => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        var chat = lead.Chat;
+        var store = lead.Host.DataStore;
+        RemoteChatStatus Phone() => RemoteProjector.BuildStatus(store, lead.Host.ViewModel, chat);
+        const string form = """
+            ```form
+            {"id":"photos","title":"Photo folder","fields":[{"id":"path","label":"Which folder?"}]}
+            ```
+            """;
+        lead.BeginTurn();
+        lead.Answer(form);
+        Assert.Equal(ChatListState.ReplyNeedsInput, chat.ListState);
+        Assert.True(Phone().ReplyAwaitsInput);
+
+        await team.TellManagerAsync("Matching", "Still checking");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        lead.Answer("NO_REPLY");
+
+        Assert.Equal(form, (await store.ReadLatestChatReplyAsync(chat))?.Content);
+        Assert.Equal(ChatListState.ReplyNeedsInput, chat.ListState);
+        Assert.True(Phone().ReplyAwaitsInput);
+        Assert.Equal([form], lead.Replies);
+
+        await team.TellManagerAsync("Matching", "Found the folder");
+        await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        lead.Answer("I found the folder.");
+        Assert.Equal(ChatListState.Unread, chat.ListState);
+        Assert.False(Phone().ReplyAwaitsInput);
     });
 
     [Fact]
@@ -306,6 +340,64 @@ public sealed partial class DeferredSendQueueTests
         Assert.False(lead.Chat.HasUnreadMessages);
         Assert.Empty(lead.Replies);
     });
+
+    [Fact]
+    public async Task FactoryQueue_AReportDuringAHistoryEditWaitsForTheReplacementReply()
+    {
+        using var storage = new ChatStore(Path.Combine(TestProfile.Root, $"edit-inbox-{Guid.NewGuid():N}.db"));
+        var history = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await WithFactoryAsync(["Matching"], async team =>
+        {
+            var lead = team.Lead;
+            var vm = lead.Host.ViewModel;
+            var store = lead.Host.DataStore;
+            store.Data.Settings.AutoSaveChats = true;
+            var original = new ChatMessage { Role = "user", Content = "Find copies" };
+            lead.Chat.Messages.AddRange([
+                original, new() { Role = "assistant", Content = "Checking" },
+                new() { Role = "user", Content = "Discard this" }, new() { Role = "assistant", Content = "Old answer" }
+            ]);
+            await store.SaveChatAsync(lead.Chat);
+            Assert.True(store.TryReleaseChatMessages(lead.Chat));
+            await vm.LoadChatAsync(lead.Chat);
+            Assert.True(await vm.EnsureMessageInTranscriptAsync(original.Id));
+            history.SetResult(new
+            {
+                events = new[] { new { id = Guid.NewGuid(), type = "user.message", timestamp = DateTimeOffset.UtcNow,
+                    data = new { content = original.Content } } }
+            });
+            lead.Host.BeginEdit(vm.TranscriptHistory.HydratedMessages.Single(m => m.Id == original.Id));
+            vm.PromptText = "Find exact copies";
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var held = storage.Writer.Enqueue(null, (_, _) => release.Task.Wait(FactoryTimeout));
+            var editing = vm.SendMessageCommand.ExecuteAsync(null);
+            try
+            {
+                Assert.True(vm.IsPreparingEditedResend);
+                Assert.False(vm.IsBusy);
+                Assert.Contains("Queued", await team.TellManagerAsync("Matching", "Found 12 copies"));
+                Assert.Single(lead.Chat.WaitingSends);
+                Assert.Empty(lead.Rpc.SentMessages);
+                Assert.Null(vm.TryReserveExternalSend(lead.Chat.Id));
+            }
+            finally
+            {
+                release.TrySetResult();
+                await held;
+                await editing.WaitAsync(FactoryTimeout);
+            }
+
+            Assert.Contains("Find exact copies", Assert.Single(lead.Rpc.SentMessages).GetProperty("prompt").GetString());
+            lead.Answer("I'll check.");
+            await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+            Assert.Contains("Found 12 copies", lead.Rpc.SentMessages[1].GetProperty("prompt").GetString());
+            Assert.Empty(lead.Chat.WaitingSends);
+            await storage.Writer.WhenAllSettled();
+            var stored = await storage.ReadAllAsync(lead.Chat.Id);
+            Assert.DoesNotContain(stored, m => m.Content == "Discard this");
+            Assert.Equal(team["Matching"].Id, Assert.Single(stored, m => m.Activity is not null).SenderChatId);
+        }, () => new AbortRpc { EventsReply = history }, storage);
+    }
 
     [Fact]
     public Task FactoryQueue_AFailedSubmissionAfterASilentUpdateShowsTheErrorButNotARetry() =>
@@ -517,21 +609,37 @@ public sealed partial class DeferredSendQueueTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task FactoryQueue_ClosingDuringPreparationRestoresTheReportsForOneExplicitResume(bool pauseWithFollowUp)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task FactoryQueue_ClosingDuringPreparationRestoresTheReportsForOneExplicitResume(bool pauseWithFollowUp, bool afterStop)
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         return WithFactoryAsync(["Matching", "Safety"], async team =>
         {
             var lead = team.Lead;
             lead.BeginTurn();
+            if (afterStop)
+            {
+                lead.StartAnswering("previous");
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(UnfinishedChatTurn.Interactive, lead.Chat.UnfinishedTurn);
+            }
             await team.TellManagerAsync("Matching", "Found 12 copies");
             await team.TellManagerAsync("Safety", "Checked the backups");
             var ids = lead.Chat.WaitingSends.Select(message => message.Id).ToArray();
-            lead.Host.MarkRuntimeTerminal();
             lead.Host.Runtime.NeedsInteractiveModeRestore = true;
-            var sending = lead.Host.DrainAsync();
+            Task sending;
+            if (afterStop)
+            {
+                Assert.Null(await lead.Host.StopGenerationAsync());
+                sending = lead.Rpc.SendReceived.Task;
+            }
+            else
+            {
+                lead.Host.MarkRuntimeTerminal();
+                sending = lead.Host.DrainAsync();
+            }
             var path = Path.Combine(TestProfile.Root, $"factory-queue-{Guid.NewGuid():N}.db");
             try
             {
@@ -554,7 +662,7 @@ public sealed partial class DeferredSendQueueTests
                 if (lead.Chat.IsPaused)
                     lead.Host.ViewModel.SetChatPaused(lead.Chat, false);
                 release.TrySetResult();
-                await sending;
+                await sending.WaitAsync(FactoryTimeout);
             }
 
             using var reopened = new ChatStore(path);
@@ -1001,6 +1109,76 @@ public sealed partial class DeferredSendQueueTests
         Assert.False(worker.Chat.IsPaused);
         Assert.True(team.Lead.Chat.IsPaused);
     });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FactoryAssignment_RestartBeforeSubmissionOffersOneResumeForTheOriginalHandoff(bool queued) =>
+        WithFactoryAsync(["Matching"], async team =>
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var worker = await team.OpenAsync("Matching", new AbortRpc { RunPreparation = release.Task });
+            var manager = team.Lead.Chat;
+            var path = Path.Combine(TestProfile.Root, $"handoff-{Guid.NewGuid():N}.db");
+            if (queued)
+                worker.BeginTurn();
+            worker.Host.Runtime.NeedsInteractiveModeRestore = true;
+            var report = await team.Factory.ManageTeamAsync(manager, "queue", worker.Chat.Title, "Check for duplicates");
+            var sending = Task.CompletedTask;
+            try
+            {
+                Assert.Contains(queued ? "Queued" : "Started delivery", report);
+                if (queued)
+                {
+                    worker.Host.MarkRuntimeTerminal();
+                    sending = worker.Host.DrainAsync();
+                }
+                await worker.Rpc.RunPreparationReceived.Task.WaitAsync(FactoryTimeout);
+                Assert.Empty(worker.Rpc.SentMessages);
+                using var storage = new ChatStore(path);
+                var snapshot = new DataStore(new AppData { Chats = [manager, worker.Chat] }, storage);
+                snapshot.SetFactory(manager, worker.Host.DataStore.GetFactory(manager)!);
+                await snapshot.SaveChatAsync(manager);
+                await snapshot.SaveChatAsync(worker.Chat);
+            }
+            finally
+            {
+                release.TrySetResult();
+                await sending;
+                await worker.Host.ViewModel.OrchestrationService!.WaitForRunsAsync();
+            }
+
+            using var reopened = new ChatStore(path);
+            var store = new DataStore(new AppData(), reopened);
+            using var registry = new ChatSurfaceRegistry();
+            using var sessions = new ChatSessionStore(store, TestCopilot.Shared, registry);
+            using var restored = new FactoryTeam(store, sessions);
+            var lead = await restored.OpenAsync(manager.Title);
+            Assert.True(lead.Host.ViewModel.ShowContinuationStatus);
+            var saved = restored[worker.Chat.Title];
+            var resumed = await restored.OpenAsync(saved.Title, new AbortRpc(sessionId: saved.CopilotSessionId));
+            Assert.True(resumed.Host.ViewModel.ShowContinuationStatus);
+            Assert.Empty(resumed.Rpc.SentMessages);
+
+            await (queued ? lead : resumed).Host.ViewModel.ResumeChatCommand.ExecuteAsync(null);
+            await resumed.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+            var prompt = Assert.Single(resumed.Rpc.SentMessages).GetProperty("prompt").GetString();
+            Assert.Contains("Check for duplicates", prompt);
+            Assert.Contains($"[From the manager \"{manager.Title}\" ({manager.Id})", prompt);
+            Assert.Equal(0, resumed.Rpc.EmptyBatchCount);
+            var handoff = Assert.Single(saved.Messages, m => m.Role == "user");
+            Assert.Equal(manager.Id, handoff.SenderChatId);
+            Assert.True(handoff.ReplyToSender);
+            Assert.Null(handoff.Activity);
+            resumed.Answer("Done");
+            await reopened.Writer.WhenAllSettled();
+            var committed = reopened.LoadChats().Single(row => row.Chat.Id == saved.Id).Chat;
+            Assert.False(sessions.NeedsResume(committed));
+            Assert.Null(committed.PendingInputId);
+            Assert.Empty(committed.WaitingSends);
+            Assert.Equal(handoff.Id, Assert.Single(await reopened.ReadAllAsync(saved.Id), m => m.Role == "user").Id);
+            Assert.Single(resumed.Rpc.SentMessages);
+        });
 
     [Theory]
     [InlineData(true)]

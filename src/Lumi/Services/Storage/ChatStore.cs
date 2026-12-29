@@ -82,7 +82,7 @@ internal sealed partial class ChatStore : IDisposable
     }
 
     /// <summary>
-    /// Updates existing chat rows without touching their transcript counters or waiting sends.
+    /// Updates existing chat rows without touching their transcript counters, waiting sends or handoff.
     /// Only transcript writes may move a waiting send into history; an index save must not replace
     /// the queue with an older snapshot.
     /// </summary>
@@ -96,7 +96,9 @@ internal sealed partial class ChatStore : IDisposable
             using var command = CreateCommand(connection, transaction, """
                 UPDATE chats
                 SET updated_at = $updated,
-                    metadata = json_patch($metadata, json_object('waitingSends', json_extract(metadata, '$.waitingSends')))
+                    metadata = json_patch($metadata, json_object(
+                        'waitingSends', json_extract(metadata, '$.waitingSends'),
+                        'pendingInputId', json_extract(metadata, '$.pendingInputId')))
                 WHERE id = $id;
                 """);
             var id = command.Parameters.Add("$id", SqliteType.Blob);

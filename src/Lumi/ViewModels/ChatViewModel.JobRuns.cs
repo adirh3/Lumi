@@ -54,12 +54,12 @@ public partial class ChatViewModel
         run.TurnSequence = runtime.LifecycleTurnSequence;
     }
 
-    private void ConfirmActivitySubmission(Chat chat, ChatMessage? wake)
+    private void ClearPendingInput(Chat chat, ChatMessage? input)
     {
-        if (wake?.Activity is not { AwaitingSubmission: true } activity)
+        if (input is null || chat.PendingInputId != input.Id)
             return;
 
-        wake.Activity = activity with { AwaitingSubmission = false };
+        chat.PendingInputId = null;
         QueueSaveChat(chat, saveIndex: false);
     }
 
@@ -113,10 +113,11 @@ public partial class ChatViewModel
         return lastUserMessage is null || ReferenceEquals(lastUserMessage, run.Wake) || lastUserMessage.Id == run.Wake.Id;
     }
 
-    // Reaching assistant idle doesn't settle an explicit job policy. Its session may still bring news.
-    private bool WaitsForJobOutcome(Chat chat) => _runtimeStates.TryGetValue(chat.Id, out var runtime)
-        && runtime.BackgroundTurn is { Wake.JobRun: not null, Outcome: JobRunOutcomes.Pending } run
-        && IsJobRunCurrent(chat, runtime, run);
+    // An internal update must not replace a reply or job outcome still waiting for attached work.
+    private bool WaitsForSessionIdle(Chat chat) => _runtimeStates.TryGetValue(chat.Id, out var runtime)
+        && (runtime.PendingReplyAttention is not null
+            || runtime.BackgroundTurn is { Wake.JobRun: not null, Outcome: JobRunOutcomes.Pending } run
+                && IsJobRunCurrent(chat, runtime, run));
 
     internal bool IsSenderOnlyTurn(Guid chatId) =>
         _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.ReplyToSenderOnly && runtime.IsSessionActive;
@@ -334,8 +335,13 @@ public partial class ChatViewModel
         if (OwnsLiveChat(chat.Id))
             return false;
 
-        RestoreUnsubmittedActivity(chat, chat.Messages.FindLast(static m => m.Activity is { AwaitingSubmission: true, Outcome: JobRunOutcomes.Pending }));
-        return ChatRunVisibility.SettleInterrupted(chat.Messages);
+        // Pause already holds its own sends. A session that started the turn resumes it natively.
+        var pending = ChatQueue.PendingInput(chat);
+        if (pending is { IsPendingPausedSend: false, Activity: null or { Outcome: JobRunOutcomes.Pending } })
+            RestoreUnsubmittedInput(chat, pending);
+        var clearPending = chat.PendingInputId is not null;
+        chat.PendingInputId = null;
+        return ChatRunVisibility.SettleInterrupted(chat.Messages) || clearPending;
     }
 
     // ── Layout ──────────────────────────────────────────────────────────────

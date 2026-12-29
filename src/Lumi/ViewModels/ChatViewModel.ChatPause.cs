@@ -76,7 +76,7 @@ public partial class ChatViewModel : IContinuation
             // From here the session may record the message. A parallel run's message can't carry its ID.
             NoteHandOff(chat, agent, (runOptions & ChatRunOptions.Parallel) == 0 ? options.ClientTurnId : null);
             await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
-            ConfirmActivitySubmission(chat, startingMessage);
+            ClearPendingInput(chat, startingMessage);
             // An agent that saves nothing before the first message can reject it (e.g. an unsupported
             // attachment). Only a submitted prompt establishes that session and consumes its replay.
             if (ReferenceEquals(CachedSession(chat.Id), agent)
@@ -246,7 +246,8 @@ public partial class ChatViewModel : IContinuation
            && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     private bool CanResumeInbox(Chat chat) => !chat.IsRunning && !chat.IsSessionActive
-        && chat.WaitingSends.Exists(ChatQueue.IsAvailableActivity) && !IsChatRuntimeActive(chat.Id)
+        && chat.WaitingSends.Exists(static message => message.ReplyToSender || ChatQueue.IsAvailableActivity(message))
+        && !IsChatRuntimeActive(chat.Id)
         && !IsExternalSendReserved(chat.Id) && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     private static bool HasUnfinishedSession(Chat chat)

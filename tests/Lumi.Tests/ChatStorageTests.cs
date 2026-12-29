@@ -779,6 +779,39 @@ public sealed class ChatStorageTests : IDisposable
         Assert.Equal(chat.Messages.Select(Legacy), (await store.ReadAllAsync(source.Id)).Select(Legacy));
     }
 
+    [Theory]
+    [InlineData(false, false, "NO_REPLY")]
+    [InlineData(true, false, "Previous answer")]
+    [InlineData(false, true, "Previous answer")]
+    public async Task LatestChatReply_OnlyTheCompanionAndActivityTurnsTreatNoReplyAsSilence(
+        bool companion, bool activity, string expected)
+    {
+        var store = OpenDataStore(out _);
+        var chat = new Chat
+        {
+            IsCompanion = companion,
+            Messages =
+            [
+                new() { Role = "user", Content = "First question" },
+                new() { Role = "assistant", Content = "Previous answer" },
+                new() { Role = "user", Content = "What is the literal marker?", Activity = activity
+                    ? new() { Kind = ChatActivityKind.ChatUpdates.Id, Outcome = JobRunOutcomes.Notified } : null },
+                new() { Role = "assistant", Content = "NO_REPLY" }
+            ]
+        };
+        store.Data.Chats.Add(chat);
+        Assert.Equal(expected, (await store.ReadLatestChatReplyAsync(chat))?.Content);
+        await store.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        Assert.Equal(expected, (await reopened.ReadLatestChatReplyAsync(stored))?.Content);
+        Assert.Empty(stored.Messages);
+        await reopened.LoadChatMessagesAsync(stored);
+        Assert.Equal(expected, (await reopened.ReadLatestChatReplyAsync(stored))?.Content);
+    }
+
     [Fact]
     public async Task LatestChatReply_SkipsUnfinishedAndChildMessagesWithoutOpeningTheChat()
     {
@@ -1938,8 +1971,8 @@ public sealed class ChatStorageTests : IDisposable
     {
         var dataStore = OpenDataStore(out var store);
         var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 1);
-        var followUp = new ChatMessage { Role = "user", Content = "Waiting follow-up" };
-        chat.WaitingSends.Add(followUp);
+        var input = new ChatMessage { Role = "user", Content = "Waiting assignment", SenderChatId = Guid.NewGuid(), ReplyToSender = true };
+        chat.WaitingSends.Add(input);
         await dataStore.SaveChatAsync(chat);
 
         chat.Title = "Renamed while queued";
@@ -1948,15 +1981,17 @@ public sealed class ChatStorageTests : IDisposable
         await store.UpdateChatMetadataAsync([indexUpdate]);
         var stored = Assert.Single(store.LoadChats()).Chat;
         Assert.Equal(chat.Title, stored.Title);
-        Assert.Equal(followUp.Id, Assert.Single(stored.WaitingSends).Id);
+        Assert.Equal(input.Id, Assert.Single(stored.WaitingSends).Id);
 
-        chat.WaitingSends.Clear();
-        chat.Messages.Add(followUp);
+        ChatQueue.Take(chat, input);
+        chat.Messages.Add(input);
         await dataStore.SaveChatAsync(chat);
         await store.UpdateChatMetadataAsync([indexUpdate]);
 
-        Assert.Empty(Assert.Single(store.LoadChats()).Chat.WaitingSends);
-        Assert.Single(await store.ReadAllAsync(chat.Id), message => message.Id == followUp.Id);
+        stored = Assert.Single(store.LoadChats()).Chat;
+        Assert.Empty(stored.WaitingSends);
+        Assert.Equal(input.Id, stored.PendingInputId);
+        Assert.Single(await store.ReadAllAsync(chat.Id), message => message.Id == input.Id);
     }
 
     [Fact]

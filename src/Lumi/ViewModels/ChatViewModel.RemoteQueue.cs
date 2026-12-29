@@ -18,7 +18,8 @@ public partial class ChatViewModel
 
     internal bool CanQueueChatUpdate(Chat chat) =>
         ChatStrategies.HasBackgroundInbox(_dataStore, chat) && (chat.IsPaused || HasUnfinishedSession(chat)
-            || WaitsForJobOutcome(chat) || ChatQueue.Next(chat) is not null || CanQueueExternalMessage(chat));
+            || IsExternalSendReserved(chat.Id) || WaitsForSessionIdle(chat) || ChatQueue.Next(chat) is not null || CanQueueExternalMessage(chat)
+            || HasActiveSessionConfigurationConflict(chat));
 
     /// <summary>Queue behind an accepted send or live reply, or join activities waiting for Resume.</summary>
     internal bool CanQueueExternalMessage(Chat chat)

@@ -173,8 +173,15 @@ public sealed class BackgroundJobService : IDisposable
     {
         var owner = _chatSurfaceRegistry.TryGetLiveOwner(chatId, out var live) ? live
             : _chatSurfaceRegistry.TryGetOwner(chatId, out var visible) ? visible : _fallbackChatViewModel;
-        return owner?.IsChatBusyForSend(chatId) == true
-            && !(chatUpdate && _dataStore.FindChat(chatId) is { } chat && owner.CanQueueChatUpdate(chat));
+        if (owner?.IsChatBusyForSend(chatId) == true)
+            return true;
+
+        // A subscription must stay here, where it can still be withdrawn, until the inbox can take it.
+        if (!chatUpdate || _dataStore.FindChat(chatId) is not { } chat)
+            return false;
+        return owner is not null
+            ? owner.CanQueueChatUpdate(chat)
+            : ChatStrategies.HasBackgroundInbox(_dataStore, chat) && (chat.IsPaused || _chatSessionStore?.NeedsResume(chat) == true);
     }
 
     public void Start()
@@ -850,6 +857,7 @@ public sealed class BackgroundJobService : IDisposable
                 return;
             }
 
+            var chatUpdate = chatEventDelivery?.InvocationJob.HasQuietDelivery == false;
             while (true)
             {
                 Guid targetChatId;
@@ -861,13 +869,17 @@ public sealed class BackgroundJobService : IDisposable
                 }
 
                 bool CanDeliver() => StillRunnable(targetChatId);
-                var chatInvocationLock = GetChatInvocationLock(targetChatId);
-                await chatInvocationLock.WaitAsync(ct);
-                try
+                // An inbox waiting for Resume mustn't hold up an eligible reminder for the same chat.
+                if (await WaitForChatAvailableAsync(job, CanDeliver, targetChatId, ct, chatUpdate))
                 {
-                    if (await WaitForChatAvailableAsync(job, CanDeliver, targetChatId, ct,
-                        chatEventDelivery?.InvocationJob.HasQuietDelivery == false))
+                    var chatInvocationLock = GetChatInvocationLock(targetChatId);
+                    await chatInvocationLock.WaitAsync(ct);
+                    try
                     {
+                        // Another job could have started a turn while we waited for the lock.
+                        if (await IsChatBusyAsync(targetChatId, ct, chatUpdate))
+                            continue;
+
                         BackgroundJob invocationJob;
                         lock (job.SyncRoot)
                             invocationJob = capturedInvocation ?? SnapshotInvocationJob(job);
@@ -875,10 +887,10 @@ public sealed class BackgroundJobService : IDisposable
                             && await InvokeChatAsync(invocationJob, triggerContext, CanDeliver, ct))
                             break;
                     }
-                }
-                finally
-                {
-                    chatInvocationLock.Release();
+                    finally
+                    {
+                        chatInvocationLock.Release();
+                    }
                 }
 
                 // Time and shell wakes follow the latest linked chat. Browser and chat-event

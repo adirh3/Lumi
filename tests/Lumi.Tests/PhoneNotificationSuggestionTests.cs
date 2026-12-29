@@ -130,11 +130,10 @@ public sealed class PhoneNotificationSuggestionTests
     });
 
     [Fact]
-    public Task AnAnswer_IsDelivered_WhileOnlyInternalActivitiesWait() => RunAsync((rig, _) =>
+    public Task AnAnswer_WaitsForSessionIdle_ButNotQueuedInternalActivities() => RunAsync((rig, _) =>
     {
         var chat = Assert.Single(rig.Data.Chats);
         rig.Data.Settings.SuggestFollowUps = false;
-        // The first of them follows the answer before its session comes to rest.
         chat.IsSessionActive = true;
         chat.WaitingSends.Add(new ChatMessage
         {
@@ -142,8 +141,11 @@ public sealed class PhoneNotificationSuggestionTests
         });
         chat.WaitingSends.Add(new ChatMessage { Role = "user", Content = "Check sizes", ReplyToSender = true });
 
-        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Finding photos works."));
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Still working."));
+        Assert.Empty(rig.Center.Delivered);
 
+        chat.IsSessionActive = false;
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Finding photos works."));
         Assert.Equal("Finding photos works.", Assert.Single(rig.Center.Delivered).Text);
     });
 

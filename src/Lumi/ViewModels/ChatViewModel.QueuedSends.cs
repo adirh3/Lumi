@@ -138,9 +138,9 @@ public partial class ChatViewModel : IQueuedSends
             message.ReplyToSender = ConfigurationFor(chat)?.ReplyToSender?.Invoke(sender) == true;
     }
 
-    private bool RestoreUnsubmittedActivity(Chat chat, ChatMessage? message)
+    private bool RestoreUnsubmittedInput(Chat chat, ChatMessage? message)
     {
-        if (message?.Activity is not { AwaitingSubmission: true } || HasUnfinishedSession(chat) || !chat.Messages.Contains(message))
+        if (message is null || chat.PendingInputId != message.Id || HasUnfinishedSession(chat) || !chat.Messages.Contains(message))
             return false;
 
         RemoveQueuedBusySend(chat.Id, message);
@@ -177,12 +177,16 @@ public partial class ChatViewModel : IQueuedSends
     private bool HasPendingSends(Guid chatId)
         => _queuedBusySendPrompts.ContainsKey(chatId) || ChatQueue.Next(_dataStore.FindChat(chatId)) is not null;
 
+    private bool HasPendingFollowUps(Chat chat)
+        => chat.WaitingSends.Exists(ChatQueue.IsFollowUp)
+           || _queuedBusySendPrompts.GetValueOrDefault(chat.Id)?.Exists(ChatQueue.IsFollowUp) == true;
+
     /// <summary>Takes the next queued turn and adds it to the end of the transcript, ready to send.</summary>
     private bool TryTakeWaitingSend(Chat chat, bool afterExplicitStop, out ChatMessage message)
     {
         message = null!;
         if (ChatQueue.Next(chat) is not { } next || (!afterExplicitStop && HasUnfinishedSession(chat))
-            || next.Activity is not null && WaitsForJobOutcome(chat))
+            || !ChatQueue.IsFollowUp(next) && WaitsForSessionIdle(chat))
             return false;
 
         message = next;
@@ -202,13 +206,13 @@ public partial class ChatViewModel : IQueuedSends
         SyncQueuedSends();
     }
 
-    /// <summary>Only a visible follow-up can become a failed user message. Activities wait for Resume.</summary>
+    /// <summary>Only a follow-up can become a failed user message. Internal inputs wait for Resume.</summary>
     private void FailWaitingSends(Guid chatId)
     {
         if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is not { } owner || HasUnfinishedSession(owner))
             return;
 
-        foreach (var message in ChatQueue.Visible(owner).ToArray())
+        foreach (var message in owner.WaitingSends.Where(ChatQueue.IsFollowUp).ToArray())
         {
             owner.WaitingSends.Remove(message);
             EnterTranscript(owner, message);

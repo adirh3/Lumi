@@ -21,8 +21,7 @@ internal static class ChatQueue
         };
     }
 
-    public static bool OnlyInternalSends(Chat chat) => chat.WaitingSends.Count > 0
-        && chat.WaitingSends.TrueForAll(static message => message.Activity is not null || message.ReplyToSender);
+    public static bool IsFollowUp(ChatMessage message) => message.Activity is null && !message.ReplyToSender;
 
     public static IReadOnlyList<ChatMessage> Visible(Chat chat) =>
         chat.WaitingSends.Exists(static message => message.Activity is not null)
@@ -37,15 +36,32 @@ internal static class ChatQueue
     public static bool IsAvailableActivity(ChatMessage message) =>
         message.Activity is { } activity && ChatStrategies.Activity(activity.Kind) is not null;
 
+    public static void BeginSubmission(Chat chat, ChatMessage message)
+    {
+        if (IsFollowUp(message))
+            return;
+
+        // A fresh input can follow Stop. Only a turn started for this input can resume in the session.
+        chat.UnfinishedTurn = UnfinishedChatTurn.None;
+        message.RequiresFreshTurn = true;
+        chat.PendingInputId = message.Id;
+    }
+
+    public static ChatMessage? PendingInput(Chat chat) => chat.PendingInputId is { } id
+        ? chat.Messages.FindLast(message => message.Id == id) : null;
+
     public static void Take(Chat chat, ChatMessage first)
     {
         var pending = chat.WaitingSends;
         if (!pending.Remove(first))
             throw new InvalidOperationException("The input is no longer waiting.");
+        BeginSubmission(chat, first);
         if (first.Activity is not { } activity)
             return;
 
-        first.RequiresFreshTurn = true;
+        // Batchable updates have no model override. Use the recipient's pick at dispatch, not at arrival.
+        if (activity.GroupKey is not null)
+            first.Model = null;
         if (activity.GroupKey is { } group && pending.Count > 0)
         {
             bool Matches(ChatMessage item) => item.Activity is { } next && next.Kind == activity.Kind && next.GroupKey == group;
@@ -53,22 +69,22 @@ internal static class ChatQueue
             if (others.Count > 0)
             {
                 pending.RemoveAll(Matches);
-                activity = activity with { AdditionalInputs = [.. others] };
+                first.Activity = activity with { AdditionalInputs = [.. others] };
             }
         }
-        first.Activity = activity with { AwaitingSubmission = true };
     }
 
     public static void Restore(Chat chat, ChatMessage first)
     {
-        if (first.Activity is not { AwaitingSubmission: true } activity)
-            throw new InvalidOperationException("Only an unsubmitted activity can return to the queue.");
-        if (activity.AdditionalInputs is { } others)
-            chat.WaitingSends.InsertRange(0, others);
-        first.Activity = activity with
+        if (chat.PendingInputId != first.Id)
+            throw new InvalidOperationException("Only the unsubmitted input can return to the queue.");
+        chat.PendingInputId = null;
+        if (first.Activity is { } activity)
         {
-            AdditionalInputs = null, AwaitingSubmission = false, Outcome = JobRunOutcomes.Pending, CheckedAt = null
-        };
+            if (activity.AdditionalInputs is { } others)
+                chat.WaitingSends.InsertRange(0, others);
+            first.Activity = activity with { AdditionalInputs = null, Outcome = JobRunOutcomes.Pending, CheckedAt = null };
+        }
         chat.WaitingSends.Insert(0, first);
     }
 }

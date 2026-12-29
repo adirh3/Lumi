@@ -3750,14 +3750,6 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var author = $"Lumi Job - {job.Name}";
         var sender = job.IsChatEventTriggered && ChatStrategies.HasBackgroundInbox(_dataStore, targetChat)
             ? job.SourceChatId : null;
-        if (sender is not null && CanQueueChatUpdate(targetChat))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            validateDelivery?.Invoke();
-            if (!QueueExternalMessage(targetChat, prompt, author, senderChatId: sender))
-                throw new InvalidOperationException(Loc.Get(nameof(Loc.Chat_AlreadyRunning), targetChat.Title));
-            return Task.CompletedTask;
-        }
         return SendExternalMessageAsync(targetChat, prompt, author, cancellationToken,
             validateBeforeSend: validateDelivery, senderChatId: sender);
     }
@@ -4040,8 +4032,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         else
         {
             ApplyDelivery(targetChat, userMsg);
-            if (userMsg.Activity is { } activity)
-                userMsg.Activity = activity with { AwaitingSubmission = true };
+            // A job's delivery belongs to its subscription, never to an unguarded inbox retry.
+            if (validateBeforeSend is null)
+                ChatQueue.BeginSubmission(targetChat, userMsg);
         }
 
         // The first message ties the chat to its agent, as one from the composer does.
@@ -4357,7 +4350,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 targetChat,
                 ChatLifecycleEventTypes.Error,
                 Loc.Status_BackgroundSessionCanceled);
-            RestoreUnsubmittedActivity(targetChat, userMsg);
+            RestoreUnsubmittedInput(targetChat, userMsg);
             if (CurrentChat?.Id == targetChat.Id)
             {
                 StatusText = errorText;
@@ -5158,7 +5151,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             ?? (consumeComposerPrompt ? DraftRunOptions : ChatRunOptions.None);
         if (BlockComposerSend(guardChat, prompt, runOptions, consumeComposerPrompt, requestedModel))
         {
-            if (guardChat is not null && queuedMessage is not null && !RestoreUnsubmittedActivity(guardChat, queuedMessage))
+            if (guardChat is not null && queuedMessage is not null && !RestoreUnsubmittedInput(guardChat, queuedMessage))
             {
                 MarkQueuedBusySendFailed(queuedMessage);
                 ScheduleQueuedBusySendDrain(guardChat.Id);
@@ -5229,7 +5222,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     MarkQueuedBusySendFailed(queuedMessage);
                     if (CurrentChat is not null)
                     {
-                        RestoreUnsubmittedActivity(CurrentChat, queuedMessage);
+                        RestoreUnsubmittedInput(CurrentChat, queuedMessage);
                         FailQueuedBusySends(CurrentChat.Id);
                     }
                 }
@@ -5395,6 +5388,9 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             else
                 userMsg.SteerDelivery = MessageSteerState.None;
 
+            // A held send restored from Pause was already in the transcript, not in WaitingSends.
+            if (userMsg.ReplyToSender)
+                ChatQueue.BeginSubmission(targetChat, userMsg);
             QueueSaveChat(targetChat, saveIndex: true, touchIndex: userMsg.Activity is null);
             ChatUpdated?.Invoke();
         }
@@ -5693,7 +5689,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 ChatLifecycleEventTypes.Error,
                 Loc.Status_SessionCanceled);
             // Terminal failure with no further session events to release the queue.
-            RestoreUnsubmittedActivity(targetChat, userMsg);
+            RestoreUnsubmittedInput(targetChat, userMsg);
             FailQueuedBusySends(targetChat.Id);
             ClearPendingTurnTracking(targetChat.Id);
 
@@ -5870,7 +5866,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return (true, null);
         }
 
-        ConfirmActivitySubmission(chat, startingMessage);
+        ClearPendingInput(chat, startingMessage);
         if (await ApplyRecoveredTurnStateAsync(chat, recoveredAnalysis, pendingAssistantCount, ownsRequest: ownsRequest))
         {
             return (true, null);
@@ -6518,13 +6514,13 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 _pendingSessionInvalidations.Add(chat.Id);
                 SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             }
-            // A restored batch is retried by Resume, never by sending "Try again" to the previous exchange.
-            var restored = RestoreUnsubmittedActivity(chat,
-                chat.Messages.FindLast(static input => input.Activity is { AwaitingSubmission: true }));
-            if (restored || classification.RetryOriginalMessage && HasPendingSends(chat.Id))
-                classification = classification with { Disposition = SessionFailureDisposition.Fatal };
-            // No session.idle/abort event will follow. Only a resumable reply can keep its queue.
+            // Only the failed turn's own input can go back to the queue for Resume.
+            var restored = RestoreUnsubmittedInput(chat, ChatQueue.PendingInput(chat));
             FailQueuedBusySends(chat.Id);
+            // A failed follow-up can displace the original prompt; its failed badge won't survive a reload.
+            // An update still waiting outside the transcript hasn't displaced anything.
+            if (restored || classification.RetryOriginalMessage && chat.Messages.LastOrDefault()?.SteerDelivery == MessageSteerState.Failed)
+                classification = classification with { Disposition = SessionFailureDisposition.Fatal };
 
             var errorMsg = new ChatMessage
             {
@@ -6770,14 +6766,15 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         var settledStatus = preservePause ? Loc.Get("Chat_Paused") : Loc.Status_Stopped;
         MarkRuntimeSettled(runtime, settledStatus, keptShells.Select(shell => shell.Id).ToList());
         runtime.LocalTurn?.Finish(cancelled: true);
-        var discardedInputs = false;
+        var discardedInputs = !preservePause && chat.PendingInputId is not null;
         if (!preservePause)
         {
+            chat.PendingInputId = null;
             // Cancel task explicitly discards a paused continuation; Stop on a running reply does not.
             if (chat.IsPaused)
             {
                 SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
-                discardedInputs = DiscardPausedInputs(chat);
+                discardedInputs |= DiscardPausedInputs(chat);
             }
             runtime.IsComposerAutopilot = false;
             chat.PauseNeedsContinuation = false;
@@ -7836,6 +7833,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             Author = editedHandoff ? _dataStore.Data.Settings.UserName ?? Loc.Author_You : userMessage.Author,
             SenderChatId = editedHandoff ? null : userMessage.SenderChatId,
             ReplyToSender = !editedHandoff && userMessage.SenderChatId is not null && userMessage.ReplyToSender,
+            Activity = !wasEdited && userMessage.Activity is { } activity
+                ? activity with { Outcome = JobRunOutcomes.Pending, CheckedAt = null } : null,
             RemoteRequestId = remoteRequestId,
             Model = userMessage.Model,
             ReasoningEffort = userMessage.ReasoningEffort,
@@ -7865,6 +7864,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // another chat is shown.
         var resendChat = targetChat;
         var resendRuntime = GetOrCreateRuntimeState(resendChat.Id);
+        if (!wasEdited && !Remote.Protocol.RemoteJobWake.IsJobWake(newUserMsg.Author, newUserMsg.Content))
+            ChatQueue.BeginSubmission(resendChat, newUserMsg);
         resendChat.Messages.Add(newUserMsg);
         BeginChatLifecycleTurn(resendChat, newUserMsg);
         long resendTurn;
@@ -8290,6 +8291,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
         // The resend's turn ends as a stopped one, wherever its chat is shown.
         void EndResendAsStopped()
         {
+            ClearPendingInput(resendChat, newUserMsg);
             MarkRuntimeTerminal(resendRuntime, Loc.Status_Stopped);
             SetInteractionReceiptStatus(resendRuntime, "Stopped");
             PublishTerminalChatLifecycleEventOnce(resendChat, ChatLifecycleEventTypes.Aborted, Loc.Status_RunStopped);

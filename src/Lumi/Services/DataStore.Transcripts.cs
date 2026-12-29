@@ -1406,13 +1406,19 @@ public partial class DataStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (window, tail) = SnapshotTail(chat, trackUnopened: false);
-        var reply = tail.FindLast(static message => message is
-            { Role: "assistant", ParentToolCallId: null, IsStreaming: false, IsInterrupted: false, IsProgress: not true }
-            && !CompanionText.IsSilence(message.Content));
-        if (reply is not null || _chatStore is null || (window.IsLoaded && !window.HasHistory))
-            return reply;
+        var hidden = ChatRunVisibility.QuietMask(tail);
+        for (var index = tail.Count - 1; index >= 0; index--)
+        {
+            var message = tail[index];
+            if (!hidden[index] && message is
+                { Role: "assistant", ParentToolCallId: null, IsStreaming: false, IsInterrupted: false, IsProgress: not true }
+                && (chat.IsCompanion ? !CompanionText.IsSilence(message.Content) : !string.IsNullOrWhiteSpace(message.Content)))
+                return message;
+        }
+        if (_chatStore is null || (window.IsLoaded && !window.HasHistory))
+            return null;
 
-        return await _chatStore.ReadLatestChatReplyAsync(chat.Id, window.IsLoaded ? window.TailStartSeq : long.MaxValue)
+        return await _chatStore.ReadLatestChatReplyAsync(chat.Id, window.IsLoaded ? window.TailStartSeq : long.MaxValue, chat.IsCompanion)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 

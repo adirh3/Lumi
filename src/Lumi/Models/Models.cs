@@ -1361,6 +1361,10 @@ public class Chat : INotifyPropertyChanged, IChatRow
     /// <summary>Unsent follow-ups, oldest first, kept outside the transcript until dispatch.</summary>
     public List<ChatMessage> WaitingSends { get; set; } = [];
 
+    /// <summary>The internal input in the transcript awaiting submission. A team can see it before opening the chat.</summary>
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal Guid? PendingInputId { get; set; }
+
     internal void NotifyQueueChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WaitingSends)));
 
     public List<Guid> ActiveSkillIds { get; set; } = [];
@@ -1495,19 +1499,20 @@ public class Chat : INotifyPropertyChanged, IChatRow
     public bool IsRunning
     {
         get => _isRunning;
-        set
-        {
-            if (_isRunning == value) return;
-            _isRunning = value;
-            // A new turn answers (or moves past) whatever the last reply asked for.
-            if (value)
-                _replyAwaitsInput = false;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRunning)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
-            RaiseListStateChanged();
-        }
+        set => SetRunning(value, keepLastReply: false);
+    }
+
+    internal void SetRunning(bool value, bool keepLastReply)
+    {
+        if (_isRunning == value) return;
+        _isRunning = value;
+        if (value && !keepLastReply)
+            _replyAwaitsInput = false;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRunning)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+        RaiseListStateChanged();
     }
 
     /// <summary>Runtime-only session activity, including work that outlives the assistant's reply.</summary>
@@ -1609,7 +1614,7 @@ public class Chat : INotifyPropertyChanged, IChatRow
 
     /// <summary>
     /// Runtime-only: the latest finished reply ends with a form or a pick (a <c>form</c> or
-    /// <c>results</c> block) the user has not answered. Cleared when the next turn starts.
+    /// <c>results</c> block) the user has not answered. A quiet update doesn't replace that reply.
     /// </summary>
     [JsonIgnore]
     public bool ReplyAwaitsInput
@@ -2076,10 +2081,6 @@ public sealed record ChatActivity : ChatRunRecord
 
     /// <summary>Only waiting inputs with the same kind and non-null group can share a turn.</summary>
     public Guid? GroupKey { get; init; }
-
-    /// <summary>Its wake is in the transcript, but the session hasn't taken the message yet.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool AwaitingSubmission { get; init; }
 
     /// <summary>The wake is the first input. The others keep their identities for attribution and recovery.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
