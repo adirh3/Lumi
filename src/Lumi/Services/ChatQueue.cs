@@ -21,8 +21,8 @@ internal static class ChatQueue
         };
     }
 
-    public static bool OnlyActivities(Chat chat) => chat.WaitingSends.Count > 0
-        && chat.WaitingSends.TrueForAll(static message => message.Activity is not null);
+    public static bool OnlyInternalSends(Chat chat) => chat.WaitingSends.Count > 0
+        && chat.WaitingSends.TrueForAll(static message => message.Activity is not null || message.ReplyToSender);
 
     public static IReadOnlyList<ChatMessage> Visible(Chat chat) =>
         chat.WaitingSends.Exists(static message => message.Activity is not null)

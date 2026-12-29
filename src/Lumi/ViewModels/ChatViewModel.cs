@@ -6518,12 +6518,12 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 _pendingSessionInvalidations.Add(chat.Id);
                 SetUnfinishedTurn(chat, UnfinishedChatTurn.None);
             }
-            // A failed follow-up is about to become the last user bubble, not the submitted prompt.
-            // Persist that this card cannot safely offer Retry: delivery badges do not survive a reload.
-            if (classification.RetryOriginalMessage && HasPendingSends(chat.Id))
+            // A restored batch is retried by Resume, never by sending "Try again" to the previous exchange.
+            var restored = RestoreUnsubmittedActivity(chat,
+                chat.Messages.FindLast(static input => input.Activity is { AwaitingSubmission: true }));
+            if (restored || classification.RetryOriginalMessage && HasPendingSends(chat.Id))
                 classification = classification with { Disposition = SessionFailureDisposition.Fatal };
             // No session.idle/abort event will follow. Only a resumable reply can keep its queue.
-            RestoreUnsubmittedActivity(chat, runtime.BackgroundTurn?.Wake);
             FailQueuedBusySends(chat.Id);
 
             var errorMsg = new ChatMessage

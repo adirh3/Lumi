@@ -140,6 +140,7 @@ public sealed class PhoneNotificationSuggestionTests
         {
             Role = "user", Content = "Found 12 copies", Activity = new() { Kind = "scan" }
         });
+        chat.WaitingSends.Add(new ChatMessage { Role = "user", Content = "Check sizes", ReplyToSender = true });
 
         rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Finding photos works."));
 

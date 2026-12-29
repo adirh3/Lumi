@@ -1239,7 +1239,7 @@ public partial class ChatViewModel
                     ChatAttentionKind.Reply,
                     answer ?? "");
                 // A background input can follow before session.idle. It isn't a reply the user is waiting for.
-                if (ChatQueue.OnlyActivities(chat))
+                if (ChatQueue.OnlyInternalSends(chat))
                 {
                     PublishFinishedReplyAttention(chat, runtime.PendingReplyAttention, agentName);
                     runtime.PendingReplyAttention = null;

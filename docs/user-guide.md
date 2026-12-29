@@ -1202,8 +1202,9 @@ bigger team uses more. **Move to top level** takes a worker out of the team and 
 The Factory page shows **Pause** only while the manager or a worker has work running, including in
 the background. **Pause** on the page or in the manager's chat holds the whole team; in a worker's
 own chat it holds just that worker. **Resume** in a worker's chat lets just that worker go on.
-Use **Resume** on the Factory page or in the manager's chat for the rest. **Cancel task** ends what was
-paused instead. If Lumi was closed or lost its connection while the team worked, the chat offers
+Its reports wait until you resume the manager. Use **Resume** on the Factory page or in the
+manager's chat for the rest. **Cancel task** in the manager's chat ends only the work still held
+by that team pause. If Lumi was closed or lost its connection while the team worked, the chat offers
 **Resume**; nothing runs again until you choose it.
 
 On your phone, the Factory's chat shows the same conversation, with worker updates as one line, and its
@@ -1457,6 +1458,10 @@ right away. It reacts too, and doesn't answer what needs no answer. While it wor
 ("checking 👀") and you can keep writing, as in any chat. For bigger work, My Lumi keeps its message to you short
 but briefs the chat doing the work with the goal, relevant decisions and limits. You can open that chat from its
 card and see how it stands; when it finishes, My Lumi tells you how it went — or that it ran into trouble.
+Updates from other chats wait until My Lumi finishes answering you. Open **chat updates** to see
+who reported what. Several updates can share a line, even if they arrived separately. When there's
+nothing new to tell you, the line updates without a notification. Your reminders still arrive as before.
+
 Now and then it shares a picture, a card or a file, each as a message of its own,
 and numbers come as a chart you can read and switch to a table. It sets its own reminders and check-ins as
 background jobs when you ask, or offers to when something is worth following up, and it keeps Lumi tidy: tagging

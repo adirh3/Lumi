@@ -90,7 +90,11 @@ public sealed partial class FactoryViewModel : ChatWorkspacePage, IChatPauseTarg
     private void OnParticipantChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(Chat.IsPaused))
+        {
             PauseError = null;
+            if (sender is Chat { IsPaused: false } resumed)
+                _service.ParticipantResumed(Manager, resumed);
+        }
         if (e.PropertyName == nameof(Chat.ListState) && sender is Chat worker && worker != Manager)
             MoveWorker(worker);
         if (e.PropertyName is nameof(Chat.ListState) or nameof(Chat.IsRunning) or nameof(Chat.IsPaused) or nameof(Chat.UnfinishedTurn)

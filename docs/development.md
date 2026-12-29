@@ -1896,11 +1896,8 @@ Keep policy at the caller and enforcement at the point of use:
   controls to each participant. Each chat owns its own pause; resuming one doesn't release
   another. A model switch still controls just one session.
 - `ChatOrchestrationService.QueueMessageAsync` starts a ready chat or queues behind the assistant.
-  An optional `ChatActivity` requests an internal turn. `ChatQueue` prioritizes ordinary messages
-  and batches only waiting inputs with the same kind and non-null group key. Inputs from an
-  unavailable strategy stay saved without occupying the session. The registered kind
-  formats the batch and describes its collapsed row and details. `ChatRunVisibility` is shared by
-  live and stored history, search, Ask Lumi and devices; an activity isn't a `BackgroundJob`.
+  The receiver chooses how a message arrives. `ChatRuntimeState` tracks the reply's audience
+  from its opening input and confirmed steers: another chat cannot take a reply away from the user.
 - `ChatStateKey<TIndex, TValue>` names a document in `chat_state` (schema 4). Supply source-generated
   JSON types and immutable snapshots. Only the small header is loaded at startup. Changed documents
   follow Auto-Save, share the owning chat's SQLite transaction and are deleted with it.
@@ -1908,6 +1905,26 @@ Keep policy at the caller and enforcement at the point of use:
 The isolation check for a new strategy is to build the app without its directory and registration
 line and run the normal chat tests. Don't introduce switches on strategy IDs, tool names or
 individual roles in the chat engine, database, remote projections or shared views.
+
+#### Background inbox
+
+My Lumi and chats with `ChatUsage.BackgroundInbox` receive other chats' `send`, `steer` and
+`queue` messages without interrupting the current reply. An idle chat uses its usual session.
+Otherwise `Chat.WaitingSends` holds the inputs, including their senders, until the chat can take
+them. `ChatQueue` serves queued human messages first, then batches waiting updates with the
+same kind and non-null group key. An unavailable kind stays saved without occupying the session.
+There is no inbox scheduler, separate model session or user setting.
+
+An inbox input is a `ChatActivity`, not a job. My Lumi still follows a delegated chat with one
+temporary `idle`/`error` job. `BackgroundJobService` checks the subscription and passes the source
+chat ID only for the actual event. A default-delivery event can join the inbox; Run now, scheduled
+reminders and jobs with an explicit quiet policy keep their normal delivery.
+
+`ChatRunVisibility` groups consecutive updates independently of how many turns processed them,
+including across stored history and the live tail. The desktop and phone read attributed details on
+demand. Inbox turns share the quiet-job lifecycle, but settle on what reached the user rather than
+`report_outcome`. A `send_message` bubble shows immediately. A real answer, question, approval
+or error surfaces; background work ending in just `NO_REPLY` doesn't mark the conversation unread.
 
 #### Factory
 
@@ -1939,6 +1956,9 @@ manager's strategy and a worker's model, including a first pick made in the work
 An unsupported `/factory` stays in the composer rather than sending the goal as ordinary chat.
 A registered worker survives a restart even before that message. A replacement can take
 over a work item without deleting the previous worker's chat.
+`FactoryState.PausedWorkers` records just the workers caught by a team pause, including
+assignments still opening a chat. Resuming one releases it from that group. Cancel checks each
+worker's current `PauseId` after opening it, so a later pause is not cancelled by an older request.
 `BuildSendPromptAdditions` appends a bounded view of the plan to each send. `DescribeForPrompt` shows
 up to eight open items (the worker's own, or everyone's for the manager), blockers and work in
 progress first, and up to five current entries, constraints before decisions before other notes.

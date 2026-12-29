@@ -107,10 +107,19 @@ public partial class ChatViewModel
                 return false;
         }
 
-        // A follow-up held by Pause is already in the transcript, but hasn't joined this turn.
-        var lastUserMessage = chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend);
+        // A deferred follow-up can already be in the transcript without having joined the turn.
+        var lastUserMessage = chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend
+            && message.SteerDelivery is not (MessageSteerState.Queued or MessageSteerState.Failed));
         return lastUserMessage is null || ReferenceEquals(lastUserMessage, run.Wake) || lastUserMessage.Id == run.Wake.Id;
     }
+
+    // Reaching assistant idle doesn't settle an explicit job policy. Its session may still bring news.
+    private bool WaitsForJobOutcome(Chat chat) => _runtimeStates.TryGetValue(chat.Id, out var runtime)
+        && runtime.BackgroundTurn is { Wake.JobRun: not null, Outcome: JobRunOutcomes.Pending } run
+        && IsJobRunCurrent(chat, runtime, run);
+
+    internal bool IsSenderOnlyTurn(Guid chatId) =>
+        _runtimeStates.TryGetValue(chatId, out var runtime) && runtime.ReplyToSenderOnly && runtime.IsSessionActive;
 
     /// <summary>Whether the chat's current turn is a job run that has not notified the user.</summary>
     private bool IsHoldingJobRunNews(Chat chat)

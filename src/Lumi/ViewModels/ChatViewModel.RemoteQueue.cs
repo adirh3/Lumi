@@ -17,7 +17,8 @@ public partial class ChatViewModel
         => _dataStore.FindChat(chatId) is { } chat ? ChatQueue.Visible(chat) : [];
 
     internal bool CanQueueChatUpdate(Chat chat) =>
-        ChatStrategies.HasBackgroundInbox(_dataStore, chat) && (chat.IsPaused || CanQueueExternalMessage(chat));
+        ChatStrategies.HasBackgroundInbox(_dataStore, chat) && (chat.IsPaused || HasUnfinishedSession(chat)
+            || WaitsForJobOutcome(chat) || ChatQueue.Next(chat) is not null || CanQueueExternalMessage(chat));
 
     /// <summary>Queue behind an accepted send or live reply, or join activities waiting for Resume.</summary>
     internal bool CanQueueExternalMessage(Chat chat)

@@ -568,6 +568,31 @@ public sealed class FactoryTests : IDisposable
     }
 
     [Fact]
+    public void WorkerUpdates_ThePhoneRefreshesAnOpenRowAsTheManagerWorksAndSettles()
+    {
+        var (manager, team) = CreateFactory("Matching");
+        manager.Messages.AddRange(Update(manager, team[0], "Found copies", JobRunOutcomes.Pending));
+        var wake = manager.Messages[0];
+        var cards = new RemoteWorkCards(new DataStore(new AppData()));
+        RemoteWorkCard Row(long revision)
+        {
+            var phone = RemoteProjector.BuildTranscript(manager, manager.Messages, new RemoteChatStatus(),
+                true, true, revision, compact: true, workCards: cards);
+            return Assert.Single(Assert.Single(phone.Turns.SelectMany(turn => turn.Items)).Cards!);
+        }
+
+        var opened = Row(1);
+        manager.Messages.Add(new() { Role = "tool", ToolName = FactoryTools.Goal, Content = """{"details":"New goal"}""" });
+        var working = Row(2);
+        wake.Activity = wake.Activity! with { Outcome = JobRunOutcomes.Quiet, CheckedAt = DateTimeOffset.Now };
+        var settled = Row(3);
+        Assert.Equal(opened.Id, settled.Id);
+        Assert.NotEqual(opened.DetailVersion, working.DetailVersion);
+        Assert.NotEqual(working.DetailVersion, settled.DetailVersion);
+        Assert.Equal(settled.DetailVersion, Row(4).DetailVersion);
+    }
+
+    [Fact]
     public async Task WorkerUpdates_DoNotDisplaceTheVisibleConversationInAskLumi()
     {
         var (manager, team) = CreateFactory("Matching");

@@ -143,7 +143,12 @@ public sealed partial class ChatOrchestrationService : IDisposable
                 $"Unknown manage_chats action \"{action}\". Use list, create, send, queue, status, steer, stop, answer, edit, create_tag, pin, or unpin.")
         };
 
-        async Task<string> QueueAsync() => (await QueueMessageAsync(identifier, message, sourceChatId, cancellationToken)).Report;
+        async Task<string> QueueAsync() => (await QueueMessageAsync(identifier, message, sourceChatId, cancellationToken,
+            (id, name) =>
+            {
+                onChatLinked?.Invoke(id, name);
+                onTurnStarted?.Invoke(id, name);
+            })).Report;
     }
 
     // ── list ────────────────────────────────────────────────────────────────
@@ -607,7 +612,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
             var target = ResolveChat(identifier);
             var queue = target.Chat is { } receiver && sourceChatId is not null
                 && ChatStrategies.HasBackgroundInbox(_dataStore, receiver)
-                && (!hasOverride && wait != true || receiver.IsPaused || IsBusy(receiver.Id) || ChatQueue.Next(receiver) is not null);
+                && (!hasOverride && wait != true || IsBusy(receiver.Id) || InboxMustWait(receiver));
             return (target.Chat, target.Error, queue);
         }).ConfigureAwait(false);
         if (chat is null)
@@ -764,6 +769,9 @@ public sealed partial class ChatOrchestrationService : IDisposable
         return await InvokeUiAsync(() => DescribeReply(chat)).ConfigureAwait(false);
     }
 
+    private bool InboxMustWait(Chat chat) => chat.IsPaused || _sessionStore.NeedsResume(chat)
+        || FindOwner(chat.Id)?.CanQueueChatUpdate(chat) == true;
+
     /// <summary>
     /// Adds a message after the reply a chat is writing, as Queue does in the composer, or starts it now if the chat is
     /// ready. It waits for the chat to take the message, never for the answer.
@@ -791,7 +799,7 @@ public sealed partial class ChatOrchestrationService : IDisposable
             if (chat.IsPaused && !inbox)
                 return (false, $"Chat {Quote(chat.Title)} is paused and takes no messages until it is resumed.");
             var owner = FindOwner(chat.Id);
-            if (owner?.CanQueueExternalMessage(chat) == true || inbox && (chat.IsPaused || ChatQueue.Next(chat) is not null))
+            if (inbox ? InboxMustWait(chat) : owner?.CanQueueExternalMessage(chat) == true)
             {
                 var executor = owner ?? await ResolveExecutorAsync(chat).ConfigureAwait(true);
                 try

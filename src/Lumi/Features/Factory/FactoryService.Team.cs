@@ -193,34 +193,66 @@ internal sealed partial class FactoryService : IChatStrategy
     /// <summary>A Factory pauses and resumes as one: its manager, and every worker with something to hold or pick up.</summary>
     public async Task<string?> SetPausedAsync(Chat manager, bool paused)
     {
+        var together = manager.IsPaused ? _store.GetFactory(manager)?.PausedWorkers : null;
         // Resume the manager first: a first assignment could still be opening its worker.
         if (!paused && await _sessions.SetOneChatPausedAsync(manager, false, resumeInterrupted: true) is { } resumeError)
             return resumeError;
 
-        // A phone may still be saving its send receipt. Assignments opening a worker pause at their own turn start.
-        var team = Workers(manager).Where(worker => worker.IsPaused || (paused
-            ? worker.CanPause || !_startingAssignments.ContainsKey(worker.Id) && _sessions.IsSendReserved(worker)
-            : NeedsResume(worker))).ToList();
+        var team = Workers(manager).Where(worker => paused
+            ? worker.CanPause || _sessions.IsStarting(worker) || _startingAssignments.ContainsKey(worker.Id)
+            : worker.IsPaused && (together is null || together.Contains(worker.Id)) || NeedsResume(worker)).ToList();
         if (paused)
+        {
+            if (!manager.IsPaused)
+                RememberPause(manager, team.Select(worker => worker.Id).ToArray());
+            // A phone may still be saving a receipt, or a paused chat reconnecting. An assignment that's
+            // still opening its worker, on the other hand, pauses at its turn start.
+            team.RemoveAll(worker => !worker.CanPause && _startingAssignments.ContainsKey(worker.Id));
             team.Insert(0, manager);
+        }
         var errors = await Task.WhenAll(team.Select(chat => _sessions.SetOneChatPausedAsync(chat, paused, resumeInterrupted: true)));
         var failed = Array.FindIndex(errors, static error => error is not null);
         return failed < 0 ? null : team[failed] == manager ? errors[failed] : $"{team[failed].Title}: {errors[failed]}";
     }
 
+    private void RememberPause(Chat manager, Guid[]? workers)
+    {
+        if (_store.GetFactory(manager) is not { } plan)
+            return;
+        _store.SetFactory(manager, plan with { PausedWorkers = workers });
+        if (_store.Data.Settings.AutoSaveChats)
+            DataStore.ObserveFailure(_store.SaveChatAsync(manager), "Saving a team pause");
+    }
+
+    internal void ParticipantResumed(Chat manager, Chat participant)
+    {
+        if (_store.GetFactory(manager)?.PausedWorkers is not { } workers)
+            return;
+        if (participant == manager)
+            RememberPause(manager, null);
+        else if (workers.Contains(participant.Id))
+            RememberPause(manager, Array.FindAll(workers, id => id != participant.Id));
+    }
+
     /// <summary>Ends what the workers of a paused Factory were doing, instead of resuming it.</summary>
     public async Task<string?> CancelPausedWorkersAsync(Chat manager)
     {
-        var team = Workers(manager).ToList();
-        foreach (var worker in team)
+        var together = _store.GetFactory(manager)?.PausedWorkers ?? [];
+        var team = Workers(manager).Where(worker => together.Contains(worker.Id))
+            .Select(worker => (Worker: worker, worker.PauseId)).ToList();
+        foreach (var (worker, _) in team)
             if (_startingAssignments.TryGetValue(worker.Id, out var pending))
                 _startingAssignments[worker.Id] = (pending.Count, true);
 
-        foreach (var worker in team.Where(static worker => worker.IsPaused))
+        foreach (var (worker, pauseId) in team)
         {
+            if (pauseId is null)
+                continue;
             var surface = await _sessions.AcquireChatAsync(worker);
             try
             {
+                if (worker.PauseId != pauseId || Manager(worker) != manager)
+                    continue;
                 if (await surface.StopExternalChatAsync(worker) is { } error)
                     return $"{worker.Title}: {error}";
             }
@@ -235,7 +267,7 @@ internal sealed partial class FactoryService : IChatStrategy
     // A send that was still opening its chat when Pause took the team snapshot now has a turn to pause.
     private void PauseLateAssignment(Chat manager, Chat worker)
     {
-        if (manager.IsPaused)
+        if (manager.IsPaused && _store.GetFactory(manager)?.PausedWorkers?.Contains(worker.Id) == true)
             DataStore.ObserveFailure(PauseAsync(), "Pausing a newly started assignment");
 
         async Task PauseAsync()

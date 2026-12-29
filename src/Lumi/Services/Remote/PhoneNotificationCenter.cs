@@ -397,7 +397,8 @@ internal sealed class PhoneNotificationCenter : IDisposable
             return;
         }
 
-        if (_items.TryGetValue(ReplyKey(chatEvent.ChatId), out var item))
+        if (_items.TryGetValue(ReplyKey(chatEvent.ChatId), out var item)
+            && !(TryGetChatSurface(chatEvent.ChatId, out var owner) && owner.IsSenderOnlyTurn(chatEvent.ChatId)))
             Take(item, dismiss: true);
     }
 
@@ -424,10 +425,12 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
     private bool IsChatFinished(Chat chat)
     {
-        if (chat.IsRunning || chat.IsPaused || _main.ChatVM.GetWaitingSends(chat.Id).Count > 0)
+        if (chat.IsRunning || chat.IsPaused)
             return false;
         // An internal turn can follow a finished answer without delaying its notification.
-        if (!chat.IsSessionActive || ChatQueue.OnlyActivities(chat))
+        if (chat.WaitingSends.Count > 0)
+            return ChatQueue.OnlyInternalSends(chat);
+        if (!chat.IsSessionActive)
             return true;
         return TryGetChatSurface(chat.Id, out var owner)
             && owner.KeepsOnlyDetachedCommands(chat.Id);
@@ -435,7 +438,7 @@ internal sealed class PhoneNotificationCenter : IDisposable
 
     private bool IsQuietJobRun(Chat chat) =>
         TryGetChatSurface(chat.Id, out var owner)
-        && owner.IsJobRunQuiet(chat);
+        && (owner.IsJobRunQuiet(chat) || owner.IsSenderOnlyTurn(chat.Id));
 
     private bool TryGetChatSurface(Guid chatId, out ChatViewModel owner) =>
         _main.ChatSurfaceRegistry.TryGetLiveOwner(chatId, out owner)

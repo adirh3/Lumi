@@ -16,6 +16,10 @@ public sealed record FactoryState(string Goal)
     [JsonIgnore]
     public Guid[] WorkerIds { get; init; } = [];
 
+    /// <summary>Which pauses the manager can cancel. Resuming a worker releases it from that pause.</summary>
+    [JsonInclude]
+    internal Guid[]? PausedWorkers { get; init; }
+
     public List<FactoryWorkItem> WorkItems { get; init; } = [];
     public List<FactoryDecision> Decisions { get; init; } = [];
     public List<FactoryDelivery> Deliveries { get; init; } = [];
@@ -28,6 +32,7 @@ public sealed record FactoryState(string Goal)
     internal FactoryState WithoutWorker(Guid workerId, Guid managerId) => this with
     {
         WorkerIds = Array.FindAll(WorkerIds, id => id != workerId),
+        PausedWorkers = PausedWorkers?.Where(id => id != workerId).ToArray(),
         WorkItems = WorkItems.ConvertAll(item => item.Owner == workerId && item.IsOpen ? item with { Owner = managerId } : item)
     };
 }

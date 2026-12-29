@@ -1174,6 +1174,7 @@ internal static class RemoteProjector
             workingDirectory,
             activitySourceMessages ?? messages,
             runningBackgroundToolCallIds,
+            jobRunRows: ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages), chat.IsCompanion),
             workCards: workCards);
 
     public static RemoteTranscript BuildTranscript(
@@ -1271,7 +1272,7 @@ internal static class RemoteProjector
                     toolGroup = null;
                     compactActivity = null;
                     turn.Items.Add(kind is not null
-                        ? BuildActivityItem(message, jobRow, kind, workCards is not null)
+                        ? BuildActivityItem(message, jobRow, kind, workCards is not null, revision)
                         : BuildJobRunItem(message, jobRow));
                     // What Lumi says next is an answer, not the end of the work in this row.
                     if (kind is not null)
@@ -1417,10 +1418,12 @@ internal static class RemoteProjector
     }
 
     // Any phone shows it as a line of finished or ongoing work, which opens to the updates between the two messages.
-    private static RemoteTranscriptItem BuildActivityItem(ChatMessage wake, ChatRunRow row, ChatActivityKind kind, bool cards)
+    private static RemoteTranscriptItem BuildActivityItem(ChatMessage wake, ChatRunRow row, ChatActivityKind kind, bool cards, long revision)
     {
         var id = $"{row.FirstWakeId:N}-{wake.Id:N}";
         var label = kind.Describe(wake, row);
+        // The steps under an open row can change without another report arriving.
+        var version = row.IsPending ? ~revision : row.At.UtcTicks;
         return new RemoteTranscriptItem
         {
             Id = $"{kind.RowKey}-{row.FirstWakeId:N}",
@@ -1429,11 +1432,11 @@ internal static class RemoteProjector
             Label = label,
             Icon = kind.IconKey,
             Status = row.IsPending ? "InProgress" : "Completed",
-            DetailVersion = row.RunCount,
+            DetailVersion = version,
             Timestamp = row.At,
             Cards = cards ? [new RemoteWorkCard
             {
-                Id = id, Label = label, Icon = kind.IconKey, IsActive = row.IsPending, DetailVersion = row.RunCount
+                Id = id, Label = label, Icon = kind.IconKey, IsActive = row.IsPending, DetailVersion = version
             }] : null
         };
     }
@@ -1457,7 +1460,9 @@ internal static class RemoteProjector
                 ActivityId = activityId,
                 Steps = lines.TakeLast(RemoteProtocol.WorkStepCountLimit).Select((line, index) => new RemoteWorkStep
                 {
-                    Id = $"{kind.LineKey}-{index}", Name = line.NamedText, Icon = line.IconKey ?? TranscriptIcons.Chat
+                    Id = $"{kind.LineKey}-{index}", Name = line.NamedText, Icon = line.IconKey ?? TranscriptIcons.Chat,
+                    // A phone fits only the start of a long report in a step's one-line heading.
+                    Result = line.Text
                 }).ToList()
             };
         return new RemoteActivityDetails
@@ -1554,7 +1559,7 @@ internal static class RemoteProjector
             // over it unread (after the first, through the source's exchange index): a long silent watch
             // costs no more to read back through than the exchange before it.
             var (exchangeStart, wake) = PreviousExchange(messages, start, hidden.Count > 0);
-            if (ChatRunVisibility.IsQuietWake(wake))
+            if (ChatRunVisibility.IsQuietWake(wake) && !(start == total && messages[start - 1].Role == "error"))
             {
                 var show = wake.Activity is not null && jobRunRows?.ContainsKey(wake.Id) != false;
                 if (show)
@@ -1655,7 +1660,7 @@ internal static class RemoteProjector
                     && ChatStrategies.Activity(activity.Kind) is { } kind)
                 {
                     turn = new RemoteTranscriptTurn { Id = $"turn-{transcript.Turns.Count}", HasWorkCards = cards };
-                    turn.Items.Add(BuildActivityItem(message, row, kind, cards));
+                    turn.Items.Add(BuildActivityItem(message, row, kind, cards, transcript.Revision));
                     transcript.Turns.Add(turn);
                     turn = null;
                 }
@@ -2192,7 +2197,7 @@ internal static class RemoteProjector
                 0,
                 textBudgetCharacters - visibleTextCharacters);
             (int VisibleItems, long TextCharacters) turnCost;
-            var quiet = ChatRunVisibility.IsQuietWake(wake);
+            var quiet = ChatRunVisibility.IsQuietWake(wake) && !(start == total && messages[start - 1].Role == "error");
             if (quiet)
             {
                 // A quiet run shows at most as its status row (ChatRunVisibility), as BuildTranscript

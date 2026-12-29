@@ -64,6 +64,7 @@ internal sealed partial class ChatStore
                 ChatRunVisibility.ReachesUser(role, progress, text, tool, app), isDeterministic: true);
         return $"""
             IFNULL((SELECT CASE
+                WHEN {row}.role = 'error' THEN 0
                 WHEN json_extract(w.body, '$.activity.kind') IS NOT NULL THEN
                     json_extract(w.body, '$.activity.outcome') IS NOT '{JobRunOutcomes.Notified}'
                     OR NOT lumi_reaches_user({row}.role, json_extract({row}.body, '$.isProgress') IS 1,

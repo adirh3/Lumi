@@ -181,7 +181,8 @@ public partial class ChatViewModel : IQueuedSends
     private bool TryTakeWaitingSend(Chat chat, bool afterExplicitStop, out ChatMessage message)
     {
         message = null!;
-        if (ChatQueue.Next(chat) is not { } next || (!afterExplicitStop && HasUnfinishedSession(chat)))
+        if (ChatQueue.Next(chat) is not { } next || (!afterExplicitStop && HasUnfinishedSession(chat))
+            || next.Activity is not null && WaitsForJobOutcome(chat))
             return false;
 
         message = next;

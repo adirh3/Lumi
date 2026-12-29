@@ -175,7 +175,12 @@ internal sealed class ChatRuntimeState
     public bool ReplyToSenderOnly { get; private set; }
 
     public void BeginReply(ChatMessage? input) => ReplyToSenderOnly = input?.ReplyToSender == true;
-    public void IncludeSteer(ChatMessage input) => ReplyToSenderOnly &= input.ReplyToSender;
+    public void IncludeSteer(ChatMessage input)
+    {
+        ReplyToSenderOnly &= input.ReplyToSender;
+        // A cold continuation may have only this input in its live tail. Keep the audience, not just the sender.
+        input.ReplyToSender = ReplyToSenderOnly;
+    }
 
     public Services.LocalApi.LocalChatTurn? LocalTurn { get; set; }
 

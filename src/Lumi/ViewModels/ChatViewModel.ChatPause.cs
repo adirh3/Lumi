@@ -520,6 +520,15 @@ public partial class ChatViewModel : IContinuation
         else
             chat.IsPausePending = false;
 
+        // A turn paused before hand-off waits on the live gate. After a restart only the paused queue remains.
+        if (_sentTurns.TryGetValue(chat.Id, out var turn) && !turn.IsHandedOff
+            && chat.Messages.FindLast(message => message.Id == turn.MessageId) is { ReplyToSender: true } opening
+            && opening.IsPendingPausedSend != paused)
+        {
+            opening.IsPendingPausedSend = paused;
+            QueueSaveChat(chat, saveIndex: false);
+        }
+
         // "Switch now" resumes at once, so the messages queued for after the reply stay queued.
         if (paused && runtime?.IsSwitchingModel != true)
             HoldWaitingSendsForPause(chat);

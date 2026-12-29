@@ -364,8 +364,10 @@ public sealed class ChatOrchestrationServiceTests
         }
     }
 
-    [Fact]
-    public async Task ManageChatsTool_MyLumiFollowsAChatFromWhenItTakesTheWork_NeverOneThatTurnsItAway()
+    [Theory]
+    [InlineData("send")]
+    [InlineData("queue")]
+    public async Task ManageChatsTool_MyLumiFollowsAChatFromWhenItTakesTheWork_NeverOneThatTurnsItAway(string action)
     {
         using var session = HeadlessTestSession.Start();
         var companion = new Chat { Title = "Pixel", IsCompanion = true };
@@ -398,10 +400,10 @@ public sealed class ChatOrchestrationServiceTests
                     using var myLumi = new ChatViewModel(store, TestCopilot.Shared) { OrchestrationService = service };
 
                     // A paused chat turns the work away: nothing to follow, and My Lumi isn't told it will hear back.
-                    Assert.DoesNotContain("You'll be woken", await SendFromMyLumi(myLumi, companion, onHold));
+                    Assert.DoesNotContain("You'll be woken", await SendFromMyLumi(myLumi, companion, onHold, action));
                     Assert.Empty(store.SnapshotBackgroundJobs());
 
-                    Assert.Contains("You'll be woken", await SendFromMyLumi(myLumi, companion, worker));
+                    Assert.Contains("You'll be woken", await SendFromMyLumi(myLumi, companion, worker, action));
                     await service.WaitForRunsAsync();
                     // What the change posts for the UI runs while the surface is still alive.
                     Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -463,13 +465,13 @@ public sealed class ChatOrchestrationServiceTests
     }
 
     // What My Lumi's manage_chats tool replies when it hands a chat work without waiting.
-    private static async Task<string?> SendFromMyLumi(ChatViewModel myLumi, Chat companion, Chat to)
+    private static async Task<string?> SendFromMyLumi(ChatViewModel myLumi, Chat companion, Chat to, string action = "send")
     {
         var buildTool = typeof(ChatViewModel).GetMethod("BuildManageChatsTool", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var tool = Assert.IsAssignableFrom<AIFunction>(buildTool.Invoke(myLumi, [companion.Id]));
         return Assert.IsType<JsonElement>(await tool.InvokeAsync(new AIFunctionArguments
         {
-            ["action"] = "send",
+            ["action"] = action,
             ["identifier"] = to.Id.ToString(),
             ["message"] = "Plan a weekend in Eilat"
         })).GetString();

@@ -94,7 +94,7 @@ internal static class ChatRunVisibility
         {
             if (role(items[index]) == "user")
                 quiet = IsQuiet(run(items[index]));
-            mask[index] = quiet;
+            mask[index] = quiet && role(items[index]) != "error";
         }
 
         return mask;
@@ -115,8 +115,9 @@ internal static class ChatRunVisibility
         return mask;
     }
 
+    // A rejected inbox input goes back to the queue. Its error can follow an unrelated, quiet exchange.
     public static bool IsHidden(ChatRunRecord? run, ChatMessage message) =>
-        IsQuiet(run) || run is ChatActivity && !ReachesUser(message);
+        message.Role != "error" && (IsQuiet(run) || run is ChatActivity && !ReachesUser(message));
 
     /// <summary>
     /// The status rows among <paramref name="entries"/> (a chat's messages in order, or its user

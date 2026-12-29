@@ -249,7 +249,7 @@ public class ChatMessage
     internal ChatRunRecord? Run => (ChatRunRecord?)Activity ?? JobRun;
 
     private bool _replyToSender;
-    /// <summary>The reply is for the sending chat, not a notification for the user.</summary>
+    /// <summary>The reply is only for the sending chat. A consumed steer keeps the turn's audience for resume.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ReplyToSender { get => _replyToSender; set => SetPersisted(ref _replyToSender, value); }
 

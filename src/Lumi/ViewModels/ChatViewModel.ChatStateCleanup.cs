@@ -317,7 +317,10 @@ public partial class ChatViewModel
         if (_queuedBusySendPrompts.ContainsKey(chat.Id))
             return;
 
-        var pending = chat.Messages.Where(message => message.Role == "user" && message.IsPendingPausedSend).ToList();
+        // An opening input held by the live pause gate only needs replay on a cold start.
+        var held = IsChatRuntimeActive(chat.Id) ? _sentTurns.GetValueOrDefault(chat.Id) : null;
+        var pending = chat.Messages.Where(message => message.Role == "user" && message.IsPendingPausedSend
+            && message.Id != held?.MessageId).ToList();
         if (pending.Count == 0)
             return;
 
