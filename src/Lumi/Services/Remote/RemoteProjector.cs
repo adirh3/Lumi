@@ -3147,6 +3147,10 @@ internal static class RemoteProjector
             : content.Text;
         var canSendNow = message.SteerDelivery == MessageSteerState.Steering
                          || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued;
+        // What can be sent now can also be taken back, as beside it on the PC, by the window showing it there, unless
+        // the agent it was steered into keeps it.
+        var canWithdraw = canSendNow && canTakeBack
+                          && !(message.SteerDelivery == MessageSteerState.Steering && message.IsSteerKeptByAgent);
         return new RemoteTranscriptItem
         {
             Id = message.Id.ToString("N"),
@@ -3172,9 +3176,8 @@ internal static class RemoteProjector
                 ? null
                 : message.SteerDelivery.ToString(),
             CanSendNow = canSendNow,
-            // What can be sent now can also be taken back, as beside it on the PC, by the window showing it there.
-            CanWithdraw = canSendNow && canTakeBack,
-            CanEditSteer = canSendNow && canTakeBack && CanEditQueuedMessage(message),
+            CanWithdraw = canWithdraw,
+            CanEditSteer = canWithdraw && CanEditQueuedMessage(message),
             Attachments = attachments,
             ReferencedChats = message.ReferencedChats is { Count: > 0 } chats
                 ? chats.Where(chat => chat.ChatId != message.SenderChatId).Select(static chat => new RemoteChatLink(

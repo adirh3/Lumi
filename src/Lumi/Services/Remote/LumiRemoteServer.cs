@@ -4264,6 +4264,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             })],
             SteerDelivery = message.SteerDelivery,
             CanSendNowWhenQueued = message.CanSendNowWhenQueued,
+            IsSteerKeptByAgent = message.IsSteerKeptByAgent,
             // My Lumi's bubbles show these; the projection only reads them.
             Reaction = message.Reaction,
             EditedAt = message.EditedAt,

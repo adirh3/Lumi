@@ -6714,7 +6714,7 @@ public sealed partial class DeferredSendQueueTests
                 Assert.Equal(MessageSteerState.Steered, steer.SteerState);
             // The user's stop, not a broken session: the session stays and the status says Stopped.
             Assert.Equal(Loc.Status_Stopped, host.Runtime.StatusText);
-            Assert.Same(rpc.Session, host.CachedSession);
+            Assert.Same(rpc.Agent, host.CachedSession);
         }, CancellationToken.None);
     }
 
@@ -6852,6 +6852,61 @@ public sealed partial class DeferredSendQueueTests
             Assert.Same(steer, bubble.Message);
             Assert.Equal(manager.Id, bubble.Sender!.ChatId);
         }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ASteerItsAgentTookInItself_IsntOfferedForTakingBack()
+    {
+        using var host = DeferredSendHost.Create();
+        using var rpc = new AbortRpc();
+        host.AttachSession(rpc);
+        TestCopilot.CacheSession(host.ViewModel, host.Chat.Id, new KeepsSteers(rpc.Agent), displayed: true);
+        host.MarkRuntimeBusy(turnInProgress: true);
+        host.Runtime.PendingSessionUserMessageCount = 1;
+        await host.SendCoreAsync("actually, use tea");
+
+        var steer = Assert.Single(host.ViewModel.Messages);
+        Assert.Equal(MessageSteerState.Steering, steer.SteerState);
+        Assert.True(steer.CanSendNow);
+        Assert.False(steer.CanWithdraw);
+        Assert.False(steer.CanEditSteer);
+        // A phone hears the same from the PC.
+        var row = RemoteProjector.BuildTranscript(host.Chat, [LumiRemoteServer.CloneMessageForRemote(steer.Message)],
+                new RemoteChatStatus { ChatId = host.Chat.Id }, showReasoning: true, showToolCalls: true, revision: 1,
+                canTakeBackSteers: true)
+            .Turns.SelectMany(static turn => turn.Items).Single();
+        Assert.True(row.CanSendNow);
+        Assert.False(row.CanWithdraw);
+        Assert.False(row.CanEditSteer);
+
+        // Asked anyway, it stays with the reply, and the session is never asked for it.
+        Assert.Equal(SteerWithdrawal.NotTaken, await host.ViewModel.WithdrawPendingSteerAsync(steer.Message, PendingSteerAction.Cancel));
+        Assert.Empty(rpc.Withdrawals);
+        Assert.Equal(MessageSteerState.Steering, steer.SteerState);
+        Assert.Same(steer.Message, Assert.Single(host.Chat.Messages));
+    }
+
+    /// <summary>A session that steers, as an agent that takes a steer in itself does, but can't hand one back.</summary>
+    private sealed class KeepsSteers(IAgentSession inner) : IAgentSession
+    {
+        public IAgentService Service => inner.Service;
+        public string SessionId => inner.SessionId;
+        public bool IsConnected => inner.IsConnected;
+        public AgentCapabilities Capabilities { get; } = inner.Capabilities with { CanWithdrawSteer = false };
+        public AgentModelOptions? ModelOptions => inner.ModelOptions;
+        public Task ValidateAsync(CancellationToken ct) => inner.ValidateAsync(ct);
+        public Task SetModelAsync(string? model, SetModelOptions options, CancellationToken cancellationToken = default) =>
+            inner.SetModelAsync(model, options, cancellationToken);
+        public IDisposable On<T>(Action<T> handler) where T : SessionEvent => inner.On(handler);
+        public Task<string> SendAsync(MessageOptions options, CancellationToken cancellationToken = default) =>
+            inner.SendAsync(options, cancellationToken);
+        public Task AbortAsync(CancellationToken cancellationToken = default) => inner.AbortAsync(cancellationToken);
+        public Task<int?> GetExpectedUserMessageCountAsync(int fallback, bool verifyWithLiveEvents, CancellationToken ct) =>
+            inner.GetExpectedUserMessageCountAsync(fallback, verifyWithLiveEvents, ct);
+        // Asking would still reach the session's queue, where the test sees it.
+        public Task<QueueWithdrawMessageResult> WithdrawSteerAsync(string messageId, string prompt) =>
+            inner.WithdrawSteerAsync(messageId, prompt);
+        public ValueTask DisposeAsync() => default;
     }
 
     [Theory]

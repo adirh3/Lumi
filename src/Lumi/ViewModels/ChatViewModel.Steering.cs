@@ -211,6 +211,8 @@ public partial class ChatViewModel
             if (isCurrent)
                 Messages.Add(messageViewModel);
         }
+        // An agent that takes a steer in itself can't hand it back, so the steer isn't offered for taking back.
+        messageViewModel.IsSteerKeptByAgent = !session.Capabilities.CanWithdrawSteer;
 
         QueueSaveChat(activeChat, saveIndex: true, touchIndex: true);
         ChatUpdated?.Invoke();
@@ -288,14 +290,17 @@ public partial class ChatViewModel
             List<string> takenExternalSkills = isCurrent && CurrentChat?.Id == chatId
                 ? [.. _pendingExternalSkillInjections]
                 : [];
-            pending.Withdraw = async () =>
+            if (session.Capabilities.CanWithdrawSteer)
             {
-                var withdrawal = await WithdrawFromSessionAsync(activeChat,
-                    () => session.Rpc.Queue.WithdrawMessageAsync(sessionMessageId, sendOptions.Prompt));
-                if (withdrawal.Removed)
-                    RestorePromptAdditions(chatId, takenSkills, takenExternalSkills, jobsWereStale);
-                return withdrawal;
-            };
+                pending.Withdraw = async () =>
+                {
+                    var withdrawal = await WithdrawFromSessionAsync(activeChat,
+                        () => session.WithdrawSteerAsync(sessionMessageId, sendOptions.Prompt));
+                    if (withdrawal.Removed)
+                        RestorePromptAdditions(chatId, takenSkills, takenExternalSkills, jobsWereStale);
+                    return withdrawal;
+                };
+            }
             if (takenExternalSkills.Count > 0)
                 ClearPendingExternalSkillInjections();
             return SteerResult.Submitted;

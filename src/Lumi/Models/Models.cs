@@ -435,6 +435,13 @@ public class ChatMessage
     [JsonIgnore]
     public bool CanSendNowWhenQueued { get; set; }
 
+    /// <summary>
+    /// Session-only: the agent this message was steered into took it in itself, so it can't be handed back unread
+    /// (<see cref="Lumi.Services.AgentCapabilities.CanWithdrawSteer"/>).
+    /// </summary>
+    [JsonIgnore]
+    public bool IsSteerKeptByAgent { get; set; }
+
     /// <summary>A deferred interruption must not become a steer when the current turn continues.</summary>
     [JsonIgnore]
     internal bool RequiresFreshTurn { get; set; }
