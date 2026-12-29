@@ -58,7 +58,7 @@ internal sealed partial class AcpAgentSession
             }
             var prompt = new JsonArray([Text($"[Lumi] This is the result of `{name}`, which you called earlier. Go on from here."),
                 .. content.Select(static block => block!.DeepClone())]);
-            await FollowAsync(turn, await PromptAsync(turn, prompt).ConfigureAwait(false)).ConfigureAwait(false);
+            await FollowAsync(turn, await PromptAsync(turn, prompt, turn.Stopping).ConfigureAwait(false)).ConfigureAwait(false);
         });
         return AcpToolServer.Result($"`{name}` is still running. Lumi will send you its result as a new message as soon as there is one. "
             + "Don't call it again, and don't guess the result. If nothing else is left to do, end your turn without telling the user about this.");

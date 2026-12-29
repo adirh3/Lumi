@@ -170,7 +170,7 @@ internal sealed partial class AcpAgentSession
             await EnsureStartedAsync(stopping.Token).ConfigureAwait(false);
             if (steers && await SteerAsync(turn, echo, prompt, stopping.Token).ConfigureAwait(false))
                 return (echo.Id.ToString(), turn);
-            reply = await PromptAsync(turn, prompt).ConfigureAwait(false);
+            reply = await PromptAsync(turn, prompt, stopping.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -239,7 +239,7 @@ internal sealed partial class AcpAgentSession
     private Task TellAsync(Turn turn, string text) => HoldOpenAsync(turn, async () =>
     {
         await PrepareAsync(turn.Stopping).ConfigureAwait(false);
-        await FollowAsync(turn, await PromptAsync(turn, new JsonArray(Text(text))).ConfigureAwait(false)).ConfigureAwait(false);
+        await FollowAsync(turn, await PromptAsync(turn, new JsonArray(Text(text)), turn.Stopping).ConfigureAwait(false)).ConfigureAwait(false);
     });
 
     private async Task<JsonArray> DescribeAsync(MessageOptions message, CancellationToken ct)
@@ -305,13 +305,13 @@ internal sealed partial class AcpAgentSession
     private static JsonObject Text(string text) => new() { ["type"] = "text", ["text"] = text };
     private static JsonObject Image(string data, string mimeType) => new() { ["type"] = "image", ["data"] = data, ["mimeType"] = mimeType };
 
-    private async Task<Task<JsonNode>> PromptAsync(Turn turn, JsonArray prompt)
+    private async Task<Task<JsonNode>> PromptAsync(Turn turn, JsonArray prompt, CancellationToken ct)
     {
         // An agent that can't be steered gets one prompt at a time.
         if (!Capabilities.CanSteer)
-            await turn.Floor.WaitAsync(turn.Stopping).ConfigureAwait(false);
+            await turn.Floor.WaitAsync(ct).ConfigureAwait(false);
         _hasConversation = true;
-        return await _connection!.SendAsync("session/prompt", new() { ["sessionId"] = SessionId, ["prompt"] = prompt }, turn.Stopping,
+        return await _connection!.SendAsync("session/prompt", new() { ["sessionId"] = SessionId, ["prompt"] = prompt }, ct,
             answer => OnAnswered(turn, answer)).ConfigureAwait(false);
     }
 
@@ -381,7 +381,7 @@ internal sealed partial class AcpAgentSession
         }
         if (refused is not null)
             await FollowAsync(turn, await PromptAsync(turn, new JsonArray(Text($"[Lumi] This wasn't allowed, so it didn't run:\n{refused}\n"
-                + "Don't try the same thing another way. Go on without it, or tell the user what you need."))).ConfigureAwait(false)).ConfigureAwait(false);
+                + "Don't try the same thing another way. Go on without it, or tell the user what you need.")), turn.Stopping).ConfigureAwait(false)).ConfigureAwait(false);
     }
 
     /// <summary>Stops the agent, and with it the commands it left running.</summary>

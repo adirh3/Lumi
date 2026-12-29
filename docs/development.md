@@ -265,7 +265,9 @@ between turns is started again with the next message or report, in the same
 conversation. If the CLI has lost the session or supports neither resume nor load,
 the next message starts a new session with Lumi's own transcript. At app exit
 `AcpConnection` finishes closing the agents it started, including any still closing
-after a window went away.
+after a window went away. Normally it closes stdin to give the agent time to exit.
+If Stop or disposal interrupts a write, it ends the agent first to unblock the pipe
+and waits for the write to finish before closing stdin.
 
 Claude's `Grep` and `Glob` can read a whole folder. A Never or Always ask rule for
 something inside it applies to the search too, since the CLI cannot exclude that path.

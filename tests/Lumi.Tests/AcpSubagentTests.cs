@@ -141,6 +141,25 @@ public sealed class AcpSubagentTests
     }
 
     [SkippableFact]
+    public async Task StopReachesASubagentStillReceivingItsPrompt()
+    {
+        await using var chat = await Conversation.OpenAsync(AcpPeer.Service("blocked-subagent"));
+        await chat.Session.SendAsync(new()
+        {
+            Prompt = "js{await call('task',{description:'Read',mode:'background',prompt:'x'.repeat(1<<20)})}js"
+        });
+        await chat.NextAsync<AssistantIdleEvent>();
+        var paused = await chat.NextAsync<AssistantMessageDeltaEvent>();
+        Assert.Equal(Assert.Single(chat.Events<SubagentStartedEvent>()).AgentId, paused.AgentId);
+        Assert.Equal("Paused.", paused.Data.DeltaContent);
+
+        await chat.Session.AbortAsync();
+        Assert.True((await chat.NextAsync<SessionIdleEvent>().WaitAsync(TimeSpan.FromSeconds(5))).Data.Aborted);
+        Assert.True(Assert.Single(chat.Events<SubagentCompletedEvent>()).Data.Cancelled);
+        Assert.Empty(await chat.Session.ListTasksAsync());
+    }
+
+    [SkippableFact]
     public async Task NoSubagentStartsOnceTheChatIsStopped()
     {
         await using var chat = await Conversation.OpenAsync(AcpPeer.Service());

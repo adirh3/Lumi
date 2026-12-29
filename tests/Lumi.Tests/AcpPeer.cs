@@ -24,6 +24,7 @@ internal static class AcpPeer
     /// <c>new-only</c> keeps no sessions, <c>load-only</c> resumes with session/load, which repeats what was said, <c>stale</c> can only load a session it can also resume, <c>lost</c> has
     /// none, <c>reject-open</c> and <c>reject-effort</c> refuse with a sign-in error, <c>deaf</c> ignores a stop,
     /// <c>slow</c> takes a while to open one, <c>unreviewed</c> has no reviewer, <c>grows</c> has another model in a session it opens again,
+    /// <c>blocked-subagent</c> stops reading a sub-agent's first prompt part way through,
     /// <c>lags</c> repeats each change of its options only behind the answer to the next one, as Antigravity can, <c>tells</c> has a request for
     /// steering it, tells of work that goes on by itself and takes instructions in ACP's own field, as Claude Code does.
     /// </param>
@@ -121,6 +122,10 @@ internal static class AcpPeer
             if(method==='session/load') update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:'Said before.'}});
             setup={method,strict:process.argv.includes('strict'),...p};
             for(const {name} of setup.mcpServers) offered[name]=await tools(name);
+            if(behavior==='blocked-subagent' && !offered.lumi.includes('task')) process.stdin.on('data', part => {
+              if(!part.includes('session/prompt')) return;
+              process.stdin.pause(); say('Paused.'); setTimeout(() => process.exit(1), 15000);
+            });
             setTimeout(() => out({id,result:{sessionId:'original',configOptions:configOptions(),
               modes:{currentModeId:state.mode,availableModes:(behavior==='unreviewed'?['free','ask']:['free','ask','review']).map(id=>({id,name:id}))}}}), behavior==='slow'?400:0);
           }

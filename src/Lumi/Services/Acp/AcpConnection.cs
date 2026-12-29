@@ -108,8 +108,6 @@ internal sealed class AcpConnection : IAsyncDisposable
         var id = Interlocked.Increment(ref _nextId);
         var reply = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
         _replies[id] = (reply, answered);
-        if (_closed is { } closed)
-            throw new EndOfStreamException(closed.Message, closed);
         await WriteAsync(new JsonObject
         {
             ["jsonrpc"] = "2.0", ["method"] = method, ["params"] = parameters, ["id"] = id
@@ -217,26 +215,23 @@ internal sealed class AcpConnection : IAsyncDisposable
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await WriteAsync().WaitAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // An agent that doesn't take a message can't be told anything after it either, not even that this one is void.
-            _ = DisposeAsync().AsTask();
-            throw;
-        }
+            if (_closed is { } closed)
+                throw new EndOfStreamException(closed.Message, closed);
 
-        async Task WriteAsync()
+            // Cancelling the wait alone would leave the write running. End the reader instead.
+            using var stop = ct.Register(() => _ = _ended.Value);
+            var input = _process.StandardInput;
+            await input.WriteLineAsync(message.ToJsonString()).ConfigureAwait(false);
+            await input.FlushAsync().ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+        }
+        catch (IOException ex) when (ct.IsCancellationRequested)
         {
-            try
-            {
-                await _process.StandardInput.WriteLineAsync(message.ToJsonString()).ConfigureAwait(false);
-                await _process.StandardInput.FlushAsync().ConfigureAwait(false);
-            }
-            finally
-            {
-                _writeLock.Release();
-            }
+            throw new OperationCanceledException(null, ex, ct);
+        }
+        finally
+        {
+            _writeLock.Release();
         }
     }
 
@@ -248,15 +243,25 @@ internal sealed class AcpConnection : IAsyncDisposable
         _closed ??= new EndOfStreamException(Loc.Status_ConnectionFailedShort);
         try
         {
-            if (!_process.HasExited)
+            if (!_writeLock.Wait(0))
+            {
+                // Closing a StreamWriter during a write can strand it. Break a full pipe at the other end first.
+                if (!_process.HasExited)
+                    _process.Kill(entireProcessTree: true);
+                await _writeLock.WaitAsync().ConfigureAwait(false);
+            }
+            try
             {
                 _process.StandardInput.Close();
-                await _process.WaitForExitAsync().WaitAsync(ExitGrace).ConfigureAwait(false);
             }
+            finally
+            {
+                _writeLock.Release();
+            }
+            await _process.WaitForExitAsync().WaitAsync(ExitGrace).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException or IOException or InvalidOperationException)
         {
-            // InvalidOperationException: a write to the agent was still under way.
             if (!_process.HasExited)
                 _process.Kill(entireProcessTree: true);
         }

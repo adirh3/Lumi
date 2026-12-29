@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lumi.Localization;
@@ -389,6 +390,65 @@ public sealed class AcpSessionTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => steering);
         Assert.True((await chat.NextAsync<SessionIdleEvent>()).Data.Aborted);
         Assert.Equal("session/resume", await chat.RunAsync("say(setup.method)"));
+    }
+
+    [SkippableTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosingMidSendReleasesTheWriterEvenWhenTheAgentStopsReading(bool cancelSend)
+    {
+        var agent = new AcpAgentService(AcpPeer.Node, "-e", """
+            process.stdin.once('data', () => {
+              process.stdin.pause();
+              console.log('{"method":"paused"}');
+            });
+            setTimeout(() => process.exit(1), 30000);
+            """);
+        var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var process = agent.Start(TestProfile.Root, asksAboutEverything: false);
+        using var child = Process.GetProcessById(process.Id);
+        var connection = new AcpConnection(process, (_, _) => paused.TrySetResult(),
+            static (_, _) => Task.FromResult<JsonNode?>(null), static () => { });
+        using var stop = new CancellationTokenSource();
+        var limit = TimeSpan.FromSeconds(5);
+        try
+        {
+            var sending = connection.SendAsync("session/prompt", new() { ["prompt"] = new string('x', 4_000_000) }, stop.Token);
+            await paused.Task.WaitAsync(limit);
+            Assert.False(sending.IsCompleted);
+            // Only the actual write, not the cancellable wait for it, can let this one through.
+            var queued = connection.NotifyAsync("session/cancel", [], default);
+            Assert.False(queued.IsCompleted);
+            if (cancelSend)
+            {
+                await stop.CancelAsync().WaitAsync(limit);
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sending.WaitAsync(limit));
+            }
+            else
+            {
+                await connection.DisposeAsync().AsTask().WaitAsync(limit);
+                await Assert.ThrowsAnyAsync<IOException>(() => sending.WaitAsync(limit));
+            }
+            await Assert.ThrowsAsync<EndOfStreamException>(() => queued.WaitAsync(limit));
+            await child.WaitForExitAsync().WaitAsync(limit);
+        }
+        finally
+        {
+            if (!child.HasExited)
+                child.Kill(entireProcessTree: true);
+            await connection.DisposeAsync().AsTask().WaitAsync(limit);
+        }
+    }
+
+    [SkippableFact]
+    public async Task ClosingAnIdleAgentLetsItReportItsLastDiagnostic()
+    {
+        var agent = new AcpAgentService(AcpPeer.Node, "-e", "process.stdin.on('end', () => console.error('Saw EOF')).resume()");
+        var connection = new AcpConnection(agent.Start(TestProfile.Root, asksAboutEverything: false),
+            static (_, _) => { }, static (_, _) => Task.FromResult<JsonNode?>(null), static () => { });
+
+        await connection.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("Saw EOF", connection.Complaints);
     }
 
     [SkippableFact]
