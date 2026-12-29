@@ -6890,6 +6890,25 @@ public sealed partial class DeferredSendQueueTests
         Assert.Same(steer.Message, Assert.Single(host.Chat.Messages));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AQuietRun_IsJoinedByTheUsersSteerOnceItCantBeTakenBack(bool keptByAgent)
+    {
+        using var host = DeferredSendHost.Create();
+        host.MarkRuntimeBusy(turnInProgress: true);
+        var wake = new ChatMessage { Role = "user", Activity = new ChatActivity { Kind = "update" } };
+        host.Chat.Messages.Add(wake);
+        host.Runtime.BackgroundTurn = new BackgroundTurnState { Wake = wake };
+        host.Chat.Messages.Add(new ChatMessage
+        {
+            Role = "user", Content = "How many are left?", SteerDelivery = MessageSteerState.Steering, IsSteerKeptByAgent = keptByAgent
+        });
+
+        // Until then the run stays as quiet as it was, since the user can still take the steer back.
+        Assert.Equal(!keptByAgent, host.ViewModel.IsJobRunQuiet(host.Chat));
+    }
+
     /// <summary>A session that steers, as an agent that takes a steer in itself does, but can't hand one back.</summary>
     private sealed class KeepsSteers(IAgentSession inner) : IAgentSession
     {

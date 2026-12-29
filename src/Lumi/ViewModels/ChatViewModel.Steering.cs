@@ -652,8 +652,13 @@ public partial class ChatViewModel
         if (message.SteerState != MessageSteerState.Steering)
             return;
         message.SteerState = state;
-        if (state == MessageSteerState.Steered && _runtimeStates.TryGetValue(chatId, out var runtime))
-            runtime.IncludeSteer(message.Message);
+        if (state != MessageSteerState.Steered || !_runtimeStates.TryGetValue(chatId, out var runtime))
+            return;
+        runtime.IncludeSteer(message.Message);
+        // Read, it joins the job run or update it went into, as a message sent into one that can't be taken back does
+        // at once: the run is decided and the chat moves up the list.
+        if (runtime.BackgroundTurn is not null && runtime.Chat is { } chat)
+            QueueSaveChat(chat, saveIndex: true, touchIndex: true);
     }
 
     private static bool CanSteerImmediately(ChatRuntimeState runtime)
