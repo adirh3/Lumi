@@ -1568,11 +1568,13 @@ public sealed class AcpAgentTests
     [SkippableFact]
     public Task ALocalConnectorThatLostItsSessionStartsAgain()
     {
-        var starts = Path.Combine(TestProfile.Root, $"starts-{Guid.NewGuid():N}");
+        var activity = Path.Combine(TestProfile.Root, $"notes-{Guid.NewGuid():N}");
         const string server = """
-            const fs = require('node:fs'), file = process.env.STARTS; fs.appendFileSync(file, 'x');
-            const isFirst = fs.readFileSync(file, 'utf8') === 'x';
+            const fs = require('node:fs'), file = process.env.ACTIVITY;
+            const isFirst = !fs.existsSync(file);
+            fs.appendFileSync(file, 'start\n');
             require('node:readline').createInterface({input:process.stdin}).on('line', line => { const {id, method} = JSON.parse(line); if(id === undefined) return;
+              if(method === 'tools/call') fs.appendFileSync(file, 'call\n');
               const reply = method === 'initialize' ? {result:{protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'notes',version:'1'}}}
                 : method === 'tools/list' ? {result:{tools:[{name:'read',inputSchema:{type:'object',properties:{}}}]}}
                 : isFirst ? {error:{code:-32001,message:'Session not found'}} : {result:{content:[{type:'text',text:'Back'}]}};
@@ -1580,11 +1582,25 @@ public sealed class AcpAgentTests
             """;
         return WithPeerAsync(async (vm, _) =>
         {
+            // Subscribe after initial discovery but before the failing call. Polling the log with
+            // File.ReadAllText can deny the restarting process write access on Windows.
+            Assert.Equal("read", await SendAsync(vm, "js{say(String(offered.Notes))}js"));
+            var session = vm.CachedSession(vm.CurrentChat!.Id)!;
+            var restarted = new TaskCompletionSource<SessionMcpServerStatusChangedEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var subscription = session.On<SessionMcpServerStatusChangedEvent>(change =>
+            {
+                var data = change.Data;
+                if (data.ServerName == "Notes" && (data.Status == McpServerStatus.Connected || data.Status == McpServerStatus.Failed))
+                    restarted.TrySetResult(change);
+            });
+
             const string read = "js{say(await call('read',{},'Notes'))}js";
             Assert.EndsWith("MCP error -32001: Session not found", await SendAsync(vm, read));
-            await WaitFor(() => File.ReadAllText(starts) == "xx");
+            var result = (await restarted.Task.WaitAsync(TimeSpan.FromSeconds(20))).Data;
+            Assert.True(result.Status == McpServerStatus.Connected, result.Error);
             Assert.Equal("Back", await SendAsync(vm, read));
-        }, AcpPeer.Service(connectorHost: TestCopilot.Shared), new McpServer { Name = "Notes", Command = AcpPeer.Node, Args = ["-e", server], Env = new() { ["STARTS"] = starts } });
+            Assert.Equal(["start", "call", "start", "call"], File.ReadAllLines(activity));
+        }, AcpPeer.Service(connectorHost: TestCopilot.Shared), new McpServer { Name = "Notes", Command = AcpPeer.Node, Args = ["-e", server], Env = new() { ["ACTIVITY"] = activity } });
     }
 
     [SkippableFact]
