@@ -1012,7 +1012,7 @@ internal sealed class ShownSkills
     public List<RemoteMessageSkill>? Take(ChatMessage message)
     {
         if (message.Role == "user")
-            _isInQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
+            _isInQuietJobRun = ChatRunVisibility.IsQuiet(message.Run);
         if (_isInQuietJobRun)
             return null;
 

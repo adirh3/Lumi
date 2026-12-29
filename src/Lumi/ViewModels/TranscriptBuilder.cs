@@ -125,14 +125,16 @@ public partial class TranscriptBuilder
 
     public HashSet<string> ShownFileChips { get; } = new(FilePathComparer);
     private readonly HashSet<Guid> _processedMessageIds = [];
-    // Inside a quiet job run (see JobRunVisibility), from its wake to the next user message.
-    private bool _inQuietJobRun;
+    // Keep the run until the next input, including when replaying a stored exchange.
+    private ChatRunRecord? _backgroundTurn;
 
     /// <summary>
-    /// The chat's job status rows by wake message id (<see cref="JobRunVisibility.Rows"/>), worked out
+    /// The chat's job status rows by wake message id (<see cref="ChatRunVisibility.Rows"/>), worked out
     /// over the whole chat, since a later run can replace a row. Any other quiet run's wake shows nothing.
     /// </summary>
-    internal Func<IReadOnlyDictionary<Guid, JobRunRow>>? JobRunRows { get; set; }
+    internal Func<IReadOnlyDictionary<Guid, ChatRunRow>>? JobRunRows { get; set; }
+
+    internal ChatActivityReader? Activities { get; init; }
     private readonly HashSet<string> _shownSkillNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, SkillReference> _invokedSkills = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _shownLinkedChatKeys = new(StringComparer.Ordinal);
@@ -313,7 +315,7 @@ public partial class TranscriptBuilder
             CloseCurrentToolGroup();
         // A working turn stays open for live messages. Its files, plan and model label wait for its end.
         var workingTurn = isWorking
-            && _currentTurn is { Items: [not (UserMessageItem or JobWakeItem or InteractionReceiptItem), ..] } last
+            && _currentTurn is { Items: [not (UserMessageItem or JobWakeItem or ChatActivityItem or InteractionReceiptItem), ..] } last
             ? last
             : null;
         if (workingTurn is null)
@@ -587,7 +589,7 @@ public partial class TranscriptBuilder
         _announcedFileTurns.Clear();
         _fileChipTurn = new FileChipTurn(0, Guid.Empty);
         _processedMessageIds.Clear();
-        _inQuietJobRun = false;
+        _backgroundTurn = null;
         _shownApps.Clear();
         _shownSkillNames.Clear();
         _invokedSkills.Clear();
@@ -707,14 +709,12 @@ public partial class TranscriptBuilder
         if (!_processedMessageIds.Add(msgVm.Message.Id))
             return;
 
-        // A quiet job run folds away: its wake shows at most as the job's status row, and the turn
-        // after it not at all. My Lumi has no status rows, so there it hides entirely.
         if (msgVm.Role == "user")
-            _inQuietJobRun = JobRunVisibility.IsQuiet(msgVm.Message.JobRun);
-        if (_inQuietJobRun)
+            _backgroundTurn = msgVm.Message.Run;
+        if (ChatRunVisibility.IsHidden(_backgroundTurn, msgVm.Message))
         {
-            if (msgVm.Role == "user" && !IsCompanionChat)
-                ProcessQuietJobRunWake(msgVm);
+            if (msgVm.Role == "user" && (!IsCompanionChat || _backgroundTurn is ChatActivity))
+                ProcessJobRunRow(msgVm);
             return;
         }
 
@@ -1862,7 +1862,7 @@ public partial class TranscriptBuilder
         AppendToCurrentTurn(_currentReasoning, TurnStableIdFor($"reasoning:{msgVm.Message.Id}"));
     }
 
-    private void ProcessQuietJobRunWake(ChatMessageViewModel msgVm)
+    private void ProcessJobRunRow(ChatMessageViewModel msgVm)
     {
         _currentReasoning = null;
         CloseCurrentToolGroup();
@@ -1873,9 +1873,26 @@ public partial class TranscriptBuilder
         FlushPendingPlanCard();
         FlushPendingModelLabel();
         FinalizeCurrentTurn();
-        AppendToCurrentTurn(
-            new JobWakeItem(msgVm, _dataStore.Data.Settings.ShowTimestamps, _openJobAction, _openChatAction, row),
-            TurnStableIdFor($"job-wake:{msgVm.Message.Id}"));
+        var turn = TurnStableIdFor($"job-wake:{msgVm.Message.Id}");
+        if (_backgroundTurn is ChatActivity activity)
+        {
+            if (IsCompanionChat)
+            {
+                NoteCompanionExchange(msgVm.Message.Timestamp);
+                _lastBubbleOutgoing = null;
+                _companionComposing = false;
+                UpdateCompanionTyping();
+            }
+            if (ChatStrategies.Activity(activity.Kind) is { } kind)
+                AppendToCurrentTurn(new ChatActivityItem(msgVm.Message, row, kind, Activities), turn);
+        }
+        else
+            AppendToCurrentTurn(new JobWakeItem(msgVm, _dataStore.Data.Settings.ShowTimestamps, _openJobAction, _openChatAction, row), turn);
+        if (!ChatRunVisibility.IsQuiet(_backgroundTurn))
+        {
+            _requestedAt = msgVm.Message.Timestamp;
+            BeginFileChipTurn(msgVm.Message.Id);
+        }
         FinalizeCurrentTurn();
     }
 
@@ -2130,8 +2147,8 @@ public partial class TranscriptBuilder
     /// <summary>Appends a model label at the end of the current turn (called at AssistantTurnEnd).</summary>
     public void AppendModelLabel(string? modelId)
     {
-        // A quiet run has no reply to label; its status row stands alone.
-        if (_inQuietJobRun)
+        // Nothing here to label: a quiet run's row stands alone, and a turn laid out again since it ended has its label.
+        if (_currentTurn is null)
             return;
 
         var displayName = ChatViewModel.FormatModelDisplay(modelId);
@@ -2139,7 +2156,7 @@ public partial class TranscriptBuilder
             return;
 
         // Avoid duplicate model labels in the same turn (agentic multi-turn)
-        if (_currentTurn is not null && _currentTurn.Items.Any(static i => i is TurnModelItem))
+        if (_currentTurn.Items.Any(static i => i is TurnModelItem))
             return;
 
         AppendToCurrentTurn(CreateTurnModelItem(displayName), TurnStableIdFor("turn-model"));
@@ -3693,7 +3710,7 @@ public partial class TranscriptBuilder
             _currentTurn.Items.Add(item);
             // New work reopens a turn an earlier run settled, so the end of this run folds it again.
             _currentTurn.IsSettled = false;
-            if (item is not (UserMessageItem or JobWakeItem))
+            if (item is not (UserMessageItem or JobWakeItem or ChatActivityItem))
                 _fileChipTurn.TranscriptTurn = _currentTurn;
             CompactEarlierActivity();
             return _currentTurn;
@@ -3703,10 +3720,10 @@ public partial class TranscriptBuilder
         // never observes a transient empty turn and skips mounting it.
         var turn = new TranscriptTurn(turnStableId);
         turn.Items.Add(item);
-        if (item is not (UserMessageItem or JobWakeItem or InteractionReceiptItem))
+        if (item is not (UserMessageItem or JobWakeItem or ChatActivityItem or InteractionReceiptItem))
             turn.RequestedAt = _requestedAt;
         _currentTurn = turn;
-        if (item is not (UserMessageItem or JobWakeItem))
+        if (item is not (UserMessageItem or JobWakeItem or ChatActivityItem))
             _fileChipTurn.TranscriptTurn = turn;
         InsertTurnBeforeTypingIndicator(turn);
         return turn;

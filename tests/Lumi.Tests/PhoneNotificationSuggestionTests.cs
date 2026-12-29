@@ -130,6 +130,26 @@ public sealed class PhoneNotificationSuggestionTests
     });
 
     [Fact]
+    public Task AnAnswer_WaitsForSessionIdle_ButNotQueuedInternalActivities() => RunAsync((rig, _) =>
+    {
+        var chat = Assert.Single(rig.Data.Chats);
+        rig.Data.Settings.SuggestFollowUps = false;
+        chat.IsSessionActive = true;
+        chat.WaitingSends.Add(new ChatMessage
+        {
+            Role = "user", Content = "Found 12 copies", Activity = new() { Kind = "scan" }
+        });
+        chat.WaitingSends.Add(new ChatMessage { Role = "user", Content = "Check sizes", ReplyToSender = true });
+
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Still working."));
+        Assert.Empty(rig.Center.Delivered);
+
+        chat.IsSessionActive = false;
+        rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Finding photos works."));
+        Assert.Equal("Finding photos works.", Assert.Single(rig.Center.Delivered).Text);
+    });
+
+    [Fact]
     public Task QuietJobRunDoesNotDropEarlierPendingReply_AndKeptDetachedShellStillNotifies() => RunAsync((rig, _) =>
     {
         var chat = Assert.Single(rig.Data.Chats);
@@ -144,12 +164,14 @@ public sealed class PhoneNotificationSuggestionTests
         rig.Events.PublishAttention(new ChatAttention(ChatId, ChatAttentionKind.Reply, "Earlier finished reply."));
         Assert.Equal(1, rig.Center.WaitingCount);
 
-        var wake = new ChatMessage { Role = "user", Content = "Quiet check" };
-        chat.Messages.Add(wake);
-        runtime.JobRun = new JobRunState
+        var wake = new ChatMessage
         {
-            JobId = Guid.NewGuid(),
-            Delivery = BackgroundJobNoChangeBehaviors.Silent,
+            Role = "user", Content = "Quiet check",
+            JobRun = new() { JobId = Guid.NewGuid(), Delivery = BackgroundJobNoChangeBehaviors.Silent }
+        };
+        chat.Messages.Add(wake);
+        runtime.BackgroundTurn = new BackgroundTurnState
+        {
             Wake = wake
         };
         runtime.IsBusy = true;
@@ -159,7 +181,7 @@ public sealed class PhoneNotificationSuggestionTests
         Assert.Equal("Earlier finished reply.", Assert.Single(rig.Center.Delivered).Text);
 
         // Once settled with only a detached shell kept from an earlier Stop, finished replies still deliver.
-        runtime.JobRun = null;
+        runtime.BackgroundTurn = null;
         runtime.IsBusy = false;
         runtime.KeptDetachedShellIds.Add("dev-server");
         runtime.IsSessionActive = true;

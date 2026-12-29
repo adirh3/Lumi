@@ -2328,7 +2328,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
         // My Lumi shows rows the compact window folds into a run of technical steps (a message Lumi sent while it
         // worked, the card of a chat it started) and hides its work itself, so it pages by the rows it shows.
         var window = capture.Chat.IsCompanion
-            ? RemoteProjector.SelectCompanionTranscriptWindow(messages, beforeMessageIndex, maxMessages)
+            ? RemoteProjector.SelectCompanionTranscriptWindow(messages, beforeMessageIndex, maxMessages, jobRunRows: jobRunRows)
             : compact
                 ? RemoteProjector.SelectCompactTranscriptWindow(
                     messages,
@@ -2357,9 +2357,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
                     window.HiddenExchanges);
         }
 
-        var startsInQuietJobRun = window.TotalMessageCount > 0
-            && !startsHidden
-            && RemoteProjector.StartsInQuietJobRun(messages, window.StartMessageIndex);
+        var startingRun = startsHidden ? null : RemoteProjector.RunAtStart(messages, window.StartMessageIndex);
         var transcript = RemoteProjector.BuildTranscript(
             capture.Chat,
             window,
@@ -2374,7 +2372,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             capture.RunningBackgroundToolCallIds,
             imagePaths,
             jobRunRows,
-            startsInQuietJobRun,
+            startingRun,
             workCards,
             finished,
             capture.Runtime);
@@ -2526,6 +2524,17 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             return;
         }
 
+        var cards = context.Request.QueryValue("work") == "cards";
+        var grouped = await Dispatcher.UIThread.InvokeAsync(
+            () => RemoteProjector.BuildGroupedActivityAsync(_dataStore, chatId, activityId, cards)).ConfigureAwait(false);
+        if (grouped is not null)
+        {
+            await context.WriteJsonAsync(
+                JsonSerializer.Serialize(grouped, RemoteJsonContext.Default.RemoteActivityDetails),
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var capture = await Dispatcher.UIThread.InvokeAsync(() =>
         {
             var chat = _dataStore.Data.Chats.FirstOrDefault(candidate => candidate.Id == chatId);
@@ -2584,7 +2593,7 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             messages = messages.Skip(start).Take(end - start).ToList();
         }
 
-        var details = context.Request.QueryValue("work") == "cards"
+        var details = cards
             ? int.TryParse(context.Request.QueryValue("diff"), NumberStyles.None, CultureInfo.InvariantCulture, out var place)
                 ? await _workCards.BuildDiffAsync(
                     capture.Chat.Id,
@@ -4216,6 +4225,8 @@ public sealed partial class LumiRemoteServer : IAsyncDisposable
             InputKind = message.InputKind, InputDefinition = message.InputDefinition,
             InputAnswer = message.InputAnswer, InputCanceled = message.InputCanceled,
             JobRun = message.JobRun,
+            Activity = message.Activity,
+            ReplyToSender = message.ReplyToSender,
             InteractionReceipt = message.InteractionReceipt?.Clone(),
             InteractionStates = message.InteractionStates is null
                 ? null : new Dictionary<string, string>(message.InteractionStates, StringComparer.Ordinal),

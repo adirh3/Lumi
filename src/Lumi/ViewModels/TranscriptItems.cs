@@ -490,7 +490,7 @@ public sealed partial class JobWakeItem : TranscriptItem, IJobWake
     public bool IsChatEvent => Kind == JobWakeKind.ChatEvent;
 
     /// <summary>
-    /// The card is its job's status row (see <see cref="Lumi.Services.JobRunVisibility"/>): it says where
+    /// The card is its job's status row (see <see cref="Lumi.Services.ChatRunVisibility"/>): it says where
     /// things stand, when the job last checked and how many checks it stands for, instead of opening a reply.
     /// </summary>
     public bool IsStatusLine { get; }
@@ -516,7 +516,7 @@ public sealed partial class JobWakeItem : TranscriptItem, IJobWake
         bool showTimestamps,
         Action<string>? openJob = null,
         Action<Guid>? openChat = null,
-        Lumi.Services.JobRunRow? statusRow = null)
+        Lumi.Services.ChatRunRow? statusRow = null)
         : base($"message:job-wake:{source.Message.Id}")
     {
         _openJob = openJob;

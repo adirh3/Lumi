@@ -25,7 +25,7 @@ namespace Lumi.Services.Storage;
 /// </remarks>
 internal sealed class ChatDatabase
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 4;
 
     /// <summary>The <c>min_reader_version</c> this Lumi's schema requires (see the remarks).</summary>
     private const int MinimumReaderVersion = 1;
@@ -141,26 +141,22 @@ internal sealed class ChatDatabase
         if (version == SchemaVersion)
             return;
 
-        if (version == 1)
-        {
-            _needsTextIndex = true;
-            return;
-        }
-
         using var transaction = connection.BeginTransaction(deferred: false);
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = SchemaV1 + TextIndexSchema;
+            command.CommandText = (version == 0 ? SchemaV1 + TextIndexSchema : "") + ChatStateSchema;
             command.ExecuteNonQuery();
         }
 
-        using (var command = connection.CreateCommand())
+        // Schema 1 still needs the writer's text-index build before it can record the new version.
+        _needsTextIndex = version == 1;
+        if (!_needsTextIndex)
         {
+            using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText =
-                "INSERT INTO meta (key, value) VALUES ('min_reader_version', $minimum) " +
-                "ON CONFLICT(key) DO UPDATE SET value = excluded.value;" +
+                "INSERT OR IGNORE INTO meta (key, value) VALUES ('min_reader_version', $minimum);" +
                 $"PRAGMA user_version = {SchemaVersion};";
             command.Parameters.AddWithValue("$minimum", MinimumReaderVersion.ToString(CultureInfo.InvariantCulture));
             command.ExecuteNonQuery();
@@ -357,6 +353,16 @@ internal sealed class ChatDatabase
             Trace.TraceWarning("[ChatStore] Could not delete {0}: {1}", path, ex.Message);
         }
     }
+
+    private const string ChatStateSchema = """
+        CREATE TABLE IF NOT EXISTS chat_state (
+            chat_id BLOB NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+            name    TEXT NOT NULL,
+            header  TEXT NOT NULL,
+            body    TEXT NOT NULL,
+            PRIMARY KEY(chat_id, name)
+        ) WITHOUT ROWID;
+        """;
 
     // Body JSON is the last column so scans of the small columns never touch its overflow pages.
     private const string SchemaV1 = """

@@ -364,8 +364,10 @@ public sealed class ChatOrchestrationServiceTests
         }
     }
 
-    [Fact]
-    public async Task ManageChatsTool_MyLumiFollowsAChatFromWhenItTakesTheWork_NeverOneThatTurnsItAway()
+    [Theory]
+    [InlineData("send")]
+    [InlineData("queue")]
+    public async Task ManageChatsTool_MyLumiFollowsAChatFromWhenItTakesTheWork_NeverOneThatTurnsItAway(string action)
     {
         using var session = HeadlessTestSession.Start();
         var companion = new Chat { Title = "Pixel", IsCompanion = true };
@@ -398,10 +400,10 @@ public sealed class ChatOrchestrationServiceTests
                     using var myLumi = new ChatViewModel(store, TestCopilot.Shared) { OrchestrationService = service };
 
                     // A paused chat turns the work away: nothing to follow, and My Lumi isn't told it will hear back.
-                    Assert.DoesNotContain("You'll be woken", await SendFromMyLumi(myLumi, companion, onHold));
+                    Assert.DoesNotContain("You'll be woken", await SendFromMyLumi(myLumi, companion, onHold, action));
                     Assert.Empty(store.SnapshotBackgroundJobs());
 
-                    Assert.Contains("You'll be woken", await SendFromMyLumi(myLumi, companion, worker));
+                    Assert.Contains("You'll be woken", await SendFromMyLumi(myLumi, companion, worker, action));
                     await service.WaitForRunsAsync();
                     // What the change posts for the UI runs while the surface is still alive.
                     Avalonia.Threading.Dispatcher.UIThread.RunJobs();
@@ -463,13 +465,13 @@ public sealed class ChatOrchestrationServiceTests
     }
 
     // What My Lumi's manage_chats tool replies when it hands a chat work without waiting.
-    private static async Task<string?> SendFromMyLumi(ChatViewModel myLumi, Chat companion, Chat to)
+    private static async Task<string?> SendFromMyLumi(ChatViewModel myLumi, Chat companion, Chat to, string action = "send")
     {
         var buildTool = typeof(ChatViewModel).GetMethod("BuildManageChatsTool", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var tool = Assert.IsAssignableFrom<AIFunction>(buildTool.Invoke(myLumi, [companion.Id]));
         return Assert.IsType<JsonElement>(await tool.InvokeAsync(new AIFunctionArguments
         {
-            ["action"] = "send",
+            ["action"] = action,
             ["identifier"] = to.Id.ToString(),
             ["message"] = "Plan a weekend in Eilat"
         })).GetString();
@@ -638,6 +640,114 @@ public sealed class ChatOrchestrationServiceTests
             Assert.Contains("Created chat", result);
             Assert.Contains("No message was sent yet", result);
             Assert.True(changes >= 1);
+        }
+    }
+
+    [Fact]
+    public async Task Queue_AnOrdinaryChatMessageStaysVisibleAndKeepsItsSender()
+    {
+        using var session = HeadlessTestSession.Start();
+        var source = new Chat { Title = "Estimate" };
+        var target = new Chat { Title = "Shopping" };
+        var (_, registry, sessions) = CreateEnvironment(CreateData(source, target));
+        using (registry)
+        using (sessions)
+        {
+            string? result = null;
+            await session.Dispatch(async () =>
+            {
+                var owner = await sessions.AcquireChatAsync(target);
+                try
+                {
+                    using var receipt = owner.TryReserveExternalSend(target.Id, isSavingReceipt: true);
+                    result = await sessions.OrchestrationService.ManageChatsAsync("queue", target.Id.ToString(),
+                        message: "Include the shelves", sourceChatId: source.Id);
+                }
+                finally
+                {
+                    sessions.Release(owner);
+                }
+            }, CancellationToken.None);
+
+            Assert.Contains("Queued", result);
+            var message = Assert.Single(ChatQueue.Visible(target));
+            Assert.Equal("Include the shelves", message.Content);
+            Assert.Equal(source.Id, message.SenderChatId);
+            Assert.False(message.ReplyToSender);
+            Assert.Null(message.Run);
+        }
+    }
+
+    [Fact]
+    public void BackgroundInputsYieldToTheUserAndBatchOnlyMatchingSources()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        static ChatMessage Input(string kind, Guid? group) =>
+            new() { Content = kind, Activity = new ChatActivity { Kind = kind, GroupKey = group } };
+
+        var one = Input("scan", first);
+        var two = Input("scan", first);
+        var other = Input("scan", second);
+        var distinct = Input("notice", first);
+        var user = new ChatMessage { Content = "Change the folder" };
+        var chat = new Chat { WaitingSends = [one, other, user, distinct, two] };
+
+        Assert.Equal(user, Assert.Single(ChatQueue.Visible(chat)));
+        Assert.Same(user, ChatQueue.Next(chat));
+        ChatQueue.Take(chat, user);
+        ChatQueue.Take(chat, one);
+        Assert.Same(two, Assert.Single(one.Activity!.AdditionalInputs!));
+        Assert.True(one.RequiresFreshTurn);
+        Assert.Empty(ChatQueue.Visible(chat));
+        Assert.Equal([other, distinct], chat.WaitingSends);
+
+        var later = Input("scan", first);
+        chat.WaitingSends.Add(later);
+        ChatQueue.Restore(chat, one);
+        Assert.Equal([one, two, other, distinct, later], chat.WaitingSends);
+        Assert.Null(one.Activity!.AdditionalInputs);
+        ChatQueue.Take(chat, one);
+        Assert.Equal([two, later], one.Activity.AdditionalInputs);
+
+        var single = Input("scan", null);
+        chat.WaitingSends = [single, Input("scan", null)];
+        ChatQueue.Take(chat, single);
+        Assert.Null(single.Activity!.AdditionalInputs);
+        Assert.Single(chat.WaitingSends);
+    }
+
+    [Fact]
+    public async Task ManageChatsTool_StandingInstructionsAreLocalToTheCreatedChatAndSurviveResume()
+    {
+        const string instructions = "Use metric measurements for this estimate.";
+        using var session = HeadlessTestSession.Start();
+        var source = new Chat { Title = "Estimate" };
+        var (store, registry, sessions) = CreateEnvironment(CreateData(source));
+        using (registry)
+        using (sessions)
+        {
+            await session.Dispatch(async () =>
+            {
+                using var owner = new ChatViewModel(store, TestCopilot.Shared) { OrchestrationService = sessions.OrchestrationService };
+                var build = typeof(ChatViewModel).GetMethod("BuildManageChatsTool", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var tool = Assert.IsAssignableFrom<AIFunction>(build.Invoke(owner, [source.Id]));
+                await tool.InvokeAsync(new AIFunctionArguments
+                {
+                    ["action"] = "create", ["title"] = "Woodwork", ["instructions"] = instructions
+                });
+            }, CancellationToken.None);
+
+            var created = Assert.Single(store.Data.Chats, chat => chat != source);
+            Assert.Null(source.Instructions);
+            Assert.Empty(created.Messages);
+            var saved = Lumi.Services.Storage.ChatStorageJson.SerializeChat(created);
+            var restored = Lumi.Services.Storage.ChatStorageJson.DeserializeChat(saved);
+            var prompt = SystemPromptBuilder.Build(store.Data.Settings, null, null, [], [], [], chatInstructions: restored.Instructions);
+            var create = SessionConfigBuilder.Build(prompt, null, null, null, [], [], [], null, null, null, null);
+            var resume = SessionConfigBuilder.BuildForResume(prompt, null, null, null, [], [], [], null, null, null, null);
+            Assert.Equal(2, create.SystemMessage!.Content!.Split(instructions).Length);
+            Assert.Equal(create.SystemMessage.Content, resume.SystemMessage!.Content);
         }
     }
 

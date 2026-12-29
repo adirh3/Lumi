@@ -133,6 +133,8 @@ public partial class ChatViewModel
             ReferencedChats = consumeComposerPrompt ? TakeReferencedChats(chatId, prompt) : referencedChats
         };
 
+        if (queuedMessage is null)
+            ApplyDelivery(activeChat, userMsg);
         if (attachments is { Count: > 0 })
             userMsg.Attachments = attachments.OfType<AttachmentFile>().Select(a => a.Path).ToList();
 
@@ -198,7 +200,7 @@ public partial class ChatViewModel
             var interactionContext = await BuildInteractionContextAsync(activeChat, token);
             var sendOptions = new MessageOptions
             {
-                Prompt = skillDirectives + ComposeModelPrompt(prompt, userMsg) + referencedContext
+                Prompt = skillDirectives + ComposeChatPrompt(activeChat, prompt, userMsg) + referencedContext
                     + BuildSendPromptAdditions(consumePendingSkillInjections: CurrentChat?.Id == chatId, targetChat: activeChat)
                     + interactionContext,
                 Mode = Microsoft.Copilot.Rpc.SendMode.Immediate.Value
@@ -224,7 +226,7 @@ public partial class ChatViewModel
             {
                 if (CurrentChat?.Id != chatId)
                 {
-                    SetPendingSteerState(messageViewModel, MessageSteerState.Failed);
+                    SetPendingSteerState(chatId, messageViewModel, MessageSteerState.Failed);
                     return SteerResult.Failed;
                 }
                 RequeueMaterializedSteer(chatId, prompt, userMsg, messageViewModel);
@@ -242,7 +244,7 @@ public partial class ChatViewModel
         catch (Exception ex)
         {
             UnregisterPendingSteer(chatId, messageViewModel);
-            SetPendingSteerState(messageViewModel, MessageSteerState.Failed);
+            SetPendingSteerState(chatId, messageViewModel, MessageSteerState.Failed);
 
             Debug.WriteLine($"[Steer] Immediate send failed for chat {chatId}: {ex.Message}");
             return SteerResult.Failed;
@@ -441,7 +443,7 @@ public partial class ChatViewModel
         ChatMessageViewModel messageViewModel)
     {
         UnregisterPendingSteer(chatId, messageViewModel);
-        SetPendingSteerState(messageViewModel, MessageSteerState.Queued);
+        SetPendingSteerState(chatId, messageViewModel, MessageSteerState.Queued);
         messageViewModel.CanSendNowWhenQueued = true;
 
         // The message has already been inserted into the transcript and owns the consumed attachment
@@ -546,7 +548,7 @@ public partial class ChatViewModel
         if (pendingMessages.Count == 0)
             _pendingSteerConfirmations.Remove(chatId);
 
-        SetPendingSteerState(message, MessageSteerState.Steered);
+        SetPendingSteerState(chatId, message, MessageSteerState.Steered);
     }
 
     private void ResolvePendingSteersAsDelivered(Guid chatId)
@@ -561,14 +563,17 @@ public partial class ChatViewModel
             return;
 
         foreach (var message in pendingMessages)
-            SetPendingSteerState(message, resolvedState);
+            SetPendingSteerState(chatId, message, resolvedState);
     }
 
-    private void SetPendingSteerState(ChatMessageViewModel pending, MessageSteerState state)
+    private void SetPendingSteerState(Guid chatId, ChatMessageViewModel pending, MessageSteerState state)
     {
         var message = ResolveQueuedViewModel(pending.Message) ?? pending;
-        if (message.SteerState == MessageSteerState.Steering)
-            message.SteerState = state;
+        if (message.SteerState != MessageSteerState.Steering)
+            return;
+        message.SteerState = state;
+        if (state == MessageSteerState.Steered && _runtimeStates.TryGetValue(chatId, out var runtime))
+            runtime.IncludeSteer(message.Message);
     }
 
     private static bool CanSteerImmediately(ChatRuntimeState runtime)

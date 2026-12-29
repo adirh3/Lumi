@@ -95,6 +95,8 @@ $isolatedClasses = @(
     "Lumi.Tests.WhatsNewShellTests",
     # My Lumi tests run in their own host for the same reason.
     "Lumi.Tests.MyLumiTests",
+    # Factory tests run in their own host for the same reason.
+    "Lumi.Tests.FactoryTests",
     # Comment tests run in their own host for the same reason.
     "Lumi.Tests.MessageCommentTests",
     # Source tests run in their own hosts for the same reason. The browser ones also need a native dispatcher.

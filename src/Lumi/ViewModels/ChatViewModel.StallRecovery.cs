@@ -727,7 +727,7 @@ public partial class ChatViewModel
             if (pendingReply is not null
                 && !chat.IsPaused
                 && (!runtime.IsSessionActive || runtime.KeepsOnlyDetachedCommands)
-                && !HasPendingSends(chat.Id))
+                && !HasPendingFollowUps(chat))
             {
                 PublishFinishedReplyAttention(chat, pendingReply);
             }

@@ -53,7 +53,8 @@ public static class ApprovalPolicy
 
     public static IReadOnlyList<string> LumiToolGroups { get; } = [BrowserGroup, DesktopGroup, WebGroup, LumiDataGroup, ChatsGroup];
 
-    public static bool SkipsApproval(string toolName) => HarmlessTools.Contains(toolName);
+    public static bool SkipsApproval(string toolName) =>
+        HarmlessTools.Contains(toolName) || ChatStrategies.Tool(toolName)?.SkipsApproval == true;
 
     public static IReadOnlyList<string> ToolsInGroup(string group)
         => ToolGroups.TryGetValue(group, out var tools) ? tools : [];

@@ -62,6 +62,7 @@ internal sealed class ChatSalvage
             source.Open();
             salvage.CopyTable("chats", "chat_key", salvage.CopyChats);
             salvage.CopyTable("messages", "message_key", salvage.CopyMessages);
+            salvage.CopyChatState();
         }
         catch (Exception ex)
         {
@@ -70,6 +71,32 @@ internal sealed class ChatSalvage
         }
 
         return salvage.Finish();
+    }
+
+    private void CopyChatState()
+    {
+        using var read = _source.CreateCommand();
+        read.CommandText = "SELECT 1 FROM sqlite_schema WHERE name = 'chat_state';";
+        if (read.ExecuteScalar() is null)
+            return;
+
+        using var transaction = _target.BeginTransaction();
+        read.CommandText = "SELECT chat_id, name, header, body FROM chat_state;";
+        using var reader = read.ExecuteReader();
+        using var insert = _target.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = """
+            INSERT OR IGNORE INTO chat_state(chat_id, name, header, body)
+            SELECT id, $name, $header, $body FROM chats WHERE id = $id AND json_valid($header) AND json_valid($body);
+            """;
+        var parameters = AddParameters(insert, "$id", "$name", "$header", "$body");
+        while (reader.Read())
+        {
+            for (var i = 0; i < parameters.Length; i++)
+                parameters[i].Value = reader.GetValue(i);
+            insert.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 
     private void CopyTable(string table, string key, Func<long, long, int> copyRange)

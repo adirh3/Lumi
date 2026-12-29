@@ -106,6 +106,7 @@ public sealed class ChatSessionStore : IDisposable
         // Pass `this`: the service only stores the reference (it makes no store calls during construction).
         _orchestrationService = new ChatOrchestrationService(dataStore, registry, this);
         OrchestrationService = _orchestrationService;
+        Strategies = new ChatStrategies(dataStore, this);
         var localServer = new LocalChatServer(_orchestrationService, DataStore.UsesIsolatedProfile ? 0 : LocalChatServer.DefaultPort);
         ProgrammaticAccess = new ProgrammaticAccessViewModel(dataStore, localServer);
         if (copilotService is not null)
@@ -141,6 +142,8 @@ public sealed class ChatSessionStore : IDisposable
     /// window that happens to share it; tests may replace it with an instrumented instance.
     /// </summary>
     public ChatOrchestrationService OrchestrationService { get; set; }
+
+    internal ChatStrategies Strategies { get; }
     internal ProgrammaticAccessViewModel ProgrammaticAccess { get; }
     internal ChatEventHub ChatEvents => _chatEvents;
     internal AgentRuntime RuntimeFor(Chat chat) => _agentRuntimes.ForChat(chat);
@@ -230,6 +233,9 @@ public sealed class ChatSessionStore : IDisposable
 
     public void CleanupChat(Guid chatId)
     {
+        if (_dataStore.FindChat(chatId) is { } chat)
+            Strategies.Leave(chat);
+
         foreach (var surface in _surfaces.ToArray())
         {
             if (surface.CurrentChat?.Id == chatId
@@ -285,9 +291,20 @@ public sealed class ChatSessionStore : IDisposable
         }
     }
 
-    public async Task<string?> SetChatPausedAsync(Chat chat, bool paused)
+    /// <summary>User commands respect the chat's control scope. Internal transitions always target one session.</summary>
+    public Task<string?> SetChatPausedAsync(Chat chat, bool paused)
+        => Strategies.Configuration(chat)?.PauseTarget?.SetPausedAsync(paused) ?? SetOneChatPausedAsync(chat, paused);
+
+    internal async Task<string?> SetOneChatPausedAsync(Chat chat, bool paused, bool resumeInterrupted = false)
     {
         ThrowIfDisposed();
+        if (!paused && resumeInterrupted && NeedsResume(chat))
+        {
+            var interrupted = await AcquireChatAsync(chat);
+            try { return await interrupted.ResumeInterruptedTurnAsync(chat); }
+            finally { Release(interrupted); }
+        }
+
         if (_sessionsByChatId.TryGetValue(chat.Id, out var owner))
             return await owner.TrySetChatPausedAsync(chat, paused);
 
@@ -305,6 +322,12 @@ public sealed class ChatSessionStore : IDisposable
             _ = _dataStore.SaveAsync();
         return null;
     }
+
+    internal bool NeedsResume(Chat chat) =>
+        chat is { IsPaused: false, IsRunning: false, IsSessionActive: false }
+        && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 }
+            || chat.PendingInputId is not null || ChatQueue.Next(chat) is not null)
+        && !_surfaces.Any(surface => surface.IsChatRuntimeActive(chat.Id));
 
     public void ApplyToSurfaces(Action<ChatViewModel> action)
     {
@@ -357,6 +380,7 @@ public sealed class ChatSessionStore : IDisposable
         if (chat.ParentChatId is null)
             return;
 
+        Strategies.Leave(chat);
         chat.ParentChatId = null;
         _dataStore.MarkChatChanged(chat);
         ApplyToSurfaces(surface =>
@@ -385,6 +409,9 @@ public sealed class ChatSessionStore : IDisposable
         });
         return true;
     }
+
+    internal bool IsStarting(Chat chat) => _sessionsByChatId.TryGetValue(chat.Id, out var owner)
+        && (owner.IsResumePending || owner.IsExternalSendReserved(chat.Id));
 
     private bool IsSendReserved(Chat chat) => _surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id));
 
@@ -445,6 +472,7 @@ public sealed class ChatSessionStore : IDisposable
         _pendingMessageReleases.Clear();
         lock (_mcpProxyReleaseGate)
             _mcpProxyReleaseTasks.Clear();
+        Strategies.Dispose();
         _orchestrationService.Dispose();
         _acquireChatLock.Dispose();
     }
@@ -472,6 +500,7 @@ public sealed class ChatSessionStore : IDisposable
         {
             SendWithEnter = _dataStore.Data.Settings.SendWithEnter,
             OrchestrationService = OrchestrationService,
+            Strategies = Strategies,
             SettingsWindows = SettingsWindows,
             GetBackgroundJobService = () => BackgroundJobs
         };

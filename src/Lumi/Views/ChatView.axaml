@@ -107,6 +107,40 @@
     <Style Selector="sc|StrataQuestionCard:not(:answered)">
       <Setter Property="MinWidth" Value="420" />
     </Style>
+    <Style Selector="#Transcript.narrow sc|StrataQuestionCard:not(:answered)">
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+
+    <!-- Internal activities use the same line as folded work. -->
+    <Style Selector="#Transcript sc|StrataTurnSummary.activity /template/ sc|StrataLineIcon#PART_Glyph"
+           x:DataType="vm:ChatActivityItem">
+      <Setter Property="Data" Value="{Binding Glyph}" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataTurnSummary.activity.reading /template/ TextBlock#PART_Label">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="sa:LifecycleOpacityPulse.FromOpacity" Value="1" />
+      <Setter Property="sa:LifecycleOpacityPulse.ToOpacity" Value="0.45" />
+      <Setter Property="sa:LifecycleOpacityPulse.Duration" Value="0:0:1.2" />
+      <Setter Property="sa:LifecycleOpacityPulse.PlaybackDirection" Value="Alternate" />
+      <Setter Property="sa:LifecycleOpacityPulse.IsActive" Value="True" />
+    </Style>
+    <Style Selector="#Transcript TextBlock.activity-line">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="LineHeight" Value="20" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="MaxLines" Value="4" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+    </Style>
+    <Style Selector="#Transcript sc|StrataLineIcon.activity-line">
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
 
     <!-- Going back to an earlier message: the receipt under the message an edit sent in its place says what
          happened to the files Lumi had changed, smaller than a step's chip; warning colours when they weren't
@@ -301,6 +335,9 @@
 
     <Styles x:Key="Chat.HeaderStyles">
     <StyleInclude Source="avares://Lumi.UI/Styles/ChatHeader.axaml" />
+    <Style Selector="ContentControl#HeaderStrategyAction:not(.available), Border#ChatIsland.strategy-open ContentControl#HeaderStrategyAction">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="Panel#ChatHeaderLayer.tight Button#HeaderLiveStatusButton">
       <Setter Property="ToolTip.Tip" Value="{Binding HeaderActivityText}" />
     </Style>
@@ -396,6 +433,13 @@
     <Styles x:Key="Chat.ComposerStyles">
     <StyleInclude Source="avares://Lumi.UI/Styles/ComposerBars.axaml" />
     <StyleInclude Source="avares://Lumi.UI/Styles/Composer.axaml" />
+    <Style Selector="Border#ChatPauseStatusPanel.narrow StackPanel.pause-bar-actions">
+      <Setter Property="Grid.Row" Value="1" />
+      <Setter Property="Grid.Column" Value="0" />
+      <Setter Property="Grid.ColumnSpan" Value="3" />
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="Margin" Value="0,8,0,0" />
+    </Style>
     <!-- Files here are on this computer, so one drags out of the composer too. -->
     <Style Selector="#ComposerContainer sc|StrataFileAttachment" x:DataType="vm:FileAttachmentItem">
       <Setter Property="views:FileDrag.FilePath" Value="{Binding FilePath}" />
@@ -751,6 +795,41 @@
                              Margin="0,4" />
     </DataTemplate>
 
+    <DataTemplate DataType="vm:ChatActivityItem">
+      <sc:StrataTurnSummary Classes="activity"
+                            Classes.reading="{Binding IsReading}"
+                            Label="{Binding Label}"
+                            IsExpanded="{Binding IsExpanded}"
+                            Classes.motion-disabled="{Binding !$parent[views:ChatView].((vm:ChatViewModel)DataContext).AreAnimationsEnabled}">
+        <sc:StrataTurnSummary.Content>
+          <ScrollViewer MaxHeight="{StaticResource Chat.ToolGroupContentMaxHeight}"
+                        VerticalScrollBarVisibility="Auto"
+                        HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="9">
+              <TextBlock Classes="activity-line" Text="{Binding EarlierText}"
+                         IsVisible="{Binding EarlierText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <ItemsControl ItemsSource="{Binding Lines}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Spacing="9" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:ChatActivityLine">
+                    <Grid ColumnDefinitions="20,*" ColumnSpacing="9">
+                      <lc:ChatBadgeTile Face="{Binding Face}" VerticalAlignment="Top" />
+                      <sc:StrataLineIcon Classes="activity-line"
+                                         Data="{Binding IconKey, Converter={x:Static conv:TranscriptIconConverter.Instance}}"
+                                         IsVisible="{Binding IconKey, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                      <TextBlock Grid.Column="1" Classes="activity-line" Text="{Binding DisplayText}" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </ScrollViewer>
+        </sc:StrataTurnSummary.Content>
+      </sc:StrataTurnSummary>
+    </DataTemplate>
+
     <!-- ── Typing indicator ─────────────────────────── -->
     <DataTemplate DataType="vm:TypingIndicatorItem">
       <Grid x:Name="TypingStatusRow" ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left"
@@ -942,6 +1021,9 @@
               <!-- The actions stay together on the right, or below the title on a narrow split. -->
               <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" HorizontalAlignment="Right"
                          ItemSpacing="8" LineSpacing="6">
+                <ContentControl x:Name="HeaderStrategyAction" Content="{Binding StrategyPage}"
+                                ContentTemplate="{Binding StrategyPage?.ChatActionTemplate}"
+                                Classes.available="{Binding StrategyPage, Converter={x:Static ObjectConverters.IsNotNull}}" />
                 <Button x:Name="HeaderRunningButton"
                         Theme="{StaticResource StrataGlassButton}"
                         Classes="header-pill"
@@ -1377,7 +1459,7 @@
       <!-- Alt+↑ from the composer selects the queued messages (ChatView.QueuedSends.cs). -->
       <lc:QueuedSendsPanel x:Name="QueuedSendsPanel" />
 
-      <lc:PauseBar x:Name="ChatPauseStatusPanel" />
+      <lc:PauseBar x:Name="ChatPauseStatusPanel" SizeChanged="OnPauseBarSizeChanged" />
       <lc:ModelSwitchBar x:Name="ModelSwitchBar" />
       <lc:MessageEditBar x:Name="ComposerEditBar">
         <lc:MessageEditBar.DataTemplates>

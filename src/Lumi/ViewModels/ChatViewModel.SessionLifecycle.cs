@@ -12,6 +12,7 @@ using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.MyLumi;
 
 using ChatMessage = Lumi.Models.ChatMessage;
 
@@ -1176,6 +1177,8 @@ public partial class ChatViewModel
             // A command can outlive this reply. It keeps the session, but the next send needn't wait for it.
             runtime.KeptDetachedShellIds.UnionWith(agent.KeptCommandIds);
             MarkAssistantIdle(runtime);
+            if (wasBusy)
+                DecideJobRunAtIdle(chat, assistantOnly: true);
             if (updateDisplayed)
             {
                 _transcriptBuilder.AppendModelLabel(turnModelId);
@@ -1199,9 +1202,16 @@ public partial class ChatViewModel
 
         void AnnounceReply(bool aborted, bool stoppedByUser)
         {
-            // My Lumi chose to say nothing (NO_REPLY after a reminder, a thanks): nothing new to read or hear, though
-            // what the user told it, news it answered with a reaction, may be worth remembering.
-            if (chat.IsCompanion && !stoppedByUser && LatestAnswerText(chat) is null)
+            if (runtime.ReplyToSenderOnly)
+            {
+                runtime.PendingReplyAttention = null;
+                return;
+            }
+
+            // An internal turn or companion message may have nothing to say.
+            var answer = LatestAnswerText(chat);
+            if ((chat.IsCompanion || runtime.BackgroundTurn?.Wake.Activity is not null)
+                && !stoppedByUser && CompanionText.IsSilence(answer))
             {
                 runtime.PendingReplyAttention = null;
                 QueueAutonomousMemoryCheckpoint(chat);
@@ -1209,7 +1219,7 @@ public partial class ChatViewModel
             }
 
             chat.ReplyAwaitsInput = !aborted && !stoppedByUser
-                && InteractiveResponseState.FindInputTitle(LatestAnswerText(chat)) is not null;
+                && InteractiveResponseState.FindInputTitle(answer) is not null;
 
             var hasBackgroundWork = runtime.HasPendingBackgroundWork
                 || Volatile.Read(ref runtime.ActiveSubagentExecutionDepth) > 0
@@ -1227,7 +1237,7 @@ public partial class ChatViewModel
                 runtime.PendingReplyAttention = new ChatAttention(
                     chat.Id,
                     ChatAttentionKind.Reply,
-                    LatestAnswerText(chat) ?? "");
+                    answer ?? "");
             }
             else
             {
@@ -1630,6 +1640,11 @@ public partial class ChatViewModel
 
                     if (toolStatus == "InProgress")
                         toolMsg.MarkToolStarted(toolStartedAt);
+
+                    // A message sent while working is already news, even if the final answer is NO_REPLY.
+                    if (toolMsg.ToolName == CompanionText.SendMessageTool && ChatRunVisibility.ReachesUser(toolMsg)
+                        && CurrentJobRun(chat) is { Wake.Activity: not null } update)
+                        NotifyJobRun(chat, update, evenIfQuiet: true);
 
                     if (shouldSaveCachedFailureOutput)
                         QueueSaveChat(chat, saveIndex: false);
@@ -2213,7 +2228,7 @@ public partial class ChatViewModel
                             && !stoppedByUser
                             && !chat.IsPaused
                             && (!runtime.IsSessionActive || runtime.KeepsOnlyDetachedCommands)
-                            && !HasPendingSends(chat.Id))
+                            && !HasPendingFollowUps(chat))
                         {
                             PublishFinishedReplyAttention(chat, pendingReply, agentName);
                         }
