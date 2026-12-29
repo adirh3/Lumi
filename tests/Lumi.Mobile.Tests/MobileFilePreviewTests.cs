@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net.WebSockets;
 using System.Runtime.ExceptionServices;
 using System.Text;
@@ -49,8 +50,11 @@ public sealed class MobileFilePreviewTests
     [InlineData("report.htm", FilePreviewKind.Html)]
     [InlineData("demo.MP4", FilePreviewKind.Media)]
     [InlineData("standup.m4a", FilePreviewKind.Media)]
-    [InlineData("release-notes.docx", FilePreviewKind.Unsupported)]
-    [InlineData("bundle.zip", FilePreviewKind.Unsupported)]
+    [InlineData("release-notes.docx", FilePreviewKind.Document)]
+    [InlineData("Budget.XLSX", FilePreviewKind.Document)]
+    [InlineData("talk.pptx", FilePreviewKind.Document)]
+    [InlineData("sketch.svg", FilePreviewKind.Document)]
+    [InlineData("bundle.zip", FilePreviewKind.Archive)]
     [InlineData("LICENSE", FilePreviewKind.Unknown)]
     public void FilesAreRecognisedAsTheDesktopPreviewsThem(string fileName, FilePreviewKind kind) =>
         Assert.Equal(kind, FilePreviewContent.Classify(fileName));
@@ -505,6 +509,140 @@ public sealed class MobileFilePreviewTests
     // ── The chat's preview ──────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task DocumentSelectionReturnsToTheSameSheetAndUsesTheExistingReplyAndCommentDrafts()
+    {
+        using var files = new TempFiles();
+        var previous = MobilePlatformServices.DocumentPreviewFactory;
+        MobilePlatformServices.DocumentPreviewFactory = _ => throw new InvalidOperationException("No UI required");
+        try
+        {
+            var sink = new PreviewSink(files);
+            var chat = new MobileChatViewModel(sink);
+            chat.Reset(Guid.NewGuid(), "Budget");
+            chat.PromptText = "Which trip was this?";
+            var file = Attachment("Budget.xlsx");
+            chat.OpenFilePreviewCommand.Execute(file);
+            var preview = chat.FilePreview!;
+            await WaitUntilAsync(() => preview.ShowDocument);
+            preview.DocumentEvent("ready", "");
+            preview.DocumentEvent("selection", "Expenses!A1\nA1: Travel");
+            preview.DocumentEvent("selectionLimit", "");
+            Assert.False(preview.HasDocumentSelection);
+            Assert.Null(preview.SelectedWords);
+            Assert.Contains("Select less", preview.ActionMessage);
+            preview.DocumentEvent("position", """{"index":1,"scale":1.5}""");
+            preview.DocumentEvent("selection", "Expenses!B2\nB2: 120");
+            Assert.True(preview.HasDocumentSelection);
+            Assert.Null(preview.ActionMessage);
+            chat.QuoteFile(preview, new string('x', 3001), null, comment: false, beside: false);
+            Assert.Null(chat.PendingReply);
+            Assert.Same(preview, chat.FilePreview);
+            Assert.Contains("Select less", preview.ActionMessage);
+            chat.QuoteFile(preview, preview.SelectedWords!, preview.SelectionLocation, comment: false, beside: false);
+            Assert.Null(chat.FilePreview);
+            Assert.Equal("Which trip was this?", chat.PromptText);
+            Assert.Equal(file.MessageId, chat.PendingReply!.MessageId);
+            Assert.Equal("Budget.xlsx · Expenses!B2\nB2: 120", chat.PendingReply.Quote);
+            chat.JumpToPendingReplySourceCommand.Execute(null);
+            var reopened = chat.FilePreview!;
+            Assert.Equal(preview.DocumentPosition, reopened.DocumentPosition);
+            Assert.NotSame(preview, reopened);
+            reopened.DocumentEvent("position", """{"index":0,"scale":2}""");
+            chat.QuoteFile(reopened, "B3: 220", "Expenses!B3", comment: true, beside: true);
+            Assert.True(chat.IsCommentEditorOpen);
+            Assert.Same(reopened, chat.FilePreview);
+            chat.CommentEditor!.Text = "Check the amount";
+            chat.SaveCommentCommand.Execute(null);
+            Assert.Equal("Budget.xlsx · Expenses!B3\nB3: 220", Assert.Single(chat.PendingComments).Comment.Quote);
+            var budgetId = chat.ChatId;
+            chat.Reset(Guid.NewGuid(), "Elsewhere");
+            chat.QuoteFile(reopened, "B3: 220", "Expenses!B3", comment: false, beside: false);
+            Assert.Null(chat.PendingReply);
+            Assert.Null(chat.FilePreview);
+            chat.Reset(budgetId, "Budget");
+            chat.JumpToPendingReplySourceCommand.Execute(null);
+            Assert.Equal(preview.DocumentPosition, chat.FilePreview!.DocumentPosition);
+            chat.ShowCommentSource(Assert.Single(chat.PendingComments));
+            Assert.Equal(reopened.DocumentPosition, chat.FilePreview!.DocumentPosition);
+            chat.CloseFilePreviewCommand.Execute(null);
+        }
+        finally
+        {
+            MobilePlatformServices.DocumentPreviewFactory = previous;
+        }
+    }
+
+    [Fact]
+    public async Task ReaderUsesTheDownloadedDocumentAndFailedDocumentsStillOfferTheOriginal()
+    {
+        using var files = new TempFiles();
+        var previous = MobilePlatformServices.DocumentPreviewFactory;
+        MobilePlatformServices.DocumentPreviewFactory = _ => throw new InvalidOperationException("No UI required");
+        try
+        {
+            var source = files.Write("report.docx", "original"u8.ToArray());
+            var preview = Preview("report.docx", Serve(source));
+            await preview.LoadAsync();
+            preview.DocumentEvent("ready", "");
+            preview.DocumentEvent("reader", "# Hello\n\nשלום");
+            await WaitUntilAsync(() => preview.ShowMarkdown);
+            Assert.Equal("# Hello\n\nשלום", preview.Text);
+            await preview.ToggleAlternateAsync();
+            Assert.True(preview.ShowDocument);
+            Assert.Null(preview.Text);
+            preview.DocumentEvent("failed", "encrypted");
+            Assert.True(preview.ShowUnsupported);
+            Assert.True(preview.CanConvert);
+            Assert.Equal("original", await File.ReadAllTextAsync((await preview.EnsureDownloadedAsync()).Path!));
+            preview.Close();
+            Assert.False(File.Exists(source));
+        }
+        finally
+        {
+            MobilePlatformServices.DocumentPreviewFactory = previous;
+        }
+    }
+
+    [Fact]
+    public async Task ZipShowsFoldersWithoutExtractingAndOutlinesPreserveSource() =>
+        await RunViewAsync(async (view, window, logs) =>
+        {
+            using var files = new TempFiles();
+            using var archive = new MemoryStream();
+            using (var zip = new ZipArchive(archive, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                using var content = zip.CreateEntry("folder/report.txt").Open();
+                content.Write("contents"u8);
+            }
+            var path = files.Write("archive.zip", archive.ToArray());
+            var preview = Preview("archive.zip", Serve(path));
+            view.DataContext = preview;
+            await preview.LoadAsync();
+            await SettleAsync(window);
+            AssertShows(view, "PreviewOutline");
+            var folder = Assert.Single(preview.Outline!);
+            Assert.Equal("folder", folder.Label);
+            Assert.Contains("report.txt", Assert.Single(folder.Children!).Label);
+            Assert.Single(Directory.GetFileSystemEntries(Path.GetDirectoryName(path)!));
+            preview.Close();
+            foreach (var (name, source) in new[] { ("data.json", """{"nested":{"value":7}}"""), ("data.xml", "<list><value>7</value></list>") })
+            {
+                preview = Preview(name, Serve(files.Write(name, Encoding.UTF8.GetBytes(source))));
+                view.DataContext = preview;
+                await preview.LoadAsync();
+                await preview.ToggleAlternateAsync();
+                await SettleAsync(window);
+                AssertShows(view, "PreviewOutline");
+                Assert.NotEmpty(Assert.Single(preview.Outline!).Children!);
+                await preview.ToggleAlternateAsync();
+                Assert.True(preview.ShowCode);
+                Assert.Equal(source, preview.Text);
+                preview.Close();
+            }
+            AssertNoBindingErrors(logs);
+        });
+
+    [Fact]
     public async Task OpeningAFileReplacesThePreviewAndTheSameFileStaysOpen()
     {
         using var files = new TempFiles();
@@ -589,20 +727,53 @@ public sealed class MobileFilePreviewTests
         chat.IsPlanOpen = true;
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
         Assert.False(chat.IsPlanOpen);
-        chat.IsSourcesSheetOpen = true;
+        chat.IsAgentSheetOpen = true;
         Assert.False(chat.IsFilePreviewOpen);
 
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
-        chat.IsGitChangesOpen = true;
+        chat.OpenGitChangesCommand.Execute(null);
         Assert.False(chat.IsFilePreviewOpen);
         chat.OpenFilePreviewCommand.Execute(Attachment("release-notes.docx"));
         Assert.False(chat.IsGitChangesOpen);
         Assert.True(chat.IsFilePreviewOpen);
+        chat.OpenGitChangesCommand.Execute(null);
+        chat.IsPlanOpen = true;
+        Assert.False(chat.HasPreview);
     }
 
     // ── Where the pane goes ─────────────────────────────────────────────────────────────────────
 
 #if DEBUG
+    [Fact]
+    public Task AFileCommentInThePhoneSheetReopensTheFileWithoutEditingOrRemovingTheComment() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            using var files = new TempFiles();
+            shell.Client.UsePreviewCapabilities(RemoteProtocol.Capabilities.RepliesCommentsV1);
+            shell.DesignPreviewFiles = (_, name, _) => Task.FromResult<string?>(files.Write(name, "Meet at the pier"u8.ToArray()));
+            var chat = shell.Chat;
+            var file = Attachment("itinerary.txt");
+            chat.OpenFilePreviewCommand.Execute(file);
+            await SettleAsync(window, () => chat.FilePreview?.ShowText == true);
+            chat.QuoteFile(chat.FilePreview!, "pier", null, comment: true, beside: false);
+            chat.CommentEditor!.Text = "When?";
+            chat.SaveCommentCommand.Execute(null);
+            await SettleAsync(window, () => !chat.HasOpenSheet && !shell.IsFilePreviewMoving);
+            Tap(window, Find<Button>(view, "ComposerCommentsBar"));
+            var source = await WaitForSheetButtonAsync(window, button => button.Name == "CommentFileSource");
+            AssertTouchTarget(source, window);
+            Assert.Equal("Open itinerary.txt", Avalonia.Automation.AutomationProperties.GetName(source));
+            var point = TapCentre(window, source)!.Value;
+            var finger = window.TouchBegin(point);
+            window.TouchEnd(finger, point);
+            await SettleAsync(window, () => chat.FilePreview?.ShowText == true);
+            Assert.Equal(file.MessageId, chat.FilePreview!.MessageId);
+            Assert.False(chat.IsCommentsSheetOpen);
+            Assert.False(chat.IsCommentEditorOpen);
+            Assert.Equal("When?", Assert.Single(chat.PendingComments).Text);
+            AssertNoBindingErrors(logs);
+        });
+
     [Fact]
     public Task TappingAFileOnASentUserMessageOpensItsPreview() =>
         RunShellAsync(412, 892, async (shell, view, window, logs) =>
@@ -854,7 +1025,7 @@ public sealed class MobileFilePreviewTests
 
                 preview.IsSettling = false;
                 await SettleAsync(window);
-                AssertShows(view, "PreviewHtml");
+                AssertShows(view, "PreviewPresenter");
                 Assert.True(preview.ShowContentActions);
                 Assert.False(preview.IsTruncated);
                 Assert.Null(preview.Text);
@@ -863,7 +1034,7 @@ public sealed class MobileFilePreviewTests
                 Assert.Equal(1, downloads);
                 Assert.Equal(1, renders);
 
-                var content = Find<Control>(view, "PreviewHtml");
+                var content = Find<Control>(view, "PreviewPresenter");
                 var actions = Find<Control>(view, "PreviewActionsBar");
                 Assert.True(content.TranslatePoint(new Point(0, content.Bounds.Height), window)!.Value.Y
                             <= actions.TranslatePoint(default, window)!.Value.Y,
@@ -871,7 +1042,7 @@ public sealed class MobileFilePreviewTests
 
                 view.DataContext = null;
                 await SettleAsync(window);
-                Assert.Null(Find<ContentControl>(view, "PreviewHtml").Content);
+                Assert.Null(Find<ContentControl>(view, "PreviewPresenter").Content);
                 preview.Close();
                 Assert.False(File.Exists(path));
                 AssertNoBindingErrors(logs);
@@ -902,9 +1073,9 @@ public sealed class MobileFilePreviewTests
 
                 preview.IsSettling = false;
                 await SettleAsync(window, () => preview.ShowMedia);
-                AssertShows(view, "PreviewMedia");
+                AssertShows(view, "PreviewPresenter");
                 Assert.Equal((path, "standup.m4a"), Assert.Single(player.Created));
-                var media = Find<ContentControl>(view, "PreviewMedia");
+                var media = Find<ContentControl>(view, "PreviewPresenter");
                 var actions = Find<Control>(view, "PreviewActionsBar");
                 Assert.True(actions.IsEffectivelyVisible);
                 Assert.True(media.TranslatePoint(new Point(0, media.Bounds.Height), window)!.Value.Y
@@ -1181,14 +1352,11 @@ public sealed class MobileFilePreviewTests
             await shell.Client.HelloAsync(desktop.BaseUrl, token);
             Assert.True((await shell.Client.PairAsync(desktop.BaseUrl, "123456", token)).Ok);
             shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = shell.Chat.ChatId, HasBrowser = true });
-            shell.Chat.SelectedActivity = new ActivitySummaryItemViewModel(new RemoteTranscriptItem
-                { Id = "step", Kind = RemoteProtocol.ItemKinds.Activity, Icon = "web", Status = "InProgress", ActionCount = 1 });
-            shell.Chat.IsActivitySheetOpen = true;
-            var live = await WaitForSheetButtonAsync(window, b => b.Name == "ActivityLiveBrowserButton");
+            await SettleAsync(window);
+            var live = Find<Button>(view, "LiveBrowserButton");
             AssertTouchTarget(live, window);
             Assert.False(desktop.BrowserSocket.Task.IsCompleted);
             Tap(window, live);
-            Assert.False(shell.Chat.IsActivitySheetOpen);
             using var socket = await desktop.BrowserSocket.Task.WaitAsync(token);
             var viewer = Assert.IsType<LiveBrowserViewModel>(shell.Chat.LiveBrowser);
             var state = new RemoteBrowserState { TabId = "tab-A", Epoch = 7, Tabs = [new("tab-A", "Sample")] };
@@ -1441,6 +1609,90 @@ public sealed class MobileFilePreviewTests
             AssertNoBindingErrors(logs);
         });
 
+#if DEBUG
+    /// <summary>
+    /// The diff of a step, or of a file a turn changed, opens where files do. It is read as it opens and sized for a finger,
+    /// and there is no file to hand to another app.
+    /// </summary>
+    [Fact]
+    public Task WhatChangedInAFileOpensWhereFilesDo() =>
+        RunShellAsync(412, 892, async (shell, view, window, logs) =>
+        {
+            var asked = new List<FileDiffSource>();
+            RemoteFileDiff? answer = null;
+            shell.DesignPreviewDiff = source =>
+            {
+                asked.Add(source);
+                return answer;
+            };
+            var turn = new RemoteTranscriptTurn
+            {
+                Id = "turn-0", HasWorkCards = true, IsSettled = true, FileChangeCount = 2, FileChangesId = "files-1",
+                FileChanges =
+                [
+                    new() { Path = "src/Lumi/Views/a.cs", FileName = "a.cs", LinesAdded = 1, LinesRemoved = 1 },
+                    new() { Path = "b.cs", FileName = "b.cs", LinesAdded = 1 }
+                ],
+                Items =
+                [
+                    new() { Id = "user", Kind = RemoteProtocol.ItemKinds.User, Text = "Fix it" },
+                    new()
+                    {
+                        Id = "row", Kind = RemoteProtocol.ItemKinds.Activity,
+                        Cards = [new() { Id = "edit", Kind = RemoteProtocol.WorkCardKinds.Step, Label = "Edited a.cs", Icon = "edit", EditedFile = "a.cs" }]
+                    }
+                ]
+            };
+            Apply(revision: 1);
+            await SettleAsync(window);
+
+            // The PC doesn't answer: the pane says so and asks again.
+            Tap(window, Shown<Button>("TranscriptAction").Single());
+            await SettleAsync(window, () => !shell.IsFilePreviewMoving && shell.Chat.FilePreview!.HasError);
+            await SettleAsync(window);
+            var pane = Find<FilePreviewView>(view, "FilePreviewPane");
+            AssertShows(pane, "PreviewErrorState");
+            Assert.Single(pane.GetVisualDescendants().OfType<Button>(), button => button.Classes.Contains("preview-state-action") && button.IsEffectivelyVisible);
+            answer = new() { Path = "src/Lumi/Views/a.cs", UnifiedDiff = "@@ \n-old\n+new\n", IsTruncated = true };
+            Tap(window, Find<Button>(pane, "PreviewRetryButton"));
+            await SettleAsync(window);
+            AssertShows(pane, "PreviewDiff");
+            var diff = pane.GetVisualDescendants().OfType<StrataDiffView>().Single();
+            Assert.Equal((true, "+1"), (diff.TouchMode, diff.GetVisualDescendants().OfType<TextBlock>().First(text => text.Name == "StatsText").Text![..2]));
+            Assert.Equal("a.cs", Find<TextBlock>(pane, "PreviewTitle").Text);
+            Assert.Equal("Modified · …/Lumi/Views", Find<TextBlock>(pane, "PreviewSubtitle").Text);
+            Assert.False(Find<Control>(pane, "PreviewActionsBar").IsEffectivelyVisible);
+            Assert.True(Find<Control>(pane, "PreviewLimitNotice").IsEffectivelyVisible);
+            Assert.Equal([new("a.cs", "edit", null, 0), new("a.cs", "edit", null, 0)], asked);
+
+            // One of the files the turn changed, by its place in the list.
+            Tap(window, Find<Button>(pane, "PreviewBackButton"));
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Tap(window, Shown<StrataThink>().Single(card => card.Label == "2 files changed").GetVisualDescendants().OfType<Border>().First(border => border.Name == "PART_Header"));
+            await SettleAsync(window);
+            Tap(window, Shown<Button>("TranscriptRow")[1]);
+            await SettleAsync(window, () => !shell.IsFilePreviewMoving && shell.Chat.FilePreview?.ShownDiff is not null);
+            Assert.Equal(new FileDiffSource("b.cs", "files-1", null, 1), asked[^1]);
+            AssertNoBindingErrors(logs);
+
+            // An older PC has none to send, so its files are only listed.
+            shell.Chat.CloseFilePreviewCommand.Execute(null);
+            turn.FileChangesId = null;
+            turn.FileChanges = [.. turn.FileChanges];
+            Apply(revision: 2);
+            await SettleAsync(window, () => !Find<Panel>(view, "FilePreviewHost").IsVisible);
+            Assert.All(Shown<Button>("TranscriptRow"), row => Assert.False(row.IsHitTestVisible));
+
+            void Apply(long revision) => shell.Chat.ApplyTranscript(new RemoteTranscript
+            {
+                ChatId = shell.Chat.ChatId, Revision = revision, IsLatestWindow = true, Status = new() { ChatId = shell.Chat.ChatId }, Turns = [turn]
+            });
+
+            List<T> Shown<T>(string? name = null) where T : Control => Find<Control>(view, "Transcript").GetVisualDescendants().OfType<T>()
+                .Where(control => (name is null || control.Name == name) && control.IsEffectivelyVisible).ToList();
+        });
+#endif
+
     [Fact]
     public Task HtmlPreviewKeepsWrappedActionFeedbackOutsideItsNativeSurface() =>
         RunViewAsync(async (view, window, logs) =>
@@ -1455,7 +1707,7 @@ public sealed class MobileFilePreviewTests
                 await preview.LoadAsync();
                 await SettleAsync(window, () => preview.ShowHtml);
 
-                var html = Find<ContentControl>(view, "PreviewHtml");
+                var html = Find<ContentControl>(view, "PreviewPresenter");
                 var actions = Find<StackPanel>(view, "PreviewActionsHost");
                 var initialHeight = actions.Bounds.Height;
                 Assert.True(html.IsEffectivelyVisible);
@@ -1659,9 +1911,9 @@ public sealed class MobileFilePreviewTests
 
     private static readonly string[] ContentStates =
     [
-        "PreviewHtml", "PreviewMedia", "PreviewImage", "PreviewMarkdownScroll", "PreviewCodeScroll", "PreviewTextScroll",
+        "PreviewPresenter", "PreviewImage", "PreviewMarkdownScroll", "PreviewCodeScroll", "PreviewTextScroll",
         "PreviewCsvScroll", "PreviewPdfScroll", "PreviewLoadingState", "PreviewEmptyState", "PreviewErrorState",
-        "PreviewUnsupportedState"
+        "PreviewUnsupportedState", "PreviewDiff", "PreviewOutline"
     ];
 
     /// <summary>Exactly one of the pane's states shows.</summary>
@@ -1818,7 +2070,7 @@ public sealed class MobileFilePreviewTests
                     HingePosition = hingePosition
                 };
                 var logs = new BindingLogSink(source => source is Visual visual
-                    && visual.GetVisualAncestors().OfType<Control>().Any(control => control.Name == "FilePreviewHost"));
+                    && visual.GetVisualAncestors().OfType<Control>().Any(control => control.Name is "FilePreviewHost" or "CommentsList"));
                 Logger.Sink = logs;
                 window = new Window { Width = width, Height = height, Content = view };
                 window.Show();
@@ -1911,6 +2163,8 @@ public sealed class MobileFilePreviewTests
     /// <summary>The PC, as far as a preview is concerned: it hands over the files Lumi made.</summary>
     private sealed class PreviewSink(TempFiles files) : IRemoteCommandSink, IRemoteFilePreviewSink
     {
+        public bool SupportsRepliesAndComments => true;
+
         public int Downloads { get; private set; }
 
         public Guid LastChatId { get; private set; }

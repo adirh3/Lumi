@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Byok;
@@ -383,6 +384,25 @@ public sealed class ProviderConnectionTests
         Assert.Equal(token, main.ChatVM.SelectedModel);
         Assert.Equal(["Low", "Medium", "High", "X-High", "Max"], Assert.IsType<string[]>(main.ChatVM.QualityLevels));
         Assert.Equal(["Low", "Medium", "High", "X-High", "Max"], Assert.IsType<string[]>(main.SettingsVM.QualityLevels));
+    }
+
+    [Fact]
+    public async Task AModelAccountAddedAfterAnAgentIsForLumisOwnFeaturesAndNewChatsStayOnTheAgent()
+    {
+        var data = new AppData { Settings = new() { DefaultAgentModel = "agent:claude:haiku" } };
+        using var http = new HttpClient(new StubHandler(_ => new(HttpStatusCode.OK)
+        { Content = new StringContent("""{"data":[{"id":"gpt-6-luna","capabilities":{"inference":true,"chat_completion":true}}]}""") }));
+        using var connect = new EasyConnectViewModel(new DataStore(data), TestCopilot.Shared, new FakeSecureKeyStore(), () => { }, new ProviderConnectionService(http));
+        connect.Providers.Single(card => card.Profile.IsFoundry).OpenCommand.Execute(null);
+        (connect.BaseUrl, connect.ApiKey) = ("https://resource.services.ai.azure.com", "test-key");
+        await connect.DiscoverCommand.ExecuteAsync(null);
+        Assert.False(connect.MakeDefault);
+        Assert.Single(connect.Models).IsSelected = connect.SkipModelCheck = true;
+        await connect.SaveConnectionCommand.ExecuteAsync(null);
+
+        Assert.Equal((false, "agent:claude:haiku"), (connect.HasError, data.Settings.NewChatModel));
+        Assert.Equal(ByokConfigHelper.BuildModelToken(Assert.Single(data.Settings.ByokModels)), data.Settings.PreferredModel);
+        Assert.Equal(string.Format(Loc.Get("EasyConnect_DoneUnverifiedAvailable"), "gpt-6-luna"), connect.DoneText);
     }
 
     [Fact]
@@ -1023,6 +1043,8 @@ public sealed class ProviderConnectionTests
     [Fact]
     public async Task DisconnectingTheDefaultHandsItBackToSignedInGitHub()
     {
+        // This account's models come from CopilotModels, not a catalog another test loaded.
+        TestCopilot.SimulatedConnection.ResetAccountCatalog();
         var data = new AppData();
         var model = new ByokModel { EndpointId = "endpoint", ModelId = "model", DisplayName = "OpenRouter · Model" };
         data.Settings.ByokEndpoints.Add(new()

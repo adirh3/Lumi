@@ -1,5 +1,6 @@
 import {
     configureBrowserRecovery,
+    configureDocumentPreviews,
     configureFilePickerCancellation,
     configureMediaPreviews,
     configureMicrophone,
@@ -268,6 +269,7 @@ async function start() {
         notify(interop.SetNativeCompletionEligibility),
         tryApplyAppUpdate);
     configureMediaPreviews(notify(interop.MediaPreviewFailed));
+    configureDocumentPreviews(notify(interop.DocumentPreviewEvent));
     configureMicrophone(notify(interop.MicrophoneAudio));
 
     try {

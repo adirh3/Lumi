@@ -79,7 +79,7 @@ public partial class ChatView
             var turn = surface[slot];
             if (TranscriptRailMarks.Describe(turn) is { } message)
                 marks.Add(new StrataTranscriptMark(top, message.Text, TranscriptRailMarks.FormatSentAt(message.SentAt, now),
-                    TranscriptTarget.Mark(turn)));
+                    TranscriptTarget.Mark(turn), label: message.Sender));
             AddInputMarks(marks, turn, _transcript.Find(turn), top, row.Height, now);
             return;
         }
@@ -87,7 +87,8 @@ public partial class ChatView
         if (surface.History.FindSegment(row.Range.StartSeq) is not { } segment) return;
         if (segment.StartsWithUserMessage)
             marks.Add(new StrataTranscriptMark(top, TranscriptRailMarks.Preview(segment.FirstMessageStart),
-                TranscriptRailMarks.FormatSentAt(segment.FirstMessageAt, now), new TranscriptTarget(segment)));
+                TranscriptRailMarks.FormatSentAt(segment.FirstMessageAt, now), new TranscriptTarget(segment),
+                label: segment.FirstMessageSender));
         var inputs = segment.RailInputs;
         var height = row.Height;
 

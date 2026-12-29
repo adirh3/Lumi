@@ -1,0 +1,546 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:ui="using:Lumi.UI"
+             x:Class="Lumi.Views.Controls.GitChangeList"
+             x:DataType="vm:GitChangesViewModel"
+             x:CompileBindings="True">
+
+  <UserControl.Resources>
+    <StreamGeometry x:Key="Gc.Chevron">M9.29 15.88L13.17 12 9.29 8.12a1 1 0 0 1 1.41-1.41l4.59 4.59a1 1 0 0 1 0 1.41l-4.59 4.59a1 1 0 0 1-1.41-1.41z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.Folder">M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.Repo">M6 2h11a2 2 0 0 1 2 2v16a1 1 0 0 1-1 1H6.5A3.5 3.5 0 0 1 3 17.5v-12A3.5 3.5 0 0 1 6.5 2H6zm0 2a1.5 1.5 0 0 0-1.5 1.5v10.1c.45-.26.96-.4 1.5-.4H17V4H6zm0 13.2a1.4 1.4 0 0 0 0 2.8h11v-2.8H6z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.Submodule">M12 2.4l8.2 4.1v11L12 21.6 3.8 17.5v-11L12 2.4zm0 2.24L6.2 7.5 12 10.4l5.8-2.9L12 4.64zM5.4 9.1v7.2l5.8 2.9v-7.2L5.4 9.1zm13.2 0l-5.8 2.9v7.2l5.8-2.9V9.1z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.Branch">M7 3.5a2.5 2.5 0 0 0-1 4.79v7.42a2.5 2.5 0 1 0 2 0v-3.02a4.48 4.48 0 0 0 2.5.76h2A3.5 3.5 0 0 0 16 9.95V8.29a2.5 2.5 0 1 0-2 0v1.66c0 .83-.67 1.5-1.5 1.5h-2A2.5 2.5 0 0 1 8 8.95v-.66A2.5 2.5 0 0 0 7 3.5z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.Search">M10 3a7 7 0 1 0 4.2 12.6l4.1 4.1a1 1 0 0 0 1.4-1.4l-4.1-4.1A7 7 0 0 0 10 3zm-5 7a5 5 0 1 1 10 0 5 5 0 0 1-10 0z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.Dismiss">M6.4 6.4a1 1 0 0 1 1.4 0L12 10.6l4.2-4.2a1 1 0 1 1 1.4 1.4L13.4 12l4.2 4.2a1 1 0 0 1-1.4 1.4L12 13.4l-4.2 4.2a1 1 0 0 1-1.4-1.4L10.6 12 6.4 7.8a1 1 0 0 1 0-1.4z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.ExpandAll">M12 3.6l4.7 4.7a1 1 0 0 1-1.4 1.4L12 6.4 8.7 9.7a1 1 0 0 1-1.4-1.4L12 3.6zm0 16.8l-4.7-4.7a1 1 0 0 1 1.4-1.4l3.3 3.3 3.3-3.3a1 1 0 0 1 1.4 1.4L12 20.4z</StreamGeometry>
+    <StreamGeometry x:Key="Gc.CollapseAll">M12 10.4L7.3 5.7a1 1 0 0 1 1.4-1.4L12 7.6l3.3-3.3a1 1 0 0 1 1.4 1.4L12 10.4zm0 3.2l4.7 4.7a1 1 0 0 1-1.4 1.4L12 16.4l-3.3 3.3a1 1 0 0 1-1.4-1.4L12 13.6z</StreamGeometry>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+
+    <!-- ── Rows: sources, folders and files share one flat, template-owned look. Rows have no
+         vertical padding and a fixed height, so the indent guides run unbroken from row to row.
+         Sizes are in Styles/Sizes.axaml. ── -->
+    <Style Selector="Button.gc-row">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Height" Value="{DynamicResource Size.GitRow}" />
+      <Setter Property="Padding" Value="4,0,6,0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Panel>
+            <Border Background="{TemplateBinding Background}"
+                    CornerRadius="{TemplateBinding CornerRadius}" />
+            <Border Name="PART_Rail"
+                    Width="2" Margin="0,4" HorizontalAlignment="Left"
+                    CornerRadius="{DynamicResource Radius.Full}"
+                    Background="{DynamicResource Brush.AccentDefault}"
+                    IsVisible="False" />
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="Stretch"
+                              VerticalContentAlignment="Stretch" />
+          </Panel>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.gc-row.source">
+      <Setter Property="Height" Value="{DynamicResource Size.GitSource}" />
+    </Style>
+    <Style Selector="Button.gc-row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.GitTile}" />
+    </Style>
+    <Style Selector="Button.gc-row:pressed">
+      <Setter Property="Background" Value="{DynamicResource Brush.GitTile}" />
+    </Style>
+    <Style Selector="Button.gc-row.selected">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <Style Selector="Button.gc-row.selected /template/ Border#PART_Rail">
+      <Setter Property="IsVisible" Value="True" />
+    </Style>
+
+    <!-- ── Toolbar icon buttons ── -->
+    <Style Selector="Button.gc-icon">
+      <Setter Property="Width" Value="{DynamicResource Size.GitTool}" />
+      <Setter Property="Height" Value="{DynamicResource Size.GitTool}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              HorizontalContentAlignment="Center"
+                              VerticalContentAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.gc-icon:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.GitTile}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+
+    <!-- ── Expand chevron ── -->
+    <Style Selector="PathIcon.gc-chevron">
+      <Setter Property="Width" Value="{DynamicResource Size.GitChevron}" />
+      <Setter Property="Height" Value="{DynamicResource Size.GitChevron}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="RenderTransform" Value="rotate(0deg)" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="PathIcon.gc-chevron.expanded">
+      <Setter Property="RenderTransform" Value="rotate(90deg)" />
+    </Style>
+
+    <Style Selector="PathIcon.gc-source-glyph">
+      <Setter Property="Width" Value="{DynamicResource Size.GitSourceGlyph}" />
+      <Setter Property="Height" Value="{DynamicResource Size.GitSourceGlyph}" />
+    </Style>
+    <Style Selector="PathIcon.gc-folder-glyph">
+      <Setter Property="Width" Value="{DynamicResource Size.GitFolder}" />
+      <Setter Property="Height" Value="{DynamicResource Size.GitFolder}" />
+    </Style>
+
+    <!-- ── Status badge ── -->
+    <Style Selector="Border.gc-badge">
+      <Setter Property="Width" Value="{DynamicResource Size.GitBadge}" />
+      <Setter Property="Height" Value="{DynamicResource Size.GitBadge}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Base}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GitTile}" />
+    </Style>
+    <Style Selector="Border.gc-badge > TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.gc-badge.added, Border.gc-badge.untracked">
+      <Setter Property="Background" Value="{DynamicResource Brush.SuccessSubtle}" />
+    </Style>
+    <Style Selector="Border.gc-badge.added > TextBlock, Border.gc-badge.untracked > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
+    </Style>
+    <Style Selector="Border.gc-badge.deleted">
+      <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
+    </Style>
+    <Style Selector="Border.gc-badge.deleted > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <Style Selector="Border.gc-badge.renamed">
+      <Setter Property="Background" Value="{DynamicResource Brush.WarningSubtle}" />
+    </Style>
+    <Style Selector="Border.gc-badge.renamed > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.WarningDefault}" />
+    </Style>
+    <Style Selector="Border.gc-badge.submodule">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+    </Style>
+    <Style Selector="Border.gc-badge.submodule > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+
+    <!-- ── Numeric +/− columns, monospaced so digits line up down the list ── -->
+    <Style Selector="TextBlock.gc-stat">
+      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="TextAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.gc-stat.added">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.SuccessDefault}" />
+    </Style>
+    <Style Selector="TextBlock.gc-stat.removed">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <!-- Folder totals step back so the files' own numbers lead. -->
+    <Style Selector="TextBlock.gc-stat.dim">
+      <Setter Property="Opacity" Value="0.55" />
+    </Style>
+
+    <!-- ── Kind chips: the breakdown doubles as a one-tap filter ── -->
+    <Style Selector="Button.gc-chip">
+      <Setter Property="Height" Value="{DynamicResource Size.GitChip}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="8,0,9,0" />
+      <Setter Property="Margin" Value="{DynamicResource Margin.GitChip}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.GitTile}" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <BrushTransition Property="Background" Duration="0:0:0.12" />
+          <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+        </Transitions>
+      </Setter>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}"
+                              VerticalContentAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.gc-chip:pointerover">
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderDefault}" />
+    </Style>
+    <Style Selector="Button.gc-chip.active">
+      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.AccentDefault}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+    </Style>
+    <Style Selector="Button.gc-chip TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Ellipse.gc-dot">
+      <Setter Property="Width" Value="6" />
+      <Setter Property="Height" Value="6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Fill" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+    <Style Selector="Ellipse.gc-dot.added">
+      <Setter Property="Fill" Value="{DynamicResource Brush.SuccessDefault}" />
+    </Style>
+    <Style Selector="Ellipse.gc-dot.deleted">
+      <Setter Property="Fill" Value="{DynamicResource Brush.DangerDefault}" />
+    </Style>
+    <Style Selector="Ellipse.gc-dot.renamed">
+      <Setter Property="Fill" Value="{DynamicResource Brush.WarningDefault}" />
+    </Style>
+    <Style Selector="Ellipse.gc-dot.submodule">
+      <Setter Property="Fill" Value="{DynamicResource Brush.AccentDefault}" />
+    </Style>
+
+    <!-- ── Text roles ── -->
+    <Style Selector="TextBlock.gc-source">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeGitRow}" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.gc-file">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeGitRow}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.gc-mono">
+      <Setter Property="FontFamily" Value="{DynamicResource Font.FamilyMono}" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- ── Metadata pill ── -->
+    <Style Selector="Border.gc-pill">
+      <Setter Property="Background" Value="{DynamicResource Brush.GitTile}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.gc-pill > TextBlock">
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
+    <!-- ── Empty states ── -->
+    <Style Selector="Border.gc-empty-glyph">
+      <Setter Property="Width" Value="42" />
+      <Setter Property="Height" Value="42" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+
+  <DockPanel x:Name="GitChangesRoot" LastChildFill="True">
+
+    <!-- ── Summary: everything that changed, at a glance ── -->
+    <Border x:Name="GitChangesSummary" DockPanel.Dock="Top"
+            Margin="10,8,10,0" Padding="12,10,12,7"
+            Background="{DynamicResource Brush.SurfaceCard}"
+            BorderBrush="{DynamicResource Brush.BorderSubtle}"
+            BorderThickness="1"
+            CornerRadius="{DynamicResource Radius.Interactive}">
+      <StackPanel Spacing="8">
+
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+          <TextBlock x:Name="GitChangesTotal" Grid.Column="0"
+                     Classes="body-strong"
+                     Text="{Binding TotalFilesLabel}"
+                     VerticalAlignment="Center"
+                     TextTrimming="CharacterEllipsis" />
+          <Border Grid.Column="1" Width="64" Height="4" Margin="10,0,0,0"
+                  VerticalAlignment="Center" ClipToBounds="True"
+                  CornerRadius="{DynamicResource Radius.Full}"
+                  Background="{DynamicResource Brush.GitTile}"
+                  IsVisible="{Binding HasTotalStats}">
+            <Viewbox Stretch="Fill">
+              <StackPanel Orientation="Horizontal" Height="4">
+                <Border Background="{DynamicResource Brush.SuccessDefault}" Width="{Binding AddedBarWidth}" />
+                <Border Background="{DynamicResource Brush.DangerDefault}" Width="{Binding RemovedBarWidth}" />
+              </StackPanel>
+            </Viewbox>
+          </Border>
+          <TextBlock Grid.Column="2" Classes="gc-stat added" Margin="10,0,0,0"
+                     Text="{Binding TotalAddedLabel}"
+                     IsVisible="{Binding HasTotalStats}" />
+          <TextBlock Grid.Column="3" Classes="gc-stat removed" Margin="8,0,0,0"
+                     Text="{Binding TotalRemovedLabel}"
+                     IsVisible="{Binding HasTotalStats}" />
+        </Grid>
+
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Grid.Column="0" Data="{StaticResource Gc.Repo}" Width="11" Height="11"
+                    Foreground="{DynamicResource Brush.TextTertiary}"
+                    Margin="0,0,7,0" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Classes="gc-file" Text="{Binding RootName}"
+                     TextTrimming="CharacterEllipsis"
+                     ToolTip.Tip="{Binding RootPath}" />
+          <Border Grid.Column="2" Classes="gc-pill" Margin="7,0,0,0"
+                  IsVisible="{Binding HasBranch}">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <PathIcon Data="{StaticResource Gc.Branch}" Width="10" Height="10"
+                        Foreground="{DynamicResource Brush.TextTertiary}"
+                        VerticalAlignment="Center" />
+              <TextBlock Classes="gc-mono" Text="{Binding BranchLabel}"
+                         TextTrimming="CharacterEllipsis" MaxWidth="110" />
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Each kind is a chip: tap one to see only those files, tap it again for all. -->
+        <ItemsControl x:Name="GitChangesKinds"
+                      ItemsSource="{Binding KindFilters}"
+                      IsVisible="{Binding HasKindBreakdown}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:GitChangeKindFilter">
+              <Button Classes="gc-chip"
+                      Classes.active="{Binding IsActive}"
+                      Command="{Binding ToggleCommand}"
+                      AutomationProperties.Name="{Binding Label}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse Classes="gc-dot"
+                           Classes.added="{Binding IsAdded}"
+                           Classes.deleted="{Binding IsDeleted}"
+                           Classes.renamed="{Binding IsRenamed}"
+                           Classes.submodule="{Binding IsSubmodule}" />
+                  <TextBlock Text="{Binding Label}" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+      </StackPanel>
+    </Border>
+
+    <!-- ── Filter + collapse/expand all ── -->
+    <Grid x:Name="GitChangesTools" DockPanel.Dock="Top" Margin="10,8,10,4"
+          ColumnDefinitions="*,Auto">
+      <Border x:Name="GitChangesFilterShell" Grid.Column="0"
+              Height="{DynamicResource Size.GitFilter}" Padding="9,0"
+              Background="{DynamicResource Brush.Surface0}"
+              BorderBrush="{DynamicResource Brush.BorderSubtle}"
+              BorderThickness="1"
+              CornerRadius="{DynamicResource Radius.Interactive}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <PathIcon Grid.Column="0" Data="{StaticResource Gc.Search}" Width="11" Height="11"
+                    Foreground="{DynamicResource Brush.TextTertiary}"
+                    VerticalAlignment="Center" />
+          <TextBox x:Name="GitChangesFilter" Grid.Column="1" Margin="7,0,0,0"
+                   Text="{Binding FilterText}"
+                   PlaceholderText="{ui:Str Git_FilterPlaceholder}"
+                   Background="Transparent" BorderThickness="0"
+                   Padding="0" MinHeight="0"
+                   FontSize="{DynamicResource Font.SizeGitRow}"
+                   VerticalContentAlignment="Center" />
+          <Button x:Name="GitChangesClearFilter" Grid.Column="2"
+                  Classes="gc-icon" Width="{DynamicResource Size.GitClear}" Height="{DynamicResource Size.GitClear}"
+                  Command="{Binding ClearFilterCommand}"
+                  IsVisible="{Binding HasFilter}"
+                  ToolTip.Tip="{ui:Str Git_ClearFilter}">
+            <PathIcon Data="{StaticResource Gc.Dismiss}" Width="9" Height="9" />
+          </Button>
+        </Grid>
+      </Border>
+      <Button x:Name="GitChangesToggleAll" Grid.Column="1"
+              Classes="gc-icon" Margin="6,0,0,0"
+              Command="{Binding ToggleAllCommand}"
+              IsVisible="{Binding HasFoldableRows}"
+              ToolTip.Tip="{Binding ToggleAllLabel}"
+              AutomationProperties.Name="{Binding ToggleAllLabel}">
+        <Panel>
+          <PathIcon Data="{StaticResource Gc.CollapseAll}" Width="12" Height="12"
+                    IsVisible="{Binding CanCollapseAll}" />
+          <PathIcon Data="{StaticResource Gc.ExpandAll}" Width="12" Height="12"
+                    IsVisible="{Binding !CanCollapseAll}" />
+        </Panel>
+      </Button>
+    </Grid>
+
+    <Panel x:Name="GitChangesBody">
+      <!-- ── Source › folder › file, as one virtualized list of rows ── -->
+      <ScrollViewer x:Name="GitChangesScroller"
+                    Classes="hover-scroll mobile-scroll"
+                    HorizontalScrollBarVisibility="Disabled"
+                    Padding="0,0,2,10">
+        <StackPanel x:Name="GitChangesFlow">
+        <ItemsControl x:Name="GitChangesList" ItemsSource="{Binding Rows}" Margin="6,2,6,0">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.DataTemplates>
+
+            <!-- Repository header (shown when a submodule has changes too) -->
+            <DataTemplate DataType="vm:GitChangeSourceGroup">
+              <Button Classes="gc-row source" Command="{Binding ToggleCommand}"
+                      AutomationProperties.Name="{Binding Name}">
+                <Grid ColumnDefinitions="14,Auto,*,Auto,Auto,44,40">
+                  <PathIcon Grid.Column="0" Classes="gc-chevron"
+                            Classes.expanded="{Binding IsExpanded}"
+                            Data="{StaticResource Gc.Chevron}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  <Panel Grid.Column="1" Margin="4,0,8,0" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource Gc.Repo}" Classes="gc-source-glyph"
+                              Foreground="{DynamicResource Brush.TextTertiary}"
+                              IsVisible="{Binding !IsSubmodule}" />
+                    <PathIcon Data="{StaticResource Gc.Submodule}" Classes="gc-source-glyph"
+                              Foreground="{DynamicResource Brush.AccentDefault}"
+                              IsVisible="{Binding IsSubmodule}" />
+                  </Panel>
+                  <!-- Plain TextBlock in the star column, not a horizontal StackPanel: a
+                       StackPanel measures children unbounded, so the name would never trim and
+                       would overlap the columns to its right once the island is dragged narrow. -->
+                  <TextBlock Grid.Column="2" Classes="gc-source" Text="{Binding Name}"
+                             TextTrimming="CharacterEllipsis" />
+                  <Border Grid.Column="3" Classes="gc-pill" Margin="8,0,0,0"
+                          IsVisible="{Binding HasBadge}">
+                    <TextBlock Text="{Binding BadgeLabel}" />
+                  </Border>
+                  <TextBlock Grid.Column="4" Classes="gc-stat" Margin="8,0,4,0" MinWidth="18"
+                             Foreground="{DynamicResource Brush.TextTertiary}"
+                             Text="{Binding FileCountCompact}" />
+                  <TextBlock Grid.Column="5" Classes="gc-stat added" Text="{Binding AddedCell}" />
+                  <TextBlock Grid.Column="6" Classes="gc-stat removed" Text="{Binding RemovedCell}" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+
+            <!-- Folder: folds its files away; compacted chains dim their leading segments -->
+            <DataTemplate DataType="vm:GitChangeFolderNode">
+              <Button Classes="gc-row" Command="{Binding ToggleCommand}"
+                      AutomationProperties.Name="{Binding FullPath}">
+                <Grid ColumnDefinitions="Auto,14,Auto,*,Auto,44,40">
+                  <lc:GitTreeIndent Grid.Column="0" Depth="{Binding Depth}"
+                                       Stroke="{DynamicResource Brush.BorderSubtle}" />
+                  <PathIcon Grid.Column="1" Classes="gc-chevron"
+                            Classes.expanded="{Binding IsExpanded}"
+                            Data="{StaticResource Gc.Chevron}"
+                            HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  <PathIcon Grid.Column="2" Classes="gc-folder-glyph" Data="{StaticResource Gc.Folder}"
+                            Margin="4,0,7,0"
+                            Foreground="{DynamicResource Brush.TextTertiary}"
+                            VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3" Classes="gc-file"
+                             TextTrimming="CharacterEllipsis"><Run Text="{Binding ParentLabel}" Foreground="{DynamicResource Brush.TextTertiary}" /><Run Text="{Binding LeafLabel}" Foreground="{DynamicResource Brush.TextPrimary}" /></TextBlock>
+                  <TextBlock Grid.Column="4" Classes="gc-stat" Margin="8,0,4,0" MinWidth="18"
+                             Foreground="{DynamicResource Brush.TextTertiary}"
+                             Text="{Binding FileCountCompact}" />
+                  <TextBlock Grid.Column="5" Classes="gc-stat added dim" Text="{Binding AddedCell}" />
+                  <TextBlock Grid.Column="6" Classes="gc-stat removed dim" Text="{Binding RemovedCell}" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+
+            <!-- File: opens its diff -->
+            <DataTemplate DataType="vm:GitFileChangeViewModel">
+              <Button Classes="gc-row"
+                      Classes.selected="{Binding IsSelected}"
+                      Command="{Binding ShowDiffCommand}"
+                      AutomationProperties.Name="{Binding RelativePath}">
+                <Grid ColumnDefinitions="Auto,14,Auto,*,44,40">
+                  <lc:GitTreeIndent Grid.Column="0" Depth="{Binding Depth}"
+                                       Stroke="{DynamicResource Brush.BorderSubtle}" />
+                  <Border Grid.Column="2" Classes="gc-badge"
+                          Classes.added="{Binding IsAdded}"
+                          Classes.untracked="{Binding IsUntracked}"
+                          Classes.deleted="{Binding IsDeleted}"
+                          Classes.renamed="{Binding IsRenamed}"
+                          Classes.submodule="{Binding IsSubmodulePointer}"
+                          Margin="1,0,8,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding KindIcon}" />
+                  </Border>
+                  <TextBlock Grid.Column="3" Classes="gc-file"
+                             TextTrimming="CharacterEllipsis"><Run Text="{Binding FileName}" /><Run Text="{Binding InlineNote}" Foreground="{DynamicResource Brush.TextTertiary}" /></TextBlock>
+                  <TextBlock Grid.Column="4" Classes="gc-stat added" Text="{Binding AddedCell}" />
+                  <TextBlock Grid.Column="5" Classes="gc-stat removed" Text="{Binding RemovedCell}" />
+                </Grid>
+              </Button>
+            </DataTemplate>
+
+          </ItemsControl.DataTemplates>
+        </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ── Filter matched nothing ── -->
+      <StackPanel x:Name="GitChangesNoMatches" Spacing="10" Margin="24"
+                  VerticalAlignment="Center" HorizontalAlignment="Center"
+                  IsVisible="{Binding HasNoMatches}">
+        <Border Classes="gc-empty-glyph" Background="{DynamicResource Brush.GitTile}">
+          <PathIcon Data="{StaticResource Gc.Search}" Width="17" Height="17"
+                    Foreground="{DynamicResource Brush.TextTertiary}" />
+        </Border>
+        <TextBlock Classes="body-strong" Text="{ui:Str Git_NoFilterMatches}"
+                   HorizontalAlignment="Center" />
+        <TextBlock Classes="caption" Text="{ui:Str Git_NoFilterMatchesHint}"
+                   HorizontalAlignment="Center" TextAlignment="Center"
+                   TextWrapping="Wrap" MaxWidth="240" />
+      </StackPanel>
+    </Panel>
+
+  </DockPanel>
+</UserControl>

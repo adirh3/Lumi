@@ -122,11 +122,7 @@ public sealed class ChatReferenceTests
                 ReferencedChats = [new ChatReference { ChatId = Guid.NewGuid(), Title = "Trip plan" }]
             }
         };
-        var method = typeof(ChatViewModel).GetMethod(
-            "BuildSessionRecoveryReplayPrompt",
-            BindingFlags.Static | BindingFlags.NonPublic)!;
-
-        var replay = (string)method.Invoke(null, [retained, "next"])!;
+        var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(retained, "next");
 
         Assert.Contains("User: (with chats: \"Trip plan\") Which is cheaper?", replay);
     }
@@ -275,11 +271,11 @@ public sealed class ChatReferenceTests
         var trip = host.AddChat("Trip plan", DateTimeOffset.Now);
         host.Reference(trip);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null, null);
         Assert.Null(host.Chat.Messages.Single().ReferencedChats);
         Assert.Single(host.ViewModel.ReferencedChatChips);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None, null, null, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the composer", null, null, null, ChatRunOptions.None, null, null, null, null);
         var reference = Assert.Single(host.Chat.Messages.Last().ReferencedChats!);
         Assert.Equal(trip.Id, reference.ChatId);
         Assert.Equal("Trip plan", reference.Title);
@@ -297,7 +293,7 @@ public sealed class ChatReferenceTests
         host.ViewModel.ReferencedChatChips.Add(new StrataComposerChip(budget.Title, Value: budget.Id.ToString()) { InlineText = "#[Budget]" });
 
         var queued = Assert.IsType<ChatMessage>(host.Invoke("QueueBusySendPrompt",
-            host.Chat.Id, $"Summarize {marker} please", null, null, null, ChatRunOptions.None, null, null, null));
+            host.Chat.Id, $"Summarize {marker} please", null, null, null, ChatRunOptions.None, null, null, null, null));
 
         var reference = Assert.Single(queued.ReferencedChats!);
         Assert.Equal(trip.Id, reference.ChatId);

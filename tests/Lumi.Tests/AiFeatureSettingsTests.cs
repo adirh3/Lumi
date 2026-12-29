@@ -8,6 +8,7 @@ using Lumi.Converters;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Acp;
 using Lumi.ViewModels;
 using Lumi.Views;
 using StrataTheme.Controls;
@@ -41,6 +42,95 @@ public sealed class AiFeatureSettingsTests
         settings.BackgroundModel = UserSettings.AutomaticBackgroundModel;
         Assert.Equal("gpt-6-sol", CopilotService.ResolveConfiguredBackgroundModel(settings, true, AiFeatureIds.DailyBriefs));
         Assert.Null(CopilotService.ResolveConfiguredBackgroundModel(settings, true, AiFeatureIds.ChatTitles));
+    }
+
+    [Fact]
+    public void AutoUsesTheDefaultAgentOnlyWithoutACopilotOrPreferredModelAccount()
+    {
+        var settings = new UserSettings { DefaultAgentModel = "agent:claude:haiku" };
+        Assert.Null(CopilotService.ResolveConfiguredBackgroundModel(settings, isGitHubAuthenticated: true));
+        Assert.Equal("agent:claude:haiku", CopilotService.ResolveConfiguredBackgroundModel(settings, isGitHubAuthenticated: false));
+        settings.UseBYOKOnly = true;
+        Assert.Equal("agent:claude:haiku", CopilotService.ResolveConfiguredBackgroundModel(settings, isGitHubAuthenticated: true));
+        settings.PreferredModel = "byok:private";
+        Assert.Equal("byok:private", CopilotService.ResolveConfiguredBackgroundModel(settings, isGitHubAuthenticated: true));
+        settings.BackgroundModel = "agent:antigravity:flash";
+        Assert.Equal("agent:antigravity:flash", CopilotService.ResolveConfiguredBackgroundModel(settings, isGitHubAuthenticated: true));
+    }
+
+    [Fact]
+    public async Task BothPickersOfferOnlyIsolatedAgentsAndKeepAPickWhileDisconnected()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var data = new AppData { Settings = new() { DefaultAgentModel = "agent:local:pro", UseBYOKOnly = true } };
+            var store = new DataStore(data);
+            var local = new AgentRuntime("local", "Local", new AcpAgentService("must-not-start")
+            {
+                Capabilities = new() { HasIsolatedHelpers = true }, Catalog = AcpAgentTests.ProCatalog()
+            });
+            var agents = new AgentRuntimeRegistry(null, local, new AgentRuntime("unrestricted", "Other", new AcpAgentService("must-not-start")));
+            using var vm = new SettingsViewModel(store, TestCopilot.Shared, new BrowserService(), new UpdateService(), agentRuntimes: agents);
+            var feature = Feature(vm, AiFeatureIds.SideQuestions);
+            var tour = new OnboardingViewModel(store, vm.FeatureRunner);
+            Assert.True(tour.CanLearn);
+            Assert.Contains("agent:local", feature.ModelChoices);
+            Assert.DoesNotContain("agent:unrestricted", vm.AvailableBackgroundModels);
+            // A chat's picker can have populated the agent catalog before Settings opens its own.
+            await AgentRuntimeRegistry.RefreshModelsAsync(local);
+            await feature.RefreshModelsCommand.ExecuteAsync(null);
+            Assert.Contains("Pro", vm.BackgroundModelStatus);
+            Assert.Contains("Pro", feature.ModelLabel);
+            Assert.Contains(vm.BackgroundModelOptions, option => option.Id == "agent:local:pro" && option.ProviderName == "Local");
+            Assert.Contains(feature.ModelOptions, option => option.Id == "agent:local:pro" && option.DisplayName == "Pro");
+            vm.BackgroundModel = "gpt-6-luna";
+            feature.ModelChoice = "agent:local:pro";
+            Assert.False(feature.IsBlocked);
+            Assert.True(Feature(vm, AiFeatureIds.ChatTitles).IsBlocked);
+            agents.Disconnect("local");
+            Assert.True(feature.IsBlocked);
+            Assert.Contains(feature.ModelChoice, feature.ModelChoices);
+            Assert.Equal("agent:local:pro", data.Settings.GetAiFeatureModel(AiFeatureIds.SideQuestions));
+            agents.Connect(local);
+            Assert.False(feature.IsBlocked);
+            Assert.Equal("gpt-6-luna", data.Settings.BackgroundModel);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task AnAgentOnlyProfileShowsTheEffectiveModelInBothLanguages()
+    {
+        using var ui = HeadlessTestSession.Start();
+        await ui.Dispatch(async () =>
+        {
+            var locale = Loc.Culture.Name;
+            try
+            {
+                var settings = new UserSettings { DefaultAgentModel = "agent:claude:default" };
+                var agent = new AgentRuntime("claude", "Claude", new AcpAgentService("must-not-start")
+                {
+                    Capabilities = new() { HasIsolatedHelpers = true },
+                    Catalog = new(_ => Task.FromResult(new ModelCatalogSnapshot(
+                        [new() { Id = "default", Name = "Default (recommended)" }], ModelCatalogCache.Empty)))
+                });
+                await AgentRuntimeRegistry.RefreshModelsAsync(agent);
+                var agents = new AgentRuntimeRegistry(null, agent);
+                foreach (var language in new[] { "en", "he" })
+                {
+                    Loc.Load(language);
+                    using var vm = new SettingsViewModel(new DataStore(new AppData { Settings = settings }), TestCopilot.Shared,
+                        new BrowserService(), new UpdateService(), agentRuntimes: agents);
+                    Assert.Contains("Claude", vm.BackgroundModelStatus);
+                    Assert.Equal(Loc.Get("SettingDesc_BackgroundModelAgent", "Claude"), vm.BackgroundModelNote);
+                    var titles = Feature(vm, AiFeatureIds.ChatTitles);
+                    Assert.Equal(Loc.Get("AiFeatures_DefaultModelLabel", "Claude"), titles.ModelLabel);
+                    Assert.Equal("agent:claude:default", vm.FeatureRunner.ModelFor(titles.Id));
+                    Assert.Equal(UserSettings.AutomaticBackgroundModel, settings.BackgroundModel);
+                }
+            }
+            finally { Loc.Load(locale); }
+        }, CancellationToken.None);
     }
 
     [Fact]

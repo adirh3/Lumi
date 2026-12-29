@@ -34,13 +34,14 @@ public sealed class MobileAppearanceSettingsTests
             var defaultsRow = Required<Button>(view, "SettingsChatDefaultsRow");
             Assert.False(defaultsRow.IsEffectivelyVisible);
 
+            const string agent = "agent:antigravity:flash";
             var settings = new RemoteSettings
             {
                 PreferredModel = "gpt-6-luna",
-                AvailableModels = ["gpt-6-luna", "claude-sonnet", "retired-sonnet"],
-                DefaultModelChoices = ["gpt-6-luna", "claude-sonnet"],
-                ModelDisplayNames = ["gpt-6-luna=GPT Luna", "claude-sonnet=Claude Sonnet", "retired-sonnet=Retired Sonnet"],
-                ModelReasoningEfforts = ["gpt-6-luna=Low,High"],
+                AvailableModels = ["gpt-6-luna", "claude-sonnet", "retired-sonnet", agent],
+                DefaultModelChoices = ["gpt-6-luna", "claude-sonnet", agent],
+                ModelDisplayNames = ["gpt-6-luna=GPT Luna", "claude-sonnet=Claude Sonnet", "retired-sonnet=Retired Sonnet", $"{agent}=Gemini Flash"],
+                ModelReasoningEfforts = ["gpt-6-luna=Low,High", $"{agent}=Low,High"],
                 ModelDefaults = [new() { Model = "gpt-6-luna", Quality = "Low" }],
                 ResponseDetail = "Balanced",
                 SuggestFollowUps = true
@@ -61,10 +62,18 @@ public sealed class MobileAppearanceSettingsTests
             Required<TextBox>(view, "ChatDefaultModelSearch").Text = "sonnet";
             Pump(window);
             Assert.Equal("claude-sonnet", Assert.Single(shell.ChatDefaultChoices).Value);
+            Required<TextBox>(view, "ChatDefaultModelSearch").Text = "Gemini";
+            Pump(window);
+            Assert.Equal(agent, Assert.Single(shell.ChatDefaultChoices).Value);
 
             shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsChatDefaultSheetOpen);
             Assert.True(shell.IsChatDefaultsSectionVisible);
+            settings.PreferredModel = agent;
+            shell.ApplyChatDefaults(settings);
+            Pump(window);
+            Assert.Equal("Gemini Flash", shell.ChatDefaultModel);
+            Assert.False(Required<Button>(view, "ChatDefaultQualityRow").IsEffectivelyVisible);
             Assert.Equal("Unsaved draft", shell.Chat.PromptText);
 
             shell.IsConnected = false;

@@ -1,8 +1,9 @@
 <!--
   My Lumi's sheet, opened from its chat's header, the drawer's invite or Settings. Who you text stands on a stage: its
-  face, floating in a glow of its colour, over its name, which is edited where it reads. Below are the choices that
-  make it yours: its face, how it talks (a hello in that manner shows how) and the model it talks on. Meeting it ends
-  in hello; an edit offers Save once something changed. The models open in place of the form, as the sheet's next step.
+  face, floating in a light of its colour, over its name, which is edited where it reads. Below are the choices that
+  make it yours: its face, how it talks (its hello, typed again in each manner, shows how) and the model it talks on.
+  Meeting it ends in hello; an edit offers Save once something changed. The models open in place of the form, as the
+  sheet's next step.
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,12 +11,12 @@
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
-             xmlns:views="using:Lumi.Mobile.Views"
              xmlns:remote="using:Lumi.Remote.Protocol"
              xmlns:textInput="using:Avalonia.Input.TextInput"
              x:Class="Lumi.Mobile.Views.MobileMyLumiSetupView"
              FlowDirection="{x:Static loc:ChatSessionStrings.UiFlowDirection}"
-             x:DataType="vm:MobileShellViewModel">
+             ClipToBounds="False"
+             x:DataType="vm:MyLumiSetupDraft">
   <UserControl.Styles>
     <!-- Its name, edited where it reads: large and centred on the sheet's soft field. -->
     <Style Selector="TextBox.my-lumi-name">
@@ -181,229 +182,239 @@
     </Style>
   </UserControl.Styles>
 
-  <ContentControl Content="{Binding MyLumiDraft}" HorizontalContentAlignment="Stretch">
-    <ContentControl.ContentTemplate>
-      <DataTemplate x:DataType="vm:MyLumiSetupDraft">
-        <Panel MaxWidth="600">
-          <DockPanel x:Name="MyLumiSetupForm" IsVisible="{Binding !ShowsModels}">
-            <StackPanel DockPanel.Dock="Bottom" Margin="16,6,16,2" Spacing="8">
-              <TextBlock x:Name="MyLumiSetupError" Classes="sheet-body" TextAlignment="Center"
-                         Foreground="{DynamicResource Brush.DangerDefault}"
-                         Text="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).MyLumiError}"
-                         IsVisible="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).MyLumiError,
-                                     Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              <Button x:Name="MyLumiSetupSave" Classes="sheet-action primary"
-                      IsVisible="{Binding ShowsSave}"
-                      IsEnabled="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).CanEditMyLumi}"
-                      Content="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).MyLumiSaveLabel}"
-                      Command="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).SaveMyLumiCommand}" />
-            </StackPanel>
+  <Panel>
+    <!-- The light its face floats in. It falls from the sheet's top, over the header, and stays inside the sheet's edge. -->
+    <Border x:Name="MyLumiSetupLightArea" ClipToBounds="True" CornerRadius="{DynamicResource Mobile.Sheet.CornerRadius}"
+            IsHitTestVisible="False" IsVisible="{Binding !ShowsModels}">
+      <Panel x:Name="MyLumiSetupLight" Height="116" VerticalAlignment="Top">
+        <Ellipse x:Name="MyLumiSetupWash" Width="460" Height="460" Margin="0,-124,0,0"
+                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Ellipse x:Name="MyLumiSetupHalo" Width="164" Height="164"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 sa:LifecycleOpacityPulse.FromOpacity="1"
+                 sa:LifecycleOpacityPulse.ToOpacity="0.6"
+                 sa:LifecycleOpacityPulse.Duration="0:0:2.4"
+                 sa:LifecycleOpacityPulse.PlaybackDirection="Alternate"
+                 sa:LifecycleOpacityPulse.Easing="SineEaseInOut" />
+      </Panel>
+    </Border>
 
-            <ScrollViewer x:Name="MyLumiSetupScroll" Classes="mobile-scroll" MaxHeight="620"
-                          HorizontalScrollBarVisibility="Disabled" DataContextChanged="OnDraftChanged">
-              <StackPanel Margin="0,0,0,8"
-                          IsEnabled="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).CanChangeMyLumiDraft}">
-                <!-- Who you text: its face in a breathing glow of its colour, its name, and how it's doing. -->
-                <Panel x:Name="MyLumiSetupStage" Height="116" Margin="0,-6,0,0">
-                  <Ellipse x:Name="MyLumiSetupGlow" Width="240" Height="116" Fill="{Binding GlowBrush}"
-                           HorizontalAlignment="Center" IsHitTestVisible="False"
-                           sa:LifecycleOpacityPulse.IsActive="True"
-                           sa:LifecycleOpacityPulse.FromOpacity="1"
-                           sa:LifecycleOpacityPulse.ToOpacity="0.55"
-                           sa:LifecycleOpacityPulse.Duration="0:0:2.4"
-                           sa:LifecycleOpacityPulse.PlaybackDirection="Alternate"
-                           sa:LifecycleOpacityPulse.Easing="SineEaseInOut" />
-                  <sc:StrataAvatar x:Name="MyLumiSetupAvatar" Width="84" Height="84"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Glyph="{Binding Glyph}" Background="{Binding AvatarBackground}"
-                                   Source="{Binding AvatarImage}" />
-                </Panel>
-                <TextBox x:Name="MyLumiNameBox" Classes="mobile my-lumi-name" Margin="16,4,16,0"
-                         Text="{Binding Name, Mode=TwoWay}"
-                         MaxLength="{x:Static remote:RemoteMyLumiSettings.NameLimit}" PlaceholderText="Lumi"
-                         textInput:TextInputOptions.ReturnKeyType="Done"
-                         KeyDown="OnNameKeyDown"
-                         AutomationProperties.Name="{loc:Str Name}" />
-                <!-- The model it talks on, under its name; meeting it says what the sheet is for instead. -->
-                <Button x:Name="MyLumiModelButton" Classes="my-lumi-model" Margin="24,6,24,0"
-                        IsVisible="{Binding IsEditing}" Command="{Binding OpenModelsCommand}"
-                        AutomationProperties.Name="{loc:Str Model}"
-                        AutomationProperties.HelpText="{Binding ModelSummary}">
-                  <Border Classes="my-lumi-model-pill">
-                    <StackPanel Orientation="Horizontal" Spacing="7">
-                      <PathIcon Width="14" Height="14" VerticalAlignment="Center"
-                                Data="{DynamicResource Mobile.Icon.Sparkle}" Foreground="{DynamicResource Brush.AccentText}" />
-                      <TextBlock x:Name="MyLumiModelSummary" Text="{Binding ModelSummary}" MaxWidth="250"
-                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      <PathIcon Width="10" Height="10" VerticalAlignment="Center"
-                                Data="{DynamicResource Mobile.Icon.ChevronRight}" Foreground="{DynamicResource Brush.TextTertiary}" />
-                    </StackPanel>
-                  </Border>
-                </Button>
-                <TextBlock x:Name="MyLumiSetupIntro" Classes="my-lumi-status" Margin="24,10,24,0"
-                           IsVisible="{Binding !IsEditing}" Text="{loc:Str CompanionMeetDescription}" />
+    <DockPanel x:Name="MyLumiSetupForm" MaxWidth="600" IsVisible="{Binding !ShowsModels}">
+      <StackPanel DockPanel.Dock="Bottom" Margin="16,6,16,2" Spacing="8">
+        <TextBlock x:Name="MyLumiSetupError" Classes="sheet-body" TextAlignment="Center"
+                   Foreground="{DynamicResource Brush.DangerDefault}"
+                   Text="{Binding SetupError}"
+                   IsVisible="{Binding SetupError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <Button x:Name="MyLumiSetupSave" Classes="sheet-action primary"
+                IsVisible="{Binding ShowsSave}"
+                IsEnabled="{Binding CanConfirmSetup}"
+                Command="{Binding ConfirmSetupCommand}"
+                AutomationProperties.Name="{Binding SetupConfirmLabel}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{Binding SetupConfirmLabel}" VerticalAlignment="Center" />
+            <TextBlock x:Name="MyLumiSetupWave" Text="👋" VerticalAlignment="Center" IsVisible="{Binding !IsEditing}" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
 
-                <!-- Its face: Lumi's mark, a photo of the user's, or an emoji on one of the colours. -->
-                <TextBlock Classes="sheet-label" Text="{loc:Str CompanionFaceLabel}" />
-                <ItemsControl x:Name="MyLumiFaces" ItemsSource="{Binding Faces}" Margin="14,0">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel ItemSpacing="2" LineSpacing="2" /></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:MyLumiChoice">
-                      <Button Classes="my-lumi-choice" Classes.selected="{Binding IsSelected}"
-                              Click="OnFaceClick" AutomationProperties.Name="{Binding Label}">
-                        <Panel Width="38" Height="38">
-                          <Border Classes="my-lumi-disc" IsVisible="{Binding Image, Converter={x:Static ObjectConverters.IsNull}}">
-                            <Panel>
-                              <TextBlock Text="{Binding Glyph}" FontSize="21"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
-                              <sc:StrataLineIcon Width="19" Height="19" IsVisible="{Binding ShowsCamera}"
-                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                 Foreground="{DynamicResource Brush.TextSecondary}"
-                                                 Data="{x:Static sc:StrataIcons.Camera}" />
-                            </Panel>
-                          </Border>
-                          <sc:StrataAvatar Width="38" Height="38" Source="{Binding Image}"
-                                           IsVisible="{Binding Image, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                        </Panel>
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <ItemsControl x:Name="MyLumiColors" ItemsSource="{Binding Colors}" IsVisible="{Binding UsesEmoji}"
-                              Margin="14,4,14,0">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><WrapPanel ItemSpacing="2" LineSpacing="2" /></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:MyLumiChoice">
-                      <Button Classes="my-lumi-choice" Classes.selected="{Binding IsSelected}"
-                              Command="{Binding $parent[ItemsControl].((vm:MyLumiSetupDraft)DataContext).ChooseColorCommand}"
-                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding Label}">
-                        <Ellipse Width="30" Height="30" Fill="{Binding Brush}" />
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
+      <ScrollViewer x:Name="MyLumiSetupScroll" Classes="mobile-scroll" MaxHeight="620"
+                    HorizontalScrollBarVisibility="Disabled" ScrollChanged="OnScrolled">
+        <StackPanel Margin="0,0,0,8" IsEnabled="{Binding CanChangeSetup}">
+          <!-- Who you text: its face in its light, its name, and the model it talks on. -->
+          <Panel x:Name="MyLumiSetupStage" Height="116" Margin="0,-6,0,0">
+            <Panel x:Name="MyLumiSetupFloat" Width="84" Height="84" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <sc:StrataAvatar x:Name="MyLumiSetupAvatar" Width="84" Height="84"
+                               Glyph="{Binding Glyph}" Background="{Binding AvatarBackground}"
+                               Source="{Binding AvatarImage}" />
+            </Panel>
+          </Panel>
+          <TextBox x:Name="MyLumiNameBox" Classes="mobile my-lumi-name" Margin="16,4,16,0"
+                   Text="{Binding Name, Mode=TwoWay}"
+                   MaxLength="{x:Static remote:RemoteMyLumiSettings.NameLimit}" PlaceholderText="Lumi"
+                   textInput:TextInputOptions.ReturnKeyType="Done"
+                   KeyDown="OnNameKeyDown"
+                   AutomationProperties.Name="{loc:Str Name}" />
+          <!-- The model it talks on, under its name; meeting it says what the sheet is for instead. -->
+          <Button x:Name="MyLumiModelButton" Classes="my-lumi-model" Margin="24,6,24,0"
+                  IsVisible="{Binding IsEditing}" Command="{Binding OpenModelsCommand}"
+                  AutomationProperties.Name="{loc:Str Model}"
+                  AutomationProperties.HelpText="{Binding ModelSummary}">
+            <Border Classes="my-lumi-model-pill">
+              <StackPanel Orientation="Horizontal" Spacing="7">
+                <PathIcon Width="14" Height="14" VerticalAlignment="Center"
+                          Data="{DynamicResource Mobile.Icon.Sparkle}" Foreground="{DynamicResource Brush.AccentText}" />
+                <TextBlock x:Name="MyLumiModelSummary" Text="{Binding ModelSummary}" MaxWidth="250"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <PathIcon Width="10" Height="10" VerticalAlignment="Center"
+                          Data="{DynamicResource Mobile.Icon.ChevronRight}" Foreground="{DynamicResource Brush.TextTertiary}" />
+              </StackPanel>
+            </Border>
+          </Button>
+          <TextBlock x:Name="MyLumiSetupIntro" Classes="my-lumi-status" Margin="24,10,24,0"
+                     IsVisible="{Binding !IsEditing}" Text="{loc:Str MyLumi_SetupSubtitle}" />
 
-                <!-- How it talks: a manner each, and a hello in the chosen one. -->
-                <TextBlock Classes="sheet-label" Text="{Binding MannerTitle}" />
-                <ItemsControl x:Name="MyLumiManners" ItemsSource="{Binding Manners}" Margin="16,0">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="8" /></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:MyLumiChoice">
-                      <Button Classes="my-lumi-manner" Classes.selected="{Binding IsSelected}"
-                              Command="{Binding $parent[ItemsControl].((vm:MyLumiSetupDraft)DataContext).ChooseMannerCommand}"
-                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding Label}"
-                              AutomationProperties.HelpText="{Binding Detail}">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
-                          <TextBlock Text="{Binding Glyph}" FontSize="18" VerticalAlignment="Center" />
-                          <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center"
-                                     TextTrimming="CharacterEllipsis" />
-                        </Grid>
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <sc:StrataChatBubble x:Name="MyLumiSetupSampleBubble" Margin="16,12,16,0"
-                                     ShowsActions="False" MaxWidthRatio="0.9" HorizontalAlignment="Left">
-                  <TextBlock x:Name="MyLumiSetupSample" Text="{Binding Sample}" TextWrapping="Wrap" />
-                </sc:StrataChatBubble>
-
-                <!-- While its chat is open: what it has used, and Stop while it works. -->
-                <ContentControl x:Name="MyLumiSetupCopilotUsage" Margin="16,8,16,0"
-                                Content="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).Chat}"
-                                ContentTemplate="{DynamicResource CopilotUsageTemplate}">
-                  <ContentControl.IsVisible>
-                    <MultiBinding Converter="{x:Static BoolConverters.And}">
-                      <Binding Path="$parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).ShowsMyLumiChatState" />
-                      <Binding Path="$parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).Chat.ShowsCopilotUsage" />
-                    </MultiBinding>
-                  </ContentControl.IsVisible>
-                </ContentControl>
-                <Button x:Name="MyLumiStopButton" Classes="sheet-item destructive" Margin="8,4,8,0"
-                        Command="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).Chat.StopCompanionCommand}">
-                  <Button.IsVisible>
-                    <MultiBinding Converter="{x:Static BoolConverters.And}">
-                      <Binding Path="$parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).ShowsMyLumiChatState" />
-                      <Binding Path="$parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).Chat.IsWorking" />
-                    </MultiBinding>
-                  </Button.IsVisible>
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                    <Border Classes="row-tile">
-                      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Stop}" Foreground="{DynamicResource Brush.DangerDefault}" />
+          <!-- Its face: Lumi's mark, a photo of the user's, or an emoji on one of the colours. -->
+          <TextBlock Classes="sheet-label" Text="{loc:Str MyLumi_SetupFace}" />
+          <ItemsControl x:Name="MyLumiFaces" ItemsSource="{Binding Faces}" Margin="14,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="2" LineSpacing="2" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MyLumiChoice">
+                <Button Classes="my-lumi-choice" Classes.selected="{Binding IsSelected}"
+                        Click="OnFaceClick" AutomationProperties.Name="{Binding Label}">
+                  <Panel Width="38" Height="38">
+                    <Border Classes="my-lumi-disc" IsVisible="{Binding Image, Converter={x:Static ObjectConverters.IsNull}}">
+                      <Panel>
+                        <TextBlock Text="{Binding Emoji}" FontSize="21"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <sc:StrataLineIcon Width="19" Height="19" IsVisible="{Binding ShowsCamera}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource Brush.TextSecondary}"
+                                           Data="{x:Static sc:StrataIcons.Camera}" />
+                      </Panel>
                     </Border>
-                    <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardStop}" VerticalAlignment="Center" />
+                    <sc:StrataAvatar Width="38" Height="38" Source="{Binding Image}"
+                                     IsVisible="{Binding Image, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  </Panel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <ItemsControl x:Name="MyLumiColors" ItemsSource="{Binding Colors}" IsVisible="{Binding UsesGlyph}"
+                        Margin="14,4,14,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel ItemSpacing="2" LineSpacing="2" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MyLumiChoice">
+                <Button Classes="my-lumi-choice" Classes.selected="{Binding IsSelected}"
+                        Command="{Binding $parent[ItemsControl].((vm:MyLumiSetupDraft)DataContext).ChooseColorCommand}"
+                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Label}">
+                  <Ellipse Width="30" Height="30" Fill="{Binding Brush}" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- How it talks: a manner each, and a hello in the chosen one. -->
+          <TextBlock Classes="sheet-label" Text="{Binding MannerTitle}" />
+          <ItemsControl x:Name="MyLumiManners" ItemsSource="{Binding Personalities}" Margin="16,0">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="8" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MyLumiChoice">
+                <Button Classes="my-lumi-manner" Classes.selected="{Binding IsSelected}"
+                        Command="{Binding $parent[ItemsControl].((vm:MyLumiSetupDraft)DataContext).ChoosePersonalityCommand}"
+                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Label}"
+                        AutomationProperties.HelpText="{Binding Detail}">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="9">
+                    <TextBlock Text="{Binding Emoji}" FontSize="18" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
                   </Grid>
                 </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Panel Margin="16,12,16,0">
+            <sc:StrataChatBubble x:Name="MyLumiSetupSampleBubble" Margin="0"
+                                 ShowsActions="False" MaxWidthRatio="0.9" HorizontalAlignment="Left">
+              <TextBlock x:Name="MyLumiSetupSample" Text="{Binding Sample}" TextWrapping="Wrap" />
+            </sc:StrataChatBubble>
+            <sc:StrataTypingIndicator x:Name="MyLumiSetupTyping" Classes="bubble" Margin="0" IsVisible="False"
+                                      HorizontalAlignment="Left" VerticalAlignment="Top" />
+          </Panel>
 
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="24,16,24,0" IsVisible="{Binding !IsEditing}">
-                  <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ShieldCheck}" Width="14" Height="14"
-                                     VerticalAlignment="Top" Margin="0,2,0,0"
-                                     Foreground="{DynamicResource Brush.TextTertiary}" />
-                  <TextBlock Grid.Column="1" Classes="sheet-body" Text="{loc:Str CompanionConsent}" />
-                </Grid>
-
-                <Button x:Name="MyLumiTurnOff" Classes="sheet-item destructive" Margin="8,8,8,0"
-                        IsVisible="{Binding IsEditing}"
-                        IsEnabled="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).CanEditMyLumi}"
-                        Command="{Binding $parent[views:MobileMyLumiSetupView].((vm:MobileShellViewModel)DataContext).TurnOffMyLumiCommand}">
-                  <StackPanel Spacing="2">
-                    <TextBlock Text="{loc:Str CompanionTurnOff}" Foreground="{DynamicResource Brush.DangerDefault}" />
-                    <TextBlock Text="{loc:Str CompanionOffDescription}" Classes="sheet-body" />
-                  </StackPanel>
-                </Button>
-              </StackPanel>
-            </ScrollViewer>
-          </DockPanel>
-
-          <!-- The models, in place of the form: the default model first, saying which model that is now. -->
-          <DockPanel x:Name="MyLumiModelsPage" IsVisible="{Binding ShowsModels}">
-            <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="4" Margin="8,-8,16,0">
-              <Button x:Name="MyLumiModelsBack" Classes="my-lumi-back" Command="{Binding CloseModelsCommand}"
-                      AutomationProperties.Name="{loc:Str Back}">
-                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronLeft}" />
-              </Button>
-              <TextBlock Grid.Column="1" Classes="my-lumi-heading" Text="{loc:Str Model}" />
+          <!-- While its chat is open: what it has used, and Stop while it works. -->
+          <ContentControl x:Name="MyLumiSetupCopilotUsage" Margin="16,8,16,0"
+                          Content="{Binding Shell.Chat}"
+                          ContentTemplate="{DynamicResource CopilotUsageTemplate}">
+            <ContentControl.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="Shell.ShowsMyLumiChatState" />
+                <Binding Path="Shell.Chat.ShowsCopilotUsage" />
+              </MultiBinding>
+            </ContentControl.IsVisible>
+          </ContentControl>
+          <Button x:Name="MyLumiStopButton" Classes="sheet-item destructive" Margin="8,4,8,0"
+                  Command="{Binding Shell.Chat.StopCompanionCommand}">
+            <Button.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="Shell.ShowsMyLumiChatState" />
+                <Binding Path="Shell.Chat.IsWorking" />
+              </MultiBinding>
+            </Button.IsVisible>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+              <Border Classes="row-tile">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Stop}" Foreground="{DynamicResource Brush.DangerDefault}" />
+              </Border>
+              <TextBlock Grid.Column="1" Text="{loc:Str CompanionCardStop}" VerticalAlignment="Center" />
             </Grid>
-            <TextBlock DockPanel.Dock="Top" Classes="sheet-body" Margin="24,2,24,10" Text="{Binding ModelDescription}" />
-            <TextBox x:Name="MyLumiModelSearch" DockPanel.Dock="Top" Classes="mobile" Margin="16,0,16,8"
-                     Text="{Binding ModelSearch, Mode=TwoWay}"
-                     PlaceholderText="{loc:Str Models}" AutomationProperties.Name="{loc:Str Models}" />
-            <Panel>
-              <ScrollViewer Classes="mobile-scroll" MaxHeight="440" HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl x:Name="MyLumiModels" ItemsSource="{Binding Models}" Margin="0,0,0,8">
-                  <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
-                  </ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:MyLumiChoice">
-                      <Button Classes="sheet-item" Classes.selected="{Binding IsSelected}"
-                              Command="{Binding $parent[ItemsControl].((vm:MyLumiSetupDraft)DataContext).ChooseModelCommand}"
-                              CommandParameter="{Binding}" AutomationProperties.Name="{Binding Label}">
-                        <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="10">
-                          <PathIcon Classes="sheet-check" Width="18" Height="18" IsVisible="{Binding IsSelected}"
-                                    Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
-                          <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding Detail}" Classes="sheet-body" IsVisible="{Binding HasDetail}" />
-                          </StackPanel>
-                          <TextBlock Grid.Column="2" Classes="my-lumi-meta" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
-                        </Grid>
-                      </Button>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-              <TextBlock Margin="24,8" IsVisible="{Binding HasNoMatchingModels}"
-                         Text="{loc:Str CompanionNoModels}" Classes="sheet-body" />
-            </Panel>
-          </DockPanel>
-        </Panel>
-      </DataTemplate>
-    </ContentControl.ContentTemplate>
-  </ContentControl>
+          </Button>
+
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="24,16,24,0" IsVisible="{Binding !IsEditing}">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ShieldCheck}" Width="14" Height="14"
+                               VerticalAlignment="Top" Margin="0,2,0,0"
+                               Foreground="{DynamicResource Brush.TextTertiary}" />
+            <TextBlock Grid.Column="1" Classes="sheet-body" Text="{loc:Str MyLumi_SetupTrust}" />
+          </Grid>
+
+          <Button x:Name="MyLumiTurnOff" Classes="sheet-item destructive" Margin="8,8,8,0"
+                  IsVisible="{Binding IsEditing}"
+                  IsEnabled="{Binding CanConfirmSetup}"
+                  Command="{Binding Shell.TurnOffMyLumiCommand}">
+            <StackPanel Spacing="2">
+              <TextBlock Text="{loc:Str MyLumi_SettingsTurnOff}" Foreground="{DynamicResource Brush.DangerDefault}" />
+              <TextBlock Text="{loc:Str SettingDesc_MyLumiTurnOff}" Classes="sheet-body" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+
+    <!-- The models, in place of the form: the default model first, saying which model that is now. -->
+    <DockPanel x:Name="MyLumiModelsPage" MaxWidth="600" IsVisible="{Binding ShowsModels}">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*" ColumnSpacing="4" Margin="8,-8,16,0">
+        <Button x:Name="MyLumiModelsBack" Classes="my-lumi-back" Command="{Binding CloseModelsCommand}"
+                AutomationProperties.Name="{loc:Str Back}">
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.ChevronLeft}" />
+        </Button>
+        <TextBlock Grid.Column="1" Classes="my-lumi-heading" Text="{loc:Str Model}" />
+      </Grid>
+      <TextBlock DockPanel.Dock="Top" Classes="sheet-body" Margin="24,2,24,10" Text="{Binding ModelDescription}" />
+      <TextBox x:Name="MyLumiModelSearch" DockPanel.Dock="Top" Classes="mobile" Margin="16,0,16,8"
+               Text="{Binding ModelSearch, Mode=TwoWay}"
+               PlaceholderText="{loc:Str Models}" AutomationProperties.Name="{loc:Str Models}" />
+      <Panel>
+        <ScrollViewer Classes="mobile-scroll" MaxHeight="440" HorizontalScrollBarVisibility="Disabled">
+          <ItemsControl x:Name="MyLumiModels" ItemsSource="{Binding Models}" Margin="0,0,0,8">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:MyLumiChoice">
+                <Button Classes="sheet-item" Classes.selected="{Binding IsSelected}"
+                        Command="{Binding $parent[ItemsControl].((vm:MyLumiSetupDraft)DataContext).ChooseModelCommand}"
+                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Label}">
+                  <Grid ColumnDefinitions="20,*,Auto" ColumnSpacing="10">
+                    <PathIcon Classes="sheet-check" Width="18" Height="18" IsVisible="{Binding IsSelected}"
+                              Data="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+                    <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Detail}" Classes="sheet-body" IsVisible="{Binding HasDetail}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Classes="my-lumi-meta" Text="{Binding Meta}" IsVisible="{Binding HasMeta}" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+        <TextBlock Margin="24,8" IsVisible="{Binding HasNoMatchingModels}"
+                   Text="{loc:Str CompanionNoModels}" Classes="sheet-body" />
+      </Panel>
+    </DockPanel>
+  </Panel>
 </UserControl>

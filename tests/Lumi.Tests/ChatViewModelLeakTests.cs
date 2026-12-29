@@ -118,8 +118,7 @@ public sealed class ChatViewModelLeakTests
 
         var surface = await sessionStore.AcquireChatAsync(chat);
         var session = CreateDetachedSession("sid-cached");
-        GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(surface, "_activeSession", session);
+        TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
 
         sessionStore.Release(surface);
         await DrainSessionReleaseAsync(surface, chat.Id);
@@ -127,7 +126,7 @@ public sealed class ChatViewModelLeakTests
         Assert.True(
             SessionWasDisposed(session),
             "Putting a surface in the idle cache must destroy its resumable Copilot runtime so MCP subprocesses exit.");
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache").ContainsKey(chat.Id));
+        Assert.Null(surface.CachedSession(chat.Id));
         Assert.Null(surface.GetType()
             .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(surface));
@@ -164,15 +163,14 @@ public sealed class ChatViewModelLeakTests
 
         var surface = await sessionStore.AcquireChatAsync(chat);
         var session = CreateDetachedSession("sid-warm");
-        GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(surface, "_activeSession", session);
+        var agent = TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
 
         sessionStore.Release(surface);
 
         Assert.False(SessionWasDisposed(session));
-        Assert.Same(session, GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id]);
+        Assert.Same(agent, surface.CachedSession(chat.Id));
         Assert.Same(
-            session,
+            agent,
             surface.GetType()
                 .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(surface));
@@ -210,8 +208,7 @@ public sealed class ChatViewModelLeakTests
         var message = new ChatMessageViewModel(chat.Messages[0]);
         vm.Messages.Add(message);
         var native = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = native;
-        SetPrivateField(vm, "_activeSession", native);
+        TestCopilot.CacheSession(vm, chat.Id, native, displayed: true);
         var lastActivity = DateTimeOffset.UtcNow;
         var runtime = new ChatRuntimeState { Chat = chat, LastSessionActivityUtc = lastActivity };
         GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates")[chat.Id] = runtime;
@@ -225,7 +222,7 @@ public sealed class ChatViewModelLeakTests
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.True(SessionWasDisposed(native));
-        Assert.False(vm.HasLiveCopilotRuntimeForCurrentChat());
+        Assert.False(vm.HasLiveRuntimeForCurrentChat());
         Assert.Equal("sid-idle-timeout", chat.CopilotSessionId);
         Assert.Equal("unsent draft", vm.PromptText);
         Assert.Equal("fixture-model", vm.SelectedModel);
@@ -251,8 +248,7 @@ public sealed class ChatViewModelLeakTests
         using var settings = new SettingsViewModel(store, TestCopilot.Shared, new BrowserService(), new UpdateService());
         var vm = await sessions.AcquireChatAsync(chat);
         var native = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = native;
-        SetPrivateField(vm, "_activeSession", native);
+        TestCopilot.CacheSession(vm, chat.Id, native, displayed: true);
         var lastActivity = DateTimeOffset.UtcNow;
         GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates")[chat.Id] =
             new ChatRuntimeState { Chat = chat, LastSessionActivityUtc = lastActivity };
@@ -291,8 +287,7 @@ public sealed class ChatViewModelLeakTests
         chat.LastModelUsed = ByokConfigHelper.BuildModelToken(astra);
         using var vm = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        var cache = GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache");
-        cache[chat.Id] = session;
+        var agent = TestCopilot.CacheSession(vm, chat.Id, session);
         var runtime = new ChatRuntimeState
         {
             Chat = chat,
@@ -306,14 +301,14 @@ public sealed class ChatViewModelLeakTests
         vm.OnByokConfigurationChanged();
         if (busy)
         {
-            Assert.Same(session, cache[chat.Id]);
+            Assert.Same(agent, vm.CachedSession(chat.Id));
             Assert.True(InvokePrivate<bool>(vm, "HasPendingSessionRefresh", chat.Id));
             runtime.IsBusy = false;
             runtime.IsSessionActive = false;
-            Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+            Assert.True(vm.ConsumePendingSessionInvalidation(chat));
         }
 
-        Assert.False(cache.ContainsKey(chat.Id));
+        Assert.Null(vm.CachedSession(chat.Id));
         await DrainSessionReleaseAsync(vm, chat.Id);
         Assert.Equal("sid-byok-roster", chat.CopilotSessionId);
         Assert.Equal(ByokConfigHelper.BuildModelToken(astra), chat.LastModelUsed);
@@ -390,8 +385,7 @@ public sealed class ChatViewModelLeakTests
         store.Data.Chats.Add(chat);
         using var vm = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
         var native = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = native;
-        SetPrivateField(vm, "_activeSession", native);
+        TestCopilot.CacheSession(vm, chat.Id, native, displayed: true);
         var runtime = new ChatRuntimeState { Chat = chat };
         GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates")[chat.Id] = runtime;
         using var reservation = protectedWork == "reservation" ? vm.TryReserveExternalSend(chat.Id) : null;
@@ -433,7 +427,7 @@ public sealed class ChatViewModelLeakTests
         vm.ReleaseIdleSessionRuntimes(DateTimeOffset.UtcNow, TimeSpan.FromHours(1));
 
         Assert.False(SessionWasDisposed(native));
-        Assert.True(vm.HasLiveCopilotRuntimeForCurrentChat());
+        Assert.True(vm.HasLiveRuntimeForCurrentChat());
         Assert.Equal("sid-protected", chat.CopilotSessionId);
     }
 
@@ -457,8 +451,7 @@ public sealed class ChatViewModelLeakTests
         store.Data.Chats.Add(chat);
         using var vm = new ChatViewModel(store, TestCopilot.Shared) { CurrentChat = chat };
         var native = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = native;
-        SetPrivateField(vm, "_activeSession", native);
+        TestCopilot.CacheSession(vm, chat.Id, native, displayed: true);
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
 
@@ -490,8 +483,7 @@ public sealed class ChatViewModelLeakTests
                 });
             var vm = await sessions.AcquireChatAsync(chat);
             var native = CreateDetachedSession(chat.CopilotSessionId);
-            GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = native;
-            SetPrivateField(vm, "_activeSession", native);
+            TestCopilot.CacheSession(vm, chat.Id, native, displayed: true);
             GetField<Dictionary<Guid, ChatRuntimeState>>(vm, "_runtimeStates")[chat.Id] = new ChatRuntimeState
             {
                 Chat = chat,
@@ -504,7 +496,7 @@ public sealed class ChatViewModelLeakTests
                 await Task.Delay(10, deadline.Token);
 
             Assert.Equal("sid-idle-timer", chat.CopilotSessionId);
-            Assert.False(vm.HasLiveCopilotRuntimeForCurrentChat());
+            Assert.False(vm.HasLiveRuntimeForCurrentChat());
             sessions.Dispose();
             Assert.False(timer.IsEnabled);
         }, deadline.Token);
@@ -534,21 +526,19 @@ public sealed class ChatViewModelLeakTests
 
         var surfaceA = await sessionStore.AcquireChatAsync(chatA);
         var sessionA = CreateDetachedSession("sid-warm-a");
-        GetField<Dictionary<Guid, CopilotSession>>(surfaceA, "_sessionCache")[chatA.Id] = sessionA;
-        SetPrivateField(surfaceA, "_activeSession", sessionA);
+        TestCopilot.CacheSession(surfaceA, chatA.Id, sessionA, displayed: true);
         sessionStore.Release(surfaceA);
 
         var surfaceB = await sessionStore.AcquireChatAsync(chatB);
         var sessionB = CreateDetachedSession("sid-warm-b");
-        GetField<Dictionary<Guid, CopilotSession>>(surfaceB, "_sessionCache")[chatB.Id] = sessionB;
-        SetPrivateField(surfaceB, "_activeSession", sessionB);
+        var agentB = TestCopilot.CacheSession(surfaceB, chatB.Id, sessionB, displayed: true);
         sessionStore.Release(surfaceB);
         await DrainSessionReleaseAsync(surfaceA, chatA.Id);
 
         Assert.True(SessionWasDisposed(sessionA));
         Assert.False(SessionWasDisposed(sessionB));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(surfaceA, "_sessionCache").ContainsKey(chatA.Id));
-        Assert.Same(sessionB, GetField<Dictionary<Guid, CopilotSession>>(surfaceB, "_sessionCache")[chatB.Id]);
+        Assert.Null(surfaceA.CachedSession(chatA.Id));
+        Assert.Same(agentB, surfaceB.CachedSession(chatB.Id));
         Assert.False((bool)surfaceA.GetType()
             .GetField("_isDisposed", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(surfaceA)!);
@@ -579,15 +569,14 @@ public sealed class ChatViewModelLeakTests
 
         var warmSurface = await sessionStore.AcquireChatAsync(warmChat);
         var warmSession = CreateDetachedSession("sid-warm");
-        GetField<Dictionary<Guid, CopilotSession>>(warmSurface, "_sessionCache")[warmChat.Id] = warmSession;
-        SetPrivateField(warmSurface, "_activeSession", warmSession);
+        var agent = TestCopilot.CacheSession(warmSurface, warmChat.Id, warmSession, displayed: true);
         sessionStore.Release(warmSurface);
 
         var coldSurface = await sessionStore.AcquireChatAsync(coldChat);
         sessionStore.Release(coldSurface);
 
         Assert.False(SessionWasDisposed(warmSession));
-        Assert.Same(warmSession, GetField<Dictionary<Guid, CopilotSession>>(warmSurface, "_sessionCache")[warmChat.Id]);
+        Assert.Same(agent, warmSurface.CachedSession(warmChat.Id));
     }
 
     [Fact]
@@ -622,8 +611,7 @@ public sealed class ChatViewModelLeakTests
         {
             var surface = await sessionStore.AcquireChatAsync(chat);
             var session = CreateDetachedSession(chat.CopilotSessionId!);
-            GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-            SetPrivateField(surface, "_activeSession", session);
+            TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
             surfaces.Add(surface);
             sessions.Add(session);
             sessionStore.Release(surface);
@@ -678,8 +666,7 @@ public sealed class ChatViewModelLeakTests
 
         var surface = await sessionStore.AcquireChatAsync(chat);
         var session = CreateDetachedSession("sid-queued");
-        GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(surface, "_activeSession", session);
+        TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
         var queued = GetField<Dictionary<Guid, List<ChatMessage>>>(surface, "_queuedBusySendPrompts");
         queued[chat.Id] = [queuedMessage];
 
@@ -688,7 +675,7 @@ public sealed class ChatViewModelLeakTests
         Assert.False(
             SessionWasDisposed(session),
             "A deferred send still needs the live session once session.idle schedules its queue drain.");
-        Assert.True(GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache").ContainsKey(chat.Id));
+        Assert.NotNull(surface.CachedSession(chat.Id));
 
         queued.Remove(chat.Id);
         var reacquired = await sessionStore.AcquireChatAsync(chat);
@@ -727,7 +714,7 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
         using var viewModel = new ChatViewModel(dataStore, TestCopilot.Shared) { CurrentChat = chat };
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(viewModel, "_sessionCache")[chat.Id] = session;
+        TestCopilot.CacheSession(viewModel, chat.Id, session);
         GetField<Dictionary<Guid, ChatRuntimeState>>(viewModel, "_runtimeStates")[chat.Id] = new ChatRuntimeState
         {
             Chat = chat,
@@ -735,10 +722,10 @@ public sealed class ChatViewModelLeakTests
             SessionDisableGitHubCapi = dataStore.Data.Settings.UseBYOKOnly
         };
 
-        Assert.False(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
+        Assert.False(viewModel.NeedsSessionSetup(chat));
         model.LongContextWindowTokens = 800_000;
         viewModel.OnByokConfigurationChanged();
-        Assert.True(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
+        Assert.True(viewModel.NeedsSessionSetup(chat));
     }
 
     [Fact]
@@ -756,15 +743,15 @@ public sealed class ChatViewModelLeakTests
             CurrentChat = chat
         };
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(viewModel, "_sessionCache")[chat.Id] = session;
+        var agent = TestCopilot.CacheSession(viewModel, chat.Id, session);
         SetPrivateField(viewModel, "_activeSession", null);
 
-        Assert.False(InvokePrivate<bool>(viewModel, "NeedsSessionSetup", chat));
+        Assert.False(viewModel.NeedsSessionSetup(chat));
 
         InvokePrivate(viewModel, "RestoreDisplayedSessionFromCache");
 
         Assert.Same(
-            session,
+            agent,
             viewModel.GetType()
                 .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(viewModel));
@@ -859,11 +846,11 @@ public sealed class ChatViewModelLeakTests
         SetPrivateField(vm, "_isDisposed", true);
         var stranded = CreateDetachedSession("sid-raced");
 
-        InvokePrivate(vm, "SubscribeToSession", stranded, chat, "C:\\work");
+        InvokePrivate(vm, "SubscribeToSession", TestCopilot.Shared.AttachSession(stranded), chat, "C:\\work");
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.True(SessionWasDisposed(stranded));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache").ContainsKey(chat.Id));
+        Assert.Null(vm.CachedSession(chat.Id));
         Assert.False(GetField<Dictionary<Guid, IDisposable>>(vm, "_sessionSubs").ContainsKey(chat.Id));
     }
 
@@ -876,7 +863,7 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var stale = CreateDetachedSession("sid-old");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = stale;
+        TestCopilot.CacheSession(vm, chat.Id, stale);
 
         // The overwrite guard runs first and unconditionally for a different server session id. We
         // also flag the surface disposed so the method returns before the full event-subscription
@@ -884,13 +871,13 @@ public sealed class ChatViewModelLeakTests
         SetPrivateField(vm, "_isDisposed", true);
         var replacement = CreateDetachedSession("sid-new");
 
-        InvokePrivate(vm, "SubscribeToSession", replacement, chat, "C:\\work");
+        InvokePrivate(vm, "SubscribeToSession", TestCopilot.Shared.AttachSession(replacement), chat, "C:\\work");
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         // The stale, different-id session must be destroyed (reaping its MCP), not silently dropped
         // when the cache entry is overwritten.
         Assert.True(SessionWasDisposed(stale));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache").ContainsValue(stale));
+        Assert.Null(vm.CachedSession(chat.Id));
     }
 
     [Fact]
@@ -902,12 +889,12 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var existing = CreateDetachedSession("sid-shared");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = existing;
+        TestCopilot.CacheSession(vm, chat.Id, existing);
 
         SetPrivateField(vm, "_isDisposed", true);
         var resumedSameId = CreateDetachedSession("sid-shared");
 
-        InvokePrivate(vm, "SubscribeToSession", resumedSameId, chat, "C:\\work");
+        InvokePrivate(vm, "SubscribeToSession", TestCopilot.Shared.AttachSession(resumedSameId), chat, "C:\\work");
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         // destroy is scoped to the SERVER session id, so destroying a handle that shares the id with
@@ -925,17 +912,17 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var pending = CreateDetachedSession("sid-shared");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[chat.Id] = pending;
+        PendingResumes(vm)[chat.Id] = TestCopilot.Shared.AttachSession(pending);
 
         // Stop before real event subscription; the pending-resume reconciliation runs first.
         SetPrivateField(vm, "_isDisposed", true);
         var resumed = CreateDetachedSession("sid-shared");
 
-        InvokePrivate(vm, "SubscribeToSession", resumed, chat, "C:\\work");
+        InvokePrivate(vm, "SubscribeToSession", TestCopilot.Shared.AttachSession(resumed), chat, "C:\\work");
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.False(SessionWasDisposed(pending));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume").ContainsKey(chat.Id));
+        Assert.False(PendingResumes(vm).ContainsKey(chat.Id));
     }
 
     [Fact]
@@ -947,16 +934,16 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var pending = CreateDetachedSession("sid-old");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[chat.Id] = pending;
+        PendingResumes(vm)[chat.Id] = TestCopilot.Shared.AttachSession(pending);
 
         SetPrivateField(vm, "_isDisposed", true);
         var replacement = CreateDetachedSession("sid-new");
 
-        InvokePrivate(vm, "SubscribeToSession", replacement, chat, "C:\\work");
+        InvokePrivate(vm, "SubscribeToSession", TestCopilot.Shared.AttachSession(replacement), chat, "C:\\work");
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.True(SessionWasDisposed(pending));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume").ContainsKey(chat.Id));
+        Assert.False(PendingResumes(vm).ContainsKey(chat.Id));
     }
 
     [Fact]
@@ -969,18 +956,16 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var (evicted, sdkRegistry) = CreateRegisteredDetachedSession("sid-inv");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = evicted;
+        var agent = TestCopilot.CacheSession(vm, chat.Id, evicted);
 
         InvokePrivate(vm, "InvalidateLocalSessionCache", chat);
 
         // The old handle no longer blocks the SDK from registering a replacement for the same id.
         Assert.False(sdkRegistry.ContainsKey("sid-inv"));
         // The active cache is cleared so EnsureSessionAsync re-establishes the session next send...
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache").ContainsKey(chat.Id));
+        Assert.Null(vm.CachedSession(chat.Id));
         // ...but Lumi keeps explicit ownership until resume succeeds or the chat is abandoned.
-        Assert.Same(
-            evicted,
-            GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[chat.Id]);
+        Assert.Same(agent, PendingResumes(vm)[chat.Id]);
         // ...and the id is KEPT so that next send RESUMES the SAME server session (reusing its live MCP).
         Assert.Equal("sid-inv", chat.CopilotSessionId);
         // Crucially it must NOT destroy the evicted handle: this path fires on an unhealthy/slow CLI, so a
@@ -1001,20 +986,20 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var (detached, _) = CreateRegisteredDetachedSession("sid-det");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = detached;
+        TestCopilot.CacheSession(vm, chat.Id, detached);
 
         // Reproduce the real leak sequence: invalidation removes the active cache entry, then a failed
         // resume abandons the persisted id. Before retained ownership, detach could no longer find the
         // old handle and its MCP subprocesses survived until CLI exit.
         InvokePrivate(vm, "InvalidateLocalSessionCache", chat);
-        Assert.True(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume").ContainsKey(chat.Id));
+        Assert.True(PendingResumes(vm).ContainsKey(chat.Id));
 
         InvokePrivate(vm, "DetachPersistedSession", chat, null);
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.True(SessionWasDisposed(detached));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache").ContainsKey(chat.Id));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume").ContainsKey(chat.Id));
+        Assert.Null(vm.CachedSession(chat.Id));
+        Assert.False(PendingResumes(vm).ContainsKey(chat.Id));
         // The id is cleared so the caller creates a FRESH session (new id) — no same-id resume race.
         Assert.Null(chat.CopilotSessionId);
     }
@@ -1031,13 +1016,13 @@ public sealed class ChatViewModelLeakTests
         vm.CurrentChat = activeChat;
 
         var pending = CreateDetachedSession("sid-idle");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[inactiveChat.Id] = pending;
+        PendingResumes(vm)[inactiveChat.Id] = TestCopilot.Shared.AttachSession(pending);
 
         InvokePrivate(vm, "ReleaseInactiveChatState", inactiveChat);
         await DrainSessionReleaseAsync(vm, inactiveChat.Id);
 
         Assert.True(SessionWasDisposed(pending));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume").ContainsKey(inactiveChat.Id));
+        Assert.False(PendingResumes(vm).ContainsKey(inactiveChat.Id));
     }
 
     [Fact]
@@ -1049,13 +1034,13 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var pending = CreateDetachedSession("sid-delete");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[chat.Id] = pending;
+        PendingResumes(vm)[chat.Id] = TestCopilot.Shared.AttachSession(pending);
 
         vm.CleanupSession(chat.Id);
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.True(SessionWasDisposed(pending));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume").ContainsKey(chat.Id));
+        Assert.False(PendingResumes(vm).ContainsKey(chat.Id));
     }
 
     [Fact]
@@ -1067,8 +1052,7 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
         vm.CurrentChat = chat;
         var session = CreateDetachedSession("sid-delete-active");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(vm, "_activeSession", session);
+        TestCopilot.CacheSession(vm, chat.Id, session, displayed: true);
 
         vm.CleanupSession(chat.Id);
         await DrainSessionReleaseAsync(vm, chat.Id);
@@ -1077,7 +1061,7 @@ public sealed class ChatViewModelLeakTests
         Assert.Null(vm.GetType()
             .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(vm));
-        Assert.False(vm.HasLiveCopilotRuntimeForCurrentChat());
+        Assert.False(vm.HasLiveRuntimeForCurrentChat());
     }
 
     [Fact]
@@ -1089,15 +1073,14 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
         vm.CurrentChat = chat;
         var session = CreateDetachedSession("sid-idle-mcp");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(vm, "_activeSession", session);
+        TestCopilot.CacheSession(vm, chat.Id, session, displayed: true);
 
         vm.InvalidateMcpSession();
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.True(SessionWasDisposed(session));
         Assert.Equal("sid-idle-mcp", chat.CopilotSessionId);
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache").ContainsKey(chat.Id));
+        Assert.Null(vm.CachedSession(chat.Id));
         Assert.Null(vm.GetType()
             .GetField("_activeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(vm));
@@ -1112,8 +1095,7 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
         vm.CurrentChat = chat;
         var session = CreateDetachedSession("sid-busy-mcp");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(vm, "_activeSession", session);
+        var agent = TestCopilot.CacheSession(vm, chat.Id, session, displayed: true);
         var cancellationSources = GetField<Dictionary<Guid, CancellationTokenSource>>(vm, "_ctsSources");
         using var turnCts = new CancellationTokenSource();
         cancellationSources[chat.Id] = turnCts;
@@ -1124,7 +1106,7 @@ public sealed class ChatViewModelLeakTests
         Assert.Contains(
             chat.Id,
             GetField<HashSet<Guid>>(vm, "_pendingSessionReconfigurations"));
-        Assert.Same(session, GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id]);
+        Assert.Same(agent, vm.CachedSession(chat.Id));
     }
 
     [Fact]
@@ -1171,10 +1153,8 @@ public sealed class ChatViewModelLeakTests
         var surfaceB = await sessionStore.AcquireChatAsync(chatB);
         var sessionA = CreateDetachedSession("sid-mcp-a");
         var sessionB = CreateDetachedSession("sid-mcp-b");
-        GetField<Dictionary<Guid, CopilotSession>>(surfaceA, "_sessionCache")[chatA.Id] = sessionA;
-        GetField<Dictionary<Guid, CopilotSession>>(surfaceB, "_sessionCache")[chatB.Id] = sessionB;
-        SetPrivateField(surfaceA, "_activeSession", sessionA);
-        SetPrivateField(surfaceB, "_activeSession", sessionB);
+        TestCopilot.CacheSession(surfaceA, chatA.Id, sessionA, displayed: true);
+        TestCopilot.CacheSession(surfaceB, chatB.Id, sessionB, displayed: true);
         sessionStore.Release(surfaceA);
         sessionStore.Release(surfaceB);
 
@@ -1216,10 +1196,8 @@ public sealed class ChatViewModelLeakTests
         var surfaceB = await sessionStore.AcquireChatAsync(chatB);
         var sessionA = CreateDetachedSession("sid-mcp-a");
         var sessionB = CreateDetachedSession("sid-mcp-b");
-        GetField<Dictionary<Guid, CopilotSession>>(surfaceA, "_sessionCache")[chatA.Id] = sessionA;
-        GetField<Dictionary<Guid, CopilotSession>>(surfaceB, "_sessionCache")[chatB.Id] = sessionB;
-        SetPrivateField(surfaceA, "_activeSession", sessionA);
-        SetPrivateField(surfaceB, "_activeSession", sessionB);
+        TestCopilot.CacheSession(surfaceA, chatA.Id, sessionA, displayed: true);
+        TestCopilot.CacheSession(surfaceB, chatB.Id, sessionB, displayed: true);
         sessionStore.Release(surfaceA);
         sessionStore.Release(surfaceB);
 
@@ -1242,13 +1220,13 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var pending = CreateDetachedSession("sid-dispose");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[chat.Id] = pending;
+        PendingResumes(vm)[chat.Id] = TestCopilot.Shared.AttachSession(pending);
 
         vm.Dispose();
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.True(SessionWasDisposed(pending));
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume").ContainsKey(chat.Id));
+        Assert.False(PendingResumes(vm).ContainsKey(chat.Id));
     }
 
     [Fact]
@@ -1260,21 +1238,21 @@ public sealed class ChatViewModelLeakTests
         dataStore.Data.Chats.Add(chat);
 
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = session;
+        var agent = TestCopilot.CacheSession(vm, chat.Id, session);
 
         var releaseCount = 0;
         var registrationLease = new McpProxyRuntime.SessionRegistrationLease(
             () => Interlocked.Increment(ref releaseCount),
             new McpHttpServerConfig { Url = "http://127.0.0.1/mcp/test" });
         var proxyLease = new McpProxySessionLease([registrationLease]);
-        GetField<Dictionary<CopilotSession, McpProxySessionLease>>(vm, "_mcpProxyLeasesBySession")[session] =
+        ProxyLeases(vm)[agent] =
             proxyLease;
 
         vm.Dispose();
         await DrainSessionReleaseAsync(vm, chat.Id);
 
         Assert.Equal(1, releaseCount);
-        Assert.Empty(GetField<Dictionary<CopilotSession, McpProxySessionLease>>(vm, "_mcpProxyLeasesBySession"));
+        Assert.Empty(ProxyLeases(vm));
     }
 
     [Fact]
@@ -1306,18 +1284,15 @@ public sealed class ChatViewModelLeakTests
 
         var cachedSession = CreateDetachedSession("sid-proxy-current");
         var pendingSession = CreateDetachedSession("sid-proxy-pending");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = cachedSession;
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[chat.Id] = pendingSession;
-        SetPrivateField(vm, "_activeSession", cachedSession);
+        var cached = TestCopilot.CacheSession(vm, chat.Id, cachedSession, displayed: true);
+        var pending = PendingResumes(vm)[chat.Id] = TestCopilot.Shared.AttachSession(pendingSession);
 
         var firstReleaseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondReleaseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstReleaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var secondReleaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var leases = GetField<Dictionary<CopilotSession, McpProxySessionLease>>(
-            vm,
-            "_mcpProxyLeasesBySession");
-        leases[cachedSession] = new McpProxySessionLease(
+        var leases = ProxyLeases(vm);
+        leases[cached] = new McpProxySessionLease(
         [
             new McpProxyRuntime.SessionRegistrationLease(
                 async () =>
@@ -1327,7 +1302,7 @@ public sealed class ChatViewModelLeakTests
                 },
                 new McpHttpServerConfig { Url = "http://127.0.0.1/mcp/proxy-current" })
         ]);
-        leases[pendingSession] = new McpProxySessionLease(
+        leases[pending] = new McpProxySessionLease(
         [
             new McpProxyRuntime.SessionRegistrationLease(
                 async () =>
@@ -1438,9 +1413,8 @@ public sealed class ChatViewModelLeakTests
             });
         var vm = await store.AcquireChatAsync(chat);
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(vm, "_activeSession", session);
-        GetField<Dictionary<CopilotSession, McpProxySessionLease>>(vm, "_mcpProxyLeasesBySession")[session] =
+        var agent = TestCopilot.CacheSession(vm, chat.Id, session, displayed: true);
+        ProxyLeases(vm)[agent] =
             new McpProxySessionLease([registration]);
 
         await store.BeginMcpProxyCleanupAsync(chat.Id).WaitAsync(TimeSpan.FromSeconds(10));
@@ -1468,13 +1442,12 @@ public sealed class ChatViewModelLeakTests
             });
         var surface = await store.AcquireChatAsync(chat);
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(surface, "_activeSession", session);
+        var agent = TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
 
         await store.BeginMcpProxyCleanupAsync(chat.Id);
 
         Assert.False(SessionWasDisposed(session));
-        Assert.Same(session, GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id]);
+        Assert.Same(agent, surface.CachedSession(chat.Id));
     }
 
     [Fact]
@@ -1496,8 +1469,7 @@ public sealed class ChatViewModelLeakTests
             maxIdleCachedSurfaces: 0);
         var surface = await store.AcquireChatAsync(chat);
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(surface, "_activeSession", session);
+        var agent = TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
 
         var releaseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1508,7 +1480,7 @@ public sealed class ChatViewModelLeakTests
                 await releaseGate.Task;
             },
             new McpHttpServerConfig { Url = "http://127.0.0.1/mcp/evicted-proxy" });
-        GetField<Dictionary<CopilotSession, McpProxySessionLease>>(surface, "_mcpProxyLeasesBySession")[session] =
+        ProxyLeases(surface)[agent] =
             new McpProxySessionLease([registration]);
 
         store.Release(surface);
@@ -1605,7 +1577,7 @@ public sealed class ChatViewModelLeakTests
 
         store.Release(surface);
         var lateSession = CreateDetachedSession("sid-evicted-transfer");
-        InvokePrivate(surface, "AttachMcpProxyLease", lateSession, plan);
+        InvokePrivate(surface, "AttachMcpProxyLease", TestCopilot.Shared.AttachSession(lateSession), plan);
         pendingPlan.Dispose();
         await releaseStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -1654,7 +1626,7 @@ public sealed class ChatViewModelLeakTests
         Assert.False(barrier.IsCompleted);
 
         var lateSession = CreateDetachedSession("sid-late-proxy-setup");
-        InvokePrivate(surface, "AttachMcpProxyLease", lateSession, plan);
+        InvokePrivate(surface, "AttachMcpProxyLease", TestCopilot.Shared.AttachSession(lateSession), plan);
         pendingPlan.Dispose();
         await releaseStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.False(barrier.IsCompleted);
@@ -1711,7 +1683,7 @@ public sealed class ChatViewModelLeakTests
         var publicationCallbackRan = false;
 
         var published = surface.TryPublishSession(
-            lateSession,
+            TestCopilot.Shared.AttachSession(lateSession),
             chat,
             Environment.CurrentDirectory,
             plan,
@@ -1727,11 +1699,8 @@ public sealed class ChatViewModelLeakTests
         Assert.False(published);
         Assert.False(publicationCallbackRan);
         Assert.Equal(originalSessionId, chat.CopilotSessionId);
-        Assert.False(GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")
-            .ContainsKey(chat.Id));
-        Assert.Empty(GetField<Dictionary<CopilotSession, McpProxySessionLease>>(
-            surface,
-            "_mcpProxyLeasesBySession"));
+        Assert.Null(surface.CachedSession(chat.Id));
+        Assert.Empty(ProxyLeases(surface));
 
         await releaseStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(SessionWasDisposed(lateSession));
@@ -1768,7 +1737,7 @@ public sealed class ChatViewModelLeakTests
         var lateSession = CreateDetachedSession("sid-disposed-surface");
 
         var published = surface.TryPublishSession(
-            lateSession,
+            TestCopilot.Shared.AttachSession(lateSession),
             chat,
             Environment.CurrentDirectory,
             plan,
@@ -1778,9 +1747,7 @@ public sealed class ChatViewModelLeakTests
         Assert.False(published);
         await releaseStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(SessionWasDisposed(lateSession));
-        Assert.Empty(GetField<Dictionary<CopilotSession, McpProxySessionLease>>(
-            surface,
-            "_mcpProxyLeasesBySession"));
+        Assert.Empty(ProxyLeases(surface));
 
         releaseGate.TrySetResult();
         await surface.AwaitPendingMcpProxyReleaseAsync(chat.Id)
@@ -1793,8 +1760,8 @@ public sealed class ChatViewModelLeakTests
         var dataStore = CreateDataStore();
         var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
         var chat = new Chat { Title = "same-session lease replacement" };
-        var previousSession = CreateDetachedSession("sid-shared");
-        var replacementSession = CreateDetachedSession("sid-shared");
+        var previousSession = TestCopilot.Shared.AttachSession(CreateDetachedSession("sid-shared"));
+        var replacementSession = TestCopilot.Shared.AttachSession(CreateDetachedSession("sid-shared"));
         var releaseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var previousLease = new McpProxySessionLease(
@@ -1813,9 +1780,7 @@ public sealed class ChatViewModelLeakTests
                 () => Task.CompletedTask,
                 new McpHttpServerConfig { Url = "http://127.0.0.1/mcp/replacement" })
         ]);
-        var leases = GetField<Dictionary<CopilotSession, McpProxySessionLease>>(
-            vm,
-            "_mcpProxyLeasesBySession");
+        var leases = ProxyLeases(vm);
         leases[previousSession] = previousLease;
         leases[replacementSession] = replacementLease;
 
@@ -1853,11 +1818,10 @@ public sealed class ChatViewModelLeakTests
             });
         var surface = await store.AcquireChatAsync(chat);
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(surface, "_activeSession", session);
+        var agent = TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
         var releaseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        GetField<Dictionary<CopilotSession, McpProxySessionLease>>(surface, "_mcpProxyLeasesBySession")[session] =
+        ProxyLeases(surface)[agent] =
             new McpProxySessionLease(
             [
                 new McpProxyRuntime.SessionRegistrationLease(
@@ -1869,7 +1833,7 @@ public sealed class ChatViewModelLeakTests
                     new McpHttpServerConfig { Url = "http://127.0.0.1/mcp/reconnect" })
             ]);
 
-        InvokePrivate(surface, "ResetAfterCopilotReconnect");
+        surface.ResetAfterReconnect(TestCopilot.Shared);
         await releaseStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var barrier = store.BeginMcpProxyCleanupAsync(chat.Id);
         Assert.False(barrier.IsCompleted);
@@ -2494,7 +2458,7 @@ public sealed class ChatViewModelLeakTests
             IsBusy = true
         };
 
-        await InvokePrivateAsync(vm, "SendMessageCore", "queued prompt", false, null!, false);
+        await InvokePrivateAsync(vm, "SendMessageCore", "queued prompt", false, null!, false, null!);
 
         Assert.Equal("queued prompt", Assert.Single(chat.Messages).Content);
         Assert.Equal("new draft", vm.PromptText);
@@ -2706,15 +2670,15 @@ public sealed class ChatViewModelLeakTests
         GetField<Dictionary<Guid, ChatMessage>>(vm, "_inProgressMessages")[chat.Id] =
             new ChatMessage { Role = "assistant", Content = "partial" };
         var pending = CreateDetachedSession("sid-old-cli");
-        GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume")[chat.Id] = pending;
+        PendingResumes(vm)[chat.Id] = TestCopilot.Shared.AttachSession(pending);
 
-        InvokePrivate(vm, "ResetAfterCopilotReconnect");
+        vm.ResetAfterReconnect(TestCopilot.Shared);
 
         Assert.Equal(1, subscription.DisposeCount);
         Assert.False(GetField<Dictionary<Guid, CancellationTokenSource>>(vm, "_ctsSources").ContainsKey(chat.Id));
         Assert.False(GetField<Dictionary<Guid, IDisposable>>(vm, "_sessionSubs").ContainsKey(chat.Id));
         Assert.False(GetField<Dictionary<Guid, ChatMessage>>(vm, "_inProgressMessages").ContainsKey(chat.Id));
-        Assert.Empty(GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionsPendingResume"));
+        Assert.Empty(PendingResumes(vm));
         Assert.False(SessionWasDisposed(pending));
         Assert.False(runtime.IsBusy);
         Assert.False(runtime.IsStreaming);
@@ -2814,8 +2778,7 @@ public sealed class ChatViewModelLeakTests
             });
         var surface = await store.AcquireChatAsync(chat);
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        GetField<Dictionary<Guid, CopilotSession>>(surface, "_sessionCache")[chat.Id] = session;
-        SetPrivateField(surface, "_activeSession", session);
+        var agent = TestCopilot.CacheSession(surface, chat.Id, session, displayed: true);
 
         var releaseStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -2826,7 +2789,7 @@ public sealed class ChatViewModelLeakTests
                 await releaseGate.Task;
             },
             new McpHttpServerConfig { Url = "http://127.0.0.1/mcp/remote-shutdown-proxy" });
-        GetField<Dictionary<CopilotSession, McpProxySessionLease>>(surface, "_mcpProxyLeasesBySession")[session] =
+        ProxyLeases(surface)[agent] =
             new McpProxySessionLease([registration]);
 
         InvokePrivate(surface, "DetachSessionAfterRemoteShutdown", chat, true);
@@ -3275,7 +3238,7 @@ public sealed class ChatViewModelLeakTests
         vm.CurrentChat = displayed;
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", target, target.Messages.Take(3).ToList());
-        Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", target));
+        Assert.True(vm.ConsumePendingSessionInvalidation(target));
 
         Assert.Null(target.CopilotSessionId);
         Assert.Equal(originalMessages, target.Messages);
@@ -3283,11 +3246,7 @@ public sealed class ChatViewModelLeakTests
         Assert.Same(displayed, vm.CurrentChat);
         Assert.DoesNotContain(target.Id, GetField<HashSet<Guid>>(vm, "_pendingSessionInvalidations"));
 
-        var replay = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildSessionRecoveryReplayPrompt",
-            target.Messages.Take(3).ToList(),
-            target.Messages[^1].Content);
+        var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(target.Messages.Take(3).ToList(), target.Messages[^1].Content);
         Assert.Contains("User: Remember MAPLE-42.", replay);
         Assert.Contains("Assistant: Remembered MAPLE-42.", replay);
         Assert.Contains("Latest user message:\nWhat was the code?", replay);
@@ -3313,7 +3272,7 @@ public sealed class ChatViewModelLeakTests
         vm.CurrentChat = chat;
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, chat.Messages.ToList());
-        Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.True(vm.ConsumePendingSessionInvalidation(chat));
 
         // Session setup completed, but Stop canceled the turn before its replay was sent.
         chat.CopilotSessionId = "empty-replacement-session";
@@ -3325,11 +3284,10 @@ public sealed class ChatViewModelLeakTests
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, retainedContext);
 
-        Assert.True(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.True(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Null(chat.CopilotSessionId);
         Assert.Equal(originalMessages, chat.Messages);
-        var replay = InvokePrivateStatic<string>(
-            typeof(ChatViewModel), "BuildSessionRecoveryReplayPrompt", retainedContext, nextPrompt.Content);
+        var replay = ChatViewModel.BuildSessionRecoveryReplayPrompt(retainedContext, nextPrompt.Content);
         Assert.Contains("Assistant: Remembered MAPLE-42.", replay);
         Assert.Contains("Latest user message:\nWhat was the code?", replay);
     }
@@ -3353,7 +3311,7 @@ public sealed class ChatViewModelLeakTests
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, new List<ChatMessage> { tail });
 
-        Assert.False(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.False(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Equal("healthy-session", chat.CopilotSessionId);
     }
 
@@ -3380,7 +3338,7 @@ public sealed class ChatViewModelLeakTests
 
         InvokePrivate(vm, "ScheduleStoredSessionRecovery", chat, retainedContext);
 
-        Assert.False(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.False(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Equal("healthy-session", chat.CopilotSessionId);
     }
 
@@ -3465,9 +3423,8 @@ public sealed class ChatViewModelLeakTests
             "Communication error with Copilot CLI",
             new IOException("The JSON-RPC connection with the remote party was lost before the request could complete."));
 
-        var result = InvokePrivateStatic<bool>(typeof(ChatViewModel), "IsCopilotTransportError", ex);
-
-        Assert.True(result);
+        IAgentService service = TestCopilot.Shared;
+        Assert.Equal(SendRecovery.Reconnect, service.GetSendRecovery(ex));
     }
 
     [Fact]
@@ -3475,9 +3432,8 @@ public sealed class ChatViewModelLeakTests
     {
         var ex = new InvalidOperationException("Session not found");
 
-        var result = InvokePrivateStatic<bool>(typeof(ChatViewModel), "IsCopilotTransportError", ex);
-
-        Assert.False(result);
+        IAgentService service = TestCopilot.Shared;
+        Assert.NotEqual(SendRecovery.Reconnect, service.GetSendRecovery(ex));
     }
 
     [Fact]
@@ -3597,11 +3553,7 @@ public sealed class ChatViewModelLeakTests
             new() { Role = "tool", Content = "Ignored tool output" }
         };
 
-        var prompt = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildSessionRecoveryReplayPrompt",
-            retainedContext,
-            "Latest question");
+        var prompt = ChatViewModel.BuildSessionRecoveryReplayPrompt(retainedContext, "Latest question");
 
         Assert.Contains("The previous backend chat session is unavailable.", prompt);
         Assert.Contains("System: System context", prompt);
@@ -3641,7 +3593,7 @@ public sealed class ChatViewModelLeakTests
     }
 
     [Fact]
-    public void BuildResendPrompt_AppendsPromptAdditions_ForEditedResend()
+    public async Task BuildResendPrompt_AppendsPromptAdditions_ForEditedResend()
     {
         var retainedContext = new List<ChatMessage>
         {
@@ -3649,14 +3601,9 @@ public sealed class ChatViewModelLeakTests
         };
         const string promptAdditions = "\n\n[Activated skill context]";
 
-        var prompt = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildResendPrompt",
-            retainedContext,
-            "Edited question",
-            true,
-            false,
-            promptAdditions);
+        using var vm = new ChatViewModel(CreateDataStore(), TestCopilot.Shared);
+        var prompt = await InvokePrivate<Task<string>>(vm, "BuildResendPromptAsync",
+            new Chat(), retainedContext, "Edited question", true, false, promptAdditions, CancellationToken.None);
 
         Assert.Contains("Latest user message (edited):", prompt);
         Assert.Contains("Edited question", prompt);
@@ -3664,7 +3611,7 @@ public sealed class ChatViewModelLeakTests
     }
 
     [Fact]
-    public void BuildResendPrompt_AppendsPromptAdditions_ForRecoveredResend()
+    public async Task BuildResendPrompt_AppendsPromptAdditions_ForRecoveredResend()
     {
         var retainedContext = new List<ChatMessage>
         {
@@ -3672,14 +3619,9 @@ public sealed class ChatViewModelLeakTests
         };
         const string promptAdditions = "\n\n[Workspace skill instructions]";
 
-        var prompt = InvokePrivateStatic<string>(
-            typeof(ChatViewModel),
-            "BuildResendPrompt",
-            retainedContext,
-            "Retry question",
-            false,
-            true,
-            promptAdditions);
+        using var vm = new ChatViewModel(CreateDataStore(), TestCopilot.Shared);
+        var prompt = await InvokePrivate<Task<string>>(vm, "BuildResendPromptAsync",
+            new Chat(), retainedContext, "Retry question", false, true, promptAdditions, CancellationToken.None);
 
         Assert.Contains("The previous backend chat session is unavailable.", prompt);
         Assert.Contains("Retry question", prompt);
@@ -3811,9 +3753,7 @@ public sealed class ChatViewModelLeakTests
             CurrentChat = chat
         };
         var session = CreateDetachedSession(chat.CopilotSessionId);
-        var sessionCache = GetField<Dictionary<Guid, CopilotSession>>(vm, "_sessionCache");
-        sessionCache[chat.Id] = session;
-        SetPrivateField(vm, "_activeSession", session);
+        var agent = TestCopilot.CacheSession(vm, chat.Id, session, displayed: true);
 
         var result = new LumiFeatureManager(dataStore).ManageJobs(
             "create",
@@ -3830,9 +3770,9 @@ public sealed class ChatViewModelLeakTests
         vm.CurrentChat = otherChat;
         InvokePrivate(vm, "ApplyFeatureChangeUiState", result, chat.Id);
 
-        Assert.False(InvokePrivate<bool>(vm, "ConsumePendingSessionInvalidation", chat));
+        Assert.False(vm.ConsumePendingSessionInvalidation(chat));
         Assert.Equal("sid-warm-job", chat.CopilotSessionId);
-        Assert.Same(session, sessionCache[chat.Id]);
+        Assert.Same(agent, vm.CachedSession(chat.Id));
         var otherPromptAdditions = InvokePrivate<string>(vm, "BuildSendPromptAdditions", false, otherChat);
         Assert.DoesNotContain("--- Background Jobs (authoritative current state) ---", otherPromptAdditions);
         var sourcePromptAdditions = InvokePrivate<string>(vm, "BuildSendPromptAdditions", false, chat);
@@ -3906,7 +3846,7 @@ public sealed class ChatViewModelLeakTests
         var vm = new ChatViewModel(dataStore, TestCopilot.Shared);
         vm.SetActiveAgent(activeAgent);
 
-        var configs = InvokePrivate<List<CustomAgentConfig>>(vm, "BuildCustomAgents", new object[] { null! });
+        var configs = vm.BuildCustomAgents();
 
         Assert.Contains(configs, cfg => cfg.Name == activeAgent.Name);
         Assert.Contains(configs, cfg => cfg.Name == otherAgent.Name);
@@ -3942,7 +3882,7 @@ public sealed class ChatViewModelLeakTests
             ],
             isComplete: true);
 
-        var configs = InvokePrivate<List<CustomAgentConfig>>(vm, "BuildCustomAgents", new object[] { catalog });
+        var configs = vm.BuildCustomAgents(catalog);
 
         // A Copilot-discovered agent becomes a delegatable subagent using its prompt body.
         var webReviewer = configs.Single(cfg => cfg.Name == "WebReviewer");
@@ -4128,7 +4068,7 @@ public sealed class ChatViewModelLeakTests
     // Builds a CopilotSession without running its constructor (which needs a live JsonRpc transport)
     // so tests can exercise Lumi's session-teardown paths. Only SessionId is set. Calling
     // DisposeAsync() on it flips the internal _isDisposed flag (before it NREs on the null transport,
-    // which DisposeReleasedSessionAsync swallows), giving a direct signal that Lumi actually invoked
+    // which CopilotService catches), giving a direct signal that Lumi actually invoked
     // DisposeAsync() — the reap step that was missing when sessions leaked.
     private static CopilotSession CreateDetachedSession(string sessionId)
     {
@@ -4166,6 +4106,12 @@ public sealed class ChatViewModelLeakTests
         => (int)typeof(CopilotSession)
             .GetField("_isDisposed", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(session)! != 0;
+
+    private static Dictionary<Guid, IAgentSession> PendingResumes(ChatViewModel vm) =>
+        GetField<Dictionary<Guid, IAgentSession>>(vm, "_sessionsPendingResume");
+
+    private static Dictionary<IAgentSession, McpProxySessionLease> ProxyLeases(ChatViewModel vm) =>
+        GetField<Dictionary<IAgentSession, McpProxySessionLease>>(vm, "_mcpProxyLeasesBySession");
 
     private static void SetPrivateField(object instance, string name, object? value)
         => instance.GetType()

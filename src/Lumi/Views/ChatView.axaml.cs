@@ -24,6 +24,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -154,6 +155,9 @@ public partial class ChatView : UserControl
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);
+        DataTemplates.AddRange(new WorkCardTemplates());
+        DataTemplates.AddRange(new MessageTemplates());
+        DataTemplates.AddRange(new CompanionTemplates());
 
         _chatShell = this.FindControl<StrataChatShell>("ChatShell");
         ApplyShellChrome();
@@ -168,30 +172,14 @@ public partial class ChatView : UserControl
             _transcript.SizeChanged += (_, e) =>
             {
                 if (e.PreviousSize.Height <= 0 && e.NewSize.Height > 0) OnMessageJumpRequested();
+                // Beside an open Workspace page a question can't have the room it takes elsewhere.
+                _transcript.Classes.Set("narrow", e.NewSize.Width < 440);
             };
         _loadingOverlay = this.FindControl<Panel>("LoadingOverlay");
-        _sideChatHost = this.FindControl<ContentControl>("SideChatHost");
+        _sideChatHost = this.GetControl<SideChatHost>("SideChatHost");
+        _sideChatHost.ReturnFocus = FocusComposer;
         ApplyAgentAutomationLandmarks();
 
-        // Follow-up chips rise in one after another when a reply's suggestions arrive. The motion runs on
-        // the render thread, so it still plays while opening a chat keeps the UI thread busy. Suggestions
-        // are applied one at a time, so it starts once the set is complete, still before the next frame.
-        var suggestionRow = this.FindControl<Panel>("SuggestionChipsRow");
-        if (suggestionRow is not null)
-        {
-            suggestionRow.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == IsVisibleProperty && suggestionRow.IsVisible
-                    && _subscribedVm?.AreAnimationsEnabled != false)
-                {
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (suggestionRow.IsVisible)
-                            PlayFollowUpEntrance(suggestionRow);
-                    }, DispatcherPriority.Normal);
-                }
-            };
-        }
 
         // Keep the shell spacer height in sync with the real composer container
         var composerContainer = this.FindControl<StackPanel>("ComposerContainer");
@@ -205,6 +193,7 @@ public partial class ChatView : UserControl
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, OnDragLeave);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        AddHandler(Button.ClickEvent, OnTranscriptClick);
         AddHandler(StrataFileAttachment.OpenRequestedEvent, OnFileAttachmentOpenRequested);
         AddHandler(StrataFileAttachment.PreviewRequestedEvent, OnFileAttachmentPreviewRequested);
         AddHandler(StrataChatMessage.CopyRequestedEvent, OnCopyMessageRequested);
@@ -218,50 +207,15 @@ public partial class ChatView : UserControl
         AddHandler(StrataActionReceipt.SourceRequestedEvent, OnInteractionSourceRequested);
         AddHandler(KeyDownEvent, OnLinkedChatKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, OnChatReadingKeyDown, RoutingStrategies.Tunnel);
-        AddHandler(KeyDownEvent, OnCommentEditorKeyDown, RoutingStrategies.Tunnel);
-        AddHandler(LostFocusEvent, OnCommentEditorLostFocus);
         AddHandler(KeyDownEvent, OnTranscriptScrollKeyDown, RoutingStrategies.Bubble);
-        AddHandler(KeyDownEvent, OnComposerReplyKeyDown, RoutingStrategies.Bubble);
-        InitializeQueuedSends();
+        var composer = this.FindControl<StrataChatComposer>("Composer")!;
+        this.FindControl<QueuedSendsPanel>("QueuedSendsPanel")!.Serve(composer);
+        this.FindControl<FollowUpRow>("FollowUps")!.Serve(composer);
 
-        // The pending-reply card rises into the composer like the other composer chrome, and so do comments.
-        foreach (var name in new[] { "ComposerReplyCard", "ComposerCommentsCard" })
-        {
-            if (this.FindControl<Border>(name) is not { } card)
-                continue;
-            card.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == IsVisibleProperty && card.IsVisible
-                    && _subscribedVm?.AreAnimationsEnabled != false)
-                    SlideFadeEntrance.Play(card, offsetY: 6);
-            };
-        }
+        // The paused bar rises when a chat pauses or a paused chat opens. It moves on the render thread, as
+        // opening a chat keeps the UI thread busy.
+        UIMotion.RiseIn(this.FindControl<Border>("ChatPauseStatusPanel")!, isComposited: true);
 
-        // So does the paused bar, when a chat pauses or a paused chat opens. It moves on the render thread,
-        // as opening a chat keeps the UI thread busy.
-        var pauseBar = this.FindControl<Border>("ChatPauseStatusPanel");
-        if (pauseBar is not null)
-        {
-            pauseBar.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == IsVisibleProperty && pauseBar.IsVisible
-                    && _subscribedVm?.AreAnimationsEnabled != false)
-                    SlideFadeEntrance.PlayComposited(pauseBar, offsetY: 6);
-            };
-        }
-
-        // Voice typing's cards rise into the composer as they take over from one another.
-        foreach (var name in new[] { "VoiceSetupCard", "VoiceDownloadCard", "VoiceProblemCard" })
-        {
-            if (this.FindControl<Border>(name) is not { } voiceCard)
-                continue;
-            voiceCard.PropertyChanged += (_, e) =>
-            {
-                if (e.Property == IsVisibleProperty && voiceCard.IsVisible
-                    && _subscribedVm?.AreAnimationsEnabled != false)
-                    SlideFadeEntrance.Play(voiceCard, offsetY: 6);
-            };
-        }
 
         // ── Search bar controls ──
         _searchBar = this.FindControl<Border>("SearchBar");
@@ -282,24 +236,11 @@ public partial class ChatView : UserControl
         if (searchNextBtn is not null) searchNextBtn.Click += (_, _) => NavigateSearchMatch(1);
         if (searchCloseBtn is not null) searchCloseBtn.Click += (_, _) => CloseSearch();
 
-        InitializeLaunchpad();
     }
 
     private void ApplyShellChrome()
     {
         _chatShell?.Classes.Set("flat-window", !UseShellChrome);
-    }
-
-    private static void PlayFollowUpEntrance(Panel row)
-    {
-        var delay = TimeSpan.Zero;
-        foreach (var chip in row.Children)
-        {
-            if (!chip.IsVisible)
-                continue;
-            SlideFadeEntrance.PlayComposited(chip, offsetY: 8, TimeSpan.FromMilliseconds(280), delay);
-            delay += TimeSpan.FromMilliseconds(60);
-        }
     }
 
     private void ApplyAgentAutomationLandmarks()
@@ -358,8 +299,7 @@ public partial class ChatView : UserControl
             vm.ComposerFillInRequested += OnComposerFillInRequested;
             vm.WorkspaceJumpToTurnRequested += OnWorkspaceJumpToTurnRequested;
             vm.ReplySourceJumpRequested += OnReplySourceJumpRequested;
-            vm.CommentEditStarted += OnCommentEditStarted;
-            vm.MessageJumpRequested += OnMessageJumpRequested;
+                vm.MessageJumpRequested += OnMessageJumpRequested;
             vm.SubagentRunShowRequested += OnSubagentRunShowRequested;
             Dispatcher.UIThread.Post(EnsureTranscriptScrollViewer, DispatcherPriority.Loaded);
             Dispatcher.UIThread.Post(OnMessageJumpRequested, DispatcherPriority.Loaded);
@@ -408,18 +348,6 @@ public partial class ChatView : UserControl
 
     private void FocusComposerAtEnd() => _composer?.FocusInputAtEnd();
 
-    private void OnSuggestionRightTapped(object? sender, TappedEventArgs e)
-    {
-        if (sender is not Button { CommandParameter: string suggestion }
-            || string.IsNullOrWhiteSpace(suggestion)
-            || DataContext is not ChatViewModel vm)
-            return;
-
-        vm.PromptText = suggestion;
-        FocusComposerAtEnd();
-        e.Handled = true;
-    }
-
     /// <summary>An agent's run opening in the Workspace takes over from the transient activity list.</summary>
     private void OnSubagentRunShowRequested() => HideRunningCard();
 
@@ -427,7 +355,7 @@ public partial class ChatView : UserControl
     {
         DeactivateLaunchpad();
         HideRunningCard();
-        CloseSideChat();
+        _sideChatHost?.CloseSideChat();
         if (_subscribedVm is null) return;
         _subscribedVm.StopVoiceIfRecording();
         _subscribedVm.ScrollToEndRequested -= OnScrollToEndRequested;
@@ -447,7 +375,6 @@ public partial class ChatView : UserControl
         _subscribedVm.ComposerFillInRequested -= OnComposerFillInRequested;
         _subscribedVm.WorkspaceJumpToTurnRequested -= OnWorkspaceJumpToTurnRequested;
         _subscribedVm.ReplySourceJumpRequested -= OnReplySourceJumpRequested;
-        _subscribedVm.CommentEditStarted -= OnCommentEditStarted;
         _subscribedVm.MessageJumpRequested -= OnMessageJumpRequested;
         _subscribedVm.SubagentRunShowRequested -= OnSubagentRunShowRequested;
         _realizingTranscript = false;
@@ -486,8 +413,18 @@ public partial class ChatView : UserControl
 
     private void OnScrollToEndRequested() => _chatShell?.NotifyTranscriptContentChanged();
 
+    private void OnPauseBarSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (sender is Control bar)
+            bar.Classes.Set("narrow", e.NewSize.Width < 430);
+    }
+
     // Expanding from a search jump must not cancel the jump as a reader's click would.
-    private void OnJobWakeHeaderClick(object? sender, RoutedEventArgs e) => _chatShell?.PreserveViewport();
+    private void OnTranscriptClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { Name: "JobWakeHeader" })
+            _chatShell?.PreserveViewport();
+    }
 
     private void OnChatReadingKeyDown(object? sender, KeyEventArgs e)
     {
@@ -649,7 +586,7 @@ public partial class ChatView : UserControl
             if (chatReferenceChanged)
             {
                 HideRunningCard();
-                CloseSideChat();
+                _sideChatHost?.CloseSideChat();
                 ResetSearchState();
                 StopFlash();
                 ResetUserMessageNavigation();
@@ -1021,41 +958,10 @@ public partial class ChatView : UserControl
 
     private static async Task<bool> TryPasteClipboardFilesAsync(ChatViewModel vm, IAsyncDataTransfer dataTransfer)
     {
-        var files = await dataTransfer.TryGetFilesAsync();
-        if (files is null || files.Length == 0)
-            return false;
-
-        var added = false;
-        var virtualFiles = new List<IStorageFile>();
-        foreach (var file in files)
-        {
-            var path = file.TryGetLocalPath();
-            if (!string.IsNullOrWhiteSpace(path) && (File.Exists(path) || Directory.Exists(path)))
-            {
-                vm.AddAttachment(path);
-                added = true;
-            }
-            else if (file is IStorageFile storageFile)
-            {
-                virtualFiles.Add(storageFile);
-            }
-            else
-            {
-                file.Dispose();
-            }
-        }
-
-        if (virtualFiles.Count > 0)
-        {
-            var materialized = await DroppedFileMaterializer.MaterializeStorageFilesAsync(virtualFiles);
-            foreach (var path in materialized)
-            {
-                vm.AddAttachment(path);
-                added = true;
-            }
-        }
-
-        return added;
+        var paths = await DroppedFileMaterializer.CollectPasteAsync(dataTransfer);
+        foreach (var path in paths)
+            vm.AddAttachment(path);
+        return paths.Count > 0;
     }
 
     // ── Copy to clipboard (ViewModel raises event, View handles clipboard API) ──
@@ -1206,66 +1112,6 @@ public partial class ChatView : UserControl
         if (e.Source is StrataChatMessage { DataContext: AssistantMessageItem assistant }
             && DataContext is ChatViewModel vm)
             vm.ApplyCommentRequest(assistant.MessageId, assistant.Author, e.Text, e.Comment, e.Highlight, e.IsRemoval);
-    }
-
-    /// <summary>Puts the caret in a comment the composer's card opened for editing.</summary>
-    private void OnCommentEditStarted(PendingCommentItem item)
-        => Dispatcher.UIThread.Post(() =>
-        {
-            var editor = this.FindControl<ItemsControl>("ComposerCommentList")?
-                .GetVisualDescendants()
-                .OfType<TextBox>()
-                .FirstOrDefault(box => ReferenceEquals(box.DataContext, item) && box.Classes.Contains("composer-comment-editor"));
-            if (editor is null)
-                return;
-            editor.Focus();
-            editor.CaretIndex = editor.Text?.Length ?? 0;
-        }, DispatcherPriority.Loaded);
-
-    /// <summary>In a comment being edited, Enter saves it and Esc leaves it as it was; Shift+Enter starts a new line.</summary>
-    private void OnCommentEditorKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Source is not TextBox { DataContext: PendingCommentItem item } box
-            || !box.Classes.Contains("composer-comment-editor"))
-            return;
-
-        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
-        {
-            e.Handled = true;
-            item.CancelEditCommand.Execute(null);
-            FocusComposer();
-        }
-        else if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
-        {
-            e.Handled = true;
-            item.SaveCommand.Execute(null);
-            FocusComposer();
-        }
-    }
-
-    /// <summary>Clicking away from a comment being edited keeps what was written.</summary>
-    private void OnCommentEditorLostFocus(object? sender, RoutedEventArgs e)
-    {
-        if (e.Source is TextBox { DataContext: PendingCommentItem { IsEditing: true } item } box
-            && box.Classes.Contains("composer-comment-editor"))
-            item.SaveCommand.Execute(null);
-    }
-
-    /// <summary>Esc in the composer drops a pending reply (after autocomplete and edit mode had their turn).</summary>
-    private void OnComposerReplyKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Escape
-            || e.KeyModifiers != KeyModifiers.None
-            || _subscribedVm is not { HasPendingReply: true, IsEditingMessage: false } vm
-            || _composer is null
-            || e.Source is not Visual source
-            || !(ReferenceEquals(source, _composer) || _composer.IsVisualAncestorOf(source)))
-        {
-            return;
-        }
-
-        e.Handled = true;
-        vm.CancelReplyCommand.Execute(null);
     }
 
     /// <summary>

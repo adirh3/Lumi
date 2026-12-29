@@ -1,0 +1,178 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Sizes of what Lumi draws itself, the same at every density. Both apps merge them after the theme's, and the
+       phone's Density.Touch restates them for a finger. -->
+
+  <x:Double x:Key="SideChat.ActionWidth">30</x:Double>
+  <x:Double x:Key="SideChat.ActionHeight">28</x:Double>
+  <x:Double x:Key="SideChat.QuoteActionSize">28</x:Double>
+  <x:Double x:Key="SideChat.RestoreHeight">0</x:Double>
+  <x:Double x:Key="SideChat.BodySize">14</x:Double>
+
+  <x:Double x:Key="Size.MessageSender">0</x:Double>
+  <x:Double x:Key="Font.SizeMessageSender">13</x:Double>
+  <x:Double x:Key="Font.SizeMessageSenderCaption">11.5</x:Double>
+
+  <!-- ── Over the list of chats ──
+       What waits, summed up; My Lumi's row (its face, its name, when it wrote and what), or the invitation to it. -->
+  <x:Double x:Key="Font.SizeInbox">12</x:Double>
+  <x:Double x:Key="Size.InboxActivity">17</x:Double>
+  <x:Double x:Key="Size.InboxBell">19</x:Double>
+  <x:Double x:Key="Size.CompanionRow">60</x:Double>
+  <x:Double x:Key="Size.CompanionFace">40</x:Double>
+  <CornerRadius x:Key="Radius.CompanionRow">14</CornerRadius>
+  <x:Double x:Key="Font.SizeCompanionName">15</x:Double>
+  <x:Double x:Key="Font.SizeCompanionTime">11</x:Double>
+  <x:Double x:Key="Font.SizeCompanionPreview">12.5</x:Double>
+  <x:Double x:Key="Size.CompanionInviteFace">34</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteTitle">13.5</x:Double>
+  <x:Double x:Key="Font.SizeCompanionInviteText">12</x:Double>
+  <Thickness x:Key="Padding.CompanionInvite">10,10,30,10</Thickness>
+  <x:Double x:Key="Size.CompanionInviteClose">22</x:Double>
+  <x:Double x:Key="Size.CompanionInviteCloseGlyph">8</x:Double>
+  <Thickness x:Key="Margin.CompanionInviteClose">-26,5,4,0</Thickness>
+
+  <!-- ── The list ──
+       A heading, a chat, a sub-chat under it, the column at a row's end that holds its state, and a parent's pill,
+       which counts its sub-chats. -->
+  <x:Double x:Key="Font.SizeChatGroup">12</x:Double>
+  <Thickness x:Key="Margin.ChatGroup">10,14,10,4</Thickness>
+  <Thickness x:Key="Margin.ChatGroups">8,0</Thickness>
+  <Thickness x:Key="Margin.ChatRow">0,1</Thickness>
+  <Thickness x:Key="Padding.ChatRow">10,6,10,7</Thickness>
+  <x:Double x:Key="Size.ChatRow">0</x:Double>
+  <CornerRadius x:Key="Radius.ChatRow">10</CornerRadius>
+  <Thickness x:Key="Margin.ChatRowSub">22,1,0,1</Thickness>
+  <x:Double x:Key="Font.SizeChatRow">14</x:Double>
+  <x:Double x:Key="Font.SizeChatRowSub">12.5</x:Double>
+  <x:Double x:Key="Size.ChatState">12</x:Double>
+  <Thickness x:Key="Margin.ChatState">10,0,0,0</Thickness>
+  <x:Double x:Key="Size.ChatStateGlyph">14</x:Double>
+  <x:Double x:Key="Size.ChatRowPin">12</x:Double>
+  <x:Double x:Key="Font.SizeSubChatPill">11</x:Double>
+  <x:Double x:Key="Size.SubChatPill">20</x:Double>
+  <x:Double x:Key="Size.SubChatPillGlyph">10</x:Double>
+  <x:Double x:Key="Size.SubChatPillChevron">8</x:Double>
+
+  <!-- ── A chat's header ──
+       The words on its pills, and an agent's face there. -->
+  <x:Double x:Key="Font.SizeHeaderPill">12.5</x:Double>
+  <x:Double x:Key="Size.HeaderFace">22</x:Double>
+  <x:Double x:Key="Font.SizeHeaderFace">9.5</x:Double>
+
+  <!-- ── What a chat's header opens ──
+       The cards of its context window and of what runs: a heading with its tile, chips, a figure, and rows. -->
+  <x:Double x:Key="Font.SizeCardTitle">14.5</x:Double>
+  <x:Double x:Key="Font.SizeCardRow">13</x:Double>
+  <x:Double x:Key="Font.SizeCardDetail">11.5</x:Double>
+  <x:Double x:Key="Font.SizeCardChip">12</x:Double>
+  <x:Double x:Key="Font.SizeCardFigure">26</x:Double>
+  <x:Double x:Key="Font.SizeCardShare">15</x:Double>
+  <x:Double x:Key="Font.SizeCardLabel">11</x:Double>
+  <x:Double x:Key="Font.SizeCardSmall">10</x:Double>
+  <x:Double x:Key="Font.SizeCardOutput">10.5</x:Double>
+  <x:Double x:Key="Font.LineHeightCardOutput">15</x:Double>
+  <x:Double x:Key="Size.CardChip">24</x:Double>
+  <CornerRadius x:Key="Radius.CardChip">12</CornerRadius>
+  <x:Double x:Key="Size.CardButton">28</x:Double>
+  <x:Double x:Key="Size.CardRow">34</x:Double>
+  <x:Double x:Key="Size.RunningListHeight">380</x:Double>
+
+  <!-- ── What narrows the list ──
+       The filter's search, then projects, tags and states as pills. -->
+  <x:Double x:Key="Font.SizeFilterSearch">14</x:Double>
+  <x:Double x:Key="Size.FilterSearch">44</x:Double>
+  <x:Double x:Key="Font.SizeFilterHeading">12</x:Double>
+  <x:Double x:Key="Size.FilterHeading">28</x:Double>
+  <x:Double x:Key="Font.SizeFilterAction">11.5</x:Double>
+  <x:Double x:Key="Size.FilterAction">28</x:Double>
+  <x:Double x:Key="Font.SizeFilterChoice">12.5</x:Double>
+  <x:Double x:Key="Font.LineHeightFilterChoice">15</x:Double>
+  <x:Double x:Key="Font.SizeFilterCount">11.5</x:Double>
+  <x:Double x:Key="Font.SizeFilterUnread">11</x:Double>
+  <x:Double x:Key="Size.FilterProject">40</x:Double>
+  <x:Double x:Key="Size.FilterProjects">192</x:Double>
+  <x:Double x:Key="Size.FilterFolder">13</x:Double>
+  <x:Double x:Key="Size.FilterState">34</x:Double>
+  <x:Double x:Key="Size.FilterGlyph">16</x:Double>
+  <x:Double x:Key="Size.FilterTag">31</x:Double>
+  <x:Double x:Key="Size.FilterTagWidth">188</x:Double>
+  <Thickness x:Key="Margin.FilterTag">0,0,5,4</Thickness>
+  <x:Double x:Key="Size.FilterTags">70</x:Double>
+
+  <!-- ── What waits ──
+       The bell's card. Its rows are worded like a chat's header cards. -->
+  <Thickness x:Key="Margin.InboxHeader">8,0,0,5</Thickness>
+  <x:Double x:Key="Font.SizeInboxTitle">14</x:Double>
+  <x:Double x:Key="Font.SizeInboxAction">12</x:Double>
+  <x:Double x:Key="Size.InboxAction">0</x:Double>
+  <Thickness x:Key="Padding.InboxRow">10,6</Thickness>
+  <CornerRadius x:Key="Radius.InboxRow">9</CornerRadius>
+  <x:Double x:Key="Font.LineHeightInboxRow">18</x:Double>
+  <x:Double x:Key="Font.LineHeightInboxDetail">15</x:Double>
+  <x:Double x:Key="Size.InboxTime">62</x:Double>
+  <x:Double x:Key="Size.InboxListHeight">390</x:Double>
+
+  <!-- ── A page beside a chat ──
+       Its header, and the list of a checkout's Git changes: what changed where, a filter, and the tree's rows. -->
+  <x:Double x:Key="Size.WorkspaceHeader">36</x:Double>
+  <Thickness x:Key="Margin.WorkspaceHeader">10,10,8,9</Thickness>
+  <x:Double x:Key="Size.WorkspaceAction">28</x:Double>
+  <Thickness x:Key="Margin.WorkspaceBack">0,0,4,0</Thickness>
+  <x:Double x:Key="Size.WorkspaceGlyph">16</x:Double>
+  <x:Double x:Key="Size.WorkspaceTile">26</x:Double>
+  <x:Double x:Key="Size.WorkspaceFileIcon">18</x:Double>
+  <CornerRadius x:Key="Radius.WorkspaceTile">8</CornerRadius>
+  <x:Double x:Key="Font.SizeWorkspaceTitle">13</x:Double>
+  <x:Double x:Key="Font.SizeWorkspaceSubtitle">11</x:Double>
+  <x:Double x:Key="Font.SizeGitRow">12</x:Double>
+  <x:Double x:Key="Size.GitRow">26</x:Double>
+  <x:Double x:Key="Size.GitSource">30</x:Double>
+  <x:Double x:Key="Size.GitChevron">9</x:Double>
+  <x:Double x:Key="Size.GitFolder">12</x:Double>
+  <x:Double x:Key="Size.GitSourceGlyph">13</x:Double>
+  <x:Double x:Key="Size.GitBadge">18</x:Double>
+  <x:Double x:Key="Size.GitChip">22</x:Double>
+  <Thickness x:Key="Margin.GitChip">0,0,5,5</Thickness>
+  <x:Double x:Key="Size.GitFilter">28</x:Double>
+  <x:Double x:Key="Size.GitClear">18</x:Double>
+  <x:Double x:Key="Size.GitTool">28</x:Double>
+
+  <!-- ── The bars on a composer ──
+       What waits to be sent, a chat that is held, and a model on its way in: their words, glyphs and buttons. -->
+  <x:Double x:Key="Font.SizeBarTitle">13</x:Double>
+  <x:Double x:Key="Font.SizeBarNotice">12.5</x:Double>
+  <x:Double x:Key="Font.SizeBarLabel">12</x:Double>
+  <x:Double x:Key="Font.SizeBarDetail">11.5</x:Double>
+  <x:Double x:Key="Font.LineHeightBarDetail">16</x:Double>
+  <x:Double x:Key="Font.SizeBarSmall">11</x:Double>
+  <x:Double x:Key="Font.SizeBarCount">10.5</x:Double>
+  <x:Double x:Key="Size.BarGlyph">13</x:Double>
+  <x:Double x:Key="Size.BarCount">17</x:Double>
+  <x:Double x:Key="Size.BarPosition">20</x:Double>
+  <x:Double x:Key="Size.BarAction">30</x:Double>
+  <x:Double x:Key="Size.BarIconAction">26</x:Double>
+  <x:Double x:Key="Size.BarActionGlyph">15</x:Double>
+  <x:Double x:Key="Size.BarQueueHeight">176</x:Double>
+  <!-- The rim of a paused chat's mark breathes. -->
+  <x:Boolean x:Key="Motion.PausedMark">True</x:Boolean>
+
+  <!-- ── What waits for approval ──
+       An approval card's answers, the note a refusal can carry, and what it says in small print. -->
+  <x:Double x:Key="Font.SizeApprovalDetail">12</x:Double>
+  <x:Double x:Key="Font.SizeApprovalHint">11.5</x:Double>
+  <x:Double x:Key="Font.SizeApprovalNote">13</x:Double>
+  <x:Double x:Key="Size.ApprovalNote">34</x:Double>
+  <x:Double x:Key="Size.ApprovalAnswer">0</x:Double>
+  <Thickness x:Key="Padding.ApprovalAnswer">12,6</Thickness>
+  <Thickness x:Key="Padding.ApprovalAllow">14,6</Thickness>
+  <CornerRadius x:Key="Radius.ApprovalAnswer">10</CornerRadius>
+  <x:Double x:Key="Size.ApprovalExplain">32</x:Double>
+  <x:Double x:Key="Size.ApprovalExplainHeight">30</x:Double>
+  <x:Double x:Key="Size.ApprovalExplainGlyph">14</x:Double>
+
+  <!-- ── A tool on the composer ──
+       Pause, beside Stop: its target and what sets it off from there. -->
+  <x:Double x:Key="Size.ComposerPause">34</x:Double>
+  <Thickness x:Key="Margin.ComposerPause">0,0,6,0</Thickness>
+</ResourceDictionary>

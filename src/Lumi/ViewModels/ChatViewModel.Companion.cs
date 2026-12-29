@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,6 +12,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.MyLumi;
+using Lumi.UI;
 using Microsoft.Extensions.AI;
 using StrataTheme.Controls;
 
@@ -23,8 +25,10 @@ namespace Lumi.ViewModels;
 /// the user does to its bubbles (react, reply, edit, copy), and what it looks like it is doing — online,
 /// typing, checking something.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : ICompanionEdit
 {
+    ICommand ICompanionEdit.CancelCompanionEditCommand => CancelCompanionEditCommand;
+
     // The user's reactions to Lumi's messages, told to it with their next message, by chat. Shared by every
     // surface (and the phone), since the next message may be sent from any of them. UI thread only.
     private static readonly Dictionary<Guid, List<string>> CompanionNotes = new();
@@ -410,6 +414,22 @@ public partial class ChatViewModel
         return string.Join("\n", notes);
     }
 
+    // How much of its chat the companion takes to another agent, and how far back to look for that among its work.
+    private const int CompanionHandoverMessages = 40;
+    private const int CompanionHandoverRows = 200;
+
+    /// <summary>
+    /// Only the latest visible bubbles go to another agent, never the work behind them or hidden cues.
+    /// </summary>
+    private async Task<List<ChatMessage>> ReadCompanionHandoverAsync(Chat chat, List<ChatMessage> tailContext, CancellationToken ct)
+    {
+        var recent = await _dataStore.ReadRecentChatMessagesAsync(chat, chat.Messages.Count + CompanionHandoverRows, cancellationToken: ct);
+        return [.. recent.Except(chat.Messages).Concat(tailContext)
+            .Select(static message => (Message: message, Text: CompanionText.ShownText(message))).Where(static shown => shown.Text is not null)
+            .TakeLast(CompanionHandoverMessages)
+            .Select(static shown => shown.Message.Role == "tool" ? new ChatMessage { Role = "assistant", Content = shown.Text! } : shown.Message)];
+    }
+
     // How often, at most, the companion hears what has been happening across Lumi, and how many chats it hears of.
     private static readonly TimeSpan CompanionDigestInterval = TimeSpan.FromMinutes(20);
     private const int CompanionDigestChats = 10;
@@ -438,6 +458,7 @@ public partial class ChatViewModel
         var projects = _dataStore.Data.Projects.ToDictionary(project => project.Id, project => project.Name);
         var recent = _dataStore.Data.Chats.ToArray()
             .Where(other => !other.IsCompanion
+                            && ChatStrategies.IsPersonal(_dataStore, other)
                             && other.UpdatedAt > since
                             && (other.MessageCount > 0 || other.Messages.Count > 0))
             .OrderByDescending(other => other.UpdatedAt)

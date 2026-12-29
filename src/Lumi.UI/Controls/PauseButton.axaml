@@ -1,0 +1,15 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.PauseButton"
+        x:DataType="ui:IContinuation"
+        Classes="composer-tool composer-pause"
+        IsVisible="{Binding CanPauseChat}"
+        Command="{Binding PauseChatCommand}"
+        ToolTip.Tip="{ui:Str Chat_PauseTooltip}"
+        AutomationProperties.Name="{ui:Str Chat_Pause}"
+        AutomationProperties.HelpText="{ui:Str Chat_PauseTooltip}"
+        Focusable="True">
+  <sc:StrataLineIcon Width="18" Height="18" StrokeThickness="2.2" Data="{x:Static sc:StrataIcons.Pause}" />
+</Button>

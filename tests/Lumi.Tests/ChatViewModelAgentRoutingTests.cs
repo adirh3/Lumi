@@ -448,17 +448,9 @@ public sealed class ChatViewModelAgentRoutingTests
         GetPrivateField<HashSet<Guid>>(
             harness.ViewModel,
             "_pendingSessionReconfigurations").Add(currentChat.Id);
-        var session = CreateDetachedSession(currentChat.CopilotSessionId!);
+        TestCopilot.CacheSession(harness.ViewModel, currentChat.Id, CreateDetachedSession(currentChat.CopilotSessionId!));
 
-        var method = typeof(ChatViewModel).GetMethod(
-            "IsCachedSessionReadyForUse",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        var consistent = Assert.IsType<bool>(method!.Invoke(
-            harness.ViewModel,
-            [currentChat.Id]));
-
-        Assert.False(consistent);
+        Assert.False(harness.ViewModel.IsCachedSessionReadyForUse(currentChat.Id));
     }
 
     [Fact]
@@ -1077,7 +1069,7 @@ public sealed class ChatViewModelAgentRoutingTests
             ],
             isComplete: true);
 
-        var config = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, snapshot));
+        var config = Assert.Single(harness.ViewModel.BuildCustomAgents(snapshot));
 
         Assert.Equal("Auditor", config.Name);
         Assert.Equal(["read_file", "grep"], config.Tools);
@@ -1106,13 +1098,13 @@ public sealed class ChatViewModelAgentRoutingTests
             ],
             isComplete: true);
 
-        var asPersona = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, snapshot, "Auditor"));
+        var asPersona = Assert.Single(harness.ViewModel.BuildCustomAgents(snapshot, "Auditor"));
         Assert.Null(asPersona.Tools);
         Assert.Null(asPersona.Model);
         Assert.Equal("You audit code.", asPersona.Prompt);
 
         // The same agent keeps its authored restrictions when it is only a delegation target.
-        var asSubagent = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, snapshot, "Someone Else"));
+        var asSubagent = Assert.Single(harness.ViewModel.BuildCustomAgents(snapshot, "Someone Else"));
         Assert.Equal(["read_file"], asSubagent.Tools);
         Assert.Equal("claude-opus-5", asSubagent.Model);
     }
@@ -1138,7 +1130,7 @@ public sealed class ChatViewModelAgentRoutingTests
             ],
             isComplete: true);
 
-        var config = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, snapshot));
+        var config = Assert.Single(harness.ViewModel.BuildCustomAgents(snapshot));
 
         Assert.NotNull(config.Tools);
         Assert.Empty(config.Tools!);
@@ -1162,7 +1154,7 @@ public sealed class ChatViewModelAgentRoutingTests
             ],
             isComplete: true);
 
-        var config = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, snapshot));
+        var config = Assert.Single(harness.ViewModel.BuildCustomAgents(snapshot));
 
         Assert.Null(config.Tools);
         Assert.Null(config.Model);
@@ -1178,7 +1170,7 @@ public sealed class ChatViewModelAgentRoutingTests
         };
         using var harness = CreateHarness(new AppData { Agents = [agent] });
 
-        var config = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel));
+        var config = Assert.Single(harness.ViewModel.BuildCustomAgents());
 
         Assert.Null(config.Tools);
     }
@@ -1190,9 +1182,9 @@ public sealed class ChatViewModelAgentRoutingTests
         var agent = new LumiAgent { Name = "Coding Lumi", SkillIds = [skill.Id] };
         using var harness = CreateHarness(new AppData { Skills = [skill], Agents = [agent] });
 
-        var delegated = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel));
+        var delegated = Assert.Single(harness.ViewModel.BuildCustomAgents());
         Assert.Equal(["code-helper"], delegated.Skills);
-        var active = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, activeAgentName: agent.Name));
+        var active = Assert.Single(harness.ViewModel.BuildCustomAgents(activeAgentName: agent.Name));
         Assert.Null(active.Skills);
     }
 
@@ -1211,7 +1203,7 @@ public sealed class ChatViewModelAgentRoutingTests
         };
         var data = new AppData { Skills = [skill], Agents = [agent] };
         using var harness = CreateHarness(data);
-        var agents = InvokeBuildCustomAgents(harness.ViewModel, activeAgentName: agent.Name);
+        var agents = harness.ViewModel.BuildCustomAgents(activeAgentName: agent.Name);
         var prompt = SystemPromptBuilder.Build(
             data.Settings, agent, project: null, allSkills: data.Skills,
             activeSkills: [skill], memories: []);
@@ -1248,7 +1240,7 @@ public sealed class ChatViewModelAgentRoutingTests
             },
         ], isComplete: true);
 
-        var delegated = Assert.Single(InvokeBuildCustomAgents(harness.ViewModel, snapshot));
+        var delegated = Assert.Single(harness.ViewModel.BuildCustomAgents(snapshot));
         Assert.Equal([$"code-helper-{skill.Id:N}"], delegated.Skills);
     }
 
@@ -1407,20 +1399,6 @@ public sealed class ChatViewModelAgentRoutingTests
             DefaultReasoningEffort = efforts.Length > 0 ? "high" : null
         };
 
-    private static List<CustomAgentConfig> InvokeBuildCustomAgents(
-        ChatViewModel viewModel,
-        CapabilitySnapshot? capabilities = null,
-        string? activeAgentName = null)
-    {
-        var method = typeof(ChatViewModel).GetMethod(
-            "BuildCustomAgents",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-
-        Assert.NotNull(method);
-        return Assert.IsType<List<CustomAgentConfig>>(
-            method!.Invoke(viewModel, [capabilities, activeAgentName]));
-    }
-
     internal static List<AIFunction> InvokeBuildCustomTools(
         ChatViewModel viewModel, LumiAgent? agent = null, LumiSkillProvider? skillProvider = null, Guid? chatId = null)
     {
@@ -1461,7 +1439,7 @@ public sealed class ChatViewModelAgentRoutingTests
             "SendMessageCore",
             BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(method);
-        var result = method!.Invoke(viewModel, [prompt, consumeComposerPrompt, null, false]);
+        var result = method!.Invoke(viewModel, [prompt, consumeComposerPrompt, null, false, null]);
         await Assert.IsAssignableFrom<Task>(result);
     }
 

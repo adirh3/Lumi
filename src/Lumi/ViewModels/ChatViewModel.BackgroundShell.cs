@@ -10,6 +10,7 @@ using Microsoft.Copilot.Rpc;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -61,13 +62,13 @@ public partial class ChatViewModel
                 item.Run = _transcriptBuilder.FindSubagentRun(item.ToolCallId);
         }
 
-        var kept = CurrentChat is { } chat && _runtimeStates.TryGetValue(chat.Id, out var runtime)
-            ? runtime.KeptDetachedShellIds
-            : null;
+        string[] refusedToStop = CurrentChat is { } chat && _runtimeStates.TryGetValue(chat.Id, out var runtime)
+            ? [.. runtime.KeptDetachedShellIds.Except(CachedSession(chat.Id)?.KeptCommandIds ?? [])]
+            : [];
         BackgroundActivityNotice = RunningSessionActivities.Count == 0
             ? Loc.Get("Chat_BackgroundActivityEmpty")
             // Says why a command is still listed after Stop.
-            : kept is { Count: > 0 } && RunningSessionActivities.Any(item => kept.Contains(item.Id))
+            : RunningSessionActivities.Any(item => refusedToStop.Contains(item.Id))
                 ? Loc.Chat_BackgroundCommandsKept
                 : null;
     }
@@ -177,19 +178,18 @@ public partial class ChatViewModel
 
     /// <summary>Cancels the session's running tasks and returns the detached commands Copilot kept running.</summary>
     private static async Task<IReadOnlyList<TaskInfoShell>> StopRemainingSessionTasksAsync(
-        CopilotSession session, ChatRuntimeState runtime, bool confirmStopped = false)
+        IAgentSession session, ChatRuntimeState runtime, bool confirmStopped = false)
     {
         // session.abort stops the agent loop, but doesn't stop running shells.
         var kept = new List<TaskInfoShell>();
-        var tasks = await CopilotSessionTasks.ListAsync(session);
+        var tasks = await session.ListTasksAsync();
         foreach (var id in tasks.Select(GetRunningTaskId).OfType<string>())
         {
             MarkSessionBackgroundActive(runtime);
-            var result = await session.Rpc.Tasks.CancelAsync(id);
-            if (!result.Cancelled)
+            if (!await session.CancelTaskAsync(id))
             {
                 // A task can finish between listing it and cancellation.
-                var remaining = (await CopilotSessionTasks.ListAsync(session))
+                var remaining = (await session.ListTasksAsync())
                     .FirstOrDefault(task => GetRunningTaskId(task) == id);
                 // Once Copilot has aborted a running turn, it refuses to cancel a detached shell. That
                 // process runs on its own by design, so it keeps running instead of failing the stop.
@@ -203,7 +203,7 @@ public partial class ChatViewModel
         if (confirmStopped)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while ((await CopilotSessionTasks.ListAsync(session, timeout.Token))
+            while ((await session.ListTasksAsync(timeout.Token))
                    .Any(task => GetRunningTaskId(task) is { } id && kept.All(shell => shell.Id != id)))
                 await Task.Delay(100, timeout.Token);
         }
@@ -224,7 +224,7 @@ public partial class ChatViewModel
     /// still run, and lets the session go once none does. A reply ending doesn't end them, and this never
     /// holds up the reply or the queued sends.
     /// </summary>
-    private async Task CheckKeptCommandsAsync(Chat chat, ChatRuntimeState runtime, CopilotSession session)
+    private async Task CheckKeptCommandsAsync(Chat chat, ChatRuntimeState runtime, IAgentSession session)
     {
         if (runtime.KeptDetachedShellIds.Count == 0)
             return;
@@ -234,7 +234,7 @@ public partial class ChatViewModel
         IList<TaskInfo> tasks;
         try
         {
-            tasks = await CopilotSessionTasks.ListAsync(session);
+            tasks = await session.ListTasksAsync();
         }
         catch (Exception ex)
         {
@@ -243,7 +243,7 @@ public partial class ChatViewModel
         }
 
         if (_isDisposed || runtime.IsStopping
-            || !_sessionCache.TryGetValue(chat.Id, out var cached) || !ReferenceEquals(cached, session)
+            || !ReferenceEquals(CachedSession(chat.Id), session)
             || !_runtimeStates.TryGetValue(chat.Id, out var current) || !ReferenceEquals(current, runtime)
             || !ForgetEndedKeptCommands(runtime, checkedIds, tasks))
             return;
@@ -469,7 +469,7 @@ public partial class ChatViewModel
         {
             var session = _activeSession;
             var chat = CurrentChat;
-            if (session is null || chat is null || !IsSessionActive)
+            if (session?.Capabilities.HasBackgroundTasks != true || chat is null || !IsSessionActive)
             {
                 // No active session to poll (chat switch mid-flight, remote shutdown, or CLI reconnect
                 // nulled it). Stop the timer unconditionally — it is always re-armed by
@@ -490,7 +490,7 @@ public partial class ChatViewModel
             IList<TaskInfo> tasks;
             try
             {
-                tasks = await CopilotSessionTasks.ListAsync(session);
+                tasks = await session.ListTasksAsync();
             }
             catch (Exception ex)
             {
@@ -515,7 +515,7 @@ public partial class ChatViewModel
             // after the check at a reply's end couldn't read it. Only the chat's own session can say so: while
             // another chat's session is set up, _activeSession can briefly be that one.
             if (runtime.KeptDetachedShellIds.Count > 0 && !runtime.HasActiveTurnWork
-                && _sessionCache.TryGetValue(chat.Id, out var chatSession) && ReferenceEquals(chatSession, session)
+                && ReferenceEquals(CachedSession(chat.Id), session)
                 && ForgetEndedKeptCommands(runtime, keptAtRead, tasks))
             {
                 CompleteAllBackgroundShellsAndStop();
@@ -631,11 +631,11 @@ public partial class ChatViewModel
     /// Best-effort live progress: a transient failure returns null so rows and cards keep their last
     /// known state instead of blanking between polls.
     /// </summary>
-    private static async Task<TaskProgress?> TryGetTaskProgressAsync(CopilotSession session, string taskId)
+    private static async Task<TaskProgress?> TryGetTaskProgressAsync(IAgentSession session, string taskId)
     {
         try
         {
-            return await CopilotSessionTasks.GetProgressAsync(session, taskId);
+            return await session.GetTaskProgressAsync(taskId);
         }
         catch
         {
@@ -670,29 +670,7 @@ public partial class ChatViewModel
         if (CurrentChat?.Id != chatId)
             return;
 
-        BackgroundActivityText = RunningSessionActivities.Count == 0
-            ? Loc.Get("Chat_BackgroundActivity")
-            : string.Format(
-                Loc.Status_BackgroundRunning,
-                FormatCompactElapsed(DateTimeOffset.UtcNow - RunningSessionActivities.Min(static item => item.StartedAt)));
-    }
-
-    /// <summary>Compact, human-friendly elapsed readout: "8s", "1m 04s", "1h 12m".</summary>
-    private static string FormatCompactElapsed(TimeSpan elapsed)
-    {
-        var totalSeconds = (long)Math.Max(0, Math.Floor(elapsed.TotalSeconds));
-
-        if (totalSeconds < 60)
-            return Loc.Get(nameof(Loc.Chat_DurationSeconds), totalSeconds);
-
-        var minutes = totalSeconds / 60;
-        var seconds = totalSeconds % 60;
-
-        if (minutes < 60)
-            return Loc.Get(nameof(Loc.Chat_ElapsedMinutesSeconds), minutes, seconds);
-
-        var hours = minutes / 60;
-        minutes %= 60;
-        return Loc.Get(nameof(Loc.Chat_ElapsedHoursMinutes), hours, minutes);
+        BackgroundActivityText = HeaderWords.RunningSince(
+            RunningSessionActivities.Count == 0 ? null : RunningSessionActivities.Min(static item => item.StartedAt), DateTimeOffset.UtcNow);
     }
 }

@@ -1,12 +1,15 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -15,7 +18,7 @@ namespace Lumi.ViewModels;
 /// A comment waiting in the composer for the next message: the excerpt it is about, and what the user wrote.
 /// It can be changed in place, removed, or followed back to its excerpt.
 /// </summary>
-public sealed partial class PendingCommentItem : ObservableObject
+public sealed partial class PendingCommentItem : ObservableObject, ICommentDraft
 {
     private readonly ChatViewModel _owner;
 
@@ -54,6 +57,13 @@ public sealed partial class PendingCommentItem : ObservableObject
     /// <summary>Non-null only while editing, so the editor is built only for the comment being changed.</summary>
     public PendingCommentItem? EditingSelf => IsEditing ? this : null;
 
+    ICommentDraft? ICommentDraft.EditingSelf => EditingSelf;
+    ICommand ICommentDraft.EditCommand => EditCommand;
+    ICommand ICommentDraft.SaveCommand => SaveCommand;
+    ICommand ICommentDraft.CancelEditCommand => CancelEditCommand;
+    ICommand ICommentDraft.RemoveCommand => RemoveCommand;
+    ICommand ICommentDraft.ShowSourceCommand => ShowSourceCommand;
+
     [RelayCommand]
     private void Edit() => _owner.BeginCommentEdit(this);
 
@@ -88,8 +98,11 @@ public sealed partial class PendingCommentItem : ObservableObject
 /// quote they are composer state: kept per chat, brought back when a message carrying them is edited, and taken by
 /// whichever send path creates the next message from the composer.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : ICommentDrafts
 {
+    IEnumerable ICommentDrafts.PendingComments => PendingComments;
+    ICommand ICommentDrafts.ClearCommentsCommand => ClearCommentsCommand;
+
     // Comments of chats the user switched away from, restored when they come back.
     private readonly Dictionary<Guid, List<MessageComment>> _chatCommentDrafts = new();
 
@@ -104,8 +117,6 @@ public partial class ChatViewModel
     /// <summary>The composer can send its comments alone, without anything typed.</summary>
     public bool CanSendComments => HasPendingComments;
 
-    /// <summary>Raised when a comment in the composer starts being edited, so the view can focus its editor.</summary>
-    public event Action<PendingCommentItem>? CommentEditStarted;
     internal event Action<BrowserCommentSource>? BrowserCommentJumpRequested;
     internal event Action? ComposerDraftSubmitted;
 
@@ -205,7 +216,6 @@ public partial class ChatViewModel
 
         item.Draft = item.Text;
         item.IsEditing = true;
-        CommentEditStarted?.Invoke(item);
     }
 
     internal void UpdateComment(PendingCommentItem item, string? text)

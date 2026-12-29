@@ -36,7 +36,7 @@ internal sealed partial class ChatStore : IDisposable
     internal Func<Guid, Task>? EnsureImportedAsync { get; set; }
 
     /// <summary>Raised on a background thread after a chat's stored transcript changed (written, imported or deleted).</summary>
-    public event Action<Guid>? ChatContentCommitted;
+    public event Action<ChatContentChange>? ChatContentCommitted;
 
     // ── Chat rows ───────────────────────────────────────────────────────────
 
@@ -82,7 +82,7 @@ internal sealed partial class ChatStore : IDisposable
     }
 
     /// <summary>
-    /// Updates existing chat rows without touching their transcript counters or waiting sends.
+    /// Updates existing chat rows without touching their transcript counters, waiting sends or handoff.
     /// Only transcript writes may move a waiting send into history; an index save must not replace
     /// the queue with an older snapshot.
     /// </summary>
@@ -96,7 +96,9 @@ internal sealed partial class ChatStore : IDisposable
             using var command = CreateCommand(connection, transaction, """
                 UPDATE chats
                 SET updated_at = $updated,
-                    metadata = json_patch($metadata, json_object('waitingSends', json_extract(metadata, '$.waitingSends')))
+                    metadata = json_patch($metadata, json_object(
+                        'waitingSends', json_extract(metadata, '$.waitingSends'),
+                        'pendingInputId', json_extract(metadata, '$.pendingInputId')))
                 WHERE id = $id;
                 """);
             var id = command.Parameters.Add("$id", SqliteType.Blob);
@@ -153,7 +155,7 @@ internal sealed partial class ChatStore : IDisposable
             // Counters change with the rows, in the order writes commit.
             ForgetCounters(chatId);
         }).ConfigureAwait(false);
-        ChatContentCommitted?.Invoke(chatId);
+        ChatContentCommitted?.Invoke(new ChatContentChange(chatId));
         _ = ReclaimFreeSpace();
     }
 
@@ -217,6 +219,10 @@ internal sealed partial class ChatStore : IDisposable
         {
             var chatKey = UpsertChatRow(connection, transaction, batch.ChatId, batch.UpdatedAtMs, batch.MetadataJson);
 
+            if (batch.State is { } state)
+                foreach (var document in state)
+                    WriteState(connection, transaction, batch.ChatId, document);
+
             if (batch.DeleteFromSeq is { } fromSeq)
             {
                 using var truncate = CreateCommand(connection, transaction,
@@ -251,7 +257,7 @@ internal sealed partial class ChatStore : IDisposable
         }).ContinueWith(task =>
         {
             if (task.IsCompletedSuccessfully && batch.HasMessageChanges)
-                ChatContentCommitted?.Invoke(batch.ChatId);
+                ChatContentCommitted?.Invoke(new ChatContentChange(batch.ChatId, batch.Revision, batch.FromSeq));
             if (task.IsCompletedSuccessfully && batch.DeleteFromSeq is not null)
                 _ = ReclaimFreeSpace();
             return task;
@@ -377,7 +383,7 @@ internal sealed partial class ChatStore : IDisposable
             ScalarLong(connection, "SELECT next_seq FROM chats WHERE chat_key = $chat;", chatKey) ?? 1), (0L, 1L));
         _contentVersions[chatId] = version;
         _nextSeqs[chatId] = next;
-        ChatContentCommitted?.Invoke(chatId);
+        ChatContentCommitted?.Invoke(new ChatContentChange(chatId));
     }
 
     internal static SqliteCommand CreateCommand(SqliteConnection connection, SqliteTransaction? transaction, string sql)

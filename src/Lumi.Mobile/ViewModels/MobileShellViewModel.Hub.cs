@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Services;
@@ -23,6 +24,15 @@ public sealed partial class MobileShellViewModel
 
     /// <summary>The docked chat list stands in for the desktop window's sidebar, which has New chat and the button that hides it.</summary>
     public bool HasDesktopSidebar => IsDesktopHub && IsDrawerDocked;
+
+    /// <summary>A desktop window whose chat list is hidden has a rail of places in its stead, which counts the unread chats too.</summary>
+    public bool ShowSidebarRail => IsDesktopHub && CanDockDrawer && IsSidebarCollapsed;
+
+    /// <summary>What the rail takes beside the chat.</summary>
+    private const double SidebarRailWidth = 54;
+
+    /// <summary>The user hid the chat list or brought it back. The desktop window does the same with its own.</summary>
+    public event Action<bool>? SidebarToggled;
 
     /// <summary>The width the user gave the desktop window's own sidebar.</summary>
     [ObservableProperty]
@@ -51,7 +61,7 @@ public sealed partial class MobileShellViewModel
     internal bool CanSwitchComputer => Volatile.Read(ref _commandsInFlight) == 0 && (IsPaired || !Connect.IsBusy)
         && !Chat.HasPendingOperation && !Chat.IsEditingMessage
         && !Library.HasUnsavedChanges && !Library.IsSaving && !Library.IsActionBusy && !IsChatActionBusy
-        && !HasPendingShare && MyLumiDraft?.HasChanges != true;
+        && !HasPendingShare && !(IsMyLumiSetupOpen && MyLumiDraft?.HasChanges == true);
 
     // ── Leaving one computer and returning to it, in the desktop and Android apps ───────────
 
@@ -86,6 +96,28 @@ public sealed partial class MobileShellViewModel
         // The list the computer was chosen from must not cover a new chat's draft: New chat there starts an empty one.
         if (previous.Drafts.Restore(Chat) && Chat.ChatId == Guid.Empty)
             IsDrawerOpen = false;
+    }
+
+    /// <summary>
+    /// Completes once the computer's chats are listed, or its connection needs the user, and after
+    /// <paramref name="limit"/> at the latest.
+    /// </summary>
+    internal async Task WaitForChatsAsync(TimeSpan limit)
+    {
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ChatList.Rebuilt += Check;
+        PropertyChanged += OnChanged;
+        Check();
+        await Task.WhenAny(settled.Task, Task.Delay(limit));
+        ChatList.Rebuilt -= Check;
+        PropertyChanged -= OnChanged;
+
+        void OnChanged(object? sender, PropertyChangedEventArgs e) => Check();
+        void Check()
+        {
+            if (ChatList.HasFirstPage || IsConnectionOffline || IsGatewaySignInRequired || !IsPaired)
+                settled.TrySetResult();
+        }
     }
 
     // ── Leaving this page for another computer's web app ────────────────────────────────────

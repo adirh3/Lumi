@@ -1,9 +1,12 @@
+using System.Collections;
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 using ChatMessage = Lumi.Models.ChatMessage;
@@ -11,11 +14,12 @@ using ChatMessage = Lumi.Models.ChatMessage;
 namespace Lumi.ViewModels;
 
 /// <summary>A message queued to be sent once Lumi's reply finishes, shown above the composer.</summary>
-public sealed partial class QueuedSendItem : ObservableObject
+public sealed partial class QueuedSendItem : ObservableObject, IQueuedSend
 {
     internal QueuedSendItem(ChatMessage message, ChatViewModel owner)
     {
         Message = message;
+        CanSteerNow = message.RunOptions == ChatRunOptions.None && owner.SelectedCapabilities.CanSteer;
         Text = string.Join(' ', message.Content.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         // A message sent with comments alone shows what it carries.
         if (Text.Length == 0 && message.Comments is { Count: > 0 } comments)
@@ -37,24 +41,30 @@ public sealed partial class QueuedSendItem : ObservableObject
     public int AttachmentCount => Message.Attachments.Count;
 
     public bool HasAttachments => AttachmentCount > 0;
-    public bool CanSteerNow => Message.RunOptions == ChatRunOptions.None;
+    public bool CanSteerNow { get; }
 
     public IAsyncRelayCommand SteerNowCommand { get; }
 
     public IRelayCommand EditCommand { get; }
 
     public IRelayCommand RemoveCommand { get; }
+
+    bool IQueuedSend.IsPending => false;
+    ICommand IQueuedSend.SteerNowCommand => SteerNowCommand;
+    ICommand IQueuedSend.EditCommand => EditCommand;
+    ICommand IQueuedSend.RemoveCommand => RemoveCommand;
 }
 
-public partial class ChatViewModel
+public partial class ChatViewModel : IQueuedSends
 {
     /// <summary>The current chat's queued messages, oldest first.</summary>
     public ObservableCollection<QueuedSendItem> QueuedSends { get; } = [];
+    ICollection IQueuedSends.QueuedSends => QueuedSends;
 
     public bool HasQueuedSends => QueuedSends.Count > 0;
 
-    public string QueuedSendActionLabel => Loc.Get(IsBusy ? "Chat_QueuedSteerNow" : "Steer_SendNow");
-    public string? QueuedSendActionHelp => IsBusy ? Loc.Get("Chat_QueuedSteerNowHelp") : null;
+    public string QueuedSendActionLabel => ComposerWords.QueuedSendAction(IsBusy);
+    public string? QueuedSendActionHelp => ComposerWords.QueuedSendActionHelp(IsBusy);
 
     /// <summary>
     /// Queues the draft to be sent after the reply Lumi is writing, instead of steering it into that reply.
@@ -63,7 +73,7 @@ public partial class ChatViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task QueueMessage()
     {
-        if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null)
+        if (!await FinishVoiceBeforeSendAsync() || _editingUserMessage is not null || !TryTakeStrategyCommand())
             return;
 
         var prompt = PromptText?.Trim() ?? "";
@@ -107,29 +117,80 @@ public partial class ChatViewModel
 
     private void SaveWaitingSends(Chat chat)
     {
+        chat.NotifyQueueChanged();
+        if (CurrentChat == chat)
+            OnPropertyChanged(nameof(ShowContinuationStatus));
         if (_dataStore.Data.Settings.AutoSaveChats)
             QueueSaveChat(chat, saveIndex: false);
         SyncQueuedSends();
     }
 
-    // A queue waiting for the user to resume is not live work and must not block the Resume reservation.
-    private bool HasLiveWaitingSends(Guid chatId)
-        => _sessionCache.ContainsKey(chatId)
-           && _dataStore.Data.Chats.Find(chat => chat.Id == chatId) is { WaitingSends.Count: > 0 } chat
-           && !HasUnfinishedSession(chat);
+    private void ApplyDelivery(Chat chat, ChatMessage message)
+    {
+        if (message.SenderChatId is not { } sender)
+            return;
+        if (ChatQueue.Inbox(_dataStore, chat, message, sender) is { } activity)
+        {
+            message.Activity = activity;
+            message.RequiresFreshTurn = true;
+        }
+        else
+            message.ReplyToSender = ConfigurationFor(chat)?.ReplyToSender?.Invoke(sender) == true;
+    }
+
+    private bool RestoreUnsubmittedInput(Chat chat, ChatMessage? message)
+    {
+        if (message is null || chat.PendingInputId != message.Id || HasUnfinishedSession(chat) || !chat.Messages.Contains(message))
+            return false;
+
+        RemoveQueuedBusySend(chat.Id, message);
+        ChatQueue.Restore(chat, message);
+        SaveWaitingSends(chat);
+        return true;
+    }
+
+    // Cancelling a paused task drops its internal inputs, not drafts the person still wants to send.
+    private bool DiscardPausedInputs(Chat chat)
+    {
+        var changed = chat.WaitingSends.RemoveAll(ChatQueue.IsAvailableActivity) > 0;
+        if (changed)
+            chat.NotifyQueueChanged();
+        if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var held))
+            return changed;
+        foreach (var message in held.Where(static message => message.ReplyToSender || message.Activity is not null).ToArray())
+        {
+            held.Remove(message);
+            MarkQueuedBusySendFailed(message);
+            changed = true;
+        }
+        if (held.Count == 0)
+            _queuedBusySendPrompts.Remove(chat.Id);
+        return changed;
+    }
+
+    // Background inputs hold a session for delivery but never take precedence over the user.
+    private bool HasLiveWaitingSends(Guid chatId, bool aheadOfUser = false)
+        => CachedSession(chatId) is not null
+           && _dataStore.FindChat(chatId) is { } chat && ChatQueue.Next(chat) is { } next
+           && !HasUnfinishedSession(chat) && (!aheadOfUser || next.Activity is null);
 
     private bool HasPendingSends(Guid chatId)
-        => _queuedBusySendPrompts.ContainsKey(chatId) || GetWaitingSends(chatId).Count > 0;
+        => _queuedBusySendPrompts.ContainsKey(chatId) || ChatQueue.Next(_dataStore.FindChat(chatId)) is not null;
 
-    /// <summary>Takes the oldest queued message and shows it at the end of the transcript, ready to send.</summary>
+    private bool HasPendingFollowUps(Chat chat)
+        => chat.WaitingSends.Exists(ChatQueue.IsFollowUp)
+           || _queuedBusySendPrompts.GetValueOrDefault(chat.Id)?.Exists(ChatQueue.IsFollowUp) == true;
+
+    /// <summary>Takes the next queued turn and adds it to the end of the transcript, ready to send.</summary>
     private bool TryTakeWaitingSend(Chat chat, bool afterExplicitStop, out ChatMessage message)
     {
         message = null!;
-        if (chat.WaitingSends.Count == 0 || (!afterExplicitStop && HasUnfinishedSession(chat)))
+        if (ChatQueue.Next(chat) is not { } next || (!afterExplicitStop && HasUnfinishedSession(chat))
+            || !ChatQueue.IsFollowUp(next) && WaitsForSessionIdle(chat))
             return false;
 
-        message = chat.WaitingSends[0];
-        chat.WaitingSends.RemoveAt(0);
+        message = next;
+        ChatQueue.Take(chat, message);
         EnterTranscript(chat, message);
         return true;
     }
@@ -145,18 +206,15 @@ public partial class ChatViewModel
         SyncQueuedSends();
     }
 
-    /// <summary>
-    /// Keeps follow-ups for a resumable reply. Otherwise, surface them as not delivered as before.
-    /// </summary>
+    /// <summary>Only a follow-up can become a failed user message. Internal inputs wait for Resume.</summary>
     private void FailWaitingSends(Guid chatId)
     {
         if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is not { } owner || HasUnfinishedSession(owner))
             return;
 
-        while (owner.WaitingSends.Count > 0)
+        foreach (var message in owner.WaitingSends.Where(ChatQueue.IsFollowUp).ToArray())
         {
-            var message = owner.WaitingSends[0];
-            owner.WaitingSends.RemoveAt(0);
+            owner.WaitingSends.Remove(message);
             EnterTranscript(owner, message);
             MarkQueuedBusySendFailed(message);
         }
@@ -174,20 +232,19 @@ public partial class ChatViewModel
 
     /// <summary>
     /// A paused chat holds its sends in the transcript, where they survive a restart; queued messages join
-    /// that hold after the sends already deferred, the order they would have been sent in.
+    /// that hold after the sends already deferred, the order they would have been sent in. Activities stay queued.
     /// </summary>
     private void HoldWaitingSendsForPause(Chat chat)
     {
-        if (chat.WaitingSends.Count == 0)
+        if (ChatQueue.Visible(chat).ToArray() is not { Length: > 0 } held)
             return;
 
         if (!_queuedBusySendPrompts.TryGetValue(chat.Id, out var deferred))
             _queuedBusySendPrompts[chat.Id] = deferred = [];
 
-        while (chat.WaitingSends.Count > 0)
+        foreach (var message in held)
         {
-            var message = chat.WaitingSends[0];
-            chat.WaitingSends.RemoveAt(0);
+            chat.WaitingSends.Remove(message);
             EnterTranscript(chat, message);
             deferred.Add(message);
         }
@@ -238,7 +295,8 @@ public partial class ChatViewModel
         if (CurrentChat is not { } chat || IsExternalSendReserved(chat.Id))
             return;
 
-        if (message.RunOptions != ChatRunOptions.None && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat))
+        if ((message.RunOptions != ChatRunOptions.None || !SelectedCapabilities.CanSteer)
+            && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat))
         {
             StatusText = Loc.Get("Composer_RunWaitsForReply");
             return;
@@ -262,7 +320,7 @@ public partial class ChatViewModel
     /// <summary>Shows the current chat's queued messages, updating the list in place.</summary>
     private void SyncQueuedSends()
     {
-        IReadOnlyList<ChatMessage> waiting = CurrentChat?.WaitingSends ?? [];
+        IReadOnlyList<ChatMessage> waiting = CurrentChat is { } chat ? ChatQueue.Visible(chat) : [];
 
         for (var i = QueuedSends.Count - 1; i >= 0; i--)
         {

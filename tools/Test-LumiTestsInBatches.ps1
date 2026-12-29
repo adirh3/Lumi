@@ -95,6 +95,8 @@ $isolatedClasses = @(
     "Lumi.Tests.WhatsNewShellTests",
     # My Lumi tests run in their own host for the same reason.
     "Lumi.Tests.MyLumiTests",
+    # Factory tests run in their own host for the same reason.
+    "Lumi.Tests.FactoryTests",
     # Comment tests run in their own host for the same reason.
     "Lumi.Tests.MessageCommentTests",
     # Source tests run in their own hosts for the same reason. The browser ones also need a native dispatcher.
@@ -105,8 +107,20 @@ $isolatedClasses = @(
     "Lumi.Tests.SourceBrowserTests",
     "Lumi.Tests.BuiltInSourceBrowserTests",
     "Lumi.Tests.SourceAgentTests",
+    # Message sender tests run in their own host for the same reason.
+    "Lumi.Tests.MessageSenderTests",
     # Archive tests exercise the full themed window and the persistent profile.
-    "Lumi.Tests.ChatArchiveTests"
+    "Lumi.Tests.ChatArchiveTests",
+    # Tests of what a phone gets of a chat's header and of Lumi's work run in their own hosts for the same reason.
+    "Lumi.Tests.RemoteChatHeaderTests",
+    "Lumi.Tests.RemoteWorkCardsTests",
+    # Agent runtime tests run in their own hosts for the same reason as the capability ones.
+    "Lumi.Tests.AcpAgentTests",
+    "Lumi.Tests.AcpConnectorTests",
+    "Lumi.Tests.AcpSessionTests",
+    "Lumi.Tests.AcpSubagentTests",
+    "Lumi.Tests.AgentConnectTests",
+    "Lumi.Tests.CopilotAcpIntegrationTests"
 ) | Where-Object { $classes -contains $_ }
 $batchedClasses = @($classes | Where-Object { $_ -notin $isolatedClasses })
 $batchCount = [Math]::Ceiling($batchedClasses.Count / $BatchSize)

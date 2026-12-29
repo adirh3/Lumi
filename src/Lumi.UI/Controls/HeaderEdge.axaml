@@ -1,0 +1,20 @@
+<Panel xmlns="https://github.com/avaloniaui"
+       xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+       xmlns:sc="using:StrataTheme.Controls"
+       x:Class="Lumi.Views.Controls.HeaderEdge"
+       MinHeight="96"
+       Margin="0,0,0,-40"
+       IsHitTestVisible="False">
+  <!-- Full frost behind the pills, then a fade, so history never reads crisply beneath them. -->
+  <sc:StrataBackdropBlur BlurRadius="12" Saturation="1.15" Fade="Bottom" FadeLength="40" />
+  <Border Background="{StaticResource ChatHeader.EdgeVeil}">
+    <Border.OpacityMask>
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+        <GradientStop Offset="0" Color="#FF000000" />
+        <GradientStop Offset="0.5" Color="#E6000000" />
+        <GradientStop Offset="0.62" Color="#B3000000" />
+        <GradientStop Offset="1" Color="#00000000" />
+      </LinearGradientBrush>
+    </Border.OpacityMask>
+  </Border>
+</Panel>

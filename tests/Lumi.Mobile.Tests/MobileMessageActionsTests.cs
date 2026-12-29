@@ -23,6 +23,54 @@ namespace Lumi.Mobile.Tests;
 [Collection("Headless mobile UI")]
 public sealed class MobileMessageActionsTests
 {
+    [Theory]
+    [InlineData(360, "en")]
+    [InlineData(720, "he")]
+    public Task AskLumiKeepsTheSelectionAndSideDraftSeparateUntilTheChatChanges(double width, string language) =>
+        RunUiAsync(width, async (shell, view, window, server) =>
+        {
+            var chat = shell.Chat;
+            var host = Named<Lumi.Views.Controls.SideChatHost>(view, "SideChatHost");
+            var answer = Assert.IsType<AssistantItemViewModel>(chat.Turns[0].Items[1]);
+            var selection = new StrataTextSelectionRequest("message", new Border { DataContext = answer });
+            Assert.False(chat.AskAboutSelectionCommand.CanExecute(selection));
+            server.Capabilities.Add(RemoteProtocol.Capabilities.SideQuestionsV1);
+            await shell.Client.HelloAsync(server.BaseUrl, CancellationToken.None);
+            chat.RefreshReplyCapabilities();
+            chat.IsConfirmingTranscript = true;
+            Assert.False(chat.AskAboutSelectionCommand.CanExecute(selection));
+            chat.IsConfirmingTranscript = false;
+            chat.PromptText = "main draft";
+            chat.IsBusy = true;
+            await SettleAsync(window);
+            await LongPressAsync(window, AnswerWord(view, window, "message"));
+            Assert.Equal("message", StrataTextSelection.GetTouchSelectionText());
+            var ask = AssertButtonHit(window, BarButton(ChatSessionStrings.Get("Chat_Ask")));
+            window.TouchEnd(window.TouchBegin(ask), ask);
+            await SettleAsync(window);
+            Assert.False(StrataTextSelection.HasTouchSelection());
+            var side = Assert.IsType<Lumi.ViewModels.SideChatSession>(host.Content);
+            Assert.Equal("message", side.Selection);
+            side.Draft = "side draft";
+            await SettleAsync(window);
+            var minimize = Named<Button>(host, "SideChatMinimize");
+            Assert.True(minimize.Bounds.Width >= 48 && minimize.Bounds.Height >= 48);
+            Assert.True(Named<Button>(host, "PART_SendButton").Bounds.Height >= 48);
+            Assert.False(Named<Panel>(view, "ComposerLayer").IsHitTestVisible);
+            Tap(window, minimize);
+            await SettleAsync(window);
+            Assert.True(Named<Panel>(view, "ComposerLayer").IsHitTestVisible);
+            Tap(window, Named<Button>(host, "SideChatRestore"));
+            await SettleAsync(window);
+            Assert.False(side.IsMinimized);
+            Assert.Equal("side draft", side.Draft);
+            Assert.Equal("message", side.Selection);
+            Assert.Equal("main draft", chat.PromptText);
+            Assert.True(chat.IsBusy);
+            chat.Reset(Guid.NewGuid(), "Next");
+            Assert.Null(host.Content);
+        }, language: language);
+
     [Fact]
     public async Task EditSendsExplicitIdsAndPreservesTheConversationAndComposerUntilAccepted()
     {
@@ -80,6 +128,95 @@ public sealed class MobileMessageActionsTests
         sink.Completion.SetResult(new RemoteCommandResult { Ok = true });
         await retry;
         Assert.False(chat.IsMessageActionsOpen);
+    }
+
+    [Theory]
+    [InlineData("""{"isPaused":true,"continuation":"Paused"}""")]
+    [InlineData("""{"continuation":"Interrupted"}""")]
+    public async Task AnOlderHostCanResumeButDoesNotOfferUnscopedCancellation(string json)
+    {
+        var sink = new EditSink();
+        var chat = CreateChat(sink);
+        var status = System.Text.Json.JsonSerializer.Deserialize(json, RemoteJsonContext.Default.RemoteChatStatus)!;
+        status.ChatId = chat.ChatId;
+        chat.ApplyStatus(status);
+        Lumi.UI.IContinuation bar = chat;
+        Assert.True(bar.ShowContinuationStatus);
+        Assert.False(bar.IsPaused);
+        bar.StopGenerationCommand.Execute(null);
+        Assert.Empty(sink.Commands);
+        sink.Completion.SetResult(new RemoteCommandResult { Ok = true });
+        await chat.ResumeChatCommand.ExecuteAsync(null);
+        var resume = Assert.Single(sink.Commands);
+        Assert.Equal(RemoteProtocol.Actions.SetChatPaused, resume.Action);
+        Assert.False(resume.GetBool("paused"));
+    }
+
+    [Fact]
+    public async Task TryAgainNamesOnlyTheError_AndDoesNotRearmAfterTheChatMovesOn()
+    {
+        var sink = new EditSink { SupportsMessageEditing = false };
+        var chat = new MobileChatViewModel(sink, action => action());
+        chat.Reset(Guid.NewGuid(), "Failed");
+        var errorId = Guid.NewGuid().ToString("N");
+        var transcript = new RemoteTranscript
+        {
+            ChatId = chat.ChatId, Revision = 1,
+            Turns = [new RemoteTranscriptTurn { Id = "turn", Items =
+            [
+                new() { Id = errorId, Kind = RemoteProtocol.ItemKinds.Error, Text = "The connection dropped.", CanRetry = true }
+            ] }]
+        };
+        chat.ApplyTranscript(transcript);
+        var error = Assert.IsType<ErrorItemViewModel>(chat.Turns[0].Items[0]);
+        Assert.True(error.ShowRetryButton);
+
+        error.RetryCommand!.Execute(null);
+        Assert.False(error.ShowRetryButton);
+        var command = Assert.Single(sink.Commands);
+        Assert.Equal((RemoteProtocol.Actions.RetryError, chat.ChatId, errorId),
+            (command.Action, command.GetGuid("chatId"), command.Get("errorId")));
+        Assert.Null(command.Get("message"));
+        Assert.Null(command.Get("messageId"));
+        chat.ApplyTranscript(transcript);
+        Assert.False(error.ShowRetryButton);
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "Lost reply", IsOutcomeUnknown = true });
+        for (var attempt = 0; !error.ShowRetryButton && attempt < 200; attempt++)
+            await Task.Delay(10);
+        Assert.True(error.ShowRetryButton);
+        sink.Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        error.RetryCommand.Execute(null);
+        Assert.NotNull(command.RequestId);
+        Assert.Equal(command.RequestId, sink.Commands[1].RequestId);
+        transcript.Revision++;
+        transcript.Turns[0].Items[0].CanRetry = false;
+        transcript.Turns.Add(new RemoteTranscriptTurn { Id = "later", Items =
+            [new() { Id = "later-user", Kind = RemoteProtocol.ItemKinds.User, Text = "More work" }] });
+        chat.ApplyTranscript(transcript);
+        sink.Completion.SetResult(new RemoteCommandResult { Error = "The chat changed." });
+        for (var attempt = 0; chat.ErrorText is null && attempt < 200; attempt++)
+            await Task.Delay(10);
+        Assert.Equal("The chat changed.", chat.ErrorText);
+        Assert.False(error.ShowRetryButton);
+    }
+
+    /// <summary>In a desktop's window a comment is written, changed and removed in the answer itself, without the sheet.</summary>
+    [Fact]
+    public void ACommentWrittenInTheAnswerJoinsTheNextMessage_AndIsChangedAndRemovedThere()
+    {
+        var chat = CreateChat(new EditSink());
+        var answer = Assert.IsType<AssistantItemViewModel>(chat.Turns[0].Items[1]);
+
+        chat.ApplyComment(answer, " message text ", " Why? ", highlight: null, isRemoval: false);
+        var comment = Assert.Single(chat.PendingComments);
+        Assert.Equal((AnswerId, "message text", "Why?"), (comment.Comment.MessageId, comment.Comment.Quote, comment.Text));
+        chat.ApplyComment(answer, "message text", "Say more", Assert.Single(answer.CommentHighlights!), isRemoval: false);
+        Assert.Equal("Say more", Assert.Single(chat.PendingComments).Text);
+        Assert.False(chat.HasOpenSheet);
+
+        chat.ApplyComment(answer, "message text", "", Assert.Single(answer.CommentHighlights!), isRemoval: true);
+        Assert.Empty(chat.PendingComments);
+        Assert.Null(answer.CommentHighlights);
     }
 
     [Fact]
@@ -140,7 +277,7 @@ public sealed class MobileMessageActionsTests
     public Task HoldingTheBubblePaddingOpensReachableUserActionsAndCopyCopiesTheWholeMessage() =>
         RunUiAsync(412, async (shell, view, window) =>
         {
-            var bubble = Named<StrataChatMessage>(view, "UserMessageBubble");
+            var bubble = UserBubble(view);
             Assert.True(MessageLongPress.GetIsEnabled(bubble));
             var point = bubble.TranslatePoint(new Point(6, bubble.Bounds.Height - 6), window)!.Value;
             var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
@@ -220,7 +357,7 @@ public sealed class MobileMessageActionsTests
             Assert.Equal((AnswerId, "message", true), (reply.MessageId, reply.Quote, reply.IsSelection));
             Assert.True(Named<Border>(view, "ComposerReplyBar").IsEffectivelyVisible);
             Assert.Equal("Replying to Lumi", shell.Chat.PendingReplyTitle);
-            Assert.Equal(ChatSessionStrings.Get("ReplyPlaceholder"), shell.Chat.ComposerPlaceholder);
+            Assert.Equal(ChatSessionStrings.Get("Chat_ReplyPlaceholder"), shell.Chat.ComposerPlaceholder);
 
             shell.Chat.PromptText = "Why this word?";
             await shell.Chat.SendCommand.ExecuteAsync(null);
@@ -231,7 +368,7 @@ public sealed class MobileMessageActionsTests
             Assert.False(shell.Chat.HasPendingReply);
             // The message shows what it replied to at once.
             var echo = shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<UserTurnItemViewModel>().Last();
-            Assert.Equal(("Lumi", "message"), (echo.QuoteAuthor, echo.QuoteText));
+            Assert.Equal(("Lumi", "message"), (echo.Reply!.ReplyAuthor, echo.Reply.ReplyPreview));
         });
 
     [Fact]
@@ -286,7 +423,7 @@ public sealed class MobileMessageActionsTests
     public Task SelectTextSelectsTheBubbleInPlace_WhoseBarCopiesIt() =>
         RunUiAsync(412, async (shell, view, window) =>
         {
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Tap(window, Named<Button>(view, "SelectMessageTextButton"));
             await SettleAsync(window);
@@ -304,7 +441,7 @@ public sealed class MobileMessageActionsTests
     public Task APcWithoutRepliesOffersOnlyCopy() =>
         RunUiAsync(412, async (shell, view, window, _) =>
         {
-            Assert.False(Named<Button>(view, "ReplyAnswerButton").IsEffectivelyVisible);
+            Assert.False(AnswerAction(view, "PART_ReplyButton").IsEffectivelyVisible);
             await LongPressAsync(window, AnswerWord(view, window, "message"));
             Assert.Equal(["Copy", "Select All"], BarLabels());
         }, replies: false);
@@ -447,11 +584,18 @@ public sealed class MobileMessageActionsTests
             shell.Chat.ApplyTranscript(Answer(streaming: false, revision: 2));
             await SettleAsync(window);
 
-            var reply = Named<Button>(view, "ReplyAnswerButton");
+            var reply = AnswerAction(view, "PART_ReplyButton");
             Assert.True(reply.IsEffectivelyEnabled);
             Tap(window, reply);
             Assert.Equal(AnswerId, shell.Chat.PendingReply!.MessageId);
         });
+
+    private static StrataChatMessage UserBubble(Control view) =>
+        view.GetVisualDescendants().OfType<StrataChatMessage>().First(message => message.DataContext is UserTurnItemViewModel);
+
+    private static Button AnswerAction(Control view, string name) =>
+        view.GetVisualDescendants().OfType<StrataChatMessage>().First(message => message.DataContext is AssistantItemViewModel)
+            .GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
 
     private static Point AnswerWord(Control view, Window window, string word)
     {
@@ -509,7 +653,7 @@ public sealed class MobileMessageActionsTests
         RunUiAsync(width, async (shell, view, window) =>
         {
             shell.Chat.PromptText = "Newer draft";
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Tap(window, Named<Button>(view, "EditMessageButton"));
             await SettleAsync(window);
@@ -550,7 +694,7 @@ public sealed class MobileMessageActionsTests
         double width, double height, string language, double keyboardTop, bool hostResizesViewport) =>
         RunUiAsync(width, async (shell, view, window) =>
         {
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Tap(window, Named<Button>(view, "EditMessageButton"));
             await SettleAsync(window);
@@ -620,7 +764,7 @@ public sealed class MobileMessageActionsTests
         RunUiAsync(width, async (shell, view, window) =>
         {
             var chatView = view.GetVisualDescendants().OfType<ChatDetailView>().Single();
-            var bubble = Named<StrataChatMessage>(view, "UserMessageBubble");
+            var bubble = UserBubble(view);
             Hold(bubble);
             await SettleAsync(window);
             Assert.True(shell.Chat.IsMessageMenuOpen);
@@ -670,7 +814,7 @@ public sealed class MobileMessageActionsTests
     public Task TouchingTheDimOrPressingBackClosesTheMenu() =>
         RunUiAsync(412, async (shell, view, window) =>
         {
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             var layer = Named<Panel>(view, "MessageMenuLayer");
             var point = layer.TranslatePoint(new Point(layer.Bounds.Width / 2, 24), window)!.Value;
@@ -682,7 +826,7 @@ public sealed class MobileMessageActionsTests
             Assert.False(shell.Chat.IsMessageActionsOpen);
             Assert.False(layer.IsVisible);
 
-            Hold(Named<StrataChatMessage>(view, "UserMessageBubble"));
+            Hold(UserBubble(view));
             await SettleAsync(window);
             Assert.True(shell.Chat.IsMessageMenuOpen);
             Assert.True(shell.Chat.DismissTopmostSheet());
@@ -745,7 +889,7 @@ public sealed class MobileMessageActionsTests
             await SettleAsync(window);
 
             var chatView = view.GetVisualDescendants().OfType<ChatDetailView>().Single();
-            var bubble = Named<StrataChatMessage>(view, "UserMessageBubble");
+            var bubble = UserBubble(view);
             var scroller = bubble.GetVisualAncestors().OfType<ScrollViewer>().First();
             scroller.Offset = new Vector(0, 0);
             await SettleAsync(window);

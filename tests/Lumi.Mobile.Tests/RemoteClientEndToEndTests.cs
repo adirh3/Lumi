@@ -612,8 +612,8 @@ public class RemoteClientEndToEndTests
             .SelectMany(turn => turn.Items)
             .OfType<UserTurnItemViewModel>()
             .Last(item => item.Text == "steered");
-        Assert.True(steeringBubble.HasSteerStatus);
-        Assert.Equal("Steering...", steeringBubble.SteerStatusText);
+        Assert.True(steeringBubble is { HasSteerBadge: true, IsSteerInProgress: true });
+        Assert.Equal("Steering\u2026", steeringBubble.SteerBadgeText);
 
         static RemoteCommand? LastSend(FakeLumiDesktop desktop)
         {
@@ -689,7 +689,6 @@ public class RemoteClientEndToEndTests
                 Assert.False(second.EditCommand.CanExecute(null));
                 Assert.False(second.SteerNowCommand.CanExecute(null));
             });
-        Assert.Equal("2", chat.QueuedMessagesCountText);
         Assert.Empty(chat.Turns);
 
         await chat.QueuedMessages[1].RemoveCommand.ExecuteAsync(null);
@@ -836,7 +835,7 @@ public class RemoteClientEndToEndTests
         await PairAsync(shell, desktop);
         await WaitAsync(() => shell.Projects.Count > 0, "the project list to arrive");
 
-        shell.SelectProjectCommand.Execute(shell.Projects[0]);
+        shell.CommitProjectPick(shell.Projects[0].Id);
         shell.ChatList.NewChatCommand.Execute(null);
 
         shell.Chat.PromptText = "scoped";
@@ -1141,8 +1140,8 @@ public class RemoteClientEndToEndTests
                         new RemoteTranscriptItem
                         {
                             Id = "reasoning-1",
-                            Kind = RemoteProtocol.ItemKinds.Reasoning,
-                            Text = "Checking the request"
+                            Kind = RemoteProtocol.ItemKinds.Activity,
+                            Label = "Checking the request"
                         }
                     ]
                 }
@@ -1234,8 +1233,8 @@ public class RemoteClientEndToEndTests
                         new RemoteTranscriptItem
                         {
                             Id = "new-reasoning",
-                            Kind = RemoteProtocol.ItemKinds.Reasoning,
-                            Text = "New work"
+                            Kind = RemoteProtocol.ItemKinds.Activity,
+                            Label = "New work"
                         }
                     ]
                 }

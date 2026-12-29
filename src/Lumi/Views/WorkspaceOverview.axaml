@@ -640,6 +640,10 @@
                        Foreground="{DynamicResource Brush.TextTertiary}" HorizontalAlignment="Center" />
           </StackPanel>
 
+          <ContentControl Content="{Binding StrategyPage}" ContentTemplate="{Binding StrategyPage?.OverviewTemplate}"
+                          HorizontalContentAlignment="Stretch"
+                          IsVisible="{Binding StrategyPage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
           <!-- ── Plan ── -->
           <Button x:Name="WsPlanCard" Classes="ws-card"
                   IsVisible="{Binding ShowWorkspacePlan}"

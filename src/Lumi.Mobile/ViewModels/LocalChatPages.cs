@@ -1,3 +1,4 @@
+using Lumi.Models;
 using Lumi.Remote.Protocol;
 
 namespace Lumi.Mobile.ViewModels;
@@ -54,12 +55,11 @@ internal static class LocalChatPages
             rows.GroupBy(StatusOf).ToDictionary(g => g.Key, g => g.Count());
     }
 
-    private static ChatFilterStatus StatusOf(RemoteChat chat) => ChatListItemViewModel.SignalOf(chat) switch
+    private static ChatFilterStatus StatusOf(RemoteChat chat) => ChatListItemViewModel.StateOf(chat) switch
     {
-        ChatRowSignal.NeedsYouNow or ChatRowSignal.ReplyNeedsYou => ChatFilterStatus.NeedsYou,
-        ChatRowSignal.Working => ChatFilterStatus.Working,
-        ChatRowSignal.Unread => ChatFilterStatus.Unread,
-        _ when chat.IsSessionActive || chat.IsPaused => ChatFilterStatus.Working,
-        _ => ChatFilterStatus.Read
+        ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput => ChatFilterStatus.NeedsYou,
+        ChatListState.Unread => ChatFilterStatus.Unread,
+        ChatListState.Idle => ChatFilterStatus.Read,
+        _ => ChatFilterStatus.Working
     };
 }

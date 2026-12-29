@@ -10,6 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -17,7 +18,7 @@ namespace Lumi.ViewModels;
 /// One chat listed in the sidebar's unread inbox. Snapshotted at refresh time so the row can show
 /// the chat's project and relative activity without the list template reaching back into the store.
 /// </summary>
-public sealed class UnreadChatEntry
+public sealed class UnreadChatEntry : IInboxChat
 {
     public required Chat Chat { get; init; }
     public required string Title { get; init; }
@@ -29,7 +30,7 @@ public sealed class UnreadChatEntry
 
     /// <summary>The project's identity hue (#AARRGGBB) for the notification's folder.</summary>
     public string? ProjectColor => HasProject && Chat.ProjectId is { } projectId
-        ? LaunchpadProjectBadge.HueFor(projectId).ToString()
+        ? ChatMark.HueFor(projectId).ToString()
         : null;
 
     /// <summary>True when this chat is hidden by the sidebar's active project filter.</summary>
@@ -41,8 +42,9 @@ public sealed class UnreadChatEntry
     public string? Ask => PendingRequest?.Ask;
     public bool StartsUnreadSection { get; init; }
     public bool HasAmbiguousTitle { get; init; }
-    public string AskHint => (HasAmbiguousTitle ? (ProjectName ?? Loc.Unread_NoProject) + " · " : "")
-        + LaunchpadPlanner.CleanPreview(Ask);
+    public string? AskHint => NeedsInput
+        ? (HasAmbiguousTitle ? (ProjectName ?? Loc.Unread_NoProject) + " · " : "") + LaunchpadPlanner.CleanPreview(Ask)
+        : null;
     public string StateLabel => Loc.Get(NeedsInput ? "NeedsYou_Title" : "NeedsYou_UnreadReply");
     public string AccessibleName => Title + " · " + StateLabel;
     public string AccessibleDetails => string.Join("\n", new[]

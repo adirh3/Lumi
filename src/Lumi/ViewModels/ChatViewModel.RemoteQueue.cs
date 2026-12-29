@@ -1,5 +1,6 @@
 using System.Threading.Tasks;
 using Lumi.Models;
+using Lumi.Services;
 
 using ChatMessage = Lumi.Models.ChatMessage;
 
@@ -13,14 +14,26 @@ public partial class ChatViewModel
 {
     /// <summary>A chat's queued messages, oldest first, as the phone lists them.</summary>
     internal IReadOnlyList<ChatMessage> GetWaitingSends(Guid chatId)
-        => _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.WaitingSends ?? [];
+        => _dataStore.FindChat(chatId) is { } chat ? ChatQueue.Visible(chat) : [];
 
-    /// <summary>The reply is still running, so a phone message queued now waits for it.</summary>
-    internal bool CanQueueExternalMessage(Chat chat) =>
-        !chat.IsPaused && HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat);
+    internal bool CanQueueChatUpdate(Chat chat) =>
+        ChatStrategies.HasBackgroundInbox(_dataStore, chat) && (chat.IsPaused || HasUnfinishedSession(chat)
+            || IsExternalSendReserved(chat.Id) || WaitsForSessionIdle(chat) || ChatQueue.Next(chat) is not null || CanQueueExternalMessage(chat)
+            || HasActiveSessionConfigurationConflict(chat));
+
+    /// <summary>Queue behind an accepted send or live reply, or join activities waiting for Resume.</summary>
+    internal bool CanQueueExternalMessage(Chat chat)
+    {
+        if (chat.IsPaused)
+            return false;
+        lock (_externalSendReservationLock)
+            if (_externalSendReservations.GetValueOrDefault(chat.Id)?.IsSavingReceipt == true)
+                return true;
+        return ChatQueue.Next(chat)?.Activity is not null || HasWorkSendsWaitFor(chat.Id) && !CanStartTurnOnReadySession(chat);
+    }
 
     /// <summary>
-    /// Adds a phone message to the queue without consuming the desktop draft. A strategy the phone
+    /// Adds a message from a phone or another chat without consuming the desktop draft. A strategy the phone
     /// chose from the chat's draft goes with the message and leaves the draft, as a phone send does.
     /// </summary>
     internal bool QueueExternalMessage(
@@ -31,7 +44,8 @@ public partial class ChatViewModel
         ChatRunOptions runOptions = ChatRunOptions.None,
         List<ChatReference>? referencedChats = null,
         MessageReply? replyTo = null,
-        List<MessageComment>? comments = null)
+        List<MessageComment>? comments = null,
+        Guid? senderChatId = null)
     {
         ArgumentNullException.ThrowIfNull(chat);
         if (BlockSendForByokOnly(chat, ResolveSelectedModelForChat(chat), prompt, consumeComposerPrompt: false)
@@ -42,6 +56,8 @@ public partial class ChatViewModel
         }
 
         message.RemoteRequestId = remoteRequestId;
+        message.SenderChatId = senderChatId;
+        ApplyDelivery(chat, message);
         AddWaitingSend(chat, message);
         if (runOptions != ChatRunOptions.None && chat.DraftRunOptions == runOptions)
             SetPersistedDraftRunOptions(chat, ChatRunOptions.None);
@@ -50,13 +66,13 @@ public partial class ChatViewModel
 
     /// <summary>The queued message with this id, while it still waits here.</summary>
     internal ChatMessage? FindWaitingSend(Guid chatId, Guid messageId)
-        => _dataStore.Data.Chats.Find(chat => chat.Id == chatId)?.WaitingSends.Find(message => message.Id == messageId);
+        => _dataStore.FindChat(chatId)?.WaitingSends.Find(message => message.Activity is null && message.Id == messageId);
 
     /// <summary>Drops a queued message another device chose to remove.</summary>
     internal bool RemoveWaitingSendById(Guid chatId, Guid messageId)
     {
         if (_dataStore.Data.Chats.Find(chat => chat.Id == chatId) is not { } chat
-            || chat.WaitingSends.RemoveAll(message => message.Id == messageId) == 0)
+            || chat.WaitingSends.RemoveAll(message => message.Activity is null && message.Id == messageId) == 0)
             return false;
 
         SaveWaitingSends(chat);

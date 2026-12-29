@@ -294,7 +294,7 @@ public sealed class TranscriptTurnControl : StackPanel
             return -1;
         return items[index] switch
         {
-            UserMessageItem user when !user.IsBeingEdited && !user.HasReply && !user.HasComments && !user.HasAttachments
+            UserMessageItem user when !user.IsBeingEdited && !user.HasSender && !user.HasReply && !user.HasComments && !user.HasAttachments
                 && !user.HasSkills && !user.HasReferencedChats && !user.HasRunOptions
                 && !user.Source.HasFileRewind && !user.Source.HasSteerBadge => index,
             AssistantMessageItem answer when !answer.IsStreaming && !answer.IsProgress && !answer.IsReplySource
@@ -311,7 +311,9 @@ public sealed class TranscriptTurnControl : StackPanel
     };
 
     private static TranscriptTextContent? BodyOf(StrataChatMessage? message) =>
-        (message?.Content as Panel)?.Children.OfType<TranscriptTextContent>().FirstOrDefault();
+        (message?.Content as Panel)?.Children
+            .Select(static child => (child as StrataReadMore)?.Child ?? child)
+            .OfType<TranscriptTextContent>().FirstOrDefault();
 
     private void RebindItems(TranscriptTurn next, int oldMain, int main)
     {

@@ -24,7 +24,8 @@ public sealed class ChatSessionStore : IDisposable
     private const int MaxHydratedIdleSurfaces = 1;
 
     private readonly DataStore _dataStore;
-    private readonly CopilotService _copilotService;
+    private readonly CopilotService? _copilotService;
+    private readonly AgentRuntimeRegistry _agentRuntimes;
     private readonly ChatSurfaceRegistry _registry;
     // Owned for the store's entire lifetime so every surface (and every window sharing this store)
     // drives the same manage_chats backend; no per-window owner can dispose it out from under another.
@@ -72,7 +73,7 @@ public sealed class ChatSessionStore : IDisposable
 
     internal ChatSessionStore(
         DataStore dataStore,
-        CopilotService copilotService,
+        CopilotService? copilotService,
         ChatSurfaceRegistry registry,
         Func<ChatViewModel, Chat, Task> loadChatAsync,
         int maxIdleCachedSurfaces = DefaultMaxIdleCachedSurfaces,
@@ -80,7 +81,8 @@ public sealed class ChatSessionStore : IDisposable
         GlobalSearchService? globalSearchService = null,
         Lumi.Services.Byok.ISecureKeyStore? secureKeyStore = null,
         ChatEventHub? chatEvents = null,
-        CapabilityCatalog? capabilityCatalog = null)
+        CapabilityCatalog? capabilityCatalog = null,
+        AgentRuntimeRegistry? agentRuntimes = null)
     {
         if (maxIdleCachedSurfaces < 0)
             throw new ArgumentOutOfRangeException(nameof(maxIdleCachedSurfaces));
@@ -90,23 +92,28 @@ public sealed class ChatSessionStore : IDisposable
 
         _dataStore = dataStore;
         _copilotService = copilotService;
+        _agentRuntimes = agentRuntimes ?? new AgentRuntimeRegistry(copilotService, dataStore.Data.Settings);
         _registry = registry;
         _globalSearchService = globalSearchService;
         _secureKeyStore = secureKeyStore;
-        _byokRateLimiter = copilotService.ByokRateLimiter;
+        _byokRateLimiter = copilotService?.ByokRateLimiter ?? new();
         _chatEvents = chatEvents ?? new ChatEventHub();
         _ownsCapabilityCatalog = capabilityCatalog is null;
-        _capabilityCatalog = capabilityCatalog ?? CapabilityCatalog.CreateDefault(dataStore, copilotService);
+        _capabilityCatalog = capabilityCatalog ?? CapabilityCatalog.ForChats(dataStore, copilotService);
         _loadChatAsync = loadChatAsync;
         _maxIdleCachedSurfaces = maxIdleCachedSurfaces;
         _maxWarmIdleSessions = warmIdleSessionLimit;
         // Pass `this`: the service only stores the reference (it makes no store calls during construction).
         _orchestrationService = new ChatOrchestrationService(dataStore, registry, this);
         OrchestrationService = _orchestrationService;
+        Strategies = new ChatStrategies(dataStore, this);
         var localServer = new LocalChatServer(_orchestrationService, DataStore.UsesIsolatedProfile ? 0 : LocalChatServer.DefaultPort);
         ProgrammaticAccess = new ProgrammaticAccessViewModel(dataStore, localServer);
-        _copilotService.Reconnected += OnCopilotReconnected;
-        _copilotService.PluginsChanged += OnPluginsChanged;
+        if (copilotService is not null)
+        {
+            copilotService.Reconnected += OnCopilotReconnected;
+            copilotService.PluginsChanged += OnPluginsChanged;
+        }
         _idleSessionTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _idleSessionTimer.Tick += OnIdleSessionTimer;
         _idleSessionTimer.Start();
@@ -135,8 +142,12 @@ public sealed class ChatSessionStore : IDisposable
     /// window that happens to share it; tests may replace it with an instrumented instance.
     /// </summary>
     public ChatOrchestrationService OrchestrationService { get; set; }
+
+    internal ChatStrategies Strategies { get; }
     internal ProgrammaticAccessViewModel ProgrammaticAccess { get; }
     internal ChatEventHub ChatEvents => _chatEvents;
+    internal AgentRuntime RuntimeFor(Chat chat) => _agentRuntimes.ForChat(chat);
+    internal AgentRuntimeRegistry AgentRuntimes => _agentRuntimes;
 
     /// <summary>The capability catalog every surface reads; Customize lists external items from it too.</summary>
     internal CapabilityCatalog CapabilityCatalog => _capabilityCatalog;
@@ -222,6 +233,9 @@ public sealed class ChatSessionStore : IDisposable
 
     public void CleanupChat(Guid chatId)
     {
+        if (_dataStore.FindChat(chatId) is { } chat)
+            Strategies.Leave(chat);
+
         foreach (var surface in _surfaces.ToArray())
         {
             if (surface.CurrentChat?.Id == chatId
@@ -261,7 +275,8 @@ public sealed class ChatSessionStore : IDisposable
         var idleTimeout = TimeSpan.FromMinutes(_dataStore.Data.Settings.IdleSessionTimeoutMinutes);
         foreach (var surface in _surfaces.ToArray())
             surface.ReleaseIdleSessionRuntimes(utcNow, idleTimeout);
-        await _copilotService.ReleaseIdleSuggestionSessionAsync(utcNow, idleTimeout);
+        if (_copilotService is not null)
+            await _copilotService.ReleaseIdleSuggestionSessionAsync(utcNow, idleTimeout);
     }
 
     private async void OnIdleSessionTimer(object? sender, EventArgs args)
@@ -276,9 +291,20 @@ public sealed class ChatSessionStore : IDisposable
         }
     }
 
-    public async Task<string?> SetChatPausedAsync(Chat chat, bool paused)
+    /// <summary>User commands respect the chat's control scope. Internal transitions always target one session.</summary>
+    public Task<string?> SetChatPausedAsync(Chat chat, bool paused)
+        => Strategies.Configuration(chat)?.PauseTarget?.SetPausedAsync(paused) ?? SetOneChatPausedAsync(chat, paused);
+
+    internal async Task<string?> SetOneChatPausedAsync(Chat chat, bool paused, bool resumeInterrupted = false)
     {
         ThrowIfDisposed();
+        if (!paused && resumeInterrupted && NeedsResume(chat))
+        {
+            var interrupted = await AcquireChatAsync(chat);
+            try { return await interrupted.ResumeInterruptedTurnAsync(chat); }
+            finally { Release(interrupted); }
+        }
+
         if (_sessionsByChatId.TryGetValue(chat.Id, out var owner))
             return await owner.TrySetChatPausedAsync(chat, paused);
 
@@ -296,6 +322,12 @@ public sealed class ChatSessionStore : IDisposable
             _ = _dataStore.SaveAsync();
         return null;
     }
+
+    internal bool NeedsResume(Chat chat) =>
+        chat is { IsPaused: false, IsRunning: false, IsSessionActive: false }
+        && (chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 }
+            || chat.PendingInputId is not null || ChatQueue.Next(chat) is not null)
+        && !_surfaces.Any(surface => surface.IsChatRuntimeActive(chat.Id));
 
     public void ApplyToSurfaces(Action<ChatViewModel> action)
     {
@@ -348,6 +380,7 @@ public sealed class ChatSessionStore : IDisposable
         if (chat.ParentChatId is null)
             return;
 
+        Strategies.Leave(chat);
         chat.ParentChatId = null;
         _dataStore.MarkChatChanged(chat);
         ApplyToSurfaces(surface =>
@@ -376,6 +409,9 @@ public sealed class ChatSessionStore : IDisposable
         });
         return true;
     }
+
+    internal bool IsStarting(Chat chat) => _sessionsByChatId.TryGetValue(chat.Id, out var owner)
+        && (owner.IsResumePending || owner.IsExternalSendReserved(chat.Id));
 
     private bool IsSendReserved(Chat chat) => _surfaces.Any(surface => surface.IsExternalSendReserved(chat.Id));
 
@@ -423,8 +459,11 @@ public sealed class ChatSessionStore : IDisposable
         _isDisposed = true;
         _idleSessionTimer.Stop();
         _idleSessionTimer.Tick -= OnIdleSessionTimer;
-        _copilotService.Reconnected -= OnCopilotReconnected;
-        _copilotService.PluginsChanged -= OnPluginsChanged;
+        if (_copilotService is not null)
+        {
+            _copilotService.Reconnected -= OnCopilotReconnected;
+            _copilotService.PluginsChanged -= OnPluginsChanged;
+        }
         ProgrammaticAccess.Dispose();
         if (_ownsCapabilityCatalog)
             _capabilityCatalog.Dispose();
@@ -433,6 +472,7 @@ public sealed class ChatSessionStore : IDisposable
         _pendingMessageReleases.Clear();
         lock (_mcpProxyReleaseGate)
             _mcpProxyReleaseTasks.Clear();
+        Strategies.Dispose();
         _orchestrationService.Dispose();
         _acquireChatLock.Dispose();
     }
@@ -448,16 +488,19 @@ public sealed class ChatSessionStore : IDisposable
     private ChatViewModel CreateTrackedSurface(Action<ChatViewModel>? configure = null)
     {
         var surface = new ChatViewModel(
+            new VoiceInputService(),
             _dataStore,
             _copilotService,
             _globalSearchService,
             _secureKeyStore,
             _byokRateLimiter,
             _chatEvents,
-            _capabilityCatalog)
+            _capabilityCatalog,
+            _agentRuntimes)
         {
             SendWithEnter = _dataStore.Data.Settings.SendWithEnter,
             OrchestrationService = OrchestrationService,
+            Strategies = Strategies,
             SettingsWindows = SettingsWindows,
             GetBackgroundJobService = () => BackgroundJobs
         };
@@ -757,7 +800,7 @@ public sealed class ChatSessionStore : IDisposable
                 _surfaces.Contains(surface)
                 && _hostCounts.GetValueOrDefault(surface) == 0
                 && !surface.OwnsAnyLiveChat()
-                && surface.HasLiveCopilotRuntimeForCurrentChat())
+                && surface.HasLiveRuntimeForCurrentChat())
             .ToList();
         var excessWarmSessions = warmSurfaces.Count - _maxWarmIdleSessions;
         if (excessWarmSessions <= 0)

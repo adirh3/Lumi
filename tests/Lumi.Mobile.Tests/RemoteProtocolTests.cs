@@ -122,6 +122,30 @@ public class RemoteProtocolTests
     }
 
     [Fact]
+    public void MixedVersionsKeepResumeWithoutOfferingUnsafeEditOrStop()
+    {
+        var item = RemoteJsonContext.Default.RemoteTranscriptItem;
+        var status = RemoteJsonContext.Default.RemoteChatStatus;
+        Assert.False(JsonSerializer.Deserialize("""{"canRetry":true}""", item)!.CanRetry);
+        var retry = JsonSerializer.SerializeToElement(new RemoteTranscriptItem { CanRetry = true }, item);
+        Assert.False(retry.TryGetProperty("canRetry", out _));
+
+        var pauseId = Guid.NewGuid();
+        var held = JsonSerializer.SerializeToElement(new RemoteChatStatus
+            { IsPaused = true, PauseId = pauseId, Continuation = RemoteContinuation.Paused }, status);
+        Assert.Equal("Paused", held.GetProperty("continuation").GetString());
+        Assert.False(held.TryGetProperty("isPaused", out _));
+        var decoded = held.Deserialize(status)!;
+        Assert.True(decoded.IsPaused);
+        Assert.Equal(pauseId, decoded.PauseId);
+        var legacyList = JsonSerializer.SerializeToElement(new RemoteChatStatus { IsPaused = true }, status);
+        Assert.True(legacyList.GetProperty("isPaused").GetBoolean());
+
+        var interrupted = JsonSerializer.SerializeToElement(new RemoteChatStatus { Continuation = RemoteContinuation.Interrupted }, status);
+        Assert.Equal("Interrupted", interrupted.GetProperty("continuation").GetString());
+    }
+
+    [Fact]
     public void SessionActivityRoundTripsSeparatelyFromAssistantActivity()
     {
         var chatId = Guid.NewGuid();

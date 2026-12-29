@@ -6,6 +6,7 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Sources;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -16,7 +17,7 @@ public sealed record SourceCard(string Id, string Name, string Host, string Summ
     // A geometry is parsed for each use: Strata's icons are never shared between renderers. It has none for videos.
     public Geometry Icon => IconKey == "video"
         ? StreamGeometry.Parse("M6 6h12a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 18 18H6a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 6 6z M10.25 9.25v5.5l4.5-2.75z")
-        : LaunchpadStarterCatalog.IconOfKey(IconKey);
+        : LaunchpadIcons.Of(IconKey);
 }
 
 /// <summary>Something a source can do, in words for the user.</summary>

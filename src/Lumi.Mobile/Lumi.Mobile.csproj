@@ -37,9 +37,11 @@
     <Compile Include="..\Lumi\Services\MyLumi\MyLumiPhoto.cs" Link="Services\MyLumiPhoto.cs" />
     <ProjectReference Include="..\..\Strata\src\StrataTheme\StrataTheme.csproj" />
     <ProjectReference Include="..\Lumi.Remote.Protocol\Lumi.Remote.Protocol.csproj" />
+    <ProjectReference Include="..\Lumi.UI\Lumi.UI.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="Assets\Preview\*" Condition="'$(Configuration)' == 'Debug'" />
     <AvaloniaResource Include="..\Lumi\Assets\lumi-icon.png" Link="Assets\lumi-icon.png" />
     <AvaloniaResource Include="Assets\Fonts\NotoSansHebrew-Regular.ttf" />
     <AvaloniaResource Include="Assets\Fonts\NotoSansHebrew-OFL.txt" />

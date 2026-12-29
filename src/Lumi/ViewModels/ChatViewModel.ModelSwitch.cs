@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Windows.Input;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -7,6 +8,8 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
+using Lumi.UI;
+using ChatMessage = Lumi.Models.ChatMessage;
 
 namespace Lumi.ViewModels;
 
@@ -32,7 +35,7 @@ public enum ModelSwitchNotice
 /// in its queue. The bar above the composer says when the pick takes over and offers "Switch now", which
 /// interrupts the running step the way Pause does and resumes the same work on the new model.
 /// </summary>
-public partial class ChatViewModel
+public partial class ChatViewModel : IModelSwitchNotice
 {
     private static readonly TimeSpan ModelSwitchAppliedDuration = TimeSpan.FromSeconds(4);
 
@@ -58,6 +61,7 @@ public partial class ChatViewModel
     public bool IsModelSwitchPending => ModelSwitchNotice == ModelSwitchNotice.Pending;
     public bool IsModelSwitchInProgress => ModelSwitchNotice == ModelSwitchNotice.Switching;
     public bool IsModelSwitchApplied => ModelSwitchNotice == ModelSwitchNotice.Applied;
+    ICommand IModelSwitchNotice.SwitchModelNowCommand => SwitchModelNowCommand;
 
     /// <summary>"Switch now" passes through a pause, which the chat on screen shouldn't show as one.</summary>
     private bool IsCurrentChatSwitchingModel
@@ -69,7 +73,7 @@ public partial class ChatViewModel
     /// </summary>
     private async Task<bool> SwitchSessionModelAsync(
         Chat chat,
-        CopilotSession session,
+        IAgentSession session,
         SessionModelRoute route,
         SetModelOptions options,
         CancellationToken selectionToken)
@@ -79,21 +83,21 @@ public partial class ChatViewModel
         try
         {
             if (runtime.PendingModelSwitch is { } waiting)
-                await SessionModelSwitch.RemoveQueuedAsync(session, waiting.QueueIds);
+                await session.RemoveQueuedSwitchAsync(waiting.QueueIds);
             runtime.PendingModelSwitch = null;
             var sessionModelId = route.SessionModelId
                 ?? throw new InvalidOperationException(Loc.Byok_Error_StaleModel);
             if (!route.IsByok)
             {
-                if (runtime.HasActiveWork && _copilotService.WouldChangeGitHubAccount(session, route.SelectionToken))
+                if (runtime.HasActiveWork && session.WouldChangeAccount(route.SelectionToken))
                 {
                     runtime.PendingModelSwitch = new PendingModelSwitch(sessionModelId, [],
                         SelectionToken: route.SelectionToken);
                     return true;
                 }
-                await _copilotService.SelectGitHubAccountAsync(session, route.SelectionToken, selectionToken);
+                await session.SelectAccountAsync(route.SelectionToken, selectionToken);
             }
-            var result = await SessionModelSwitch.SwitchAsync(session, route, options, selectionToken);
+            var result = await session.SwitchModelAsync(route, options, selectionToken);
             if (result.Deferred)
                 runtime.PendingModelSwitch = new PendingModelSwitch(sessionModelId, result.QueueIds,
                     SelectionToken: route.SelectionToken);
@@ -119,8 +123,8 @@ public partial class ChatViewModel
         await _modelSwitchGate.WaitAsync(selectionToken);
         try
         {
-            if (runtime.PendingModelSwitch is { } waiting && _sessionCache.TryGetValue(chat.Id, out var session))
-                await SessionModelSwitch.RemoveQueuedAsync(session, waiting.QueueIds);
+            if (runtime.PendingModelSwitch is { } waiting && CachedSession(chat.Id) is { } session)
+                await session.RemoveQueuedSwitchAsync(waiting.QueueIds);
             runtime.PendingModelSwitch = runtime.IsBusy
                 ? new PendingModelSwitch(sessionModelId, [], NeedsNewSession: true, SelectionToken: modelSelection)
                 : null;
@@ -132,10 +136,21 @@ public partial class ChatViewModel
         }
     }
 
-    private readonly record struct TurnModelSelection(string? Model, string? Effort, string? Tier);
+    private readonly record struct TurnModelSelection(string? Model, string? Effort, string? Tier, bool FromMessage = false);
 
-    private TurnModelSelection ReadTurnModelSelection(Chat chat, bool useStoredModelOptions = false)
+    // Copilot normally follows the live picker. A My Lumi send held for a new runtime keeps the
+    // account it was accepted for, even if the next pick is another account on that runtime.
+    private static string? AcceptedTurnModel(Chat? chat, ChatMessage? message) =>
+        message?.Model is { } model && (AgentRuntimeRegistry.IsAgentModel(model)
+            || chat is { IsCompanion: true } && (message.RequiresFreshTurn || AgentRuntimeRegistry.IsAgentModel(chat.LastModelUsed)))
+            ? model : null;
+
+    private TurnModelSelection ReadTurnModelSelection(Chat chat, bool useStoredModelOptions = false, ChatMessage? startingMessage = null)
     {
+        if (startingMessage is not null && AcceptedTurnModel(chat, startingMessage) is { } accepted)
+            return new(accepted, ResolveReasoningEffortForModel(startingMessage.ReasoningEffort, accepted),
+                ResolveContextWindowTierForModel(startingMessage.ContextWindowTier, accepted), FromMessage: true);
+
         var model = ResolveSelectedModelForChat(chat);
         return new(
             model,
@@ -149,7 +164,7 @@ public partial class ChatViewModel
 
     // False means the send must recheck a newer pick or wait for a queued switch. No prompt has been sent.
     private async Task<bool> PrepareSessionModelForTurnAsync(
-        Chat chat, CopilotSession session, TurnModelSelection selection, CancellationToken cancellationToken,
+        Chat chat, IAgentSession session, TurnModelSelection selection, CancellationToken cancellationToken,
         bool waitForDeferred = true)
     {
         var runtime = GetOrCreateRuntimeState(chat.Id);
@@ -165,11 +180,11 @@ public partial class ChatViewModel
 
             try
             {
-                if (!IsCachedSessionReadyForUse(chat.Id))
+                if (!IsCachedSessionReadyForUse(chat.Id, selection.Model))
                     throw new InvalidOperationException("The session must be refreshed before using this model.");
 
                 if (!route.IsByok)
-                    await _copilotService.SelectGitHubAccountAsync(session, route.SelectionToken, cancellationToken);
+                    await session.SelectAccountAsync(route.SelectionToken, cancellationToken);
 
                 var capabilities = ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, selection.Tier);
                 var options = SessionConfigBuilder.CreateSetModelOptions(
@@ -177,7 +192,7 @@ public partial class ChatViewModel
 #pragma warning disable GHCP001
                 async Task<bool> IsSelectedModelLiveAsync(bool defaultAutoRequested = false)
                 {
-                    var live = await session.Rpc.Model.GetCurrentAsync(cancellationToken);
+                    var live = await session.GetCurrentModelAsync(cancellationToken);
                     var autoTier = live.PendingAutoTier ?? live.ActivatingAutoTier ?? live.AutoTier;
                     return route.MatchesRuntimeModel(live.ModelId, live.ProviderId)
                         && (options.ReasoningEffort is null
@@ -194,21 +209,20 @@ public partial class ChatViewModel
                     && waitForDeferred
                     && string.Equals(pending.SessionModelId, route.SessionModelId, StringComparison.OrdinalIgnoreCase))
                 {
-                    var queue = await session.Rpc.Queue.PendingItemsAsync(cancellationToken);
-                    if (queue.Items.Any(item => pending.QueueIds.Contains(item.Id)))
+                    if (await session.HasQueuedSwitchAsync(pending.QueueIds, cancellationToken))
                         return false;
                 }
 #pragma warning restore GHCP001
 
                 if (pending is not null)
                 {
-                    await SessionModelSwitch.RemoveQueuedAsync(session, pending.QueueIds);
+                    await session.RemoveQueuedSwitchAsync(pending.QueueIds);
                     runtime.PendingModelSwitch = null;
                 }
 
                 var isLive = await IsSelectedModelLiveAsync();
                 // The switch gate serializes RPCs, not picker changes while the live model is being read.
-                if (waitForDeferred && selection.Model != ResolveSelectedModelForChat(chat))
+                if (waitForDeferred && !selection.FromMessage && selection.Model != ResolveSelectedModelForChat(chat))
                     return false;
 
                 if (isLive)
@@ -219,8 +233,7 @@ public partial class ChatViewModel
                     return true;
                 }
 
-                var result = await SessionModelSwitch.SwitchAsync(
-                    session, route, options, cancellationToken);
+                var result = await session.SwitchModelAsync(route, options, cancellationToken);
                 if (result.Deferred)
                 {
                     runtime.PendingModelSwitch = new PendingModelSwitch(route.SessionModelId, result.QueueIds,
@@ -238,8 +251,7 @@ public partial class ChatViewModel
             {
                 throw;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException && !IsCopilotTransportError(ex)
-                && !IsSessionNotFoundError(ex) && !CopilotService.IsManagedPolicySettlementRace(ex))
+            catch (Exception ex) when (ex is not OperationCanceledException && session.Service.GetSendRecovery(ex) == SendRecovery.None)
             {
                 Trace.TraceWarning("[Chat] Could not use the requested model {0}: {1}", route.SessionModelId, ex.Message);
                 throw new InvalidOperationException(
@@ -258,7 +270,7 @@ public partial class ChatViewModel
 
     /// <summary>The runtime applied the queued switch when the reply ended: the pick no longer waits.</summary>
     private void ConfirmModelSwitch(
-        Chat chat, ChatRuntimeState runtime, CopilotSession session, string? newModel, string? newProviderId = null)
+        Chat chat, ChatRuntimeState runtime, IAgentSession session, string? newModel, string? newProviderId = null)
     {
         if (runtime.PendingModelSwitch is not { NeedsNewSession: false } pending)
             return;
@@ -267,7 +279,7 @@ public partial class ChatViewModel
             ?? CopilotModelCatalog.GetSessionModelSelection(pending.SessionModelId, autoTier: null);
         if (!ResolveModelRouteForChat(targetSelection).MatchesRuntimeModel(newModel, newProviderId)
             || (!ByokConfigHelper.IsByokModel(targetSelection)
-                && _copilotService.WouldChangeGitHubAccount(session, pending.SelectionToken)))
+                && session.WouldChangeAccount(pending.SelectionToken)))
             return;
 
         runtime.PendingModelSwitch = null;

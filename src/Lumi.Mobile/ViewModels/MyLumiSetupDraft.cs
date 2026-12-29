@@ -1,15 +1,19 @@
+using System.ComponentModel;
+using System.Windows.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
 
 public sealed partial class MyLumiChoice(string id, string label, string? detail = null, IBrush? brush = null,
-    string? glyph = null, string? meta = null) : ObservableObject
+    string? emoji = null, string? meta = null) : ObservableObject, ICompanionChoice
 {
     public string Id { get; } = id;
     public string Label { get; } = label;
@@ -17,7 +21,7 @@ public sealed partial class MyLumiChoice(string id, string label, string? detail
     /// <summary>A model's cost, in the quiet trailing column the model sheet gives it.</summary>
     public string? Meta { get; } = meta;
     public IBrush? Brush { get; } = brush;
-    public string? Glyph { get; } = glyph;
+    public string? Emoji { get; } = emoji;
 
     /// <summary>The face that is a photo: picking it opens the phone's photo picker.</summary>
     public bool IsPhoto { get; init; }
@@ -35,16 +39,16 @@ public sealed partial class MyLumiChoice(string id, string label, string? detail
 }
 
 /// <summary>
-/// My Lumi's sheet edits a copy of its face, name, manner and model. Only what changed is sent, so the PC keeps
-/// anything this copy left alone.
+/// My Lumi's setup on the PC: a copy of its face, name, manner and model to change, in the phone's sheet or, in a
+/// desktop's window, the desktop's dialog. Only what changed is sent, so the PC keeps anything this copy left alone.
 /// </summary>
-public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
+public sealed partial class MyLumiSetupDraft : ObservableObject, ICompanionSetup, ICompanionProfile, IDisposable
 {
+    private readonly MobileShellViewModel _shell;
     private readonly RemoteMyLumiSettings _saved;
     private readonly IReadOnlyList<MyLumiChoice> _models;
     private readonly MyLumiChoice _markFace;
     private readonly MyLumiChoice _photoFace;
-    private readonly IReadOnlyList<MyLumiChoice> _glyphFaces;
     private byte[]? _newPhoto;
     private Bitmap? _photo;
     private bool _pickedGlyph;
@@ -53,8 +57,10 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
     private string _manner;
     private string _model;
 
-    public MyLumiSetupDraft(RemoteMyLumiSettings saved, Bitmap? photo, IReadOnlyList<MyLumiChoice> models)
+    public MyLumiSetupDraft(MobileShellViewModel shell, RemoteMyLumiSettings saved, Bitmap? photo, IReadOnlyList<MyLumiChoice> models)
     {
+        _shell = shell;
+        _shell.PropertyChanged += OnShellPropertyChanged;
         _saved = saved;
         _photo = photo;
         _models = models;
@@ -63,16 +69,17 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
         _color = SavedColor;
         _manner = SavedManner;
         _model = saved.Model ?? "";
-        _markFace = new MyLumiChoice("", Strings.Get("CompanionUseMark")) { Image = LumiAppIcon.Image };
-        _photoFace = new MyLumiChoice("photo", Strings.Get("CompanionChoosePhoto")) { IsPhoto = true };
-        _glyphFaces = RemoteCompanionProfile.Glyphs.Select(glyph => new MyLumiChoice(glyph, glyph, glyph: glyph)).ToArray();
-        Faces = [_markFace, _photoFace, .. _glyphFaces];
+        _markFace = new MyLumiChoice("", Strings.Get("MyLumi_SetupMark")) { Image = LumiAppIcon.Image };
+        _photoFace = new MyLumiChoice("photo", Strings.Get("MyLumi_SetupPhoto")) { IsPhoto = true };
+        Glyphs = RemoteCompanionProfile.Glyphs.Select(glyph => new MyLumiChoice(glyph, glyph, emoji: glyph)).ToArray();
+        Faces = [_markFace, _photoFace, .. Glyphs];
         UpdateChoices();
     }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayName))]
     [NotifyPropertyChangedFor(nameof(Sample))]
+    [NotifyPropertyChangedFor(nameof(AbilitiesTitle))]
     [NotifyPropertyChangedFor(nameof(MannerTitle))]
     [NotifyPropertyChangedFor(nameof(ModelDescription))]
     [NotifyPropertyChangedFor(nameof(HasChanges))]
@@ -85,37 +92,44 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(HasNoMatchingModels))]
     private string _modelSearch = "";
 
+    /// <summary>What the sheet also shows of the open chat, and turning My Lumi off.</summary>
+    public MobileShellViewModel Shell => _shell;
+    public bool IsSetupOpen => _shell.IsMyLumiSetupOpen;
     public bool IsEditing => _saved.IsEnabled;
+    public bool CanChangeSetup => _shell.CanChangeMyLumiDraft;
+    public bool CanConfirmSetup => _shell.CanEditMyLumi;
+    public string SetupError => _shell.MyLumiError;
+    public string SetupHeadline => Strings.Get(IsEditing ? "MyLumi_SetupEditTitle" : "MyLumi_SetupHeadline");
+    public string SetupSubtitle => Strings.Get(IsEditing ? "MyLumi_SetupEditSubtitle" : "MyLumi_SetupSubtitle");
+    public string SetupCancelLabel => Strings.Get(IsEditing ? "Cancel" : "MyLumi_SetupLater");
+    public string SetupConfirmLabel => _shell.MyLumiSaveLabel;
+    public string AbilitiesTitle => Strings.Get("MyLumi_SetupAbilitiesTitle", DisplayName);
+    public ICommand CancelSetupCommand => _shell.CloseMyLumiSetupCommand;
+    public ICommand ConfirmSetupCommand => _shell.SaveMyLumiCommand;
+    ICompanionProfile ICompanionSetup.Draft => this;
+    IReadOnlyList<ICompanionChoice> ICompanionSetup.Glyphs => Glyphs;
+    IReadOnlyList<ICompanionChoice> ICompanionSetup.Colors => Colors;
+    IReadOnlyList<ICompanionChoice> ICompanionSetup.Personalities => Personalities;
+    ICommand ICompanionSetup.UseMarkCommand => UseMarkCommand;
+    ICommand ICompanionSetup.ChooseGlyphCommand => ChooseFaceCommand;
+    ICommand ICompanionSetup.ChooseColorCommand => ChooseColorCommand;
+    ICommand ICompanionSetup.ChoosePersonalityCommand => ChoosePersonalityCommand;
+
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? "Lumi" : Name.Trim();
     public string? Glyph => _photo is null ? _glyph : null;
-    public bool UsesEmoji => _photo is null && !string.IsNullOrEmpty(_glyph);
+    public bool UsesGlyph => _photo is null && !string.IsNullOrEmpty(_glyph);
     public bool UsesMark => _photo is null && string.IsNullOrEmpty(_glyph);
-    public bool UsesPhoto => _photo is not null;
+    public bool HasImage => _photo is not null;
+    public IImage? Image => _photo;
+
+    /// <summary>What the sheet's one avatar draws: the photo, Lumi's mark, or nothing under an emoji.</summary>
     public IImage? AvatarImage => _photo ?? (UsesMark ? LumiAppIcon.Image : null);
-    public IBrush AvatarBackground => Colors.FirstOrDefault(choice => choice.Id == _color)?.Brush ?? Colors[0].Brush!;
-
-    /// <summary>The light its face floats in: its own colour, or Lumi's behind the mark and a photo.</summary>
-    public IBrush GlowBrush
-    {
-        get
-        {
-            var colors = RemoteCompanionProfile.Colors;
-            var color = UsesEmoji ? colors.FirstOrDefault(candidate => candidate.Id == _color) ?? colors[0] : colors[0];
-            var from = Color.Parse(color.From);
-            var to = Color.Parse(color.To);
-            return new RadialGradientBrush
-            {
-                GradientStops =
-                [
-                    new GradientStop(Color.FromArgb(0x5C, from.R, from.G, from.B), 0),
-                    new GradientStop(Color.FromArgb(0x24, to.R, to.G, to.B), 0.55),
-                    new GradientStop(Color.FromArgb(0, to.R, to.G, to.B), 1)
-                ]
-            };
-        }
-    }
-
-    public string Sample => Strings.Get("CompanionSample" + CompanionFace.MannerResourceSuffix(_manner), DisplayName);
+    public CompanionColor AvatarColor => CompanionFace.Colors.FirstOrDefault(color => color.Id == _color) ?? CompanionFace.Colors[0];
+    public IBrush AvatarBackground => AvatarColor.Brush;
+    public string PersonalityTitle => ChosenManner.Label;
+    public string PersonalityEmoji => ChosenManner.Emoji ?? "";
+    private MyLumiChoice ChosenManner => Personalities.FirstOrDefault(choice => choice.Id == _manner) ?? Personalities[0];
+    public string Sample => Strings.Get("MyLumi_Sample" + CompanionFace.MannerResourceSuffix(_manner), DisplayName);
     public string MannerTitle => Strings.Get("CompanionTalksLabel", DisplayName);
     public string ModelDescription => Strings.Get("CompanionModelDescription", DisplayName);
 
@@ -126,23 +140,34 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
 
     /// <summary>Lumi's mark, a photo, then the emoji faces.</summary>
     public IReadOnlyList<MyLumiChoice> Faces { get; }
+    public IReadOnlyList<MyLumiChoice> Glyphs { get; }
 
-    public IReadOnlyList<MyLumiChoice> Colors { get; } = RemoteCompanionProfile.Colors
-        .Select(color => new MyLumiChoice(color.Id, Strings.Get("CompanionColor_" + color.Id),
-            brush: CompanionFace.From(new RemoteCompanionProfile { ColorId = color.Id }).Background)).ToArray();
+    public IReadOnlyList<MyLumiChoice> Colors { get; } = CompanionFace.Colors
+        .Select(color => new MyLumiChoice(color.Id, Strings.Get("CompanionColor_" + color.Id), brush: color.Brush)).ToArray();
 
-    public IReadOnlyList<MyLumiChoice> Manners { get; } =
+    public IReadOnlyList<MyLumiChoice> Personalities { get; } =
         new[] { ("warm", "🤗"), ("playful", "😜"), ("crisp", "⚡"), ("professional", "💼") }
             .Select(manner =>
             {
-                var key = "CompanionManner" + CompanionFace.MannerResourceSuffix(manner.Item1);
-                return new MyLumiChoice(manner.Item1, Strings.Get(key), Strings.Get(key + "Desc"), glyph: manner.Item2);
+                var key = "MyLumi_Personality" + CompanionFace.MannerResourceSuffix(manner.Item1);
+                return new MyLumiChoice(manner.Item1, Strings.Get(key), Strings.Get(key + "Desc"), emoji: manner.Item2);
             }).ToArray();
 
     public IReadOnlyList<MyLumiChoice> Models => string.IsNullOrWhiteSpace(ModelSearch) ? _models :
         _models.Where(choice => choice.Label.Contains(ModelSearch.Trim(), StringComparison.CurrentCultureIgnoreCase) ||
             choice.Detail?.Contains(ModelSearch.Trim(), StringComparison.CurrentCultureIgnoreCase) == true).ToArray();
     public bool HasNoMatchingModels => Models.Count == 0;
+
+    /// <summary>The model as the desktop's dialog picks it, from a list of its own.</summary>
+    public MyLumiChoice? SelectedModel
+    {
+        get => _models.FirstOrDefault(choice => choice.Id == _model);
+        set
+        {
+            if (value is not null && value.Id != _model)
+                ChooseModel(value);
+        }
+    }
 
     /// <summary>Something differs from what the PC has.</summary>
     public bool HasChanges => NameChanged || ColorChanged || MannerChanged || ModelChanged || _newPhoto is not null || GlyphChanged;
@@ -158,12 +183,33 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
     private bool ModelChanged => _model != (_saved.Model ?? "");
     private bool GlyphChanged => _pickedGlyph && (_saved.Photo is not null || _glyph != _saved.Profile.Glyph);
 
-    /// <summary>Lumi's mark or an emoji; the photo face is the view's, since only it reaches the photo picker.</summary>
+    /// <summary>Lumi's mark or an emoji; a photo comes from <see cref="PickPhotoAsync"/>.</summary>
     [RelayCommand]
     private void ChooseFace(MyLumiChoice choice)
     {
         if (!choice.IsPhoto)
-            SetGlyph(string.IsNullOrEmpty(choice.Glyph) ? null : choice.Glyph);
+            SetGlyph(string.IsNullOrEmpty(choice.Emoji) ? null : choice.Emoji);
+    }
+
+    [RelayCommand]
+    private void UseMark() => SetGlyph(null);
+
+    /// <summary>The photo picker is the view's, since only a view reaches it.</summary>
+    public async Task PickPhotoAsync(Func<Task<IStorageFile?>> pick)
+    {
+        IStorageFile? photo = null;
+        try
+        {
+            await _shell.PickMyLumiPhotoAsync(async () =>
+            {
+                photo = await pick();
+                return photo is null ? null : await photo.OpenReadAsync();
+            });
+        }
+        finally
+        {
+            photo?.Dispose();
+        }
     }
 
     private void SetGlyph(string? glyph)
@@ -194,10 +240,12 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void ChooseManner(MyLumiChoice choice)
+    private void ChoosePersonality(MyLumiChoice choice)
     {
         _manner = choice.Id;
         UpdateChoices();
+        OnPropertyChanged(nameof(PersonalityTitle));
+        OnPropertyChanged(nameof(PersonalityEmoji));
         OnPropertyChanged(nameof(Sample));
         NotifyChanges();
     }
@@ -218,6 +266,7 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
         _model = choice.Id;
         UpdateChoices();
         OnPropertyChanged(nameof(ModelSummary));
+        OnPropertyChanged(nameof(SelectedModel));
         NotifyChanges();
         ShowsModels = false;
     }
@@ -225,13 +274,14 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
     private void NotifyFaceChanged()
     {
         UpdateChoices();
-        OnPropertyChanged(nameof(Glyph));
-        OnPropertyChanged(nameof(AvatarImage));
-        OnPropertyChanged(nameof(AvatarBackground));
-        OnPropertyChanged(nameof(GlowBrush));
-        OnPropertyChanged(nameof(UsesEmoji));
+        OnPropertyChanged(nameof(UsesGlyph));
         OnPropertyChanged(nameof(UsesMark));
-        OnPropertyChanged(nameof(UsesPhoto));
+        OnPropertyChanged(nameof(HasImage));
+        OnPropertyChanged(nameof(Glyph));
+        OnPropertyChanged(nameof(Image));
+        OnPropertyChanged(nameof(AvatarImage));
+        OnPropertyChanged(nameof(AvatarColor));
+        OnPropertyChanged(nameof(AvatarBackground));
         NotifyChanges();
     }
 
@@ -244,13 +294,13 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
     private void UpdateChoices()
     {
         _markFace.IsSelected = UsesMark;
-        _photoFace.IsSelected = UsesPhoto;
+        _photoFace.IsSelected = HasImage;
         _photoFace.Image = _photo;
-        foreach (var face in _glyphFaces)
-            face.IsSelected = UsesEmoji && face.Id == _glyph;
+        foreach (var face in Glyphs)
+            face.IsSelected = UsesGlyph && face.Id == _glyph;
         foreach (var choice in Colors)
             choice.IsSelected = choice.Id == _color;
-        foreach (var choice in Manners)
+        foreach (var choice in Personalities)
             choice.IsSelected = choice.Id == _manner;
         foreach (var choice in _models)
             choice.IsSelected = choice.Id == _model;
@@ -275,8 +325,31 @@ public sealed partial class MyLumiSetupDraft : ObservableObject, IDisposable
         return command;
     }
 
+    private void OnShellPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(MobileShellViewModel.IsMyLumiSetupOpen):
+                OnPropertyChanged(nameof(IsSetupOpen));
+                break;
+            case nameof(MobileShellViewModel.MyLumiSaveLabel):
+                OnPropertyChanged(nameof(SetupConfirmLabel));
+                break;
+            case nameof(MobileShellViewModel.MyLumiError):
+                OnPropertyChanged(nameof(SetupError));
+                break;
+            case nameof(MobileShellViewModel.CanChangeMyLumiDraft):
+                OnPropertyChanged(nameof(CanChangeSetup));
+                break;
+            case nameof(MobileShellViewModel.CanEditMyLumi):
+                OnPropertyChanged(nameof(CanConfirmSetup));
+                break;
+        }
+    }
+
     public void Dispose()
     {
+        _shell.PropertyChanged -= OnShellPropertyChanged;
         _photoFace.Image = null;
         _photo?.Dispose();
         _photo = null;

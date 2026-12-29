@@ -20,6 +20,36 @@ public sealed partial class MobileConnectionEfficiencyTests
     private static readonly TimeSpan WaitTimeout = TimeSpan.FromSeconds(5);
 
     [Fact]
+    public async Task AnOlderPcSendsItsLogsOnlyOnceAStepOpens()
+    {
+        using var temp = new TempDirectory();
+        var desktop = new EfficiencyDesktop();
+        desktop.Capabilities.Add(RemoteProtocol.Capabilities.ScopedPayloadsV1);
+        await using var shell = CreateShell(desktop, temp.Path, new ManualTimeProvider());
+        await shell.StartAsync();
+        await WaitUntilAsync(() => shell.IsConnected && shell.BootstrapSnapshotCount == 1);
+        var chatId = Guid.NewGuid();
+        using var turn = new TranscriptTurnViewModel("turn", new WorkSource(
+            (cardId, stepId) => shell.GetActivityDetailsAsync(chatId, cardId, stepId)));
+        turn.Apply(new RemoteTranscriptTurn
+        {
+            Id = "turn", Items = [new() { Id = "work", Kind = "activity", ActionCount = 2, Status = "Completed" }]
+        });
+        var group = Assert.IsType<WorkGroupViewModel>(Assert.Single(turn.Items));
+        group.IsExpanded = true;
+        await WaitUntilAsync(() => group.ToolCalls.Count == 2);
+        Assert.Equal([true], desktop.SummaryRequests);
+
+        var second = Assert.IsType<ToolStepViewModel>(group.ToolCalls[1]);
+        second.IsExpanded = true;
+        await WaitUntilAsync(() => second.ResultText == "Second result");
+        var first = Assert.IsType<ToolStepViewModel>(group.ToolCalls[0]);
+        first.IsExpanded = true;
+        Assert.Equal("First result", first.ResultText);
+        Assert.Equal([true, false], desktop.SummaryRequests);
+    }
+
+    [Fact]
     public async Task ShortAppSwitchKeepsTheStreamAndResumesWithoutReconnecting()
     {
         using var temp = new TempDirectory();
@@ -1889,6 +1919,7 @@ public sealed partial class MobileConnectionEfficiencyTests
         public RemoteSnapshot Snapshot { get; init; } = new() { HostName = "TEST-PC", IsConnected = true };
         public Func<Guid, string?, Task<RemoteTranscript>>? TranscriptResponder { get; set; }
         public Func<RemoteCommand, Task<RemoteCommandResult>>? CommandResponder { get; init; }
+        public ConcurrentQueue<bool> SummaryRequests { get; } = new();
         public bool PingOnForegroundReturn { get; init; } = true;
         public bool RejectForegroundSubscription { get; set; }
         public volatile bool GatewayClosed;
@@ -2117,6 +2148,20 @@ public sealed partial class MobileConnectionEfficiencyTests
                     return Json(transcript, RemoteJsonContext.Default.RemoteTranscript);
                 }
 
+                case RemoteProtocol.Routes.Activity:
+                {
+                    var summary = QueryValue(uri, "summary") == "true";
+                    SummaryRequests.Enqueue(summary);
+                    return Json(new RemoteActivityDetails
+                    {
+                        TechnicalDetailsDeferred = summary,
+                        Tools =
+                        [
+                            new() { Id = "one", Name = "view", Output = summary ? null : "First result" },
+                            new() { Id = "two", Name = "edit", Output = summary ? null : "Second result" }
+                        ]
+                    }, RemoteJsonContext.Default.RemoteActivityDetails);
+                }
                 case RemoteProtocol.Routes.Chats:
                     Interlocked.Increment(ref _chatPages);
                     if (ChatPageGate is { } chatPageGate)

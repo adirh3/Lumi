@@ -123,7 +123,7 @@ public sealed partial class MobileChatViewModel
     /// <summary>Per-message execution strategies staged on the composer draft.</summary>
     public ObservableCollection<RunOptionBadge> RunOptions { get; } = [];
 
-    public bool SupportsRunOptions => _sink.SupportsRunOptions;
+    public bool SupportsRunOptions => _sink.SupportsRunOptions && AgentOf(Model) is null;
 
     public bool HasRunOptions => RunOptions.Count > 0;
 
@@ -235,6 +235,7 @@ public sealed partial class MobileChatViewModel
                 SyncContextSelection();
                 break;
             case nameof(Model):
+                OnPropertyChanged(nameof(SupportsRunOptions));
                 OnPropertyChanged(nameof(CanUseResearch));
                 break;
             case nameof(CanUseResearch) or nameof(SupportsRunOptions):
@@ -243,6 +244,7 @@ public sealed partial class MobileChatViewModel
                     RefreshContextOptions();
                 break;
         }
+        NotifyComposer(e.PropertyName);
     }
 
     private void OnRunOptionsChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -404,6 +406,9 @@ public sealed partial class MobileChatViewModel
                 RunOptions.Add(badge);
         }
     }
+
+    /// <summary>The agent a model runs on, as the PC names it ("agent:antigravity:gemini"); null for the PC's own accounts.</summary>
+    internal static string? AgentOf(string? model) => model?.Split(':') is ["agent", var agent, ..] ? agent : null;
 
     private bool IsModelByok(string? model)
     {

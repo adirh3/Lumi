@@ -5,7 +5,6 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Copilot;
 using Lumi.Models;
 
 namespace Lumi.Services.Context;
@@ -34,7 +33,7 @@ public sealed class ContextCuratorService : IAsyncDisposable
     private const int MaxParallelProjects = 2;
 
     private readonly DataStore _dataStore;
-    private readonly CopilotService? _copilot;
+    private readonly AiFeatureRunner? _features;
     private readonly ChatHistoryService _history;
     private readonly Func<DateTimeOffset> _now;
     private readonly Func<bool> _isReady;
@@ -57,12 +56,17 @@ public sealed class ContextCuratorService : IAsyncDisposable
     private DateTimeOffset? _lastRunAt;
 
     public ContextCuratorService(DataStore dataStore, CopilotService copilot, GlobalSearchService? searchService)
+        : this(dataStore, copilot.CreateFeatureRunner(dataStore.Data.Settings), searchService)
+    {
+    }
+
+    internal ContextCuratorService(DataStore dataStore, AiFeatureRunner features, GlobalSearchService? searchService)
         : this(
             dataStore,
-            copilot,
+            features,
             new ChatHistoryService(dataStore, searchService),
             static () => DateTimeOffset.Now,
-            () => copilot.IsConnected,
+            () => features.IsReady(AiFeatureIds.DailyBriefs),
             runScopeAsync: null,
             checkInterval: TimeSpan.FromMinutes(30),
             startupDelay: TimeSpan.FromMinutes(1))
@@ -71,7 +75,7 @@ public sealed class ContextCuratorService : IAsyncDisposable
 
     internal ContextCuratorService(
         DataStore dataStore,
-        CopilotService? copilot,
+        AiFeatureRunner? features,
         ChatHistoryService history,
         Func<DateTimeOffset> now,
         Func<bool> isReady,
@@ -80,7 +84,7 @@ public sealed class ContextCuratorService : IAsyncDisposable
         TimeSpan startupDelay)
     {
         _dataStore = dataStore;
-        _copilot = copilot;
+        _features = features;
         _history = history;
         _now = now;
         _isReady = isReady;
@@ -480,7 +484,7 @@ public sealed class ContextCuratorService : IAsyncDisposable
     {
         var projectIds = projects.Select(item => item.Id).ToHashSet();
         bool Outside(Chat chat) => chat.ProjectId is not { } chatProject || !projectIds.Contains(chatProject);
-        var chats = _dataStore.Data.Chats.ToArray();
+        var chats = _dataStore.Data.Chats.ToArray().Where(chat => ChatStrategies.IsPersonal(_dataStore, chat)).ToArray();
         // Only a project in use takes in chats elsewhere, so one named like a technology or a word that other projects'
         // chats use isn't reviewed from them.
         var mention = project is not null && chats.Any(chat => chat.ProjectId == project.Id && chat.UpdatedAt > to - InUseLookback)
@@ -539,28 +543,12 @@ public sealed class ContextCuratorService : IAsyncDisposable
 
     private async Task RunSessionAsync(ContextCuratorScope scope, CancellationToken cancellationToken)
     {
-        var copilot = _copilot ?? throw new InvalidOperationException("The context curator needs Copilot.");
+        var features = _features ?? throw new InvalidOperationException("The context curator needs an AI model.");
         var stopwatch = Stopwatch.StartNew();
         long nanoAiu = 0;
-        await copilot.UseLightweightSessionAsync(
-            new LightweightSessionOptions
-            {
-                SystemPrompt = scope.SystemPrompt,
-                Feature = AiFeatureIds.DailyBriefs,
-                Streaming = true,
-                Tools = scope.BuildTools(),
-            },
-            async (session, innerCt) =>
-            {
-                using var subscription = session.On<SessionEvent>(evt =>
-                {
-                    if (evt is AssistantUsageEvent usage)
-                        Interlocked.Add(ref nanoAiu, (long)(usage.Data.CopilotUsage?.TotalNanoAiu ?? 0));
-                });
-                await session.SendAndWaitAsync(new MessageOptions { Prompt = scope.BuildPrompt() }, SessionTimeout, innerCt)
-                    .ConfigureAwait(false);
-            },
-            cancellationToken).ConfigureAwait(false);
+        await features.RunAsync(AiFeatureIds.DailyBriefs, scope.SystemPrompt, scope.BuildPrompt(), SessionTimeout, cancellationToken,
+            scope.BuildTools(), onUsage: usage => Interlocked.Add(ref nanoAiu, (long)(usage.Data.CopilotUsage?.TotalNanoAiu ?? 0)))
+            .ConfigureAwait(false);
 
         Debug.WriteLine($"[Context] {scope.Name} {scope.From:MMM d HH:mm}–{scope.To:MMM d HH:mm}: {scope.Chats.Count} chats, "
                         + $"{scope.ToolCalls} reads, {scope.MemoryChanges} memory changes, brief {(scope.BriefChanged ? "updated" : "kept")}, "

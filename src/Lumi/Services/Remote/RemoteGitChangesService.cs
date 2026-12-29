@@ -9,7 +9,7 @@ using StrataTheme.Diff;
 namespace Lumi.Services.Remote;
 
 internal sealed record RemoteGitScope(
-    Guid ChatId, Guid? ProjectId, string Label, string ScopeId, bool UsesWorktree, string? Repository);
+    Guid ChatId, Guid? ProjectId, string Label, string ScopeId, bool UsesWorktree, string? Repository, string? Directory = null);
 
 internal static class RemoteGitChangesService
 {
@@ -34,7 +34,27 @@ internal static class RemoteGitChangesService
         var scopeId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{chat.Id}\n{chat.ProjectId}\n{chat.WorktreePath}\n{directory}\n{root}")));
         return new(chat.Id, chat.ProjectId,
-            RemoteProtocol.TruncateForMobile(label, 1024)!, scopeId, usesWorktree, root);
+            RemoteProtocol.TruncateForMobile(label, 1024)!, scopeId, usesWorktree, root, directory);
+    }
+
+    /// <summary>Where the chat works, as its header's pill shows it. Null when that is no repository.</summary>
+    internal static async Task<RemoteCheckout?> GetCheckoutAsync(RemoteGitScope scope, CancellationToken cancellationToken)
+    {
+        if (scope is not { Repository: { } repository, Directory: { } directory })
+            return null;
+
+        var changes = await GitService.GetReadOnlyChangesAsync(
+            repository, RemoteProtocol.GitFileLimit, cancellationToken, includeLineStatistics: true).ConfigureAwait(false);
+        return new RemoteCheckout
+        {
+            Branch = await GitService.GetReadOnlyBranchAsync(repository, cancellationToken).ConfigureAwait(false),
+            Folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)) is { Length: > 0 } name ? name : directory,
+            Path = directory,
+            IsWorktree = scope.UsesWorktree,
+            ChangedFiles = changes.Files.Count,
+            LinesAdded = changes.Files.Sum(static file => file.HasLineStatistics ? file.LinesAdded : 0),
+            LinesRemoved = changes.Files.Sum(static file => file.HasLineStatistics ? file.LinesRemoved : 0)
+        };
     }
 
     internal static async Task<RemoteGitChanges> GetChangesAsync(
@@ -53,6 +73,8 @@ internal static class RemoteGitChangesService
         }
         var state = await GitService.GetReadOnlyChangesAsync(
             scope.Repository, RemoteProtocol.GitFileLimit, cancellationToken, includeLineStatistics: true).ConfigureAwait(false);
+        result.Root = scope.Repository;
+        result.Branch = await GitService.GetReadOnlyBranchAsync(scope.Repository, cancellationToken).ConfigureAwait(false);
         result.Files = state.Files.Select(file => new RemoteGitFile
         {
             Path = file.RelativePath, Status = file.StatusCode,
@@ -61,7 +83,8 @@ internal static class RemoteGitChangesService
                 ? "Conflicted" : file.KindLabel,
             LinesAdded = file.HasLineStatistics ? file.LinesAdded : null,
             LinesRemoved = file.HasLineStatistics ? file.LinesRemoved : null,
-            IsBinary = file.IsBinary
+            IsBinary = file.IsBinary,
+            Submodule = file.SubmodulePath
         }).ToList();
         result.IsTruncated = state.Truncated;
         result.Message = state.Truncated
@@ -78,16 +101,8 @@ internal static class RemoteGitChangesService
         var diff = await GitService.GetReadOnlyDiffAsync(
             scope.Repository, path, RemoteProtocol.GitFileLimit,
             RemoteProtocol.GitDiffCharacterLimit, cancellationToken).ConfigureAwait(false);
-        var lines = 0;
-        for (var index = 0; index < diff.Text.Length; index++)
-        {
-            if (diff.Text[index] == '\n' && ++lines == RemoteProtocol.GitDiffLineLimit
-                && index + 1 < diff.Text.Length)
-            {
-                diff = (diff.Text[..(index + 1)], true);
-                break;
-            }
-        }
+        var (text, isCut) = BoundDiff(diff.Text);
+        diff = (text, diff.Truncated || isCut);
         var document = UnifiedDiffBuilder.BuildFromUnifiedDiff(diff.Text);
         return new RemoteGitDiff
         {
@@ -99,5 +114,20 @@ internal static class RemoteGitChangesService
                     ? Loc.Remote_GitNoTextDiff
                     : null
         };
+    }
+
+    /// <summary>As much of a diff as a phone draws.</summary>
+    internal static (string Text, bool IsTruncated) BoundDiff(string diff)
+    {
+        const int limit = RemoteProtocol.GitDiffCharacterLimit;
+        var end = diff.Length <= limit ? diff.Length : char.IsHighSurrogate(diff[limit - 1]) ? limit - 1 : limit;
+        var lines = 0;
+        for (var index = 0; index < end; index++)
+        {
+            if (diff[index] == '\n' && ++lines == RemoteProtocol.GitDiffLineLimit)
+                end = index + 1;
+        }
+
+        return (diff[..end], end < diff.Length);
     }
 }

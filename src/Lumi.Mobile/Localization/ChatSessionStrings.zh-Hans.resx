@@ -7,11 +7,6 @@
   <data name="SharedFileName" xml:space="preserve"><value>共享的文件</value></data>
   <data name="ReceiveShareFailed" xml:space="preserve"><value>无法打开共享内容。请尝试从其他应用重新共享。</value></data>
   <data name="SendNow" xml:space="preserve"><value>立即发送</value></data>
-  <data name="QueuedTitle" xml:space="preserve"><value>已排队</value></data>
-  <data name="QueuedSubtitle" xml:space="preserve"><value>此回复结束后发送</value></data>
-  <data name="QueuedSteerNow" xml:space="preserve"><value>立即引导</value></data>
-  <data name="QueuedSteerNowHelp" xml:space="preserve"><value>立即将此消息用于引导正在进行的回复</value></data>
-  <data name="QueuedRemove" xml:space="preserve"><value>移除</value></data>
   <data name="QueuedRemoveFailed" xml:space="preserve"><value>无法移除已排队的消息。</value></data>
   <data name="HoldForSendOptions" xml:space="preserve"><value>Lumi 工作时，长按打开发送选项</value></data>
   <data name="SendWithEnter" xml:space="preserve"><value>按 Enter 发送</value></data>
@@ -30,9 +25,6 @@
   <data name="CopyMessageFailed" xml:space="preserve"><value>无法复制消息。</value></data>
   <data name="ReadyWithBackgroundActivity" xml:space="preserve">
     <value>已就绪 · 有后台活动</value>
-  </data>
-  <data name="StopSession" xml:space="preserve">
-    <value>停止会话</value>
   </data>
   <data name="Retry" xml:space="preserve"><value>重试</value></data>
   <data name="TryAgain" xml:space="preserve"><value>重试</value></data>
@@ -71,10 +63,6 @@
   <data name="Plan" xml:space="preserve"><value>计划</value></data>
   <data name="Sources" xml:space="preserve"><value>来源</value></data>
   <data name="Instructions" xml:space="preserve"><value>指令</value></data>
-  <data name="Output" xml:space="preserve"><value>输出</value></data>
-  <data name="Started" xml:space="preserve"><value>开始</value></data>
-  <data name="Completed" xml:space="preserve"><value>完成</value></data>
-  <data name="ExitCode" xml:space="preserve"><value>退出代码</value></data>
   <data name="Preferences" xml:space="preserve"><value>偏好设置</value></data>
   <data name="Workspace" xml:space="preserve"><value>工作区</value></data>
   <data name="LocalCheckout" xml:space="preserve"><value>本地检出目录</value></data>
@@ -93,7 +81,6 @@
   <data name="Language" xml:space="preserve"><value>语言</value></data>
   <data name="LanguageDescription" xml:space="preserve"><value>选择此应用的语言。</value></data>
   <data name="LanguageRestart" xml:space="preserve"><value>关闭并重新打开 Lumi 以应用语言。在浏览器中，请先保存未发送的文本，再重新加载页面。</value></data>
-  <data name="AllProjects" xml:space="preserve"><value>所有项目</value></data>
   <data name="AllChats" xml:space="preserve"><value>所有聊天</value></data>
   <data name="NewChat" xml:space="preserve"><value>新聊天</value></data>
   <data name="StartNewChat" xml:space="preserve"><value>开始新聊天</value></data>
@@ -101,7 +88,6 @@
   <data name="SearchYourChats" xml:space="preserve"><value>搜索你的聊天</value></data>
   <data name="LoadMoreChats" xml:space="preserve"><value>加载更多聊天</value></data>
   <data name="LongPressChatActions" xml:space="preserve"><value>长按打开聊天操作</value></data>
-  <data name="LaunchpadIdeas" xml:space="preserve"><value>灵感</value></data>
   <data name="LongPressSetupActions" xml:space="preserve"><value>长按可保留或更改此设置</value></data>
   <data name="RenameChat" xml:space="preserve"><value>重命名聊天</value></data>
   <data name="MarkAsUnread" xml:space="preserve"><value>标为未读</value></data>
@@ -111,9 +97,8 @@
   <data name="DeleteChatWarning" xml:space="preserve"><value>此对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="NewSubChat" xml:space="preserve"><value>新建子对话</value></data>
   <data name="MoveToTopLevel" xml:space="preserve"><value>移至顶层</value></data>
+  <data name="SentFromAnotherChat" xml:space="preserve"><value>来自另一个聊天</value></data>
   <data name="SubChatOf" xml:space="preserve"><value>{0} 的子对话</value></data>
-  <data name="ShowSubChats" xml:space="preserve"><value>显示子对话</value></data>
-  <data name="HideSubChats" xml:space="preserve"><value>隐藏子对话</value></data>
   <data name="DeleteChatWithSubChatWarning" xml:space="preserve"><value>此对话及其子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="DeleteChatWithSubChatsWarning" xml:space="preserve"><value>此对话及其 {0} 个子对话将从手机和计算机中删除。此操作无法撤销。</value></data>
   <data name="PinChat" xml:space="preserve"><value>置顶聊天</value></data>
@@ -122,14 +107,8 @@
   <data name="ChatActions" xml:space="preserve"><value>聊天操作</value></data>
   <data name="OpenNamed" xml:space="preserve"><value>打开 {0}</value></data>
   <data name="RemoveNamed" xml:space="preserve"><value>移除 {0}</value></data>
-  <data name="JobWakeNamed" xml:space="preserve"><value>任务唤醒：{0}</value></data>
   <data name="ChatDetailsNamed" xml:space="preserve"><value>聊天详情：{0}</value></data>
   <data name="ModelNamed" xml:space="preserve"><value>模型：{0}</value></data>
-  <data name="ModelSwitchAfterReply" xml:space="preserve"><value>此回复结束后将使用 {0}</value></data>
-  <data name="ModelSwitchNextMessage" xml:space="preserve"><value>发送下一条消息时将使用 {0}</value></data>
-  <data name="ModelSwitchSwitching" xml:space="preserve"><value>正在切换到 {0}…</value></data>
-  <data name="ModelSwitchApplied" xml:space="preserve"><value>当前使用 {0}</value></data>
-  <data name="ModelSwitchNow" xml:space="preserve"><value>立即切换</value></data>
   <data name="ModelSwitchFailed" xml:space="preserve"><value>无法切换模型。</value></data>
   <data name="ProjectNamed" xml:space="preserve"><value>项目：{0}</value></data>
   <data name="AgentNamed" xml:space="preserve"><value>智能体：{0}</value></data>
@@ -139,29 +118,20 @@
   <data name="ContextNamed" xml:space="preserve"><value>上下文窗口：{0}</value></data>
   <data name="SelectProjectNamed" xml:space="preserve"><value>选择项目：{0}</value></data>
   <data name="InProjectNamed" xml:space="preserve"><value>在 {0} 中</value></data>
-  <data name="ChatNamed" xml:space="preserve"><value>聊天：{0}</value></data>
   <data name="NewInSection" xml:space="preserve"><value>在 {0} 中新建</value></data>
   <data name="ProfileNamed" xml:space="preserve"><value>{0}：个人资料和记忆</value></data>
   <data name="ProfileMemories" xml:space="preserve"><value>个人资料 · {0}</value></data>
   <data name="ConnectionNamed" xml:space="preserve"><value>连接：{0}</value></data>
-  <data name="JobWokeChat" xml:space="preserve"><value>后台任务唤醒了此聊天</value></data>
-  <data name="CopyAnswer" xml:space="preserve"><value>复制回答</value></data>
   <data name="ShareAnswer" xml:space="preserve"><value>分享回答</value></data>
   <data name="ChatDetailsHelp" xml:space="preserve"><value>模型、推理强度、上下文、计划、工作区和聊天操作</value></data>
-  <data name="BackToYourMessage" xml:space="preserve"><value>返回你的消息</value></data>
   <data name="EarlierActivity" xml:space="preserve"><value>更早的活动</value></data>
   <data name="ReturnToLatest" xml:space="preserve"><value>返回最新位置</value></data>
   <data name="LoadingConversation" xml:space="preserve"><value>正在加载对话</value></data>
   <data name="LoadingConversationEllipsis" xml:space="preserve"><value>正在加载对话...</value></data>
-  <data name="MessageLumi" xml:space="preserve"><value>给 Lumi 发消息</value></data>
   <data name="AddFilesAndContext" xml:space="preserve"><value>添加文件、智能体、技能等</value></data>
   <data name="AddsToMessage" xml:space="preserve"><value>将此内容添加到消息中</value></data>
   <data name="UsePromptCompletion" xml:space="preserve"><value>插入</value></data>
   <data name="SetupsRequireUpdate" xml:space="preserve"><value>更新计算机上的 Lumi，即可在此查看常用配置。</value></data>
-  <data name="HowLumiWorked" xml:space="preserve"><value>Lumi 的工作过程</value></data>
-  <data name="JobDetails" xml:space="preserve"><value>任务详情</value></data>
-  <data name="ContextUsed" xml:space="preserve"><value>上下文用量</value></data>
-  <data name="CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 点数</value></data>
   <data name="CopilotUsageCaption" xml:space="preserve"><value>此聊天中报告的 GitHub Copilot 模型用量</value></data>
   <data name="CopilotUsagePartial" xml:space="preserve"><value>此聊天仅报告了部分 Copilot 用量。</value></data>
   <data name="CopilotUsageUnavailable" xml:space="preserve"><value>此聊天未报告用量。</value></data>
@@ -262,22 +232,19 @@
   <data name="OpenJobChat" xml:space="preserve"><value>打开关联聊天</value></data>
   <data name="OpenJobChatHelp" xml:space="preserve"><value>查看发现的内容，或向它提问</value></data>
   <data name="LoadingDetails" xml:space="preserve"><value>正在加载详情…</value></data>
+  <data name="Tool_ReasoningLabel" xml:space="preserve"><value>推理</value></data>
+  <data name="ShowDiff" xml:space="preserve"><value>显示差异</value></data>
   <data name="WorkingOnPc" xml:space="preserve"><value>正在计算机上工作…</value></data>
   <data name="DiscardQuestion" xml:space="preserve"><value>放弃更改？</value></data>
   <data name="KeepEditing" xml:space="preserve"><value>继续编辑</value></data>
   <data name="Discard" xml:space="preserve"><value>放弃</value></data>
-  <data name="GitChanges" xml:space="preserve"><value>Git 更改</value></data>
   <data name="PreviousFile" xml:space="preserve"><value>上一个文件</value></data>
   <data name="NextFile" xml:space="preserve"><value>下一个文件</value></data>
   <data name="RefreshChangedFiles" xml:space="preserve"><value>刷新已更改的文件</value></data>
   <data name="CloseGitChanges" xml:space="preserve"><value>关闭 Git 更改</value></data>
-  <data name="SelectFileToReview" xml:space="preserve"><value>选择文件以查看其更改</value></data>
-  <data name="BinaryFile" xml:space="preserve"><value>二进制文件</value></data>
-  <data name="LineCountsUnavailable" xml:space="preserve"><value>行数不可用</value></data>
   <data name="NoChangedFiles" xml:space="preserve"><value>没有已更改的文件</value></data>
   <data name="NothingToReview" xml:space="preserve"><value>此范围内没有可查看的更改。</value></data>
   <data name="ReadingGitChanges" xml:space="preserve"><value>正在读取仓库更改…</value></data>
-  <data name="LoadingFileChanges" xml:space="preserve"><value>正在加载文件更改…</value></data>
   <data name="NoTextPreview" xml:space="preserve"><value>没有文本预览</value></data>
   <data name="SelectFile" xml:space="preserve"><value>选择文件</value></data>
   <data name="GitReadOnlyHelp" xml:space="preserve"><value>在此查看差异。仓库不会改变。</value></data>
@@ -321,8 +288,6 @@
   <data name="SetupsBeforeFirstMessage" xml:space="preserve"><value>首条消息前可使用配置。</value></data>
   <data name="SetupUnavailable" xml:space="preserve"><value>该配置已不可用。请选择其他配置。</value></data>
   <data name="ActionIncomplete" xml:space="preserve"><value>此操作未完成。请重试。</value></data>
-  <data name="ProjectCountOne" xml:space="preserve"><value>1 个项目</value></data>
-  <data name="ProjectCountMany" xml:space="preserve"><value>{0} 个项目</value></data>
   <data name="UpdateDownloading" xml:space="preserve"><value>正在下载更新</value></data>
   <data name="UpdateReady" xml:space="preserve"><value>更新已就绪</value></data>
   <data name="UpdateApplying" xml:space="preserve"><value>正在应用更新</value></data>
@@ -361,9 +326,7 @@
   <data name="WrongChatActivity" xml:space="preserve"><value>Lumi 返回了其他聊天的活动。</value></data>
   <data name="ConnectionChangedAction" xml:space="preserve"><value>此操作完成前，计算机连接发生了变化。</value></data>
   <data name="ConnectionChangedUpload" xml:space="preserve"><value>上传期间，计算机连接发生了变化。</value></data>
-  <data name="ActivityDetailsUnavailable" xml:space="preserve"><value>此 Lumi 不提供活动详情。</value></data>
   <data name="ActivityDetailsFailed" xml:space="preserve"><value>无法加载活动详情。</value></data>
-  <data name="ActivityDetailsFailedReason" xml:space="preserve"><value>无法加载活动详情：{0}</value></data>
   <data name="ReceiveFileFailed" xml:space="preserve"><value>Lumi 无法接收该文件。</value></data>
   <data name="SendFileFailed" xml:space="preserve"><value>无法将该文件发送到计算机。</value></data>
   <data name="StarterPlanDay" xml:space="preserve"><value>规划我的一天</value></data>
@@ -393,7 +356,6 @@
   <data name="EffortMax" xml:space="preserve"><value>最高</value></data>
   <data name="ContextDefault" xml:space="preserve"><value>默认</value></data>
   <data name="ContextLong" xml:space="preserve"><value>长上下文</value></data>
-  <data name="ContextTokens" xml:space="preserve"><value>{0} / {1} 个令牌</value></data>
   <data name="SendRestarted" xml:space="preserve"><value>Lumi 在确认此次发送前已重启。请刷新记录后再重试，或编辑消息，将其作为新请求发送。</value></data>
   <data name="SendReplayUnavailable" xml:space="preserve"><value>Lumi 已无法安全重试此次发送。请刷新聊天以确认结果，或在再次发送前编辑消息。</value></data>
   <data name="SendMessageFailed" xml:space="preserve"><value>Lumi 无法发送该消息。</value></data>
@@ -423,73 +385,27 @@
   <data name="InteractionInterrupted" xml:space="preserve"><value>连接已中断。你的选择已保留。</value></data>
   <data name="AnswerPlaceholder" xml:space="preserve"><value>输入你的回答...</value></data>
   <data name="You" xml:space="preserve"><value>你</value></data>
-  <data name="Queued" xml:space="preserve"><value>已排队...</value></data>
-  <data name="Steering" xml:space="preserve"><value>正在引导...</value></data>
-  <data name="Steered" xml:space="preserve"><value>已引导</value></data>
-  <data name="SteerFailed" xml:space="preserve"><value>无法引导</value></data>
-  <data name="JobWakeSummary" xml:space="preserve"><value>任务唤醒了此聊天。</value></data>
-  <data name="JobStatusLineCaption" xml:space="preserve"><value>已检查，没有新内容</value></data>
-  <data name="JobStatusLineNoStatus" xml:space="preserve"><value>自上次更新以来没有变化。</value></data>
-  <data name="JobStatusLineChecking" xml:space="preserve"><value>正在检查…</value></data>
-  <data name="SourceCountOne" xml:space="preserve"><value>1 个来源</value></data>
-  <data name="SourceCountMany" xml:space="preserve"><value>{0} 个来源</value></data>
   <data name="Thinking" xml:space="preserve"><value>思考</value></data>
-  <data name="DurationSeconds" xml:space="preserve"><value>{0}秒</value></data>
-  <data name="DurationMinutesSeconds" xml:space="preserve"><value>{0}分 {1}秒</value></data>
-  <data name="Researched" xml:space="preserve"><value>已研究</value></data>
-  <data name="Implemented" xml:space="preserve"><value>已实现</value></data>
-  <data name="Verified" xml:space="preserve"><value>已验证</value></data>
   <data name="Worked" xml:space="preserve"><value>已工作</value></data>
   <data name="ActionCountOne" xml:space="preserve"><value>1 项操作</value></data>
   <data name="ActionCountMany" xml:space="preserve"><value>{0} 项操作</value></data>
-  <data name="FileChangedOne" xml:space="preserve"><value>1 个文件已更改</value></data>
-  <data name="FileChangedMany" xml:space="preserve"><value>{0} 个文件已更改</value></data>
   <data name="FinishedWithIssue" xml:space="preserve"><value>已完成，但存在问题</value></data>
   <data name="Stopped" xml:space="preserve"><value>已停止</value></data>
   <data name="WorkForDuration" xml:space="preserve"><value>{0}，用时 {1}</value></data>
-  <data name="WorkForDurationActions" xml:space="preserve"><value>{0}，用时 {1} · {2}</value></data>
   <data name="WorkedForDuration" xml:space="preserve"><value>工作用时 {0}</value></data>
-  <data name="HideTechnicalDetails" xml:space="preserve"><value>隐藏技术详情</value></data>
-  <data name="ShowTechnicalDetails" xml:space="preserve"><value>显示技术详情</value></data>
   <data name="PinnedModels" xml:space="preserve"><value>已置顶</value></data>
   <data name="ReadOnly" xml:space="preserve"><value>只读</value></data>
-  <data name="ReadOnlyHeader" xml:space="preserve"><value>只读</value></data>
-  <data name="ReadOnlyAfter" xml:space="preserve"><value>{0} · 只读</value></data>
-  <data name="ReadOnlyBefore" xml:space="preserve"><value>只读 · {0}</value></data>
-  <data name="GitKnownTextChanges" xml:space="preserve"><value>已知文本更改 · 部分</value></data>
-  <data name="GitTotalTextChanges" xml:space="preserve"><value>文本更改总计</value></data>
-  <data name="BackToChangedFiles" xml:space="preserve"><value>返回已更改文件</value></data>
-  <data name="GitChangedFileOne" xml:space="preserve"><value>1 个已更改文件</value></data>
-  <data name="GitChangedFileMany" xml:space="preserve"><value>{0} 个已更改文件</value></data>
-  <data name="LimitedSuffix" xml:space="preserve"><value> · 受限</value></data>
-  <data name="PositionOfCount" xml:space="preserve"><value>第 {0}/{1} 个</value></data>
-  <data name="GitResolvingScope" xml:space="preserve"><value>正在确定项目或工作树…</value></data>
-  <data name="GitNoRepositorySelected" xml:space="preserve"><value>未选择仓库</value></data>
-  <data name="GitOpenChat" xml:space="preserve"><value>打开聊天以查看其项目或工作树。</value></data>
-  <data name="GitScopeUnavailable" xml:space="preserve"><value>项目或工作树范围不可用</value></data>
   <data name="GitUpdateRequired" xml:space="preserve"><value>更新桌面端 Lumi，即可在手机上查看 Git 更改。</value></data>
   <data name="GitLoadFailed" xml:space="preserve"><value>无法加载 Git 更改。</value></data>
-  <data name="GitScopeDescription" xml:space="preserve"><value>聊天：{0}
-{1} · 只读</value></data>
   <data name="GitWorkingTreeClean" xml:space="preserve"><value>工作树是干净的。在桌面端更改后可刷新。</value></data>
   <data name="GitNoRepository" xml:space="preserve"><value>此聊天没有可用的 Git 仓库。</value></data>
   <data name="GitCancelled" xml:space="preserve"><value>Git 请求已取消。刷新可重试。</value></data>
   <data name="GitWorkspaceChanged" xml:space="preserve"><value>工作区已更改。请刷新 Git 更改。</value></data>
   <data name="GitDiffTruncated" xml:space="preserve"><value>移动端差异已截断。请打开桌面端查看完整文件。</value></data>
   <data name="GitNoTextDiff" xml:space="preserve"><value>此文件没有可用的文本差异（二进制文件、空文件或仅元数据更改）。</value></data>
-  <data name="PreviewOnlySuffix" xml:space="preserve"><value> · 仅预览</value></data>
   <data name="GitDiffLoadFailed" xml:space="preserve"><value>无法加载文件差异。</value></data>
-  <data name="GitKindModified" xml:space="preserve"><value>已修改</value></data>
-  <data name="GitKindAdded" xml:space="preserve"><value>已添加</value></data>
-  <data name="GitKindDeleted" xml:space="preserve"><value>已删除</value></data>
-  <data name="GitKindRenamed" xml:space="preserve"><value>已重命名</value></data>
-  <data name="GitKindCopied" xml:space="preserve"><value>已复制</value></data>
-  <data name="GitKindUntracked" xml:space="preserve"><value>未跟踪</value></data>
-  <data name="GitKindTypeChanged" xml:space="preserve"><value>类型已更改</value></data>
   <data name="GitKindConflicted" xml:space="preserve"><value>存在冲突</value></data>
   <data name="GitKindRecreated" xml:space="preserve"><value>已重新创建</value></data>
-  <data name="GitKindSubmodule" xml:space="preserve"><value>子模块</value></data>
-  <data name="GitKindUnknown" xml:space="preserve"><value>未知</value></data>
   <data name="SwitchState" xml:space="preserve"><value>{0}：{1}</value></data>
   <data name="SwitchOn" xml:space="preserve"><value>开启</value></data>
   <data name="SwitchOff" xml:space="preserve"><value>关闭</value></data>
@@ -713,8 +629,6 @@
   <data name="Close" xml:space="preserve"><value>关闭</value></data>
   <data name="ComposerFilesPhotos" xml:space="preserve"><value>文件和照片</value></data>
   <data name="CopyDetails" xml:space="preserve"><value>复制详情</value></data>
-  <data name="BackgroundJob" xml:space="preserve"><value>后台任务</value></data>
-  <data name="WakeSignalReceived" xml:space="preserve"><value>已收到唤醒信号。</value></data>
   <data name="MobileTruncationNotice" xml:space="preserve"><value>[移动端内容已截断；请打开桌面端查看完整输出]</value></data>
   <data name="EffortStandard" xml:space="preserve"><value>标准</value></data>
   <data name="FusionEffort" xml:space="preserve"><value>Fusion 强度</value></data>
@@ -751,6 +665,7 @@
   <data name="FilePreviewSaveFailed" xml:space="preserve"><value>无法保存该文件。</value></data>
   <data name="FilePreviewClose" xml:space="preserve"><value>关闭预览</value></data>
   <data name="Notifications" xml:space="preserve"><value>通知</value></data>
+  <data name="Inbox" xml:space="preserve"><value>收件箱</value></data>
   <data name="NotifyMe" xml:space="preserve"><value>在这部手机上通知我</value></data>
   <data name="NotificationsSummary" xml:space="preserve"><value>离开 {0} 时收到的回复和问题</value></data>
   <data name="NotificationsAwayRule" xml:space="preserve"><value>{0} 锁定时，或 {1} 分钟没有键盘和鼠标操作后，会视为你已离开。可以在电脑上的 设置 → 设备 中更改。</value></data>
@@ -844,18 +759,9 @@
   <data name="CompanionEdited" xml:space="preserve"><value>已编辑</value></data>
   <data name="CompanionYesterday" xml:space="preserve"><value>昨天</value></data>
   <data name="CompanionWorking" xml:space="preserve"><value>正在查看…</value></data>
-  <data name="CompanionOpenChat" xml:space="preserve"><value>打开 {0}</value></data>
   <data name="CompanionChatUpdate" xml:space="preserve"><value>来自“{0}”的更新</value></data>
   <data name="CompanionChatUpdateUnnamed" xml:space="preserve"><value>来自另一个聊天的更新</value></data>
   <data name="CompanionCardManner" xml:space="preserve"><value>风格</value></data>
-  <data name="CompanionMannerWarm" xml:space="preserve"><value>温暖</value></data>
-  <data name="CompanionMannerWarmDesc" xml:space="preserve"><value>友好又暖心</value></data>
-  <data name="CompanionMannerPlayful" xml:space="preserve"><value>俏皮</value></data>
-  <data name="CompanionMannerPlayfulDesc" xml:space="preserve"><value>轻松幽默，有点调皮</value></data>
-  <data name="CompanionMannerCrisp" xml:space="preserve"><value>干脆</value></data>
-  <data name="CompanionMannerCrispDesc" xml:space="preserve"><value>话不多，直奔主题</value></data>
-  <data name="CompanionMannerProfessional" xml:space="preserve"><value>专业</value></data>
-  <data name="CompanionMannerProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
   <data name="CompanionCardStop" xml:space="preserve"><value>停止当前操作</value></data>
   <data name="CompanionCardSetOnPc" xml:space="preserve"><value>可在电脑上的 Lumi 中更改它的名字、头像和风格。</value></data>
   <data name="Dictate" xml:space="preserve"><value>听写</value></data>
@@ -865,12 +771,10 @@
   <data name="VoiceListening" xml:space="preserve"><value>正在聆听…</value></data>
   <data name="VoiceStarting" xml:space="preserve"><value>正在启动…</value></data>
   <data name="VoiceTranscribing" xml:space="preserve"><value>正在转写…</value></data>
-  <data name="VoiceSetupTitle" xml:space="preserve"><value>设置语音输入</value></data>
   <data name="VoiceSetupBody" xml:space="preserve"><value>你的电脑会用自己的语音模型把你说的话转成文字。Lumi 只需将它下载到电脑一次（{0} MB）。</value></data>
   <data name="VoiceSetupLocal" xml:space="preserve"><value>在你的电脑上转写，而不是在云端</value></data>
   <data name="VoiceSetupLanguages" xml:space="preserve"><value>支持 99 种语言</value></data>
   <data name="VoiceDownloadToPc" xml:space="preserve"><value>下载到电脑</value></data>
-  <data name="VoiceDownloadingTitle" xml:space="preserve"><value>正在设置语音输入…</value></data>
   <data name="VoiceDownloadProgress" xml:space="preserve"><value>已下载到电脑 {0} / {1} MB</value></data>
   <data name="VoiceDownloadContinues" xml:space="preserve"><value>可以关闭此窗口，下载会在电脑上继续进行。</value></data>
   <data name="VoiceCancelDownload" xml:space="preserve"><value>取消下载</value></data>
@@ -908,39 +812,11 @@
   <data name="ChatDefaultsDetailed" xml:space="preserve"><value>详细</value></data>
   <data name="ChatDefaultsUnavailable" xml:space="preserve"><value>不可用</value></data>
   <data name="Reply" xml:space="preserve"><value>回复</value></data>
-  <data name="ReplyToAnswer" xml:space="preserve"><value>回复此回答</value></data>
-  <data name="ReplyingTo" xml:space="preserve"><value>正在回复 {0}</value></data>
   <data name="AuthorLumi" xml:space="preserve"><value>Lumi</value></data>
   <data name="CancelReply" xml:space="preserve"><value>取消回复</value></data>
-  <data name="ReplyPlaceholder" xml:space="preserve"><value>询问这部分内容…</value></data>
   <data name="CommentAction" xml:space="preserve"><value>评论</value></data>
   <data name="CommentSheetTitle" xml:space="preserve"><value>评论</value></data>
-  <data name="EditComment" xml:space="preserve"><value>编辑评论</value></data>
-  <data name="CommentPlaceholder" xml:space="preserve"><value>添加评论…</value></data>
-  <data name="CommentRemove" xml:space="preserve"><value>移除</value></data>
-  <data name="CommentRemoveNamed" xml:space="preserve"><value>移除评论</value></data>
-  <data name="CommentsOne" xml:space="preserve"><value>1 条评论</value></data>
-  <data name="CommentsMany" xml:space="preserve"><value>{0} 条评论</value></data>
-  <data name="CommentsHint" xml:space="preserve"><value>将随下一条消息发送</value></data>
-  <data name="CommentsClear" xml:space="preserve"><value>全部清除</value></data>
-  <data name="CommentsPlaceholder" xml:space="preserve"><value>添加消息，或直接发送你的评论…</value></data>
   <data name="CompanionTitle" xml:space="preserve"><value>我的 Lumi</value></data>
-  <data name="CompanionMeet" xml:space="preserve"><value>认识我的 Lumi</value></data>
-  <data name="CompanionInviteBody" xml:space="preserve"><value>一个专属于你、随时可以发消息的 Lumi</value></data>
-  <data name="CompanionNotNow" xml:space="preserve"><value>以后再说</value></data>
-  <data name="CompanionEdit" xml:space="preserve"><value>编辑我的 Lumi</value></data>
-  <data name="CompanionMeetDescription" xml:space="preserve"><value>为我选个名字、一张脸和说话方式。之后随时都能改。</value></data>
-  <data name="CompanionSayHello" xml:space="preserve"><value>打个招呼</value></data>
-  <data name="CompanionFaceLabel" xml:space="preserve"><value>头像</value></data>
-  <data name="CompanionUseMark" xml:space="preserve"><value>Lumi 标志</value></data>
-  <data name="CompanionChoosePhoto" xml:space="preserve"><value>选择照片</value></data>
-  <data name="CompanionTurnOff" xml:space="preserve"><value>关闭</value></data>
-  <data name="CompanionOffDescription" xml:space="preserve"><value>它的后续提醒会暂停，你们的对话会保留到你再次开启它</value></data>
-  <data name="CompanionConsent" xml:space="preserve"><value>它能使用 Lumi 的全部能力（聊天、项目、标签和记忆），凡是你的审批设置要求确认的操作，它仍会先征求你的同意。</value></data>
-  <data name="CompanionSampleWarm" xml:space="preserve"><value>嗨！我是 {0} 😊 有事随时发给我，剩下的交给我。</value></data>
-  <data name="CompanionSamplePlayful" xml:space="preserve"><value>哟，{0} 前来报到 🫡 今天搞点什么？</value></data>
-  <data name="CompanionSampleCrisp" xml:space="preserve"><value>你好，我是 {0}。需要什么直接发我。</value></data>
-  <data name="CompanionSampleProfessional" xml:space="preserve"><value>你好，我是 {0}。随时为你效劳。</value></data>
   <data name="CompanionColor_violet" xml:space="preserve"><value>紫罗兰</value></data>
   <data name="CompanionColor_sky" xml:space="preserve"><value>天蓝</value></data>
   <data name="CompanionColor_mint" xml:space="preserve"><value>薄荷绿</value></data>
@@ -953,24 +829,15 @@
   <data name="CompanionModelDescription" xml:space="preserve"><value>{0}聊天时使用的模型。速度快的模型能让聊天更流畅。</value></data>
   <data name="ChatFilters" xml:space="preserve"><value>聊天筛选</value></data>
   <data name="FilterChatsNamed" xml:space="preserve"><value>筛选聊天：{0}</value></data>
-  <data name="SearchProjects" xml:space="preserve"><value>搜索项目…</value></data>
-  <data name="SearchProjectsAndTags" xml:space="preserve"><value>搜索项目和标签…</value></data>
-  <data name="FilterTags" xml:space="preserve"><value>标签</value></data>
-  <data name="FilterStatus" xml:space="preserve"><value>状态</value></data>
   <data name="FilterNeedsYou" xml:space="preserve"><value>需要你处理</value></data>
-  <data name="InboxEmpty" xml:space="preserve"><value>没有新通知。</value></data>
   <data name="InboxWaitingOne" xml:space="preserve"><value>1 项待处理</value></data>
   <data name="InboxWaitingMany" xml:space="preserve"><value>{0} 项待处理</value></data>
   <data name="InboxUnread" xml:space="preserve"><value>{0} 条未读</value></data>
   <data name="InboxActivitySummary" xml:space="preserve"><value>{0} 个活跃 · {1} 个暂停</value></data>
-  <data name="PauseAllChats" xml:space="preserve"><value>暂停所有聊天</value></data>
-  <data name="ResumeAllChats" xml:space="preserve"><value>继续所有聊天</value></data>
   <data name="FilterRead" xml:space="preserve"><value>已读</value></data>
   <data name="FilterUnread" xml:space="preserve"><value>未读</value></data>
-  <data name="GroupByStatus" xml:space="preserve"><value>按状态分组</value></data>
   <data name="ClearChatFilters" xml:space="preserve"><value>清除筛选</value></data>
   <data name="NoMatchingChatFilters" xml:space="preserve"><value>没有符合筛选条件的聊天。</value></data>
-  <data name="NoFilterChoices" xml:space="preserve"><value>没有匹配的项目或标签</value></data>
   <data name="ShowOneChat" xml:space="preserve"><value>显示 1 个聊天</value></data>
   <data name="ShowChatCount" xml:space="preserve"><value>显示 {0:N0} 个聊天</value></data>
   <data name="LiveBrowserTitle" xml:space="preserve"><value>实时浏览器</value></data>
@@ -1036,4 +903,397 @@
   <data name="PairRequestBusy" xml:space="preserve"><value>另一条请求仍在处理或刚刚关闭。请稍后重试。</value></data>
   <data name="PairNotApproved" xml:space="preserve"><value>请求已被拒绝或已过期。未授予访问权限。</value></data>
   <data name="PairInvitationExpired" xml:space="preserve"><value>邀请已过期或已使用。请扫描电脑上的新二维码。</value></data>
+  <data name="Chat_EditSourceMarker" xml:space="preserve"><value>正在编辑此消息</value></data>
+  <data name="Chat_ShowReplySource" xml:space="preserve"><value>在对话中显示</value></data>
+  <data name="Common_TryAgain" xml:space="preserve"><value>重试</value></data>
+  <data name="Jobs_FieldPrompt" xml:space="preserve"><value>Lumi 应做什么</value></data>
+  <data name="Jobs_OpenChat" xml:space="preserve"><value>打开聊天</value></data>
+  <data name="Jobs_ResultOutput" xml:space="preserve"><value>脚本输出</value></data>
+  <data name="JobWake_OpenJob" xml:space="preserve"><value>在任务中打开</value></data>
+  <data name="Menu_ForkAndEdit" xml:space="preserve"><value>分支并编辑…</value></data>
+  <data name="OpenChat" xml:space="preserve"><value>打开聊天</value></data>
+  <data name="Preview_Edited" xml:space="preserve"><value>已编辑</value></data>
+  <data name="Preview_Open" xml:space="preserve"><value>打开预览</value></data>
+  <data name="Sources_N" xml:space="preserve"><value>{0} 个来源</value></data>
+  <data name="Sources_One" xml:space="preserve"><value>1 个来源</value></data>
+  <data name="Steer_SendNow" xml:space="preserve"><value>立即发送</value></data>
+  <data name="Steer_SendNowTooltip" xml:space="preserve"><value>立即将此消息送达正在运行的轮次</value></data>
+  <data name="Subagent_OpenTranscriptTip" xml:space="preserve"><value>打开智能体运行记录</value></data>
+  <data name="Steer_Queued" xml:space="preserve"><value>已排队…</value></data>
+  <data name="Steer_Steering" xml:space="preserve"><value>正在引导…</value></data>
+  <data name="Steer_Delivered" xml:space="preserve"><value>已用于引导回复</value></data>
+  <data name="Steer_Failed" xml:space="preserve"><value>未送达</value></data>
+  <data name="Chat_ReplyToSelection" xml:space="preserve"><value>回复选中内容</value></data>
+  <data name="Chat_CommentOnSelection" xml:space="preserve"><value>评论选中内容</value></data>
+  <data name="Chat_CommentPlaceholder" xml:space="preserve"><value>添加评论…</value></data>
+  <data name="Chat_CommentRemove" xml:space="preserve"><value>移除</value></data>
+  <data name="Subagent_Task" xml:space="preserve"><value>任务</value></data>
+  <data name="JobWake_Scheduled" xml:space="preserve"><value>计划运行</value></data>
+  <data name="JobWake_RunManually" xml:space="preserve"><value>手动运行</value></data>
+  <data name="JobWake_ScriptFinished" xml:space="preserve"><value>唤醒脚本已完成</value></data>
+  <data name="JobWake_ScriptFailed" xml:space="preserve"><value>唤醒脚本失败，退出代码 {0}</value></data>
+  <data name="JobWake_RanFor" xml:space="preserve"><value>运行了 {0}</value></data>
+  <data name="JobWake_EventIdle" xml:space="preserve"><value>“{0}”已完成</value></data>
+  <data name="JobWake_EventTurnStart" xml:space="preserve"><value>“{0}”开始了一轮</value></data>
+  <data name="JobWake_EventTurnEnd" xml:space="preserve"><value>“{0}”完成了一轮</value></data>
+  <data name="JobWake_EventError" xml:space="preserve"><value>“{0}”出错了</value></data>
+  <data name="JobWake_EventAborted" xml:space="preserve"><value>“{0}”已停止</value></data>
+  <data name="JobWake_EventOther" xml:space="preserve"><value>“{0}”中的活动</value></data>
+  <data name="JobWake_StatusLineChecked" xml:space="preserve"><value>检查于 {0}</value></data>
+  <data name="JobWake_StatusLineChecking" xml:space="preserve"><value>正在检查…</value></data>
+  <data name="JobWake_StatusLineQuietRuns" xml:space="preserve"><value>{0} 次检查，无新变化</value></data>
+  <data name="JobWake_StatusLineNoStatus" xml:space="preserve"><value>自上次更新以来没有变化。</value></data>
+  <data name="Jobs_ChatWakeEyebrow" xml:space="preserve"><value>后台任务唤醒了此聊天</value></data>
+  <data name="Jobs_WakeFallbackName" xml:space="preserve"><value>后台任务</value></data>
+  <data name="Jobs_WakeFallbackSignal" xml:space="preserve"><value>已收到唤醒信号。</value></data>
+  <data name="Sidebar_NewChat" xml:space="preserve"><value>新聊天</value></data>
+  <data name="Chat_DurationSeconds" xml:space="preserve"><value>{0}秒</value></data>
+  <data name="Chat_DurationMinutes" xml:space="preserve"><value>{0}分</value></data>
+  <data name="Chat_DurationMinutesSeconds" xml:space="preserve"><value>{0}分 {1}秒</value></data>
+  <data name="Chat_DurationHours" xml:space="preserve"><value>{0}小时</value></data>
+  <data name="Chat_DurationHoursMinutes" xml:space="preserve"><value>{0}小时 {1}分</value></data>
+  <data name="DiffTruncated" xml:space="preserve"><value>仅显示这些更改的开头部分。</value></data>
+  <data name="FileChange_Created" xml:space="preserve"><value>已创建</value></data>
+  <data name="FileChange_Modified" xml:space="preserve"><value>已修改</value></data>
+  <data name="ChatHover_StateInput" xml:space="preserve"><value>等待你的输入</value></data>
+  <data name="ChatHover_StateReplyInput" xml:space="preserve"><value>回复需要你的输入</value></data>
+  <data name="ChatHover_StateWorking" xml:space="preserve"><value>正在处理</value></data>
+  <data name="ChatHover_StateBackground" xml:space="preserve"><value>正在后台运行</value></data>
+  <data name="ChatHover_StateUnread" xml:space="preserve"><value>新回复</value></data>
+  <data name="ChatHover_StateIdle" xml:space="preserve"><value>已是最新</value></data>
+  <data name="Chat_Paused" xml:space="preserve"><value>聊天已暂停</value></data>
+  <data name="MyLumi_React" xml:space="preserve"><value>回应</value></data>
+  <data name="MyLumi_Reply" xml:space="preserve"><value>回复</value></data>
+  <data name="MyLumi_Edit" xml:space="preserve"><value>编辑</value></data>
+  <data name="MyLumi_Copy" xml:space="preserve"><value>复制</value></data>
+  <data name="Chat_ShowSubChats" xml:space="preserve"><value>显示子对话</value></data>
+  <data name="Chat_HideSubChats" xml:space="preserve"><value>隐藏子对话</value></data>
+  <data name="Menu_Pin" xml:space="preserve"><value>置顶</value></data>
+  <data name="Menu_Unpin" xml:space="preserve"><value>取消置顶</value></data>
+  <data name="Menu_MarkAsRead" xml:space="preserve"><value>标为已读</value></data>
+  <data name="Menu_MarkAsUnread" xml:space="preserve"><value>标为未读</value></data>
+  <data name="Menu_Rename" xml:space="preserve"><value>重命名</value></data>
+  <data name="Menu_NewSubChat" xml:space="preserve"><value>新建子对话</value></data>
+  <data name="Menu_MoveToTopLevel" xml:space="preserve"><value>移至顶层</value></data>
+  <data name="Menu_Delete" xml:space="preserve"><value>删除</value></data>
+  <data name="MyLumi_InviteTitle" xml:space="preserve"><value>认识我的 Lumi</value></data>
+  <data name="MyLumi_InviteBody" xml:space="preserve"><value>一个专属于你、随时可以发消息的 Lumi</value></data>
+  <data name="MyLumi_InviteDismiss" xml:space="preserve"><value>以后再说</value></data>
+  <data name="Chat_ContextWindow_Title" xml:space="preserve"><value>上下文窗口</value></data>
+  <data name="Chat_ContextWindow_Refresh" xml:space="preserve"><value>刷新</value></data>
+  <data name="Chat_ContextWindow_CompactNow" xml:space="preserve"><value>立即压缩</value></data>
+  <data name="Chat_ContextWindow_CompactDescription" xml:space="preserve"><value>立即总结较早的会话记录。可见的聊天记录保持不变。</value></data>
+  <data name="Chat_ContextWindow_UsedFormat" xml:space="preserve"><value>已用 {0}/{1}</value></data>
+  <data name="Chat_ContextWindow_RemainingFormat" xml:space="preserve"><value>可用 {0}</value></data>
+  <data name="Chat_ContextWindow_RingToolTip" xml:space="preserve"><value>上下文窗口已满 {0}% · {1}</value></data>
+  <data name="Chat_ContextWindow_HealthPlenty" xml:space="preserve"><value>空间充足</value></data>
+  <data name="Chat_ContextWindow_HealthHealthy" xml:space="preserve"><value>良好</value></data>
+  <data name="Chat_ContextWindow_HealthFilling" xml:space="preserve"><value>逐渐填满</value></data>
+  <data name="Chat_ContextWindow_HealthCompactionSoon" xml:space="preserve"><value>即将压缩</value></data>
+  <data name="Chat_ContextWindow_HealthThreshold" xml:space="preserve"><value>已达压缩阈值</value></data>
+  <data name="Chat_ContextWindow_AutoCompactionReached" xml:space="preserve"><value>已达到自动压缩阈值</value></data>
+  <data name="Chat_ContextWindow_UntilAutoCompaction" xml:space="preserve"><value>距离自动压缩还剩 {0}</value></data>
+  <data name="Chat_ContextWindow_Conversation" xml:space="preserve"><value>对话</value></data>
+  <data name="Chat_ContextWindow_System" xml:space="preserve"><value>指令</value></data>
+  <data name="Chat_ContextWindow_Tools" xml:space="preserve"><value>工具</value></data>
+  <data name="ContextWindow_Long" xml:space="preserve"><value>长</value></data>
+  <data name="ContextWindow_Default" xml:space="preserve"><value>默认</value></data>
+  <data name="ModelPicker_CompactThousands" xml:space="preserve"><value>{0}K</value></data>
+  <data name="ModelPicker_CompactMillions" xml:space="preserve"><value>{0}M</value></data>
+  <data name="Chat_CopilotUsageTitle" xml:space="preserve"><value>Copilot AI 点数</value></data>
+  <data name="ChatHeader_TitleMenu" xml:space="preserve"><value>聊天选项</value></data>
+  <data name="ChatHeader_JumpToLive" xml:space="preserve"><value>跳转到 Lumi 当前正在做的事</value></data>
+  <data name="ChatHeader_AgentWorking" xml:space="preserve"><value>1 个智能体正在工作</value></data>
+  <data name="ChatHeader_AgentsWorking" xml:space="preserve"><value>{0} 个智能体正在工作</value></data>
+  <data name="ChatHeader_StartedToday" xml:space="preserve"><value>今天 {0} 开始</value></data>
+  <data name="ChatHeader_StartedYesterday" xml:space="preserve"><value>昨天 {0} 开始</value></data>
+  <data name="ChatHeader_StartedOn" xml:space="preserve"><value>开始于 {0}</value></data>
+  <data name="ChatHeader_OneMessage" xml:space="preserve"><value>1 条消息</value></data>
+  <data name="ChatHeader_Messages" xml:space="preserve"><value>{0} 条消息</value></data>
+  <data name="ChatHeader_OneFile" xml:space="preserve"><value>1 个文件</value></data>
+  <data name="ChatHeader_Files" xml:space="preserve"><value>{0} 个文件</value></data>
+  <data name="ChatHeader_Running" xml:space="preserve"><value>{0} 个运行中</value></data>
+  <data name="Status_BackgroundRunning" xml:space="preserve"><value>正在后台运行 · {0}</value></data>
+  <data name="Chat_AssistantReady" xml:space="preserve"><value>助手已就绪</value></data>
+  <data name="Chat_BackgroundActivity" xml:space="preserve"><value>后台工作仍在继续</value></data>
+  <data name="Chat_BackgroundActivityLabel" xml:space="preserve"><value>后台</value></data>
+  <data name="Chat_BackgroundActivityLoading" xml:space="preserve"><value>正在检查运行中的活动…</value></data>
+  <data name="Chat_BackgroundActivityTooltip" xml:space="preserve"><value>助手已完成回复。此会话中的后台进程或智能体仍在活动。</value></data>
+  <data name="Chat_StopSession" xml:space="preserve"><value>停止会话</value></data>
+  <data name="Chat_ElapsedMinutesSeconds" xml:space="preserve"><value>{0}分 {1:D2}秒</value></data>
+  <data name="Chat_ElapsedHoursMinutes" xml:space="preserve"><value>{0}小时 {1:D2}分</value></data>
+  <data name="Subagent_StatusRunning" xml:space="preserve"><value>工作中</value></data>
+  <data name="Git_NoChanges" xml:space="preserve"><value>无更改</value></data>
+  <data name="Git_OneChange" xml:space="preserve"><value>1 项更改</value></data>
+  <data name="Git_NChanges" xml:space="preserve"><value>{0} 项更改</value></data>
+  <data name="Git_Local" xml:space="preserve"><value>本地</value></data>
+  <data name="Git_Worktree" xml:space="preserve"><value>工作树</value></data>
+  <data name="Git_ShowChanges" xml:space="preserve"><value>显示更改</value></data>
+  <data name="Git_RefreshTooltip" xml:space="preserve"><value>刷新 Git 状态</value></data>
+  <data name="Git_CopyBranch" xml:space="preserve"><value>复制分支名称</value></data>
+  <data name="Git_CopyPath" xml:space="preserve"><value>复制目录路径</value></data>
+  <data name="Git_HeaderTooltip" xml:space="preserve"><value>此聊天的工作位置</value></data>
+  <data name="Git_OneFileChanged" xml:space="preserve"><value>1 个文件已更改</value></data>
+  <data name="Git_NFilesChanged" xml:space="preserve"><value>{0} 个文件已更改</value></data>
+  <data name="Git_Refreshing" xml:space="preserve"><value>正在刷新 Git…</value></data>
+  <data name="Browser_ShowBrowser" xml:space="preserve"><value>显示浏览器</value></data>
+  <data name="MyLumi_MenuTooltip" xml:space="preserve"><value>更多</value></data>
+  <data name="MyLumi_MenuEditProfile" xml:space="preserve"><value>编辑名字和头像</value></data>
+  <data name="MyLumi_MenuStop" xml:space="preserve"><value>停止当前操作</value></data>
+  <data name="Git_NewWorktree" xml:space="preserve"><value>新工作树</value></data>
+  <data name="Git_WorktreeChoice" xml:space="preserve"><value>从上次提交的干净状态开始</value></data>
+  <data name="Git_DraftTooltip" xml:space="preserve"><value>选择此聊天的工作位置</value></data>
+  <data name="Git_LocalChoice" xml:space="preserve"><value>使用你的文件夹，保持原样</value></data>
+  <data name="Chat_BackToYourMessage" xml:space="preserve"><value>返回你的消息</value></data>
+  <data name="Chat_QueuedTitle" xml:space="preserve"><value>已排队</value></data>
+  <data name="Chat_QueuedSubtitle" xml:space="preserve"><value>此回复结束后发送</value></data>
+  <data name="Chat_QueuedSelectKey" xml:space="preserve"><value>Alt+↑</value></data>
+  <data name="Chat_QueuedSelectHint" xml:space="preserve"><value>选择</value></data>
+  <data name="Chat_QueuedEdit" xml:space="preserve"><value>编辑</value></data>
+  <data name="Chat_QueuedRemove" xml:space="preserve"><value>移除</value></data>
+  <data name="Chat_QueuedSteerNow" xml:space="preserve"><value>立即引导</value></data>
+  <data name="Chat_QueuedSteerNowHelp" xml:space="preserve"><value>立即将此消息用于引导正在进行的回复</value></data>
+  <data name="Chat_Pausing" xml:space="preserve"><value>正在暂停...</value></data>
+  <data name="Chat_Interrupted" xml:space="preserve"><value>回复已中断</value></data>
+  <data name="Chat_Resuming" xml:space="preserve"><value>正在继续...</value></data>
+  <data name="Chat_PauseDescription" xml:space="preserve"><value>进度已保留。准备好后即可继续。</value></data>
+  <data name="Chat_PausingDescription" xml:space="preserve"><value>正在中断当前运行并停止其附属工作。</value></data>
+  <data name="Chat_InterruptedDescription" xml:space="preserve"><value>继续 Lumi 尚未完成的回复，或发送新消息。</value></data>
+  <data name="Chat_ResumingDescription" xml:space="preserve"><value>正在重新连接会话，以继续 Lumi 尚未完成的回复。</value></data>
+  <data name="Chat_CancelPausedRun" xml:space="preserve"><value>取消任务</value></data>
+  <data name="Chat_Resume" xml:space="preserve"><value>继续</value></data>
+  <data name="Chat_ResumeTooltip" xml:space="preserve"><value>从保存的对话状态继续，不添加消息。</value></data>
+  <data name="Chat_Pause" xml:space="preserve"><value>暂停</value></data>
+  <data name="Chat_PauseTooltip" xml:space="preserve"><value>中断本次运行并保留对话状态。继续时会从该状态恢复；中断的命令可能会重试。</value></data>
+  <data name="Chat_SkipRemainingConnectors" xml:space="preserve"><value>跳过剩余项</value></data>
+  <data name="ModelSwitch_Pending" xml:space="preserve"><value>{0} 将在此回复后接手</value></data>
+  <data name="ModelSwitch_NextMessage" xml:space="preserve"><value>{0} 将从你的下一条消息开始接手</value></data>
+  <data name="ModelSwitch_Switching" xml:space="preserve"><value>正在切换到 {0}…</value></data>
+  <data name="ModelSwitch_Applied" xml:space="preserve"><value>现在使用 {0}</value></data>
+  <data name="ModelSwitch_SwitchNow" xml:space="preserve"><value>立即切换</value></data>
+  <data name="ModelSwitch_SwitchNowToolTip" xml:space="preserve"><value>停止当前步骤，并使用 {0} 继续这项工作</value></data>
+  <data name="Chat_PausedPlaceholder" xml:space="preserve"><value>聊天已暂停 — 草稿会保留在这里</value></data>
+  <data name="Chat_ModelNotRecorded" xml:space="preserve"><value>未记录模型</value></data>
+  <data name="Chat_Placeholder" xml:space="preserve"><value>给 Lumi 发消息…</value></data>
+  <data name="EasyConnect_Timeout" xml:space="preserve"><value>提供商未及时响应。请重试，或检查其服务状态和网络连接。</value></data>
+  <data name="Chat_Ask" xml:space="preserve"><value>提问</value></data>
+  <data name="Chat_AskLumi" xml:space="preserve"><value>问问 Lumi</value></data>
+  <data name="Chat_AskTemporary" xml:space="preserve"><value>临时对话</value></data>
+  <data name="Chat_AskSelection" xml:space="preserve"><value>就选中内容询问 Lumi</value></data>
+  <data name="Chat_AskHint" xml:space="preserve"><value>这段临时对话不会出现在聊天记录中。</value></data>
+  <data name="Chat_AskPlaceholder" xml:space="preserve"><value>询问与此聊天有关的问题…</value></data>
+  <data name="Chat_AskFollowUp" xml:space="preserve"><value>继续提问…</value></data>
+  <data name="Chat_AskQuote" xml:space="preserve"><value>选中的文本</value></data>
+  <data name="Chat_AskRemove" xml:space="preserve"><value>移除引用</value></data>
+  <data name="Chat_AskMinimize" xml:space="preserve"><value>最小化临时对话</value></data>
+  <data name="Chat_AskRestore" xml:space="preserve"><value>重新打开临时对话</value></data>
+  <data name="Chat_AskClose" xml:space="preserve"><value>关闭并清空临时对话 (Esc)</value></data>
+  <data name="Chat_AskError" xml:space="preserve"><value>Lumi 未能回答。请重试，或在“设置 → AI 功能”中检查模型。</value></data>
+  <data name="Status_Thinking" xml:space="preserve"><value>正在思考…</value></data>
+  <data name="AiFeatures_Blocked" xml:space="preserve"><value>需要你账户中的模型</value></data>
+  <data name="Chat_ReplyPlaceholder" xml:space="preserve"><value>询问这部分内容…</value></data>
+  <data name="Chat_CommentsPlaceholder" xml:space="preserve"><value>添加消息，或直接发送你的评论…</value></data>
+  <data name="Chat_EditPlaceholder" xml:space="preserve"><value>编辑你的消息...</value></data>
+  <data name="ModelPicker_ContextBadge" xml:space="preserve"><value>{0} 上下文</value></data>
+  <data name="Chat_CancelReply" xml:space="preserve"><value>取消回复 (Esc)</value></data>
+  <data name="Chat_CommentsHint" xml:space="preserve"><value>将随下一条消息发送</value></data>
+  <data name="Chat_CommentsClear" xml:space="preserve"><value>全部清除</value></data>
+  <data name="Chat_CommentEdit" xml:space="preserve"><value>编辑评论</value></data>
+  <data name="Chat_CommentRemoveTooltip" xml:space="preserve"><value>移除评论</value></data>
+  <data name="Chat_ReplyingTo" xml:space="preserve"><value>正在回复 {0}</value></data>
+  <data name="Chat_CommentsOne" xml:space="preserve"><value>1 条评论</value></data>
+  <data name="Chat_CommentsMany" xml:space="preserve"><value>{0} 条评论</value></data>
+  <data name="Chat_EditTitle" xml:space="preserve"><value>正在编辑消息</value></data>
+  <data name="Chat_EditCancel" xml:space="preserve"><value>取消编辑</value></data>
+  <data name="Common_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Chat_EditStatus" xml:space="preserve"><value>发送后，这条消息及之后的所有内容都会被替换。</value></data>
+  <data name="Chat_EditSubmit" xml:space="preserve"><value>更新并重新发送</value></data>
+  <data name="Chat_PreparingEditedResend" xml:space="preserve"><value>正在准备编辑后的消息…</value></data>
+  <data name="MyLumi_EditSubmit" xml:space="preserve"><value>保存编辑</value></data>
+  <data name="MyLumi_EditingTitle" xml:space="preserve"><value>正在编辑消息</value></data>
+  <data name="MyLumi_CancelEdit" xml:space="preserve"><value>取消编辑</value></data>
+  <data name="DragDrop_Hint" xml:space="preserve"><value>拖放文件以添加附件</value></data>
+  <data name="DragDrop_Subhint" xml:space="preserve"><value>文件将添加到消息中</value></data>
+  <data name="Git_FromBranch" xml:space="preserve"><value>· 基于</value></data>
+  <data name="Git_LocalShortcut" xml:space="preserve"><value>Ctrl+Alt+L</value></data>
+  <data name="Git_WorktreeShortcut" xml:space="preserve"><value>Ctrl+Alt+W</value></data>
+  <data name="Git_LocalChoiceChanges" xml:space="preserve"><value>使用你的文件夹，包含其中的 {0}</value></data>
+  <data name="Voice_SetupTitle" xml:space="preserve"><value>设置语音输入</value></data>
+  <data name="Voice_SetupDownload" xml:space="preserve"><value>下载并开始</value></data>
+  <data name="Voice_SetupLater" xml:space="preserve"><value>暂不</value></data>
+  <data name="Voice_DownloadTitle" xml:space="preserve"><value>正在设置语音输入…</value></data>
+  <data name="Voice_DownloadProgress" xml:space="preserve"><value>{0}/{1} MB · 准备好后立即开始聆听</value></data>
+  <data name="Voice_OpenSettings" xml:space="preserve"><value>麦克风设置</value></data>
+  <data name="Voice_Dismiss" xml:space="preserve"><value>关闭</value></data>
+  <data name="Voice_NoSpeechTitle" xml:space="preserve"><value>没听清</value></data>
+  <data name="Voice_NoSpeechBody" xml:space="preserve"><value>Lumi 没有听到任何话语。请靠近麦克风后重试。</value></data>
+  <data name="Voice_SilentTitle" xml:space="preserve"><value>Lumi 没有听到声音</value></data>
+  <data name="Voice_SilentBody" xml:space="preserve"><value>麦克风只传来了静音，可能已静音或被阻止。</value></data>
+  <data name="Voice_MicrophoneTitle" xml:space="preserve"><value>Lumi 无法使用麦克风</value></data>
+  <data name="Voice_FailedTitle" xml:space="preserve"><value>语音输入已停止</value></data>
+  <data name="Voice_FailedBody" xml:space="preserve"><value>聆听时发生错误。已有文本已保留。</value></data>
+  <data name="Voice_DownloadFailedTitle" xml:space="preserve"><value>无法下载语音输入</value></data>
+  <data name="App_Name" xml:space="preserve"><value>Lumi</value></data>
+  <data name="External_SectionYours" xml:space="preserve"><value>你的</value></data>
+  <data name="External_SidebarHeading" xml:space="preserve"><value>来自插件和 Copilot</value></data>
+  <data name="Library_Time_JustNow" xml:space="preserve"><value>刚刚</value></data>
+  <data name="Library_Time_MinutesAgo" xml:space="preserve"><value>{0} 分钟前</value></data>
+  <data name="Library_Time_HoursAgo" xml:space="preserve"><value>{0} 小时前</value></data>
+  <data name="Library_Time_DaysAgo" xml:space="preserve"><value>{0} 天前</value></data>
+  <data name="Launchpad_IdeasName" xml:space="preserve"><value>灵感</value></data>
+  <data name="Launchpad_SetupHide" xml:space="preserve"><value>不再建议</value></data>
+  <data name="Launchpad_StarterRename" xml:space="preserve"><value>重命名</value></data>
+  <data name="Launchpad_KeepSetup" xml:space="preserve"><value>保留</value></data>
+  <data name="Launchpad_KeepSetupTooltip" xml:space="preserve"><value>将 {0} 保留在新聊天中</value></data>
+  <data name="Launchpad_StarterDefaultNote" xml:space="preserve"><value>使用你的默认模型开始，默认模型变化时它也会跟着变。</value></data>
+  <data name="Launchpad_NewStarter" xml:space="preserve"><value>新建快速开始</value></data>
+  <data name="Launchpad_NewStarterAdd" xml:space="preserve"><value>添加快速开始</value></data>
+  <data name="Launchpad_StarterIcon" xml:space="preserve"><value>更换图标</value></data>
+  <data name="Launchpad_StarterName" xml:space="preserve"><value>快速开始名称</value></data>
+  <data name="Launchpad_StarterStartsIn" xml:space="preserve"><value>开始于</value></data>
+  <data name="Launchpad_SetupWorktree" xml:space="preserve"><value>在工作树中开始</value></data>
+  <data name="Launchpad_StarterModel" xml:space="preserve"><value>模型</value></data>
+  <data name="Launchpad_StarterRemove" xml:space="preserve"><value>删除快速开始</value></data>
+  <data name="Launchpad_StarterBack" xml:space="preserve"><value>返回</value></data>
+  <data name="Launchpad_OtherSearch" xml:space="preserve"><value>搜索项目和智能体</value></data>
+  <data name="Launchpad_OtherProjects" xml:space="preserve"><value>项目</value></data>
+  <data name="Launchpad_OtherAgents" xml:space="preserve"><value>智能体</value></data>
+  <data name="Launchpad_OtherEmpty" xml:space="preserve"><value>没有匹配的项目或智能体</value></data>
+  <data name="Launchpad_StarterMore" xml:space="preserve"><value>自定义此快速开始</value></data>
+  <data name="Launchpad_DraftSetup" xml:space="preserve"><value>此聊天的设置</value></data>
+  <data name="Launchpad_SetupActiveTooltip" xml:space="preserve"><value>已应用于此聊天 — 点击撤销</value></data>
+  <data name="Launchpad_SetupAppliedTooltip" xml:space="preserve"><value>已应用于此聊天</value></data>
+  <data name="Launchpad_StarterInWorktree" xml:space="preserve"><value>{0}，在工作树中</value></data>
+  <data name="Launchpad_StarterStack" xml:space="preserve"><value>另外 {0} 个快速开始</value></data>
+  <data name="Launchpad_StarterStackOne" xml:space="preserve"><value>另外 1 个快速开始</value></data>
+  <data name="Launchpad_StarterDefaultModel" xml:space="preserve"><value>默认模型</value></data>
+  <data name="Launchpad_CategoryForYou" xml:space="preserve"><value>为你推荐</value></data>
+  <data name="Launchpad_JustChat" xml:space="preserve"><value>普通聊天</value></data>
+  <data name="ModelPicker_Effort" xml:space="preserve"><value>强度</value></data>
+  <data name="MyLumi_SetupHeadline" xml:space="preserve"><value>把我变成你的专属 Lumi</value></data>
+  <data name="MyLumi_SetupSubtitle" xml:space="preserve"><value>为我选个名字、一张脸和说话方式。之后随时都能改。</value></data>
+  <data name="MyLumi_SetupEditTitle" xml:space="preserve"><value>编辑我的 Lumi</value></data>
+  <data name="MyLumi_SetupEditSubtitle" xml:space="preserve"><value>更改会立即生效，它的下一条消息就会按新的设置来。</value></data>
+  <data name="MyLumi_SetupLater" xml:space="preserve"><value>以后再说</value></data>
+  <data name="MyLumi_SetupStart" xml:space="preserve"><value>打个招呼</value></data>
+  <data name="MyLumi_SetupAbilitiesTitle" xml:space="preserve"><value>{0} 能做什么</value></data>
+  <data name="MyLumi_SetupFace" xml:space="preserve"><value>头像</value></data>
+  <data name="MyLumi_SetupTrust" xml:space="preserve"><value>它能使用 Lumi 的全部能力（聊天、项目、标签和记忆），凡是你的审批设置要求确认的操作，它仍会先征求你的同意。</value></data>
+  <data name="MyLumi_SetupMark" xml:space="preserve"><value>Lumi 标志</value></data>
+  <data name="MyLumi_SetupPhoto" xml:space="preserve"><value>选择照片</value></data>
+  <data name="MyLumi_SettingsTurnOff" xml:space="preserve"><value>关闭</value></data>
+  <data name="SettingDesc_MyLumiTurnOff" xml:space="preserve"><value>它的后续提醒会暂停，你们的对话会保留到你再次开启它</value></data>
+  <data name="Rewind_Checking" xml:space="preserve"><value>正在检查此消息之后 Lumi 更改了哪些文件…</value></data>
+  <data name="MyLumi_PersonalityWarm" xml:space="preserve"><value>温暖</value></data>
+  <data name="MyLumi_PersonalityWarmDesc" xml:space="preserve"><value>友好又暖心</value></data>
+  <data name="MyLumi_SampleWarm" xml:space="preserve"><value>嗨！我是 {0} 😊 有事随时发给我，剩下的交给我。</value></data>
+  <data name="MyLumi_PersonalityPlayful" xml:space="preserve"><value>俏皮</value></data>
+  <data name="MyLumi_PersonalityPlayfulDesc" xml:space="preserve"><value>轻松幽默，有点调皮</value></data>
+  <data name="MyLumi_SamplePlayful" xml:space="preserve"><value>哟，{0} 前来报到 🫡 今天搞点什么？</value></data>
+  <data name="MyLumi_PersonalityCrisp" xml:space="preserve"><value>干脆</value></data>
+  <data name="MyLumi_PersonalityCrispDesc" xml:space="preserve"><value>话不多，直奔主题</value></data>
+  <data name="MyLumi_SampleCrisp" xml:space="preserve"><value>你好，我是 {0}。需要什么直接发我。</value></data>
+  <data name="MyLumi_PersonalityProfessional" xml:space="preserve"><value>专业</value></data>
+  <data name="MyLumi_PersonalityProfessionalDesc" xml:space="preserve"><value>沉稳精准，不用表情</value></data>
+  <data name="MyLumi_SampleProfessional" xml:space="preserve"><value>你好，我是 {0}。随时为你效劳。</value></data>
+  <data name="MyLumi_RowEmpty" xml:space="preserve"><value>打个招呼 👋</value></data>
+  <data name="Git_FileKindModified" xml:space="preserve"><value>已修改</value></data>
+  <data name="Git_FileKindAdded" xml:space="preserve"><value>已添加</value></data>
+  <data name="Git_FileKindDeleted" xml:space="preserve"><value>已删除</value></data>
+  <data name="Git_FileKindRenamed" xml:space="preserve"><value>已重命名</value></data>
+  <data name="Git_FileKindUntracked" xml:space="preserve"><value>未跟踪</value></data>
+  <data name="Git_FileKindSubmodule" xml:space="preserve"><value>子模块</value></data>
+  <data name="Git_FileKindUnknown" xml:space="preserve"><value>未知</value></data>
+  <data name="Git_KindAdded" xml:space="preserve"><value>已添加</value></data>
+  <data name="Git_KindModified" xml:space="preserve"><value>已修改</value></data>
+  <data name="Git_KindDeleted" xml:space="preserve"><value>已删除</value></data>
+  <data name="Git_KindRenamed" xml:space="preserve"><value>已重命名</value></data>
+  <data name="Git_KindSubmodule" xml:space="preserve"><value>子模块</value></data>
+  <data name="Git_FilterPlaceholder" xml:space="preserve"><value>筛选已更改的文件…</value></data>
+  <data name="Git_ClearFilter" xml:space="preserve"><value>清除筛选</value></data>
+  <data name="Git_NoFilterMatches" xml:space="preserve"><value>没有匹配的文件</value></data>
+  <data name="Git_NoFilterMatchesHint" xml:space="preserve"><value>试试文件名或文件夹名的其他部分。</value></data>
+  <data name="Git_CollapseAll" xml:space="preserve"><value>收起所有文件夹</value></data>
+  <data name="Git_ExpandAll" xml:space="preserve"><value>展开所有文件夹</value></data>
+  <data name="Git_Submodule" xml:space="preserve"><value>子模块</value></data>
+  <data name="Git_SubmodulePointer" xml:space="preserve"><value>提交指针已更新</value></data>
+  <data name="Git_Repository" xml:space="preserve"><value>仓库</value></data>
+  <data name="Git_FilePosition" xml:space="preserve"><value>第 {0} 个，共 {1} 个</value></data>
+  <data name="Workspace_GitChanges" xml:space="preserve"><value>Git 更改</value></data>
+  <data name="Workspace_Back" xml:space="preserve"><value>返回</value></data>
+  <data name="Git_PreviousFile" xml:space="preserve"><value>上一个文件 (Alt+↑)</value></data>
+  <data name="Git_NextFile" xml:space="preserve"><value>下一个文件 (Alt+↓)</value></data>
+  <data name="FileChanges_One" xml:space="preserve"><value>1 个文件已更改</value></data>
+  <data name="FileChanges_N" xml:space="preserve"><value>{0} 个文件已更改</value></data>
+  <data name="Subagent_FailureTitle" xml:space="preserve"><value>失败原因</value></data>
+  <data name="Subagent_ShowLessTask" xml:space="preserve"><value>收起</value></data>
+  <data name="Subagent_ShowFullTask" xml:space="preserve"><value>显示完整任务</value></data>
+  <data name="Workspace_PlanProgress" xml:space="preserve"><value>已完成 {0}/{1}</value></data>
+  <data name="Workspace_Agents" xml:space="preserve"><value>智能体</value></data>
+  <data name="UpdatingChat" xml:space="preserve"><value>正在更新此聊天...</value></data>
+  <data name="ThinkingNeedsUpdate" xml:space="preserve"><value>请更新电脑上的 Lumi，以便查看它的思考内容。</value></data>
+  <data name="EarlierSteps" xml:space="preserve"><value>较早的步骤</value></data>
+  <data name="Chat_PauseAll" xml:space="preserve"><value>暂停所有聊天</value></data>
+  <data name="Chat_PauseAllTooltip" xml:space="preserve"><value>中断所有项目和窗口中的活跃聊天及其附属工作。</value></data>
+  <data name="Chat_ResumeAll" xml:space="preserve"><value>继续所有聊天</value></data>
+  <data name="Chat_ResumeAllTooltip" xml:space="preserve"><value>继续所有项目和窗口中已暂停的聊天，不发送新消息。</value></data>
+  <data name="NeedsYou_Empty" xml:space="preserve"><value>没有新通知。</value></data>
+  <data name="SettingsGroup_Notifications" xml:space="preserve"><value>通知</value></data>
+  <data name="Unread_MarkAllRead" xml:space="preserve"><value>全部标为已读</value></data>
+  <data name="Unread_NoProject" xml:space="preserve"><value>无项目</value></data>
+  <data name="Unread_MoreChats" xml:space="preserve"><value>还有 {0} 个未读</value></data>
+  <data name="ChatFilter_Search" xml:space="preserve"><value>搜索项目和标签…</value></data>
+  <data name="Library_ClearFilters" xml:space="preserve"><value>清除筛选</value></data>
+  <data name="Projects_New" xml:space="preserve"><value>新建项目</value></data>
+  <data name="ProjectSwitcher_Manage" xml:space="preserve"><value>管理项目</value></data>
+  <data name="ChatTags_ListTitle" xml:space="preserve"><value>标签</value></data>
+  <data name="ChatTags_Manage" xml:space="preserve"><value>管理标签…</value></data>
+  <data name="Library_Field_Status" xml:space="preserve"><value>状态</value></data>
+  <data name="ChatFilter_GroupByStatus" xml:space="preserve"><value>按状态分组</value></data>
+  <data name="ProjectSwitcher_SearchPlaceholder" xml:space="preserve"><value>搜索项目…</value></data>
+  <data name="Sidebar_Search_Short" xml:space="preserve"><value>搜索…</value></data>
+  <data name="Customize_Projects" xml:space="preserve"><value>项目</value></data>
+  <data name="ProjectSwitcher_CountOne" xml:space="preserve"><value>1 个项目</value></data>
+  <data name="ProjectSwitcher_CountMany" xml:space="preserve"><value>{0} 个项目</value></data>
+  <data name="ProjectSwitcher_NoProjects" xml:space="preserve"><value>还没有项目</value></data>
+  <data name="ChatFilter_NoMatches" xml:space="preserve"><value>没有匹配的项目或标签</value></data>
+  <data name="ProjectSwitcher_NoMatches" xml:space="preserve"><value>没有匹配的项目</value></data>
+  <data name="ProjectSwitcher_NoChats" xml:space="preserve"><value>还没有聊天</value></data>
+  <data name="Project_ChatCount" xml:space="preserve"><value>{0} 个聊天</value></data>
+  <data name="Project_ChatCounts" xml:space="preserve"><value>{0} 个聊天</value></data>
+  <data name="Unread_ProjectTooltip" xml:space="preserve"><value>此项目中有 {0} 个未读</value></data>
+  <data name="ChatFilter_WorkingHint" xml:space="preserve"><value>包括已暂停的聊天以及有后台任务正在运行的聊天。</value></data>
+  <data name="ProjectSwitcher_EditTooltip" xml:space="preserve"><value>编辑此项目</value></data>
+  <data name="NeedsYou_Title" xml:space="preserve"><value>需要你处理</value></data>
+  <data name="ChatFilter_Unread" xml:space="preserve"><value>未读</value></data>
+  <data name="ChatFilter_Read" xml:space="preserve"><value>已读</value></data>
+  <data name="Approval_Reviewer" xml:space="preserve"><value>审核智能体：</value></data>
+  <data name="Approval_Details" xml:space="preserve"><value>详情</value></data>
+  <data name="Approval_FeedbackPlaceholder" xml:space="preserve"><value>你希望 Lumi 改为做什么？</value></data>
+  <data name="Approval_DenyAndSend" xml:space="preserve"><value>拒绝并发送</value></data>
+  <data name="Approval_Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="Approval_AllowChat" xml:space="preserve"><value>对此聊天允许</value></data>
+  <data name="Approval_SandboxTurnOff" xml:space="preserve"><value>为此聊天关闭沙箱</value></data>
+  <data name="Approval_Deny" xml:space="preserve"><value>拒绝</value></data>
+  <data name="Approval_DenyWithNote" xml:space="preserve"><value>拒绝并告诉 Lumi 改为做什么</value></data>
+  <data name="Approval_Review" xml:space="preserve"><value>查看</value></data>
+  <data name="Approval_WaitingOne" xml:space="preserve"><value>Lumi 正在等待你的批准</value></data>
+  <data name="Approval_WaitingMany" xml:space="preserve"><value>{0} 项操作正在等待你的批准</value></data>
+  <data name="Approval_AllowAll" xml:space="preserve"><value>允许全部 {0} 项</value></data>
+  <data name="Library_ClearSearch" xml:space="preserve"><value>清除搜索</value></data>
+  <data name="FileReader" xml:space="preserve"><value>阅读模式</value></data>
+  <data name="FileOriginal" xml:space="preserve"><value>原文</value></data>
+  <data name="FileOutline" xml:space="preserve"><value>结构</value></data>
+  <data name="FileSource" xml:space="preserve"><value>源代码</value></data>
+  <data name="FileZoomIn" xml:space="preserve"><value>放大</value></data>
+  <data name="FileZoomOut" xml:space="preserve"><value>缩小</value></data>
+  <data name="FileAsk" xml:space="preserve"><value>询问 Lumi</value></data>
+  <data name="FileConvert" xml:space="preserve"><value>请 Lumi 转为 PDF</value></data>
+  <data name="FileConvertRequest" xml:space="preserve"><value>请在我的电脑上将“{0}”转换为 PDF，在这里分享 PDF，并保留原件。</value></data>
+  <data name="FileProtected" xml:space="preserve"><value>此文档受保护。请在相应的应用中打开。</value></data>
+  <data name="FileTooComplex" xml:space="preserve"><value>此文档过大，无法在本设备上预览。请使用其他应用打开。</value></data>
+  <data name="FileOpenCopy" xml:space="preserve"><value>在此电脑上打开副本</value></data>
+  <data name="FilePreviewMissingResources" xml:space="preserve"><value>部分关联文件不可用。这里只能显示在此聊天中共享的文件。</value></data>
+  <data name="FileSelectionTooLarge" xml:space="preserve"><value>所选范围过大。请减少所选文字或单元格的数量。</value></data>
+  <data name="PdfPageFailed" xml:space="preserve"><value>无法显示此页。请在其他应用中打开 PDF。</value></data>
 </root>

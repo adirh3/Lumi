@@ -24,6 +24,8 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using Lumi.Mobile.Behaviors;
+using Lumi.UI;
+using Lumi.Views.Controls;
 using Lumi.Remote.Protocol;
 using Lumi.Views;
 using StrataTheme.Animation;
@@ -34,7 +36,6 @@ namespace Lumi.Mobile.Views;
 public partial class ChatDetailView : UserControl
 {
     /// <summary>Latest copy confirmation per button, so an earlier tap's timer cannot cut a newer one short.</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Button, object> CopyFeedback = new();
 
     public Panel? InteractivePickerHost => this.FindControl<Panel>("ChatRoot");
     private MobilePresenceController? _presence;
@@ -54,8 +55,6 @@ public partial class ChatDetailView : UserControl
         new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<TranscriptItemViewModel> _observedItems =
         new(ReferenceEqualityComparer.Instance);
-    private INotifyCollectionChanged? _composerChipChildren;
-    private bool _composerChipUpdateQueued;
     /// <summary>
     /// Coalesces streaming follow-ups into one per frame.
     ///
@@ -70,17 +69,20 @@ public partial class ChatDetailView : UserControl
     private bool _transcriptContentChanged;
     private readonly Button _backToMessage;
     private readonly ItemsControl _transcript;
+    private readonly SideChatHost _sideChat;
     private long _positionedGeneration = -1;
     private int? _transcriptGesture;
     private int? _interruptedFling;
     private double _lastTranscriptOffset;
     private MobileEntrance? _transcriptEntrance;
     private MobileEntrance[]? _welcomeEntrances;
+    private bool _isWelcomeLeaving;
     private MobileEntrance? _workingEntrance;
     private MobileEntrance? _followUpEntrance;
     private bool _followUpsShown;
     private bool _wasWorking;
     private int _chatEntranceVersion;
+    private int _messageJump;
     private bool _awaitingChatEntrance;
     private bool _chatEntranceQueued;
     internal bool IsAwaitingChatEntrance => _awaitingChatEntrance;
@@ -101,8 +103,31 @@ public partial class ChatDetailView : UserControl
     public ChatDetailView()
     {
         InitializeComponent();
+        // Lumi's work, what surrounds a message's words and My Lumi's bubbles are drawn by the desktop's own templates.
+        DataTemplates.AddRange(new WorkCardTemplates());
+        DataTemplates.AddRange(new WorkRowTemplates());
+        DataTemplates.AddRange(new MessageTemplates());
+        DataTemplates.AddRange(new CompanionTemplates());
         _backToMessage = this.FindControl<Button>("BackToMessageButton")!;
         _transcript = this.FindControl<ItemsControl>("Transcript")!;
+        _sideChat = this.GetControl<SideChatHost>("SideChatHost");
+        _composerLayer = this.GetControl<Panel>("ComposerLayer");
+        _composerLayer.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsHitTestVisibleProperty)
+                UpdateNativeComposerVisibility();
+        };
+        _sideChat.ReturnFocus = () =>
+        {
+            if (IsInDesktopWindow)
+                _composer?.FocusInput();
+            else if (_sideChat.IsKeyboardFocusWithin)
+                TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
+        };
+        AddHandler(StrataChatMessage.PreparingContextMenuEvent, OnPreparingMessageMenu);
+        AddHandler(StrataChatMessage.AskRequestedEvent, OnSelectionAskRequested);
+        this.FindControl<QueuedSendsPanel>("QueuedSendsPanel")!.Serve(this.FindControl<StrataChatComposer>("Composer")!);
+        UIMotion.RiseIn(this.FindControl<Panel>("PauseBarHost")!, isComposited: true);
         // A swipe can start on the floating button. Only the transcript should own a fling.
         _backToMessage.GestureRecognizers.Add(new ScrollGestureRecognizer
         {
@@ -114,8 +139,15 @@ public partial class ChatDetailView : UserControl
         AddHandler(StrataInteractiveBlock.RequestedEvent, OnInteractiveRequest);
         AddHandler(StrataActionReceipt.SourceRequestedEvent, OnInteractionSourceRequested);
         AddHandler(StrataInteractiveBlock.PickerPresentationChangedEvent, OnPickerPresentationChanged);
+        AddHandler(StrataChatMessage.CopyRequestedEvent, OnMessageCopyRequested);
+        AddHandler(StrataChatMessage.ReplyRequestedEvent, OnMessageReplyRequested);
+        AddHandler(StrataChatMessage.CommentRequestedEvent, OnMessageCommentRequested);
+        AddHandler(StrataChatMessage.ShareRequestedEvent, OnMessageShareRequested);
+        AddHandler(StrataFileAttachment.OpenRequestedEvent, OnFileOpenRequested);
+        AddHandler(StrataFileAttachment.PreviewRequestedEvent, OnFileOpenRequested);
         AddHandler(StrataTextSelection.TouchSelectionStartedEvent, OnTouchSelectionStarted);
         AddHandler(PointerPressedEvent, OnSurfacePointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(Button.ClickEvent, OnTranscriptClick);
         LayoutUpdated += (_, _) =>
         {
             if (_awaitingChatEntrance)
@@ -155,7 +187,6 @@ public partial class ChatDetailView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         _wasWorking = _shell?.Chat.IsWorking == true;
-        Dispatcher.UIThread.Post(AttachComposerChipObserver, DispatcherPriority.Loaded);
         Dispatcher.UIThread.Post(AttachNativeComposerEditor, DispatcherPriority.Loaded);
         // One that opened before the first layout arrives like any other, then where the user was reading.
         if (_shell is { Chat.IsInitialLoading: true } or { HasRestoredTranscriptOffset: true })
@@ -167,7 +198,6 @@ public partial class ChatDetailView : UserControl
         _backToMessage.IsVisible = false;
         SetTranscriptMotionWidth(false);
         DetachNativeComposerEditor();
-        DetachComposerChipObserver();
         _loadingDelay?.Dispose();
         _loadingDelay = null;
         _chatEntranceVersion++;
@@ -178,7 +208,7 @@ public partial class ChatDetailView : UserControl
         _workingEntrance = null;
         _followUpEntrance?.Dispose();
         _followUpEntrance = null;
-        _awaitingChatEntrance = false;
+        SetAwaitingChatEntrance(false);
         _chatEntranceQueued = false;
         _transcriptContentChanged = false;
         ResetRealizations();
@@ -209,43 +239,103 @@ public partial class ChatDetailView : UserControl
 
     private async void OnInteractionSourceRequested(object? sender, RoutedEventArgs args)
     {
-        if (_shell is null || args.Source is not Control { DataContext: InteractionReceiptItemViewModel item })
+        if (args.Source is not Control { DataContext: InteractionReceiptItemViewModel item })
             return;
         args.Handled = true;
-        var shell = _shell;
-        var chatId = shell.Chat.ChatId;
         var sourceId = item.Receipt.SourceMessageId.ToString("N");
-        while (!shell.Chat.Turns.SelectMany(turn => turn.Items).Any(item => item.Id == sourceId)
-            && shell.Chat.HasEarlierMessages && shell.Chat.CanNavigateTranscript)
-        {
-            var start = shell.Chat.WindowStartMessageIndex;
-            await shell.LoadEarlierActivityCommand.ExecuteAsync(null);
-            if (_shell != shell || shell.Chat.ChatId != chatId || shell.Chat.WindowStartMessageIndex >= start)
-                break;
-        }
-        if (shell.Chat.ChatId != chatId) return;
-        var source = shell.Chat.Turns.SelectMany(turn => turn.Items).FirstOrDefault(item => item.Id == sourceId);
-        if (source is null)
-        {
-            shell.Chat.ErrorText = InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"];
+        if (!await ShowMessageAsync(sourceId, InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"]))
             return;
-        }
-        var turn = shell.Chat.Turns.First(turn => turn.Items.Contains(source));
-        if (this.FindControl<ItemsControl>("Transcript") is { } transcript)
-        {
-            transcript.GetVisualDescendants().OfType<TranscriptTurnView>()
-                .FirstOrDefault(view => ReferenceEquals(view.DataContext, turn))?.BringIntoView();
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-        }
         var target = this.GetVisualDescendants().OfType<StrataInteractiveBlock>()
             .FirstOrDefault(control => control.DataContext is AssistantItemViewModel answer && answer.Id == sourceId
                 && control.Definition?.Id == item.Receipt.BlockId);
-        if (target is null)
+        if (target is null && _shell is { } shell)
             shell.Chat.ErrorText = InteractiveLabels.ForLanguage(item.Language)["sourceUnavailable"];
         target?.BringIntoView();
         target?.Focus();
     }
 
+    /// <summary>A quote leads to the message it is from, which lights up for a moment.</summary>
+    private async void OnMessageRequested(Guid messageId)
+    {
+        var id = messageId.ToString("N");
+        if (!await ShowMessageAsync(id, InteractiveLabels.ForLanguage(Strings.Language)["sourceUnavailable"])
+            || _transcript.GetVisualDescendants().OfType<StrataChatMessage>()
+                .FirstOrDefault(message => (message.DataContext as TranscriptItemViewModel)?.Id == id) is not { } target)
+            return;
+        if (target.FindAncestorOfType<WorkScroller>()?.Presenter is ScrollContentPresenter inner
+            && inner.BringDescendantIntoView(target, new Rect(target.Bounds.Size)))
+            UpdateLayout();
+        if (Shell is { } shell && _transcript.ItemsPanelRoot is { } panel
+            && shell.GetUnobscuredTranscriptBounds(panel, panel) is { Height: > 0 } area
+            && target.TranslatePoint(default, panel) is { } top)
+            PositionTranscript(shell, shell.VerticalOffset + top.Y - area.Top - shell.ReadingLineGap);
+        else
+            target.BringIntoView();
+        Flash(target);
+    }
+
+    /// <summary>Brings a message's turn into view, reading earlier ones until the phone has it. False when it can't.</summary>
+    private async Task<bool> ShowMessageAsync(string messageId, string unavailable)
+    {
+        if (_shell is not { } shell)
+            return false;
+        var chatId = shell.Chat.ChatId;
+        var version = _chatEntranceVersion;
+        var jump = ++_messageJump;
+        bool Current() => jump == _messageJump && _shell == shell && shell.Chat.ChatId == chatId && _chatEntranceVersion == version;
+        var rowId = shell.Chat.Turns.Any(turn => turn.ContainsRow(messageId))
+            ? messageId : await shell.RowOfMessageAsync(messageId);
+        TranscriptTurnViewModel? FindTurn() => shell.Chat.Turns.FirstOrDefault(turn => turn.ContainsRow(rowId));
+        while (Current() && FindTurn() is null && shell.Chat.HasEarlierMessages && shell.Chat.CanNavigateTranscript)
+        {
+            var start = shell.Chat.WindowStartMessageIndex;
+            await shell.LoadEarlierActivityCommand.ExecuteAsync(null);
+            if (shell.Chat.WindowStartMessageIndex >= start)
+                break;
+        }
+        if (!Current())
+            return false;
+        var found = FindTurn();
+        var item = found is null ? null : await found.RevealMessageAsync(messageId, rowId);
+        if (!Current())
+            return false;
+        if (found is null || item is null)
+        {
+            shell.Chat.ErrorText = unavailable;
+            return false;
+        }
+
+        UpdateLayout();
+        var host = TranscriptHosts().FirstOrDefault(view => ReferenceEquals(view.DataContext, found));
+        if (host is null)
+        {
+            shell.Chat.ErrorText = unavailable;
+            return false;
+        }
+        host.BringIntoView();
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        if (!Current())
+            return false;
+        if (!found.Items.Contains(item))
+        {
+            host.Realize(anywhere: true);
+            UpdateLayout();
+            var list = host.GetVisualDescendants().OfType<ProgressiveItemsControl>()
+                .FirstOrDefault(control => control.Source?.Contains(item) == true);
+            if (list is not null)
+                await list.ShowThroughAsync(item, Current);
+            if (!Current())
+                return false;
+            UpdateLayout();
+        }
+        return true;
+    }
+
+    private static void Flash(Control message)
+    {
+        message.Classes.Add("reply-flash");
+        DispatcherTimer.RunOnce(() => message.Classes.Remove("reply-flash"), TimeSpan.FromSeconds(1.5));
+    }
     private void AttachNativeComposerEditor()
     {
         DetachNativeComposerEditor();
@@ -462,7 +552,7 @@ public partial class ChatDetailView : UserControl
                       || _nativeComposerEditor?.IsInputFocused == true
                       || _sharedComposerInput?.Classes.Contains("native-input-focused") == true
                       || _composer is { IsCompact: false, IsKeyboardFocusWithin: true };
-        _composer.IsCompact = (_shell?.IsDesktopHub != true || _shell.Chat.IsCompanion)
+        _composer.IsCompact = !IsInDesktopWindow
                               && !focused && string.IsNullOrEmpty(_composer.PromptText)
                               && _shell?.Chat.HasAttachments != true;
         _promptCompletion?.Refresh();
@@ -615,6 +705,9 @@ public partial class ChatDetailView : UserControl
     /// Holding a suggestion puts its words in the composer to finish first. A tap sends it, so holding,
     /// the phone's way of asking for more, is the one gesture that can mean "let me change it".
     /// </summary>
+    private void OnFollowUpRowAttached(object? sender, VisualTreeAttachmentEventArgs e)
+        => ((FollowUpRow)sender!).Serve(this.FindControl<StrataChatComposer>("Composer")!);
+
     private void OnFollowUpHolding(object? sender, HoldingRoutedEventArgs e)
     {
         if (e.HoldingState != HoldingState.Started
@@ -726,8 +819,17 @@ public partial class ChatDetailView : UserControl
         ReleaseComposerFocus();
     }
 
+    /// <summary>The chat shows in a desktop's window, where it is typed in without a keyboard coming up over it.</summary>
+    private bool IsInDesktopWindow => _shell?.IsDesktopHub == true;
+
+    /// <summary>A new chat's launchpad under a thumb. A desktop's window has the desktop's own (LaunchpadWelcome).</summary>
+    private bool ShowsPhoneWelcome => _shell is { IsWelcomeVisible: true, IsDesktopHub: false };
+
+    /// <summary>Puts a phone's keyboard away. A desktop's composer keeps the caret, so the next message can follow at once.</summary>
     private void ReleaseComposerFocus()
     {
+        if (IsInDesktopWindow)
+            return;
         if (_composer?.IsKeyboardFocusWithin == true)
             TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
         if (_sharedComposerInput is not null)
@@ -748,7 +850,19 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     private void UpdateWelcomeInsets()
     {
-        if (_shell?.IsWelcomeVisible == true
+        if (_shell is { IsWelcomeVisible: true, IsDesktopHub: true } window
+            && this.FindControl<Control>("DesktopWelcomeHost") is { } host)
+        {
+            // It lies over the header, which rarely has anything to press on a new chat: the list, or the connection.
+            var inset = window.ShowMenuButton || window.ShowConnectionBanner
+                ? this.FindControl<Border>("ChatHeaderSideInset")?.Bounds.Height ?? 0
+                : 0;
+            if (host.Margin.Top != inset)
+                host.Margin = new Thickness(0, inset, 0, 0);
+            return;
+        }
+
+        if (ShowsPhoneWelcome
             && this.FindControl<StackPanel>("ComposerStack") is { } composer
             && this.FindControl<Border>("WelcomeSideInset") is { Parent: Visual island } welcome
             && composer.TranslatePoint(default, island) is { } origin)
@@ -827,7 +941,7 @@ public partial class ChatDetailView : UserControl
         if (this.FindControl<ItemsControl>("WelcomeStarters") is not { } starters)
             return;
 
-        var texts = _shell?.LaunchpadStarterTexts ?? [];
+        var texts = _shell?.Launchpad.SuggestionTexts ?? [];
         var capsule = texts.Count > 0
             ? starters.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Classes.Contains("welcome-starter"))
             : null;
@@ -922,14 +1036,14 @@ public partial class ChatDetailView : UserControl
     private void FitStarterRow()
     {
         _starterFitQueued = false;
-        if (_shell is not { ShowsSetupRow: true } shell
+        if (_shell is not { IsDesktopHub: false, Launchpad: { ShowsSetups: true } launchpad }
             || this.FindControl<Panel>("WelcomeSetupsHost") is not { Bounds.Width: > 0 } host
             || this.FindControl<ContentControl>("StarterMeasure") is not { } measure)
         {
             return;
         }
 
-        var setups = shell.StartSetups;
+        var setups = launchpad.Setups;
         var widths = new double[setups.Count];
         for (var index = 0; index < setups.Count; index++)
         {
@@ -942,7 +1056,7 @@ public partial class ChatDetailView : UserControl
 
         measure.Content = null;
         var draft = 0d;
-        if (shell.HasUnsavedDraft && this.FindControl<Control>("WelcomeDraftChip") is { } chip)
+        if (launchpad.HasUnsavedDraft && this.FindControl<Control>("WelcomeDraftChip") is { } chip)
         {
             LayoutHelper.InvalidateSelfAndChildrenMeasure(chip);
             chip.Measure(Size.Infinity);
@@ -952,7 +1066,7 @@ public partial class ChatDetailView : UserControl
         var newStarter = this.FindControl<Button>("WelcomeNewStarter") is { } plus
             ? plus.Width + plus.Margin.Left + plus.Margin.Right
             : 0;
-        shell.FitStarterRow(widths, host.Bounds.Width, draft, newStarter, StarterStackWidth(setups.Count));
+        launchpad.FitRow(widths, host.Bounds.Width, draft, newStarter, StarterStackWidth(setups.Count));
     }
 
     /// <summary>The stack's width at most: three badges and the count of every starter.</summary>
@@ -973,7 +1087,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnStarterDialOpenChanged()
     {
-        if (_shell?.IsStarterDialOpen == true)
+        if (_shell?.Launchpad.IsDialOpen == true)
         {
             // The column waits, unseen, until it stands above the stack and its starters can rise in.
             if (this.FindControl<ScrollViewer>("StarterDialScroll") is { } column)
@@ -1006,7 +1120,7 @@ public partial class ChatDetailView : UserControl
     /// </summary>
     private void LayoutStarterDial()
     {
-        if (_shell is not { IsStarterDialOpen: true } shell
+        if (_shell is not { Launchpad.IsDialOpen: true } shell
             || this.FindControl<Panel>("StarterDialLayer") is not { Bounds.Width: > 0 } layer
             || this.FindControl<ScrollViewer>("StarterDialScroll") is not { } column
             || this.FindControl<Avalonia.Controls.Shapes.Path>("StarterDialScrim") is not { } scrim)
@@ -1018,7 +1132,7 @@ public partial class ChatDetailView : UserControl
         if (this.FindControl<Button>("WelcomeStarterStack") is not { IsEffectivelyVisible: true } stack
             || stack.TransformToVisual(layer) is not { } stackToLayer)
         {
-            shell.CloseStarterDialCommand.Execute(null);
+            shell.Launchpad.CloseDialCommand.Execute(null);
             return;
         }
 
@@ -1053,7 +1167,7 @@ public partial class ChatDetailView : UserControl
             // The nearest starter sits at the column's foot: it shows first, and the column rises from there.
             column.Offset = new Vector(0, Math.Max(0, column.Extent.Height - column.Viewport.Height));
             column.Opacity = 1;
-            if (this.FindControl<ItemsControl>("StarterDialItems") is not { } items)
+            if (UIMotion.GetIsOff(this) || this.FindControl<ItemsControl>("StarterDialItems") is not { } items)
                 return;
 
             var delay = 0;
@@ -1077,7 +1191,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnStarterDialLayerSizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (_shell?.IsStarterDialOpen == true)
+        if (_shell?.Launchpad.IsDialOpen == true)
             QueueStarterDialLayout();
     }
 
@@ -1085,7 +1199,7 @@ public partial class ChatDetailView : UserControl
     private void OnStarterDialDismissPressed(object? sender, PointerPressedEventArgs e)
     {
         e.Handled = true;
-        _shell?.CloseStarterDialCommand.Execute(null);
+        _shell?.Launchpad.CloseDialCommand.Execute(null);
     }
 
     /// <summary>Rename kept the starter: its name, selected, is ready to type over.</summary>
@@ -1105,11 +1219,11 @@ public partial class ChatDetailView : UserControl
     /// <summary>Done keeps a kept starter's name; a new starter's waits for Add.</summary>
     private void OnStarterNameKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || _shell is null || _shell.IsSetupSheetNew)
+        if (e.Key != Key.Enter || _shell?.Launchpad.Editor is not { IsNew: false } editor)
             return;
 
         e.Handled = true;
-        _shell.CommitStarterNameCommand.Execute(null);
+        editor.CommitNameCommand.Execute(null);
     }
 
     /// <summary>The open tab glides to the middle of the strip, so the tabs on either side of it show.</summary>
@@ -1192,20 +1306,20 @@ public partial class ChatDetailView : UserControl
     private void OnSetupHolding(object? sender, HoldingRoutedEventArgs e)
     {
         if (e.HoldingState != HoldingState.Started
-            || sender is not Button { DataContext: ChatStartSetup setup } button
+            || sender is not Button { DataContext: LaunchpadSetupItem setup } button
             || TouchScrollClickGuard.WasDragged(button))
             return;
 
         TouchScrollClickGuard.ConsumeHold(button);
-        _shell?.OpenSetupSheetCommand.Execute(setup);
+        setup.EditCommand.Execute(null);
         e.Handled = true;
     }
 
     /// <summary>A mouse or trackpad on a tablet asks with a secondary click.</summary>
     private void OnSetupContextRequested(object? sender, ContextRequestedEventArgs e)
     {
-        if (sender is Button { DataContext: ChatStartSetup setup })
-            _shell?.OpenSetupSheetCommand.Execute(setup);
+        if (sender is Button { DataContext: LaunchpadSetupItem setup })
+            setup.EditCommand.Execute(null);
         e.Handled = true;
     }
 
@@ -1222,9 +1336,16 @@ public partial class ChatDetailView : UserControl
         }
     }
 
+    private readonly Panel _composerLayer;
+
+    // Ask Lumi keeps the main composer's layout, but its browser input must not sit over the card.
+    internal bool IsCoveredComposerInput(Control input) =>
+        ReferenceEquals(input, _sharedComposerInput) && !_composerLayer.IsHitTestVisible;
+
     private void UpdateNativeComposerVisibility()
     {
-        var visible = ShouldShowNativeComposerEditor(_shell) && !StrataFullScreenOverlay.IsPresented(this);
+        var visible = ShouldShowNativeComposerEditor(_shell) && _composerLayer.IsHitTestVisible
+            && !StrataFullScreenOverlay.IsPresented(this);
         if (!visible)
             ReleaseComposerFocus();
         if (_nativeComposerEditor is not null)
@@ -1246,7 +1367,7 @@ public partial class ChatDetailView : UserControl
             IsModalSheetPresented: false,
             IsChatActionsOpen: false,
             // The speed dial's scrim dims the composer, which a native editor would draw over.
-            IsStarterDialOpen: false,
+            Launchpad.IsDialOpen: false,
             HasPageOverlay: false,
             // A native editor draws over everything, so it waits out a preview over the chat and the
             // pane's own movement.
@@ -1254,59 +1375,6 @@ public partial class ChatDetailView : UserControl
             IsFilePreviewMoving: false
         }
         && !shell.Chat.HasOpenSheet;
-
-    private void AttachComposerChipObserver()
-    {
-        DetachComposerChipObserver();
-        var chipRow = this.FindControl<StrataChatComposer>("Composer")
-            ?.GetVisualDescendants()
-            .OfType<Panel>()
-            .FirstOrDefault(panel => panel.Name == "PART_ChipsRow");
-        if (chipRow?.Children is not INotifyCollectionChanged children)
-            return;
-
-        _composerChipChildren = children;
-        children.CollectionChanged += OnComposerChipChildrenChanged;
-        ApplyProgrammaticChipSize();
-    }
-
-    private void DetachComposerChipObserver()
-    {
-        if (_composerChipChildren is not null)
-            _composerChipChildren.CollectionChanged -= OnComposerChipChildrenChanged;
-        _composerChipChildren = null;
-        _composerChipUpdateQueued = false;
-    }
-
-    private void OnComposerChipChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        if (_composerChipUpdateQueued)
-            return;
-
-        _composerChipUpdateQueued = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            _composerChipUpdateQueued = false;
-            if (this.IsAttachedToVisualTree())
-                ApplyProgrammaticChipSize();
-        }, DispatcherPriority.Loaded);
-    }
-
-    private void ApplyProgrammaticChipSize()
-    {
-        if (this.FindControl<StrataChatComposer>("Composer") is not { } composer)
-            return;
-
-        var size = ActionSize;
-        foreach (var button in composer.GetVisualDescendants()
-                     .OfType<Button>()
-                     .Where(candidate => candidate.Classes.Contains("chip-remove")))
-        {
-            button.Width = button.Height = size;
-            button.MinWidth = button.MinHeight = size;
-            button.CornerRadius = new CornerRadius(size / 2);
-        }
-    }
 
     /// <summary>
     /// Picking a file needs a <see cref="TopLevel"/>, which is a view concern — so the command lives
@@ -1335,8 +1403,8 @@ public partial class ChatDetailView : UserControl
                 AllowMultiple = true
             });
 
-            foreach (var file in files)
-                await AttachBoundedAsync(shell, file.Name, await TryGetSizeAsync(file), file.OpenReadAsync, shell.Chat.AttachFileAsync);
+            await shell.Chat.AttachHere().AddAsync(files.Select(static file =>
+                new AttachmentSource(file.Name, () => TryGetSizeAsync(file), file.OpenReadAsync)));
         }
         catch (Exception ex)
         {
@@ -1371,7 +1439,7 @@ public partial class ChatDetailView : UserControl
             // A browser opens its camera only within the tap, so nothing is awaited before this call.
             using var photo = await MobilePlatformServices.PhotoCapture.TakePhotoAsync();
             if (photo is not null)
-                await AttachBoundedAsync(shell, photo.FileName, photo.Size, photo.OpenReadAsync, shell.Chat.AttachPhotoAsync);
+                await shell.Chat.AttachBoundedAsync(photo.FileName, photo.Size, photo.OpenReadAsync, shell.Chat.AttachPhotoAsync);
         }
         catch (Exception ex)
         {
@@ -1385,44 +1453,6 @@ public partial class ChatDetailView : UserControl
             shell.Chat.EndPhotoCapture();
             shell.Chat.IsPickingAttachment = false;
         }
-    }
-
-    /// <summary>
-    /// Hands one file to <paramref name="attach"/>, which uploads it, unless it is over the upload limit.
-    ///
-    /// <para>Size is checked BEFORE reading. The upload encodes as base64, so a file costs roughly 2.4x
-    /// its size in managed memory before it ever leaves the phone — reading a video first and validating
-    /// afterwards is how you turn "too big" into an OutOfMemoryException that no catch block can usefully
-    /// recover from.</para>
-    /// </summary>
-    private static async Task AttachBoundedAsync(
-        MobileShellViewModel shell,
-        string fileName,
-        long size,
-        Func<Task<Stream>> openRead,
-        Func<string, ReadOnlyMemory<byte>, Task> attach)
-    {
-        if (size > RemoteProtocol.MaxUploadBytes)
-        {
-            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size);
-            return;
-        }
-
-        await using var stream = await openRead();
-        var read = await MobileAttachmentReader.ReadBoundedAsync(
-            stream,
-            checked((int)RemoteProtocol.MaxUploadBytes));
-        using var buffer = read.Buffer;
-        if (read.IsTooLarge)
-        {
-            shell.Chat.ErrorText = MobileAttachmentReader.FileTooLargeMessage(fileName, size: null);
-            return;
-        }
-
-        // GetBuffer avoids a second full-size copy that ToArray would make.
-        await attach(
-            fileName,
-            buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
     }
 
     /// <summary>Best-effort size probe; a provider that cannot answer returns 0 so the read proceeds.</summary>
@@ -1449,10 +1479,13 @@ public partial class ChatDetailView : UserControl
 
     private StrataChatShell? Shell => this.FindControl<StrataChatShell>("ChatShell");
 
-    internal bool CanAnimateArrival =>
+    /// <summary>The conversation is on screen and has settled, at its latest messages.</summary>
+    internal bool IsConversationInView =>
         !_awaitingChatEntrance && IsEffectivelyVisible
         && _shell is { IsChatPage: true, HasPageOverlay: false }
         && _shell.Chat.IsLatestWindow;
+
+    internal bool CanAnimateArrival => IsConversationInView && !UIMotion.GetIsOff(this);
 
     internal bool ShouldDeferTranscriptRealization =>
         _awaitingChatEntrance && _shell is not null
@@ -1481,17 +1514,23 @@ public partial class ChatDetailView : UserControl
         shell.Chat.PropertyChanged += OnChatPropertyChanged;
         shell.Chat.ChatActivitySubmitted += OnChatActivitySubmitted;
         shell.Chat.ChatSurfaceReset += OnChatSurfaceReset;
+        shell.Chat.SideChatRequested += OpenSideChat;
         shell.Chat.TranscriptApplied += OnTranscriptApplied;
         shell.Chat.AttachmentPickRequested += OnPickAttachment;
         shell.Chat.PhotoCaptureRequested += OnTakePhoto;
         shell.Chat.ComposerFocusRequested += OnComposerFocusRequested;
         shell.Chat.ComposerCaretToEndRequested += OnComposerCaretToEndRequested;
         shell.Chat.CopyTextRequested += OnCopyTextRequested;
-        shell.StarterApplied += OnStarterApplied;
-        shell.StarterNameFocusRequested += OnStarterNameFocusRequested;
+        shell.Chat.PageRequested += OnPageRequested;
+        shell.Chat.MessageRequested += OnMessageRequested;
+        shell.Chat.ReviewApprovalsRequested += OnReviewApprovalsRequested;
+        shell.Launchpad.PropertyChanged += OnLaunchpadPropertyChanged;
+        shell.Launchpad.StarterApplied += OnStarterApplied;
+        shell.Launchpad.Editor.NameFocusRequested += OnStarterNameFocusRequested;
         SetTouchSelectionActions(shell.Chat);
         SynchronizeObservers();
         UpdateNativeComposerVisibility();
+        UpdateWelcome(enters: false);
         // The chat of a computer switched to opens like any other, not where the last one was scrolled to.
         if (this.IsAttachedToVisualTree())
             OnChatSurfaceReset();
@@ -1509,14 +1548,20 @@ public partial class ChatDetailView : UserControl
         _shell.Chat.PropertyChanged -= OnChatPropertyChanged;
         _shell.Chat.ChatActivitySubmitted -= OnChatActivitySubmitted;
         _shell.Chat.ChatSurfaceReset -= OnChatSurfaceReset;
+        _shell.Chat.SideChatRequested -= OpenSideChat;
+        _sideChat.CloseSideChat();
         _shell.Chat.TranscriptApplied -= OnTranscriptApplied;
         _shell.Chat.AttachmentPickRequested -= OnPickAttachment;
         _shell.Chat.PhotoCaptureRequested -= OnTakePhoto;
         _shell.Chat.ComposerFocusRequested -= OnComposerFocusRequested;
         _shell.Chat.ComposerCaretToEndRequested -= OnComposerCaretToEndRequested;
         _shell.Chat.CopyTextRequested -= OnCopyTextRequested;
-        _shell.StarterApplied -= OnStarterApplied;
-        _shell.StarterNameFocusRequested -= OnStarterNameFocusRequested;
+        _shell.Chat.PageRequested -= OnPageRequested;
+        _shell.Chat.MessageRequested -= OnMessageRequested;
+        _shell.Chat.ReviewApprovalsRequested -= OnReviewApprovalsRequested;
+        _shell.Launchpad.PropertyChanged -= OnLaunchpadPropertyChanged;
+        _shell.Launchpad.StarterApplied -= OnStarterApplied;
+        _shell.Launchpad.Editor.NameFocusRequested -= OnStarterNameFocusRequested;
         _shell.PropertyChanged -= OnShellPropertyChanged;
         SetTouchSelectionActions(null);
         StrataTextSelection.ClearTouchSelection(this);
@@ -1525,7 +1570,7 @@ public partial class ChatDetailView : UserControl
         _loadingDelay?.Dispose();
         _loadingDelay = null;
         _chatEntranceVersion++;
-        _awaitingChatEntrance = false;
+        SetAwaitingChatEntrance(false);
         _chatEntranceQueued = false;
         _transcriptContentChanged = false;
         _transcriptEntrance?.Dispose();
@@ -1535,6 +1580,7 @@ public partial class ChatDetailView : UserControl
         _workingEntrance = null;
         _followUpEntrance?.Dispose();
         _followUpEntrance = null;
+        HideWelcome();
 
         _shell = null;
         UpdateNativeComposerVisibility();
@@ -1574,34 +1620,8 @@ public partial class ChatDetailView : UserControl
         }
 
         if (e.PropertyName == nameof(MobileShellViewModel.IsWelcomeVisible))
-        {
-            if (_shell?.IsWelcomeVisible == true && !_awaitingChatEntrance)
-                PlayWelcomeEntrance();
-            else if (_shell?.IsWelcomeVisible != true)
-                StopWelcomeEntrances();
-        }
+            UpdateWelcome();
 
-        // The row fits its starters again when they change, when another is lit (it may take a learned one's place), and
-        // while the draft's dashed chip comes or goes.
-        if (e.PropertyName is nameof(MobileShellViewModel.StartSetups)
-            or nameof(MobileShellViewModel.ActiveStartSetup)
-            or nameof(MobileShellViewModel.HasUnsavedDraft)
-            or nameof(MobileShellViewModel.DraftSetup)
-            or nameof(MobileShellViewModel.HasLaunchpad))
-            QueueStarterRowFit();
-
-        if (e.PropertyName == nameof(MobileShellViewModel.IsStarterDialOpen))
-        {
-            OnStarterDialOpenChanged();
-            UpdateNativeComposerVisibility();
-        }
-        else if (e.PropertyName == nameof(MobileShellViewModel.StarterDialItems) && _shell?.IsStarterDialOpen == true)
-        {
-            QueueStarterDialLayout();
-        }
-
-        if (e.PropertyName == nameof(MobileShellViewModel.LaunchpadStarterTexts))
-            UpdateStarterRoom();
 
         if (e.PropertyName is nameof(MobileShellViewModel.IsDrawerMoving)
             or nameof(MobileShellViewModel.CanDockDrawer)
@@ -1611,7 +1631,7 @@ public partial class ChatDetailView : UserControl
             // Only the surrounding canvas follows moving panes: the drawer docking beside the chat, or
             // a file preview growing beside it. The transcript reflows once, at rest.
             SetTranscriptMotionWidth(_shell is { IsDrawerMoving: true, CanDockDrawer: true, HasHingeGap: false }
-                                     || _shell is { IsFilePreviewMoving: true, Layout.CanShowTwoPanes: true });
+                                     || _shell is { IsFilePreviewMoving: true, IsDesktopHub: false, Layout.CanShowTwoPanes: true });
         }
 
         if (e.PropertyName == nameof(MobileShellViewModel.IsDrawerMoving)
@@ -1653,6 +1673,30 @@ public partial class ChatDetailView : UserControl
         }
     }
 
+    private void OnLaunchpadPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            // The row fits its starters again when they change, when another is lit (it may take a learned one's place),
+            // and while the draft's dashed chip comes or goes.
+            case nameof(LaunchpadViewModel.Setups) or nameof(LaunchpadViewModel.ActiveSetup)
+                or nameof(LaunchpadViewModel.HasUnsavedDraft) or nameof(LaunchpadViewModel.DraftPlace)
+                or nameof(LaunchpadViewModel.IsSupported):
+                QueueStarterRowFit();
+                break;
+            case nameof(LaunchpadViewModel.IsDialOpen):
+                OnStarterDialOpenChanged();
+                UpdateNativeComposerVisibility();
+                break;
+            case nameof(LaunchpadViewModel.Overflow) when _shell?.Launchpad.IsDialOpen == true:
+                QueueStarterDialLayout();
+                break;
+            case nameof(LaunchpadViewModel.SuggestionTexts):
+                UpdateStarterRoom();
+                break;
+        }
+    }
+
     private void SetTranscriptMotionWidth(bool hold)
     {
         if (_transcriptWidthHeld == hold
@@ -1664,8 +1708,9 @@ public partial class ChatDetailView : UserControl
             if (transcript.Bounds.Width <= 0)
                 return;
             // Only the surrounding canvas resizes during motion; long markdown reflows once at rest.
+            // It stays with the edge the list moves: the left on a phone in any language, the start in a desktop's window.
             transcript.Width = transcript.Bounds.Width;
-            transcript.HorizontalAlignment = FlowDirection == Avalonia.Media.FlowDirection.RightToLeft
+            transcript.HorizontalAlignment = FlowDirection == Avalonia.Media.FlowDirection.RightToLeft && !IsInDesktopWindow
                 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         }
         else
@@ -1703,6 +1748,12 @@ public partial class ChatDetailView : UserControl
             Shell?.JumpToLatest();
     }
 
+    private void OnReviewApprovalsRequested()
+    {
+        _shell?.ReturnToLatestCommand.Execute(null);
+        Shell?.JumpToLatest();
+    }
+
     private void RememberReadingPlace(StrataChatShell shell)
     {
         if (_awaitingChatEntrance || _transcript.ItemsPanelRoot is not { } panel)
@@ -1733,6 +1784,8 @@ public partial class ChatDetailView : UserControl
             return;
 
         _lastTranscriptOffset = shell.VerticalOffset;
+        if (_shell is { Chat: var chat })
+            chat.IsReadBack = !shell.IsFollowingTail;
         RememberReadingPlace(shell);
         // Reflow and anchor compensation can move the offset without a gesture.
         var layout = e.ExtentDelta.Y != 0 || e.ViewportDelta.Y != 0;
@@ -1748,7 +1801,7 @@ public partial class ChatDetailView : UserControl
         if (_backToMessage.IsVisible == show)
             return;
         _backToMessage.IsVisible = show;
-        if (show)
+        if (show && !UIMotion.GetIsOff(this))
             SlideFadeEntrance.PlayComposited(_backToMessage, offsetY: -6, duration: TimeSpan.FromMilliseconds(200));
     }
 
@@ -1811,10 +1864,7 @@ public partial class ChatDetailView : UserControl
         _lastTranscriptOffset = shell.VerticalOffset;
         if (target.Container.GetVisualDescendants().OfType<Control>().FirstOrDefault(
                 control => control is StrataChatMessage or StrataChatBubble) is { } bubble)
-        {
-            bubble.Classes.Add("reply-flash");
-            DispatcherTimer.RunOnce(() => bubble.Classes.Remove("reply-flash"), TimeSpan.FromSeconds(1.5));
-        }
+            Flash(bubble);
     }
 
     private void OnBackToMessageWheel(object? sender, PointerWheelEventArgs e)
@@ -1822,6 +1872,7 @@ public partial class ChatDetailView : UserControl
 
     private void OnChatSurfaceReset()
     {
+        _sideChat.CloseSideChat();
         ResetRealizations();
         _readingUp = true;
         _backToMessage.IsVisible = false;
@@ -1832,13 +1883,12 @@ public partial class ChatDetailView : UserControl
         StrataTextSelection.ClearTouchSelection(this);
         ReleaseComposerFocus();
         var version = ++_chatEntranceVersion;
-        _awaitingChatEntrance = true;
+        SetAwaitingChatEntrance(true);
         _chatEntranceQueued = false;
         _loadingDelay?.Dispose();
         if (this.FindControl<Border>("ChatTranscriptSideInset") is { } transcript)
         {
-            _transcriptEntrance ??= new MobileEntrance(transcript);
-            _transcriptEntrance.Prepare();
+            TranscriptEntrance(transcript).Prepare();
             transcript.IsHitTestVisible = false;
         }
         Shell?.RequestInitialBottom();
@@ -1852,6 +1902,13 @@ public partial class ChatDetailView : UserControl
             }, TimeSpan.FromMilliseconds(100));
         }
         QueueChatEntrance();
+    }
+
+    private void SetAwaitingChatEntrance(bool value)
+    {
+        _awaitingChatEntrance = value;
+        // Until the chat shows, there is no end of it to jump to.
+        Shell?.Classes.Set("opening", value);
     }
 
     private void OnTranscriptApplied()
@@ -1905,7 +1962,7 @@ public partial class ChatDetailView : UserControl
                 return;
 
             RestoreTranscriptViewport();
-            _awaitingChatEntrance = false;
+            SetAwaitingChatEntrance(false);
             _loadingDelay?.Dispose();
             _loadingDelay = null;
             if (this.FindControl<Border>("ChatLoadingOverlay") is { } loading)
@@ -1919,6 +1976,9 @@ public partial class ChatDetailView : UserControl
             }
             else
                 _transcriptEntrance?.Reveal();
+            // As on the desktop, a chat opens ready to be typed in, unless it opens where it was being read.
+            if (IsInDesktopWindow && Shell?.IsFollowingTail == true && !_sideChat.IsKeyboardFocusWithin)
+                _composer?.FocusInput();
             PlayWelcomeEntrance();
             ScheduleReadingPause();
             // Hand the first complete viewport to the renderer before preparing the row
@@ -1956,6 +2016,13 @@ public partial class ChatDetailView : UserControl
         shell.ScrollToVerticalOffset(offset);
     }
 
+    // A wake opens where it is, as every other card does.
+    private void OnTranscriptClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is Button { Name: "JobWakeHeader" })
+            Shell?.PreserveViewport();
+    }
+
     private void NoteInteraction()
     {
         _lastInteraction = Stopwatch.GetTimestamp();
@@ -1974,7 +2041,7 @@ public partial class ChatDetailView : UserControl
         _readingPause.Start();
     }
 
-    private bool IsQuiet => CanAnimateArrival && !_isFullScreenPresented
+    private bool IsQuiet => IsConversationInView && !_isFullScreenPresented
         && _shell is { IsDrawerMoving: false, IsDrawerOverlay: false, IsModalSheetPresented: false, IsKeyboardOpen: false };
 
     internal bool CanWarm(TranscriptTurnView turn) =>
@@ -2126,12 +2193,77 @@ public partial class ChatDetailView : UserControl
     }
 
     /// <summary>
+    /// Shows the new chat, or lets it leave as the desktop's does (<see cref="NewChatMotion"/>), whether for the
+    /// conversation or for the keyboard. Where nobody would see it go, it is simply gone.
+    /// </summary>
+    private void UpdateWelcome(bool enters = true)
+    {
+        if (this.FindControl<Border>("WelcomeSideInset") is not { } welcome)
+            return;
+
+        // A change of layout announces it too, which is no reason to come in or leave again.
+        var shows = ShowsPhoneWelcome;
+        if (shows == (welcome.IsVisible && !_isWelcomeLeaving))
+            return;
+
+        if (shows)
+        {
+            HideWelcome();
+            welcome.IsVisible = true;
+            if (enters && !_awaitingChatEntrance)
+                PlayWelcomeEntrance();
+            return;
+        }
+
+        StopWelcomeEntrances();
+        if (!welcome.IsEffectivelyVisible || UIMotion.GetIsOff(this)
+            || _shell is not { IsChatPage: true, HasPageOverlay: false, HasWelcomeSpace: true } shell
+            || !shell.CanDockDrawer && (shell.IsDrawerOpen || shell.IsDrawerPresented)
+            || this.FindControl<StackPanel>("WelcomeLaunch") is not { } launch
+            || this.FindControl<StackPanel>("WelcomeDock") is not { } dock)
+        {
+            HideWelcome();
+            return;
+        }
+
+        _isWelcomeLeaving = true;
+        welcome.IsHitTestVisible = false;
+        // The composer rises over it with the keyboard, and what leaves stays where it was.
+        if (shell.IsKeyboardOpen && this.FindControl<ScrollViewer>("WelcomeScroll") is { } page)
+        {
+            page.Height = page.Bounds.Height;
+            page.VerticalAlignment = VerticalAlignment.Top;
+        }
+        SlideFadeEntrance.LeaveComposited(launch, NewChatMotion.GreetingOffset, NewChatMotion.Slide, fades: false);
+        SlideFadeEntrance.LeaveComposited(dock, dock.Bounds.Height, NewChatMotion.Slide, fades: false);
+        SlideFadeEntrance.LeaveComposited(welcome, 0, NewChatMotion.Slide, HideWelcome);
+    }
+
+    private void HideWelcome()
+    {
+        _isWelcomeLeaving = false;
+        if (this.FindControl<Border>("WelcomeSideInset") is not { } welcome)
+            return;
+        SlideFadeEntrance.StopComposited(welcome);
+        foreach (var part in new[] { "WelcomeLaunch", "WelcomeDock" })
+            if (this.FindControl<StackPanel>(part) is { } leaving)
+                SlideFadeEntrance.StopComposited(leaving);
+        welcome.IsVisible = false;
+        welcome.IsHitTestVisible = true;
+        if (this.FindControl<ScrollViewer>("WelcomeScroll") is { } page)
+        {
+            page.ClearValue(HeightProperty);
+            page.ClearValue(VerticalAlignmentProperty);
+        }
+    }
+
+    /// <summary>
     /// The welcome composes in as the desktop's launchpad does: the greeting rises first, the starters
     /// follow, and the setups settle onto the composer last.
     /// </summary>
     private void PlayWelcomeEntrance()
     {
-        if (_shell?.IsWelcomeVisible != true || _shell.HasPageOverlay)
+        if (!ShowsPhoneWelcome || _shell?.HasPageOverlay != false)
             return;
 
         if (_welcomeEntrances is null)
@@ -2179,12 +2311,14 @@ public partial class ChatDetailView : UserControl
             return;
 
         if (this.FindControl<Border>("ChatTranscriptSideInset") is { } transcript)
-        {
-            _transcriptEntrance ??= new MobileEntrance(transcript);
-            _transcriptEntrance.Play();
-        }
+            TranscriptEntrance(transcript).Play();
         PlayWelcomeEntrance();
     }
+
+    /// <summary>A phone's conversation rises into place. In a desktop window it fades in where it stands, as the window's own do.</summary>
+    private MobileEntrance TranscriptEntrance(Border transcript) => _transcriptEntrance ??= _shell?.IsDesktopHub == true
+        ? new MobileEntrance(transcript, offsetY: 0, duration: TimeSpan.FromMilliseconds(130))
+        : new MobileEntrance(transcript);
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -2216,9 +2350,9 @@ public partial class ChatDetailView : UserControl
         // Streaming grows an existing row rather than adding one. That is layout growth, not new
         // content: it must not re-arm the "unseen content" badge on every token.
         if (e.PropertyName is nameof(AssistantItemViewModel.Text)
-            or nameof(ReasoningItemViewModel.Text)
-            or nameof(ActivitySummaryItemViewModel.SummaryText)
-            or nameof(ActivitySummaryItemViewModel.HasFileChanges))
+            or nameof(WorkCardViewModel.IsActive)
+            or nameof(WorkGroupViewModel.ActivityPreview)
+            or nameof(ReasoningCardViewModel.Content))
             RequestFollow(newContent: false);
     }
 
@@ -2267,11 +2401,6 @@ public partial class ChatDetailView : UserControl
                 _workingEntrance?.Stop();
         }
 
-        if (e.PropertyName == nameof(MobileChatViewModel.IsGitChangesOpen))
-        {
-            if (_shell?.Chat.IsGitChangesOpen == false)
-                PlayMountedChatEntrance();
-        }
 
         if (e.PropertyName == nameof(MobileChatViewModel.HasAttachments))
             UpdateComposerFocus();
@@ -2357,6 +2486,14 @@ public partial class ChatDetailView : UserControl
             return;
         }
 
+        // A card that waits for the user comes into view like any new row, unless the reader is elsewhere.
+        if (e.PropertyName == nameof(MobileChatViewModel.HasPendingPermissionRequests)
+            && _shell?.Chat is { IsLatestWindow: true, HasPendingPermissionRequests: true })
+        {
+            RequestFollow(newContent: true);
+            return;
+        }
+
         if (e.PropertyName is not (nameof(MobileChatViewModel.IsStreaming) or nameof(MobileChatViewModel.IsBusy)))
             return;
 
@@ -2417,9 +2554,8 @@ public partial class ChatDetailView : UserControl
             activeTurns
                 .SelectMany(turn => turn.Items)
                 .Where(item => item is AssistantItemViewModel
-                    or ReasoningItemViewModel
                     or QuestionItemViewModel
-                    or ActivitySummaryItemViewModel),
+                    or WorkCardViewModel { IsActive: true }),
             ReferenceEqualityComparer.Instance);
 
         foreach (var item in _observedItems.Where(item => !activeItems.Contains(item)).ToArray())
@@ -2455,46 +2591,57 @@ public partial class ChatDetailView : UserControl
             _ = shell.Chat.AnswerQuestionAsync(question.QuestionId, answer);
     }
 
-    private async void OnCopyAnswerClick(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// An answer asked to be copied. A desktop takes it with its formatting; a phone's clipboard takes the words, without
+    /// the paths its pictures have here.
+    /// </summary>
+    private void OnMessageCopyRequested(object? sender, StrataCopyRequestedEventArgs e)
     {
-        if (sender is not Button { DataContext: AssistantItemViewModel answer } button
-            || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
-        {
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer }
+            || e.IsSelection || _shell?.IsDesktopHub != false)
             return;
-        }
+        e.Handled = true;
+        e.ClipboardWriteTask = CopyAnswerAsync(answer);
+    }
 
-        // Confirm on tap: a platform clipboard can take a moment, and the check must not lag the finger.
-        var feedback = new object();
-        CopyFeedback.AddOrUpdate(button, feedback);
-        button.Classes.Set("copied", true);
+    private async Task CopyAnswerAsync(AssistantItemViewModel answer)
+    {
         try
         {
-            var data = new DataTransfer();
-            data.Add(DataTransferItem.CreateText(answer.SelectionText));
-            await clipboard.SetDataAsync(data);
+            await CopyMessageTextAsync(this, answer.SelectionText);
         }
         catch (Exception ex)
         {
-            button.Classes.Set("copied", false);
             if (_shell is { } shell)
                 shell.Chat.ErrorText = Strings.Get("CopyAnswerFailed");
             Trace.TraceWarning($"[Mobile] Answer copy failed: {ex}");
-            return;
+            // The answer doesn't say it was copied.
+            throw;
         }
-
-        DispatcherTimer.RunOnce(() =>
-        {
-            if (CopyFeedback.TryGetValue(button, out var current) && ReferenceEquals(current, feedback))
-                button.Classes.Set("copied", false);
-        }, TimeSpan.FromSeconds(1.6));
     }
 
+    private void OnMessageReplyRequested(object? sender, StrataReplyRequestedEventArgs e)
+    {
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer })
+            return;
+        e.Handled = true;
+        _shell?.Chat.ReplyToAnswer(answer, e.IsSelection ? e.Text : null);
+    }
+
+    /// <summary>In a desktop's window a comment is written right where its words are.</summary>
+    private void OnMessageCommentRequested(object? sender, StrataCommentRequestedEventArgs e)
+    {
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer })
+            return;
+        e.Handled = true;
+        _shell?.Chat.ApplyComment(answer, e.Text, e.Comment, e.Highlight, e.IsRemoval);
+    }
     /// <summary>A bubble of My Lumi's asked to be copied.</summary>
     private async void OnCopyTextRequested(string text)
     {
         try
         {
-            await CopyMessageTextAsync(text);
+            await CopyMessageTextAsync(this, text);
         }
         catch (Exception ex)
         {
@@ -2504,9 +2651,9 @@ public partial class ChatDetailView : UserControl
         }
     }
 
-    private async Task CopyMessageTextAsync(string text)
+    internal static async Task CopyMessageTextAsync(Control source, string text)
     {
-        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard
+        var clipboard = TopLevel.GetTopLevel(source)?.Clipboard
             ?? throw new InvalidOperationException(Strings.Get("CopyMessageFailed"));
         var data = new DataTransfer();
         data.Add(DataTransferItem.CreateText(text));
@@ -2521,7 +2668,7 @@ public partial class ChatDetailView : UserControl
         shell.Chat.CloseMessageActionsCommand.Execute(null);
         try
         {
-            await CopyMessageTextAsync(text);
+            await CopyMessageTextAsync(this, text);
         }
         catch (Exception ex)
         {
@@ -2555,19 +2702,69 @@ public partial class ChatDetailView : UserControl
     private static void OnTouchSelectionStarted(object? sender, RoutedEventArgs e) =>
         MobilePlatformServices.LongPressFeedback?.Invoke();
 
-    /// <summary>What the bar over selected words offers after Copy: Reply and Comment, where the PC takes them.</summary>
+    internal bool TryMinimizeSideChat() =>
+        IsEffectivelyVisible && _shell is { HasPageOverlay: false, Chat.HasOpenSheet: false, IsDrawerOverlay: false }
+        && _sideChat.TryMinimize();
+
+    private void OpenSideChat(string? selection)
+    {
+        if (_shell is not { Chat.CanAskLumi: true } shell)
+            return;
+        ReleaseComposerFocus();
+        _sideChat.Open(() => shell.CreateSideChat(!UIMotion.GetIsOff(this)), selection, _transcript);
+    }
+
+    private void OnSelectionAskRequested(object? sender, StrataAskRequestedEventArgs e)
+    {
+        if (e.Source is not Visual source || !_transcript.IsVisualAncestorOf(source))
+            return;
+        e.Handled = true;
+        OpenSideChat(e.Text);
+    }
+
+    private MenuItem CreateAskItem(string? selection)
+    {
+        var chat = _shell?.Chat;
+        var id = chat?.ChatId;
+        return SideChatHost.CreateAskItem(selection, () =>
+        {
+            if (_shell?.Chat == chat && chat?.ChatId == id)
+                OpenSideChat(selection);
+        });
+    }
+
+    private void OnPreparingMessageMenu(object? sender, StrataMessageMenuEventArgs e)
+    {
+        if (!IsInDesktopWindow || _shell?.Chat.CanAskLumi != true
+            || e.Source is not StrataChatMessage { IsEditing: false } message || !_transcript.IsVisualAncestorOf(message))
+            return;
+        e.Items.Insert(0, CreateAskItem(e.SelectedText));
+        e.Items.Insert(1, new Separator());
+    }
+
+    private void OnChatMenuOpening(object? sender, CancelEventArgs e)
+    {
+        if (!IsInDesktopWindow || _shell?.Chat.CanAskLumi != true)
+            e.Cancel = true;
+        else if (sender is ContextMenu menu)
+            menu.ItemsSource = new[] { CreateAskItem(StrataTextSelection.GetActiveSelectedText(_transcript)) };
+    }
+
+    /// <summary>Actions for the selected words that the connected PC supports.</summary>
     private void SetTouchSelectionActions(MobileChatViewModel? chat) =>
         StrataTextSelection.SetTouchActions(this, chat is null ? null :
         [
             new StrataTextSelectionAction(Strings.Get("Reply"), StrataIcons.Reply, chat.ReplyToSelectionCommand),
-            new StrataTextSelectionAction(Strings.Get("CommentAction"), StrataIcons.ChatMessage, chat.CommentOnSelectionCommand)
+            new StrataTextSelectionAction(Strings.Get("CommentAction"), StrataIcons.ChatMessage, chat.CommentOnSelectionCommand),
+            new StrataTextSelectionAction(Strings.Get("Chat_Ask"), StrataIcons.ChatSpark, chat.AskAboutSelectionCommand)
         ]);
 
-    private void OnShareAnswerClick(object? sender, RoutedEventArgs e)
+    private void OnMessageShareRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { DataContext: AssistantItemViewModel answer })
+        if (e.Source is not StrataChatMessage { DataContext: AssistantItemViewModel answer })
             return;
 
+        e.Handled = true;
         if (!MobilePlatformServices.TextShare.TryShare(answer.SelectionText, _shell?.Chat.Title)
             && _shell is { } shell)
         {
@@ -2575,10 +2772,10 @@ public partial class ChatDetailView : UserControl
         }
     }
 
-    private async void OnSourceClick(object? sender, RoutedEventArgs e)
+    /// <summary>A page an answer came from opens in the browser.</summary>
+    private async void OnPageRequested(string url)
     {
-        if (sender is not Control { DataContext: RemoteSource { Url: { Length: > 0 } url } }
-            || !Uri.TryCreate(url, UriKind.Absolute, out var uri)
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
             || uri.Scheme is not ("http" or "https")
             || TopLevel.GetTopLevel(this)?.Launcher is not { } launcher)
         {
@@ -2598,17 +2795,46 @@ public partial class ChatDetailView : UserControl
         }
     }
 
-    /// <summary>Downloadable files open in their preview, scoped to this attachment list.</summary>
-    private void OnAttachmentOpenRequested(object? sender, RoutedEventArgs e)
+    /// <summary>A file the PC still has opens in its preview, where a picture leads on to those beside it.</summary>
+    private void OnFileOpenRequested(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control { DataContext: RemoteAttachment { MessageId: not null, FileName.Length: > 0 } file } chip
+        if (e.Source is not Control { DataContext: FileChipViewModel { File: { MessageId: not null, FileName.Length: > 0 } file } } chip
             || _shell is not { } shell)
         {
             return;
         }
 
-        shell.Chat.OpenAttachmentPreview(file,
-            chip.FindAncestorOfType<ItemsControl>()?.ItemsSource as IEnumerable<RemoteAttachment>);
         e.Handled = true;
+        shell.Chat.OpenAttachmentPreview(file,
+            (chip.FindAncestorOfType<ItemsControl>()?.ItemsSource as IEnumerable<FileChipViewModel>)?.Select(static item => item.File),
+            shell.IsDesktopHub ? (images, index) => OpenDesktopGallery(chip, shell, images, index) : null);
+    }
+
+    // Strata's desktop gallery asks for the current picture on navigation. Supplying bytes rather
+    // than paths also keeps "Show in folder" and "Copy path" off files that live on another PC.
+    private static bool OpenDesktopGallery(Control owner, MobileShellViewModel shell,
+        IReadOnlyList<RemoteAttachment> images, int index)
+    {
+        var chatId = shell.Chat.ChatId;
+        var frames = images.Select((image, i) => new MarkdownImageFrameInfo(
+            new MarkdownImageSource($"{image.MessageId:N}:{i}", image.FileName, null, null), image.FileName, null)).ToArray();
+        return MarkdownImageViewer.Open(owner, frames, index, InteractiveLabels.ForLanguage(Strings.Language),
+            host: null, async (source, token) =>
+            {
+                var picture = images[Array.FindIndex(frames, frame => frame.Source == source)];
+                var download = await shell.DownloadPreviewFileAsync(chatId, picture, token);
+                if (download.Path is not { } path)
+                    throw new IOException(download.Error);
+                try
+                {
+                    if (new FileInfo(path).Length > RemoteProtocol.MaxMarkdownImageBytes)
+                        throw new InvalidDataException(Strings.Get("ProducedFileTooLarge"));
+                    return await File.ReadAllBytesAsync(path, token);
+                }
+                finally
+                {
+                    FilePreviewViewModel.DeleteQuietly(path);
+                }
+            }) is not null;
     }
 }

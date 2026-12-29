@@ -1,0 +1,71 @@
+<StackPanel xmlns="https://github.com/avaloniaui"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+            xmlns:sc="using:StrataTheme.Controls"
+            xmlns:conv="using:Lumi.Converters"
+            xmlns:lc="using:Lumi.Views.Controls"
+            xmlns:ui="using:Lumi.UI"
+            x:Class="Lumi.Views.Controls.RunningWorkLabel"
+            x:DataType="ui:IRunningWork"
+            Orientation="Horizontal" Spacing="8">
+  <StackPanel.Styles>
+    <Style Selector="Border.header-agent-avatar">
+      <Setter Property="Width" Value="{DynamicResource Size.HeaderFace}" />
+      <Setter Property="Height" Value="{DynamicResource Size.HeaderFace}" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.SurfaceOverlay}" />
+    </Style>
+    <Style Selector="Border.header-agent-avatar > TextBlock">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="FontSize" Value="{DynamicResource Font.SizeHeaderFace}" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="Foreground" Value="#FFFFFFFF" />
+    </Style>
+    <Style Selector="Border.header-agent-avatar.command">
+      <Setter Property="Background" Value="#FF475569" />
+    </Style>
+    <Style Selector="Border.header-agent-avatar.command > sc|StrataLineIcon">
+      <Setter Property="Width" Value="11" />
+      <Setter Property="Height" Value="11" />
+      <Setter Property="StrokeThickness" Value="2.2" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="#FFFFFFFF" />
+    </Style>
+  </StackPanel.Styles>
+
+  <!-- Who is running: the agents' faces and a terminal for commands, or a live dot until
+       the session says what runs. -->
+  <lc:LiveDot Margin="6,0,0,0">
+    <lc:LiveDot.IsVisible>
+      <MultiBinding Converter="{x:Static BoolConverters.And}">
+        <Binding Path="!HasRunningSubagents" />
+        <Binding Path="!HasRunningCommands" />
+      </MultiBinding>
+    </lc:LiveDot.IsVisible>
+  </lc:LiveDot>
+  <StackPanel Orientation="Horizontal" Spacing="-7" VerticalAlignment="Center">
+    <ItemsControl ItemsSource="{Binding HeaderRunningAgents}"
+                  IsVisible="{Binding HasRunningSubagents}"
+                  VerticalAlignment="Center">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="-7" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="ui:IAgentFace">
+          <Border Classes="header-agent-avatar"
+                  Background="{Binding AccentIndex, Converter={x:Static conv:ChartBrushConverter.Instance}}">
+            <TextBlock Text="{Binding Initial}" />
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+    <Border Classes="header-agent-avatar command" IsVisible="{Binding HasRunningCommands}">
+      <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Terminal}" />
+    </Border>
+  </StackPanel>
+  <TextBlock Classes="header-pill-text" Text="{Binding HeaderRunningText}"
+             FontSize="{DynamicResource Font.SizeHeaderPill}" Foreground="{DynamicResource Brush.TextSecondary}"
+             VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+</StackPanel>

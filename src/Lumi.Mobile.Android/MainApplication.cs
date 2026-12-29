@@ -1,3 +1,4 @@
+using Android.Animation;
 using Android.App;
 using Android.OS;
 using Android.Runtime;
@@ -44,10 +45,13 @@ public class MainApplication : AvaloniaAndroidApplication<App>
         MobilePlatformServices.ProducedFileOpener = new AndroidProducedFileOpener(this);
         MobilePlatformServices.PdfPreviewRenderer = new AndroidPdfPreviewRenderer();
         MobilePlatformServices.HtmlPreviewFactory = (path, name) => new AndroidHtmlPreview(path, name);
+        MobilePlatformServices.DocumentPreviewFactory = file => new AndroidDocumentPreview(file);
+        MobilePlatformServices.MediaPreviewPlayer = new AndroidMediaPlayer();
         MobilePlatformServices.TextShare = new AndroidTextShareService(this);
         MobilePlatformServices.PhotoCapture = new AndroidPhotoCapture(this);
         MobilePlatformServices.VoiceRecorder = new AndroidVoiceRecorder(this);
         MobilePlatformServices.Notifications = new Notifications.AndroidPhoneNotificationPlatform(this);
+        MobilePlatformServices.IsMotionReduced = static () => !ValueAnimator.AreAnimatorsEnabled();
         MobilePlatformServices.PhoneTunnels = new PhoneTunnelStore(new AndroidTunnelPlatform(this));
         // Strata/theme defaults read the culture when their types and XAML are first loaded.
 #if LUMI_MOBILE_SMOOTHNESS

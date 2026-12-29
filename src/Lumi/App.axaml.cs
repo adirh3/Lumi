@@ -11,6 +11,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -54,7 +55,14 @@ public partial class App : Application
 
     public override void Initialize()
     {
+        UIText.Lookup = Loc.Get;
+        UIText.Language = static () => Loc.Culture.Name;
+        // Another computer's files (Devices) wear this one's icons, as its own do, and its chats hear this one's microphone.
+        Mobile.Services.MobilePlatformServices.FileIcon = FileIconHelper.GetFileIcon;
+        Mobile.Services.MobilePlatformServices.VoiceRecorder = new LocalVoiceRecorder();
         AvaloniaXamlLoader.Load(this);
+        // After the app's own: an image step has its own row, and the shared ones would show it as any step.
+        DataTemplates.AddRange(new WorkRowTemplates());
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -338,6 +346,11 @@ public partial class App : Application
             copilotService.SetSettingsProvider(
                 () => dataStore.Data.Settings, Lumi.Services.Byok.SecureKeyStoreFactory.Instance);
             _copilotService = copilotService;
+#if DEBUG
+            if (Program.AgentsCopilotModel is { } agentsModel)
+                foreach (var endpoint in new Qa.CopilotModelEndpoint[] { new Qa.CopilotClaudeEndpoint(copilotService, agentsModel), new Qa.CopilotGeminiEndpoint(copilotService, agentsModel) })
+                    desktop.Exit += (_, _) => endpoint.Dispose();
+#endif
 
             // Warm the login-shell PATH probe off the UI thread so GUI-launched macOS/Linux builds
             // resolve Homebrew/nvm tools without the first PATH consumer ever blocking. No-op on Windows.
@@ -346,11 +359,14 @@ public partial class App : Application
             _updateService = updateService;
             var updateShutdownCoordinator = new UpdateShutdownCoordinator();
             updateService.Initialize();
+            var connectedAgents = dataStore.Data.Settings.Agents.ToArray();
+            _ = Task.Run(() => Lumi.Services.Acp.AgentCatalog.DeleteUnused(connectedAgents));
             _chatSurfaceRegistry = new ChatSurfaceRegistry();
             _globalSearchService = new GlobalSearchService(() => dataStore.Data, dataStore);
             _chatSessionStore = new ChatSessionStore(dataStore, copilotService, _chatSurfaceRegistry, _globalSearchService, Lumi.Services.Byok.SecureKeyStoreFactory.Instance);
             _projectGitSyncService = new ProjectGitSyncService(dataStore);
-            _contextCuratorService = new Lumi.Services.Context.ContextCuratorService(dataStore, copilotService, _globalSearchService);
+            _contextCuratorService = new Lumi.Services.Context.ContextCuratorService(dataStore,
+                new AiFeatureRunner(dataStore.Data.Settings, _chatSessionStore.AgentRuntimes), _globalSearchService);
             var vm = CreateMainViewModel(
                 forceOnboarding: Program.ForceOnboarding,
                 startBackgroundJobs: !Program.IsMemoryCheck &&

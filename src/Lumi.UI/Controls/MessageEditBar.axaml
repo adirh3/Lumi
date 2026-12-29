@@ -1,0 +1,57 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sc="using:StrataTheme.Controls"
+        xmlns:ui="using:Lumi.UI"
+        x:Class="Lumi.Views.Controls.MessageEditBar"
+        x:DataType="ui:IMessageEdit"
+        TextOptions.TextRenderingMode="Antialias"
+        Classes="edit-bar"
+        IsVisible="{Binding IsEditingMessage}"
+        AutomationProperties.Name="{ui:Str Chat_EditTitle}"
+        AutomationProperties.HelpText="{Binding EditingMessageStatusText}">
+  <!-- Editing an earlier message: what sending the edit does, and the files it can put back. The composer below is the
+       editor, and its send button (✓) updates and resends; Cancel or Esc leaves the message as it was. -->
+  <!-- Esc cancels from the bar's own controls too, as its Cancel keycap says; the composer handles its own. -->
+  <Border.KeyBindings>
+    <KeyBinding Gesture="Escape" Command="{Binding CancelComposerEditCommand}" />
+  </Border.KeyBindings>
+  <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="11" Margin="10,9,9,9">
+    <Border Classes="edit-badge">
+      <sc:StrataLineIcon Classes="edit-badge-glyph" Data="{x:Static sc:StrataIcons.Pencil}" />
+    </Border>
+    <StackPanel Grid.Column="1" Spacing="2" MinWidth="0" VerticalAlignment="Center">
+      <TextBlock x:Name="ComposerEditTitle" Text="{ui:Str Chat_EditTitle}" />
+      <TextBlock x:Name="ComposerEditDescription" Text="{Binding EditingMessageStatusText}" />
+    </StackPanel>
+    <Button x:Name="CancelEditButton"
+            Grid.Column="2"
+            Classes="subtle"
+            Command="{Binding CancelComposerEditCommand}"
+            AutomationProperties.Name="{ui:Str Chat_EditCancel}"
+            AutomationProperties.AcceleratorKey="Escape">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Classes="edit-cancel-label" Text="{ui:Str Common_Cancel}" />
+        <Border Classes="edit-key">
+          <TextBlock Classes="edit-key-label" Text="Esc" />
+        </Border>
+      </StackPanel>
+    </Button>
+
+    <!-- The edit can also put back the files Lumi changed since this message: offered with their list,
+         chosen by default, before anything changes. -->
+    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" MinWidth="0">
+      <ContentControl x:Name="EditRewindFiles"
+                      Content="{Binding EditFileRewind}"
+                      IsVisible="{Binding EditFileRewind, Converter={x:Static ObjectConverters.IsNotNull}}"
+                      HorizontalAlignment="Left" />
+      <TextBlock x:Name="EditRewindChecking"
+                 Classes="edit-bar-note"
+                 Text="{ui:Str Rewind_Checking}"
+                 IsVisible="{Binding IsCheckingEditFiles}" />
+      <TextBlock x:Name="EditRewindNote"
+                 Classes="edit-bar-note"
+                 Text="{Binding EditRewindNote}"
+                 IsVisible="{Binding HasEditRewindNote}" />
+    </StackPanel>
+  </Grid>
+</Border>

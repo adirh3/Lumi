@@ -56,6 +56,9 @@ internal sealed class TranscriptHistorySegment
     /// </summary>
     public string? FirstMessageStart { get; init; }
 
+    /// <summary>Which chat sent that message, for its preview; null for the user's own.</summary>
+    public string? FirstMessageSender { get; init; }
+
     /// <inheritdoc cref="FirstMessageStart"/>
     public DateTimeOffset? FirstMessageAt { get; init; }
 
@@ -367,11 +370,9 @@ internal sealed class TranscriptHistory
         var rolled = exchanges.SelectMany(static exchange => exchange.Messages).ToList();
         _facts = _facts.Extend(rolled);
         // The rolled exchanges keep the status rows they were built with.
-        _historyJobRuns.AddRange(JobRunVisibility.Entries(rolled));
+        _historyJobRuns.AddRange(ChatRunVisibility.Entries(rolled));
         var historyIds = _historyJobRuns.Select(static entry => entry.Id).ToHashSet();
-        _historyJobRunRows = chat.IsCompanion
-            ? []
-            : JobRunRowsWith(tail).Keys.Where(historyIds.Contains).ToHashSet();
+        _historyJobRunRows = JobRunRowsWith(tail).Keys.Where(historyIds.Contains).ToHashSet();
         _tailEarlierToolCalls = EarlierToolCallsOf(tail, rolled, _tailEarlierToolCalls);
         for (var e = 0; e < exchanges.Count; e++)
         {
@@ -386,9 +387,10 @@ internal sealed class TranscriptHistory
                 EndSeq = endSeq,
                 Estimate = height + new TranscriptHeight(Math.Max(0, turns.Count - 1) * TranscriptLayoutMetrics.TurnSpacing),
                 IsFirst = isFirst,
-                StartsWithUserMessage = StartsWithUsersOwnMessage(
+                StartsWithUserMessage = messages[0].Run is null && StartsWithUsersOwnMessage(
                     messages[0].Role, messages[0].Author, messages[0].Content, messages[0].InteractionReceipt is not null),
                 FirstMessageStart = ChatStore.OutlineTextStart(MessageCommentFormatter.TextStart(messages[0])),
+                FirstMessageSender = TranscriptRailMarks.SenderLabel(messages[0].Author),
                 FirstMessageAt = messages[0].Timestamp,
                 RailInputs = messages
                     .Select(TranscriptRailMarks.Describe)
@@ -1051,8 +1053,8 @@ internal sealed class TranscriptHistory
             .OrderBy(static input => input.Seq)
             .ToList();
         var nextInput = 0;
-        _historyJobRuns = JobRunVisibility.Entries(outline).ToList();
-        var rows = _chat is { IsCompanion: false } chat ? JobRunRowsWith(chat.Messages) : [];
+        _historyJobRuns = ChatRunVisibility.Entries(outline).ToList();
+        var rows = _chat is { } chat ? JobRunRowsWith(chat.Messages) : [];
         _historyJobRunRows = rows.Keys.Where(_historyJobRuns.Select(static entry => entry.Id).ToHashSet().Contains).ToHashSet();
         foreach (var (first, summary) in TranscriptEstimates.History(outline, tailStartSeq, _chat?.IsCompanion == true, _historyJobRunRows))
         {
@@ -1070,9 +1072,10 @@ internal sealed class TranscriptHistory
                 EndSeq = endSeq,
                 Estimate = summary.Height,
                 IsFirst = first == 0,
-                StartsWithUserMessage = StartsWithUsersOwnMessage(
+                StartsWithUserMessage = outline[first].Run is null && StartsWithUsersOwnMessage(
                     outline[first].Role, outline[first].Author, outline[first].TextStart, outline[first].IsReceipt),
                 FirstMessageStart = outline[first].TextStart,
+                FirstMessageSender = TranscriptRailMarks.SenderLabel(outline[first].Author),
                 FirstMessageAt = outline[first].Timestamp,
                 RailInputs = railInputs is null ? [] : railInputs,
             };
@@ -1088,21 +1091,21 @@ internal sealed class TranscriptHistory
 
     // The stored history's user messages as the job-run rule reads them, and which of them its layout
     // drew as status rows.
-    private List<JobRunEntry> _historyJobRuns = [];
+    private List<ChatRunEntry> _historyJobRuns = [];
     private HashSet<Guid> _historyJobRunRows = [];
 
     /// <summary>
-    /// The chat's job status rows (<see cref="JobRunVisibility.Rows"/>) over the stored history and then
+    /// The chat's job status rows (<see cref="ChatRunVisibility.Rows"/>) over the stored history and then
     /// <paramref name="tail"/>, the messages after it.
     /// </summary>
-    public Dictionary<Guid, JobRunRow> JobRunRowsWith(IEnumerable<ChatMessage> tail)
-        => JobRunVisibility.Rows(_historyJobRuns.Concat(JobRunVisibility.Entries(tail)));
+    public Dictionary<Guid, ChatRunRow> JobRunRowsWith(IEnumerable<ChatMessage> tail)
+        => ChatRunVisibility.Rows(_historyJobRuns.Concat(ChatRunVisibility.Entries(tail)), _chat?.IsCompanion == true);
 
     /// <summary>
     /// True when <paramref name="rows"/> draws the stored history's status rows other than its layout
     /// did — a later quiet run of the same job took one over — so the history must be laid out again.
     /// </summary>
-    public bool HistoryRowsDifferFrom(IReadOnlyDictionary<Guid, JobRunRow> rows)
+    public bool HistoryRowsDifferFrom(IReadOnlyDictionary<Guid, ChatRunRow> rows)
     {
         var count = 0;
         foreach (var entry in _historyJobRuns)

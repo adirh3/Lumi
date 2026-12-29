@@ -70,6 +70,7 @@ public sealed class LumiRemoteClientDeadlineTests
         client.Configure("http://lumi.test", "token");
         Assert.NotNull(compatible);
         Assert.True(client.SupportsScopedEvents);
+        Assert.NotNull(await client.GetChatDetailsAsync(Guid.NewGuid(), RemoteChatDetails.FactsPart, false, [], CancellationToken.None));
 
         var incompatible = await client.HelloAsync("http://lumi.test", CancellationToken.None);
         var command = await client.SendCommandAsync(
@@ -517,7 +518,7 @@ public sealed class LumiRemoteClientDeadlineTests
                     {
                         ProtocolVersion = isFirst ? RemoteProtocol.Version : RemoteProtocol.Version - 1,
                         Capabilities = isFirst
-                            ? [RemoteProtocol.Capabilities.ScopedEventsV1]
+                            ? [RemoteProtocol.Capabilities.ScopedEventsV1, "chat-header-v1"]
                             : []
                     },
                     RemoteJsonContext.Default.RemoteHello);

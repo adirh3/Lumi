@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.LogicalTree;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -120,7 +121,7 @@ public sealed class ChatWorkspaceViewTests
                 Assert.True(header.IsVisible);
                 Assert.True(title.IsVisible);
                 Assert.True(header.Bounds.Height > 0);
-                Assert.Equal(chat.Title, view.FindControl<TextBlock>("ChatTitleText")!.Text);
+                Assert.Equal(chat.Title, view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText").Text);
 
                 var menu = Assert.IsType<MenuFlyout>(title.Flyout);
                 menu.ShowAt(title);
@@ -147,7 +148,7 @@ public sealed class ChatWorkspaceViewTests
                 await PumpAsync();
                 Assert.False(windowVm.IsRenaming);
                 Assert.Equal("Renamed in this window", window.Title);
-                Assert.Equal(window.Title, view.FindControl<TextBlock>("ChatTitleText")!.Text);
+                Assert.Equal(window.Title, view.FindControl<Button>("ChatTitleButton")!.GetLogicalDescendants().OfType<TextBlock>().First(text => text.Name == "ChatTitleText").Text);
 
                 windowVm.StartRenameChatCommand.Execute(chat);
                 windowVm.RenamingTitle = "Discard this";
@@ -789,23 +790,14 @@ public sealed class ChatWorkspaceViewTests
     {
         var root = FindRepoRoot();
         var chatViewXaml = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "ChatView.axaml"));
+        string Shared(string control) => File.ReadAllText(Path.Combine(root, "src", "Lumi.UI", "Controls", control + ".axaml"));
 
         // A new chat's checkout is a composer chip; a started chat's is the header's git pill.
-        Assert.Contains("IsVisible=\"{Binding ShowComposerCheckout}\"", chatViewXaml);
+        Assert.Contains("<lc:CheckoutChip x:Name=\"ComposerGitChip\">", chatViewXaml);
+        Assert.Contains("IsVisible=\"{Binding ShowComposerCheckout}\"", Shared("CheckoutChip"));
         Assert.Contains("x:Name=\"HeaderGitPill\" IsVisible=\"{Binding ShowHeaderCheckout}\"", chatViewXaml);
-        Assert.Contains("Text=\"{Binding GitBranchLabel}\"", chatViewXaml);
-    }
-
-    [Fact]
-    public void MainWindowChatListDoubleClickUsesDetachedWindowCommand()
-    {
-        var root = FindRepoRoot();
-        var mainWindowCode = File.ReadAllText(Path.Combine(root, "src", "Lumi", "Views", "MainWindow.axaml.cs"));
-
-        Assert.Contains("OnChatListPointerPressed", mainWindowCode);
-        Assert.Contains("IsChatListDoubleClick(chat, point.Position, e)", mainWindowCode);
-        Assert.Contains("ChatListHandlersAttachedProperty", mainWindowCode);
-        Assert.Contains("OpenChatInNewWindowCommand.Execute(chat)", mainWindowCode);
+        Assert.Contains("<lc:CheckoutLabel", chatViewXaml);
+        Assert.Contains("Text=\"{Binding GitBranchLabel}\"", Shared("CheckoutLabel"));
     }
 
     [Fact]

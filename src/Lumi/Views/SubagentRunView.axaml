@@ -151,7 +151,7 @@
     </Style>
 
     <!-- ── Section labels ("Running now", "Task", "Activity") ── -->
-    <Style Selector="#RunIndexSection TextBlock.run-kicker, #RunTaskHeading TextBlock.run-kicker, #RunActivityHeading TextBlock.run-kicker">
+    <Style Selector="#RunIndexSection TextBlock.run-kicker, #RunActivityHeading TextBlock.run-kicker">
       <Setter Property="FontSize" Value="11.5" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -163,7 +163,7 @@
       <Setter Property="VerticalAlignment" Value="Center" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
     </Style>
-    <Style Selector="#RunMetadata PathIcon.run-kicker-icon, #RunTaskHeading PathIcon.run-kicker-icon, #RunActivityHeading PathIcon.run-kicker-icon">
+    <Style Selector="#RunMetadata PathIcon.run-kicker-icon, #RunActivityHeading PathIcon.run-kicker-icon">
       <Setter Property="Width" Value="14" />
       <Setter Property="Height" Value="14" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -211,60 +211,6 @@
     </Style>
     <Style Selector="#RunPager Button.run-pager:disabled PathIcon">
       <Setter Property="Opacity" Value="0.35" />
-    </Style>
-
-    <!-- The task the agent was given: a quiet card, folded to its opening lines when long. -->
-    <Style Selector="Border#RunTaskCard.run-task">
-      <Setter Property="Background" Value="{DynamicResource Brush.SurfaceCard}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.BorderSubtle}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Interactive}" />
-      <Setter Property="Padding" Value="13,10,13,12" />
-    </Style>
-    <Style Selector="Border#RunErrorCard.run-error">
-      <Setter Property="Background" Value="{DynamicResource Brush.DangerSubtle}" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Interactive}" />
-      <Setter Property="Padding" Value="12,10,13,11" />
-    </Style>
-    <Style Selector="#RunTaskCard TextBlock.run-task-preview">
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="LineHeight" Value="20" />
-      <Setter Property="TextWrapping" Value="Wrap" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-      <Setter Property="MaxLines" Value="5" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />
-    </Style>
-    <Style Selector="#RunTaskHeading Button.run-link">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Padding" Value="8,3" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="CornerRadius" Value="{DynamicResource Radius.Full}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Cursor" Value="Hand" />
-      <Setter Property="Template">
-        <ControlTemplate>
-          <ContentPresenter Name="PART_ContentPresenter"
-                            Background="{TemplateBinding Background}"
-                            CornerRadius="{TemplateBinding CornerRadius}"
-                            Padding="{TemplateBinding Padding}"
-                            Content="{TemplateBinding Content}"
-                            VerticalContentAlignment="Center">
-            <ContentPresenter.Transitions>
-              <Transitions>
-                <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" />
-              </Transitions>
-            </ContentPresenter.Transitions>
-          </ContentPresenter>
-        </ControlTemplate>
-      </Setter>
-    </Style>
-    <Style Selector="#RunTaskHeading Button.run-link TextBlock">
-      <Setter Property="FontSize" Value="11.5" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.AccentDefault}" />
-    </Style>
-    <Style Selector="#RunTaskHeading Button.run-link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
     </Style>
 
     <!-- Navigating between the agent index and one run reads as forward/back: the arriving pane
@@ -592,43 +538,8 @@
                 </StackPanel>
               </Grid>
 
-              <!-- A failed run says why, right under its outcome. -->
-              <Border x:Name="RunErrorCard" Classes="run-error" Margin="0,14,0,0" IsVisible="{Binding HasError}">
-                <Grid ColumnDefinitions="Auto,*">
-                  <PathIcon Width="15" Height="15" Margin="0,1,0,0" VerticalAlignment="Top"
-                            Foreground="{DynamicResource Brush.DangerDefault}"
-                            Data="{x:Static vm:WorkspaceIcons.Error}" />
-                  <StackPanel Grid.Column="1" Margin="9,0,0,0" Spacing="3">
-                    <TextBlock Text="{loc:Str Subagent_FailureTitle}"
-                               FontSize="12" FontWeight="SemiBold"
-                               Foreground="{DynamicResource Brush.DangerDefault}" />
-                    <SelectableTextBlock Text="{Binding ErrorText}"
-                                         FontSize="12.5" LineHeight="19" TextWrapping="Wrap"
-                                         Foreground="{DynamicResource Brush.TextSecondary}" />
-                  </StackPanel>
-                </Grid>
-              </Border>
-
-              <!-- The task the agent was given, folded to its opening lines when long. -->
-              <Border x:Name="RunTaskCard" Classes="run-task" Margin="0,16,0,0" IsVisible="{Binding HasPrompt}">
-                <StackPanel Spacing="7">
-                  <Grid x:Name="RunTaskHeading" ColumnDefinitions="Auto,*,Auto" MinHeight="22">
-                    <PathIcon Classes="run-kicker-icon" Data="{x:Static vm:WorkspaceIcons.Intent}" />
-                    <TextBlock Grid.Column="1" Classes="run-kicker" Margin="7,0,0,0"
-                               Text="{loc:Str Subagent_Task}" />
-                    <Button Grid.Column="2" Classes="run-link" Margin="0,-3,-6,-3"
-                            IsVisible="{Binding IsPromptLong}"
-                            Command="{Binding TogglePromptCommand}">
-                      <TextBlock Text="{Binding PromptToggleLabel}" />
-                    </Button>
-                  </Grid>
-                  <TextBlock Classes="run-task-preview"
-                             Text="{Binding PromptPreview}"
-                             IsVisible="{Binding ExpandedPrompt, Converter={x:Static ObjectConverters.IsNull}}" />
-                  <lc:TranscriptTextContent Text="{Binding ExpandedPrompt}"
-                                            IsVisible="{Binding ExpandedPrompt, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                </StackPanel>
-              </Border>
+              <!-- Why it failed, and the task it was given. -->
+              <lc:AgentRunBrief />
 
               <!-- What it did: the chat's own transcript, folded the way the chat folds. -->
               <StackPanel Margin="0,22,0,0" Spacing="12">

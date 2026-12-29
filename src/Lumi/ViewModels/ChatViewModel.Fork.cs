@@ -110,36 +110,27 @@ public partial class ChatViewModel
     /// importantly — this is what keeps a server session from ever being held twice at once.
     /// </summary>
     /// <remarks>
-    /// All three holders are checked, because a surface can own a session it is not displaying:
-    /// <c>_activeSession</c> is only the visible chat, <c>_sessionCache</c> also covers chats that
-    /// are merely running or were left cached by <c>ClearChat</c>, and <c>_sessionsPendingResume</c>
-    /// holds handles detached mid-recovery. Missing the last two used to let the fork resume a
-    /// second handle for the same session.
+    /// The cache covers displayed, background and idle chats. A handle detached mid-recovery
+    /// still reserves its server session; letting a fork resume another handle would destroy it.
     /// </remarks>
-    internal ForkSessionHold GetForkSessionHold(string sessionId, out CopilotSession? live)
+    internal ForkSessionHold GetForkSessionHold(IAgentService service, string sessionId, out IAgentSession? live)
     {
         live = null;
 
-        if (_sessionsPendingResume.Values.Any(s => Matches(s, sessionId)))
+        if (_sessionsPendingResume.Values.Any(Matches))
             return ForkSessionHold.Recovering;
 
-        if (_activeSession is { } active && Matches(active, sessionId))
+        foreach (var agent in _sessionCache.Values)
         {
-            live = active;
-            return ForkSessionHold.Live;
-        }
-
-        foreach (var cached in _sessionCache.Values)
-        {
-            if (!Matches(cached, sessionId)) continue;
-            live = cached;
+            if (!Matches(agent)) continue;
+            live = agent;
             return ForkSessionHold.Live;
         }
 
         return ForkSessionHold.None;
 
-        static bool Matches(CopilotSession session, string sessionId)
-            => string.Equals(session.SessionId, sessionId, StringComparison.Ordinal);
+        bool Matches(IAgentSession session)
+            => ReferenceEquals(session.Service, service) && session.SessionId == sessionId;
     }
 
     /// <summary>
@@ -165,16 +156,16 @@ public partial class ChatViewModel
     /// handle both skips the resume and keeps the "one holder per session" invariant intact.
     /// </param>
     internal static async Task<string?> ForkSessionAtTurnAsync(
-        CopilotService copilot,
+        IAgentService service,
         string sessionId,
-        CopilotSession? live,
+        IAgentSession? live,
         int? sessionForkCutUserTurns,
         string? name,
         CancellationToken ct = default)
     {
         var attempt = live is not null
             ? ForkFromHandleAsync(live, ct)
-            : copilot.UseResumedSessionReadOnlyAsync(sessionId, ForkFromHandleAsync, ct);
+            : service.UseResumedSessionReadOnlyAsync(sessionId, ForkFromHandleAsync, ct);
 
         try
         {
@@ -190,13 +181,13 @@ public partial class ChatViewModel
             return null;
         }
 
-        async Task<string?> ForkFromHandleAsync(CopilotSession session, CancellationToken token)
+        async Task<string?> ForkFromHandleAsync(IAgentSession session, CancellationToken token)
         {
             // A whole-chat duplicate needs no local/server turn mapping. Requiring the local
             // transcript count to match Copilot made valid sessions fall back whenever Lumi held a
             // duplicate/cancelled local bubble that was not a distinct backend turn.
             if (sessionForkCutUserTurns is null)
-                return await copilot.ForkSessionAsync(sessionId, name: name, ct: token);
+                return await service.ForkSessionAsync(sessionId, name: name, ct: token);
 
             var events = await session.GetEventsAsync(token);
 
@@ -209,7 +200,7 @@ public partial class ChatViewModel
             if (!cut.Resolved)
                 return null;
 
-            return await copilot.ForkSessionAsync(sessionId, cut.Event?.Id.ToString(), name, token);
+            return await service.ForkSessionAsync(sessionId, cut.Event?.Id.ToString(), name, token);
         }
 
         // Keeps an abandoned or already-failed attempt from surfacing as an unobserved fault.

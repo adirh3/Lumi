@@ -13,6 +13,19 @@ public readonly record struct RemoteMarkdownImageReference(
 
 public static class RemoteMarkdownImages
 {
+    /// <summary>The raster formats supported by the desktop viewer, gallery and remote image route.</summary>
+    public static string? ImageContentType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        ".bmp" => "image/bmp",
+        _ => null
+    };
+
+    public static bool HasImageExtension(string path) => ImageContentType(path) is not null;
+
     public static IReadOnlyList<RemoteMarkdownImageReference> Find(string? markdown)
     {
         if (string.IsNullOrEmpty(markdown))

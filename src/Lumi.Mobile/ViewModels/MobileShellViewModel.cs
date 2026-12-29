@@ -11,6 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Layout;
 using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -72,7 +73,6 @@ public sealed partial class ProjectPickViewModel : ObservableObject
     public required Guid Id { get; init; }
 
     public required string Name { get; init; }
-    public IBrush FolderBrush => new SolidColorBrush(ChatIdentityMark.HueFor(Id));
 }
 
 /// <summary>
@@ -221,6 +221,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(ConnectionStateLabel))]
     [NotifyPropertyChangedFor(nameof(CanEditChatDefaults))]
     [NotifyPropertyChangedFor(nameof(CanEditMyLumi))]
+    [NotifyCanExecuteChangedFor(nameof(PauseAllChatsCommand), nameof(ResumeAllChatsCommand), nameof(MarkAllChatsReadCommand))]
     private bool _isConnected;
 
     /// <summary>
@@ -311,6 +312,7 @@ public sealed partial class MobileShellViewModel :
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
     [NotifyPropertyChangedFor(nameof(CanDragDrawer))]
     [NotifyPropertyChangedFor(nameof(CanApplyWebAppUpdate))]
+    [NotifyPropertyChangedFor(nameof(IsProjectSheetOpen))]
     [NotifyCanExecuteChangedFor(nameof(ApplyWebAppUpdateCommand))]
     private bool _isProjectPickerOpen;
 
@@ -365,11 +367,11 @@ public sealed partial class MobileShellViewModel :
         _settings = _store.Load();
         _copy = copy ?? PhoneCopy.OpenAsync(_store, _settings).GetAwaiter().GetResult();
         Hub = hub;
+        _showDrawerInbox = IsDesktopHub;
         if (!IsDesktopHub)
             Strings.Load(_settings.Language);
         _language = Strings.Language;
         ChatScopeTitle = ChatScopeDescription = Strings.Get("AllChats");
-        PickerStatuses = Enum.GetValues<ChatFilterStatus>().Select(status => new ChatFilterChoice(status)).ToArray();
         _sendWithEnter = _settings.SendWithEnter;
         _post = post ?? (action => Dispatcher.UIThread.Post(action));
 
@@ -395,10 +397,9 @@ public sealed partial class MobileShellViewModel :
         SearchChatList = new ChatListViewModel(this);
         Chat = new MobileChatViewModel(this, _post);
         Library = new LibraryViewModel(this);
-        NewChatBrief = Strings.Get("NewChatBrief");
-        StartSetupsTitle = Strings.Get("UsualSetups");
-        // The phone's own starters until a PC sends its new chat.
-        RefreshLaunchpadStarters();
+        Launchpad = new LaunchpadViewModel(this);
+        Launchpad.PropertyChanged += OnLaunchpadChanged;
+        Launchpad.Editor.PropertyChanged += OnLaunchpadChanged;
         Connect = new ConnectViewModel(
             Client,
             Discovery,
@@ -413,8 +414,9 @@ public sealed partial class MobileShellViewModel :
 
         ChatList.ChatActivated += OnChatActivated;
         ChatList.ChatRemoved += OnChatRemoved;
-        ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox);
+        ChatList.InboxReceived += inbox => DrawerInbox = new ChatInbox(inbox, InboxName, OpenWaitingChat);
         ChatList.Rebuilt += RefreshOpenChatFamily;
+
         ChatList.Rebuilt += () => OnPropertyChanged(nameof(ShowConnectionBanner));
         SearchChatList.ChatActivated += OnSearchResultActivated;
         Client.StreamFrameReceived += OnFrameReceived;
@@ -437,6 +439,10 @@ public sealed partial class MobileShellViewModel :
                 OnPropertyChanged(nameof(ShowsSetupsUpdateNote));
                 RefreshOpenChatFamily();
             }
+            if (e.PropertyName is nameof(MobileChatViewModel.HasBackgroundActivity))
+                OnPropertyChanged(nameof(ShowRunningPill));
+            if (e.PropertyName is nameof(MobileChatViewModel.HasEarlierMessages))
+                OnPropertyChanged(nameof(SubChatOrigin));
             if (e.PropertyName is nameof(MobileChatViewModel.ChatId) or nameof(MobileChatViewModel.HasUnreadMessages))
                 OnPropertyChanged(nameof(ShowOpenChatReadStateAction));
             if (e.PropertyName is nameof(MobileChatViewModel.ProjectName)
@@ -458,12 +464,14 @@ public sealed partial class MobileShellViewModel :
                 or nameof(MobileChatViewModel.IsWorking)
                 or nameof(MobileChatViewModel.IsLoading)
                 or nameof(MobileChatViewModel.CanChangeProjectSelection))
-                UseStartSetupCommand.NotifyCanExecuteChanged();
+                Launchpad.NotifyCanSelect();
             if (e.PropertyName is nameof(MobileChatViewModel.IsLoading)
                 or nameof(MobileChatViewModel.IsConfirmingTranscript)
                 or nameof(MobileChatViewModel.ChatId)
                 or nameof(MobileChatViewModel.PromptText))
                 SendFromNotificationWhenReady();
+            if (e.PropertyName is nameof(MobileChatViewModel.IsConfirmingTranscript))
+                _ = FollowConfirmationAsync();
             // The names follow their ids (a project picked in the composer gets its name second), and the draft's chip shows them.
             if (e.PropertyName is nameof(MobileChatViewModel.ProjectValue)
                 or nameof(MobileChatViewModel.ProjectName)
@@ -474,13 +482,13 @@ public sealed partial class MobileShellViewModel :
                 or nameof(MobileChatViewModel.Quality)
                 or nameof(MobileChatViewModel.UseWorktree)
                 or nameof(MobileChatViewModel.ChatId))
-                RefreshSetupSelection();
+                Launchpad.RefreshActiveSetup();
             if (e.PropertyName is nameof(MobileChatViewModel.ProjectValue))
-                RefreshLaunchpadScope();
-            if (e.PropertyName is nameof(MobileChatViewModel.Starters) && !HasLaunchpad)
-                RefreshLaunchpadStarters();
+                Launchpad.RefreshScope();
+            if (e.PropertyName is nameof(MobileChatViewModel.Starters) && !Launchpad.IsSupported)
+                Launchpad.RefreshSuggestions();
 
-            if (e.PropertyName is nameof(MobileChatViewModel.IsEmpty))
+            if (e.PropertyName is nameof(MobileChatViewModel.IsEmpty) or nameof(MobileChatViewModel.HasChat))
                 OnPropertyChanged(nameof(IsWelcomeVisible));
 
             if (e.PropertyName is nameof(MobileChatViewModel.TranscriptErrorText))
@@ -512,16 +520,7 @@ public sealed partial class MobileShellViewModel :
                 NotifyWebAppUpdateSafetyChanged();
             }
 
-            if (e.PropertyName == nameof(MobileChatViewModel.IsGitChangesOpen))
-            {
-                if (Chat.IsGitChangesOpen)
-                    Chat.CloseLiveBrowser();
-                if (CanReadChatTranscript)
-                    _ = ReacquireVisibleChatAsync(Chat.ChatId);
-                else
-                    QueueSubscriptionUpdate();
-            }
-            if (e.PropertyName == nameof(MobileChatViewModel.IsLatestWindow))
+            if (e.PropertyName is nameof(MobileChatViewModel.IsLatestWindow) or nameof(MobileChatViewModel.OpenWork))
                 QueueSubscriptionUpdate();
 
             if (e.PropertyName is nameof(MobileChatViewModel.IsBusy)
@@ -584,7 +583,7 @@ public sealed partial class MobileShellViewModel :
             ChatList.SelectedChatId = chatId;
             PromoteActiveChat(chatId, LatestUserPreview(), isNewChat: true);
             ChatList.SetRunning(chatId, Chat.IsBusy || Chat.IsStreaming);
-            if (IsDrawerVisible)
+            if (FollowsChatList)
                 _ = ChatList.RefreshFromServerAsync();
             QueueSubscriptionUpdate();
             _ = Chat.FlushPendingConfigurationAsync();
@@ -598,6 +597,12 @@ public sealed partial class MobileShellViewModel :
                 ReturnToLatestCommand.Execute(null);
         });
         Chat.LinkedChatOpenRequested += (chatId, title) => _post(() => OpenChatFromNotification(chatId, title));
+        Chat.JobRequested += name => _post(() =>
+        {
+            var chatId = Chat.ChatId;
+            SelectPlace(MobilePlace.Jobs);
+            Library.OpenJob(name, chatId);
+        });
         Chat.ChatActivitySubmissionFailed += _failedChatId =>
             _post(() =>
             {
@@ -648,6 +653,7 @@ public sealed partial class MobileShellViewModel :
     public bool SupportsRunOptions => Client.SupportsRunOptions;
     public bool SupportsChatReferences => Client.SupportsChatReferences;
     public bool SupportsRepliesAndComments => Client.SupportsRepliesAndComments;
+    public bool SupportsSideQuestions => Client.SupportsSideQuestions;
 
     public ILumiDiscoveryClient Discovery { get; }
 
@@ -930,22 +936,6 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(PinActionLabel));
     }
 
-    /// <summary>
-    /// Project scope filters history and becomes the destination for a pending new chat.
-    /// The picker has an explicit All projects choice rather than toggling the selected project off.
-    /// </summary>
-    [RelayCommand]
-    private void SelectProject(ProjectPickViewModel? project)
-    {
-        if (project is null)
-            return;
-
-        CommitProjectPick(project.Id);
-
-        // Stay in the drawer: the point of picking a project is to then choose one of ITS chats,
-        // and closing here would make the user reopen the drawer to do it.
-    }
-
     /// <summary>The stable project currently filtering the drawer, or null for everything.</summary>
     [ObservableProperty] private Guid? _activeProjectId;
 
@@ -962,30 +952,22 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Leave the title its own space, even with several filters in a narrow list.</summary>
     public string ProjectSwitcherMeta => HiddenFilterCount > 0 ? $"+{HiddenFilterCount}" : "";
 
-    public string ProjectPickerHeading => Projects.Count switch
-    {
-        0 => Strings.Get("Projects"),
-        1 => Strings.Get("ProjectCountOne"),
-        _ => Strings.Get("ProjectCountMany", Projects.Count)
-    };
 
     /// <summary>The open project's initial on its hue; empty while every chat is in view.</summary>
-    public ChatIdentityMark ProjectSwitcherMark => ActiveProjectId is { } id && ActiveProject is { } name
-        ? ChatIdentityMark.Create(id, name, null, null) ?? ChatIdentityMark.Empty
-        : ChatIdentityMark.Empty;
+    public ChatMark ProjectSwitcherMark => ActiveProjectId is { } id && ActiveProject is { } name
+        ? ChatMark.Create(id, name, null, null) ?? ChatMark.Empty
+        : ChatMark.Empty;
 
     /// <summary>The open chat's identity in its title pill: agent glyph or project initial on its hue.</summary>
-    public ChatIdentityMark ChatHeaderMark => ChatIdentityMark.Create(
-        Guid.TryParse(Chat.ProjectValue, out var projectId) ? projectId : null,
-        Chat.ProjectName, Chat.AgentName, Chat.AgentGlyph) ?? ChatIdentityMark.Empty;
+    public ChatMark ChatHeaderMark => Chat.Header.HeaderMark ?? ChatMark.Empty;
 
-    public bool HasChatHeaderMark => !ReferenceEquals(ChatHeaderMark, ChatIdentityMark.Empty);
+    public bool HasChatHeaderMark => !ReferenceEquals(ChatHeaderMark, ChatMark.Empty);
 
     /// <summary>
     /// New chat is the top right of the chat's title bar in every layout, balancing the back or sidebar
     /// button at its left. A docked list beside the chat leaves it to the chat's bar.
     /// </summary>
-    public bool ShowHeaderNewChat => IsPaired && !HasDesktopSidebar;
+    public bool ShowHeaderNewChat => IsPaired && !HasDesktopSidebar && !ShowSidebarRail;
 
     /// <summary>
     /// The chat list carries New chat beside search only when it is a screen of its own; docked beside
@@ -998,7 +980,6 @@ public sealed partial class MobileShellViewModel :
         DescribeChatScope();
         OnPropertyChanged(nameof(ProjectSwitcherTitle));
         OnPropertyChanged(nameof(ProjectSwitcherMeta));
-        OnPropertyChanged(nameof(ProjectPickerHeading));
         OnPropertyChanged(nameof(ProjectSwitcherMark));
         OnPropertyChanged(nameof(ChatScopeDescription));
         OnPropertyChanged(nameof(HasChatScope));
@@ -1043,9 +1024,6 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
-    [RelayCommand]
-    private void ClearProject() => CommitProjectPick(null);
-
     private void SyncProjectSelection()
     {
         foreach (var project in Projects)
@@ -1078,7 +1056,7 @@ public sealed partial class MobileShellViewModel :
             OnPropertyChanged(nameof(ActiveProject));
             NotifyProjectSwitcherChanged();
             if (IsProjectPickerOpen)
-                SearchFilterChoices();
+                _filterChoicesChanged?.Invoke();
         }
 
         SyncProjectSelection();
@@ -1308,34 +1286,6 @@ public sealed partial class MobileShellViewModel :
         : "L";
 
     /// <summary>
-    /// The empty-state line. Time-adaptive like Claude's, and personal when the desktop has told us
-    /// who the user is — a greeting that knows the hour and your name reads as alive, and it is the
-    /// only text on an otherwise blank screen so it has to earn its place.
-    /// </summary>
-    public string Greeting
-    {
-        get
-        {
-            if (HasDesktopNewChat && !string.IsNullOrWhiteSpace(_desktopGreeting))
-                return _desktopGreeting;
-            var part = DateTime.Now.Hour switch
-            {
-                < 5 => Strings.Get("GreetingLateNight"),
-                < 12 => Strings.Get("GreetingMorning"),
-                < 18 => Strings.Get("GreetingAfternoon"),
-                _ => Strings.Get("GreetingEvening")
-            };
-
-            return string.IsNullOrWhiteSpace(UserName)
-                ? Strings.Get("GreetingWithoutName", part)
-                : Strings.Get("GreetingWithName", part, UserName);
-        }
-    }
-
-    /// <summary>The greeting split around the user's name, so the welcome can accent it as the desktop does.</summary>
-    public WelcomeGreeting GreetingParts => WelcomeGreeting.Split(Greeting, UserName);
-
-    /// <summary>
     /// Chat identity above the labelled project or assistant settings affordance.
     /// </summary>
     public string HeaderTitle => Chat.HasChat && !string.IsNullOrWhiteSpace(Chat.Title)
@@ -1370,10 +1320,9 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Pinning is offered when the phone knows whether the open chat is pinned. A sub-chat stays under its parent.</summary>
     public bool CanPinOpenChat => CanManageOpenChat && OpenChatSummary is { ParentChatId: null };
 
-    public string OpenChatPinLabel =>
-        CanManageOpenChat && OpenChatSummary is { IsPinned: true }
-            ? Strings.Get("UnpinChat")
-            : Strings.Get("PinChat");
+    public bool IsOpenChatPinned => CanManageOpenChat && OpenChatSummary is { IsPinned: true };
+
+    public string OpenChatPinLabel => Strings.Get(IsOpenChatPinned ? "UnpinChat" : "PinChat");
 
     /// <summary>The open chat as its list row when shown, else as its loaded summary.</summary>
     private ChatListItemViewModel? OpenChatRow()
@@ -1393,8 +1342,7 @@ public sealed partial class MobileShellViewModel :
         if (OpenChatRow() is not { } chat)
             return;
         Chat.IsRunSettingsSheetOpen = false;
-        OpenChatActions(chat);
-        RenameActionChat();
+        RenameChat(chat);
     }
 
     [RelayCommand]
@@ -1403,8 +1351,34 @@ public sealed partial class MobileShellViewModel :
         if (OpenChatRow() is not { } chat)
             return;
         Chat.IsRunSettingsSheetOpen = false;
+        DeleteChat(chat);
+    }
+
+    // What the menu a pointer opens on a row does with its chat. Renaming and deleting ask something first, in the
+    // sheet a long press opens.
+    [RelayCommand]
+    private void RenameChat(ChatListItemViewModel? chat)
+    {
+        OpenChatActions(chat);
+        RenameActionChat();
+    }
+
+    [RelayCommand]
+    private void DeleteChat(ChatListItemViewModel? chat)
+    {
         OpenChatActions(chat);
         DeleteActionChat();
+    }
+
+    [RelayCommand]
+    private async Task ToggleReadStateAsync(ChatListItemViewModel? chat)
+    {
+        if (chat is null || !SupportsChatReadState || !IsConnected)
+            return;
+        var open = Chat.ChatId;
+        var result = await SendReadStateCommandAsync(chat.Id, BuildReadStateCommand(chat.Id, !chat.HasUnreadMessages));
+        if (!result.Ok && Chat.ChatId == open)
+            Chat.ErrorText = result.Error ?? Strings.Get("ActionIncomplete");
     }
 
     [RelayCommand]
@@ -1413,8 +1387,17 @@ public sealed partial class MobileShellViewModel :
         if (!CanManageOpenChat || OpenChatSummary is not { } chat)
             return;
         Chat.IsRunSettingsSheetOpen = false;
-        var chatId = chat.Id;
-        var pinned = !chat.IsPinned;
+        await SetPinnedAsync(chat.Id, !chat.IsPinned);
+    }
+
+    /// <summary>A row's own pin, which shows under a pointer.</summary>
+    [RelayCommand]
+    private Task TogglePinAsync(ChatListItemViewModel? chat) =>
+        chat is null || !IsConnected ? Task.CompletedTask : SetPinnedAsync(chat.Id, !chat.IsPinned);
+
+    private async Task SetPinnedAsync(Guid chatId, bool pinned)
+    {
+        var open = Chat.ChatId;
         var result = await SendCommandAsync(new RemoteCommand(RemoteProtocol.Actions.PinChat)
             .With("chatId", chatId.ToString()).With("pinned", pinned.ToString()));
         if (result.Ok)
@@ -1423,7 +1406,7 @@ public sealed partial class MobileShellViewModel :
             if (_adoptedChatSummary is { } adopted && adopted.Id == chatId)
                 adopted.IsPinned = pinned;
         }
-        else if (Chat.ChatId == chatId)
+        else if (Chat.ChatId == open)
             Chat.ErrorText = result.Error ?? Strings.Get("ActionIncomplete");
         OnPropertyChanged(nameof(OpenChatPinLabel));
     }
@@ -1509,8 +1492,7 @@ public sealed partial class MobileShellViewModel :
     {
         OnPropertyChanged(nameof(AccountName));
         OnPropertyChanged(nameof(UserInitial));
-        OnPropertyChanged(nameof(Greeting));
-        OnPropertyChanged(nameof(GreetingParts));
+        Launchpad.RefreshGreeting();
     }
 
     /// <summary>
@@ -1567,8 +1549,8 @@ public sealed partial class MobileShellViewModel :
     /// A paired phone must never fail silently. The chat remains readable while reconnecting, but a
     /// compact banner makes it clear why sending or fresh data is unavailable.
     /// </summary>
-    public bool ShowConnectionBanner => IsPaired && !IsLive
-        && (IsConnectionSlow || IsConnectionOffline || IsGatewaySignInRequired || ChatList.TotalChats == 0);
+    public bool ShowConnectionBanner => IsPaired && (IsLive ? IsChatBehind
+        : IsConnectionSlow || IsConnectionOffline || IsGatewaySignInRequired || ChatList.TotalChats == 0);
 
     public string ConnectionBannerText
     {
@@ -1590,6 +1572,9 @@ public sealed partial class MobileShellViewModel :
                     ? Strings.Get("ReconnectingToHost", host)
                     : Strings.Get("ReconnectingToHostReason", host, ConnectionMessage);
             }
+
+            if (IsLive && IsChatBehind)
+                return Strings.Get("UpdatingChat");
 
             return string.IsNullOrWhiteSpace(ConnectionMessage)
                 ? Strings.Get("LumiGettingReady")
@@ -1707,6 +1692,9 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Docked or slid open — either way the drawer's contents are on screen.</summary>
     public bool IsDrawerVisible => IsNavigationOpen;
 
+    /// <summary>What the list says is on screen: its rows, or how many of them are unread.</summary>
+    private bool FollowsChatList => IsDrawerVisible || ShowSidebarRail;
+
     /// <summary>
     /// Phones use the full screen. Larger layouts keep a readable pane width or honour the hinge.
     /// </summary>
@@ -1722,7 +1710,7 @@ public sealed partial class MobileShellViewModel :
         : IsDrawerDocked ? DrawerWidth : 0;
 
     /// <summary>The shared expander lives beside the chat title in both phone and tablet layouts.</summary>
-    public bool ShowMenuButton => IsPaired && !HasDesktopSidebar;
+    public bool ShowMenuButton => IsPaired && !HasDesktopSidebar && !ShowSidebarRail;
 
     /// <summary>One pane: the button returns to the list. Two panes: it shows or hides the list.</summary>
     public bool ShowBackToChats => IsPaired && !CanDockDrawer;
@@ -1828,6 +1816,19 @@ public sealed partial class MobileShellViewModel :
     [RelayCommand]
     private void ShowMemories() => ShowLibraryScope(LibraryScope.Memories);
 
+    /// <summary>The composer's lists lead to where what they offer is set up.</summary>
+    [RelayCommand]
+    private void ManageSkills() => ShowCustomizeSection(LibrarySection.Skills);
+
+    /// <inheritdoc cref="ManageSkills"/>
+    [RelayCommand]
+    private void ManageConnectors() => ShowCustomizeSection(LibrarySection.McpServers);
+
+    private void ShowCustomizeSection(LibrarySection section)
+    {
+        ShowLibraryScope(LibraryScope.Customize);
+        Library.Section = section;
+    }
     /// <summary>The Settings page in view. A phone starts on the list; a wide window shows a page beside it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanGoBack))]
@@ -1892,18 +1893,18 @@ public sealed partial class MobileShellViewModel :
 
     // ── The supporting panel ──────────────────────────────────────────────────────────────────
     //
-    // With two panes the plan, sources and activity open beside the chat. Below three panes the
-    // chat list steps aside while one is open, as the desktop's Workspace takes the sidebar's room,
-    // and returns when it closes.
+    // With two panes the plan and an agent's work open beside the chat. Below three panes the chat
+    // list steps aside while one is open, and returns when it closes. In a desktop's window they open
+    // where a file does (MobileShellViewModel.FilePreview).
 
     public const double SidePanelWidth = 400;
 
     /// <summary>The chat keeps at least this much beside a side panel; narrower windows use sheets.</summary>
     private const double MinimumChatBesidePanel = 480;
 
-    /// <summary>The plan, sources and activity can open beside the chat rather than over it.</summary>
+    /// <summary>The plan and an agent's work can open beside the chat rather than over it.</summary>
     public bool CanShowSidePanels =>
-        IsTwoPane && Layout.Width >= SidePanelWidth + 12 + MinimumChatBesidePanel;
+        !IsDesktopHub && IsTwoPane && Layout.Width >= SidePanelWidth + 12 + MinimumChatBesidePanel;
 
     private bool _sidebarYieldedToPanel;
     private bool _isYieldingSidebar;
@@ -1915,7 +1916,7 @@ public sealed partial class MobileShellViewModel :
 
     /// <summary>Where a side panel floats: beside the chat's island, clear of the bars as the island is.</summary>
     public Thickness SidePanelSheetMargin =>
-        new(0, SafeArea.Top + IslandGap, SafeArea.Right + IslandGap, IslandFootClearance + IslandGap);
+        new(0, SafeArea.Top + IslandEdges.Top, SafeArea.Right + IslandEdges.Right, IslandFootClearance + IslandEdges.Bottom);
 
     private void OnSidePanelChanged()
     {
@@ -1929,11 +1930,12 @@ public sealed partial class MobileShellViewModel :
     /// <summary>
     /// Below three panes the chat list steps aside while a side panel is open; it returns when the
     /// panel closes or the window grows room for all three. A file preview always takes the list's
-    /// place, so the chat moves to the leading side and the preview opens beside it.
+    /// place, so the chat moves to the leading side and the preview opens beside it; only a desktop's
+    /// window keeps the list then, if it has the room.
     /// </summary>
     private void ReconcileSidebarWithSidePanel()
     {
-        var wantsListAway = (Chat.HasSidePanelOpen && !IsThreePane) || IsFilePreviewBeside;
+        var wantsListAway = (Chat.HasSidePanelOpen && !IsThreePane) || (IsFilePreviewBeside && !KeepsListBesidePreview);
         if (wantsListAway && IsDrawerDocked)
             YieldSidebar(collapsed: true);
         else if (_sidebarYieldedToPanel && !wantsListAway)
@@ -1961,8 +1963,7 @@ public sealed partial class MobileShellViewModel :
     private void CloseSidePanels()
     {
         Chat.IsPlanOpen = false;
-        Chat.IsSourcesSheetOpen = false;
-        Chat.IsActivitySheetOpen = false;
+        Chat.IsAgentOpen = false;
     }
 
     /// <summary>Raises everything that follows from the place and the window together.</summary>
@@ -1985,6 +1986,7 @@ public sealed partial class MobileShellViewModel :
         OnPropertyChanged(nameof(NavigationToggleLabel));
         OnPropertyChanged(nameof(IsDrawerDocked));
         OnPropertyChanged(nameof(HasDesktopSidebar));
+        OnPropertyChanged(nameof(ShowSidebarRail));
         OnPropertyChanged(nameof(IsNavigationCoveringContent));
         OnPropertyChanged(nameof(CanDragDrawer));
         OnPropertyChanged(nameof(IsDrawerOverlay));
@@ -2019,7 +2021,7 @@ public sealed partial class MobileShellViewModel :
             Chat.RestoreChatReferences(draft.References);
         }
 
-        var shown = IsDrawerVisible;
+        var shown = FollowsChatList;
         if (shown == _isChatListShown)
             return;
 
@@ -2029,7 +2031,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     private bool LoadsUnfilteredListFromStream => Client.SupportsScopedPayloads
-        && IsDrawerVisible && ChatList.UsesUnfilteredPage;
+        && FollowsChatList && ChatList.UsesUnfilteredPage;
 
     partial void OnIsSidebarCollapsedChanged(bool value)
     {
@@ -2037,13 +2039,14 @@ public sealed partial class MobileShellViewModel :
         {
             _settings.IsSidebarCollapsed = value;
             _store.Save(_settings);
+            SidebarToggled?.Invoke(value);
 
             // Asking for the list back below three panes trades the supporting panel for it, and
             // at any width trades a preview for it: the preview had taken the list's place. The chat
             // stays an island while the list slides into their place.
             _sidebarYieldedToPanel = false;
             var replacesPanel = !value && Chat.HasSidePanelOpen && !IsThreePane;
-            var replacesPreview = !value && IsFilePreviewBeside;
+            var replacesPreview = !value && IsFilePreviewBeside && !KeepsListBesidePreview;
             _holdChatIsland = replacesPanel || replacesPreview;
             if (replacesPanel)
                 CloseSidePanels();
@@ -2054,6 +2057,7 @@ public sealed partial class MobileShellViewModel :
         IsDrawerOpen = false;
 
         NotifyNavigationLayoutChanged();
+        OnPropertyChanged(nameof(FilePreviewPaneWidth));
         OnPropertyChanged(nameof(HingeGapWidth));
         OnPropertyChanged(nameof(HasHingeGap));
         OnPropertyChanged(nameof(UsableContentHeight));
@@ -2428,6 +2432,9 @@ public sealed partial class MobileShellViewModel :
         double hingeSize = 0, double hingePosition = 0)
     {
         var next = MobileLayoutState.From(width, height, posture, hingeSize, hingePosition).Following(Layout);
+        // Only a phone gives up its list for want of height: a desktop window keeps it, as beside its own chats.
+        if (IsDesktopHub)
+            next = next with { PaneHeight = double.MaxValue };
         if (next != Layout)
             Layout = next;
     }
@@ -2483,8 +2490,9 @@ public sealed partial class MobileShellViewModel :
             var margin = SafeAreaSheetMargin;
             var left = HasListBeside ? NavigationLeadingWidth + HingeGapWidth + SheetGap : margin.Left;
             var bottom = margin.Bottom + (Layout.Height - UsableContentHeight);
-            // The sheet mirrors its margins in RTL, but the drawer and hinge stay on the physical left.
-            return Strings.UiFlowDirection == FlowDirection.RightToLeft
+            // The sheet mirrors its margins in RTL, but a phone's drawer and hinge stay on the physical left. A desktop's
+            // window mirrors its list too.
+            return Strings.UiFlowDirection == FlowDirection.RightToLeft && !IsDesktopHub
                 ? new Thickness(margin.Right, margin.Top, left, bottom)
                 : new Thickness(left, margin.Top, margin.Right, bottom);
         }
@@ -2510,9 +2518,10 @@ public sealed partial class MobileShellViewModel :
     /// <para>Hiding the parts individually left the orb and greeting behind, which is what the
     /// composer then collided with. This is one decision for the whole panel.</para>
     /// </summary>
-    public bool HasWelcomeSpace => Layout.Height >= 500;
+    public bool HasWelcomeSpace => IsDesktopHub || Layout.Height >= 500;
 
-    public bool IsWelcomeVisible => Chat.IsEmpty && !IsKeyboardOpen && HasWelcomeSpace;
+    // A chat that exists is never welcomed, even before its first message, as My Lumi's just after it is met.
+    public bool IsWelcomeVisible => !Chat.HasChat && Chat.IsEmpty && !IsKeyboardOpen && HasWelcomeSpace;
 
     partial void OnSafeAreaChanged(Thickness value)
     {
@@ -2709,6 +2718,7 @@ public sealed partial class MobileShellViewModel :
     {
         // The microphone closes with the app, and what was said still lands in its draft.
         Chat.FinishVoiceInBackground();
+        Chat.Header.SetAppActive(false);
         SaveResumeState();
         YieldReadAhead();
         StoreChatList();
@@ -2765,6 +2775,7 @@ public sealed partial class MobileShellViewModel :
         var generation = Interlocked.Increment(ref _lifecycleGeneration);
         var wasInBackground = !_isApplicationActive;
         _isApplicationActive = true;
+        Chat.Header.SetAppActive(true);
         if (wasInBackground)
             Chat.LiveBrowser?.ResumeAfterPicker();
         NotifyWebAppUpdateSafetyChanged();
@@ -2964,7 +2975,7 @@ public sealed partial class MobileShellViewModel :
     {
         if (Page == MobilePage.Chat && Chat.ChatId != Guid.Empty)
             _ = RefreshTranscriptAsync();
-        if (IsDrawerVisible && !LoadsUnfilteredListFromStream)
+        if (FollowsChatList && !LoadsUnfilteredListFromStream)
             _ = ChatList.RefreshFromServerAsync();
         if (Page == MobilePage.Search)
             _ = SearchChatList.RefreshFromServerAsync();
@@ -3009,7 +3020,7 @@ public sealed partial class MobileShellViewModel :
         ChatId = Page == MobilePage.Chat && Chat.ChatId != Guid.Empty
             ? Chat.ChatId
             : null,
-        IncludeChatList = IsDrawerVisible || Page == MobilePage.Search ||
+        IncludeChatList = FollowsChatList || Page == MobilePage.Search ||
                           Chat.GetPendingSendReconciliations().Any(send => send.ChatId == Guid.Empty),
         IncludeLibrary = Page == MobilePage.Library,
         CompactTranscript = Client.SupportsCompactTranscript,
@@ -3019,9 +3030,10 @@ public sealed partial class MobileShellViewModel :
         ChatRowPatches = true,
         ScopedPayloads = Client.SupportsScopedPayloads,
         // Even in a project, opening the drawer primes My Lumi from the all-chats feed.
-        LoadUnfilteredChatList = Client.SupportsScopedPayloads && IsDrawerVisible,
+        LoadUnfilteredChatList = Client.SupportsScopedPayloads && FollowsChatList,
         IncludeLaunchpad = Page == MobilePage.Chat && !Chat.HasChat && !IsDrawerOverlay,
         IsChatCovered = IsTranscriptCovered,
+        OpenWork = Client.SupportsWorkCards ? [.. Chat.OpenWork] : null,
         TranscriptInterest = !Client.SupportsScopedPayloads
             ? RemoteTranscriptInterest.Latest
             : IsTranscriptCovered ? RemoteTranscriptInterest.Covered
@@ -3110,10 +3122,10 @@ public sealed partial class MobileShellViewModel :
         IsNeedsYouSheetOpen = false;
         ApplyNewChatExperience(null);
         ChatList.SelectedChatId = Guid.Empty;
-        ChatList.Apply([]);
+        ChatList.Clear();
         ChatList.SearchText = "";
         SearchChatList.SelectedChatId = Guid.Empty;
-        SearchChatList.Apply([]);
+        SearchChatList.Clear();
         SearchChatList.SearchText = "";
         SearchChatList.ProjectFilterId = null;
         ApplyLibrary(new RemoteLibrary(), reconcileSelections: false);
@@ -3219,7 +3231,7 @@ public sealed partial class MobileShellViewModel :
 
     public Task RefreshSnapshotAsync() => RefreshSnapshotAsync(catalogsOnly: false);
 
-    private async Task RefreshSnapshotAsync(bool catalogsOnly)
+    private async Task RefreshSnapshotAsync(bool catalogsOnly, bool refreshAgentModels = false)
     {
         var requestVersion = Interlocked.Increment(ref _snapshotRefreshVersion);
         await _snapshotRefreshGate.WaitAsync();
@@ -3246,7 +3258,7 @@ public sealed partial class MobileShellViewModel :
                         scope.IncludeChatList = false;
                         scope.IncludeLaunchpad = false;
                     }
-                    snapshot = await Client.GetSnapshotAsync(_copy.KnownSections, request.Token, scope);
+                    snapshot = await Client.GetSnapshotAsync(_copy.KnownSections, request.Token, scope, refreshAgentModels);
                 }
                 catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
                 {
@@ -3720,7 +3732,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     private bool IsTranscriptCovered =>
-        IsDrawerOverlay || IsFilePreviewCoveringChat || Chat.IsGitChangesOpen;
+        IsDrawerOverlay || IsFilePreviewCoveringChat;
 
     private bool IsChatTranscriptVisible => IsPaired && _isApplicationActive && Page == MobilePage.Chat
         && !IsTranscriptCovered;
@@ -4710,6 +4722,12 @@ public sealed partial class MobileShellViewModel :
             {
                 if (TryParse(frame.Data, RemoteJsonContext.Default.RemoteStreamDelta) is { } delta)
                 {
+                    if (delta.IsWork)
+                    {
+                        Post(() => Chat.ShowStreamedWork(delta));
+                        return;
+                    }
+
                     if (delta.IsReasoning && Client.SupportsCompactTranscript)
                         return;
 
@@ -4747,6 +4765,18 @@ public sealed partial class MobileShellViewModel :
                     });
                 }
 
+                return;
+            }
+
+            case RemoteProtocol.Events.FilePreview:
+            {
+                if (Client.IsDesktop && TryParse(frame.Data, RemoteJsonContext.Default.RemoteFilePreviewRequest) is { } preview)
+                    Post(() =>
+                    {
+                        if (IsDesktopHub && CanReadChatTranscript && Chat.IsLatestWindow && !Chat.AwaitsPc
+                            && Chat.ChatId == preview.ChatId && preview.File is { MessageId: not null, AttachmentIndex: null })
+                            Chat.OpenAttachmentPreview(preview.File);
+                    });
                 return;
             }
 
@@ -4891,6 +4921,21 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
+    internal Lumi.ViewModels.SideChatSession CreateSideChat(bool animationsEnabled)
+    {
+        var chatId = Chat.ChatId;
+        return new(chatId, SendWithEnter, animationsEnabled, async (question, chunk, token) =>
+        {
+            if (!Chat.CanAskLumi || Chat.ChatId != chatId)
+                throw new InvalidOperationException("The conversation is no longer available.");
+            using var request = CreateHostRequest();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, token);
+            var answer = await Client.AskSideQuestionAsync(question, chunk, linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
+            return answer;
+        }) { IsTouch = !IsDesktopHub };
+    }
+
     internal async Task<string?> FindPromptCompletionAsync(string prefix, CancellationToken cancellationToken)
     {
         using var request = CreateConnectionRequest();
@@ -4932,6 +4977,10 @@ public sealed partial class MobileShellViewModel :
     }
 
     public Task RefreshCatalogsAsync() => RefreshSnapshotAsync();
+
+    IReadOnlyList<ChatListItemViewModel> IRemoteChatPageSink.KnownRecentChats => ChatList.IsWholeList
+        ? [.. ChatList.Groups.SelectMany(static group => group.Chats).OrderByDescending(static chat => chat.UpdatedAt)]
+        : [];
 
     public Task<RemoteChatPage?> GetChatPageAsync(
         int offset,
@@ -5032,32 +5081,58 @@ public sealed partial class MobileShellViewModel :
         }
     }
 
-    public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(
-        Guid chatId,
-        string activityId) => await GetActivityDetailsAsync(chatId, activityId, includeTechnicalDetails: true);
+#if DEBUG
+    /// <summary>DEBUG only: what the design preview's cards hold, as there is no PC behind it.</summary>
+    internal WorkReader? DesignPreviewWork { get; set; }
+    internal Func<FileDiffSource, RemoteFileDiff?>? DesignPreviewDiff { get; set; }
+#endif
 
-    public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(
-        Guid chatId,
-        string activityId,
-        bool includeTechnicalDetails)
+    bool IRemoteActivityDetailSink.ShowsLikePc => Client.IsDesktop;
+
+    public async Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken)
     {
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        return await Client.GetSourcesAsync(chatId, messageId, linked.Token);
+    }
+
+    /// <summary>A quote's source is not in view. Ask for its row once, not the contents of each closed fold.</summary>
+    internal async Task<string> RowOfMessageAsync(string messageId)
+    {
+        if (IsConnected && Client.SupportsWorkCards
+            && (await GetActivityDetailsAsync(Chat.ChatId, messageId, messageId))?.Rows
+                is [{ Cards: [{ Kind: RemoteProtocol.WorkCardKinds.Fold } fold] }])
+            return fold.Id;
+        return messageId;
+    }
+
+    public async Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId)
+    {
+#if DEBUG
+        if (DesignPreviewWork is { } preview)
+            return await preview(cardId, stepId);
+#endif
         using var request = CreateConnectionRequest();
         try
         {
-            return await Client.GetActivityDetailsAsync(chatId, activityId, request.Token,
-                summary: Client.SupportsScopedPayloads && !includeTechnicalDetails);
+            var details = await Client.GetActivityDetailsAsync(chatId, cardId, stepId, request.Token);
+            return details is null || Client.SupportsWorkCards ? details : WorkWithoutCards.WithSteps(details);
         }
-        catch (OperationCanceledException) when (!_lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
         {
             return null;
         }
     }
 
-    internal async Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken)
+    public async Task<RemoteFileDiff?> GetFileDiffAsync(Guid chatId, FileDiffSource source, CancellationToken cancellationToken)
     {
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(
-            _lifetime.Token, _connectionLifetime.Token, cancellationToken);
-        return await Client.GetSourcesAsync(chatId, messageId, request.Token);
+#if DEBUG
+        if (DesignPreviewDiff is { } preview)
+            return preview(source);
+#endif
+        using var request = CreateConnectionRequest();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(request.Token, cancellationToken);
+        return await Client.GetFileDiffAsync(chatId, source.CardId, source.StepId, source.Place, linked.Token);
     }
 
     public async ValueTask DisposeAsync()

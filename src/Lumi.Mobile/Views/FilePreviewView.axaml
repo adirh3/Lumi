@@ -3,7 +3,10 @@
              xmlns:loc="using:Lumi.Mobile.Localization"
              xmlns:vm="using:Lumi.Mobile.ViewModels"
              xmlns:views="using:Lumi.Mobile.Views"
+             xmlns:lvm="using:Lumi.ViewModels"
              xmlns:behaviors="using:Lumi.Mobile.Behaviors"
+             xmlns:rp="using:Lumi.Remote.Protocol"
+             xmlns:services="using:Lumi.Mobile.Services"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:sa="using:StrataTheme.Animation"
              x:Class="Lumi.Mobile.Views.FilePreviewView"
@@ -17,45 +20,26 @@
     where the thumb is. Every rule here is scoped to this view.
   -->
   <UserControl.Styles>
-    <Style Selector="views|FilePreviewView Border.preview-header">
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.ChatPaneSeparation}" />
-      <Setter Property="BorderThickness" Value="0,0,0,1" />
+    <StyleInclude Source="avares://Lumi.UI/Styles/WorkspaceHeader.axaml" />
+    <!-- A file's own icon stands on a plain tile. -->
+    <Style Selector="views|FilePreviewView Border.ws-header-tile.file">
+      <Setter Property="Background" Value="{DynamicResource Brush.RowTile}" />
+    </Style>
+    <Style Selector="views|FilePreviewView Border.ws-header-tile.file > Image">
+      <Setter Property="Width" Value="{DynamicResource Size.WorkspaceFileIcon}" />
+      <Setter Property="Height" Value="{DynamicResource Size.WorkspaceFileIcon}" />
     </Style>
     <Style Selector="views|FilePreviewView Border.preview-tile">
-      <Setter Property="Width" Value="40" />
-      <Setter Property="Height" Value="40" />
-      <Setter Property="CornerRadius" Value="11" />
-      <Setter Property="Background" Value="{DynamicResource Brush.RowTile}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="views|FilePreviewView Border.preview-tile > Image">
-      <Setter Property="Width" Value="24" />
-      <Setter Property="Height" Value="24" />
-    </Style>
-    <Style Selector="views|FilePreviewView Border.preview-tile.large">
       <Setter Property="Width" Value="72" />
       <Setter Property="Height" Value="72" />
       <Setter Property="CornerRadius" Value="20" />
       <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Brush.RowTile}" />
     </Style>
-    <Style Selector="views|FilePreviewView Border.preview-tile.large > Image">
+    <Style Selector="views|FilePreviewView Border.preview-tile > Image">
       <Setter Property="Width" Value="40" />
       <Setter Property="Height" Value="40" />
     </Style>
-    <Style Selector="views|FilePreviewView TextBlock.preview-title">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeBody}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
-      <Setter Property="MaxLines" Value="1" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-    <Style Selector="views|FilePreviewView TextBlock.preview-subtitle">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeCaption}" />
-      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
-      <Setter Property="MaxLines" Value="1" />
-      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
-    </Style>
-
     <!-- The note that only the start of a long file is shown: quiet, beneath the header. -->
     <Style Selector="views|FilePreviewView Border.preview-notice">
       <Setter Property="Background" Value="{DynamicResource Brush.AccentSubtle}" />
@@ -96,7 +80,8 @@
     <Style Selector="views|FilePreviewView Button.preview-action /template/ Border#PART_Aurora">
       <Setter Property="IsVisible" Value="False" />
     </Style>
-    <Style Selector="views|FilePreviewView Button.preview-action sc|StrataLineIcon">
+    <Style Selector="views|FilePreviewView Button.preview-action sc|StrataLineIcon,
+                     Grid#PreviewDocumentTools sc|StrataLineIcon, TreeView#PreviewOutline sc|StrataLineIcon">
       <Setter Property="Width" Value="19" />
       <Setter Property="Height" Value="19" />
       <Setter Property="StrokeThickness" Value="1.8" />
@@ -219,27 +204,48 @@
   <Grid x:Name="PreviewRoot" RowDefinitions="Auto,Auto,*">
 
     <!-- ═══ Header: the file, and the way back to the chat ═══ -->
-    <Border x:Name="PreviewHeader" Classes="preview-header" Padding="12,16,12,10">
-      <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="12" MinHeight="{DynamicResource Touch.MinTarget}">
+    <StackPanel>
+      <Grid x:Name="PreviewHeader" Classes="ws-header" ColumnDefinitions="Auto,Auto,*,Auto,Auto">
         <Button x:Name="PreviewBackButton" Classes="chat-header-action floating-action"
+                Margin="{DynamicResource Margin.WorkspaceBack}"
                 Click="OnCloseClick"
                 AutomationProperties.Name="{loc:Str BackToChat}">
           <PathIcon Width="24" Height="24" Data="{DynamicResource Mobile.Icon.Back}" />
         </Button>
-        <Border x:Name="PreviewFileTile" Grid.Column="1" Classes="preview-tile">
+        <Border x:Name="PreviewFileTile" Grid.Column="1" Classes="ws-header-tile file">
           <Image Source="{Binding FileName, Converter={x:Static views:FileTypeIconConverter.Instance}}" />
         </Border>
-        <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1">
-          <TextBlock x:Name="PreviewTitle" Classes="preview-title" Text="{Binding FileName}" />
-          <TextBlock x:Name="PreviewSubtitle" Classes="preview-subtitle" Text="{Binding Subtitle}" />
+        <StackPanel Grid.Column="2" Margin="10,0,8,0" VerticalAlignment="Center">
+          <TextBlock x:Name="PreviewTitle" Classes="ws-header-title" Text="{Binding FileName}" />
+          <TextBlock x:Name="PreviewSubtitle" Classes="ws-header-subtitle" Text="{Binding Subtitle}" />
         </StackPanel>
-        <Button x:Name="PreviewCloseButton" Grid.Column="3" Classes="chat-header-action"
+        <!-- In a desktop's window the file's actions are up here, as in its own Workspace. -->
+        <Panel x:Name="PreviewHeaderActions" Grid.Column="3" IsVisible="False">
+          <StackPanel Orientation="Horizontal" Spacing="2" IsVisible="{Binding HasFile}">
+            <Button x:Name="PreviewRefreshButton" Classes="subtle ws-header-button" Click="OnRefreshClick"
+                    IsEnabled="{Binding !IsActionRunning}"
+                    ToolTip.Tip="{loc:Str Refresh}" AutomationProperties.Name="{loc:Str Refresh}">
+              <PathIcon Data="{x:Static lvm:WorkspaceIcons.Refresh}" />
+            </Button>
+            <Button Classes="subtle ws-header-button" Click="OnOpenClick" IsEnabled="{Binding !IsActionRunning}" IsVisible="{Binding ShowContentActions}"
+                    ToolTip.Tip="{Binding OpenLabel}" AutomationProperties.Name="{Binding OpenLabel}">
+              <PathIcon Data="{x:Static lvm:WorkspaceIcons.OpenExternal}" />
+            </Button>
+            <Button Classes="subtle ws-header-button" Click="OnSaveClick" IsVisible="{Binding CanSave}" IsEnabled="{Binding !IsActionRunning}"
+                    ToolTip.Tip="{loc:Str FilePreviewSave}" AutomationProperties.Name="{loc:Str FilePreviewSave}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Download}" StrokeThickness="1.5" />
+            </Button>
+          </StackPanel>
+        </Panel>
+        <Button x:Name="PreviewCloseButton" Grid.Column="4" Classes="subtle ws-header-button" Margin="2,0,0,0"
                 Click="OnCloseClick"
+                ToolTip.Tip="{loc:Str FilePreviewClose}"
                 AutomationProperties.Name="{loc:Str FilePreviewClose}">
-          <sc:StrataLineIcon Classes="header-glyph" Data="{x:Static sc:StrataIcons.Cross}" />
+          <PathIcon Data="{x:Static lvm:WorkspaceIcons.Dismiss}" />
         </Button>
       </Grid>
-    </Border>
+      <Border Classes="ws-header-line" />
+    </StackPanel>
 
     <StackPanel Grid.Row="1">
       <ProgressBar x:Name="PreviewProgress" Height="2" IsIndeterminate="True"
@@ -247,16 +253,43 @@
       <Border x:Name="PreviewLimitNotice" Classes="preview-notice" IsVisible="{Binding ShowLimitNotice}">
         <TextBlock Text="{Binding LimitNoticeText}" />
       </Border>
+      <Grid x:Name="PreviewDocumentTools" IsVisible="{Binding ShowDocumentTools}" ColumnDefinitions="*,Auto" Margin="8,0">
+        <Button x:Name="PreviewAlternate" Classes="subtle touch" HorizontalAlignment="Left"
+                IsVisible="{Binding AlternateLabel, Converter={x:Static ObjectConverters.IsNotNull}}"
+                Content="{Binding AlternateLabel}" Click="OnAlternateClick" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" IsVisible="{Binding ShowZoom}">
+          <Button Classes="subtle touch icon" Click="OnZoomOut" AutomationProperties.Name="{loc:Str FileZoomOut}">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Minus}" />
+          </Button>
+          <Button Classes="subtle touch icon" Click="OnFit" AutomationProperties.Name="{loc:Str LiveBrowserFit}">
+            <sc:StrataLineIcon Data="M4 6v12 M20 6v12 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3" />
+          </Button>
+          <Button Classes="subtle touch icon" Click="OnZoomIn" AutomationProperties.Name="{loc:Str FileZoomIn}">
+            <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Plus}" />
+          </Button>
+        </StackPanel>
+      </Grid>
     </StackPanel>
 
     <!-- ═══ The file ═══ -->
     <Panel x:Name="PreviewBody" Grid.Row="2" ClipToBounds="True">
 
-      <ContentControl x:Name="PreviewHtml" IsVisible="{Binding ShowHtml}"
+      <ContentControl x:Name="PreviewPresenter" IsVisible="{Binding ShowPresenter}"
                       HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
 
-      <ContentControl x:Name="PreviewMedia" IsVisible="{Binding ShowMedia}"
-                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+      <TreeView x:Name="PreviewOutline" IsVisible="{Binding ShowOutline}" ItemsSource="{Binding Outline}"
+                FlowDirection="LeftToRight" Margin="10,8,10,88" Background="Transparent" BorderThickness="0">
+        <TreeView.ItemTemplate>
+          <TreeDataTemplate x:DataType="services:FileOutlineItem" ItemsSource="{Binding Children}">
+            <Grid Background="Transparent" ColumnDefinitions="Auto,*" MinHeight="{DynamicResource Touch.MinTarget}"
+                  Tapped="OnOutlineTapped">
+              <sc:StrataLineIcon Margin="0,0,8,0" Data="{x:Static sc:StrataIcons.Folder}"
+                                 IsVisible="{Binding Children, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <TextBlock Grid.Column="1" Text="{Binding Label}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </Grid>
+          </TreeDataTemplate>
+        </TreeView.ItemTemplate>
+      </TreeView>
 
       <!-- Images: fitted, then pinch, double-tap or drag to look closer. -->
       <sc:StrataImageViewport x:Name="PreviewImage"
@@ -268,7 +301,7 @@
       <ScrollViewer x:Name="PreviewMarkdownScroll" Classes="mobile-scroll"
                     IsVisible="{Binding ShowMarkdown}"
                     HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="PreviewMarkdownContent" Classes="preview-content" MaxWidth="760">
+        <StackPanel x:Name="PreviewMarkdownContent" Classes="preview-content" MaxWidth="760" Margin="20,14,20,96">
           <ItemsControl x:Name="PreviewMarkdown"
                         behaviors:ProgressiveItems.Source="{Binding MarkdownSections}"
                         sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
@@ -282,7 +315,7 @@
               <!-- Sections sit apart as markdown's blocks do, or a blank line apart where one ends mid-text,
                    so the seams between them don't show. -->
               <DataTemplate x:DataType="vm:FilePreviewSection">
-                <sc:StrataMarkdown Markdown="{Binding Text}" InteractionTouchMode="True"
+                <sc:StrataMarkdown Markdown="{Binding Text}"
                                    InteractionLanguage="{x:Static loc:ChatSessionStrings.Language}"
                                    IsInline="True">
                   <sc:StrataMarkdown.Margin>
@@ -302,7 +335,7 @@
                     IsVisible="{Binding ShowCode}"
                     FlowDirection="LeftToRight"
                     HorizontalScrollBarVisibility="Auto">
-        <StackPanel x:Name="PreviewCodeContent" Classes="preview-content">
+        <StackPanel x:Name="PreviewCodeContent" Classes="preview-content" Margin="16,14,24,96">
           <ItemsControl x:Name="PreviewCode"
                         behaviors:ProgressiveItems.Source="{Binding CodeSections}"
                         sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
@@ -326,7 +359,7 @@
       <ScrollViewer x:Name="PreviewTextScroll" Classes="mobile-scroll"
                     IsVisible="{Binding ShowText}"
                     HorizontalScrollBarVisibility="Disabled">
-        <StackPanel x:Name="PreviewTextContent" Classes="preview-content" MaxWidth="760">
+        <StackPanel x:Name="PreviewTextContent" Classes="preview-content" MaxWidth="760" Margin="20,16,20,96">
           <ItemsControl x:Name="PreviewText"
                         behaviors:ProgressiveItems.Source="{Binding TextSections}"
                         sc:StrataTextSelection.IsLongPressSelectionEnabled="True"
@@ -378,7 +411,7 @@
             </Border>
             <ScrollViewer x:Name="PreviewCsvRowsScroll" Classes="mobile-scroll"
                           HorizontalScrollBarVisibility="Disabled">
-              <ItemsControl x:Name="PreviewCsvRows" ItemsSource="{Binding Rows}" Classes="preview-content">
+              <ItemsControl x:Name="PreviewCsvRows" ItemsSource="{Binding Rows}" Classes="preview-content" Margin="0,0,0,96">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate>
                     <VirtualizingStackPanel />
@@ -400,7 +433,7 @@
                     IsVisible="{Binding ShowPdf}"
                     HorizontalScrollBarVisibility="Disabled">
         <Panel DataContext="{Binding Pdf}">
-          <ItemsControl x:Name="PreviewPdfPages" x:DataType="vm:PdfPreviewViewModel" Classes="preview-content"
+          <ItemsControl x:Name="PreviewPdfPages" x:DataType="vm:PdfPreviewViewModel" Classes="preview-content" Margin="16,16,16,96"
                         ItemsSource="{Binding Pages}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
@@ -409,16 +442,32 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:PdfPageViewModel">
-                <views:PdfPageView />
+                <Panel>
+                  <views:PdfPageView />
+                  <TextBlock IsVisible="{Binding HasFailed}" Text="{loc:Str PdfPageFailed}"
+                             Foreground="Black" TextWrapping="Wrap" TextAlignment="Center"
+                             VerticalAlignment="Center" Margin="16,0,16,14" />
+                </Panel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </Panel>
       </ScrollViewer>
 
+      <!-- What Lumi changed in a file. -->
+      <ContentControl x:Name="PreviewDiff" Content="{Binding ShownDiff}"
+                      IsVisible="{Binding ShownDiff, Converter={x:Static ObjectConverters.IsNotNull}}"
+                      HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+        <ContentControl.ContentTemplate>
+          <DataTemplate x:DataType="rp:RemoteFileDiff">
+            <sc:StrataDiffView FilePath="{Binding Path}" UnifiedDiffText="{Binding UnifiedDiff}" />
+          </DataTemplate>
+        </ContentControl.ContentTemplate>
+      </ContentControl>
+
       <!-- Loading: the file's own tile breathing where the file will be. -->
       <StackPanel x:Name="PreviewLoadingState" Classes="preview-state" IsVisible="{Binding ShowLoading}">
-        <Border Classes="preview-tile large"
+        <Border Classes="preview-tile"
                 sa:LifecycleOpacityPulse.IsActive="True"
                 sa:LifecycleOpacityPulse.FromOpacity="0.45"
                 sa:LifecycleOpacityPulse.ToOpacity="1"
@@ -444,18 +493,20 @@
                   Content="{loc:Str TryAgain}" />
           <Button Classes="subtle touch preview-state-action"
                   Click="OnOpenClick"
+                  IsVisible="{Binding HasFile}"
                   IsEnabled="{Binding !IsActionRunning}"
                   Content="{Binding OpenLabel}" />
         </StackPanel>
       </StackPanel>
 
       <!-- No preview for this kind of file: what it is, and where it can open. -->
-      <StackPanel x:Name="PreviewUnsupportedState" Classes="preview-state" IsVisible="{Binding ShowUnsupported}">
-        <Border Classes="preview-tile large" Margin="0,0,0,6">
+      <ScrollViewer x:Name="PreviewUnsupportedState" IsVisible="{Binding ShowUnsupported}" Classes="mobile-scroll">
+      <StackPanel Classes="preview-state">
+        <Border Classes="preview-tile" Margin="0,0,0,6">
           <Image Source="{Binding FileName, Converter={x:Static views:FileTypeIconConverter.Instance}}" />
         </Border>
         <TextBlock Classes="preview-state-title" Text="{loc:Str FilePreviewUnsupportedTitle}" />
-        <TextBlock Classes="preview-state-detail" Text="{loc:Str FilePreviewUnsupportedDetail}" />
+        <TextBlock Classes="preview-state-detail" Text="{Binding UnsupportedDetail}" />
         <StackPanel Spacing="8" Margin="0,10,0,0">
           <Button x:Name="PreviewUnsupportedOpenButton" Classes="accent touch preview-state-action"
                   Click="OnOpenClick"
@@ -471,8 +522,13 @@
                   IsVisible="{Binding CanSave}"
                   IsEnabled="{Binding !IsActionRunning}"
                   Content="{loc:Str FilePreviewSave}" />
+          <Button x:Name="PreviewConvertButton" Classes="subtle touch preview-state-action" IsVisible="{Binding CanConvert}"
+                  Click="OnConvertClick" AutomationProperties.Name="{loc:Str FileConvert}">
+            <TextBlock Text="{loc:Str FileConvert}" TextWrapping="Wrap" TextAlignment="Center" />
+          </Button>
         </StackPanel>
       </StackPanel>
+      </ScrollViewer>
 
       <!-- ═══ The file's actions, floating where the thumb is ═══ -->
       <StackPanel x:Name="PreviewActionsHost" VerticalAlignment="Bottom" HorizontalAlignment="Center"
@@ -480,6 +536,17 @@
         <Border x:Name="PreviewActionMessage" Classes="preview-toast" IsVisible="{Binding HasActionMessage}">
           <TextBlock Text="{Binding ActionMessage}" />
         </Border>
+        <Border x:Name="PreviewSelectionActions" Classes="preview-actions" IsVisible="{Binding HasDocumentSelection}"
+                HorizontalAlignment="Center">
+          <StackPanel Orientation="Horizontal">
+            <Button Classes="preview-action" Click="OnCopyClick" AutomationProperties.Name="{loc:Str Copy}">
+              <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Copy}" />
+            </Button>
+            <Button x:Name="PreviewAsk" Classes="preview-action" Click="OnAskClick" Content="{loc:Str FileAsk}" />
+            <Button x:Name="PreviewComment" Classes="preview-action" Click="OnCommentClick" Content="{loc:Str CommentAction}" />
+          </StackPanel>
+        </Border>
+        <Panel x:Name="PreviewFloatingActions">
         <Panel x:Name="PreviewActionsBar" IsVisible="{Binding ShowContentActions}" HorizontalAlignment="Center">
           <sc:StrataBackdropBlur Classes="floating-frost" CornerRadius="26" />
           <Border x:Name="PreviewActions" Classes="preview-actions">
@@ -515,6 +582,7 @@
               </Button>
             </StackPanel>
           </Border>
+        </Panel>
         </Panel>
       </StackPanel>
     </Panel>

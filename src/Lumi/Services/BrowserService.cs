@@ -271,6 +271,8 @@ public sealed partial class BrowserService : IAsyncDisposable
         _environment = null;
         _initialized = false;
         _webViewHwnd = IntPtr.Zero;
+        // Closing a preview removes the event handlers a pending navigation is waiting for.
+        _navigationTcs?.TrySetResult(false);
 
         try
         {
@@ -880,7 +882,7 @@ public sealed partial class BrowserService : IAsyncDisposable
             {
                 _navigationTcs = navTcs;
                 _sourceChangedTcs = sourceChangeTcs;
-                _webView!.Navigate(url);
+                NavigationView().Navigate(url);
             });
 
             // Wait for NavigationCompleted OR SourceChanged (for SPA hash navigations)
@@ -899,7 +901,10 @@ public sealed partial class BrowserService : IAsyncDisposable
             }
 
             var page = await InvokeOnUiThreadAsync(() =>
-                (_webView!.Source ?? "about:blank", _webView.DocumentTitle ?? ""));
+            {
+                var view = NavigationView();
+                return (view.Source ?? "about:blank", view.DocumentTitle ?? "");
+            });
             var elapsed = (DateTime.UtcNow - startedAt).TotalSeconds;
 
             return (success
@@ -908,9 +913,15 @@ public sealed partial class BrowserService : IAsyncDisposable
         }
         finally
         {
+            _navigationTcs = null;
             _sourceChangedTcs = null;
             _actionLock.Release();
         }
+
+        // A tab can close between either dispatch and the UI thread running it.
+        CoreWebView2 NavigationView() => !_isDisposed && _webView is { } view
+            ? view
+            : throw new BrowserReplyInterruptedException("The browser tab closed during navigation.");
     }
 
     /// <summary>Press a keyboard key on the active element or an optional selector target.</summary>

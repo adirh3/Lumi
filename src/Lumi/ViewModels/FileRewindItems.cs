@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
+using Lumi.UI;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
@@ -15,7 +16,7 @@ public sealed class RewindFileItem
     {
         FilePath = file.Path;
         FileName = ToolDisplayHelper.GetDisplayFileName(file.Path) ?? file.Path;
-        DirectoryHint = FileChangeItem.CompactDirectory(Path.GetDirectoryName(file.Path));
+        DirectoryHint = FilePaths.CompactDirectory(Path.GetDirectoryName(file.Path));
         IconKey = file.Change switch
         {
             RewindFileChange.Created => TranscriptIcons.Create,
@@ -142,6 +143,8 @@ public sealed class FileRewindReceipt
                     isProblem: false, explanation: null, error: null, rows);
             case RewindFilesStatus.Incomplete:
                 return new(Loc.Rewind_PartlyUndone, isProblem: true, Loc.Rewind_IncompleteDetail, outcome.Error, rows);
+            case RewindFilesStatus.Unconfirmed:
+                return new(Loc.Rewind_Unconfirmed, isProblem: true, Loc.Rewind_UnconfirmedDetail, outcome.Error, []);
             case RewindFilesStatus.Busy:
                 return new(Loc.Rewind_NotUndone, isProblem: true, Loc.Rewind_BusyDetail, error: null, []);
             case RewindFilesStatus.Unavailable:

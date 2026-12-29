@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Remote;
+using Lumi.Remote.Protocol;
 using Lumi.Services.EmbeddedApps;
 using Lumi.Services.MyLumi;
 using Lumi.Services.Storage;
@@ -51,6 +53,41 @@ public sealed class ChatStorageTests : IDisposable
 
     private static string Legacy(ChatMessage message)
         => JsonSerializer.Serialize(message, AppDataJsonContext.Default.ChatMessage);
+
+    [Fact]
+    public async Task NamedChatStateRestoresOnlyWhatIsReadAndFollowsTheOwningChat()
+    {
+        var loads = 0;
+        var json = AppDataJsonContext.Default;
+        var notes = new ChatStateKey<string[], string>("notes", json.StringArray, json.String, (_, _, _, body) =>
+        {
+            loads++;
+            return body;
+        });
+        var outline = new ChatStateKey<string[], string>("outline", json.StringArray, json.String);
+        var store = OpenDataStore(out _);
+        var chat = new Chat();
+        store.Data.Chats.Add(chat);
+        notes.Set(store, chat, ["first"], "the notes");
+        outline.Set(store, chat, ["old"], "a draft");
+        await store.SaveChatAsync(chat);
+        outline.Set(store, chat, ["new"], "the outline");
+        await store.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out var database);
+        var restored = Assert.Single(reopened.Data.Chats);
+        Assert.Equal("first", Assert.Single(Assert.IsType<string[]>(notes.Index(reopened, restored.Id))));
+        Assert.Equal("new", Assert.Single(Assert.IsType<string[]>(outline.Index(reopened, restored.Id))));
+        Assert.Equal("the outline", outline.Read(reopened, restored));
+        Assert.Equal(0, loads);
+        Assert.Equal("the notes", notes.Read(reopened, restored));
+        Assert.Equal("the notes", notes.Read(reopened, restored));
+        Assert.Equal(1, loads);
+        await reopened.DeleteChatFileAsync(chat.Id);
+        Assert.Null(notes.Index(reopened, chat.Id));
+        Assert.Empty(database.LoadChatStateIndex());
+    }
 
     [Fact]
     public async Task InactiveReplyIsWrittenWhileItsUsageReadIsStillPending()
@@ -187,6 +224,42 @@ public sealed class ChatStorageTests : IDisposable
         revision = message.Revision;
         message.InteractionReceipt.Status = "Working";
         Assert.True(message.Revision > revision);
+    }
+
+    /// <summary>A save says which change it holds last, so that a phone which was told of that one needn't look again.</summary>
+    [Fact]
+    public async Task ASaveSaysWhichChangeItHoldsLast()
+    {
+        var first = OpenDataStore(out _);
+        await first.SaveChatAsync(CreateChat(first, exchanges: 3, toolsPerExchange: 1));
+        CloseStores();
+        var dataStore = OpenDataStore(out var store);
+        var chat = Assert.Single(dataStore.Data.Chats);
+        await dataStore.LoadChatMessagesAsync(chat);
+        long? held = null;
+        dataStore.ChatContentChanged += change => held = change.Revision;
+
+        chat.Messages[^1].Content = "Changed";
+        Assert.Equal(chat.Messages[^1].Revision, await SaveAsync());
+
+        // An agent's step shows only in its run.
+        chat.Messages.Add(new ChatMessage { Role = "tool", ToolName = "view", ToolCallId = "step", ParentToolCallId = "agent", ToolStatus = "InProgress" });
+        Assert.Equal(0, await SaveAsync());
+
+        // Phones read older messages from storage, so a change to one is news once it is there. So is one that is gone.
+        var older = (await store.ReadAllAsync(chat.Id))[0];
+        dataStore.AttachHistoryMessages(chat, [older]);
+        older.Content = "Changed as well";
+        Assert.Equal(long.MaxValue, await SaveAsync());
+        chat.Messages.RemoveAt(chat.Messages.Count - 1);
+        Assert.Equal(long.MaxValue, await SaveAsync());
+
+        async Task<long?> SaveAsync()
+        {
+            held = null;
+            await dataStore.SaveChatAsync(chat);
+            return held;
+        }
     }
 
     // ── Store ───────────────────────────────────────────────────────────────
@@ -706,6 +779,39 @@ public sealed class ChatStorageTests : IDisposable
         Assert.Equal(chat.Messages.Select(Legacy), (await store.ReadAllAsync(source.Id)).Select(Legacy));
     }
 
+    [Theory]
+    [InlineData(false, false, "NO_REPLY")]
+    [InlineData(true, false, "Previous answer")]
+    [InlineData(false, true, "Previous answer")]
+    public async Task LatestChatReply_OnlyTheCompanionAndActivityTurnsTreatNoReplyAsSilence(
+        bool companion, bool activity, string expected)
+    {
+        var store = OpenDataStore(out _);
+        var chat = new Chat
+        {
+            IsCompanion = companion,
+            Messages =
+            [
+                new() { Role = "user", Content = "First question" },
+                new() { Role = "assistant", Content = "Previous answer" },
+                new() { Role = "user", Content = "What is the literal marker?", Activity = activity
+                    ? new() { Kind = ChatActivityKind.ChatUpdates.Id, Outcome = JobRunOutcomes.Notified } : null },
+                new() { Role = "assistant", Content = "NO_REPLY" }
+            ]
+        };
+        store.Data.Chats.Add(chat);
+        Assert.Equal(expected, (await store.ReadLatestChatReplyAsync(chat))?.Content);
+        await store.SaveChatAsync(chat);
+        CloseStores();
+
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        Assert.Equal(expected, (await reopened.ReadLatestChatReplyAsync(stored))?.Content);
+        Assert.Empty(stored.Messages);
+        await reopened.LoadChatMessagesAsync(stored);
+        Assert.Equal(expected, (await reopened.ReadLatestChatReplyAsync(stored))?.Content);
+    }
+
     [Fact]
     public async Task LatestChatReply_SkipsUnfinishedAndChildMessagesWithoutOpeningTheChat()
     {
@@ -849,7 +955,7 @@ public sealed class ChatStorageTests : IDisposable
             // What the server reads its activity from keeps each check's wake in its place, unread.
             var activity = page.Source.SliceExcept(0, page.Window.EndMessageIndex, page.Window.HiddenExchanges);
             Assert.Equal(2 + 350, activity.Count);
-            Assert.All(activity.Skip(2), wake => Assert.True(JobRunVisibility.IsQuietWake(wake)));
+            Assert.All(activity.Skip(2), wake => Assert.True(ChatRunVisibility.IsQuietWake(wake)));
 
             // Only the page holding the exchange that shows was read, not the 1,050 messages of checks.
             Assert.True(page.Source.ReadMessageCount <= 256, $"{page.Source.ReadMessageCount} stored messages were read.");
@@ -877,8 +983,77 @@ public sealed class ChatStorageTests : IDisposable
         }
     }
 
-    // A chat with olderExchanges question-and-answer exchanges, then the exchange that starts a silent watch
-    // and 350 of its quiet checks, reopened; and the latest compact and My Lumi pages of it.
+    /// <summary>
+    /// A phone reads a chat's window again with every step of the newest reply. The long exchange before it is read and
+    /// folded once, and again only when one of its own messages changed.
+    /// </summary>
+    [Fact]
+    public async Task AFinishedExchangeIsWorkedOutForPhonesOnceUntilItChanges()
+    {
+        var dataStore = OpenDataStore(out _);
+        var chat = CreateChat(dataStore, exchanges: 3, toolsPerExchange: 300);
+        await dataStore.SaveChatAsync(chat);
+        CloseStores();
+        var reopened = OpenDataStore(out _);
+        var stored = Assert.Single(reopened.Data.Chats);
+        await reopened.LoadChatMessagesAsync(stored);
+        using var finished = new RemoteFinishedTurns(reopened);
+        var cards = new RemoteWorkCards(reopened);
+
+        var whole = await ReadAsync(null);
+        Assert.Contains("answer 1", whole.Shown);
+        Assert.True(whole.MessagesRead >= 604);
+        Assert.Equal(whole.Shown, (await ReadAsync(finished)).Shown);
+        Assert.Equal((whole.Shown, 0), await ReadAsync(finished));
+
+        // The newest reply goes on.
+        stored.Messages.Add(new ChatMessage { Role = "assistant", Content = "One more thing." });
+        await reopened.SaveChatAsync(stored);
+        var later = await ReadAsync(finished);
+        Assert.Equal(0, later.MessagesRead);
+        Assert.Contains("One more thing.", later.Shown);
+        Assert.Equal((await ReadAsync(null)).Shown, later.Shown);
+
+        var answer = Assert.Single(reopened.ReadStoredMessagesByIndex(stored.Id, 603, 1));
+        reopened.AttachHistoryMessages(stored, [answer]);
+        await ChangeAnswerAsync("A better answer");
+        var changed = await ReadAsync(finished);
+        Assert.Contains("A better answer", changed.Shown);
+        Assert.Equal((await ReadAsync(null)).Shown, changed.Shown);
+
+        // Read before it changed again, so it isn't kept as it was.
+        await ChangeAnswerAsync("A worse answer");
+        Assert.Contains("A worse answer", (await ReadAsync(finished, () => ChangeAnswerAsync("The best answer"))).Shown);
+        Assert.Contains("The best answer", (await ReadAsync(finished)).Shown);
+
+        async Task ChangeAnswerAsync(string text)
+        {
+            answer.Content = text;
+            await reopened.SaveChatAsync(stored);
+        }
+
+        async Task<(string Shown, int MessagesRead)> ReadAsync(RemoteFinishedTurns? kept, Func<Task>? meanwhile = null)
+        {
+            var history = reopened.GetTranscriptWindow(stored);
+            var source = new RemoteMessageSource(
+                (start, count) => reopened.ReadStoredMessagesByIndex(stored.Id, start, count),
+                history.HistoryCount,
+                [.. stored.Messages],
+                (end, endSeq, max) => reopened.ReadStoredExchangeStartsBefore(stored.Id, end, endSeq, max));
+            using var reading = kept?.Read(stored.Id, source, "", new HashSet<string>(), null);
+            var window = RemoteProjector.SelectCompactTranscriptWindow(source, null, 48, finished: reading);
+            Assert.Equal(0, window.StartMessageIndex);
+            var messages = source.SliceExcept(0, window.EndMessageIndex, window.HiddenExchanges);
+            if (meanwhile is not null)
+                await meanwhile();
+            var transcript = RemoteProjector.BuildTranscript(
+                stored, window, new RemoteChatStatus { ChatId = stored.Id }, true, true, 0,
+                compact: true, activitySourceMessages: messages, workCards: cards, finished: reading);
+            return (JsonSerializer.Serialize(transcript, RemoteJsonContext.Default.RemoteTranscript), source.ReadMessageCount);
+        }
+    }
+
+    // A chat with olderExchanges question-and-answer exchanges, then the exchange that starts a silent watch    // and 350 of its quiet checks, reopened; and the latest compact and My Lumi pages of it.
     private async Task<List<(Lumi.Services.Remote.RemoteMessageSource Source, Lumi.Services.Remote.TranscriptMessageWindow Window)>>
         ReadLatestPhonePagesAfterSilentWatchAsync(int olderExchanges)
     {
@@ -1796,8 +1971,8 @@ public sealed class ChatStorageTests : IDisposable
     {
         var dataStore = OpenDataStore(out var store);
         var chat = CreateChat(dataStore, exchanges: 1, toolsPerExchange: 1);
-        var followUp = new ChatMessage { Role = "user", Content = "Waiting follow-up" };
-        chat.WaitingSends.Add(followUp);
+        var input = new ChatMessage { Role = "user", Content = "Waiting assignment", SenderChatId = Guid.NewGuid(), ReplyToSender = true };
+        chat.WaitingSends.Add(input);
         await dataStore.SaveChatAsync(chat);
 
         chat.Title = "Renamed while queued";
@@ -1806,15 +1981,17 @@ public sealed class ChatStorageTests : IDisposable
         await store.UpdateChatMetadataAsync([indexUpdate]);
         var stored = Assert.Single(store.LoadChats()).Chat;
         Assert.Equal(chat.Title, stored.Title);
-        Assert.Equal(followUp.Id, Assert.Single(stored.WaitingSends).Id);
+        Assert.Equal(input.Id, Assert.Single(stored.WaitingSends).Id);
 
-        chat.WaitingSends.Clear();
-        chat.Messages.Add(followUp);
+        ChatQueue.Take(chat, input);
+        chat.Messages.Add(input);
         await dataStore.SaveChatAsync(chat);
         await store.UpdateChatMetadataAsync([indexUpdate]);
 
-        Assert.Empty(Assert.Single(store.LoadChats()).Chat.WaitingSends);
-        Assert.Single(await store.ReadAllAsync(chat.Id), message => message.Id == followUp.Id);
+        stored = Assert.Single(store.LoadChats()).Chat;
+        Assert.Empty(stored.WaitingSends);
+        Assert.Equal(input.Id, stored.PendingInputId);
+        Assert.Single(await store.ReadAllAsync(chat.Id), message => message.Id == input.Id);
     }
 
     [Fact]
@@ -3223,6 +3400,7 @@ public sealed class ChatStorageTests : IDisposable
             Role = "tool",
             Content = "{\"a\":1}",
             Author = "Lumi",
+            SenderChatId = Guid.NewGuid(),
             RemoteRequestId = "r1",
             Timestamp = new DateTimeOffset(2026, 10, 20, 12, 30, 15, TimeSpan.FromHours(3)),
             ToolName = "task",

@@ -77,6 +77,12 @@ public sealed class SettingsCustomizationTests
             Assert.False(second.ChatVM.SendWithEnter);
             Assert.Contains("false -> true", await Run("reset", "SendWithEnter"));
             Assert.True(second.ChatVM.SendWithEnter);
+            // Motion stops in the chats that are open, too.
+            var heard = false;
+            second.ChatVM.PropertyChanged += (_, e) => heard |= e.PropertyName == nameof(ChatViewModel.AreAnimationsEnabled);
+            Assert.Contains("true -> false", await Run("set", "ShowAnimations", "false"));
+            Assert.True(heard);
+            Assert.False(second.ChatVM.AreAnimationsEnabled);
             Assert.Equal("fixture-model", data.Settings.PreferredModel);
             Assert.Contains("system", await Run("set", "Theme", "system"));
             Assert.True(data.Settings.FollowSystemTheme);
@@ -90,6 +96,28 @@ public sealed class SettingsCustomizationTests
             Assert.Contains("false -> true", await Run("reset", "SendWithEnter"));
             Assert.True(data.Settings.SendWithEnter);
             Assert.True(first.ChatVM.SendWithEnter);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SettingsTool_AcceptsAutoAndTheIndividualCopilotFusionTiers()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            var data = new AppData();
+            using var vm = CreateViewModel(new DataStore(data));
+            var models = CopilotModelCatalog.BuildModels(CopilotModelCatalogTests.NativeCatalog());
+            vm.UpdateModelCapabilities(models);
+            vm.UpdateAvailableModels([.. models.Select(model => model.Id)]);
+
+            var choices = await SettingsTool.RunAsync(data.Settings, [vm], "get", "PreferredModel", null);
+            Assert.Contains("auto:hydrafusion-max", choices);
+            foreach (var model in new[] { "auto:hydrafusion", "auto:hydrafusion-max", "auto" })
+            {
+                await SettingsTool.RunAsync(data.Settings, [vm], "set", "PreferredModel", model);
+                Assert.Equal(model, data.Settings.NewChatModel);
+            }
         }, CancellationToken.None);
     }
 

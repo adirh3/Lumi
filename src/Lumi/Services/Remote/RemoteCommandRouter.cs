@@ -20,7 +20,7 @@ namespace Lumi.Services.Remote;
 /// and drives the exact same commands and services the desktop UI uses, so a phone never takes a
 /// second code path that could drift from the desktop behaviour.
 /// </summary>
-internal sealed class RemoteCommandRouter
+internal sealed partial class RemoteCommandRouter
 {
     private readonly record struct ProjectSelection(bool IsSpecified, Guid? ProjectId);
     private readonly record struct AgentSelection(bool IsSpecified, LumiAgent? Agent, string? ExternalName);
@@ -70,6 +70,9 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.RenameChat => await RenameChatAsync(command),
             RemoteProtocol.Actions.PinChat => await PinChatAsync(command),
             RemoteProtocol.Actions.SetAllChatsPaused => await SetAllChatsPausedAsync(command),
+            RemoteProtocol.Actions.MarkAllChatsRead => MarkAllChatsRead(),
+            RemoteProtocol.Actions.SetChatPaused => await SetChatPausedAsync(command),
+            RemoteProtocol.Actions.CompactContext => await CompactContextAsync(command),
             RemoteProtocol.Actions.CreateSubChat => await CreateSubChatAsync(command),
             RemoteProtocol.Actions.PromoteSubChat => await PromoteSubChatAsync(command),
             RemoteProtocol.Actions.SendMessage => await SendMessageAsync(command, cancellationToken),
@@ -79,8 +82,12 @@ internal sealed class RemoteCommandRouter
             RemoteProtocol.Actions.GetQueuedMessage => GetQueuedMessage(command),
             RemoteProtocol.Actions.RemoveQueuedMessage => await RemoveQueuedMessageAsync(command, cancellationToken),
             RemoteProtocol.Actions.EditMessage => await EditMessageAsync(command, cancellationToken),
+            RemoteProtocol.Actions.RetryError => await RetryErrorAsync(command, cancellationToken),
+            RemoteProtocol.Actions.CancelPausedTask => await StopGenerationAsync(command, cancelPause: true),
             RemoteProtocol.Actions.StopGeneration => await StopGenerationAsync(command),
             RemoteProtocol.Actions.AnswerQuestion => await AnswerQuestionAsync(command),
+            RemoteProtocol.Actions.AnswerApproval => await AnswerApprovalAsync(command),
+            RemoteProtocol.Actions.GetApprovalDetails => GetApprovalDetails(command),
             RemoteProtocol.Actions.UpdateInteraction => await UpdateInteractionAsync(command, cancellationToken),
             RemoteProtocol.Actions.ConfigureChat => await ConfigureChatAsync(command),
             RemoteProtocol.Actions.SwitchModelNow => await SwitchModelNowAsync(command),
@@ -110,10 +117,12 @@ internal sealed class RemoteCommandRouter
         switch (command.Get("setting"))
         {
             case RemoteProtocol.ChatDefaults.Model:
-                if (value is null || !settings.AvailableModels.Contains(value, StringComparer.Ordinal))
+                if (value is null || !settings.AvailableDefaultModels.Contains(value, StringComparer.Ordinal))
                     return Fail(Loc.Remote_ModelUnavailable);
-                settings.PreferredModel = value;
+                settings.DefaultModel = value;
                 break;
+            case RemoteProtocol.ChatDefaults.Quality when AgentRuntimeRegistry.IsAgentModel(settings.DefaultModel):
+                return Fail(Loc.Get("AgentRuntime_Incompatible"));
             case RemoteProtocol.ChatDefaults.Quality:
                 if (command.Get("model") != settings.PreferredModel)
                     return Fail(Loc.Get("Remote_DefaultModelChanged"));
@@ -195,7 +204,8 @@ internal sealed class RemoteCommandRouter
         var model = settings.Model;
         if (command.Get("model") is { } selection)
         {
-            if (selection.Length > 0 && !_main.SettingsVM.AvailableModels.Contains(selection, StringComparer.Ordinal))
+            if (selection.Length > 0 && !_main.SettingsVM.AvailableModels.Contains(selection, StringComparer.Ordinal)
+                && !_main.ChatVM.OffersAgentModel(selection))
                 return Fail(Loc.Remote_ModelUnavailable);
             model = selection.Length == 0 ? null : selection;
         }
@@ -284,10 +294,13 @@ internal sealed class RemoteCommandRouter
     /// Finds the surface that owns a chat without disturbing another window. A chat with no registered owner is
     /// acquired into the main surface, or into one no window shows when the command keeps to the background.
     /// </summary>
-    private async Task<ChatOwner> ResolveChatOwnerAsync(Chat chat, RemoteCommand command)
+    private Task<ChatOwner> ResolveChatOwnerAsync(Chat chat, RemoteCommand command) =>
+        ResolveChatOwnerAsync(chat, command.KeepHostInBackground);
+
+    private async Task<ChatOwner> ResolveChatOwnerAsync(Chat chat, bool inBackground)
     {
         var owner = TryResolveRegisteredOwner(chat.Id);
-        if (command.KeepHostInBackground)
+        if (inBackground)
         {
             if (owner is null)
                 owner = await _main.AcquireChatSurfaceAsync(chat).ConfigureAwait(true);
@@ -332,7 +345,7 @@ internal sealed class RemoteCommandRouter
         if (!TryResolveAgentSelection(command, out var agentSelection, out var agentError))
             return Fail(agentError);
 
-        var model = command.Get("model") ?? settings.PreferredModel;
+        var model = command.Get("model") ?? settings.NewChatModel;
         model = _main.ChatVM.ResolveModelQualitySelection(
             model, command.Get("quality") ?? command.Get("reasoningEffort"));
 
@@ -347,7 +360,7 @@ internal sealed class RemoteCommandRouter
             // Reconcile against the chosen model. Copying the setting verbatim handed the SDK an
             // effort the model may not accept — with "auto" (the common default) every first
             // message from the phone failed with "Reasoning effort is not supported".
-            LastReasoningEffortUsed = _main.ChatVM.NormalizeReasoningEffortFor(model, settings.ReasoningEffort),
+            LastReasoningEffortUsed = _main.ChatVM.DefaultReasoningEffortFor(model),
             LastContextWindowTierUsed =
                 _main.ChatVM.NormalizeContextWindowTierFor(model, settings.ContextWindowTier)
         };
@@ -558,9 +571,10 @@ internal sealed class RemoteCommandRouter
         if (command.GetBool("pinned") is not { } pinned)
             return Fail(Loc.Get("Remote_ArgumentRequired", "pinned"));
 
-        if (pinned && !_main.ChatVM.AvailableModels.Contains(model, StringComparer.Ordinal))
+        var models = _main.ChatVM.NewChatModels;
+        if (pinned && !models.Contains(model, StringComparer.Ordinal))
             return Fail(Loc.Remote_ModelUnavailable);
-        var option = _main.ChatVM.CreateModelOptions(_main.ChatVM.AvailableModels)
+        var option = _main.ChatVM.CreateModelOptions(models)
             .FirstOrDefault(candidate => ((IStrataModelOption)candidate).MatchesModelId(model));
         ModelOptionCatalog.SetPinned(_dataStore.Data.Settings, option ?? new ModelOption(model), pinned);
 
@@ -715,7 +729,7 @@ internal sealed class RemoteCommandRouter
         }
         else if (command.Get("toModel") is { Length: > 0 } model)
         {
-            if (!_main.ChatVM.AvailableModels.Contains(model, StringComparer.Ordinal))
+            if (!_main.ChatVM.NewChatModels.Contains(model, StringComparer.Ordinal))
                 return Fail(Loc.Remote_ModelUnavailable);
             changed = command.Get("toQuality") is { Length: > 0 } quality
                 ? ApplyQuality(model, quality)
@@ -762,6 +776,20 @@ internal sealed class RemoteCommandRouter
         return Success(Loc.Remote_StarterNoted);
     }
 
+    private async Task<RemoteCommandResult> RetryErrorAsync(RemoteCommand command, CancellationToken cancellationToken)
+    {
+        if (ResolveExplicitChat(command) is not { } chat || IsSleepingCompanion(chat))
+            return Fail(Loc.Remote_ChatNotFound);
+        if (command.GetGuid("errorId") is not { } errorId)
+            return Fail(Loc.Get("Remote_ArgumentRequired", "errorId"), chat.Id);
+
+        using var lease = await ResolveChatOwnerAsync(chat, inBackground: true);
+        if (lease.Surface is not { } owner)
+            return Fail(Loc.Remote_ChatOpenFailed, chat.Id);
+        var error = await owner.RetryErrorAsync(chat, errorId, cancellationToken);
+        return error is null ? Success(Loc.Remote_MessageSent, chat.Id) : Fail(error, chat.Id);
+    }
+
     private async Task<RemoteCommandResult> EditMessageAsync(RemoteCommand command, CancellationToken cancellationToken)
     {
         if (ResolveExplicitChat(command) is not { } chat || IsSleepingCompanion(chat))
@@ -782,7 +810,7 @@ internal sealed class RemoteCommandRouter
             return Fail(Loc.Remote_ChatOpenFailed, chat.Id);
         var result = await owner.StartExternalMessageEditAsync(
             chat, messageId, command.Get("message")!, command.AuthenticatedDeviceId,
-            command.RequestId, cancellationToken).ConfigureAwait(true);
+            command.RequestId, cancellationToken, usesChatSettings: command.Get("settings") == "chat").ConfigureAwait(true);
         return result.Accepted
             ? Success(Loc.Remote_MessageSent, chat.Id)
             : Fail(result.Error ?? Loc.Remote_MessageStartFailed, chat.Id);
@@ -911,6 +939,8 @@ internal sealed class RemoteCommandRouter
         // My Lumi turned off keeps its conversation, but takes no new messages until it is back.
         if (IsSleepingCompanion(chat))
             return Fail(Loc.Remote_ChatNotFound, chat!.Id);
+        if (chat is not null && PicksAnotherAgent(chat, command))
+            return Fail(Loc.Get("AgentRuntime_Locked"), chat.Id);
 
         if (queue && chat is not null && command.RequestId is { Length: > 0 } queueRequestId
             && HoldsQueuedRequest(chat, queueRequestId))
@@ -1253,6 +1283,12 @@ internal sealed class RemoteCommandRouter
             .ConfigureAwait(true);
     }
 
+    private RemoteCommandResult MarkAllChatsRead()
+    {
+        _main.MarkAllChatsReadCommand.Execute(null);
+        return new RemoteCommandResult { Ok = true };
+    }
+
     private async Task<RemoteCommandResult> SetAllChatsPausedAsync(RemoteCommand command)
     {
         if (command.GetBool("paused") is not { } paused)
@@ -1262,20 +1298,31 @@ internal sealed class RemoteCommandRouter
         return error is null ? new RemoteCommandResult { Ok = true } : Fail(error);
     }
 
-    private async Task<RemoteCommandResult> StopGenerationAsync(RemoteCommand command)
+    private async Task<RemoteCommandResult> StopGenerationAsync(RemoteCommand command, bool cancelPause = false)
     {
-        if (ResolveChat(command) is not { } chat)
+        if ((cancelPause ? ResolveExplicitChat(command) : ResolveChat(command)) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
 
-        using var lease = await ResolveChatOwnerAsync(chat, command).ConfigureAwait(true);
+        var pauseId = command.GetGuid("pauseId");
+        if (cancelPause && (pauseId is null || chat.PauseId != pauseId))
+            return Fail(Loc.Get("Remote_ChatActionExpired"), chat.Id);
+
+        using var lease = await ResolveChatOwnerAsync(chat, cancelPause || command.KeepHostInBackground).ConfigureAwait(true);
         var owner = lease.Surface;
         if (owner is null || owner.CurrentChat?.Id != chat.Id)
             return Fail(Loc.Remote_ChatLiveSurfaceActivationFailed, chat.Id);
 
-        if (owner.CancelExternalSendReservation(chat.Id))
+        // A settled pause has no live work. Conversely, a newer send (even one still starting)
+        // is never what the pause bar asked to cancel.
+        if (cancelPause)
+        {
+            if (chat.PauseId != pauseId || owner.DescribeContinuation(chat).State is not
+                (RemoteContinuation.Paused or RemoteContinuation.Pausing))
+                return Fail(Loc.Get("Remote_ChatActionExpired"), chat.Id);
+        }
+        else if (owner.CancelExternalSendReservation(chat.Id) && !owner.IsChatRuntimeActive(chat.Id))
             return Success(Loc.Remote_PendingTurnStartCanceledSuccess, chat.Id);
-
-        if (!owner.IsChatBusy(chat.Id))
+        else if (!owner.IsChatBusy(chat.Id))
             return Success(Loc.Remote_ChatAlreadyStopped, chat.Id);
 
         var error = await owner.TryStopGenerationAsync().ConfigureAwait(true);
@@ -1349,7 +1396,7 @@ internal sealed class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (chat.WaitingSends.Find(message => message.Id == messageId) is not { } message)
+        if (_main.ChatVM.FindWaitingSend(chat.Id, messageId) is not { } message)
             return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
         if (!RemoteProjector.CanEditQueuedMessage(message))
             return Fail(Loc.Remote_QueuedMessageNotEditable, chat.Id);
@@ -1365,7 +1412,7 @@ internal sealed class RemoteCommandRouter
         if (command.GetGuid("messageId") is not { } messageId)
             return Fail(Loc.Get("Remote_ArgumentRequired", "messageId"), chat.Id);
 
-        if (chat.WaitingSends.Find(message => message.Id == messageId) is not { } message)
+        if (_main.ChatVM.FindWaitingSend(chat.Id, messageId) is not { } message)
             return Fail(Loc.Remote_QueuedMessageGone, chat.Id);
 
         var owner = TryResolveRegisteredOwner(chat.Id);
@@ -1476,6 +1523,8 @@ internal sealed class RemoteCommandRouter
     {
         if (ResolveChat(command) is not { } chat)
             return Fail(Loc.Remote_ChatNotFound);
+        if (PicksAnotherAgent(chat, command))
+            return Fail(Loc.Get("AgentRuntime_Locked"), chat.Id);
         if (!TryResolveProjectSelection(command, out var projectSelection, out var projectError))
             return Fail(projectError, chat.Id);
         if (!TryResolveAgentSelection(command, out var agentSelection, out var agentError))
@@ -1560,6 +1609,10 @@ internal sealed class RemoteCommandRouter
         var error = await owner.TrySwitchModelNowAsync(chat, command.Get("model"));
         return error is null ? Success(Loc.Get("ModelSwitch_SwitchNow"), chat.Id) : Fail(error, chat.Id);
     }
+
+    /// <summary>A started chat stays with the agent that runs it.</summary>
+    private static bool PicksAnotherAgent(Chat chat, RemoteCommand command)
+        => command.Get("model") is { Length: > 0 } model && !AgentRuntimeRegistry.CanSelect(chat, model);
 
     private List<string> ApplyChatConfiguration(
         ChatViewModel chatVm,

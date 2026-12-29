@@ -9,8 +9,10 @@ using Avalonia.Threading;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.Services.Acp;
 using Lumi.Services.Capabilities;
 using Lumi.Services.Remote;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Lumi.Views.Controls;
 using Microsoft.Copilot;
@@ -51,6 +53,119 @@ public sealed class CopilotAccountsIntegrationTests
         var unavailable = await Assert.ThrowsAsync<Microsoft.Copilot.RemoteRpcException>(
             () => session.Rpc.Account.SetActiveAsync("lumi-fixture-unavailable", ct));
         Assert.NotEqual(-32601, unavailable.ErrorCode); // The runtime rejected the account, not the RPC.
+    }
+
+    [Fact]
+    public async Task AgentServiceKeepsTheSelectedAccountAcrossDetachAndResume()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        await using var runtime = new AccountRuntime(startWithWorkSaved: true);
+        await runtime.StartAsync(ct);
+        await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+        IAgentService service = TestCopilot.Shared;
+        var model = CopilotAccountSelection.For("github:work", AccountRuntime.SharedModel);
+        var settings = new UserSettings { PreferredModel = model };
+        TestCopilot.Shared.SetSettingsProvider(() => settings);
+        try
+        {
+            await service.GetModelsAsync(ct);
+            string id;
+            await using (var session = await service.CreateSessionAsync(SessionConfigBuilder.Build(
+                null, model, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false), ct))
+            {
+                id = session.SessionId;
+                await session.SendAsync(new MessageOptions { Prompt = "first" }, ct);
+                await session.AbortAsync(ct);
+            }
+            Assert.Equal(1, runtime.Aborts);
+            Assert.Equal(id, Assert.Single(runtime.DestroyedSessions));
+            await using var resumed = await service.ResumeSessionAsync(id, SessionConfigBuilder.BuildForResume(
+                null, model, TestProfile.Root, null, null, null, null, null, null, null, null,
+                enableCapabilityDiscovery: false), ct);
+            await resumed.SendAsync(new MessageOptions { Prompt = "second" }, ct);
+            Assert.Equal(id, resumed.SessionId);
+            Assert.Equal(("github:work", AccountRuntime.SharedModel), runtime.Sent["first"]);
+            Assert.Equal(runtime.Sent["first"], runtime.Sent["second"]);
+        }
+        finally
+        {
+            TestCopilot.Shared.SetSettingsProvider(null);
+        }
+    }
+
+    [SkippableFact]
+    public async Task ParallelDesktopChatsStopAndReleaseOnlyTheirOwnRuntime()
+    {
+        var service = AcpPeer.Service();
+        using var ui = HeadlessTestSession.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await ui.Dispatch(async () =>
+        {
+            await using var sdk = new AccountRuntime(startWithWorkSaved: true);
+            await sdk.StartAsync(ct);
+            await using var connection = new TestCopilot.SimulatedConnection(sdk.Client);
+            var copilot = TestCopilot.Shared;
+            await copilot.GetModelCatalogAsync(ct);
+            var work = CopilotAccountSelection.For("github:work", AccountRuntime.SharedModel);
+            var cli = new AgentRuntime("local", "Local CLI", service);
+            var data = new DataStore(new AppData
+            {
+                Settings = new()
+                {
+                    PreferredModel = work, AutoSaveChats = false, NotificationsEnabled = false,
+                    AutoGenerateTitles = false, EnableMemoryAutoSave = false, SuggestFollowUps = false
+                }
+            });
+            using var catalog = new CapabilityCatalog(new LumiCapabilityProvider(data));
+            using var surfaces = new ChatSurfaceRegistry();
+            using var store = new ChatSessionStore(data, copilot, surfaces, static (vm, chat) => vm.LoadChatAsync(chat),
+                capabilityCatalog: catalog, agentRuntimes: new AgentRuntimeRegistry(copilot, cli));
+            var native = store.AcquireDraft(null);
+            var external = store.AcquireDraft(null);
+            external.SelectedModel = cli.Selection();
+            external.PromptText = "js{say('Waiting'); await sleep(60000)}js";
+            var waiting = external.SendMessageCommand.ExecuteAsync(null);
+            while (!external.Messages.Any(m => m.IsStreaming))
+                await Task.Delay(10, ct);
+            var chat = Assert.IsType<Chat>(external.CurrentChat);
+            var session = Assert.IsAssignableFrom<IAgentSession>(external.CachedSession(chat.Id));
+            Assert.Same(cli.Service, session.Service);
+            Assert.Equal(0, sdk.CreatedSessions);
+
+            native.PromptText = "native only";
+            await native.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.True(native.IsBusy);
+            Assert.True(external.IsBusy);
+            Assert.Equal(("github:work", AccountRuntime.SharedModel), sdk.Sent["native only"]);
+            await native.StopGenerationCommand.ExecuteAsync(null).WaitAsync(ct);
+            Assert.Equal(1, sdk.Aborts);
+            Assert.True(external.IsBusy);
+            Assert.Same(session, external.CachedSession(chat.Id));
+            Assert.True(session.IsConnected);
+
+            await external.StopGenerationCommand.ExecuteAsync(null).WaitAsync(ct);
+            await waiting.WaitAsync(ct);
+            external.PromptText = "js{say(state.model+':'+state.effort)}js";
+            await external.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            while (external.IsBusy || external.OwnsLiveChat(chat.Id))
+                await Task.Delay(10, ct);
+            Assert.Equal("flash:low", chat.Messages.Last().Content);
+            store.CleanupChat(chat.Id);
+            await external.AwaitPendingSessionReleaseAsync(chat.Id, ct);
+            Assert.False(session.IsConnected);
+            Assert.Equal(1, sdk.Aborts);
+            Assert.Single(sdk.Sent);
+            Assert.Equal(1, sdk.CreatedSessions);
+            Assert.Empty(sdk.DestroyedSessions);
+            var nativeChat = Assert.IsType<Chat>(native.CurrentChat);
+            Assert.Same(copilot, native.CachedSession(nativeChat.Id)?.Service);
+            store.Dispose();
+            await native.AwaitPendingSessionReleaseAsync(nativeChat.Id, ct);
+            Assert.Equal(nativeChat.CopilotSessionId, Assert.Single(sdk.DestroyedSessions));
+        }, ct);
     }
 
     [Fact]
@@ -424,15 +539,13 @@ public sealed class CopilotAccountsIntegrationTests
             store.Data.Chats.Add(chat);
             using var chatVm = new ChatViewModel(store, copilot);
             chatVm.CurrentChat = chat;
-            var sessionCache = (Dictionary<Guid, CopilotSession>)typeof(ChatViewModel)
-                .GetField("_sessionCache", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(chatVm)!;
-            sessionCache[chat.Id] = workSession;
+            TestCopilot.CacheSession(chatVm, chat.Id, workSession, copilot);
             chatVm.SelectedModel = personalModel;
             var switchMethod = typeof(ChatViewModel)
                 .GetMethod("SwitchChatModelMidSessionAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
             await (Task<bool>)switchMethod.Invoke(chatVm, [chat, personalModel, null, null, ct, false])!;
             Assert.Equal(workSession.SessionId, chat.CopilotSessionId);
-            Assert.False(sessionCache.ContainsKey(chat.Id));
+            Assert.Null(chatVm.CachedSession(chat.Id));
             var awaitRelease = typeof(CopilotService)
                 .GetMethod("AwaitPendingReleaseAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
             await (Task)awaitRelease.Invoke(copilot, [workSession.SessionId, ct])!;
@@ -597,7 +710,7 @@ public sealed class CopilotAccountsIntegrationTests
     }
 
     private static async Task WithSavedAccountChatAsync(
-        Func<ChatViewModel, Chat, AccountRuntime, string, CancellationToken, Task> exercise)
+        Func<ChatViewModel, Chat, AccountRuntime, string, CancellationToken, Task> exercise, AgentRuntime? companionAgent = null)
     {
         using var ui = HeadlessTestSession.Start();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -612,19 +725,155 @@ public sealed class CopilotAccountsIntegrationTests
             var ambient = catalog.Accounts.Single(account => !account.IsSaved);
             var personal = CopilotAccountSelection.For(ambient.Id, AccountRuntime.SharedModel);
             var work = CopilotAccountSelection.For(catalog.Accounts.Single(account => account.IsSaved).Id, AccountRuntime.SharedModel);
-            var chat = new Chat { LastModelUsed = work };
+            var chat = new Chat { LastModelUsed = work, IsCompanion = companionAgent is not null };
             var store = new DataStore(new AppData
             {
                 Chats = [chat],
                 Settings = new UserSettings { AutoSaveChats = false, AutoGenerateTitles = false, EnableMemoryAutoSave = false }
             });
+            if (companionAgent is not null)
+                store.Data.Settings.MyLumi = new() { Enabled = true, ChatId = chat.Id };
             using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
-            using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities) { CurrentChat = chat };
+            using var vm = new ChatViewModel(new VoiceInputService(), store, copilot, capabilityCatalog: capabilities,
+                agentRuntimes: companionAgent is null ? null : new AgentRuntimeRegistry(copilot, companionAgent)) { CurrentChat = chat };
             vm.ApplyModelSelection(work, null);
             Assert.True(await vm.EnsureSessionAsync(chat, ct));
             await exercise(vm, chat, runtime, personal, ct);
         }, ct);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MyLumiReplaysStoredHistoryWhenCopilotReplacesItsSession(bool external)
+    {
+        using var ui = HeadlessTestSession.Start();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        await ui.Dispatch(async () =>
+        {
+            await using var runtime = new AccountRuntime(startWithWorkSaved: true);
+            await runtime.StartAsync(ct);
+            await using var connection = new TestCopilot.SimulatedConnection(runtime.Client);
+            var copilot = TestCopilot.Shared;
+            await copilot.GetModelCatalogAsync(ct);
+            var work = CopilotAccountSelection.For("github:work", AccountRuntime.SharedModel);
+            var chat = new Chat { IsCompanion = true, LastModelUsed = work, CopilotSessionId = "lost" };
+            for (var i = 1; i <= 25; i++)
+            {
+                chat.Messages.Add(new() { Role = "user", Content = $"Question {i}." });
+                chat.Messages.Add(new() { Role = "assistant", Content = $"Answer {i}." });
+            }
+            chat.Messages.Add(new() { Role = "error", Content = "Session not found", FailureDisposition = SessionFailureDisposition.RebuildSession });
+            using var storage = new ChatStore(Path.Combine(TestProfile.Root, $"companion-{chat.Id}.db"));
+            var store = new DataStore(new AppData
+            {
+                Chats = [chat],
+                Settings = new() { PreferredModel = work, MyLumi = new() { Enabled = true, ChatId = chat.Id } }
+            }, storage);
+            await store.SaveChatAsync(chat, ct);
+            Assert.True(store.TryReleaseChatMessages(chat));
+            using var capabilities = new CapabilityCatalog(new LumiCapabilityProvider(store));
+            using var vm = new ChatViewModel(store, copilot, capabilityCatalog: capabilities);
+            await vm.LoadChatAsync(chat, ct);
+            Assert.DoesNotContain(chat.Messages, message => message.Content == "Question 1.");
+
+            if (external)
+                await vm.SendExternalMessageAsync(chat, "Continue", "Phone", ct);
+            else
+            {
+                vm.PromptText = "Continue";
+                await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            }
+
+            var prompt = Assert.Single(runtime.Sent).Key;
+            Assert.Equal(50, prompt.Split('\n').Count(line => line.StartsWith("User: ", StringComparison.Ordinal)
+                || line.StartsWith("Assistant: ", StringComparison.Ordinal)));
+            Assert.Contains("User: Question 1.", prompt);
+            Assert.Contains("Assistant: Answer 25.", prompt);
+            Assert.Contains("Latest user message:\nContinue", prompt);
+        }, ct);
+    }
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MyLumiKeepsAnAcceptedCopilotSendWhenTheNextAgentChanges(bool reopen)
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, _, ct) =>
+        {
+            if (reopen)
+                vm.RefreshCompanionProfile(chat);
+            var account = CopilotAccountSelection.AccountOf(chat.LastModelUsed);
+            await vm.SendExternalMessageAsync(chat, "First", "Phone", ct, onAccepted: () =>
+            {
+                chat.LastModelUsed = "agent:local:flash";
+                vm.ApplyCompanionModel(chat);
+            });
+            Assert.Equal((account, AccountRuntime.SharedModel), Assert.Single(runtime.Sent).Value);
+            Assert.Null(chat.AgentRuntimeId);
+            Assert.Equal("agent:local:flash", chat.LastModelUsed);
+            Assert.Equal("agent:local:flash", vm.SelectedModel);
+        }, new("local", "Local", AcpPeer.Service()));
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MyLumisQueuedPhoneMessageKeepsItsCopilotAccountWhenAnAgentReportsBack(bool returnToAgent)
+        => WithSavedAccountChatAsync(async (vm, chat, runtime, personal, ct) =>
+        {
+            var copilot = chat.LastModelUsed!;
+            void Pick(string model)
+            {
+                chat.LastModelUsed = model;
+                chat.LastReasoningEffortUsed = null;
+                vm.ApplyCompanionModel(chat);
+            }
+
+            Pick("agent:local:flash");
+            vm.PromptText = """js{await call('task',{description:'Watch',mode:'background',prompt:"js{await sleep(2000); say('Done.')}js"}); say('Started.')}js""";
+            await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+            while (vm.IsBusy || vm.RunningSessionActivities.Count != 1)
+                await Task.Delay(10, ct);
+
+            Pick(copilot);
+            await vm.SendExternalMessageAsync(chat, "For Copilot", "Phone", ct, remoteDeviceId: "phone", remoteRequestId: "one");
+            var queued = Assert.Single(chat.Messages, message => message.RemoteRequestId == "one");
+            Assert.Equal(MessageSteerState.Queued, queued.SteerDelivery);
+            var next = returnToAgent ? "agent:local:flash" : personal;
+            Pick(next);
+            while (runtime.Sent.IsEmpty && vm.OwnsLiveChat(chat.Id) && chat.Messages[^1].Role != "error")
+                await Task.Delay(10, ct);
+
+            Assert.DoesNotContain(chat.Messages, message => message.Role == "error");
+            Assert.DoesNotContain(chat.Messages, message => message.Role == "assistant" && message.Content.Contains("For Copilot"));
+            var sent = Assert.Single(runtime.Sent);
+            Assert.Contains("For Copilot", sent.Key);
+            Assert.Equal(CopilotAccountSelection.AccountOf(copilot), sent.Value.Account);
+            Assert.Equal((next, next), (vm.SelectedModel, chat.LastModelUsed));
+        }, new("local", "Local", AcpPeer.Service()));
+
+    [SkippableFact]
+    public Task MyLumiLeavesCopilotAccountSettingsBehindWhenItMovesToAnAgent()
+        => WithSavedAccountChatAsync(async (vm, chat, _, _, ct) =>
+        {
+            chat.LastModelUsed = "agent:local:flash";
+            vm.ApplyCompanionModel(chat);
+            async Task SendAsync(string prompt)
+            {
+                vm.PromptText = prompt;
+                await vm.SendMessageCommand.ExecuteAsync(null).WaitAsync(ct);
+                while (vm.IsBusy)
+                    await Task.Delay(10, ct);
+                Assert.Equal("assistant", chat.Messages.Last().Role);
+                Assert.EndsWith(prompt, chat.Messages.Last().Content.TrimEnd());
+            }
+            await SendAsync("First");
+            var session = vm.CachedSession(chat.Id);
+            Assert.Equal("local", chat.AgentRuntimeId);
+            vm.OnByokConfigurationChanged();
+            await SendAsync("Second");
+            Assert.Same(session, vm.CachedSession(chat.Id));
+        }, new("local", "Local", AcpPeer.Service()));
 
     [Theory]
     [InlineData(true)]
@@ -729,7 +978,7 @@ public sealed class CopilotAccountsIntegrationTests
                 await runtime.HistoryReadStarted.Task.WaitAsync(ct);
                 releasePick.TrySetResult();
                 await picking.WaitAsync(ct);
-                Assert.True(vm.HasLiveCopilotRuntimeForCurrentChat());
+                Assert.True(vm.HasLiveRuntimeForCurrentChat());
                 releaseHistory.TrySetResult();
                 await sending.WaitAsync(ct);
             }

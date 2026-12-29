@@ -83,7 +83,8 @@ internal static class RemoteContentVersions
         bool showToolCalls,
         string? workingDirectory,
         IReadOnlySet<string>? runningBackgroundToolCallIds,
-        RemoteChatStatus status)
+        RemoteChatStatus status,
+        bool workCards = false)
     {
         var hash = new RemoteContentHash();
         hash.Add(chat.Title);
@@ -97,6 +98,8 @@ internal static class RemoteContentVersions
             hash.Add(profile.Personality);
         }
         hash.Add(compact);
+        if (workCards)
+            hash.Add(RemoteProtocol.Capabilities.WorkCardsV1);
         hash.Add(limit);
         hash.Add(showReasoning);
         hash.Add(showToolCalls);
@@ -105,6 +108,8 @@ internal static class RemoteContentVersions
         // The compact window treats the live tail differently while the assistant works.
         hash.Add(status.IsBusy);
         hash.Add(status.IsStreaming);
+        hash.Add(status.IsPaused);
+        hash.Add(chat.LastRetriedErrorId);
         hash.Add(status.IsSessionActive);
         hash.Add(status.IsAwaitingInput);
         hash.Add(unacknowledgedTailCount);
@@ -190,6 +195,7 @@ internal static class RemoteContentVersions
         hash.Add(message.EditedAt?.UtcTicks ?? -1);
         hash.Add(message.Sources.Count);
         hash.Add(message.Attachments.Count);
+        hash.Add(message.ActiveSkills.Count);
         if (message.InteractionReceipt is { } receipt)
         {
             hash.Add(receipt.Status);

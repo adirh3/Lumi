@@ -26,7 +26,7 @@
 
   <Target Name="ValidateRenderWorker" BeforeTargets="PrepareForBuild"
           Condition="'$(LumiPwaRenderWorker)' == 'true'">
-    <Error Condition="'$(AvaloniaVersion)' != '12.2.1' Or '$(WasmEnableThreads)' != 'true'"
+    <Error Condition="'$(AvaloniaVersion)' != '12.2.2' Or '$(WasmEnableThreads)' != 'true'"
            Text="Requalify the render worker against a new Avalonia version or WebAssembly runtime." />
   </Target>
 
@@ -75,6 +75,8 @@
     </_PwaLanguage>
   </ItemGroup>
 
+  <Import Project="..\..\build\DocumentPreview.targets" />
+
   <Target Name="GenerateLocalizedPwaManifests" BeforeTargets="GeneratePwaAssetManifest"
           Outputs="$(PublishDir)wwwroot\manifest.%(_PwaLanguage.Identity).webmanifest">
     <XmlPeek XmlInputPath="..\Lumi.Mobile\Localization\ChatSessionStrings.resx"
@@ -114,7 +116,7 @@
     </PropertyGroup>
     <ItemGroup>
       <_WorkerFile Include="$(_WorkerRoot)\**\*"
-                   Exclude="$(_WorkerRoot)\service-worker*;$(_WorkerRoot)\cache-recovery*;$(_WorkerRoot)\android*;$(_WorkerRoot)\manifest.*;$(_WorkerRoot)\fonts\scripts\*;$(_WorkerRoot)\workerFrame*;$(_WorkerRoot)\html-preview*;$(_WorkerRoot)\startup.js*;$(_WorkerRoot)\render-worker-entry.json;$(_WorkerRoot)\**\*.map;$(_WorkerRoot)\**\*.map.br;$(_WorkerRoot)\**\*.gz" />
+                   Exclude="$(_WorkerRoot)\service-worker*;$(_WorkerRoot)\cache-recovery*;$(_WorkerRoot)\android*;$(_WorkerRoot)\manifest.*;$(_WorkerRoot)\fonts\scripts\*;$(_WorkerRoot)\documents\**\*;$(_WorkerRoot)\workerFrame*;$(_WorkerRoot)\html-preview*;$(_WorkerRoot)\startup.js*;$(_WorkerRoot)\render-worker-entry.json;$(_WorkerRoot)\**\*.map;$(_WorkerRoot)\**\*.map.br;$(_WorkerRoot)\**\*.gz" />
     </ItemGroup>
     <Copy SourceFiles="@(_WorkerFile)"
           DestinationFiles="@(_WorkerFile->'$(_WorkerWebRoot)\$(_WorkerPrefix)\%(RecursiveDir)%(Filename)%(Extension)')" />

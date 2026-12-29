@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { selectionText } from '../../tools/DocumentPreview/viewer.mjs';
 
 const source = readFileSync(new URL('../../src/Lumi.Mobile.Browser/wwwroot/browserHost.js', import.meta.url), 'utf8');
 
@@ -70,6 +71,41 @@ function host({ canShare = true, shareError, canPlay = () => 'maybe' } = {}) {
 const playerOf = preview => preview.children[0].children[0];
 
 const bytes = new TextEncoder().encode('<!doctype html><meta charset="utf-8"><h1>Report \u05e9\u05dc\u05d5\u05dd</h1>');
+
+test('Office quotes never label a partial selection as the whole range', () => {
+    const selection = {
+        kind: 'range', sheetName: 'Budget', selection: { areas: [{ kind: 'cells', top: 2, left: 2, bottom: 2, right: 2 }] },
+        cells: [{ address: { row: 2, col: 2 }, displayText: '120' }]
+    };
+    assert.equal(selectionText(selection), 'Budget!B2\nB2: 120');
+    assert.equal(selectionText({ ...selection, truncated: true }), null);
+    selection.cells[0].displayText = 'x'.repeat(2000); // The cell address also takes space.
+    assert.equal(selectionText(selection), null);
+    assert.equal(selectionText({ kind: 'text', pageIndexes: [0], text: 'partial', truncated: true }), null);
+});
+
+test('a failed PDF image stream is not a successful blank page and does not affect the next page', async () => {
+    const script = readFileSync(new URL('../../src/Lumi.Mobile.Browser/wwwroot/pdfPreview.js', import.meta.url), 'utf8');
+    const canvas = { toBlob: done => done(new Blob(['page'])) };
+    const context = vm.createContext({ document: { createElement: () => canvas } });
+    vm.runInContext(script.replace(/^export /gm, ''), context);
+    const port = new EventTarget();
+    const document = {
+        getPage: async number => ({
+            getViewport: () => ({ width: 300, height: 400 }),
+            render() {
+                // PDF.js may finish the render even though the worker rejected the image.
+                if (number === 1) port.dispatchEvent(new MessageEvent('message', {
+                    data: { streamId: 1, reason: new Error('Image exceeded maximum allowed size') }
+                }));
+                return { promise: Promise.resolve() };
+            },
+            cleanup() {}
+        })
+    };
+    await assert.rejects(context.drawPage({ document, port }, 0, 300), /maximum allowed size/);
+    assert.equal(new TextDecoder().decode((await context.drawPage({ document, port }, 1, 300)).bytes), 'page');
+});
 
 test('the renderer accepts one byte payload from its parent, never messages from other frames', () => {
     const shell = readFileSync(new URL('../../src/Lumi.Mobile.Browser/wwwroot/html-preview.html', import.meta.url), 'utf8');
@@ -224,22 +260,30 @@ test('closing a player silences it and releases its media and blob', () => {
     assert.deepEqual(h.revoked, [url], 'a second close does nothing');
 });
 
-test('a tap or key on the player stays with it, never pressing the app beneath, but Escape and shortcuts still reach the app', () => {
+test('the app never captures a sheet tab click or a player tap, but Escape and shortcuts still reach it', () => {
     const h = host();
-    const video = playerOf(h.context.createMediaPreview(6, bytes, 'demo.mp4'));
+    const player = playerOf(h.context.createMediaPreview(6, bytes, 'demo.mp4'));
+    const workbook = h.context.createDocumentPreview(7, bytes, 'xlsx', 'Budget.xlsx', null);
+    for (const element of [player, workbook])
+        checkPreviewInput(element);
+    h.context.destroyDocumentPreview(workbook);
+});
+
+function checkPreviewInput(element) {
     const reachesApp = (type, init = {}) => {
         let stopped = false;
         let prevented = false;
-        video[type]({
+        element[type]({
             type, ...init,
             stopPropagation() { stopped = true; },
             preventDefault() { prevented = true; }
         });
-        assert.equal(prevented, false, `the player still handles its own ${type}`);
+        assert.equal(prevented, false, `the preview still handles its own ${type}`);
         return !stopped;
     };
     for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'])
-        assert.equal(reachesApp(type, { pointerType: 'touch' }), false, type);
+        for (const pointerType of ['mouse', 'touch'])
+            assert.equal(reachesApp(type, { pointerType }), false, `${pointerType} ${type}`);
     for (const type of ['keydown', 'keyup']) {
         assert.equal(reachesApp(type, { key: ' ' }), false, `${type} Space`);
         assert.equal(reachesApp(type, { key: 'ArrowRight' }), false, `${type} ArrowRight`);
@@ -250,7 +294,7 @@ test('a tap or key on the player stays with it, never pressing the app beneath, 
     }
     assert.equal(reachesApp('keyup', { key: 'Control' }), true, 'the app sees Ctrl released, as it saw it pressed');
     assert.equal(reachesApp('keyup', { key: 'Meta' }), true);
-});
+}
 
 test('download preserves exact bytes and name', async () => {
     const h = host();

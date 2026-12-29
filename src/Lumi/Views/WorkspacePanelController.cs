@@ -2,12 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
-using Avalonia.Animation;
-using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
@@ -18,7 +15,9 @@ using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Sources;
+using Lumi.UI;
 using Lumi.ViewModels;
+using Lumi.Views.Controls;
 using StrataTheme.Controls;
 
 namespace Lumi.Views;
@@ -81,11 +80,6 @@ internal sealed class WorkspacePanelController : IDisposable
     private const double PanelMinWidth = 280;
     private const double ChatMinWidth = 220;
     private const double AutoOpenMinHostWidth = 1040;
-    private const double PanelSlideOffset = 34;
-    private const double PageSlideOffset = 14;
-    private static readonly TimeSpan PanelShowDuration = TimeSpan.FromMilliseconds(290);
-    private static readonly TimeSpan PanelHideDuration = TimeSpan.FromMilliseconds(190);
-    private static readonly TimeSpan PageDuration = TimeSpan.FromMilliseconds(200);
 
     private enum PanelLayout { Hidden, Compact, Wide }
 
@@ -97,6 +91,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private readonly Func<Guid, bool>? _canShowBrowserPanel;
     private readonly Func<Guid, bool>? _canShowDesktopPanel;
     private readonly DesktopPreviewHostState _desktopState;
+    private readonly HashSet<Guid> _closedStrategyPages;
     private readonly bool _ownsDesktopState;
     private TopLevel? _desktopTopLevel;
     private bool _isDesktopHostRegistered;
@@ -132,7 +127,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private SubagentRunView? _agentsPage;
     private DiffView? _diffView;
     private FileChangeItem? _diffItem;
-    private GitChangesView? _gitPage;
+    private GitChangeList? _gitPage;
     private GitChangesViewModel? _gitChanges;
     private GitFileChangeViewModel? _gitFile;
     private double _gitScrollOffset;
@@ -142,6 +137,7 @@ internal sealed class WorkspacePanelController : IDisposable
     private DesktopPreviewView? _desktopView;
     private EmbeddedAppView? _appView;
     private EmbeddedAppItem? _headerApp;
+    private Control? _strategyView;
 
     public WorkspacePanelController(
         Control host,
@@ -151,7 +147,9 @@ internal sealed class WorkspacePanelController : IDisposable
         Action? ensureChatVisible = null,
         Func<Guid, bool>? canShowBrowserPanel = null,
         Func<Guid, bool>? canShowDesktopPanel = null,
-        DesktopPreviewHostState? desktopState = null)
+        DesktopPreviewHostState? desktopState = null,
+        HashSet<Guid>? closedStrategyPages = null,
+        WorkspacePanelController? previous = null)
     {
         _host = host;
         _dataStore = dataStore;
@@ -162,10 +160,23 @@ internal sealed class WorkspacePanelController : IDisposable
         _canShowDesktopPanel = canShowDesktopPanel;
         _ownsDesktopState = desktopState is null;
         _desktopState = desktopState ?? new DesktopPreviewHostState(viewModel);
+        _closedStrategyPages = closedStrategyPages ?? [];
+
+        // A shared page keeps its width and scroll position within this window only.
+        if (previous is { _page: WorkspacePage.Strategy, _strategyView: { } view }
+            && viewModel.StrategyPage is { } page && ReferenceEquals(view.DataContext, page))
+        {
+            _strategyView = view;
+            _wideChatWidth = previous._wideChatWidth;
+            _widePanelWidth = previous._widePanelWidth;
+        }
 
         WireViewModel();
         SyncPageContent();
-        _ = ApplyPanelState();
+        if (_strategyView is not null)
+            ShowStrategyPage();
+        else
+            RefreshVisibility();
         _parts.Panel.AttachedToVisualTree += OnDesktopPanelAttached;
         _parts.Panel.DetachedFromVisualTree += OnDesktopPanelDetached;
         _parts.Panel.PropertyChanged += OnDesktopVisibilityChanged;
@@ -218,7 +229,7 @@ internal sealed class WorkspacePanelController : IDisposable
         _parts.PageHost.Content = null;
         _parts.PageHost.IsVisible = false;
         _parts.Overview.IsVisible = true;
-        ResetPanelVisual(_parts.Panel);
+        WorkspaceMotion.Rest(_parts.Panel);
         _parts.Panel.IsVisible = false;
         ApplyLayout(PanelLayout.Hidden);
     }
@@ -242,6 +253,26 @@ internal sealed class WorkspacePanelController : IDisposable
     public void ShowAgents()
         => Navigate(WorkspacePage.Agents, _agentsPage ??= new SubagentRunView { DataContext = _vm });
 
+    public void ShowStrategyPage()
+    {
+        if (_vm.StrategyPage is not { } page)
+            return;
+
+        _closedStrategyPages.Remove(page.Key);
+        if (!ReferenceEquals(_strategyView?.DataContext, page))
+        {
+            _strategyView = page.PageTemplate.Build(page) ?? throw new InvalidOperationException($"Cannot build '{page.Title}'.");
+            _strategyView.DataContext = page;
+        }
+        Navigate(WorkspacePage.Strategy, _strategyView!, ensureChatVisible: false);
+        // Back leads to the overview, which this chat doesn't keep open by itself.
+        _transientOpen = true;
+    }
+
+    // The width threshold decides whether to open a page, not whether a chat switch may keep it.
+    private bool RestsOnStrategy => _vm.StrategyPage is { } page && !_closedStrategyPages.Contains(page.Key)
+        && (_page == WorkspacePage.Strategy || _host.Bounds.Width >= page.AutoOpenWidth);
+
     public void ShowDiff(FileChangeItem fileChange)
     {
         _diffItem = fileChange;
@@ -258,7 +289,7 @@ internal sealed class WorkspacePanelController : IDisposable
         _gitChanges = changes;
         changes.FileActivated = OpenGitFile;
         changes.ClearSelection();
-        _gitPage = new GitChangesView { DataContext = changes };
+        _gitPage = new GitChangeList { DataContext = changes };
         _gitFile = null;
         _gitScrollOffset = 0;
         Navigate(WorkspacePage.GitChanges, _gitPage);
@@ -354,6 +385,8 @@ internal sealed class WorkspacePanelController : IDisposable
         // opened to show a page leaves the preference untouched.
         if (ResolvePreferenceVisible())
             _vm.SaveWorkspacePanelPreference(false);
+        if (_vm.StrategyPage is { } page)
+            _closedStrategyPages.Add(page.Key);
 
         HidePanel();
     }
@@ -362,7 +395,14 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         // The Browser and the Desktop light their own header buttons, so from their pages the
         // Workspace button brings the overview back rather than closing what the user is looking at.
-        if (IsOpen && _page is (WorkspacePage.Browser or WorkspacePage.Desktop))
+        var onOtherTool = IsOpen && _page is (WorkspacePage.Browser or WorkspacePage.Desktop);
+        if (_vm.StrategyPage is not null && (!IsOpen || onOtherTool))
+        {
+            ShowStrategyPage();
+            return;
+        }
+
+        if (onOtherTool)
         {
             ShowOverview();
             return;
@@ -383,7 +423,13 @@ internal sealed class WorkspacePanelController : IDisposable
     public void ClosePages() => HidePanel(preserveDesktopIntent: true);
 
     /// <summary>Re-resolves visibility after the content, the host size or the preference changed.</summary>
-    public void RefreshVisibility() => _ = ApplyPanelState();
+    public void RefreshVisibility()
+    {
+        if (_panelShown != true && _page == WorkspacePage.Overview && RestsOnStrategy)
+            ShowStrategyPage();
+        else
+            _ = ApplyPanelState();
+    }
 
     public void ShowCurrentBrowserController()
     {
@@ -552,6 +598,15 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         switch (e.PropertyName)
         {
+            case nameof(ChatViewModel.StrategyPage):
+                if (_vm.StrategyPage is null)
+                {
+                    ClosePage(WorkspacePage.Strategy);
+                    _strategyView = null;
+                }
+                else if (RestsOnStrategy)
+                    ShowStrategyPage();
+                break;
             case nameof(ChatViewModel.PlanContent) when _planMarkdown is not null:
                 _planMarkdown.Markdown = _vm.PlanContent;
                 break;
@@ -675,6 +730,9 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         switch (page)
         {
+            case WorkspacePage.Strategy when _vm.StrategyPage is not null:
+                ShowStrategyPage();
+                return true;
             case WorkspacePage.Plan when _vm.HasPlan:
                 ShowPlan();
                 return true;
@@ -715,11 +773,19 @@ internal sealed class WorkspacePanelController : IDisposable
 
     /// <summary>
     /// Drops every page and closes the panel, unless the user keeps the workspace open (then the
-    /// overview stays). A closing panel keeps its content while it slides away, then resets.
+    /// overview stays) or the chat has its own default page. A closing panel keeps its content while it
+    /// slides away, then resets.
     /// </summary>
     private void HidePanel(bool preserveDesktopIntent = false)
     {
         _transientOpen = false;
+        if (IsOpen && RestsOnStrategy)
+        {
+            ShowStrategyPage();
+            _history.Clear();
+            return;
+        }
+
         ResetToOverview(preserveDesktopIntent);
     }
 
@@ -855,6 +921,7 @@ internal sealed class WorkspacePanelController : IDisposable
     /// <summary>Mirrors the current page to the view-model and refreshes this view's header.</summary>
     private void MirrorPage()
     {
+        _parts.ChatPane.Classes.Set("strategy-open", _page == WorkspacePage.Strategy);
         _vm.WorkspacePage = _page;
         RefreshHeader();
     }
@@ -863,12 +930,13 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         var (title, subtitle) = _page switch
         {
+            WorkspacePage.Strategy => (_vm.StrategyPage?.Title, (string?)null),
             WorkspacePage.Plan => (_vm.PlanTitle, _vm.PlanProgressLabel),
             WorkspacePage.Agents => _vm.SelectedSubagentRun is { } run
                 ? (run.DisplayName, (string?)Loc.Workspace_Agents)
                 : (Loc.Workspace_Agents, _vm.SubagentRunsSummary),
             WorkspacePage.GitChanges => _gitFile is { } file
-                ? (file.FileName, (string?)GitFileSubtitle(file))
+                ? (file.FileName, _gitChanges?.SubtitleFor(file))
                 : (Loc.Workspace_GitChanges, _gitChanges?.BranchLabel),
             WorkspacePage.Diff => (_diffItem?.FileName ?? Loc.Diff_Title, _diffItem?.ActionLabel),
             WorkspacePage.Skill => (_vm.SkillPreviewTitle ?? Loc.Workspace_Skill, (string?)Loc.Workspace_Skill),
@@ -880,6 +948,7 @@ internal sealed class WorkspacePanelController : IDisposable
         };
 
         Header.Page = _page;
+        Header.StrategyPage = _page == WorkspacePage.Strategy ? _vm.StrategyPage : null;
         Header.Title = string.IsNullOrWhiteSpace(title) ? Loc.Workspace_Title : title;
         Header.Subtitle = subtitle;
         var app = _page == WorkspacePage.App ? _vm.SelectedApp : null;
@@ -928,17 +997,6 @@ internal sealed class WorkspacePanelController : IDisposable
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = markdown,
         };
-    }
-
-    /// <summary>"Git changes · 3 of 42", with the submodule when the file lives in one.</summary>
-    private string GitFileSubtitle(GitFileChangeViewModel file)
-    {
-        var subtitle = file.Change.SubmoduleName is { Length: > 0 } submodule
-            ? $"{Loc.Workspace_GitChanges} · {submodule}"
-            : Loc.Workspace_GitChanges;
-        if (_gitChanges?.PositionOf(file) is { Position: > 0, Count: > 1 } place)
-            subtitle += " · " + string.Format(Loc.Culture, Loc.Git_FilePosition, place.Position, place.Count);
-        return subtitle;
     }
 
     /// <summary>Steps from the open diff to the previous (-1) or next (+1) changed file.</summary>
@@ -1009,40 +1067,32 @@ internal sealed class WorkspacePanelController : IDisposable
         }, DispatcherPriority.Loaded);
     }
 
-    private async Task ShowFilePreviewAsync(string filePath, string? error = null)
+    private Task ShowFilePreviewAsync(string filePath)
     {
-        // HTML previews render in the browser page, where scripts and styles work.
-        if (error is null && OperatingSystem.IsWindows() && FilePreviewContent.IsHtmlFile(filePath)
-            && File.Exists(filePath) && _vm.CurrentChat is { } chat)
+        var chat = _vm.CurrentChat;
+        return FilePreviewView.PresentAsync(filePath, chat is null ? null : async () =>
         {
             var browserService = _vm.GetOrCreateBrowserService(chat.Id);
             _vm.HasUsedBrowser = true;
-            try
-            {
-                if (await ShowBrowserAsync(chat.Id))
-                    await browserService.NavigateAsync(new Uri(Path.GetFullPath(filePath)).AbsoluteUri);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-                                       or InvalidOperationException or COMException
-#if WINDOWS
-                                       or Microsoft.Web.WebView2.Core.WebView2RuntimeNotFoundException
-#endif
-                                       )
-            {
-                if (!_isDisposed && _vm.CurrentChat?.Id == chat.Id && _page == WorkspacePage.Browser)
-                {
-                    _vm.PreviewFilePath = filePath;
-                    _vm.IsFilePreviewOpen = true;
-                    // The preview replaces the browser that failed; Back must not return to it.
-                    var fallback = ShowFilePreviewAsync(filePath, ex.Message);
-                    _history.Remove(WorkspacePage.Browser);
-                    await fallback;
-                }
-            }
+            if (await ShowBrowserAsync(chat.Id))
+                await browserService.NavigateAsync(new Uri(Path.GetFullPath(filePath)).AbsoluteUri);
+        }, failure =>
+        {
+            if (failure is null)
+                return ShowFilePageAsync(filePath, null);
+            if (_isDisposed || _vm.CurrentChat?.Id != chat?.Id || _page != WorkspacePage.Browser)
+                return Task.CompletedTask;
+            _vm.PreviewFilePath = filePath;
+            _vm.IsFilePreviewOpen = true;
+            // Back must not return to the browser that failed.
+            var fallback = ShowFilePageAsync(filePath, failure);
+            _history.Remove(WorkspacePage.Browser);
+            return fallback;
+        });
+    }
 
-            return;
-        }
-
+    private async Task ShowFilePageAsync(string filePath, string? error)
+    {
         _fileView ??= new FilePreviewView();
         var alreadyShown = IsOpen && _page == WorkspacePage.FilePreview;
         _filePath = filePath;
@@ -1102,10 +1152,12 @@ internal sealed class WorkspacePanelController : IDisposable
     // ── Panel visibility & layout ────────────────────────────────────────────────────
 
     /// <summary>The overview's own visibility: the saved choice, or "auto" when unset — show it once the
-    /// chat has content and the window is wide enough to keep a comfortable reading column.</summary>
+    /// chat has content and the window is wide enough to keep a comfortable reading column.
+    /// A strategy can supply the default page instead (<see cref="RestsOnStrategy"/>).</summary>
     private bool ResolvePreferenceVisible()
-        => _dataStore.Data.Settings.WorkspacePanelOpen
-           ?? (_vm.HasWorkspaceContent && _host.Bounds.Width >= AutoOpenMinHostWidth);
+        => _vm.StrategyPage is null
+           && (_dataStore.Data.Settings.WorkspacePanelOpen
+               ?? (_vm.HasWorkspaceContent && _host.Bounds.Width >= AutoOpenMinHostWidth));
 
     private bool WantsOpen()
         => _page != WorkspacePage.Overview || _transientOpen || ResolvePreferenceVisible();
@@ -1148,7 +1200,7 @@ internal sealed class WorkspacePanelController : IDisposable
         if (firstResolve)
         {
             DisposeCancellationTokenSource(ref _panelAnimCts);
-            ResetPanelVisual(_parts.Panel);
+            WorkspaceMotion.Rest(_parts.Panel);
             _parts.Panel.IsVisible = open;
             if (!open)
             {
@@ -1173,48 +1225,19 @@ internal sealed class WorkspacePanelController : IDisposable
     {
         var panel = _parts.Panel;
         var token = ReplaceCancellationTokenSource(ref _panelAnimCts).Token;
-        panel.RenderTransform = new TranslateTransform(PanelSlideOffset, 0);
-        panel.Opacity = 0;
         panel.IsVisible = true;
-
-        try
-        {
-            await CreateSlideFade(PanelSlideOffset, 0, 0, 1, PanelShowDuration, new CubicEaseOut())
-                .RunAsync(panel, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-
-        if (token.IsCancellationRequested || _isDisposed)
-            return false;
-
-        ResetPanelVisual(panel);
-        return true;
+        return await WorkspaceMotion.EnterAsync(panel, token) && !_isDisposed;
     }
 
     private async Task<bool> SlideOutAsync()
     {
         var panel = _parts.Panel;
         var token = ReplaceCancellationTokenSource(ref _panelAnimCts).Token;
-        panel.RenderTransform = new TranslateTransform(0, 0);
-
-        try
-        {
-            await CreateSlideFade(0, PanelSlideOffset, 1, 0, PanelHideDuration, new CubicEaseIn())
-                .RunAsync(panel, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return false;
-        }
-
-        if (token.IsCancellationRequested || _isDisposed)
+        if (!await WorkspaceMotion.LeaveAsync(panel, token) || _isDisposed)
             return false;
 
         panel.IsVisible = false;
-        ResetPanelVisual(panel);
+        WorkspaceMotion.Rest(panel);
         ApplyLayout(PanelLayout.Hidden);
         SyncPageContent();
         return true;
@@ -1314,45 +1337,18 @@ internal sealed class WorkspacePanelController : IDisposable
         return hostWidth > 0 ? Math.Max(CompactMinWidth, hostWidth * 0.45) : double.PositiveInfinity;
     }
 
-    private static void ResetPanelVisual(Control panel)
-    {
-        panel.Opacity = 1;
-        panel.RenderTransform = null;
-    }
-
     private void PlayPageEntrance(Control target, bool back)
     {
         StopPageEntrance();
-        var token = ReplaceCancellationTokenSource(ref _pageAnimCts).Token;
-        var from = back ? -PageSlideOffset : PageSlideOffset;
-        target.RenderTransform = new TranslateTransform(from, 0);
-        target.Opacity = 0;
-        _ = RunPageEntranceAsync(target, from, token);
+        _ = WorkspaceMotion.EnterPageAsync(target, back, ReplaceCancellationTokenSource(ref _pageAnimCts).Token);
     }
 
     /// <summary>Cancels a running page entrance and restores both surfaces to rest.</summary>
     private void StopPageEntrance()
     {
         DisposeCancellationTokenSource(ref _pageAnimCts);
-        ResetPanelVisual(_parts.Overview);
-        ResetPanelVisual(_parts.PageHost);
-    }
-
-    private static async Task RunPageEntranceAsync(Control target, double from, CancellationToken token)
-    {
-        try
-        {
-            await CreateSlideFade(from, 0, 0, 1, PageDuration, new CubicEaseOut()).RunAsync(target, token);
-        }
-        catch (OperationCanceledException)
-        {
-            return; // whoever cancelled restores the surface
-        }
-
-        if (token.IsCancellationRequested)
-            return;
-
-        ResetPanelVisual(target);
+        WorkspaceMotion.Rest(_parts.Overview);
+        WorkspaceMotion.Rest(_parts.PageHost);
     }
 
     // ── Git diffs ────────────────────────────────────────────────────────────────────
@@ -1390,43 +1386,6 @@ internal sealed class WorkspacePanelController : IDisposable
     }
 
     // ── Motion helpers ───────────────────────────────────────────────────────────────
-
-    private static Animation CreateSlideFade(
-        double fromX,
-        double toX,
-        double fromOpacity,
-        double toOpacity,
-        TimeSpan duration,
-        Easing easing)
-    {
-        return new Animation
-        {
-            Duration = duration,
-            Easing = easing,
-            FillMode = FillMode.Forward,
-            Children =
-            {
-                new KeyFrame
-                {
-                    Cue = new Cue(0),
-                    Setters =
-                    {
-                        new Setter(Visual.OpacityProperty, fromOpacity),
-                        new Setter(TranslateTransform.XProperty, fromX),
-                    }
-                },
-                new KeyFrame
-                {
-                    Cue = new Cue(1),
-                    Setters =
-                    {
-                        new Setter(Visual.OpacityProperty, toOpacity),
-                        new Setter(TranslateTransform.XProperty, toX),
-                    }
-                },
-            }
-        };
-    }
 
     private static CancellationTokenSource ReplaceCancellationTokenSource(ref CancellationTokenSource? source)
     {

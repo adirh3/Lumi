@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Lumi.Mobile.Views;
@@ -460,8 +461,16 @@ public static class MobilePlatformServices
     /// <summary>A host that can render HTML supplies a sandboxed view of the downloaded file.</summary>
     public static Func<string, string, Control>? HtmlPreviewFactory { get; set; }
 
+    internal static Func<ViewModels.FilePreviewViewModel, DocumentPreview>? DocumentPreviewFactory { get; set; }
+
     /// <summary>A host that can play audio and video in the preview; elsewhere they open in another app.</summary>
     public static IMediaPreviewPlayer? MediaPreviewPlayer { get; set; }
+
+    /// <summary>
+    /// This computer's icon for a kind of file, by the file's name, where it has one. Null elsewhere: files then show
+    /// Lumi's own line icons.
+    /// </summary>
+    public static Func<string, IImage?>? FileIcon { get; set; }
 
     public static ITextShareService TextShare { get; set; } = new DefaultTextShareService();
 
@@ -470,6 +479,12 @@ public static class MobilePlatformServices
     /// where there is none.
     /// </summary>
     public static Action? LongPressFeedback { get; set; }
+
+    /// <summary>
+    /// Whether the phone asks its apps not to animate: Android's Remove animations or battery saver, or a browser's
+    /// reduced motion. Asked when the app starts and each time the user returns to it. Null where nothing says so.
+    /// </summary>
+    public static Func<bool>? IsMotionReduced { get; set; }
 
     /// <summary>
     /// The camera, for a photo taken straight into a message: the Android app's, or a mobile browser's in the

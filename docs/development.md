@@ -102,7 +102,7 @@ plugin configuration, resetting native history, or adding a custom recovery retr
 Official [Avalonia 12.1.4](https://github.com/AvaloniaUI/Avalonia/releases/tag/12.1.4)
 introduced both accepted text fixes: batched input-method selection notifications
 and empty bounds for zero-length text ranges. Lumi and Strata use the official
-12.2.1 packages without a custom core override, local feed mapping or runtime patch.
+12.2.2 packages without a custom core override, local feed mapping or runtime patch.
 `Avalonia.Controls.DataGrid` is released independently and remains pinned to its
 published `12.1.2` release in Lumi and Strata. The focused input and
 text-layout regression tests are retained.
@@ -177,6 +177,215 @@ update its `PackageReference` in `src/Lumi/Lumi.csproj`, then rebuild and run
 build targets fetch and SHA-256-verify the matching native runtime bundle for
 each platform automatically; no SDK is repacked and no runtime binaries are
 committed.
+
+**Agent runtimes.** A chat runs on one agent for its whole life. Copilot (with
+the user's own accounts) is the default; other agents plug in behind
+`IAgentService` and `IAgentSession`, which take and return the Copilot SDK's own
+option, event and result types.
+
+- `ChatViewModel.EnsureSessionAsync` builds **one** session configuration for
+  create and resume: system prompt, tools, skills, agents, connectors, approvals
+  and hooks. It never asks which agent will get it. An adapter delivers all of it
+  or fails to open; `AnyAgentIsGivenWhatCopilotIsGiven` holds this in place.
+- `AgentCapabilities` names only what a protocol can't do (sandbox, pause,
+  Autopilot, native rewind and so on), never a product choice.
+- `ChatSessionStore` shares an `AgentRuntimeRegistry`. A draft can change agent;
+  the first message binds the chat. Copilot keeps its model IDs and
+  `CopilotSessionId`; others use `agent:<runtime>[:<model>]` picker IDs and save
+  `AgentRuntimeId` and `AgentSessionId`.
+- My Lumi is one chat for good, so it goes along with its model
+  (`AgentRuntimeRegistry.Moves`). A message already accepted stays with its runtime,
+  even during setup. A message that waits for a change of runtime also keeps its
+  chosen account, even if another agent reports back or the user changes the next pick.
+  Its next message lets go of the old session and opens one on the other agent,
+  which gets up to 40 recent bubbles (`ReadCompanionHandoverAsync`). The handover
+  stays pending until that agent takes a message (`Chat.NeedsCompanionHandover`),
+  even if sign-in fails. Replacing a lost session on the same runtime replays the
+  stored conversation as in any other chat (`BuildSessionReplayAsync`).
+- A chat that another program starts (`lumi ask`, `lumi acp`, HTTP) runs on the default
+  agent only in a project the user shared, and only if the agent asks before it reads as
+  well (`ChatViewModel.CanServePrograms`): Claude and Gemini do. Without a project such a
+  chat has no tools but its own, and an agent's can't be taken away, so it stays on
+  `PreferredModel`.
+- Agents' models are offered wherever a new chat picks one: the composer, starters
+  and paired phones (`ChatViewModel.NewChatModels`). The phone's Chat defaults and
+  `manage_settings` use `SettingsViewModel.AvailableDefaultModels`, including the
+  individual Copilot Fusion tiers grouped in the picker, not retired picks a chat
+  remembers. The phone's model sheet asks for the agents' models
+  without requesting the launchpad (`refreshAgentModels=true` on the snapshot),
+  and updates as they arrive without clearing the search. A draft that inherits its
+  agent follows a new default; an explicit choice stays with the draft (`DraftAgentPick`).
+- An agent without a model queue uses the model and effort of the accepted message,
+  even after a saved queue is reloaded (`AcceptedTurnModel`). A later pick is for
+  the next message. Pause and Steer now follow the running session
+  (`RemoteChatStatus.RuntimeCanPause`, `RemoteQueuedMessage.CanSteerNow`), not the next pick.
+- New chats can start on an agent too (`UserSettings.DefaultAgentModel`, chosen in
+  Settings or when an agent is connected), and My Lumi follows it until it has a model of
+  its own (`MyLumiModel`). `PreferredModel` stays Copilot's or a model account's.
+- An agent is one of the user's own accounts, so **Use only your own accounts** leaves
+  it alone.
+- GitHub sign-in, quota, plugins and account settings stay on `CopilotService`.
+
+**AI features.** `AiFeatureRunner` resolves the feature's model, then the AI Features default,
+independently of the source chat. Auto keeps the existing Copilot cost policy and preferred
+model account fallback; with neither, it uses the default chat agent. A missing or unsuitable
+choice never falls through to another account. The two pickers and `IAgentService.RunHelperAsync`
+require `AgentCapabilities.HasIsolatedHelpers`: a runtime must be able to restrict an unattended
+session to the tools that feature supplies. This is not guaranteed by ACP's permission modes.
+
+Copilot and API accounts keep the SDK's lightweight sessions and warm, transient suggestion
+queries. Each ACP request gets a fresh process and empty working directory. No chat, skills,
+project instructions, sub-agents or connectors are attached. The private MCP server starts only
+for a feature that brings tools, and permission requests for anything else are denied. Claude Code
+uses an empty built-in tool list and no session persistence. Antigravity gets a temporary home
+and an agent with `tools: []`; its tool metadata and history go with the directory on disposal.
+
+`Services/Acp` runs any CLI that speaks the
+[Agent Client Protocol](https://agentclientprotocol.com). Where Copilot's
+runtime acts on the configuration itself, `AcpAgentSession` does it for the CLI:
+
+| Copilot's runtime | For an ACP agent |
+| --- | --- |
+| System prompt, selected agent with its skills, repository instructions | The CLI's own system prompt field, or ahead of the first message (`AcpSetup`). `AGENTS.md` is included only when the CLI would cut it short |
+| Lumi's tools | A private MCP server on loopback (`AcpToolServer`) |
+| Skills | The prompt lists them all and a `skill` tool loads one (`AcpSkills`): Lumi's own, and those in the folders of the project, its context folders, the user's personal ones and plugins. Copilot's bundled runtime finds the folders for every agent, signed in or not, so the first message waits for it to start |
+| Attached files | A link to each, and a PNG, JPEG or WebP picture of up to 20 MB itself as well, when the CLI takes pictures |
+| Steering | A message sent during the reply, for a CLI that supports it, through its own request for that where it has one (`_session/steering`). It counts as taken once the agent has finished what it was saying (`AcpTurn.TakeIn`), as with Copilot |
+| Connectors, including those Copilot would discover by itself | Lumi's bundled Copilot runtime opens them for every agent, in a session that is never prompted (`AcpConnectors`, `IAgentService.OpenConnectorsAsync`), so it takes no model request and needs no GitHub sign-in (only GitHub's own connector does). Sign-ins and keys stay there, and signing in, switching off, restarting and GitHub's own connector work as in a Copilot chat. One the runtime would discover by itself is opened from the runtime's own definition of it (`SessionServers`, `ConnectorSession`), because the SDK's types leave out some of that, such as the port a sign-in returns to. The CLI borrows their tools through `AcpToolServer`. It reads those only when a session opens, so a change, such as signing in, reopens it before the next message. A CLI without resume support starts fresh with the transcript. Reopening waits if it would stop a command or sub-agent. Connector apps (MCP Apps) aren't shown |
+| Sub-agents | Lumi's own `task` tool (`AcpAgentSession.Subagents`) runs each in a separate session of the same CLI, with the chat's folder, model, tools, connectors, personal configuration and approvals, and tells of it in Copilot's events, so the chat shows the same cards. One in the background leaves the chat free, and its report starts the agent's next turn. Claude's and Antigravity's native delegation tools are turned away so the chat can track and stop every run. Any other agent is told to use Lumi's |
+| Approval modes and rules | `AcpApprovals` applies the native rules, then the chat's mode decides or the usual card appears. For Lumi tools and connectors the decision happens once at the bridge, on the actual call, whether or not the CLI asks first. For the CLI's own tools Lumi relies on its permission requests. In Auto-review the CLI's own reviewer settles routine work. It can't know the chat's rules, so with a Never or Always ask rule the CLI asks instead. Where the request still doesn't tell what a call does, a chat with such rules asks a person |
+| Tool names in the transcript | Mapped to Copilot's (`AcpToolCall`, and the vendor's `ReadTool`) |
+| Model list | Read from a session that is opened for it and never prompted (`AcpAgentService.ReadModelsAsync`), so a new chat offers exactly what its session will have, with each model's efforts |
+| Commands in the background | One still running when its turn ends keeps the session alive (`KeptCommandIds`) and shows as running. The assistant can take another message, but `session.idle` waits for the commands and any turn that reports their results. Stop ends them |
+
+A CLI gives up on a tool call after a while, but a question can wait much longer.
+A Lumi or connector tool that outlasts `ToolPatience` tells the agent to go on, and
+its result follows as a message in the same turn. A process that ends by itself
+between turns is started again with the next message or report, in the same
+conversation. If the CLI has lost the session or supports neither resume nor load,
+the next message starts a new session with Lumi's own transcript. At app exit
+`AcpConnection` finishes closing the agents it started, including any still closing
+after a window went away.
+
+Claude's `Grep` and `Glob` can read a whole folder. A Never or Always ask rule for
+something inside it applies to the search too, since the CLI cannot exclude that path.
+A relative restriction can match anywhere under the starting folder. ACP applies
+Always ask changes live (`TryUpdateAskLayer`); Copilot still takes them at startup.
+If a running CLI needs stricter startup settings to honor a new file rule, Lumi stops that turn.
+
+Three things about sub-agents differ from Copilot's. An agent written to have only
+some tools isn't offered as one, because nothing keeps a CLI's own tools from it. One
+that is done takes no further messages. What it leaves running, such as a server,
+ends with it, and it is told so.
+
+Copilot's work goes on when a chat opens its session again with another project,
+agent, skill or connector. A CLI's ends with its process (`KeepsWorkOnReopen`), so
+the next message waits for the sub-agents first, with **Send now** to stop them. It
+doesn't wait for commands the agent left running, which end then.
+
+**Connecting agents.** Settings → AI & Models and the welcome tour offer Claude, Gemini,
+the rest of the public [ACP registry](https://agentclientprotocol.com) and any command of
+the user's own. `AgentConnectViewModel` leads through it, beside the model accounts of
+`EasyConnectView`.
+
+- `AgentCatalog` reads the registry and downloads an agent from its maker into
+  `agents\<id>\<version>` of Lumi's app data, checked against its published checksum
+  where there is one. An agent published for Node.js or uv runs through `npx` or `uvx`,
+  and says so when that is missing. Claude's Windows build is only in its maker's GitHub
+  releases.
+- `AcpAccount` asks the agent who is signed in and offers the ways to sign in that it
+  names, on its maker's page or in a terminal. Terminal methods append their arguments
+  and login environment to that launch only, including the manual terminal command
+  on Linux. Lumi reopens the agent to check the result, since it may have read the
+  account only when it started.
+- What is connected is saved in `UserSettings.Agents`. `AgentRuntimeRegistry` makes the
+  runtimes from that at start, and again when one is connected, updated or disconnected
+  (`Changed`). A chat whose agent is gone stays, and says how it can go on. A custom
+  agent's id comes from its resolved program path and arguments, not its display name.
+
+An agent works without any code for it, though one without a mode that asks (`default`)
+runs chats with Full access only. A profile is for one whose modes, tools or session
+settings need more than ACP says, as `ClaudeCode` and `AntigravityCli` do
+(`AgentRuntimeRegistry.Create`).
+
+**Personal configuration.** Only a chat with `EnableConfigDiscovery` and its delegated
+sessions opt in, on both create and resume. Model discovery opens a session too, so it
+and chats with discovery off call `PrepareLaunch` without personal configuration. AI features keep their own
+stricter `PrepareHelper` launch. Neither profile changes the user's files to configure a chat.
+
+**Claude** runs its maker's `claude-agent-acp`, which contains Claude Code, as it is
+published. It shares your own Claude Code's sign-in (`~\.claude`), except in an isolated
+profile. Claude loads the `user` source (personal `CLAUDE.md`, rules and preferences),
+not `project` or `local`. A personal deny rule can remove a tool. Lumi keeps the
+connection, selected persona and explicit ask rules, sets `strictMcpConfig`, and turns
+off personal hooks, inline skill shell commands and credential/header helper commands
+for the session. Organization-managed policy still applies. Claude's own tools for
+what Lumi does itself (sub-agents, skills, questions, timers, plan mode, worktrees)
+are switched off per session. On Windows its PowerShell tool is
+switched on, since Lumi's instructions are written for PowerShell there. Anthropic's
+terms ask for its own sign-in with every method it offers, an unmodified Claude Code,
+and no logos.
+
+**Gemini** runs Google's Antigravity CLI. The first send starts
+`agy acp --process-per-session` in the chat's folder, with a CLI home of its own
+(`antigravity` in Lumi's app data). The sign-in is shared with your own CLI, but its
+saved permissions, hooks, connectors and conversations aren't.
+Lumi's `config/rules.json` and `config/skills.json` point Antigravity at your
+`.gemini` instruction files, rules, skill folders and corresponding discovery
+manifests. Antigravity handles activation and reads the originals. Its
+`--include-default-customizations=false` doesn't exclude manifests, so sessions
+without discovery use a separate `plain` home. In isolated profiles `.gemini`
+and Claude's `claude` folder are under `DataStore.AppDirectory`.
+The hooks Lumi keeps in that home turn away the CLI's own sub-agents, timers and
+questions, and point the model to Lumi's `task`, `manage_jobs` and `ask_question`. A
+project's own `.agents/hooks.json` runs without asking Lumi, even before the
+chat's rules can be installed. Antigravity also adds workspace connectors to those
+passed over ACP, and even a disabled server can start during discovery.
+`CheckWorkspaceConfiguration` refuses to start it with workspace hooks or
+server definitions, including native `mcp_config.json` and
+portable Agent Plugins `mcp.json` in bundled plugins, or
+with a workspace `plugins.json` importing plugins that only the CLI can resolve.
+The home also has a folder per connector name, where the model looks up its
+tools and which each starting process writes again. So the CLI is never told of a
+connector that has no tools at the moment, or it would take them from other chats.
+Its model also notes what a call is for (`toolSummary`). The CLI would refuse that in
+a connector's call, so Lumi lends the tools with it and takes it out (`NoteArgument`).
+The CLI's default asking mode skips
+reading and the system's temporary folders, so Lumi starts it with its `strict`
+setting, except in Auto-review. It reads that only when it starts, so moving a chat
+into or out of Auto-review ends the CLI once no reply needs it (`Rest`). Sub-agents go
+on, and the next message or report opens the same conversation in a new process. A
+project that uses the sandbox can't run on it.
+
+Debug builds can test the real CLIs without an account or its quota.
+`--agents-on-copilot [model]` has a Copilot model (`gpt-6-luna` unless you name one)
+answer Claude and Gemini, through the SDK and Lumi's own sign-in, in their makers' API
+formats (`CopilotClaudeEndpoint`, `CopilotGeminiEndpoint`). It needs an isolated profile.
+The picker still shows the makers' model names, and Claude can't use its own reviewer,
+which runs on Anthropic's servers, so Auto-review asks instead. Connect them in Settings
+as usual:
+
+```powershell
+$env:LUMI_APPDATA_DIR = Join-Path $env:TEMP "lumi-agents-$([guid]::NewGuid())"
+dotnet run --project src\Lumi\Lumi.csproj -- --skip-onboarding --no-background-jobs --agents-on-copilot
+```
+
+`AcpSessionTests`, `AcpSubagentTests`, `AcpConnectorTests` and `AcpAgentTests` drive
+a scriptable local agent (`AcpPeer`, needs Node), and connectors on this computer
+that Lumi's real runtime opens and signs in to (`McpTestServer`). `AgentConnectTests`
+connects an agent from a registry of its own. Two opt-in checks use real CLIs:
+
+```powershell
+# A live conversation: instructions, skills, a connector, sub-agents, a picture, approvals, a question, a background command, steering, resume, My Lumi.
+$env:LUMI_CLAUDE_CLI = "<path to claude-agent-acp>"; $env:LUMI_CLAUDE_TEST_MODEL = "haiku"
+$env:LUMI_ANTIGRAVITY_CLI = "<path to agy>"; $env:LUMI_ANTIGRAVITY_TEST_MODEL = "gemini-4-hydrogen"
+$env:LUMI_CLAUDE_COPILOT_MODEL = $env:LUMI_ANTIGRAVITY_COPILOT_MODEL = "gpt-6-luna" # Leave out to use the subscriptions.
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter "FullyQualifiedName~ARealCliRunsAWholeConversationWithoutCopilot|FullyQualifiedName~MyLumiComesAlongToARealCli|FullyQualifiedName~ARealCliRunsLumisAiFeatures"
+
+# The full GitHub Copilot CLI as an ACP agent, offline against a loopback model.
+$env:LUMI_COPILOT_ACP_CLI = (Get-Command copilot.exe -CommandType Application).Source
+dotnet test tests\Lumi.Tests\Lumi.Tests.csproj --filter FullyQualifiedName~CopilotAcpIntegrationTests
+```
 
 Build from the repository root:
 
@@ -362,7 +571,9 @@ For code ownership and maintenance invariants, see [Embedded browser maintenance
 `live-browser-v1` is optional. On a protected connection to a Windows host, `RemoteChatStatus.HasBrowser`
 advertises an existing chat browser without creating one or sending page data. Only tapping the globe
 requests a short-lived one-use grant (`POST /lumi/browser/ticket`) with the normal device header and
-the device’s separate browser permission. The client offers the grant alongside `lumi-browser-v1`
+the device’s separate browser permission. New phone and web app pairings default to allowed when
+`RemoteProjector.OffersLiveBrowser` is true. Pairing the same device again preserves its setting;
+computer pairings never get access. The client offers the grant alongside `lumi-browser-v1`
 during the same-origin `/lumi/browser/live` WebSocket upgrade. It never puts the pairing token in a URL.
 The desktop binds the grant to its origin, pairing and chat and retains the existing owner rather than
 opening the chat. Revocation, changing networks and closing the view release the stream.
@@ -1044,18 +1255,145 @@ costs a check on unrelated transcript controls when declared globally. Keep
 overlapping rule order and theme resources intact, and check detached popups at
 their own root before moving their styles.
 
+For the same reason the shell builds a page (`EnsureInitialized`) and a sheet's
+template only when they first open. That is nearly half of the work at start, and about a
+third of the pause when a desktop window switches computers. Test a page on its own by calling
+`EnsureInitialized`, or by opening it as the shell does.
+
 Mobile connection bandwidth is a feature boundary. A foreground subscription names the surfaces
 that need live data: covered chats stop streaming, older history gets a freshness marker, and the
 unfiltered drawer gets its first page and subsequent row patches on the same connection. The
-latest transcript sends changed rows only when the phone can identify its cached rows; otherwise it
-sends a complete bounded window. Keep UI-only plan and picker details versioned, and fetch large
-disclosures (activity inputs/outputs, source excerpts, inline images) only when shown. Changes to
+latest transcript sends only what changed when the phone can say what it holds; otherwise it
+sends a complete bounded window. The phone names each finished turn, the beginning of a long newest
+one and its last rows (`RemoteTranscriptBaseline`), the PC leaves those out (`RemoteTranscriptReuse`), and
+an answer the phone can't put back together is read again whole. Keep UI-only plan and picker details
+versioned, and fetch large disclosures (what a card of Lumi's work holds, the rows it folded, source
+excerpts, inline images) only when shown. Changes to
 these paths must preserve the capability fallback for older peers. Measure compressed HTTP bytes
 and request counts on the same replay and visibility scopes, not the decoded diagnostic counters.
 
 Remote transcript windows combine paged SQLite history and the chat's live records, not the
 desktop view's message list. The latest window can show a streaming reply, but its read
 acknowledgement stops before that reply, even if a queued follow-up has already recorded it.
+
+### UI pieces shared with the desktop
+
+Each app keeps its own view models, scrolling, composer behavior and navigation. What a shared piece
+looks like lives once, in `src/Lumi.UI`, and both draw it. Generic controls belong in Strata.
+
+```mermaid
+flowchart LR
+    Builder[TranscriptBuilder] --> Desktop[Desktop items]
+    Builder --> Cards[RemoteWorkCards]
+    Cards -->|work-cards-v1| Phone[Phone items]
+    Desktop --> Contract[WorkContracts]
+    Phone --> Contract
+    Contract --> Template[Shared templates]
+```
+
+A template never fetches. It asks through its contract, as opening a card sets `IsExpanded`, and the item
+behind it gets the data with a loader it was given: the desktop builds an older exchange's steps from its
+stored messages (`TurnSummaryItem.DeferInnerItems`), and the phone reads them from the PC (`WorkSource`).
+Nor does a template ask whether it is remote: what an app can't do yet is null in its item, and the
+template leaves it out.
+
+A conversation builds many rows, on a phone too. A part few of them have, such as a message's files or an
+error's retry, goes in an `OptionalPart`, which builds it once a row has it. Hidden with `IsVisible`, it
+would be styled and bound in every row.
+
+| Piece | Contract | Drawn by |
+|---|---|---|
+| Ask Lumi: temporary side conversation, selection, composer and minimized button | `SideChatSession` | `SideChatHost` |
+| Lumi's work: thoughts, steps, groups, plans, changed files, "Worked for" | `WorkContracts` | `WorkCardTemplates`, `WorkRowTemplates` |
+| Messages: the user's with its quote, comments and chips, an answer's files and sources, errors, agents, job wakes, what asks for approval | `MessageContracts` | `MessageTemplates` |
+| My Lumi: its bubbles, row and invitation, and the stage it is met on | `CompanionContracts` | `CompanionTemplates`, `CompanionRow`, `CompanionInvite`, `CompanionStage` |
+| Chat rows and their state | `IChatRow`, `ChatStates` | `ChatRowContent`, `ChatStateMark` |
+| The list of chats: its mark, folds and motion, and what a mouse, a finger and the keys do | `IChatGroup`, `IChatListHost` | `ChatGroups`, `ChatList` |
+| What waits for the user, and what narrows that list: in cards beside it (`SidebarCard`), or in a phone's sheets | `IChatInbox`, `IChatFilter` | `InboxPanel`, `ChatFilterPanel`; `ChatFilterShelf` |
+| The header's title, context ring, running work and checkout, and the cards they open | `HeaderContracts` | `ChatTitleLabel`, `ContextRing`, `RunningWorkLabel`, `CheckoutLabel`; `ContextWindowCard`, `RunningWorkCard` |
+| The composer: its look, and what stands in and over it | `ComposerContracts` | `Styles/Composer`, `ComposerGlass`; `PauseBar`, `ApprovalsBar`, `QueuedSendsPanel`, `MessageEditBar`, `ModelSwitchBar`, `FollowUpRow`, `VoiceCards` … |
+| A new chat's launchpad | `LaunchpadContracts` | `LaunchpadWelcome`, `LaunchpadSetups`, `LaunchpadStarterCard`; a phone lays out the same capsules itself |
+| Beside a chat: the changes, an agent's run, a page's header | `GitChangesViewModel`, `IAgentRunBrief` | `GitChangeList`, `AgentRunBrief`, `Styles/WorkspaceHeader`, `WorkspaceMotion` |
+
+To change how a piece looks, edit it there; to change what Lumi's work says, groups or folds, edit
+`TranscriptBuilder`. Every app follows either. Where a card opens is the app's: a flyout on the desktop,
+a sheet on a phone. A size a finger needs different is a token that `Density.Touch.axaml` restates:
+Strata's `*.Work*` for its cards, `Styles/Sizes.axaml` for what Lumi draws itself
+(`EverySharedSizeHasATouchValueThatFollowsThePhonesFontSize`). What a finger does differently is inside the piece
+too, under the class `touch`.
+
+Share the largest part that should behave the same, not its rows with a list of each app's own around them: what
+is left outside is what the other app never gets. Moving in another piece takes three steps, each checked on its own:
+
+1. Move the desktop's template behind a contract with the desktop's property names. Its pixels stay as
+   they were, at 125% and 150% scale too, where a margin split in two rounds differently.
+2. Name the sizes a finger needs different, with the desktop's values as defaults.
+3. Have the phone's items implement the contract, then delete the phone's own drawing of it.
+
+What compiles can still differ after a move. A `TemplatedControl` clips to its bounds, which cuts a shadow
+or a ring that used to reach out; a style in a view reaches a shared control's template only when its
+selector says so; `StaticResource` in `Lumi.UI` finds what the app itself declares, not what a view adds;
+and markup in `src/Lumi` takes its words from `Loc`, while `Lumi.UI` takes them from `UIText`.
+
+Three rules hold for every piece:
+
+1. **On a phone it adapts to the phone:** touch sizes, one column, nothing that needs a pointer.
+2. **In a desktop window showing another computer it is the desktop:** the desktop's sizes, and what the PC's
+   own transcript opens by itself opens there too (`RemoteWorkCard.IsOpen`).
+3. **What travels is what the user looks at,** since a phone pays for the rest in battery and data.
+
+| What the user has | What the PC sends |
+|---|---|
+| A closed card, or a closed "Worked for" line | Its words and state, and what a card at work is doing. What it holds stays on the PC |
+| One opened | What it holds, and again only when its `DetailVersion` changed. Of an open "Worked for" line, only what folded since |
+| A jump from a quote to a folded update | If the phone hasn't read it, the row that now holds the update (`activityId` and `step` both name the message), then that fold alone |
+| A thought or a console open while Lumi is at it | What it says by then, then its text as it grows (`RemoteEventSubscription.OpenWork`) |
+| The same, closed | One refresh for its first line, then nothing until it ends |
+| A card held open though it folded | How it ended, asked for once: work often folds in the very update that ends it |
+| An agent at work | Its line, again when that says something else. Its steps, its model calls and what it writes meanwhile cost nothing (`RemoteEventHub.TellOfAgentWork`) |
+| My Lumi, with the card of a chat it started | How that chat stands, again when it stands differently. Nothing of the rest of the list |
+| A chat that waits for approval | What it asks, with the chat's status, at once. Its diff, arguments or whole command only when **Details** opens |
+
+A phone is told of a change as it happens, so the save that follows is no news to it. Only a change it wasn't told of is
+(`ChatContentChange.Revision`), such as the output a command leaves behind.
+
+A phone reads such work once, when it opens. From then on its text comes from the stream alone until the work ends: the PC
+sends a phone what it missed whenever it opens the work or comes back to it. Of a long console only the end travels. It
+goes on from what the phone has and starts over once that is twice as long as a console shows (`RemoteWorkCards.EndOf`),
+so a command costs about twice what it prints, however long it runs.
+
+**Approvals** are how a chat stands, not something said in it, so they travel in its status (`RemoteChatStatus.Approvals`)
+and no phone stores them. The PC lists what waits and what this turn got an answer to, so a card shown elsewhere folds to
+how it went. If its row moves into Earlier work, the receipt stays beside the fold until the turn ends. An answer
+(`answer_approval`) names one the card offers and gets the request back as it stands by then: the
+first answer counts, wherever it was given.
+
+`RemoteWorkCardsTests` reads the same exchange as both apps show it, closed and opened, and compares them.
+Phones from before cards get the rows they always got, and a phone with cards shows an older PC's
+rows as cards (`WorkWithoutCards`). Those phones (1.3 and earlier) know a row again by writing it out themselves, so
+a field they don't know would have them read the whole window at every refresh. Whatever a row learns to say is
+therefore cleared for them in `LumiRemoteServer.KeepToOlderRows`
+(`AnOlderPhonesRowsSayOnlyWhatItKnows`). Newer phones take the PC's name for a row as it comes.
+
+**Long replies.** A phone reads a chat's window again with every step of a reply, and a window holds whole exchanges.
+So the PC works out a finished exchange of 100 messages or more once (`RemoteFinishedTurns`) and keeps it until one
+of its messages is written. The phone lays out only the latest rows of a reply that goes on, because each costs it
+about ten milliseconds, and puts the earlier ones behind a line (`TurnRows.WithEarlierFolded`); nothing folds away
+while the user reads back. When the PC still takes longer than a second, the chat says that it is updating
+(`IsChatBehind`), as an older state must not pass for how the chat stands now.
+
+**Motion.** `NewChatMotion` says how a new chat gives way to the conversation, and both apps follow it. The
+desktop's is style rules; the phone, busy with the message at that moment, plays it on the render thread
+(`ChatDetailView.UpdateWelcome`). A shared piece moves unless `UIMotion.IsOff`, which is inherited: a desktop
+window sets it from **Show animations**, for another computer's chats too, and the phone's shell from the
+system's own setting (`MobilePlatformServices.IsMotionReduced`: Android's animations, the browser's
+`prefers-reduced-motion`). `WorkspaceMotion` is how the panel beside a chat comes and goes in a desktop
+window, and how one page there follows another; the desktop's Workspace and another computer's pane both play it.
+
+**What a header's cards read.** The chat's status carries what the pills show (`RemoteChatStatus.Running`),
+and a card reads the rest while it is open (`/lumi/chat-details`: `facts`, `context`, `running`, `checkout`).
+An agent's run is read when it opens (`/lumi/activity`): its task, what it runs on and its answer. Its own
+steps stay on its PC, and so does the index of a chat's agents.
 
 ### The phone's copy of the PC
 
@@ -1220,6 +1558,15 @@ Automatic transcript invalidations queue one catch-up read without superseding t
 same surface's in-flight response, so ongoing desktop activity cannot hold the
 phone's initial history or subsequent updates until activity stops. Explicit
 history navigation and chat switches still supersede older reads.
+Try again (`canRetryError`) names the terminal error (`retry_error`, `errorId`), never a user
+message to edit. The PC checks it again after reconnecting and acknowledges the retry when
+it takes the turn. A silent retry leaves its error in the transcript; `LastRetriedErrorId`
+keeps a late tap from restarting that turn after Stop. Cancel task names just the current
+pause (`cancel_paused_task`, `pauseId`), even when its turn is already idle. Restoring or
+re-entering a pause issues a fresh id. `chat-header-v1` and `continuation` still provide
+header details and Resume. Shared bars get `pauseId` instead of `isPaused`, so a preview
+client that used Stop for Cancel shows only Resume; a client predating the shared cards
+still gets the list flag. Neither recovery action falls back to Edit or Stop.
 `MobileMotionTests` covers these send boundaries;
 run `MobileMotionRenderTests` in its own test process for the Skia pixel checks.
 
@@ -1252,7 +1599,7 @@ selected runtime from its versioned asset directory without changing documents.
 Use its `wwwroot` as `LUMI_REMOTE_WEB_ROOT` in an isolated
 Debug desktop to exercise the shipped pairing, update and fallback paths. A
 publish without `LumiPwaWorkerRoot` only has the copy-free renderer. The bundled
-threaded renderer is pinned to .NET 11.0.0 and Avalonia 12.2.1: requalify worker
+threaded renderer is pinned to .NET 11.0.0 and Avalonia 12.2.2: requalify worker
 pool readiness and dispatcher ownership before changing either. Avalonia 12.2
 owns the UI dispatcher and the separate canvas render worker. Lumi dispatches
 document callbacks to the UI worker in the threaded build; in the ordinary build,
@@ -1319,6 +1666,27 @@ Add `-p:LumiPreview=true` to build **Lumi Preview** (`com.lumi.mobile.preview`):
 the same app under its own package, label, data and pairing, so a build under
 test installs beside the everyday Lumi app and pairs with a Debug desktop
 without replacing or reconnecting it.
+
+#### File previews
+
+The Android and web heads need Node.js 22.13+ and npm at build time. `build/DocumentPreview.targets`
+restores the locked packages in `tools/DocumentPreview` under the head's intermediate directory,
+without running install scripts. Both heads use `viewer.mjs` and the same read-only OOXML modules;
+only the web head ships PDF.js. The PWA's `documents/` assets are integrity-checked on first use,
+not precached at install or during cache repair, and are shared by the two renderers. The Office
+worker needs a real origin. Serve document modules with `Cross-Origin-Embedder-Policy: require-corp`
+so the isolated Android Chromium shell can start their workers rather than parsing PDFs on the UI
+thread. Don't put the viewer in the opaque HTML attachment sandbox or relax that
+sandbox. Android serves only the viewer assets and the one file through a WebView request handler.
+The PWA passes bytes to the packaged renderer; neither supplies a device credential or a file URL.
+`FilePreviewViewModel` owns the copy, `PdfPreviewViewModel` the visible PDF pages, and the mobile
+chat the drafts made from selections. An opened document is not sent to a model.
+
+The simulator's `--design-preview --open-file Notes.zip` exercises the outline. Use the Android
+fixture below with `Budget.xlsx`, `Trip.pptx`, `Lumi-1.0-release-notes.docx`, `Sketch.svg` or
+`Recording.wav` for native hosts. On a paired PWA, check the actual file chips, Reader and Original,
+switching sheets, quoting a cell without sending, returning through its draft comment, and a PDF
+long enough that earlier pages leave the screen.
 
 For the Android HTML preview's native lifetime check, build a standalone emulator
 APK with `-r android-x64 -p:LumiPreview=true -p:EmbedAssembliesIntoApk=true` and open
@@ -1393,6 +1761,36 @@ material, as local chats do: `Brush.Canvas` is transparent there, and the chat's
 glass (`Brush.ChatIsland`). In the shared views, paint the canvas only with `Brush.Canvas`, and fill what
 slides over something else with `Brush.Surface0`.
 
+There the shell has the desktop's shape, not a tablet's. `ShowsLikePc` gives a chat the desktop's header,
+composer, pickers, menus and launchpad, all from `Lumi.UI`. Beside the chat stands one pane, sized as the
+Workspace is, for a file, the changes, the browser, or a page with the plan or an agent's run
+(`MobileShellView.FilePreview.cs`, `ChatPageView`): what opens is set before what it replaces closes, so the
+pane never stands empty in between. A hidden chat list leaves the window's own slim rail
+(`MobileShellViewModel.ShowSidebarRail`), and hiding it on one computer hides it on the other. The shell
+keeps following the list while it is hidden, for the count on the rail (`FollowsChatList`); a phone doesn't.
+What has no counterpart yet: the Library, the Workspace's overview with its agents and sources, the transcript
+rail, and actions that need a new remote command, such as Fork, Share and Archive.
+`AnotherComputersChatLiesWhereTheWindowsOwnDoes` holds the two layouts to the same places.
+
+`RemoteChatHost` supplies the desktop file presenter to this pane. Once the file downloads,
+`FilePreviewView.PresentAsync` makes the same choice as in `WorkspacePanelController`, and the same
+`FilePreviewView` loads the content. Don't add desktop format cases to the phone. An HTML file gets
+an isolated browser and a sandboxed document; the live browser is not involved. `file-preview-v1`
+allows paired computers to request the desktop transfer budget and, on demand, up to 16 relative
+resources (4 MiB total) through `/lumi/file?…&assets=1`. The server matches references in the
+first 100,000 characters against files already shared in the chat, not a directory listing.
+For a mobile upload, only uniquely named uploads from the same message can supply resources.
+`RemoteFileAssets.IsIncomplete` tells the viewer when some are unavailable. HTML after that
+prefix still streams into the sandboxed document. The ephemeral `file-preview`
+event carries a file identity on completion of a live `announce_file` with `preview: true`, only to
+desktop windows showing that chat's latest exchange. It never rides along on replay or reconnect.
+
+Switching never shows a computer half there. The picker closes and the title names the computer at once; its
+view is built behind what the window shows, which stays until that computer's chats have come in, for 700 ms
+at most (`MainWindow.ShowComputer`, `MobileShellView.WaitForChatsAsync`), and then the two cross-fade. The chat
+and its composer rest where the window's own do, so only what they say changes
+(`AnotherComputerShowsOnceItsChatsAreThereAndTheTwoCrossFade`).
+
 **On the computer being used.** `UserSettings.DeviceDisplayName` uses the name set in Devices or
 the system's host name. It travels as `HostName` in discovery, pairing and snapshots, not as an
 address or identifier. An open session receives a rename with the settings frame.
@@ -1449,6 +1847,7 @@ src/Lumi/
 ├── Services/        — CopilotService, DataStore (JSON + SQLite chats), SystemPromptBuilder
 ├── ViewModels/      — MVVM ViewModels with CommunityToolkit.Mvvm generators
 └── Views/           — Avalonia XAML views + code-behind
+src/Lumi.UI/         — UI pieces drawn once for the desktop and the phone, web and Devices app
 ```
 
 Settings, projects, skills, agents and memories are saved in `%AppData%/Lumi/data.json`. Chats and their
@@ -1475,6 +1874,127 @@ Chat session ownership stays on the UI thread so a resume can wait for a pending
 session. Create, resume, and read-only resume await BYOK catalog preparation without blocking that
 thread. The catalog copies the account and model settings before reading credentials. Windows
 Credential Manager reads run on a worker because its native API is synchronous.
+
+### Chat strategies
+
+A strategy is a client of the chat system, not a new runtime. Put its policy, tools, state and
+templates in `src\Lumi\Features\<name>` and register its definition in `Features\BuiltInStrategies.cs`.
+The definition supplies a stable ID (also the slash command), a unique activation bit for drafts
+and queued messages, a composer option, a capability check and a cheap way to recognize its chats.
+Activation is exclusive and consumed before submission; it is not a provider run mode.
+
+`ChatSessionStore` owns one instance per strategy across windows. `ChatConfiguration` contributes
+role instructions, scoped tools, prompt formatting and context to the existing turn builders.
+Tool labels, icons and approval classification come from the trusted built-in definition, not
+model arguments. `ChatUsage` controls whether a chat counts as personal activity and whether its
+first message references its parent. An optional `ChatWorkspacePage` supplies templates, never
+shared controls: the window owns its page, scroll position and dismissal.
+
+Keep policy at the caller and enforcement at the point of use:
+
+- A user command can target an `IChatPauseTarget`. The strategy applies the existing single-chat
+  controls to each participant. Each chat owns its own pause; resuming one doesn't release
+  another. A model switch still controls just one session.
+- `ChatOrchestrationService.QueueMessageAsync` starts a ready chat or queues behind the assistant.
+  The receiver chooses how a message arrives. `ChatRuntimeState` tracks the reply's audience
+  from its opening input and confirmed steers: another chat cannot take a reply away from the user.
+- `ChatStateKey<TIndex, TValue>` names a document in `chat_state` (schema 4). Supply source-generated
+  JSON types and immutable snapshots. Only the small header is loaded at startup. Changed documents
+  follow Auto-Save, share the owning chat's SQLite transaction and are deleted with it.
+
+The isolation check for a new strategy is to build the app without its directory and registration
+line and run the normal chat tests. Don't introduce switches on strategy IDs, tool names or
+individual roles in the chat engine, database, remote projections or shared views.
+
+#### Background inbox
+
+My Lumi and chats with `ChatUsage.BackgroundInbox` receive other chats' `send`, `steer` and
+`queue` messages without interrupting the current reply. An idle chat uses its usual session.
+Otherwise `Chat.WaitingSends` holds the inputs, including their senders, until the chat can take
+them. This includes updates received while an edit reserves the chat to replace an older message.
+`ChatQueue` serves queued human messages first, then batches waiting updates with the
+same kind and non-null group key. A batch uses the recipient's model at dispatch and keeps
+all its inputs and senders on Retry. An unavailable kind stays saved without occupying the session.
+There is no inbox scheduler, separate model session or user setting.
+
+An inbox input is a `ChatActivity`, not a job. My Lumi still follows a delegated chat with one
+temporary `idle`/`error` job. `BackgroundJobService` keeps the event waiting while the chat is
+paused, busy or changing accounts, so cancelling a paused task can't discard the result and
+changing the subscription can still withdraw it. Waiting doesn't reserve the chat against a due
+reminder. A default-delivery event gets its own validated send with the source chat ID and groups
+with the surrounding inbox updates in the transcript. Run now, scheduled reminders and jobs with
+an explicit quiet policy keep their normal delivery.
+
+`ChatRunVisibility` groups consecutive updates independently of how many turns processed them,
+including across stored history and the live tail. The desktop and phone read attributed details on
+demand. Inbox turns share the quiet-job lifecycle, but settle on what reached the user rather than
+`report_outcome`. A `send_message` bubble shows immediately. A real answer, question, approval
+or error surfaces; background work ending in just `NO_REPLY` doesn't mark the conversation unread.
+Only My Lumi and activity turns interpret that marker as silence in reply previews. A quiet update
+leaves the last reply's unanswered form or choice marked as needing input. An internal
+update waits behind a reply's pending notification until session idle; a queued user follow-up
+still takes precedence and suppresses the intermediate notification. A failed send restores only
+its own unsubmitted batch for Resume. Updates still waiting outside the transcript don't change
+which user message Retry can send.
+
+#### Factory
+
+A Factory belongs to one ordinary manager chat. `FactoryStateStore` uses the worker IDs as the
+index and the plan as the body of the manager's document. A worker must be both on the team and
+a sub-chat of the manager. Messages keep the sending chat's ID, so a rename or another chat
+taking its name cannot reassign a report.
+
+Any chat created by `manage_chats` can have `instructions` (`Chat.Instructions`), included via the
+normal session system message at create and resume. The SDK's `Instructions.OrganizationText` is
+for organization guidance, not chat-specific instructions.
+`FactoryService` keeps the plan and runs the team on top of `ChatOrchestrationService`, which knows
+nothing about Factories. How to reach the goal, and when it is met, is up to the models:
+`FactoryService.Configure` supplies the appropriate `FactorySkills` role in place of the general
+`manage_chats` instructions (`SystemPromptBuilder`'s `chatOrchestration`).
+`FactoryTools.ForWorker` and `ForManager` register the operations each role can perform. Both read
+the plan (`read_factory`), save work (`save_factory_work_item`) and record decisions
+(`record_factory_decision`). Only a manager gets `set_factory_goal` and `save_factory_delivery`.
+The worker's work tool has no owner argument and its `manage_chats` only lists, checks and messages
+teammates. `FactoryService` checks membership and ownership at invocation, including after a chat
+leaves the team.
+When changing the tool schemas, also run `FactoryTests` with
+`-p:JsonSerializerIsReflectionEnabledByDefault=false` to exercise the app's JSON settings. The
+regular test host allows reflection, including in its simulated Copilot RPC.
+
+A manager can create a chat without a message, assign it work by owner, then queue its first
+message. Team pause requires `AgentCapabilities.CanPause`: `RuntimeBlockReason` checks the
+manager's strategy and a worker's model, including a first pick made in the worker's own chat.
+An unsupported `/factory` stays in the composer rather than sending the goal as ordinary chat.
+A registered worker survives a restart even before that message. A replacement can take
+over a work item without deleting the previous worker's chat.
+`FactoryState.PausedWorkers` records just the workers caught by a team pause, including
+assignments still opening a chat. Resuming one releases it from that group. Cancel checks each
+worker's current `PauseId` after opening it, so a later pause is not cancelled by an older request.
+`BuildSendPromptAdditions` appends a bounded view of the plan to each send. `DescribeForPrompt` shows
+up to eight open items (the worker's own, or everyone's for the manager), blockers and work in
+progress first, and up to five current entries, constraints before decisions before other notes.
+The counts point to `read_factory` for the rest. During a worker's turn, a manager's changes to
+the requirements, links or ownership of its in-progress work, or a cancellation, reach its next
+successful root tool result through `NextToolContext`. Changes to the same item coalesce;
+this is information, not a stop or rollback. Only the manager can reopen cancelled work, so a late
+worker completion can't undo a cancellation. Other changes wait for another message or an explicit
+read. The manager can still steer an affected worker when a decision needs its attention now.
+Workers' reports wake an idle manager immediately. While it replies they queue, never steer. It can
+inspect them with `read_factory` section `updates` without consuming them. After queued human messages,
+`ChatQueue.Take` takes the pending reports as one turn: the oldest starts it, with the others on
+`ChatActivity.AdditionalInputs`. For both reports and assignments, `Chat.PendingInputId` identifies
+the message being submitted. It is saved with the transcript and queue, so the manager can offer
+Resume before opening a worker. A failed send or a restart during preparation returns the input
+to the queue for Resume, in order. This also applies to a batch sent again with Retry or dispatched
+after Stop. Confirmed submission or explicit cancellation clears the marker; only a turn started for
+that input resumes in the session instead of resending the message. The prompt,
+history and expandable row preserve individual attribution, even after a worker leaves. `ChatRunVisibility`
+counts reports, not turns, on desktop and phone. The Workspace's Factory page is shared across the team.
+If a worker changes its work or records a decision after its last report was taken, the manager gets
+the usual end-of-turn notice unless the worker reports again. A report still waiting already covers
+that change. A wake never decides that the work is done or that a delivery is ready.
+
+### Local MCP proxy
 
 The local MCP proxy is organized by responsibility:
 

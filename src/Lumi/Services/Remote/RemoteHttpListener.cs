@@ -347,6 +347,7 @@ internal sealed class RemoteHttpListener : IDisposable
         {
             RemoteProtocol.Routes.Upload => RemoteProtocol.MaxUploadBytes,
             RemoteProtocol.Routes.PromptCompletion => RemotePromptCompletion.MaxJsonBytes,
+            RemoteProtocol.Routes.SideQuestion => SideQuestion.MaxJsonBytes,
             RemoteProtocol.Routes.Voice => RemoteVoice.MaxChunkBytes,
             _ => OrdinaryRequestBodyLimitBytes
         };

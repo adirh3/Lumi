@@ -87,8 +87,6 @@ public static class ChatSessionStrings
     };
 
     public static string ReadyWithBackgroundActivity => Get(nameof(ReadyWithBackgroundActivity));
-
-    public static string StopSession => Get(nameof(StopSession));
 }
 
 /// <summary>Reads the same resx catalog used by code, without a desktop application dependency.</summary>

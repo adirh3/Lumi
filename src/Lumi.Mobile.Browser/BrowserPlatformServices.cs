@@ -569,6 +569,9 @@ internal static partial class BrowserInterop
     [JSImport("isInstalledApp", "./pwaHost.js")]
     internal static partial bool IsInstalledApp();
 
+    [JSImport("isMotionReduced", "./pwaHost.js")]
+    internal static partial bool IsMotionReduced();
+
     [JSImport("getWebAppInstallMode", "./pwaHost.js")]
     internal static partial string GetWebAppInstallMode();
 

@@ -9,7 +9,7 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
-    public bool ShowsCopilotCreditUsage => CurrentChat is { } chat
+    public bool ShowsCopilotCreditUsage => CurrentChat is { AgentRuntimeId: null } chat
         && CopilotChatUsage.IsVisibleFor(
             chat,
             !_dataStore.Data.Settings.UseBYOKOnly
@@ -78,7 +78,7 @@ public partial class ChatViewModel
     }
 
     internal async Task RefreshChatCopilotUsageAsync(
-        Chat chat, CopilotSession session, CancellationToken cancellationToken = default, bool beforeForkWork = false)
+        Chat chat, IAgentSession session, CancellationToken cancellationToken = default, bool beforeForkWork = false)
     {
         if (chat.CopilotSessionId != session.SessionId)
             return;
@@ -93,7 +93,7 @@ public partial class ChatViewModel
         try
         {
 #pragma warning disable GHCP001, MCPSDK001 // The pinned runtime exposes session-scoped usage snapshots.
-            var result = await session.Rpc.Usage.GetMetricsAsync(timeout.Token);
+            var result = await session.GetUsageAsync(timeout.Token);
 #pragma warning restore GHCP001, MCPSDK001
             if (timeout.IsCancellationRequested || runtime.CopilotUsageReadVersion != readVersion
                 || (_runtimeStates.TryGetValue(chat.Id, out var owner) && !ReferenceEquals(owner, runtime)))

@@ -33,6 +33,8 @@ public sealed partial class ChatOrchestrationService
             throw new LocalApiException(400, "invalid_agent", "Unknown Lumi agent.");
         LocalConnector.Validate(request, agent);
         var settings = _dataStore.Data.Settings;
+        var startsOnAgent = settings.DefaultAgentModel is { } picked
+            && ChatViewModel.CanServePrograms(_sessionStore.AgentRuntimes.ForModel(picked).Capabilities, project?.Id);
         var chat = new Chat
         {
             LocalApiKeyId = key.Id,
@@ -41,9 +43,9 @@ public sealed partial class ChatOrchestrationService
             AgentId = agent?.Id,
             ApprovalMode = ApprovalMode.AskFirst,
             HasExplicitMcpServerSelection = true,
-            LastModelUsed = settings.PreferredModel,
-            LastReasoningEffortUsed = settings.ReasoningEffort,
-            LastContextWindowTierUsed = settings.ContextWindowTier
+            LastModelUsed = startsOnAgent ? settings.DefaultAgentModel : settings.PreferredModel,
+            LastReasoningEffortUsed = startsOnAgent ? null : settings.ReasoningEffort,
+            LastContextWindowTierUsed = startsOnAgent ? null : settings.ContextWindowTier
         };
         _dataStore.Data.Chats.Add(chat);
         _dataStore.MarkChatChanged(chat);

@@ -4,7 +4,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 using StrataTheme.Controls;
 
@@ -73,6 +75,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(CanSubmitInteractions))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     [NotifyPropertyChangedFor(nameof(ShowNewChatWorktree))]
+    [NotifyPropertyChangedFor(nameof(CanAskLumi))]
     private Guid _chatId;
     [ObservableProperty] private string _title = "";
     [ObservableProperty]
@@ -84,6 +87,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
     [NotifyPropertyChangedFor(nameof(CanSubmitInteractions))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
+    [NotifyPropertyChangedFor(nameof(QueuedSendActionLabel), nameof(QueuedSendActionHelp))]
     private bool _isBusy;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasBackgroundActivity))]
@@ -101,6 +105,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
     [NotifyPropertyChangedFor(nameof(CanSubmitInteractions))]
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
+    [NotifyPropertyChangedFor(nameof(CanAskLumi))]
     private bool _isLoading;
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(QueueSendCommand))]
@@ -118,7 +123,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [ObservableProperty] private string? _transcriptErrorText;
     [ObservableProperty] private long _contextCurrentTokens;
     [ObservableProperty] private long _contextTokenLimit;
-    [ObservableProperty] private string? _planContent;
     [ObservableProperty] private int _windowStartMessageIndex;
     [ObservableProperty] private int _windowEndMessageIndex;
     [ObservableProperty] private int _totalRawMessageCount;
@@ -129,189 +133,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(ShowFollowUpSuggestions))]
     private bool _isLatestWindow = true;
     [ObservableProperty] private bool _hasNewerActivity;
-
-    /// <summary>Plan sheet visibility. Chat-level state, opened from the top bar.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
-    private bool _isPlanOpen;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
-    private bool _isActivitySheetOpen;
-
-    [ObservableProperty] private ActivitySummaryItemViewModel? _selectedActivity;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
-    private bool _isSourcesSheetOpen;
-
-    /// <summary>
-    /// With room for two panes, the plan, sources and activity open as a panel beside the chat rather
-    /// than a sheet over it, so the conversation stays readable and the composer usable.
-    /// </summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet), nameof(HasSidePanelOpen))]
-    private bool _useSidePanels;
-
-    /// <summary>A supporting panel is open beside the chat.</summary>
-    public bool HasSidePanelOpen => UseSidePanels && (IsPlanOpen || IsSourcesSheetOpen || IsActivitySheetOpen);
-
-    // Beside the chat there is room for one supporting panel, as on the desktop: opening one
-    // replaces the other, so it never lands hidden underneath. A file preview is one of them too.
-    partial void OnIsPlanOpenChanged(bool value)
-    {
-        if (!value || !UseSidePanels)
-            return;
-        IsSourcesSheetOpen = false;
-        IsActivitySheetOpen = false;
-        CloseFilePreview();
-    }
-
-    partial void OnIsSourcesSheetOpenChanged(bool value)
-    {
-        if (!value || !UseSidePanels)
-            return;
-        IsPlanOpen = false;
-        IsActivitySheetOpen = false;
-        CloseFilePreview();
-    }
-
-    partial void OnIsActivitySheetOpenChanged(bool value)
-    {
-        if (!value || !UseSidePanels)
-            return;
-        IsPlanOpen = false;
-        IsSourcesSheetOpen = false;
-        CloseFilePreview();
-    }
-
-    [ObservableProperty] private AssistantItemViewModel? _selectedSourceAnswer;
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasOpenSheet))]
-    private bool _isJobWakeSheetOpen;
-
-    [ObservableProperty] private JobWakeItemViewModel? _selectedJobWake;
-
-    private void OpenJobWake(JobWakeItemViewModel wake)
-    {
-        SelectedJobWake = wake;
-        IsJobWakeSheetOpen = true;
-    }
-
-    public bool HasPlan => !string.IsNullOrWhiteSpace(PlanContent);
-
-    partial void OnPlanContentChanged(string? value)
-    {
-        OnPropertyChanged(nameof(HasPlan));
-
-        // A plan that disappears must not leave an empty sheet hanging over the conversation.
-        if (!HasPlan)
-            IsPlanOpen = false;
-    }
-
-    private async Task OpenActivityAsync(ActivitySummaryItemViewModel activity)
-    {
-        SelectedActivity = activity;
-        IsActivitySheetOpen = true;
-        var includeTechnicalDetails = activity.IsTechnicalDetailsVisible;
-        if (activity.IsLoadingDetails
-            || (activity.DetailsLoaded && (!includeTechnicalDetails || !activity.TechnicalDetailsDeferred)))
-            return;
-
-        if (_sink is not IRemoteActivityDetailSink detailsSink)
-        {
-            activity.DetailsError = Strings.Get("ActivityDetailsUnavailable");
-            return;
-        }
-
-        var chatId = ChatId;
-        var activityId = activity.ActivityId;
-        var activation = Volatile.Read(ref _surfaceActivationGeneration);
-        var detailsVersion = activity.DetailsVersion;
-        var retry = false;
-        activity.IsLoadingDetails = true;
-        try
-        {
-            var details = await detailsSink.GetActivityDetailsAsync(chatId, activityId, includeTechnicalDetails);
-            if (ChatId != chatId
-                || activation != Volatile.Read(ref _surfaceActivationGeneration)
-                || !string.Equals(activity.ActivityId, activityId, StringComparison.Ordinal))
-            {
-                return;
-            }
-            if (activity.DetailsVersion != detailsVersion)
-            {
-                retry = true;
-                return;
-            }
-
-            if (details is null)
-            {
-                activity.DetailsError = Strings.Get("ActivityDetailsFailed");
-                return;
-            }
-
-            activity.ApplyDetails(details);
-        }
-        catch (Exception ex)
-        {
-            activity.DetailsError = Strings.Get("ActivityDetailsFailedReason", ex.Message);
-        }
-        finally
-        {
-            activity.IsLoadingDetails = false;
-            if ((retry || (!includeTechnicalDetails && activity.TechnicalDetailsDeferred
-                            && activity.IsTechnicalDetailsVisible))
-                && IsActivitySheetOpen
-                && ReferenceEquals(SelectedActivity, activity))
-            {
-                _ = OpenActivityAsync(activity);
-            }
-        }
-    }
-
-    private void OpenSources(AssistantItemViewModel answer)
-    {
-        if (!answer.HasSources)
-            return;
-
-        SelectedSourceAnswer = answer;
-        IsSourcesSheetOpen = true;
-        LoadSelectedSourceDetails(answer);
-    }
-
-    private void LoadSelectedSourceDetails(AssistantItemViewModel answer)
-    {
-        if (_sink is MobileShellViewModel shell && Guid.TryParseExact(answer.Id, "N", out var messageId))
-            _ = LoadSourcesAsync(shell, ChatId, messageId, answer);
-    }
-
-    private async Task LoadSourcesAsync(
-        MobileShellViewModel shell, Guid chatId, Guid messageId, AssistantItemViewModel answer)
-    {
-        while (IsSourcesSheetOpen && ReferenceEquals(SelectedSourceAnswer, answer)
-               && answer.TryBeginSourceDetails(out var version))
-        {
-            try
-            {
-                var details = await shell.GetSourcesAsync(chatId, messageId, answer.Lifetime);
-                if (!answer.Lifetime.IsCancellationRequested && details is not null)
-                    answer.ApplySourceDetails(version, details);
-            }
-            catch (OperationCanceledException)
-            {
-                return; // The chat or connection changed while the source details were loading.
-            }
-            finally
-            {
-                answer.EndSourceDetails();
-            }
-
-            if (version == answer.SourceDetailsVersion)
-                return;
-        }
-    }
 
     // ── Composer configuration. Setting any of these configures the chat on the PC. ──
     [ObservableProperty] private string? _model;
@@ -404,6 +225,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         || HasPendingOperation
         || HasPendingConfiguration
         || HasPendingReplay
+        || _approvals.Exists(static approval => approval.HasNote)
         || Turns.SelectMany(turn => turn.Items).OfType<QuestionItemViewModel>()
             .Any(question => question.HasAnswerDraft && question.IsPending)
         || _drafts.Any(draft => !IsCurrentSurface(draft.Key) && draft.Value.HasWorkOutsideWebResume);
@@ -538,6 +360,46 @@ public sealed partial class MobileChatViewModel : ObservableObject
     }
 
     /// <summary>
+    /// Hands one file to <paramref name="attach"/>, which uploads it, unless it is over the upload limit.
+    ///
+    /// <para>Size is checked BEFORE reading. The upload encodes as base64, so a file costs roughly 2.4x
+    /// its size in managed memory before it ever leaves the phone — reading a video first and validating
+    /// afterwards is how you turn "too big" into an OutOfMemoryException that no catch block can usefully
+    /// recover from.</para>
+    /// </summary>
+    internal async Task AttachBoundedAsync(
+        string fileName,
+        long size,
+        Func<Task<Stream>> openRead,
+        Func<string, ReadOnlyMemory<byte>, Task> attach,
+        Action<string>? reportTooLarge = null)
+    {
+        reportTooLarge ??= message => ErrorText = message;
+        if (size > RemoteProtocol.MaxUploadBytes)
+        {
+            reportTooLarge(MobileAttachmentReader.FileTooLargeMessage(fileName, size));
+            return;
+        }
+
+        await using var stream = await openRead();
+        var read = await MobileAttachmentReader.ReadBoundedAsync(
+            stream,
+            checked((int)RemoteProtocol.MaxUploadBytes));
+        using var buffer = read.Buffer;
+        if (read.IsTooLarge)
+        {
+            reportTooLarge(MobileAttachmentReader.FileTooLargeMessage(fileName, size: null));
+            return;
+        }
+
+        // GetBuffer avoids a second full-size copy that ToArray would make.
+        await attach(
+            fileName,
+            buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
+    }
+
+
+    /// <summary>
     /// Uploads a picked file and stages it for the next message.
     ///
     /// <para>Never throws. Its callers are <c>async void</c> event handlers, and the upload
@@ -553,11 +415,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         long hostGeneration,
         ChatSurfaceIdentity surface)
     {
-        _attachmentUploads.Add((hostGeneration, surface));
-        _uploadsInFlight++;
-        // Progress shows on the draft on screen; a taken photo can be bound for one that is not.
-        if (IsCurrentSurface(surface))
-            IsUploading = true;
+        BeginUpload(hostGeneration, surface);
         try
         {
             var result = await _sink.UploadAsync(fileName, content);
@@ -586,12 +444,26 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         finally
         {
-            _attachmentUploads.Remove((hostGeneration, surface));
-            if (IsCurrentHost(hostGeneration) && IsCurrentSurface(surface))
-                IsUploading = HasAttachmentUpload;
-            _uploadsInFlight--;
-            OnPropertyChanged(nameof(HasUnsentWork));
+            EndUpload(hostGeneration, surface);
         }
+    }
+
+    private void BeginUpload(long hostGeneration, ChatSurfaceIdentity surface)
+    {
+        _attachmentUploads.Add((hostGeneration, surface));
+        _uploadsInFlight++;
+        // Progress shows on the draft on screen; a file can be bound for one that is not.
+        if (IsCurrentHost(hostGeneration) && IsCurrentSurface(ResolveSurface(surface)))
+            IsUploading = true;
+    }
+
+    private void EndUpload(long hostGeneration, ChatSurfaceIdentity surface)
+    {
+        _attachmentUploads.Remove((hostGeneration, surface));
+        if (IsCurrentHost(hostGeneration) && IsCurrentSurface(ResolveSurface(surface)))
+            IsUploading = HasAttachmentUpload;
+        _uploadsInFlight--;
+        OnPropertyChanged(nameof(HasUnsentWork));
     }
 
     /// <summary>The draft and PC on screen when Take photo was tapped, until the photo is staged or dropped.</summary>
@@ -649,6 +521,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _sink = sink;
         _now = now;
         _post = post ?? (static action => action());
+        Header = new ChatHeaderViewModel(this, sink as IRemoteChatDetailsSink);
+        Header.RunningListClosing += () => IsRunningSheetOpen = false;
 
         // The composer adds a picked skill / MCP straight into these collections, so watching them
         // is the only way to learn about a "+" menu selection. Adds made by ApplyStatus are ignored
@@ -718,15 +592,18 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 return;
             NotifySendCommandsCanExecuteChanged();
             OnPropertyChanged(nameof(AwaitsPc));
+            OnPropertyChanged(nameof(CanAskLumi));
             OnPropertyChanged(nameof(CanSubmitInteractions));
             OnPropertyChanged(nameof(CanEditSelectedMessage));
             OnPropertyChanged(nameof(CanReactToSelectedMessage));
             OnPropertyChanged(nameof(CanAnswerRequests));
             OnPropertyChanged(nameof(CanNavigateTranscript));
+            RefreshMessageActions();
+            RefreshApprovalActions();
             if (value)
                 return;
             // Pictures the phone didn't have when it showed the chat can be read now.
-            foreach (var answer in Turns.SelectMany(turn => turn.Items).OfType<AssistantItemViewModel>())
+            foreach (var answer in Turns.SelectMany(turn => turn.AllItems).OfType<AssistantItemViewModel>())
                 answer.StartInlineImagesIfNeeded();
         }
     }
@@ -745,13 +622,16 @@ public sealed partial class MobileChatViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _isConnected, value))
+            {
                 OnPropertyChanged(nameof(CanNavigateTranscript));
+                OnPropertyChanged(nameof(CanAskLumi));
+            }
         }
     }
 
     /// <summary>The chat isn't on this phone and the PC can't be reached; it opens as soon as the PC can.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(AwaitsPc))]
+    [NotifyPropertyChangedFor(nameof(IsEmpty), nameof(AwaitsPc), nameof(CanAskLumi))]
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
     private bool _isWaitingForPc;
 
@@ -765,7 +645,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>The app has started and its PC hasn't answered yet: a new chat, with nothing to confirm, waits too.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(AwaitsPc))]
+    [NotifyPropertyChangedFor(nameof(AwaitsPc), nameof(CanAskLumi))]
     [NotifyCanExecuteChangedFor(nameof(SendCommand), nameof(QueueSendCommand), nameof(StopAndSendCommand))]
     private bool _isBeforeFirstConnection;
 
@@ -805,10 +685,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public ObservableCollection<string> Suggestions { get; } = [];
 
     private bool _showFollowUpSuggestions = true;
-    public bool ShowFollowUpSuggestions =>
+    private bool HasFollowUps =>
         _showFollowUpSuggestions && HasChat && Suggestions.Count > 0 && !IsWorking && !IsLoading && IsLatestWindow && !IsAwaitingInput
-        && PromptText.Length == 0 && !HasAttachments && !IsUploading
         && !HasPendingSend;
+
+    /// <summary>On a phone they make room for what is being written.</summary>
+    public bool ShowFollowUpSuggestions => HasFollowUps && PromptText.Length == 0 && !HasAttachments && !IsUploading;
 
     /// <summary>The three static starters shown when the desktop has nothing more specific.</summary>
     private static ChatStarter[] DefaultStarters =>
@@ -958,7 +840,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     public bool HasChat => ChatId != Guid.Empty;
 
-    public bool HasBackgroundActivity => IsSessionActive && !IsBusy && !IsStreaming;
+    public bool HasBackgroundActivity => IsSessionActive && !IsBusy && !IsStreaming && !IsPaused;
 
     // Comments say something without words, as on the desktop.
     private bool HasSendDraft => !string.IsNullOrWhiteSpace(PromptText) || HasAttachments || HasPendingComments;
@@ -1193,25 +1075,39 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>Why the last pin did not reach the PC, shown in the model sheet until it is next used.</summary>
     [ObservableProperty] private string? _modelPinError;
 
+    private bool _isListingModels;
     private long _modelCatalogRevision;
-    private (long Revision, string? SelectedModel, bool CanPin, string Language) _lastBuiltModelRowsKey = (-1, null, false, "");
+    private (long Revision, string? SelectedModel, bool CanPin, string Language, bool IsStarted) _lastBuiltModelRowsKey = (-1, null, false, "", false);
 
     private void RefreshPickerOptions()
     {
         SyncOptions(QualityOptions, QualityLevels, Quality, EffortDisplay);
         SyncOptions(ContextTierOptions, ContextWindowTiers, ContextWindowTier, ContextDisplay);
 
-        var nextKey = (Revision: _modelCatalogRevision, SelectedModel: Model, CanPin: CanPinModels, Language: Strings.Language);
+        var isStarted = !HasConfirmedEmptyHistory;
+        var nextKey = (Revision: _modelCatalogRevision, SelectedModel: Model, CanPin: CanPinModels, Language: Strings.Language, IsStarted: isStarted);
         if (_lastBuiltModelRowsKey == nextKey && (ModelRows.Count > 0 || AvailableModels.Count == 0))
             return;
 
         _lastBuiltModelRowsKey = nextKey;
         var sections = StrataModelPicker.GetModelSections(
             OrderPinnedFirst(AvailableModels
-                .Where(model => FindModelRow(model) is not { } row || row.Model == model).ToArray())
+                .Where(model => FindModelRow(model) is not { } row || row.Model == model)
+                // A started chat stays with the agent that runs it.
+                .Where(model => !isStarted || AgentOf(model) == AgentOf(Model)).ToArray())
                 .Select(CreateModelRow).ToList(), Strings.Get("PinnedModels"));
         var rows = sections.SelectMany(section => section.Models).Cast<ModelPickerOption>().ToList();
-        SyncRows(ModelOptions, rows);
+        // Handed models while it shows none, the composer's picker takes the first. That fills a gap in the view and is
+        // not the user's choice: taken for one, a new chat would start on whichever model the PC lists first.
+        _isListingModels = true;
+        try
+        {
+            SyncRows(ModelOptions, rows);
+        }
+        finally
+        {
+            _isListingModels = false;
+        }
         for (var i = 0; i < sections.Count; i++)
         {
             if (i >= ModelGroups.Count)
@@ -1286,7 +1182,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return null;
 
         return FindModelRow(model)?.DisplayName
-            ?? (_modelDisplayNames.TryGetValue(model, out var display) ? display : model);
+            ?? (_modelDisplayNames.TryGetValue(model, out var display) ? display
+                // What stands before a model names its account. A model of the user's own is known by a token alone.
+                : model.StartsWith("byok:", StringComparison.Ordinal) ? model
+                : ModelNames.FromId(model[(model.LastIndexOf(':') + 1)..]));
     }
 
     /// <summary>
@@ -1307,6 +1206,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// <summary>A picker row's name, as the model sheet shows it.</summary>
     internal string PickerModelName(string model)
         => _modelRows.TryGetValue(model, out var row) && row.DisplayName is { Length: > 0 } name ? name : DisplayModel(model) ?? model;
+
+    /// <summary>The agent an agent's model runs on, where a list of models doesn't head it; empty for the PC's own accounts.</summary>
+    internal string PickerModelAgent(string model) => AgentOf(model) is null ? "" : FindModelRow(model)?.ProviderName ?? "";
 
     /// <summary>Whether a picker row is the one <paramref name="model"/> selects: Copilot Fusion's for any of its tiers.</summary>
     internal bool IsPickerModel(string row, string? model)
@@ -1515,6 +1417,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     internal static string ContextDisplay(string tier) => tier switch
     {
         "Default" => Strings.Get("ContextDefault"),
+        "Long" => Strings.Get("ContextWindow_Long"),
         "Long context" => Strings.Get("ContextLong"),
         _ => tier
     };
@@ -1574,24 +1477,23 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     /// <summary>Whether any modal sheet currently covers the conversation. A side panel does not.</summary>
     public bool HasOpenSheet =>
-        IsMessageActionsOpen ||
+        (IsMessageActionsOpen && !IsComposerEditing) ||
         IsCommentEditorOpen ||
         IsCommentsSheetOpen ||
         IsInteractivePickerOpen ||
-        IsGitChangesOpen ||
-        IsJobWakeSheetOpen ||
-        (!UseSidePanels && (IsSourcesSheetOpen || IsActivitySheetOpen || IsPlanOpen)) ||
+        (!UseSidePanels && (IsAgentSheetOpen || IsPlanSheetOpen)) ||
         IsRunSettingsSheetOpen ||
         IsCompanionCardOpen ||
         IsModelSheetOpen ||
         IsContextSheetOpen ||
+        IsRunningSheetOpen ||
         IsEffortSheetOpen ||
         IsAddSheetOpen ||
         IsContextPickerOpen ||
-        IsVoiceSheetOpen;
+        IsVoiceSheetShown;
 
     /// <summary>
-    /// Closes the visually topmost chat sheet. Plan, sources and activity come after the pickers:
+    /// Closes the visually topmost chat sheet. The plan and an agent's work come after the pickers:
     /// beside the chat they are panels that a picker can open over.
     /// </summary>
     internal bool DismissTopmostSheet()
@@ -1606,7 +1508,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsCommentsSheetOpen = false;
             return true;
         }
-        if (IsMessageActionsOpen)
+        if (IsMessageActionsOpen && !IsComposerEditing)
         {
             CloseMessageActions();
             return true;
@@ -1635,21 +1537,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
-        if (IsJobWakeSheetOpen)
-        {
-            IsJobWakeSheetOpen = false;
-            return true;
-        }
-
-        if (IsGitChangesOpen)
-        {
-            if (IsGitFileOpen)
-                BackFromGitFile();
-            else
-                CloseGitChanges();
-            return true;
-        }
-
         if (IsEffortSheetOpen)
         {
             IsEffortSheetOpen = false;
@@ -1659,6 +1546,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (IsContextSheetOpen)
         {
             IsContextSheetOpen = false;
+            return true;
+        }
+
+        if (IsRunningSheetOpen)
+        {
+            IsRunningSheetOpen = false;
             return true;
         }
 
@@ -1680,15 +1573,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
-        if (IsSourcesSheetOpen)
+        if (IsAgentOpen)
         {
-            IsSourcesSheetOpen = false;
-            return true;
-        }
-
-        if (IsActivitySheetOpen)
-        {
-            IsActivitySheetOpen = false;
+            IsAgentOpen = false;
             return true;
         }
 
@@ -1698,6 +1585,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return true;
         }
 
+        if (GitReview is { } review)
+        {
+            review.Back();
+            return true;
+        }
         if (LiveBrowser?.DismissOverlay() == true)
             return true;
         if (HasPreview)
@@ -1711,30 +1603,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     // ── Context window ───────────────────────────────────────────────────────────────────────
 
-    /// <summary>Fraction of the context window in use, 0-1. Zero when the limit is unknown.</summary>
-    public double ContextFraction => ContextTokenLimit > 0
-        ? Math.Clamp((double)ContextCurrentTokens / ContextTokenLimit, 0, 1)
-        : 0;
-
-    public int ContextPercent => (int)Math.Round(ContextFraction * 100);
-
-    public bool HasContextUsage => ContextTokenLimit > 0;
-
-    /// <summary>
-    /// The meter earns its slot in a phone header only once the window is worth watching. Showing
-    /// "3%" on a fresh chat is noise; the number becomes actionable as the conversation fills up.
-    /// </summary>
-    public bool ShowContextMeter => HasContextUsage && ContextFraction >= 0.35;
-
-    public string ContextUsageText => HasContextUsage ? $"{ContextPercent}%" : "";
-
-    /// <summary>"18.2K / 128K tokens" — the detail behind the meter.</summary>
-    public string ContextDetailText => HasContextUsage
-        ? Strings.Get("ContextTokens", FormatTokens(ContextCurrentTokens), FormatTokens(ContextTokenLimit))
-        : "";
+    public bool HasContextUsage => ContextCurrentTokens > 0 && ContextTokenLimit > 0;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsCopilotUsage), nameof(CopilotCreditsDisplay), nameof(CopilotUsageDetail))]
+    [NotifyPropertyChangedFor(nameof(ShowsCopilotUsage), nameof(CopilotCreditsDisplay), nameof(CopilotUsageDetail), nameof(CanOpenContext))]
     private RemoteCopilotUsage? _copilotUsage;
 
     public bool ShowsCopilotUsage => CopilotUsage is not null;
@@ -1750,28 +1622,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
         _ => Strings.Get("CopilotUsageUnavailable"),
     };
 
-    /// <summary>
-    /// Pressure buckets driving the meter colour: normal below 60%, warn to 85%, critical above.
-    /// Exposed as booleans so the view can toggle a style class directly, with no converter.
-    /// </summary>
-    public bool IsContextWarn => ContextFraction is >= 0.60 and < 0.85;
-
-    public bool IsContextCritical => ContextFraction >= 0.85;
-
-    private static string FormatTokens(long tokens) => tokens switch
-    {
-        >= 1_000_000 => $"{tokens / 1_000_000d:0.#}M",
-        >= 1_000 => $"{tokens / 1_000d:0.#}K",
-        _ => tokens.ToString()
-    };
-
     partial void OnChatIdChanged(Guid value)
     {
         HasBrowser = false;
         CloseLiveBrowser();
-        IsJobWakeSheetOpen = false;
-        SelectedJobWake = null;
-        ResetGitChanges();
+        CloseGitChanges();
         // A preview belongs to its chat. A blank chat adopting the ID the PC gave it is the same surface.
         if (FilePreview is { } preview && preview.ChatId != value)
             ReplaceFilePreview(null);
@@ -1787,6 +1642,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         if (!_restoringDraftState)
             ClearPendingRetryIfPayloadChanged();
+        if (!(IsVoiceSheetOpen && IsVoiceDownloading))
+            PutVoiceCardAway();
     }
 
     partial void OnTranscriptErrorTextChanged(string? value)
@@ -1803,6 +1660,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(IsInitialLoading));
         OnPropertyChanged(nameof(CanChooseWorktree));
         OnPropertyChanged(nameof(CanNavigateTranscript));
+        RefreshMessageActions();
     }
 
     partial void OnHasNewerActivityChanged(bool value) =>
@@ -1817,7 +1675,11 @@ public sealed partial class MobileChatViewModel : ObservableObject
     partial void OnTotalRawMessageCountChanged(int value) =>
         OnPropertyChanged(nameof(WindowSummary));
 
-    partial void OnIsBusyChanged(bool value) => RaiseWorkingChanged();
+    partial void OnIsBusyChanged(bool value)
+    {
+        RaiseWorkingChanged();
+        RefreshMessageActions();
+    }
 
     partial void OnIsStreamingChanged(bool value) => RaiseWorkingChanged();
 
@@ -1843,14 +1705,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
     private void RaiseContextChanged()
     {
-        OnPropertyChanged(nameof(ContextFraction));
-        OnPropertyChanged(nameof(ContextPercent));
+        OnPropertyChanged(nameof(HasContextWindowTiers));
         OnPropertyChanged(nameof(HasContextUsage));
-        OnPropertyChanged(nameof(ShowContextMeter));
-        OnPropertyChanged(nameof(ContextUsageText));
-        OnPropertyChanged(nameof(ContextDetailText));
-        OnPropertyChanged(nameof(IsContextWarn));
-        OnPropertyChanged(nameof(IsContextCritical));
+        OnPropertyChanged(nameof(ContextRowText));
+        OnPropertyChanged(nameof(CanOpenContext));
     }
 
     // ── Selection setters: each pushes exactly the one field the user changed ──
@@ -1877,6 +1735,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 _pendingConfiguration.RemoveScalar("quality");
         }
         PushConfiguration("model", value);
+        if (AgentOf(value) is not null && !_applyingServerState && !_restoringDraftState)
+            ApplyUserRunOptions([]);
         RefreshPickerOptions();
     }
 
@@ -1900,6 +1760,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     {
         PushConfiguration("contextWindowTier", value);
         OnPropertyChanged(nameof(ContextWindowLabel));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(RunSettingsSummary));
     }
 
@@ -1941,6 +1802,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
             return;
         }
 
+        // A new chat's changes are its project's.
+        if (!HasChat)
+            CloseGitChanges();
         ResetWorktreeChoiceForProjectChange();
         RefreshWorktreeChoice();
         PushIdentityConfiguration("projectId", newValue ?? "", "project");
@@ -2336,6 +2200,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (_pendingConfiguration.TryGetScalar("runOptions", out _) || _pendingRetry?.RestoresRunOptions == true)
             SyncRunOptions(GetDraftRunOptions(_pendingConfiguration, _pendingRetry));
 
+        ShowNewChatConnectors();
         foreach (var skill in _pendingConfiguration.AddSkills)
             AddPendingChip(SkillChips, AvailableSkills, skill, "✦");
         foreach (var mcp in _pendingConfiguration.AddMcps)
@@ -2344,6 +2209,28 @@ public sealed partial class MobileChatViewModel : ObservableObject
             RemoveChipByName(SkillChips, skill);
         foreach (var mcp in _pendingConfiguration.RemoveMcps)
             RemoveChipByName(McpChips, mcp);
+    }
+
+    /// <summary>
+    /// The PC starts a chat with every connector it has on, so a new one shows them, less those the user took out.
+    /// </summary>
+    private void ShowNewChatConnectors()
+    {
+        if (ChatId != Guid.Empty)
+            return;
+        var wasApplyingServerState = _applyingServerState;
+        _applyingServerState = true;
+        try
+        {
+            SyncChips(McpChips,
+                WithPendingChips([.. AvailableMcps.Select(static mcp => mcp.Name)],
+                    _pendingConfiguration.AddMcps, _pendingConfiguration.RemoveMcps),
+                AvailableMcps, "⚙");
+        }
+        finally
+        {
+            _applyingServerState = wasApplyingServerState;
+        }
     }
 
     private static void AddPendingChip(
@@ -2510,6 +2397,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 _pendingConfiguration.RemoveApplied(pending);
                 // A transcript fetched during the write may still carry the old configuration.
                 Interlocked.Increment(ref _statusVersion);
+                if (pending.TryGetScalar("projectId", out _) || pending.TryGetScalar("project", out _))
+                    Header.FollowCheckout();
                 return;
             }
 
@@ -2529,9 +2418,10 @@ public sealed partial class MobileChatViewModel : ObservableObject
     public void Reset(Guid chatId, string title, string? model = null, bool isLoading = false,
         bool restoreBlankDraft = false)
     {
+        IsReadBack = false;
         StatusDetailsVersion = null;
         ResetMessageActions();
-        ResetGitChanges();
+        CloseGitChanges();
         HasBrowser = false;
         CloseLiveBrowser();
         ReplaceFilePreview(null);
@@ -2583,24 +2473,23 @@ public sealed partial class MobileChatViewModel : ObservableObject
             CopilotUsage = null;
             StatusText = null;
             ModelSwitch = RemoteModelSwitchState.None;
-            ModelSwitchText = null;
+            ModelSwitchNoticeText = null;
             ModelSwitchError = null;
             HasUnreadMessages = null;
             PlanContent = null;
             IsPlanOpen = false;
+            IsPaused = false;
+            _pauseId = null;
+            (Continuation, ContinuationDetail) = (RemoteContinuation.None, null);
             IsRunSettingsSheetOpen = false;
             IsModelSheetOpen = false;
             IsContextSheetOpen = false;
+            IsRunningSheetOpen = false;
             IsEffortSheetOpen = false;
             IsAddSheetOpen = false;
             IsContextPickerOpen = false;
             ContextOptions.Clear();
-            IsActivitySheetOpen = false;
-            SelectedActivity = null;
-            IsSourcesSheetOpen = false;
-            SelectedSourceAnswer = null;
-            IsJobWakeSheetOpen = false;
-            SelectedJobWake = null;
+            ResetAgent();
             ResetVisibleActivityProgress();
             Model = model ?? (chatId == Guid.Empty ? _preferredModel : null);
             Quality = null;
@@ -2614,9 +2503,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
             IsSessionActive = false;
             IsBusy = false;
             IsStreaming = false;
+            RuntimeCanPause = null;
             SupportsQueuedSends = false;
             QueuedMessages.Clear();
             SyncQueuedMessages(null);
+            ResetApprovals();
+            Header.Reset();
             IsUploading = HasAttachmentUpload;
             _revision = -1;
             _transcriptVersion = null;
@@ -2647,7 +2539,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(CanChooseWorktree));
         OnPropertyChanged(nameof(ShowThinking));
         OnPropertyChanged(nameof(HasQualityLevels));
-        OnPropertyChanged(nameof(HasContextWindowTiers));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(HasModelSettings));
         OnPropertyChanged(nameof(SupportsRunOptions));
         OnPropertyChanged(nameof(CanUseResearch));
@@ -2698,6 +2590,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 ? draft.HasUnsentWork
                 : draft.Configuration.TryGetScalar("runOptions", out var options) && options.Length > 0);
     }
+
+    /// <summary>The user has scrolled back from the end of the chat.</summary>
+    internal bool IsReadBack { get; set; }
 
     public void ApplyTranscript(RemoteTranscript transcript, long? statusVersionAtRequest = null,
         long? copilotUsageVersionAtRequest = null) =>
@@ -2809,12 +2704,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
             : null;
         var keepPendingEchoInPlace = pendingEcho is not null
                                      && Turns.IndexOf(pendingEcho) == transcript.Turns.Count;
-        var selectedActivityId = IsActivitySheetOpen ? SelectedActivity?.ActivityId : null;
-        var technicalDetailsWereVisible =
-            SelectedActivity?.IsTechnicalDetailsVisible == true;
-        var selectedSourceAnswerId =
-            IsSourcesSheetOpen ? SelectedSourceAnswer?.Id : null;
-        var selectedJobWakeId = IsJobWakeSheetOpen ? SelectedJobWake?.Id : null;
         if (pendingEcho is not null && !keepPendingEchoInPlace)
             Turns.Remove(pendingEcho);
         else if (pendingEcho is null)
@@ -2872,19 +2761,16 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
             if (i < Turns.Count && Turns[i].Id == incoming.Id)
             {
-                Turns[i].Apply(incoming);
+                Turns[i].Apply(incoming, IsReadBack);
                 continue;
             }
 
             var created = new TranscriptTurnViewModel(
                 incoming.Id,
-                OpenActivityAsync,
-                OpenSources,
+                Work,
+                Messages,
                 resolveInlineImages,
                 releaseInlineImages,
-                OpenJobWake,
-                DisplayModel,
-                OpenMessageActions,
                 _companionContext);
             created.Apply(incoming);
 
@@ -2913,57 +2799,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (pendingEcho is not null && !keepPendingEchoInPlace)
             Turns.Add(pendingEcho);
 
-        if (selectedActivityId is { Length: > 0 })
-        {
-            var reconciledActivity = Turns
-                .SelectMany(turn => turn.Items)
-                .OfType<ActivitySummaryItemViewModel>()
-                .FirstOrDefault(activity => string.Equals(
-                    activity.ActivityId,
-                    selectedActivityId,
-                    StringComparison.Ordinal));
-            if (reconciledActivity is null)
-            {
-                IsActivitySheetOpen = false;
-                SelectedActivity = null;
-            }
-            else
-            {
-                if (!ReferenceEquals(SelectedActivity, reconciledActivity))
-                {
-                    reconciledActivity.IsTechnicalDetailsVisible =
-                        technicalDetailsWereVisible;
-                    SelectedActivity = reconciledActivity;
-                }
-
-                if (!reconciledActivity.DetailsLoaded
-                    && !reconciledActivity.IsLoadingDetails)
-                {
-                    _ = OpenActivityAsync(reconciledActivity);
-                }
-            }
-        }
-        if (selectedSourceAnswerId is { Length: > 0 })
-        {
-            var reconciledAnswer = Turns
-                .SelectMany(turn => turn.Items)
-                .OfType<AssistantItemViewModel>()
-                .FirstOrDefault(answer => string.Equals(
-                    answer.Id,
-                    selectedSourceAnswerId,
-                    StringComparison.Ordinal));
-            if (reconciledAnswer is null || !reconciledAnswer.HasSources)
-            {
-                IsSourcesSheetOpen = false;
-                SelectedSourceAnswer = null;
-            }
-            else
-            {
-                SelectedSourceAnswer = reconciledAnswer;
-                LoadSelectedSourceDetails(reconciledAnswer);
-            }
-        }
-
         if (previousItemIds is not null)
         {
             foreach (var item in Turns.SelectMany(turn => turn.DisplayItems))
@@ -2976,20 +2811,20 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         _hasAuthoritativeTranscript = !preview;
+        RefreshOpenWork();
+        FollowOpenAgent();
+        Header.NotifyLiveActivity();
+        if (IsComposerEditing)
+            MarkEditedTurns();
+        RefreshMessageActions();
         RefreshCompanionBubbles();
         // A local projection supplies rows and their conditional version only. Never
         // replay its status, reconcile a send or change the user's pending configuration.
         if (preview)
         {
+            PlacePlan();
             OnPropertyChanged(nameof(IsEmpty));
             return;
-        }
-        if (selectedJobWakeId is not null)
-        {
-            SelectedJobWake = Turns.SelectMany(turn => turn.Items)
-                .OfType<JobWakeItemViewModel>().FirstOrDefault(wake => wake.Id == selectedJobWakeId);
-            if (SelectedJobWake is null)
-                IsJobWakeSheetOpen = false;
         }
         ReconcilePendingRetry(transcript, epochChanged);
         if (!retainPendingEcho && HasNewVisibleResponseActivity(transcript))
@@ -3009,6 +2844,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         ApplyTranscriptStatus(transcript.Status, statusVersionAtRequest, copilotUsageVersionAtRequest);
+        PlacePlan();
+        PlaceApprovals();
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(CanChooseWorktree));
         RefreshWorktreeChoice();
@@ -3151,6 +2988,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         HasNewerActivity = false;
         TranscriptErrorText = null;
         _hasAuthoritativeTranscript = true;
+        foreach (var turn in Turns)
+            turn.RetryFailedReads();
         ApplyTranscriptStatus(transcript.Status, statusVersionAtRequest, copilotUsageVersionAtRequest);
         return true;
     }
@@ -3206,9 +3045,13 @@ public sealed partial class MobileChatViewModel : ObservableObject
         // before the transcript carrying the first reasoning/tool/assistant row reaches the phone.
         // Preserve the working state across that gap; a visible response row, Stop, or an explicit
         // send failure is what ends the optimistic progress state.
-        // The desktop briefly pauses the underlying turn to continue it on the new model.
-        var isBusy = status.IsBusy || status.ModelSwitch == RemoteModelSwitchState.Switching;
-        var reportsWorking = isBusy || status.IsStreaming;
+        // The desktop briefly pauses the underlying turn to continue it on the new model. Any other pause holds the
+        // work: nothing is on its way until the chat is resumed.
+        var isSwitchingModel = status.ModelSwitch == RemoteModelSwitchState.Switching;
+        var isHeld = !isSwitchingModel && (status.IsPaused || status.Continuation != RemoteContinuation.None);
+        var isBusy = isSwitchingModel || status.IsBusy && !isHeld;
+        var isStreaming = status.IsStreaming && !isHeld;
+        var reportsWorking = isBusy || isStreaming;
         var reportsSessionActive = status.IsSessionActive || reportsWorking;
         var wasWorking = IsBusy || IsStreaming;
         if (reportsWorking && !wasWorking && !_hasVisibleResponseActivity)
@@ -3220,6 +3063,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                                    statusChatId != Guid.Empty &&
                                    _pendingStopRequestIds.Remove(statusChatId);
         var holdingProgress = !pendingStopCompleted &&
+                              !isHeld &&
                               !_nextIdleEndsProgress &&
                               _awaitingVisibleActivity &&
                               ModelSwitch != RemoteModelSwitchState.Switching &&
@@ -3240,7 +3084,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
         else if (!holdingProgress)
         {
-            ApplyWorkingState(isBusy, status.IsStreaming);
+            ApplyWorkingState(isBusy, isStreaming);
             if (!reportsWorking)
                 ResetVisibleActivityProgress();
         }
@@ -3256,6 +3100,12 @@ public sealed partial class MobileChatViewModel : ObservableObject
         HasBrowser = status.HasBrowser && ChatId != Guid.Empty && _sink is ILiveBrowserSink { SupportsLiveBrowser: true };
         SupportsQueuedSends = status.SupportsQueuedSends;
         SyncQueuedMessages(status.QueuedMessages);
+        SyncApprovals(status.Approvals);
+        _pauseId = status.PauseId;
+        IsPaused = status.IsPaused;
+        RuntimeCanPause = status.RuntimeCanPause;
+        (Continuation, ContinuationDetail) = (status.Continuation, status.ContinuationDetail);
+        Header.ApplyRunning(status.Running);
         ContextCurrentTokens = status.ContextCurrentTokens;
         ContextTokenLimit = status.ContextTokenLimit;
         if (applyCopilotUsage)
@@ -3269,7 +3119,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         ApplyChatConfiguration(status);
         ApplyModelSwitchStatus(status);
+        Header.FollowCheckout();
 
+        IsWritingSuggestions = status.IsWritingSuggestions;
         Sync(Suggestions, status.Suggestions
             .Where(suggestion => !string.IsNullOrWhiteSpace(suggestion))
             .Distinct(StringComparer.Ordinal)
@@ -3326,9 +3178,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 SyncRunOptions(status.RunOptions);
             if (status.HasComposerCatalogs)
             {
-                SyncCatalog(AvailableAgents, status.AvailableAgents, "◉");
-                SyncCatalog(AvailableSkills, status.AvailableSkills, "✦");
-                SyncCatalog(AvailableMcps, status.AvailableMcps, "⚙");
+                SyncCatalog(AvailableAgents, status.AvailableAgents, "◉", namesSource: true);
+                SyncCatalog(AvailableSkills, status.AvailableSkills, "✦", namesSource: true);
+                SyncCatalog(AvailableMcps, status.AvailableMcps, "⚙", isConnectors: true);
                 SyncCatalog(AvailableProjects, status.AvailableProjects, "▤");
             }
         }
@@ -3338,7 +3190,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         }
 
         OnPropertyChanged(nameof(HasQualityLevels));
-        OnPropertyChanged(nameof(HasContextWindowTiers));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(HasModelSettings));
         RefreshEffortLevels();
         RefreshContextWindowTiers();
@@ -3464,19 +3316,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         OnPropertyChanged(nameof(CanUseResearch));
         OnPropertyChanged(nameof(CanDictate));
 
-        // Handed models while nothing is selected, the composer selects the first one. That fills a
-        // gap in the view and is not the user's choice: taken for one, it outranked the PC's preferred
-        // model below and started every new chat on whichever model the PC listed first.
-        var wasApplyingServerState = _applyingServerState;
-        _applyingServerState = true;
-        try
-        {
-            Sync(AvailableModels, settings.AvailableModels);
-        }
-        finally
-        {
-            _applyingServerState = wasApplyingServerState;
-        }
+        Sync(AvailableModels, settings.AvailableModels);
 
         _modelDisplayNames.Clear();
         foreach (var entry in settings.ModelDisplayNames)
@@ -3530,6 +3370,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         RefreshEffortLevels();
         RefreshContextWindowTiers(refreshPicker: false);
+        var wasApplyingServerState = _applyingServerState;
         _applyingServerState = true;
         try
         {
@@ -3565,7 +3406,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 Description = item.Description,
                 Value = item.Id.ToString()
             }).ToList(),
-            "◉");
+            "◉", namesSource: true);
         SyncCatalog(
             AvailableSkills,
             library.Skills.Select(item => new RemoteChip
@@ -3575,7 +3416,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 Description = item.Description,
                 Value = item.Id.ToString()
             }).ToList(),
-            "✦");
+            "✦", namesSource: true);
         SyncCatalog(
             AvailableMcps,
             library.McpServers.Where(item => item.IsEnabled).Select(item => new RemoteChip
@@ -3585,7 +3426,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 Description = item.Description,
                 Value = item.Id.ToString()
             }).ToList(),
-            "⚙");
+            "⚙", isConnectors: true);
+        ShowNewChatConnectors();
         ApplyProjectCatalog(library.Projects, reconcileProjectSelection);
     }
 
@@ -3631,6 +3473,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
 
         RefreshWorktreeChoice();
         RefreshPickerOptions();
+        Header.FollowCheckout();
     }
 
     /// <summary>Which efforts each model supports, so a chat that does not exist yet can still offer them.</summary>
@@ -3769,7 +3612,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             Sync(ContextWindowTiers, tiers);
         }
 
-        OnPropertyChanged(nameof(HasContextWindowTiers));
+        RaiseContextChanged();
         OnPropertyChanged(nameof(HasModelSettings));
         OnPropertyChanged(nameof(ContextWindowLabel));
         OnPropertyChanged(nameof(RunSettingsSummary));
@@ -3777,25 +3620,30 @@ public sealed partial class MobileChatViewModel : ObservableObject
             RefreshPickerOptions();
     }
 
+    /// <param name="namesSource">Each says where it comes from, as the PC's own list does.</param>
+    /// <param name="isConnectors">The user's own are listed apart from those of plugins and Copilot.</param>
     private static void SyncCatalog(
         ObservableCollection<StrataComposerChip> target,
         IReadOnlyList<RemoteChip> source,
-        string fallbackGlyph)
+        string fallbackGlyph,
+        bool namesSource = false,
+        bool isConnectors = false)
     {
-        if (target.Count == source.Count
-            && target.Select(static chip => (chip.Name, chip.Value))
-                .SequenceEqual(source.Select(static chip => (chip.Name, chip.Value))))
+        var chips = source.Select(chip => new StrataComposerChip(
+            chip.Name,
+            string.IsNullOrWhiteSpace(chip.Glyph) ? fallbackGlyph : chip.Glyph!,
+            SecondaryText: chip.Description,
+            Value: chip.Value,
+            SourceLabel: namesSource || isConnectors ? chip.Source ?? Strings.Get("App_Name") : null,
+            Group: !isConnectors ? null : Strings.Get(chip.Source is null ? "External_SectionYours" : "External_SidebarHeading")))
+            .ToList();
+        if (target.Select(static chip => (chip.Name, chip.Value, chip.SourceLabel))
+            .SequenceEqual(chips.Select(static chip => (chip.Name, chip.Value, chip.SourceLabel))))
             return;
 
         target.Clear();
-        foreach (var chip in source)
-        {
-            target.Add(new StrataComposerChip(
-                chip.Name,
-                string.IsNullOrWhiteSpace(chip.Glyph) ? fallbackGlyph : chip.Glyph!,
-                SecondaryText: chip.Description,
-                Value: chip.Value));
-        }
+        foreach (var chip in chips)
+            target.Add(chip);
     }
 
     /// <summary>
@@ -3884,22 +3732,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
                         if (outcome != StreamDeltaOutcome.Applied)
                             return outcome;
                         assistant.ApplyStreamText(assistantText);
-                        turn.ResumeStreaming();
-                        MarkVisibleResponseActivity();
-                        return outcome;
-                    }
-                    case ReasoningItemViewModel reasoning:
-                    {
-                        var outcome = MergeStreamChunk(
-                            reasoning.Text,
-                            delta,
-                            RemoteProtocol.MobileReasoningTextLimit,
-                            out var reasoningText);
-                        if (outcome != StreamDeltaOutcome.Applied)
-                            return outcome;
-                        reasoning.Text = reasoningText;
-                        reasoning.IsStreaming = true;
-                        turn.ResumeStreaming();
                         MarkVisibleResponseActivity();
                         return outcome;
                     }
@@ -3955,17 +3787,23 @@ public sealed partial class MobileChatViewModel : ObservableObject
         && !IsUploading
         && !IsTakingPhotoForCurrentDraft
         && !HasPendingSend
-        && !IsDictating
-        && HasSendDraft;
+        // In a desktop's window sending ends a dictation and takes its words along. A phone's ✓ ends it first.
+        && (IsDictating ? ShowsLikePc : HasSendDraft);
 
     [RelayCommand(CanExecute = nameof(CanSend))]
-    private Task SendAsync() => SendCoreAsync(!IsWorking ? SendMode.Send
-        : HasRunOptions ? SendMode.StopAndSend : SendMode.Steer);
+    private Task SendAsync() => SendDraftAsync();
 
     private bool CanQueueSend() => HasChat && SupportsQueuedSends && CanSend();
 
     [RelayCommand(CanExecute = nameof(CanQueueSend))]
-    private Task QueueSendAsync() => SendCoreAsync(SendMode.Queue);
+    private Task QueueSendAsync() => SendDraftAsync(SendMode.Queue);
+
+    private async Task SendDraftAsync(SendMode? mode = null)
+    {
+        if (await FinishVoiceBeforeSendAsync())
+            await SendCoreAsync(mode ?? (!IsWorking ? SendMode.Send
+                : HasRunOptions ? SendMode.StopAndSend : SendMode.Steer));
+    }
 
     private async Task SendCoreAsync(SendMode mode)
     {
@@ -4428,7 +4266,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             latestTurn.Id,
             _visibleActivityBaselineTurnId,
             StringComparison.Ordinal);
-        foreach (var item in latestTurn.Items)
+        foreach (var item in TurnRows.Of(latestTurn).Rows)
         {
             if (!IsVisibleResponseActivity(item))
                 continue;
@@ -4447,7 +4285,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
         if (item.Kind == RemoteProtocol.ItemKinds.User)
             return item.IsSeen;
 
-        return item.Kind is not (RemoteProtocol.ItemKinds.Assistant or RemoteProtocol.ItemKinds.Reasoning)
+        return item.Kind != RemoteProtocol.ItemKinds.Assistant
                || item.IsStreaming
                || !string.IsNullOrWhiteSpace(item.Text);
     }
@@ -4457,7 +4295,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
         UserTurnItemViewModel => false,
         CompanionBubbleItemViewModel bubble => bubble.IsIncoming || bubble.IsSeen,
         AssistantItemViewModel assistant => assistant.IsStreaming || assistant.Text.Length > 0,
-        ReasoningItemViewModel reasoning => reasoning.IsStreaming || reasoning.Text.Length > 0,
         _ => true
     };
 
@@ -4495,8 +4332,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         var imageChatId = surface.ChatId;
         var turn = new TranscriptTurnViewModel(
             EchoTurnId,
-            OpenActivityAsync,
-            OpenSources,
+            Work,
+            Messages,
             (messageId, markdown, images, cancellationToken) =>
             {
                 // A blank surface receives its chat id only after the creating send is accepted.
@@ -4505,9 +4342,6 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 return ResolveInlineImagesAsync(imageChatId, messageId, markdown, images, cancellationToken);
             },
             (messageId, images) => ReleaseInlineImages(imageChatId, messageId, images),
-            OpenJobWake,
-            DisplayModel,
-            OpenMessageActions,
             _companionContext);
         var echoItem = new RemoteTranscriptItem
         {
@@ -4527,6 +4361,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
             QuoteText = quotes.Reply is { } quoted
                 ? QuotePreview.Build(quoted.Quote, quoted.IsSelection, QuotePreview.ReplyLength)
                 : null,
+            QuoteMessageId = quotes.Reply?.MessageId,
             Comments = quotes.Comments.Length > 0 ? [.. quotes.Comments] : null,
             HasOnlyComments = text.Length == 0 && attachments.Count == 0 && quotes.Comments.Length > 0,
             SteerState = mode switch
@@ -4538,13 +4373,9 @@ public sealed partial class MobileChatViewModel : ObservableObject
         };
         TranscriptItemViewModel user;
         if (_companionContext is { } companion)
-            user = new CompanionBubbleItemViewModel(echoItem, companion) { IsLocalEcho = true };
+            user = new CompanionBubbleItemViewModel(echoItem, companion, Messages) { IsLocalEcho = true };
         else
-        {
-            var userTurn = new UserTurnItemViewModel(echoItem);
-            userTurn.OpenActionsCommand = new RelayCommand(() => OpenMessageActions(userTurn));
-            user = userTurn;
-        }
+            user = new UserTurnItemViewModel(echoItem, Messages);
         user.RequestEntranceAnimation();
         turn.Items.Add(user);
 
@@ -4811,7 +4642,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
     /// Ordinary mid-turn Send remains steering.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanSend))]
-    private Task StopAndSendAsync() => SendCoreAsync(SendMode.StopAndSend);
+    private Task StopAndSendAsync() => SendDraftAsync(SendMode.StopAndSend);
 
     [RelayCommand]
     private async Task SendSteeredNowAsync(UserTurnItemViewModel? item)
@@ -4862,15 +4693,37 @@ public sealed partial class MobileChatViewModel : ObservableObject
             PromptText = suggestion;
     }
 
-    /// <summary>Tapping a suggestion sends it as it reads, as the desktop's chip does.</summary>
+    /// <summary>
+    /// Tapping a suggestion sends it as it reads, as the desktop's chip does. In a desktop's window it stays beside what is
+    /// being written, which waits for its own turn: the words, those still being heard, and all that goes with them.
+    /// </summary>
     [RelayCommand]
-    private Task SendFollowUpAsync(string? suggestion)
+    private async Task SendFollowUpAsync(string? suggestion)
     {
-        if (!ShowFollowUpSuggestions || suggestion is null || !Suggestions.Contains(suggestion))
-            return Task.CompletedTask;
+        if (!IsOffered() || ShowsLikePc && IsDictating && (!await FinishVoiceBeforeSendAsync() || !IsOffered()))
+            return;
 
-        PromptText = suggestion;
-        return SendCommand.CanExecute(null) ? SendCommand.ExecuteAsync(null) : Task.CompletedTask;
+        var written = PromptText.Length > 0 ? CaptureCurrentDraft() : null;
+        var strategy = GetSelectedRunOptionIds();
+        if (written is not null)
+        {
+            ApplyDraft(written with { Attachments = [], ChatReferences = [], Quotes = MessageQuotes.None }, restoreSelections: false);
+            SyncRunOptions([]);
+        }
+        PromptText = suggestion!;
+        var sending = SendCommand.CanExecute(null) ? SendCommand.ExecuteAsync(null) : Task.CompletedTask;
+        if (written is not null)
+        {
+            ApplyDraft(CaptureCurrentDraft() with
+            {
+                PromptText = written.PromptText, Attachments = written.Attachments, ChatReferences = written.ChatReferences, Quotes = written.Quotes
+            }, restoreSelections: false);
+            SyncRunOptions(strategy);
+        }
+        await sending;
+
+        bool IsOffered() =>
+            (ShowsLikePc ? HasFollowUps : ShowFollowUpSuggestions) && suggestion is not null && Suggestions.Contains(suggestion);
     }
 
     [RelayCommand]
@@ -5337,6 +5190,7 @@ public interface IRemoteCommandSink
 
     /// <summary>True when the PC takes a message's reply to an answer and its comments on parts of answers.</summary>
     bool SupportsRepliesAndComments => false;
+    bool SupportsSideQuestions => false;
 
     Task<RemoteCommandResult> SendCommandAsync(RemoteCommand command);
 
@@ -5356,9 +5210,19 @@ public interface IRemoteCatalogRefreshSink
 
 public interface IRemoteActivityDetailSink
 {
-    Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string activityId);
-    Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string activityId, bool includeTechnicalDetails) =>
-        GetActivityDetailsAsync(chatId, activityId);
+    /// <summary>The excerpts of an answer's sources. Only read when its list opens.</summary>
+    Task<List<RemoteSource>?> GetSourcesAsync(Guid chatId, Guid messageId, CancellationToken cancellationToken) =>
+        Task.FromResult<List<RemoteSource>?>(null);
+
+    /// <summary>What a work card holds, or one of its steps whole. Null when it can't be read.</summary>
+    Task<RemoteActivityDetails?> GetActivityDetailsAsync(Guid chatId, string cardId, string? stepId);
+
+    /// <summary>What changed in a file. Null when it can't be read.</summary>
+    Task<RemoteFileDiff?> GetFileDiffAsync(Guid chatId, FileDiffSource source, CancellationToken cancellationToken) =>
+        Task.FromResult<RemoteFileDiff?>(null);
+
+    /// <summary>The chat shows in a desktop's window, so it opens and offers what the PC's own does.</summary>
+    bool ShowsLikePc => false;
 }
 
 public interface IRemoteMarkdownImageSink
@@ -5426,7 +5290,7 @@ public sealed record ModelPickerOption(
     string? Cost = null,
     string? ContextSize = null,
     IReadOnlyList<string>? Aliases = null,
-    bool IsFusion = false) : IStrataModelOption
+    bool IsFusion = false) : IStrataModelOption, IModelRow
 {
     public IReadOnlyList<string> SelectionAliases => Aliases ?? [];
     public int SortPriority => IsFusion ? 1 : 0;
@@ -5452,6 +5316,18 @@ public sealed record ModelPickerOption(
     public string AccessibleName => string.IsNullOrWhiteSpace(Account) ? Label : $"{Label}, {Account}";
 
     public string PinActionName => Strings.Get(IsPinned ? "UnpinNamed" : "PinNamed", AccessibleName);
+
+    string IModelRow.DisplayName => Label;
+    string? IModelRow.PinnedProviderSuffix => PinnedAccount;
+    string? IModelRow.CostBadge => Cost;
+    bool IModelRow.HasCostBadge => HasCost;
+    string? IModelRow.ContextShort => ContextSize;
+    string? IModelRow.DetailsToolTip => string.Join(" · ", new[]
+        {
+            IsPinned ? Provider : null,
+            Status,
+            HasContextSize ? Strings.Get("ModelPicker_ContextBadge", ContextSize!) : null
+        }.Where(static fact => !string.IsNullOrWhiteSpace(fact))) is { Length: > 0 } details ? details : null;
 }
 
 /// <summary>One row in a picker sheet, carrying whether it is the current selection.</summary>

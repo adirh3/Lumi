@@ -3,6 +3,7 @@ using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Remote;
+using Lumi.Services.Storage;
 using Lumi.ViewModels;
 using Xunit;
 
@@ -117,7 +118,7 @@ public sealed class RemotePreviewThreadingTests
                 collectionChangedOnUiThread = Dispatcher.UIThread.CheckAccess();
 
             dataStore.Data.Chats.Remove(chat);
-            await Task.Run(() => handler!.Invoke(main, [chat.Id]));
+            await Task.Run(() => handler!.Invoke(main, [new ChatContentChange(chat.Id)]));
             Dispatcher.UIThread.RunJobs();
 
             Assert.True(collectionChangedOnUiThread);

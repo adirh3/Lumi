@@ -1,0 +1,167 @@
+<!-- Setting up or managing an agent that has an account of its own, inside the "Add an AI account" dialog, whose styles
+     it uses. Its actions are in EasyConnectDialogFooter. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:ctrl="using:Lumi.Views.Controls"
+             xmlns:loc="using:Lumi.Localization"
+             x:Class="Lumi.Views.Controls.AgentConnectView"
+             x:DataType="vm:AgentConnectViewModel"
+             x:CompileBindings="True">
+  <UserControl.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Lumi/Views/Controls/EasyConnectIcons.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </UserControl.Resources>
+
+  <StackPanel Spacing="20">
+    <Grid ColumnDefinitions="Auto,*">
+      <ctrl:ProviderTile TileSize="52" DataContext="{Binding Badge}" VerticalAlignment="Top" />
+      <StackPanel Grid.Column="1" Margin="14,0,0,0" Spacing="3" VerticalAlignment="Center">
+        <TextBlock x:Name="AgentName" Classes="ec-name" Text="{Binding Name}" />
+        <TextBlock Classes="mg-section-caption" Text="{Binding About}" TextWrapping="Wrap" />
+      </StackPanel>
+    </Grid>
+
+    <!-- ── What connecting it does ── -->
+    <StackPanel x:Name="AgentOffer" Spacing="12" IsVisible="{Binding IsOffer}">
+      <Grid ColumnDefinitions="Auto,*">
+        <Border Classes="ec-num"><TextBlock Text="1" /></Border>
+        <TextBlock Grid.Column="1" Classes="ec-strong" Text="{Binding DownloadStep}" Margin="10,0,0,0" VerticalAlignment="Center" />
+      </Grid>
+      <Grid ColumnDefinitions="Auto,*">
+        <Border Classes="ec-num"><TextBlock Text="2" /></Border>
+        <TextBlock Grid.Column="1" Classes="ec-strong" Text="{loc:Str AgentConnect_StepSignIn}" Margin="10,0,0,0" VerticalAlignment="Center" />
+      </Grid>
+      <Grid ColumnDefinitions="Auto,*">
+        <Border Classes="ec-num"><TextBlock Text="3" /></Border>
+        <TextBlock Grid.Column="1" Classes="ec-strong" Text="{loc:Str AgentConnect_StepUse}" Margin="10,0,0,0" VerticalAlignment="Center" />
+      </Grid>
+      <Border x:Name="AgentObstacle" Classes="ec-notice" Margin="0,6,0,0" IsVisible="{Binding Obstacle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Classes="ec-strong" Text="{Binding Obstacle}" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="mg-button" Margin="12,0,0,0" Command="{Binding GetProgramCommand}"
+                  IsVisible="{Binding ObstacleAction, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="{Binding ObstacleAction}" />
+              <PathIcon Data="{StaticResource Ec.External}" Width="11" Height="11" />
+            </StackPanel>
+          </Button>
+        </Grid>
+      </Border>
+      <Button Classes="mg-text-button" HorizontalAlignment="Left" Command="{Binding OpenTermsCommand}" IsVisible="{Binding HasTerms}">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <TextBlock Text="{loc:Str AgentConnect_Terms}" />
+          <PathIcon Data="{StaticResource Ec.External}" />
+        </StackPanel>
+      </Button>
+    </StackPanel>
+
+    <!-- ── A command of the user's own ── -->
+    <StackPanel x:Name="OwnAgent" Spacing="14" IsVisible="{Binding IsCommand}" IsEnabled="{Binding IsIdle}">
+      <StackPanel Spacing="6">
+        <TextBlock Classes="ec-label" Text="{loc:Str AgentConnect_CommandLabel}" />
+        <TextBox x:Name="OwnAgentCommand" Classes="mg-field mono" Text="{Binding OwnCommand}" PlaceholderText="my-agent --acp"
+                 AutomationProperties.Name="{loc:Str AgentConnect_CommandLabel}" />
+        <TextBlock Classes="ec-hint" Text="{loc:Str AgentConnect_CommandHint}" />
+      </StackPanel>
+      <StackPanel Spacing="6">
+        <TextBlock Classes="ec-label" Text="{loc:Str AgentConnect_NameLabel}" />
+        <TextBox x:Name="OwnAgentName" Classes="mg-field" Text="{Binding OwnName}" AutomationProperties.Name="{loc:Str AgentConnect_NameLabel}" />
+      </StackPanel>
+    </StackPanel>
+
+    <!-- ── At work ── -->
+    <Border x:Name="AgentProgress" Classes="mg-inset" Padding="16,14" IsVisible="{Binding IsWorkingStage}">
+      <Grid ColumnDefinitions="Auto,*">
+        <Border Classes="ec-progress-icon active" VerticalAlignment="Top">
+          <Border Classes="ec-pulse" />
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="10" Margin="12,0,0,0" VerticalAlignment="Center">
+          <TextBlock Classes="ec-strong" Text="{Binding Status}" />
+          <ProgressBar Height="5" MinHeight="5" CornerRadius="3" Value="{Binding Progress, FallbackValue=0, TargetNullValue=0}"
+                       IsVisible="{Binding Progress, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- ── Signing in ── -->
+    <StackPanel x:Name="AgentSignIn" Spacing="10" IsVisible="{Binding IsSignIn}">
+      <ItemsControl x:Name="AgentSignInMethods" ItemsSource="{Binding Methods}" IsVisible="{Binding ShowsMethods}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:AgentSignInChoice">
+            <Button Classes="ec-hero" Classes.accent="{Binding IsFirst}" HorizontalAlignment="Stretch" Margin="0,0,0,8" Command="{Binding SignInCommand}"
+                    AutomationProperties.Name="{Binding Name}">
+              <StackPanel Spacing="1">
+                <TextBlock Text="{Binding Name}" HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Description}" FontSize="11.5" FontWeight="Normal" Opacity="0.8" HorizontalAlignment="Center" TextWrapping="Wrap"
+                           IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="ec-hint" Text="{loc:Str AgentConnect_StepSignIn}" HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding ShowsMethods}" />
+      <Border Classes="mg-inset" Padding="16,14" IsVisible="{Binding IsWaiting}">
+        <Grid ColumnDefinitions="Auto,*">
+          <Border Classes="ec-progress-icon active" Margin="0,1,0,0" VerticalAlignment="Top">
+            <Border Classes="ec-pulse" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="4" Margin="12,0,0,0">
+            <TextBlock Classes="ec-strong" Text="{loc:Str AgentConnect_WaitingTitle}" />
+            <TextBlock Classes="ec-hint" Text="{loc:Str AgentConnect_WaitingHint}" />
+            <Button Classes="mg-button" Margin="0,8,0,0" HorizontalAlignment="Left" Command="{Binding SaySignedInCommand}" IsVisible="{Binding CanSaySignedIn}"
+                    Content="{loc:Str AgentConnect_SignedInAction}" />
+          </StackPanel>
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <!-- ── Connected ── -->
+    <StackPanel x:Name="AgentReady" Spacing="16" IsVisible="{Binding IsReady}">
+      <StackPanel Spacing="8" IsVisible="{Binding IsNew}" Margin="0,2,0,4">
+        <Border Classes="ec-success">
+          <PathIcon Data="{StaticResource Ec.Check}" />
+        </Border>
+        <TextBlock Classes="mg-empty-title" Text="{Binding ReadyTitle}" Margin="0,4,0,0" />
+      </StackPanel>
+      <TextBlock Classes="ec-hint" Text="{Binding ModelsText}" HorizontalAlignment="Center" TextAlignment="Center" IsVisible="{Binding IsNew}" Margin="0,-10,0,0" />
+      <Border Classes="mg-inset" Padding="16,12">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+              <TextBlock Classes="ec-strong" Text="{loc:Str AgentConnect_Account}" />
+              <TextBlock x:Name="AgentAccount" Classes="ec-hint" Text="{Binding AccountText}" />
+              <TextBlock Classes="ec-hint" Text="{Binding SignOutNote}" IsVisible="{Binding CanSignOut}" />
+            </StackPanel>
+            <Button x:Name="AgentSignOutButton" Grid.Column="1" Classes="mg-button" Margin="12,0,0,0" VerticalAlignment="Center"
+                    Command="{Binding SignOutCommand}" IsVisible="{Binding CanSignOut}" Content="{loc:Str EasyConnect_SignOut}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding Version, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+              <TextBlock Classes="ec-strong" Text="{loc:Str AgentConnect_Version}" />
+              <TextBlock Classes="ec-hint" Text="{Binding Version}" />
+            </StackPanel>
+            <Button x:Name="AgentUpdateButton" Grid.Column="1" Classes="mg-button" Margin="12,0,0,0" VerticalAlignment="Center" Command="{Binding ConnectCommand}"
+                    IsEnabled="{Binding IsIdle}" IsVisible="{Binding Update, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" Content="{Binding Update}" />
+          </Grid>
+          <Border Classes="mg-card-divider" />
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+              <TextBlock Classes="ec-strong" Text="{Binding DefaultText}" />
+              <TextBlock Classes="ec-hint" Text="{Binding DefaultHint}" />
+            </StackPanel>
+            <ToggleSwitch x:Name="AgentDefaultToggle" Grid.Column="1" VerticalAlignment="Center" Margin="12,0,0,0" OnContent="" OffContent=""
+                          IsChecked="{Binding StartsNewChats}" AutomationProperties.Name="{Binding DefaultText}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+
+    <Border x:Name="AgentError" Classes="ec-error" IsVisible="{Binding HasError}">
+      <TextBlock Text="{Binding Error}" FontSize="12.5" LineHeight="18" TextWrapping="Wrap" Foreground="{DynamicResource Brush.DangerDefault}" />
+    </Border>
+  </StackPanel>
+</UserControl>

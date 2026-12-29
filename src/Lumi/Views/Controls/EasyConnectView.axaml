@@ -295,6 +295,45 @@
       </Border>
     </StackPanel>
 
+    <!-- ═══ Claude, Gemini and the other agents: offered or connected in the same place ═══ -->
+    <ItemsControl x:Name="AgentRows" ItemsSource="{Binding Agents.Rows}" IsVisible="{Binding Agents, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate x:DataType="vm:AgentRow">
+          <StackPanel>
+            <Border Classes="acct-divider" />
+            <Grid ColumnDefinitions="*,Auto">
+              <Button x:Name="AgentRow" Classes="mg-row" Command="{Binding OpenCommand}" AutomationProperties.Name="{Binding Name}">
+                <Border Classes="mg-row-frame" Padding="10,10">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <ctrl:ProviderTile DataContext="{Binding Badge}" />
+                    <StackPanel Grid.Column="1" Margin="12,0,10,0" Spacing="2" VerticalAlignment="Center">
+                      <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                        <TextBlock Classes="acct-title" Text="{Binding Name}" />
+                        <Border Classes="mg-chip accent acct-chip" IsVisible="{Binding IsDefault}">
+                          <TextBlock Text="{loc:Str EasyConnect_Default}" />
+                        </Border>
+                      </WrapPanel>
+                      <TextBlock Classes="acct-caption" Text="{Binding Caption}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <PathIcon Grid.Column="2" Classes="mg-row-chevron" Data="{StaticResource Ec.ChevronRight}" IsVisible="{Binding IsConnected}" />
+                  </Grid>
+                </Border>
+              </Button>
+              <!-- Beside the row, so that it says what the row does. -->
+              <Button x:Name="ConnectAgentRow" Grid.Column="1" Classes="mg-button" Margin="4,0,10,0" VerticalAlignment="Center" Command="{Binding OpenCommand}"
+                      IsVisible="{Binding !IsConnected}" Content="{loc:Str AgentConnect_Connect}" AutomationProperties.Name="{Binding ConnectLabel}" />
+              <Border Grid.Column="1" Classes="mg-chip success acct-chip" Margin="4,0,14,0" VerticalAlignment="Center" IsVisible="{Binding IsConnected}">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <PathIcon Data="{StaticResource Ec.Check}" Width="9" Height="9" />
+                  <TextBlock Text="{loc:Str EasyConnect_Connected}" />
+                </StackPanel>
+              </Border>
+            </Grid>
+          </StackPanel>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
+
     <!-- ═══ Connected accounts ═══ -->
     <ItemsControl x:Name="ConnectedAccounts" ItemsSource="{Binding Connections}">
       <ItemsControl.ItemTemplate>

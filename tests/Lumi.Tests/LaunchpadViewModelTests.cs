@@ -529,7 +529,7 @@ public sealed class LaunchpadViewModelTests
         using var session = HeadlessTestSession.Start();
         List<string>? titles = null, titlesAfterReply = null;
         string? label = null, waitingState = null, waitingMeta = null, labelAfterReply = null;
-        bool hasNeedsYou = false, openingRaised = false;
+        var hasNeedsYou = false;
         Guid? revealed = null;
         Guid replyId = Guid.Empty;
 
@@ -555,7 +555,6 @@ public sealed class LaunchpadViewModelTests
             using var surface = NewSurface(data);
             surface.RevealChatRequested += id => revealed = id;
             var launchpad = surface.Launchpad;
-            launchpad.ChatOpening += () => openingRaised = true;
             launchpad.Activate();
             try
             {
@@ -586,7 +585,6 @@ public sealed class LaunchpadViewModelTests
         Assert.Equal("2 chats need you", label);
         Assert.Equal("Needs your answer", waitingState);
         Assert.Equal("Which branch should I ship?", waitingMeta);
-        Assert.True(openingRaised);
         Assert.Equal(replyId, revealed);
         Assert.Equal(["Release notes", "Trip", "Budget"], titlesAfterReply);
         Assert.Equal("3 chats need you", labelAfterReply);
@@ -1188,10 +1186,10 @@ public sealed class LaunchpadViewModelTests
             {
                 Dispatcher.UIThread.RunJobs();
                 activeOnWelcome = surface.Launchpad.IsActive;
-                cardVisible = view.FindControl<ItemsControl>("WelcomeSuggestions")!.IsEffectivelyVisible
-                              && view.FindControl<ListBox>("LaunchpadCategories")!.ItemCount == 9
-                              && view.FindControl<ItemsControl>("LaunchpadSetupTiles")!.IsEffectivelyVisible
-                              && !view.FindControl<Button>("LaunchpadNeedsYouButton")!.IsVisible;
+                cardVisible = view.Named<ItemsControl>("WelcomeSuggestions").IsEffectivelyVisible
+                              && view.Named<ListBox>("LaunchpadCategories").ItemCount == 9
+                              && view.Named<ItemsControl>("LaunchpadSetupTiles").IsEffectivelyVisible
+                              && !view.Named<Button>("LaunchpadNeedsYouButton").IsVisible;
                 var setups = view.FindControl<StackPanel>("LaunchpadSetups")!;
                 setupsVisible = setups.IsEffectivelyVisible;
                 greeting = surface.Launchpad.GreetingLead + surface.Launchpad.GreetingName + surface.Launchpad.GreetingTrail;

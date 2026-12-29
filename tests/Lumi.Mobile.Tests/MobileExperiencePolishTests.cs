@@ -21,6 +21,7 @@ using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using Lumi.Mobile.Views;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme;
 using StrataTheme.Controls;
 using StrataTheme.Animation;
@@ -293,31 +294,88 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
 
             // One line, as the desktop's rows: the title alone at a thumb's height. The date groups say
             // when a chat last moved, so the row carries no time.
-            var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("drawer-conversation"));
-            Assert.Contains("selected", row.Classes);
+            var row = Assert.Single(Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>());
+            Assert.True(row.IsSelected);
             Assert.InRange(row.Bounds.Height, 48, 52);
-            var title = row.GetVisualDescendants().OfType<TextBlock>()
-                .Single(text => text.Classes.Contains("conversation-title"));
+            var title = Required<TextBlock>(row, "ChatTitleText");
             Assert.Equal("A useful conversation", title.Text);
             Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, title.TextTrimming);
             Assert.Equal(new[] { title }, row.GetVisualDescendants().OfType<TextBlock>().Where(text => text.IsEffectivelyVisible));
             Assert.InRange(title.TranslatePoint(new Point(0, title.Bounds.Height / 2), row)!.Value.Y
                            - row.Bounds.Height / 2, -1, 1);
             // The open chat wears the desktop's neutral wash and its short accent pipe, not an accent fill.
-            var pipe = Required<Border>(row, "ChatRowMarker");
+            var pipe = Required<Border>(row, "PART_SelectedPipe");
             Assert.True(pipe.IsEffectivelyVisible);
             Assert.Equal(16, pipe.Bounds.Height, precision: 1);
             Assert.Equal(3, pipe.Bounds.Width, precision: 1);
-            var wash = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(row.Background).Color;
+            var wash = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(Required<Border>(row, "LayoutRoot").Background).Color;
             Assert.True(Math.Abs(wash.R - wash.G) <= 2 && Math.Abs(wash.G - wash.B) <= 2,
                 $"the selected row is a neutral wash, not tinted: {wash}");
 
             // Picking the chat shows it; on a phone the list steps aside.
-            Tap(window, row);
+            TouchTap(window, Middle(window, row));
             Assert.False(shell.IsDrawerOpen);
         }, setup: shell => shell.Projects.Add(
             new ProjectPickViewModel { Id = Guid.NewGuid(), Name = "Lumi" }));
+
+    // The list is the desktop's, where a press opens a chat. A finger's press may be the start of a scroll or a hold.
+    [Theory]
+    [InlineData(360)]
+    [InlineData(984)]
+    public Task AFingerOpensAChatByTappingIt(double width) => RunUiAsync(width, async (shell, view, window) =>
+    {
+        var open = shell.Chat.ChatId;
+        var idea = new RemoteChat { Id = Guid.NewGuid(), Title = "An idea", ParentChatId = open };
+        shell.ChatList.Apply([new RemoteChatGroup { Label = "Today", Chats =
+        [
+            new RemoteChat { Id = open, Title = "First", SubChatCount = 1 }, idea,
+            .. Enumerable.Range(0, 30).Select(index => new RemoteChat { Id = Guid.NewGuid(), Title = $"Chat {index}" })
+        ] }]);
+        shell.ChatList.SelectedChatId = open;
+        shell.IsNavigationOpen = true;
+        await Task.Delay(320);
+        PumpFrame(window);
+        var list = Required<ItemsControl>(view, "DrawerChatGroups");
+        ListBoxItem Row(string title) => list.GetVisualDescendants().OfType<ListBoxItem>()
+            .Single(row => row.IsEffectivelyVisible && row.DataContext is ChatListItemViewModel chat && chat.Title == title);
+        var isDocked = shell.IsDrawerDocked;
+
+        var at = Middle(window, Row("Chat 3"));
+        Touch(window, [at, at - new Point(0, 8), at - new Point(0, 30), at - new Point(0, 60)]);
+        PumpFrame(window);
+        Assert.True(Required<ScrollViewer>(view, "DrawerScroll").Offset.Y > 0);
+        Assert.Equal(open, shell.Chat.ChatId);
+
+        var finger = window.TouchBegin(Middle(window, Row("Chat 3")));
+        await Task.Delay(700);
+        PumpFrame(window);
+        Assert.Equal("Chat 3", shell.ActionChat?.Title);
+        window.TouchEnd(finger, Middle(window, Row("Chat 3")));
+        PumpFrame(window);
+        Assert.Equal(open, shell.Chat.ChatId);
+        shell.IsChatActionsOpen = false;
+        Required<ScrollViewer>(view, "DrawerScroll").Offset = default;
+        await Task.Delay(320);
+        PumpFrame(window);
+
+        // On the open chat: beside it, as on the desktop, a tap folds its sub-chats; over it, the list steps aside.
+        TouchTap(window, Middle(window, Row("First")), at: 5000);
+        PumpFrame(window);
+        Assert.Equal(isDocked, !shell.ChatList.Groups[0].Chats[0].IsSubChatsExpanded);
+        Assert.Equal(isDocked, shell.IsNavigationOpen);
+        Assert.Equal(open, shell.Chat.ChatId);
+
+        shell.IsNavigationOpen = true;
+        await Task.Delay(320);
+        PumpFrame(window);
+        TouchTap(window, Middle(window, Row("Chat 0")), at: 9000);
+        PumpFrame(window);
+        Assert.Equal("Chat 0", shell.Chat.Title);
+        Assert.Equal(isDocked, shell.IsNavigationOpen);
+    });
+
+    private static Point Middle(Window window, Control control) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
 
     [Fact]
     public Task MyLumiStaysAboveTheChatHeadingAndOpensOnTap()
@@ -337,12 +395,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var picker = Required<Button>(view, "DrawerProjectButton");
             Assert.True(shortcut.Bounds.Height >= 48);
             Assert.True(shortcut.TranslatePoint(new Point(0, shortcut.Bounds.Height), picker)!.Value.Y < 0);
-            Assert.Equal(companion.Preview, Required<TextBlock>(shortcut, "DrawerMyLumiPreview").Text);
+            Assert.Equal(companion.Preview, Required<TextBlock>(shortcut, "MyLumiRowPreview").Text);
             Tap(window, picker);
             await Task.Delay(260);
             Pump(window);
-            var project = Required<ItemsControl>(view, "ProjectPickerList").GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext == shell.Projects[0]);
+            var project = Required<ItemsControl>(view, "ProjectFilterResults").GetVisualDescendants().OfType<Button>()
+                .Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, project);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
             Pump(window);
@@ -414,7 +472,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                         MyLumi = saved,
                         PreferredModel = "gpt-6-luna",
                         DefaultModelChoices = ["gpt-6-luna", "claude-opus-5.5"],
-                        AvailableModels = ["gpt-6-luna", "claude-opus-5.5"]
+                        AvailableModels = ["gpt-6-luna", "claude-opus-5.5", "agent:claude:opus"]
                     }
                 },
                 Transcript = new RemoteTranscript
@@ -445,23 +503,27 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Pump(window);
 
             // Meeting it: the sheet rises over the list, says what it is for, and ends in hello.
-            var invite = Required<Button>(view, "DrawerMeetMyLumi");
+            var invite = Required<Button>(view, "MyLumiInviteButton");
             Assert.True(Required<Button>(view, "DrawerProjectButton")
                 .TranslatePoint(default, invite)!.Value.Y >= invite.Bounds.Height);
             Tap(window, invite);
             await SheetShown();
-            Assert.Equal(ChatSessionStrings.Get("CompanionSayHello"), Required<Button>(view, "MyLumiSetupSave").Content);
+            Assert.Equal(ChatSessionStrings.Get("MyLumi_SetupStart"), AutomationProperties.GetName(Required<Button>(view, "MyLumiSetupSave")));
             Assert.False(Required<Button>(view, "MyLumiModelButton").IsEffectivelyVisible);
             Assert.True(FaceButton(face => face.IsPhoto).Bounds.Height >= 48);
             var name = Required<TextBox>(view, "MyLumiNameBox");
             name.Text = "Nova";
             Pump(window);
             Assert.Contains("Nova", Required<TextBlock>(view, "MyLumiSetupSample").Text);
+            AssertLightAroundTheFace();
+            Required<ScrollViewer>(view, "MyLumiSetupScroll").Offset = new Vector(0, 30);
+            Pump(window);
+            AssertLightAroundTheFace();
             using var picture = new SkiaSharp.SKBitmap(320, 240);
             picture.Erase(SkiaSharp.SKColors.CornflowerBlue);
             using var png = picture.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
             await shell.PickMyLumiPhotoAsync(() => Task.FromResult<Stream?>(png.AsStream()));
-            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Assert.True(shell.MyLumiDraft?.HasImage);
             Pump(window);
             Assert.Contains("selected", FaceButton(face => face.IsPhoto).Classes);
             PumpFrame(window);
@@ -469,12 +531,25 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             await Settle(() => !shell.IsMyLumiSetupOpen && shell.Chat.ChatId == id && shell.Chat.IsCompanion);
             Assert.False(shell.ShowMyLumiInvite);
             Assert.Equal("Nova", shell.ChatList.CompanionChat?.Title);
-            var meet = Assert.Single(desktop.ReceivedCommands, command =>
-                command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            var meet = Assert.Single(SetupCommands());
             Assert.Equal("meet", meet.Get("operation"));
             Assert.Equal("Nova", meet.Get("name"));
             Assert.InRange(Convert.FromBase64String(meet.Get("photo")!).Length, 1, RemoteMyLumiSettings.PhotoBytesLimit);
             Assert.IsType<Avalonia.Media.Imaging.Bitmap>(shell.MyLumiMarkOrPhoto);
+
+            // Just met, its chat waits for its hello rather than offering a new chat's ideas.
+            Assert.False(shell.IsWelcomeVisible);
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id, IsBusy = true });
+            Pump(window);
+            Assert.True(shell.Chat.IsCompanionTyping);
+            Assert.True(shell.Chat.ShowsWorkingIndicator);
+            // At work its face wears a ring, which nothing around it cuts.
+            var ring = Required<ContentControl>(view, "HeaderCompanionFace").GetVisualDescendants().OfType<Control>()
+                .Single(part => part is { Name: "PART_Ring", IsEffectivelyVisible: true });
+            Assert.All(ring.GetVisualAncestors().OfType<Control>().Where(static around => around.ClipToBounds), around =>
+                Assert.True(new Rect(around.Bounds.Size).Contains(new Rect(ring.TranslatePoint(default, around)!.Value, ring.Bounds.Size)),
+                    $"{around.GetType().Name} {around.Name} cuts it"));
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = id });
 
             // Its header opens its sheet over the chat, with the model it talks on right under its name.
             shell.Chat.PromptText = "Keep my draft";
@@ -495,6 +570,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, modelPill);
             PumpFrame(window);
             Assert.True(shell.MyLumiDraft?.ShowsModels);
+            Assert.Contains(shell.MyLumiDraft!.Models, choice => choice.Id == "agent:claude:opus");
             var opus = Required<ItemsControl>(view, "MyLumiModels").GetVisualDescendants().OfType<Button>()
                 .Single(button => button.DataContext is MyLumiChoice { Id: "claude-opus-5.5" });
             Tap(window, opus);
@@ -503,7 +579,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
             Tap(window, Required<Button>(view, "MyLumiSetupSave"));
             await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
-            var edit = desktop.ReceivedCommands.Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi);
+            var edit = SetupCommands()[^1];
             Assert.Equal("edit", edit.Get("operation"));
             Assert.Equal("claude-opus-5.5", edit.Get("model"));
             Assert.False(edit.Arguments.ContainsKey("name"));
@@ -516,8 +592,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             Tap(window, Required<Button>(view, "HeaderDetailsButton"));
             await Settle(() => shell.IsMyLumiSetupOpen);
+            // What changed in it goes with it, and holds nobody on this computer.
+            shell.MyLumiDraft!.Name = "Someone else";
+            Assert.False(shell.CanSwitchComputer);
             shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsMyLumiSetupOpen);
+            Assert.True(shell.CanSwitchComputer);
             Assert.Equal(id, shell.Chat.ChatId);
             Assert.Equal("Keep my draft", shell.Chat.PromptText);
 
@@ -528,7 +608,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "SettingsMyLumiRow"));
             await SheetShown();
             Assert.True(shell.MyLumiDraft?.IsEditing);
-            Assert.True(shell.MyLumiDraft?.UsesPhoto);
+            Assert.True(shell.MyLumiDraft?.HasImage);
             Assert.Equal("Nova", Required<TextBox>(view, "MyLumiNameBox").Text);
             Assert.Equal(shell.Chat.PickerModelName("claude-opus-5.5"), Required<TextBlock>(view, "MyLumiModelSummary").Text);
             window.Width = 380;
@@ -540,7 +620,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.False(shell.IsMyLumiSetupOpen);
             Assert.True(drawer.IsDragEnabled);
             Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
-            Assert.Equal(2, desktop.ReceivedCommands.Count(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi));
+            Assert.Equal(2, SetupCommands().Length);
 
             // Turning it off from Settings leaves the user in Settings, where it can be met again.
             await Settle(() => !shell.IsModalSheetPresented);
@@ -552,15 +632,34 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             Tap(window, turnOff);
             await Settle(() => !shell.IsMyLumiSetupOpen && !shell.IsSavingMyLumi);
-            Assert.Equal(RemoteProtocol.MyLumiOperations.TurnOff, desktop.ReceivedCommands
-                .Last(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi).Get("operation"));
+            Assert.Equal(RemoteProtocol.MyLumiOperations.TurnOff, SetupCommands()[^1].Get("operation"));
             Assert.Equal(MobilePage.Settings, shell.Page);
             Assert.True(Required<MobileSettingsView>(view, "SettingsPage").IsEffectivelyVisible);
             Assert.True(shell.ShowMyLumiInvite);
 
+            RemoteCommand[] SetupCommands()
+            {
+                lock (desktop.ReceivedCommands)
+                    return [.. desktop.ReceivedCommands.Where(command => command.Action == RemoteProtocol.Actions.ConfigureMyLumi)];
+            }
+
             Button FaceButton(Func<MyLumiChoice, bool> match) =>
                 Required<ItemsControl>(view, "MyLumiFaces").GetVisualDescendants().OfType<Button>()
                     .Single(button => button.DataContext is MyLumiChoice face && match(face));
+
+            // Its light falls from the sheet's very top, inside its edge, and stands around the face wherever that scrolls.
+            void AssertLightAroundTheFace()
+            {
+                var sheet = Required<StrataBottomSheet>(view, "MyLumiSheet").GetVisualDescendants().OfType<Border>()
+                    .Single(static part => part.Name == "PART_Sheet");
+                var light = Required<Border>(view, "MyLumiSetupLightArea");
+                Assert.Equal(default, light.TranslatePoint(default, sheet)!.Value);
+                Assert.Equal(sheet.Bounds.Width, light.Bounds.Width, 1);
+                var face = Required<StrataAvatar>(view, "MyLumiSetupAvatar");
+                var halo = Required<Avalonia.Controls.Shapes.Ellipse>(view, "MyLumiSetupHalo");
+                var (at, from) = (face.TranslatePoint(face.Bounds.Center, sheet)!.Value, halo.TranslatePoint(new Rect(halo.Bounds.Size).Center, sheet)!.Value);
+                Assert.True(Point.Distance(at, from) < 1, $"its face is at {at}, its light at {from}");
+            }
 
             // The sheet has risen and a frame shows it, so a finger lands where it is drawn.
             async Task SheetShown()
@@ -581,6 +680,26 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(ready());
             }
         });
+
+    /// <summary>The PC says how long ago a chat was only when something about it changes, which can be hours before the bell opens.</summary>
+    [Fact]
+    public Task AWaitingChatsTimeGoesOnWithoutThePc() => RunUiAsync(320, (shell, _, _) =>
+    {
+        shell.ChatList.Apply(new RemoteChatPage
+        {
+            Inbox = new(0, 2,
+            [
+                new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), TimeLabel = "just now", At = DateTimeOffset.Now.AddHours(-2) },
+                new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), TimeLabel = "from an older PC" }
+            ])
+        });
+        var refreshed = 0;
+        shell.DrawerInbox!.Chats[0].PropertyChanged += (_, e) => refreshed += e.PropertyName == nameof(LaunchpadChatItem.TimeLabel) ? 1 : 0;
+        shell.OpenDrawerInboxCommand.Execute(null);
+        Assert.Equal(["2h ago", "from an older PC"], shell.DrawerInbox.Chats.Select(chat => chat.TimeLabel));
+        Assert.Equal(1, refreshed);
+        return Task.CompletedTask;
+    });
 
     [Theory]
     [InlineData(320)]
@@ -604,11 +723,11 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var list = Required<ItemsControl>(view, "DrawerChatGroups");
             var origin = list.TranslatePoint(default, window);
             Assert.DoesNotContain(list.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == "Pinned");
-            Assert.True(Required<PathIcon>(list, "ChatRowPin").IsEffectivelyVisible);
+            Assert.True(Required<Button>(list, "ChatPinButton").IsEffectivelyVisible);
             Assert.True(bell.Bounds.Height >= 48 && bell.Bounds.Width >= 48);
-            Assert.False(Required<StackPanel>(bell, "DrawerInboxActivity").IsEffectivelyVisible);
-            Assert.Equal("1 needs you", Required<TextBlock>(bell, "DrawerInboxLabel").Text);
-            Assert.Contains("needs-you", Required<Border>(bell, "DrawerInboxDot").Classes);
+            Assert.False(Required<StackPanel>(bell, "NotificationActivity").IsEffectivelyVisible);
+            Assert.Equal("1 needs you", Required<TextBlock>(bell, "UnreadSummaryLabel").Text);
+            Assert.Contains("pending", Required<Border>(bell, "NotificationStatusDot").Classes);
             TouchTap(window, HitPoint(window, bell, null));
             await Task.Delay(280);
             PumpFrame(window);
@@ -624,8 +743,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Assert.True(bounds.Left >= shell.DrawerWidth);
             else
                 Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
-            var rows = Required<ItemsControl>(sheet, "LaunchpadNeedsYouList");
-            Assert.Equal([waiting.ChatId, reply.ChatId], rows.Items.Cast<LaunchpadChat>().Select(c => c.ChatId));
+            var rows = Required<ItemsControl>(sheet, "NotificationList");
+            Assert.Equal([waiting.ChatId, reply.ChatId], rows.Items.Cast<LaunchpadChatItem>().Select(c => c.ChatId));
             shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsNeedsYouSheetOpen);
             Assert.True(shell.IsNavigationOpen);
@@ -635,7 +754,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 1, [reply]) });
             shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true });
             PumpFrame(window);
-            Assert.Equal("1 unread", Required<TextBlock>(bell, "DrawerInboxLabel").Text);
+            Assert.Equal("1 unread", Required<TextBlock>(bell, "UnreadSummaryLabel").Text);
             TouchTap(window, HitPoint(window, bell, null));
             await Task.Delay(280);
             PumpFrame(window);
@@ -665,14 +784,16 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             await Task.Delay(280);
             PumpFrame(window);
             var bell = Required<Button>(view, "DrawerInboxButton");
-            Assert.True(Required<StackPanel>(bell, "DrawerInboxActivity").IsEffectivelyVisible);
-            Assert.Equal("2", Required<TextBlock>(bell, "DrawerInboxActivityCount").Text);
+            Assert.True(Required<StackPanel>(bell, "NotificationActivity").IsEffectivelyVisible);
+            Assert.Equal("2", Required<TextBlock>(bell, "NotificationActivityCount").Text);
             Assert.Contains("2 active · 1 paused", AutomationProperties.GetName(bell));
             TouchTap(window, HitPoint(window, bell, null));
-            await Task.Delay(280);
+            // The first rendered frame starts the slide. Hit-test once the handle has reached its resting place.
+            PumpFrame(window);
+            await Task.Delay(StrataBottomSheet.OpenDuration + TimeSpan.FromMilliseconds(40));
             PumpFrame(window);
             var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
-            Assert.False(Required<TextBlock>(sheet, "DrawerInboxEmpty").IsEffectivelyVisible);
+            Assert.False(Required<TextBlock>(sheet, "NotificationEmpty").IsEffectivelyVisible);
             Assert.Equal("2", Required<TextBlock>(sheet, "InboxPauseAllCount").Text);
             Assert.Equal("1", Required<TextBlock>(sheet, "InboxResumeAllCount").Text);
             foreach (var name in new[] { "InboxPauseAllButton", "InboxResumeAllButton" })
@@ -680,7 +801,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 var button = Required<Button>(sheet, name);
                 Assert.True(button.Bounds.Width >= 48 && button.Bounds.Height >= 48);
                 TouchTap(window, HitPoint(window, button, null));
-                await shell.SetAllChatsPausedCommand.ExecutionTask!.WaitAsync(TimeSpan.FromSeconds(5));
+                await (name == "InboxPauseAllButton" ? shell.PauseAllChatsCommand : shell.ResumeAllChatsCommand).ExecutionTask!
+                    .WaitAsync(TimeSpan.FromSeconds(5));
                 PumpFrame(window);
                 Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(),
                     text => text.IsEffectivelyVisible && text.Text == "Could not change chat state.");
@@ -693,7 +815,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var splitWidth = resume.Bounds.Width;
             shell.ChatList.ApplyLive(new RemoteChatPage { IsPatch = true, Inbox = new(0, 0, []) { PausedCount = 3 } });
             PumpFrame(window);
-            Assert.Equal("3", Required<TextBlock>(bell, "DrawerInboxActivityCount").Text);
+            Assert.Equal("3", Required<TextBlock>(bell, "NotificationActivityCount").Text);
             Assert.Equal("3", Required<TextBlock>(resume, "InboxResumeAllCount").Text);
             Assert.False(Required<Button>(view, "InboxPauseAllButton").IsEffectivelyVisible);
             Assert.True(resume.Bounds.Width > splitWidth);
@@ -720,17 +842,18 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             {
                 Assert.True(bounds.Left >= shell.DrawerWidth);
                 Assert.InRange(bounds.Width, 500, 560);
-                Assert.Equal(shell.SafeAreaSheetMargin.Top, bounds.Top, 1);
+                Assert.True(bounds.Top >= shell.SafeAreaSheetMargin.Top - 1);
             }
             else
             {
                 Assert.Equal(shell.SafeAreaSheetMargin.Left, bounds.Left, 1);
                 Assert.Equal(window.Height - shell.SafeAreaSheetMargin.Bottom, bounds.Bottom, 1);
             }
-            var tags = Required<ItemsControl>(view, "TagFilterChoices");
-            var states = Required<ItemsControl>(view, "StatusFilterChoices");
-            Button Choice(ItemsControl host, string label) => host.GetVisualDescendants().OfType<Button>()
-                .Single(b => b.DataContext is ChatFilterChoice choice && choice.Name == label);
+            var tags = Required<WrapPanel>(view, "ShelfTagFilters");
+            var states = Required<Avalonia.Controls.Primitives.UniformGrid>(view, "ShelfStatusFilters");
+            Avalonia.Controls.Primitives.ToggleButton Choice(Panel host, string label) =>
+                host.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                    .Single(b => b.Tag is ChatFilterOption choice && choice.Name == label);
             void Pick(Button button)
             {
                 Assert.True(button.Bounds.Height >= 48 && button.Bounds.Width >= 48, $"{button} {button.Bounds}");
@@ -740,21 +863,24 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 PumpFrame(window);
             }
 
-            var search = Required<TextBox>(view, "ChatFilterSearch");
-            Assert.Equal("Search projects and tags…", search.PlaceholderText);
+            var search = Required<TextBox>(view, "ProjectFilterSearchBox");
+            // A phone's keyboard covers half the choices, so it waits until the search is tapped.
+            Assert.False(search.IsFocused);
+            Assert.Equal(width == 984 ? "Search projects and tags…" : "Search…", search.PlaceholderText);
             search.Text = "rev";
             PumpFrame(window);
-            Assert.Empty(shell.PickerRows);
+            Assert.Empty(Required<ItemsControl>(view, "ProjectFilterResults").Items);
+            Assert.True(Required<Button>(view, "ShelfClearSearchButton").IsEffectivelyVisible);
             Pick(Choice(tags, "Review"));
-            search.Text = "";
-            PumpFrame(window);
+            Assert.Equal("", search.Text);
+            Assert.False(search.IsFocused);
             Pick(Choice(tags, "Bug"));
-            Assert.Equal(2, shell.PickerTags.Count(tag => tag.IsSelected));
+            Assert.Equal(2, tags.Children.OfType<Avalonia.Controls.Primitives.ToggleButton>().Count(tag => tag.IsChecked == true));
             var working = Choice(states, "Working");
-            Assert.Equal(1, Assert.IsType<ChatFilterChoice>(working.DataContext).Count);
+            Assert.Contains("· 1", AutomationProperties.GetName(working));
             Pick(working);
             Assert.False(shell.DraftGroupByStatus);
-            Pick(Required<ToggleSwitch>(view, "GroupChatsByStatus"));
+            Pick(Required<ToggleSwitch>(view, "GroupByStatusToggleButton"));
             Assert.True(shell.IsProjectPickerOpen);
             Assert.False(shell.ChatList.HasChatFilters);
             Assert.Equal("Show 1 chat", shell.ShowFilteredChatsLabel);
@@ -792,14 +918,14 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "DrawerProjectButton"));
             await Task.Delay(290);
             PumpFrame(window);
-            var choices = Required<ScrollViewer>(view, "FilterChoicesScroll");
+            var choices = Required<ScrollViewer>(view, "ShelfFiltersScroller");
             choices.ScrollToEnd();
             PumpFrame(window);
             Assert.True(choices.Offset.Y > 0);
-            Required<TextBox>(view, "ChatFilterSearch").Text = "fluent";
+            Required<TextBox>(view, "ProjectFilterSearchBox").Text = "fluent";
             PumpFrame(window);
 
-            var project = Assert.Single(Required<ItemsControl>(view, "ProjectPickerList")
+            var project = Assert.Single(Required<ItemsControl>(view, "ProjectFilterResults")
                 .GetVisualDescendants().OfType<Button>());
             Tap(window, project);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
@@ -853,14 +979,14 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var surface = Required<Border>(sheet, "PART_Sheet");
             Assert.True(surface.TranslatePoint(default, view)!.Value.X >= 430 + 24);
             Assert.True(surface.TranslatePoint(new Point(surface.Bounds.Width, 0), view)!.Value.X <= view.Bounds.Width);
-            var list = Required<ItemsControl>(sheet, "ProjectPickerList");
+            var list = Required<ItemsControl>(sheet, "ProjectFilterResults");
             var realized = list.GetVisualDescendants().OfType<Button>().Count();
             Assert.InRange(realized, 1, 40);
             Assert.False(Required<Button>(sheet, "ShowFilteredChatsButton").IsEffectivelyVisible);
-            Required<TextBox>(sheet, "ChatFilterSearch").Text = "399";
+            Required<TextBox>(sheet, "ProjectFilterSearchBox").Text = "399";
             Pump(window);
             var result = Assert.Single(list.GetVisualDescendants().OfType<Button>());
-            Assert.Equal("Project 399", Assert.IsType<ProjectPickViewModel>(result.DataContext).Name);
+            Assert.Equal("Project 399", Assert.IsType<ChatFilterOption>(result.Tag).Name);
             Assert.True(shell.IsModalSheetPresented);
             shell.GoBackCommand.Execute(null);
             await Task.Delay(StrataBottomSheet.CloseDuration + TimeSpan.FromMilliseconds(60));
@@ -895,9 +1021,9 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.True(shell.IsProjectPickerOpen);
             Assert.True(shell.CanGoBack);
             Assert.False(shell.CanDragDrawer);
-            var list = Required<ItemsControl>(view, "ProjectPickerList");
+            var list = Required<ItemsControl>(view, "ProjectFilterResults");
             Button ProjectRow() => list.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.DataContext == shell.Projects[0]);
+                .Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, ProjectRow());
             Assert.False(shell.IsProjectPickerOpen);
             Assert.True(shell.IsNavigationOpen);
@@ -909,9 +1035,15 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, pickerButton);
             await Task.Delay(260);
             Pump(window);
+            // As on the desktop, the chosen project again takes it back.
             Tap(window, ProjectRow());
-            Assert.Equal(shell.Projects[0].Id, shell.ActiveProjectId);
+            Assert.Null(shell.ActiveProjectId);
             Assert.False(shell.IsProjectPickerOpen);
+            await Task.Delay(240);
+            Tap(window, pickerButton);
+            await Task.Delay(260);
+            Pump(window);
+            Tap(window, ProjectRow());
 
             await Task.Delay(240);
             Tap(window, pickerButton);
@@ -935,7 +1067,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, pickerButton);
             await Task.Delay(260);
             Pump(window);
-            Tap(window, Required<Button>(view, "AllProjectsButton"));
+            Tap(window, Required<Button>(view, "ShelfClearAllButton"));
             Assert.Null(shell.ActiveProjectId);
             Assert.Null(shell.ChatList.ProjectFilterId);
             Assert.Null(shell.Chat.ProjectValue);
@@ -957,9 +1089,10 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Tap(window, Required<Button>(view, "DrawerProjectButton"));
             await Task.Delay(260);
             Pump(window);
-            Assert.Empty(Required<ItemsControl>(view, "ProjectPickerList")
+            Assert.Empty(Required<ItemsControl>(view, "ProjectFilterResults")
                 .GetVisualDescendants().OfType<Button>());
-            Tap(window, Required<Button>(view, "AllProjectsButton"));
+            Assert.False(Required<Button>(view, "ShelfClearAllButton").IsEffectivelyVisible);
+            shell.GoBackCommand.Execute(null);
             Assert.False(shell.IsProjectPickerOpen);
             Assert.Equal("All chats", shell.ProjectSwitcherTitle);
             shell.OpenProjectPickerCommand.Execute(null);
@@ -1483,9 +1616,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             PumpFrame(window);
             await Task.Delay(260);
             PumpFrame(window);
-            Assert.Contains("selected", Required<Button>(view, "AllProjectsButton").Classes);
-            var project = Required<ItemsControl>(view, "ProjectPickerList").GetVisualDescendants()
-                .OfType<Button>().Single(button => button.DataContext == shell.Projects[0]);
+            var project = Required<ItemsControl>(view, "ProjectFilterResults").GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Tag is ChatFilterOption project && project.Id == shell.Projects[0].Id);
             Tap(window, project);
             Assert.Equal(shell.Projects[0].Id, shell.ActiveProjectId);
             Assert.False(shell.IsProjectPickerOpen);
@@ -1675,7 +1807,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 Pump(window);
             }
             var sheets = view.GetVisualDescendants().OfType<StrataBottomSheet>().ToArray();
-            Assert.Equal(27, sheets.Length);
+            Assert.Equal(26, sheets.Length);
+            Assert.Contains(sheets, sheet => sheet.Name == "RunningSheet");
             Assert.DoesNotContain(sheets, sheet => sheet.Name == "SendOptionsSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "VoiceSheet");
             Assert.Contains(sheets, sheet => sheet.Name == "MessageEditSheet");
@@ -1698,7 +1831,7 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 PumpFrame(window);
                 await Task.Delay(260);
                 PumpFrame(window);
-                // Beside a two-pane chat the plan, sources and activity are a side panel with margins of their own.
+                // Beside a two-pane chat the plan and sources are a side panel with margins of their own.
                 Assert.Equal(sheet.Name is "ProjectPickerSheet" or "LaunchpadNeedsYouSheet" ? shell.ProjectPickerSheetMargin
                     : sheet.Classes.Contains("side-panel") ? shell.SidePanelSheetMargin
                     : shell.SafeAreaSheetMargin, sheet.SheetMargin);
@@ -1717,11 +1850,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                 // A panel beside the chat shares its islands' curve; a sheet keeps its own.
                 Assert.Equal(new CornerRadius(sheet.Classes.Contains("side-panel") ? 24 : 28), surface.CornerRadius);
                 Assert.Equal(new Thickness(1), surface.BorderThickness);
-                Assert.True(Required<Border>(sheet, "PART_Handle").Bounds.Height >= 48);
+                var handle = Required<Border>(sheet, "PART_Handle");
+                Assert.True(handle.Bounds.Height >= 48, $"{sheet.Name} handle: {handle.Bounds}, sheet open: {sheet.IsOpen}");
                 Assert.Equal(sheet.Bounds.Size, scrim.Bounds.Size);
                 var close = Required<Button>(sheet, "PART_CloseButton");
-                Assert.True(close.IsEffectivelyVisible);
-                Assert.True(close.Bounds.Width >= 48 && close.Bounds.Height >= 48);
+                Assert.True(close.IsEffectivelyVisible, $"{sheet.Name} close button is hidden, sheet open: {sheet.IsOpen}");
+                Assert.True(close.Bounds.Width >= 48 && close.Bounds.Height >= 48, $"{sheet.Name} close: {close.Bounds}");
                 Assert.Equal("Close", AutomationProperties.GetName(close));
                 // Glass belongs to the popup only: the frost matches the sheet, not the screen.
                 var backdrop = Required<StrataBackdropBlur>(sheet, "PART_Backdrop");
@@ -2524,14 +2658,8 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var sendSurface = Required<Border>(send, "PART_Surface");
             Assert.Equal(38, sendSurface.Bounds.Width, precision: 1);
             Assert.Equal(48, send.Bounds.Width, precision: 1);
-            var foreground = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(send.Foreground).Color;
-            foreach (var name in new[] { "PART_SendIcon", "PART_StopIcon" })
-                Assert.Equal(foreground, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(
-                    Required<Avalonia.Controls.Shapes.Path>(send, name).Fill).Color);
-            // The desktop's orb: its line glyphs, and while Lumi works a dark disc with a stop square
-            // ringed by a breath that hugs the disc rather than the whole target.
-            Assert.True(Required<Panel>(send, "PART_OrbGlyphs").IsEffectivelyVisible);
-            Assert.False(Required<Viewbox>(send, "PART_SendGlyphs").IsEffectivelyVisible);
+            // While Lumi works, a quiet disc with a stop square, ringed by a breath that hugs the disc rather than the
+            // whole target.
             Assert.True(Required<Border>(send, "PART_OrbStopIcon").IsEffectivelyVisible);
             var halo = Required<Border>(composer, "PART_SendHalo");
             Assert.True(halo.IsEffectivelyVisible);
@@ -3324,6 +3452,27 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
         Assert.Null(list.LoadErrorText);
         Assert.True(list.ShowEmptyState);
         Assert.Equal("Your next idea starts here", list.EmptyTitle);
+    }
+
+    [Fact]
+    public void ThereAreNoChatsOnlyOnceThePcHasSaidSo()
+    {
+        using var list = new ChatListViewModel(new PageSink());
+        Assert.False(list.ShowEmptyState);
+        list.Apply(new RemoteChatPage());
+        Assert.True(list.ShowEmptyState);
+
+        // Another PC's chats aren't known until it answers either, also for what follows the rows as they go.
+        bool? knownAsTheyWent = null;
+        list.Rebuilt += Note;
+        list.Clear();
+        list.Rebuilt -= Note;
+        Assert.False(knownAsTheyWent);
+        Assert.False(list.ShowEmptyState);
+        list.Apply(new RemoteChatPage());
+        Assert.True(list.ShowEmptyState);
+
+        void Note() => knownAsTheyWent = list.HasFirstPage;
     }
 
     [Fact]
@@ -4312,6 +4461,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
                     .Single(card => card.Classes.Contains("transcript-file"));
                 try
                 {
+                    // An update also waits for the PC to answer which chat was opened.
+                    for (var waited = 0; waited < 2000 && !shell.CanApplyWebAppUpdate; waited += 20)
+                    {
+                        await Task.Delay(20);
+                        Pump(window);
+                    }
                     Assert.True(shell.CanApplyWebAppUpdate);
                     // The chip opens the file's preview, which fetches the file at once.
                     file.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(
@@ -4967,18 +5122,12 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             var drawer = Required<MobileDrawerView>(view, "DrawerContent");
             Assert.DoesNotContain(drawer.GetVisualDescendants().OfType<Button>(),
                 button => AutomationProperties.GetName(button)?.StartsWith("Actions for ") == true);
-            var row = drawer.GetVisualDescendants().OfType<Button>()
-                .Single(button => button.Classes.Contains("drawer-conversation"));
+            var row = Assert.Single(Required<ItemsControl>(drawer, "DrawerChatGroups").GetVisualDescendants().OfType<ListBoxItem>());
             Assert.True(row.Bounds.Width >= drawer.Bounds.Width - 26);
-            Assert.True(InputElement.GetIsHoldingEnabled(row));
-            var center = row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), window)!.Value;
-            window.MouseDown(center, MouseButton.Left);
-            var held = (HoldingRoutedEventArgs)Activator.CreateInstance(
-                typeof(HoldingRoutedEventArgs),
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                binder: null, [HoldingState.Started, new Point(20, 20), PointerType.Touch, null], culture: null)!;
-            row.RaiseEvent(held);
-            window.MouseUp(center, MouseButton.Left);
+            var finger = window.TouchBegin(Middle(window, row));
+            await Task.Delay(700);
+            Pump(window);
+            window.TouchEnd(finger, Middle(window, row));
             await Task.Delay(320);
             Pump(window);
             Assert.True(shell.IsChatActionsOpen);

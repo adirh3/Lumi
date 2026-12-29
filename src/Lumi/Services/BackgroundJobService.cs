@@ -22,10 +22,10 @@ internal sealed class BackgroundJobDeliveryInvalidatedException : Exception
 public sealed class BackgroundJobService : IDisposable
 {
     /// <summary>How a time job's wake begins; a job wake in the transcript reads it as a scheduled run.</summary>
-    internal const string ScheduledRunContextPrefix = "Scheduled background job run at ";
+    internal const string ScheduledRunContextPrefix = Lumi.UI.JobWakeWords.ScheduledPrefix;
 
     /// <summary>How a chat-event job run from the Jobs page begins its wake.</summary>
-    internal const string ManualChatEventRunContextPrefix = "Chat-event background job was run manually at ";
+    internal const string ManualChatEventRunContextPrefix = Lumi.UI.JobWakeWords.RunManuallyPrefix;
 
     private static readonly TimeSpan MaxWallClockWaitSlice = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan SchedulerRetryDelay = TimeSpan.FromSeconds(15);
@@ -169,15 +169,19 @@ public sealed class BackgroundJobService : IDisposable
 
     internal ChatViewModel ResolveChatExecutorForTest(Guid chatId) => ResolveChatExecutor(chatId);
 
-    private bool IsChatBusy(Guid chatId)
+    private bool IsChatBusy(Guid chatId, bool chatUpdate)
     {
-        if (_chatSurfaceRegistry.TryGetLiveOwner(chatId, out var liveSurface))
-            return liveSurface.IsChatBusyForSend(chatId);
+        var owner = _chatSurfaceRegistry.TryGetLiveOwner(chatId, out var live) ? live
+            : _chatSurfaceRegistry.TryGetOwner(chatId, out var visible) ? visible : _fallbackChatViewModel;
+        if (owner?.IsChatBusyForSend(chatId) == true)
+            return true;
 
-        if (_chatSurfaceRegistry.TryGetOwner(chatId, out var visibleSurface))
-            return visibleSurface.IsChatBusyForSend(chatId);
-
-        return _fallbackChatViewModel?.IsChatBusyForSend(chatId) == true;
+        // A subscription must stay here, where it can still be withdrawn, until the inbox can take it.
+        if (!chatUpdate || _dataStore.FindChat(chatId) is not { } chat)
+            return false;
+        return owner is not null
+            ? owner.CanQueueChatUpdate(chat)
+            : ChatStrategies.HasBackgroundInbox(_dataStore, chat) && (chat.IsPaused || _chatSessionStore?.NeedsResume(chat) == true);
     }
 
     public void Start()
@@ -420,15 +424,16 @@ public sealed class BackgroundJobService : IDisposable
             job,
             job.ConfigurationVersion,
             job.ChatId,
-            SnapshotInvocationJob(job),
+            SnapshotInvocationJob(job, sourceEvent.ChatId),
             sourceEvent,
             new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
     }
 
-    private static BackgroundJob SnapshotInvocationJob(BackgroundJob job) => new()
+    private static BackgroundJob SnapshotInvocationJob(BackgroundJob job, Guid? sourceChatId = null) => new()
     {
         Id = job.Id,
         ChatId = job.ChatId,
+        SourceChatId = sourceChatId,
         Name = job.Name,
         Description = job.Description,
         Prompt = job.Prompt,
@@ -852,6 +857,7 @@ public sealed class BackgroundJobService : IDisposable
                 return;
             }
 
+            var chatUpdate = chatEventDelivery?.InvocationJob.HasQuietDelivery == false;
             while (true)
             {
                 Guid targetChatId;
@@ -863,12 +869,17 @@ public sealed class BackgroundJobService : IDisposable
                 }
 
                 bool CanDeliver() => StillRunnable(targetChatId);
-                var chatInvocationLock = GetChatInvocationLock(targetChatId);
-                await chatInvocationLock.WaitAsync(ct);
-                try
+                // An inbox waiting for Resume mustn't hold up an eligible reminder for the same chat.
+                if (await WaitForChatAvailableAsync(job, CanDeliver, targetChatId, ct, chatUpdate))
                 {
-                    if (await WaitForChatAvailableAsync(job, CanDeliver, targetChatId, ct))
+                    var chatInvocationLock = GetChatInvocationLock(targetChatId);
+                    await chatInvocationLock.WaitAsync(ct);
+                    try
                     {
+                        // Another job could have started a turn while we waited for the lock.
+                        if (await IsChatBusyAsync(targetChatId, ct, chatUpdate))
+                            continue;
+
                         BackgroundJob invocationJob;
                         lock (job.SyncRoot)
                             invocationJob = capturedInvocation ?? SnapshotInvocationJob(job);
@@ -876,10 +887,10 @@ public sealed class BackgroundJobService : IDisposable
                             && await InvokeChatAsync(invocationJob, triggerContext, CanDeliver, ct))
                             break;
                     }
-                }
-                finally
-                {
-                    chatInvocationLock.Release();
+                    finally
+                    {
+                        chatInvocationLock.Release();
+                    }
                 }
 
                 // Time and shell wakes follow the latest linked chat. Browser and chat-event
@@ -1061,14 +1072,15 @@ public sealed class BackgroundJobService : IDisposable
         BackgroundJob job,
         Func<bool> stillRunnable,
         Guid targetChatId,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool chatUpdate)
     {
         var savedWaitingState = false;
         while (true)
         {
             if (!stillRunnable())
                 return false;
-            if (!await IsChatBusyAsync(targetChatId, ct))
+            if (!await IsChatBusyAsync(targetChatId, ct, chatUpdate))
             {
                 return stillRunnable();
             }
@@ -1090,7 +1102,7 @@ public sealed class BackgroundJobService : IDisposable
         }
     }
 
-    private async Task<bool> IsChatBusyAsync(Guid chatId, CancellationToken ct)
+    private async Task<bool> IsChatBusyAsync(Guid chatId, CancellationToken ct, bool chatUpdate)
     {
         if (_isChatBusyOverride is not null)
             return _isChatBusyOverride(chatId);
@@ -1102,7 +1114,7 @@ public sealed class BackgroundJobService : IDisposable
         {
             try
             {
-                tcs.TrySetResult(IsChatBusy(chatId));
+                tcs.TrySetResult(IsChatBusy(chatId, chatUpdate));
             }
             catch (Exception ex)
             {
@@ -1433,7 +1445,7 @@ public sealed class BackgroundJobService : IDisposable
 
     /// <summary>
     /// What a chat event's wake says. A job wake in the transcript reads its first line
-    /// (<see cref="Lumi.ViewModels.JobWakeItem"/>) to name the source chat and its event, so keep the two in step.
+    /// (<see cref="Lumi.UI.JobWakeWords"/>) to name the source chat and its event, so keep the two in step.
     /// </summary>
     internal static string BuildChatEventTriggerContext(ChatLifecycleEvent chatEvent)
     {

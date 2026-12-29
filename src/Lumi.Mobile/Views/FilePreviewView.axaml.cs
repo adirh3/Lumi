@@ -3,11 +3,13 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Services;
 using Lumi.Mobile.ViewModels;
 using StrataTheme.Controls;
@@ -17,7 +19,7 @@ namespace Lumi.Mobile.Views;
 
 /// <summary>
 /// The preview pane's content: the file and its actions. The shell decides where the pane sits —
-/// over the chat on one pane, beside it on two — and tells this view which, and what to keep clear of.
+/// over the chat on one pane, beside it on two — and tells this view which.
 /// </summary>
 public partial class FilePreviewView : UserControl
 {
@@ -25,11 +27,12 @@ public partial class FilePreviewView : UserControl
     public static readonly StyledProperty<bool> IsBesideChatProperty =
         AvaloniaProperty.Register<FilePreviewView, bool>(nameof(IsBesideChat));
 
-    /// <summary>The system bars, cutouts and gesture area this pane must keep its controls clear of.</summary>
-    public static readonly StyledProperty<Thickness> InsetsProperty =
-        AvaloniaProperty.Register<FilePreviewView, Thickness>(nameof(Insets));
+    /// <summary>The file's actions are in the header, as in a desktop's Workspace, rather than floating over it.</summary>
+    public static readonly StyledProperty<bool> ActsInHeaderProperty =
+        AvaloniaProperty.Register<FilePreviewView, bool>(nameof(ActsInHeader));
 
-    /// <summary>The floating actions' height and gap, so the end of a file scrolls clear of them.</summary>
+
+    /// <summary>The floating actions' height and gap. The end of a file scrolls clear of them (the margins in the markup).</summary>
     private const double MinimumActionsClearance = 96;
 
     /// <summary>
@@ -50,13 +53,8 @@ public partial class FilePreviewView : UserControl
     private IDisposable? _messageTimer;
     private bool _initialized;
 
-    public FilePreviewView() : this(deferContent: OperatingSystem.IsBrowser()) { }
-
-    internal FilePreviewView(bool deferContent)
-    {
-        if (!deferContent)
-            InitializeContent();
-    }
+    /// <summary>Supplied by the desktop window that owns the native preview controls.</summary>
+    public Func<FilePreviewViewModel, Control>? DesktopPreviewFactory { get; set; }
 
     internal void EnsureInitialized()
     {
@@ -69,6 +67,11 @@ public partial class FilePreviewView : UserControl
         _initialized = true;
         AvaloniaXamlLoader.Load(this);
         this.FindControl<StrataImageViewport>("PreviewImage")!.NavigateRequested += (_, step) => StepImage(step);
+        StrataTextSelection.SetTouchActions(this,
+        [
+            new StrataTextSelectionAction(Strings.Get("FileAsk"), StrataIcons.Reply, QuoteSelection(comment: false)),
+            new StrataTextSelectionAction(Strings.Get("CommentAction"), StrataIcons.ChatMessage, QuoteSelection(comment: true))
+        ]);
         this.FindControl<StackPanel>("PreviewActionsHost")!.SizeChanged += (_, _) => ApplyNativePreviewClearance();
         ApplyChrome();
     }
@@ -79,16 +82,17 @@ public partial class FilePreviewView : UserControl
         set => SetValue(IsBesideChatProperty, value);
     }
 
-    public Thickness Insets
+    public bool ActsInHeader
     {
-        get => GetValue(InsetsProperty);
-        set => SetValue(InsetsProperty, value);
+        get => GetValue(ActsInHeaderProperty);
+        set => SetValue(ActsInHeaderProperty, value);
     }
+
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (_initialized && (change.Property == IsBesideChatProperty || change.Property == InsetsProperty))
+        if (_initialized && (change.Property == IsBesideChatProperty || change.Property == ActsInHeaderProperty))
             ApplyChrome();
     }
 
@@ -115,19 +119,22 @@ public partial class FilePreviewView : UserControl
         }
         if (_preview is not null)
             _preview.PropertyChanged += OnPreviewPropertyChanged;
-        this.FindControl<ContentControl>("PreviewHtml")!.Content = null;
-        this.FindControl<ContentControl>("PreviewMedia")!.Content = null;
-        SyncHtmlPreview();
-        SyncMediaPreview();
+        this.FindControl<ContentControl>("PreviewPresenter")!.Content = null;
+        SyncPresenter();
         ResetScrollPositions();
     }
 
     private void OnPreviewPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(FilePreviewViewModel.ShowHtml))
-            SyncHtmlPreview();
-        if (e.PropertyName == nameof(FilePreviewViewModel.ShowMedia))
-            SyncMediaPreview();
+        if (e.PropertyName == nameof(FilePreviewViewModel.ShowPresenter))
+            SyncPresenter();
+
+        if (e.PropertyName == nameof(FilePreviewViewModel.HasDocumentSelection) && _preview is { HasDocumentSelection: true })
+        {
+            var chat = FindShell()?.Chat;
+            this.FindControl<Button>("PreviewAsk")!.IsVisible = chat?.CanQuoteFile(_preview, false) == true;
+            this.FindControl<Button>("PreviewComment")!.IsVisible = chat?.CanQuoteFile(_preview, true) == true;
+        }
 
         if (e.PropertyName != nameof(FilePreviewViewModel.ActionMessage)
             || sender is not FilePreviewViewModel { ActionMessage: { Length: > 0 } message } preview)
@@ -148,10 +155,10 @@ public partial class FilePreviewView : UserControl
             FindShell()?.Chat.StepImagePreview(preview, step);
     }
 
-    private void SyncHtmlPreview()
+    private void SyncPresenter()
     {
-        var host = this.FindControl<ContentControl>("PreviewHtml")!;
-        if (_preview is not { ShowHtml: true, LocalPath: { } path } preview)
+        var host = this.FindControl<ContentControl>("PreviewPresenter")!;
+        if (_preview is not { ShowPresenter: true, LocalPath: { } path } preview)
         {
             host.Content = null;
             return;
@@ -161,72 +168,39 @@ public partial class FilePreviewView : UserControl
 
         try
         {
-            host.Content = MobilePlatformServices.HtmlPreviewFactory?.Invoke(path, preview.FileName);
+            host.Content = preview.Kind switch
+            {
+                FilePreviewKind.Desktop => DesktopPreviewFactory?.Invoke(preview),
+                FilePreviewKind.Document => MobilePlatformServices.DocumentPreviewFactory?.Invoke(preview),
+                FilePreviewKind.Html => MobilePlatformServices.HtmlPreviewFactory?.Invoke(path, preview.FileName),
+                FilePreviewKind.Media => MobilePlatformServices.MediaPreviewPlayer?.Create(path, preview.FileName,
+                    () => Dispatcher.UIThread.Post(preview.MediaFailed)),
+                _ => null
+            } ?? throw new InvalidOperationException($"No presenter for {preview.Kind}.");
         }
         catch (Exception ex)
         {
             preview.ErrorText = Strings.Get("FilePreviewFailed");
-            Trace.TraceWarning($"[Mobile] HTML preview failed for {preview.FileName}: {ex}");
-        }
-    }
-
-    private void SyncMediaPreview()
-    {
-        var host = this.FindControl<ContentControl>("PreviewMedia")!;
-        if (_preview is not { ShowMedia: true, LocalPath: { } path } preview
-            || MobilePlatformServices.MediaPreviewPlayer is not { } player)
-        {
-            host.Content = null;
-            return;
-        }
-        if (host.Content is not null)
-            return;
-
-        try
-        {
-            host.Content = player.Create(path, preview.FileName, () => Dispatcher.UIThread.Post(preview.MediaFailed));
-        }
-        catch (Exception ex)
-        {
-            preview.ErrorText = Strings.Get("FilePreviewFailed");
-            Trace.TraceWarning($"[Mobile] Media preview failed for {preview.FileName}: {ex}");
+            Trace.TraceWarning($"[Mobile] {preview.Kind} preview failed: {ex}");
         }
     }
 
     private void ApplyChrome()
     {
-        var insets = Insets;
         this.FindControl<Button>("PreviewBackButton")!.IsVisible = !IsBesideChat;
         this.FindControl<Button>("PreviewCloseButton")!.IsVisible = IsBesideChat;
-        this.FindControl<Border>("PreviewHeader")!.Padding =
-            new Thickness(12 + insets.Left, 16 + insets.Top, 12 + insets.Right, 10);
-
-        var bottom = MinimumActionsClearance + insets.Bottom;
-        this.FindControl<StackPanel>("PreviewActionsHost")!.Margin =
-            new Thickness(12 + insets.Left, 0, 12 + insets.Right, 16 + insets.Bottom);
-        // Native browser content sits above the canvas, so leave the complete action chrome clear.
+        this.FindControl<Panel>("PreviewHeaderActions")!.IsVisible = ActsInHeader;
+        this.FindControl<Panel>("PreviewFloatingActions")!.IsVisible = !ActsInHeader;
         ApplyNativePreviewClearance();
-        this.FindControl<StackPanel>("PreviewMarkdownContent")!.Margin =
-            new Thickness(20 + insets.Left, 14, 20 + insets.Right, bottom);
-        this.FindControl<StackPanel>("PreviewCodeContent")!.Margin =
-            new Thickness(16 + insets.Left, 14, 24 + insets.Right, bottom);
-        this.FindControl<StackPanel>("PreviewTextContent")!.Margin =
-            new Thickness(20 + insets.Left, 16, 20 + insets.Right, bottom);
-        this.FindControl<ItemsControl>("PreviewCsvRows")!.Margin = new Thickness(0, 0, 0, bottom);
-        this.FindControl<DockPanel>("PreviewCsvTable")!.Margin = new Thickness(insets.Left, 0, insets.Right, 0);
-        this.FindControl<ItemsControl>("PreviewPdfPages")!.Margin =
-            new Thickness(16 + insets.Left, 16, 16 + insets.Right, bottom);
     }
 
     private void ApplyNativePreviewClearance()
     {
         var actions = this.FindControl<StackPanel>("PreviewActionsHost")!;
-        var bottom = Math.Max(
-            MinimumActionsClearance + Insets.Bottom,
-            actions.Bounds.Height + actions.Margin.Bottom + 8);
-        var margin = new Thickness(Insets.Left, 0, Insets.Right, bottom);
-        this.FindControl<ContentControl>("PreviewHtml")!.Margin = margin;
-        this.FindControl<ContentControl>("PreviewMedia")!.Margin = margin;
+        // Native browser content sits above the canvas, so leave the complete action chrome clear.
+        var clearance = actions.Bounds.Height > 0 ? actions.Bounds.Height + actions.Margin.Bottom + 8 : 0;
+        this.FindControl<ContentControl>("PreviewPresenter")!.Margin = new Thickness(0, 0, 0,
+            ActsInHeader ? clearance : Math.Max(MinimumActionsClearance, clearance));
     }
 
     /// <summary>A different file starts at its top.</summary>
@@ -250,6 +224,67 @@ public partial class FilePreviewView : UserControl
     {
         FindShell()?.Chat.CloseFilePreviewCommand.Execute(null);
         e.Handled = true;
+    }
+
+    private void OnRefreshClick(object? sender, RoutedEventArgs e) => FindShell()?.Chat.RefreshFilePreview();
+
+    private DocumentPreview? Document => this.FindControl<ContentControl>("PreviewPresenter")?.Content as DocumentPreview;
+
+    private async void OnAlternateClick(object? sender, RoutedEventArgs e)
+    {
+        if (_preview is not { } preview)
+            return;
+        if (preview.DocumentFormat is "docx" or "pptx" && Document is { } document)
+            document.RequestReader();
+        else
+            await preview.ToggleAlternateAsync();
+    }
+
+    private void OnZoomOut(object? sender, RoutedEventArgs e) => Document?.Zoom(-1);
+    private void OnZoomIn(object? sender, RoutedEventArgs e) => Document?.Zoom(1);
+    private void OnFit(object? sender, RoutedEventArgs e) => Document?.Zoom(0);
+
+    private void OnOutlineTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is Control row && row.FindAncestorOfType<TreeViewItem>() is { ItemCount: > 0 } item)
+        {
+            item.IsExpanded = !item.IsExpanded;
+            e.Handled = true;
+        }
+    }
+
+    private RelayCommand<StrataTextSelectionRequest> QuoteSelection(bool comment) => new(
+        request => Quote(request?.Text, null, comment),
+        request => request?.Text.Length > 0 && FindShell()?.Chat.CanQuoteFile(_preview, comment) == true);
+
+    private void OnAskClick(object? sender, RoutedEventArgs e) => Quote(_preview?.SelectedWords, _preview?.SelectionLocation, false);
+    private void OnCommentClick(object? sender, RoutedEventArgs e) => Quote(_preview?.SelectedWords, _preview?.SelectionLocation, true);
+
+    private void Quote(string? words, string? location, bool comment)
+    {
+        if (_preview is { } preview && !string.IsNullOrWhiteSpace(words))
+            FindShell()?.Chat.QuoteFile(preview, words, location, comment, IsBesideChat);
+    }
+
+    private void OnConvertClick(object? sender, RoutedEventArgs e)
+    {
+        if (_preview is { } preview)
+            FindShell()?.Chat.DraftConversion(preview, IsBesideChat);
+    }
+
+    private async void OnCopyClick(object? sender, RoutedEventArgs e)
+    {
+        if (_preview is not { SelectedWords: { } text } preview)
+            return;
+        try
+        {
+            await ChatDetailView.CopyMessageTextAsync(this, text);
+        }
+        catch (Exception error)
+        {
+            preview.ActionMessage = Strings.Get("CopyMessageFailed");
+            Trace.TraceWarning($"[Preview] Copy failed: {error.Message}");
+        }
     }
 
     /// <summary>Opens the file in another app, or keeps a copy when no app on the device opens it.</summary>

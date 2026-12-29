@@ -236,6 +236,22 @@ public sealed class CapabilityCatalogTests
     }
 
     [Fact]
+    public async Task LoadAsync_LoadsAgainWhenAResetDiscardedItsResult()
+    {
+        // Lumi's startup resets the catalog once Copilot's runtime is up, which a chat's first message can be waiting for too.
+        var provider = new GenerationProvider();
+        var catalog = Catalog(Store(), provider);
+
+        var load = catalog.LoadAsync(CapabilityQuery.Empty, forceRefresh: true);
+        await provider.FirstLoadStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        catalog.Reset();
+        provider.ReleaseFirstLoad();
+        await load.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal("New Runtime", Assert.Single(catalog.GetSnapshot(CapabilityQuery.Empty).Skills).Name);
+    }
+
+    [Fact]
     public void GetSnapshot_DoesNotStartProviderWork()
     {
         var provider = new CountingProvider();

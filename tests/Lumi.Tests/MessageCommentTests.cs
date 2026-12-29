@@ -177,11 +177,9 @@ public sealed class MessageCommentTests
             UpdatedAt = now,
             Messages = [new ChatMessage { Role = "assistant", Content = "Use a dictionary here.", Timestamp = now }, commented]
         };
-        var replay = typeof(ChatViewModel).GetMethod("BuildSessionRecoveryReplayPrompt", BindingFlags.Static | BindingFlags.NonPublic)!;
-
         var transcript = await new ChatHistoryService(new DataStore(new AppData { Chats = [chat] }), null, () => now)
             .ReadChatAsync(chat.Id.ToString());
-        var replayed = (string)replay.Invoke(null, [chat.Messages.ToList(), "next"])!;
+        var replayed = ChatViewModel.BuildSessionRecoveryReplayPrompt(chat.Messages.ToList(), "next");
 
         Assert.Contains("User: (commenting on: \"Use a dictionary\" \u2014 Why not a list?)", transcript);
         Assert.Contains("User: (commenting on: \"Use a dictionary\" \u2014 Why not a list?)\n", replayed);
@@ -321,7 +319,7 @@ public sealed class MessageCommentTests
         vm.AddBrowserComment(page, "<button> Buy", "Move");
         vm.AddBrowserComment(region, "80 × 40 · Store", "Restyle");
         Assert.True(vm.CanSendComments);
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, null, null, ChatRunOptions.None, null, null, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, null, null, ChatRunOptions.None, null, null, null, null);
         Assert.Empty(vm.PendingComments);
         var sent = ChatStorageJson.DeserializeMessage(ChatStorageJson.SerializeMessage(host.Chat.Messages.Single()));
         Assert.Equal(region, sent.Clone().Comments![2].BrowserSource);
@@ -409,12 +407,12 @@ public sealed class MessageCommentTests
         using var host = CommentHost.Create();
         host.ViewModel.AddComment(Guid.NewGuid(), "quoted", "note", "Lumi");
 
-        Assert.Null(host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null));
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null);
+        Assert.Null(host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null, null));
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "from the phone", null, "Lumi Mobile", null, ChatRunOptions.None, null, null, null, null);
         Assert.Null(host.Chat.Messages.Single().Comments);
         Assert.Single(host.ViewModel.PendingComments);
 
-        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, null, null, ChatRunOptions.None, null, null, null);
+        host.Invoke("QueueBusySendPrompt", host.Chat.Id, "", null, null, null, ChatRunOptions.None, null, null, null, null);
         var sent = host.Chat.Messages.Last();
         Assert.Equal("", sent.Content);
         Assert.Equal("note", Assert.Single(sent.Comments!).Text);

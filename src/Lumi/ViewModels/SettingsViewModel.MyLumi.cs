@@ -17,9 +17,7 @@ public partial class SettingsViewModel
     /// <summary>The model My Lumi talks on: the default chat model until one is chosen for it.</summary>
     public string MyLumiModel
     {
-        get => string.IsNullOrWhiteSpace(_dataStore.Data.Settings.MyLumi.Model)
-            ? PreferredModel
-            : _dataStore.Data.Settings.MyLumi.Model!;
+        get => _dataStore.Data.Settings.MyLumiModel;
         set
         {
             if (string.IsNullOrWhiteSpace(value) || value == MyLumiModel)

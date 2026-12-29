@@ -13,6 +13,8 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
+    private ChatActivityReader? _activities;
+
     /// <summary>
     /// A transcript builder wired to this surface. The chat's own builder follows the live tail and
     /// reports sub-agent runs; history builds each older exchange on its own.
@@ -45,6 +47,7 @@ public partial class ChatViewModel
                 CopyCompanionText))
         {
             JobRunRows = () => _jobRunRows,
+            Activities = _activities ??= new(_dataStore, this),
             OpenBrowserComment = RequestBrowserCommentJump,
         };
 
@@ -54,26 +57,22 @@ public partial class ChatViewModel
            && ReferenceEquals(_history.Chat, chat)
            && message.StorageSeq < _dataStore.GetTranscriptWindow(chat).TailStartSeq;
 
-    /// <summary>
-    /// What an edit of <paramref name="message"/> is made in. An older message is cut from storage
-    /// with everything after it and sent again as a new one, so its edit goes in a copy that keeps its
-    /// place: nothing saved before the cut rewrites the stored message, and a cut that fails leaves it
-    /// as it was.
-    /// </summary>
-    private ChatMessage EditTargetFor(Chat chat, ChatMessage message)
-    {
-        if (!IsStoredHistoryMessage(chat, message))
-            return message;
-
-        var copy = message.Clone();
-        copy.StorageSeq = message.StorageSeq;
-        return copy;
-    }
-
     /// <summary>True while the open chat has stored history before its live tail.</summary>
     internal bool HasTranscriptHistory => _history.HasHistory && ReferenceEquals(_history.Chat, CurrentChat);
 
     internal TranscriptHistory TranscriptHistory => _history;
+
+    // The live tail and already hydrated exchanges keep their rows when another chat is deleted.
+    internal void DisableDeletedSenders(IReadOnlySet<Guid> deleted)
+    {
+        foreach (var item in TranscriptTurns.SelectMany(static turn => turn.Items))
+        {
+            if (item is UserMessageItem { Sender: { } sender } user && deleted.Contains(sender.ChatId))
+                user.Sender = sender.AsDeleted();
+            else if (item is CompanionEventItem { SenderChatId: { } id } update && deleted.Contains(id))
+                update.DisableSenderLink();
+        }
+    }
 
     // Older exchanges are built after the transcript was laid out, so give them the state the
     // surface applies to every turn.
@@ -191,9 +190,13 @@ public partial class ChatViewModel
     }
 
     /// <summary>Edits an explicit remote user's turn without consuming the desktop composer's draft.</summary>
+    /// <param name="usesChatSettings">
+    /// It was edited in a composer that shows the chat's model, agent and tools, so it goes with those. Otherwise it keeps
+    /// what it was sent with.
+    /// </param>
     internal async Task<ExternalMessageStartResult> StartExternalMessageEditAsync(
         Chat chat, Guid messageId, string text, string? remoteDeviceId, string? remoteRequestId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool usesChatSettings = false)
     {
         if (CurrentChat?.Id != chat.Id)
             return ExternalMessageStartResult.Rejected(Loc.Remote_ChatSurfaceActivationFailed);
@@ -219,13 +222,30 @@ public partial class ChatViewModel
             return ExternalMessageStartResult.Success;
         }
 
-        var edited = original.Clone();
-        edited.StorageSeq = original.StorageSeq;
+        var edited = original.CloneForEdit();
         edited.Content = RemoteUserMessageContent.BuildPrompt(text.Trim(), content.Attachments);
+        // Only a change to the words makes a handoff the user's.
+        if (RemoteChatSender.TitleOf(original.Author) is not null && text.Trim() != content.Text.Trim())
+        {
+            edited.Author = "Lumi Mobile";
+            edited.SenderChatId = null;
+            edited.ReplyToSender = false;
+        }
         edited.ReferencedChats?.RemoveAll(reference => !reference.IsInPrompt(text));
         // A phone shows a message sent with comments alone as the comments' text, so what it sends back replaces them.
         if (string.IsNullOrWhiteSpace(content.Text))
             edited.Comments = null;
+        if (usesChatSettings)
+            ApplyCurrentComposerSelectionsToMessage(edited, GetPersistedReasoningEffortPreference());
+        return await StartExternalResendAsync(chat, accepted =>
+            ResendFromMessageAsync(edited, wasEdited: true, attachmentsOverride: null,
+                remoteDeviceId: remoteDeviceId, remoteRequestId: remoteRequestId,
+                onAccepted: accepted, cancellationToken: cancellationToken));
+    }
+
+    // The PC owns the turn from acceptance, even if a rate limit or session setup delays its first send.
+    private async Task<ExternalMessageStartResult> StartExternalResendAsync(Chat chat, Func<Action, Task> send)
+    {
         var accepted = new TaskCompletionSource<ExternalMessageStartResult>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         _ = RunAsync();
@@ -235,10 +255,7 @@ public partial class ChatViewModel
         {
             try
             {
-                await ResendFromMessageAsync(edited, wasEdited: true, attachmentsOverride: null,
-                    remoteDeviceId: remoteDeviceId, remoteRequestId: remoteRequestId,
-                    onAccepted: () => accepted.TrySetResult(ExternalMessageStartResult.Success),
-                    cancellationToken: cancellationToken).ConfigureAwait(true);
+                await send(() => accepted.TrySetResult(ExternalMessageStartResult.Success)).ConfigureAwait(true);
                 var error = CurrentChat?.Id == chat.Id ? StatusText : Loc.Remote_ChatSurfaceActivationFailed;
                 accepted.TrySetResult(ExternalMessageStartResult.Rejected(
                     string.IsNullOrWhiteSpace(error) ? Loc.Remote_MessageStartFailed : error));
@@ -246,7 +263,7 @@ public partial class ChatViewModel
             catch (Exception ex)
             {
                 if (!accepted.TrySetResult(ExternalMessageStartResult.Rejected(ex.Message)))
-                    Trace.TraceWarning($"[RemoteEdit] Turn failed after acceptance: {ex}");
+                    Trace.TraceWarning($"[RemoteResend] Turn failed after acceptance: {ex}");
             }
         }
     }
@@ -264,7 +281,7 @@ public partial class ChatViewModel
 
     /// <summary>
     /// Storage could not cut the history to send an older message again (a full disk, say): the chat
-    /// stays as stored — an edit was made in a copy (<see cref="EditTargetFor"/>) — and the edit goes
+    /// stays as stored — an edit was made in a copy (<see cref="ChatMessage.CloneForEdit"/>) — and the edit goes
     /// back into the composer to be sent again.
     /// </summary>
     private void RestoreUnsentHistoryEdit(ChatMessage userMessage, bool wasEdited)
@@ -289,6 +306,51 @@ public partial class ChatViewModel
         AppendPendingComments(edited.Comments);
         if (CurrentChat is { } chat)
             InvalidateSessionConfiguration(chat);
+    }
+
+    /// <summary>
+    /// Keeps an edit from the composer that <paramref name="chat"/> didn't send: back in the composer while the chat
+    /// is shown, otherwise as its draft (the edit's words and comments), which the composer shows when the person
+    /// comes back. A draft typed there since stays as it is.
+    /// </summary>
+    private void KeepUnsentEdit(Chat chat, ChatMessage edited)
+    {
+        if (CurrentChat?.Id == chat.Id)
+        {
+            ReturnEditToComposer(edited);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(edited.Content))
+            _chatDrafts.TryAdd(chat.Id, edited.Content);
+        if (edited.Comments is { Count: > 0 } comments)
+            _chatCommentDrafts.TryAdd(chat.Id, comments);
+    }
+
+    /// <summary>
+    /// Cuts <paramref name="chat"/>, while another chat is shown, from <paramref name="message"/> on, as its session
+    /// was cut: in its live tail, or in its stored history when the message is older.
+    /// </summary>
+    private async Task CutChatFromAsync(Chat chat, ChatMessage message)
+    {
+        var index = chat.Messages.FindIndex(candidate => candidate.Id == message.Id);
+        if (index >= 0)
+        {
+            chat.Messages.RemoveRange(index, chat.Messages.Count - index);
+            QueueSaveChat(chat, saveIndex: true);
+            return;
+        }
+
+        if (message.StorageSeq <= 0)
+            return;
+        try
+        {
+            await _dataStore.TruncateChatHistoryAsync(chat, message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Trace.TraceWarning("[Chat] Could not cut the chat's history to match its rewound session: {0}", ex.Message);
+        }
     }
 
     /// <summary>
@@ -433,10 +495,10 @@ public partial class ChatViewModel
     {
         // A user message starts a turn of its own (see TranscriptBuilder.ProcessChatMessage). One that
         // shows nothing stays in the exchange before it, as a reopened chat builds it: a quiet job run's
-        // wake without a status row (JobRunVisibility), or in My Lumi a cue the user never typed.
+        // wake without a status row (ChatRunVisibility), or in My Lumi a cue the user never typed.
         var turns = TranscriptTurns.Where(static turn => turn.HistorySegment is null).ToList();
         var companion = CurrentChat?.IsCompanion == true;
-        bool MayShowNothing(ChatMessage message) => companion || JobRunVisibility.IsQuietWake(message);
+        bool MayShowNothing(ChatMessage message) => companion || ChatRunVisibility.IsQuietWake(message);
         bool StartsExchange(ChatMessage message)
             => message.Role == "user" && (!MayShowNothing(message) || IndexOfExchangeTurn(turns, message) >= 0);
 
@@ -449,7 +511,7 @@ public partial class ChatViewModel
             if (message.Role != "user")
                 continue;
             var turn = IndexOfExchangeTurn(turns, message);
-            if (turn >= 0 || !JobRunVisibility.IsQuietWake(message))
+            if (turn >= 0 || !ChatRunVisibility.IsQuietWake(message))
             {
                 keptStart = turn;
                 break;

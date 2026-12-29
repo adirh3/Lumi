@@ -45,7 +45,7 @@ public partial class OnboardingViewModel : ObservableObject
     private static readonly TimeSpan RecentProject = TimeSpan.FromDays(30);
 
     private readonly DataStore _dataStore;
-    private readonly CopilotService _copilotService;
+    private readonly AiFeatureRunner _features;
     private readonly MemoryAgentService _memoryAgentService;
     private readonly IWorkspaceDiscovery _discovery;
     private readonly Func<string, WorkspaceSnapshot, CancellationToken, Task<OnboardingPersonalization>> _personalize;
@@ -71,12 +71,21 @@ public partial class OnboardingViewModel : ObservableObject
         CopilotService copilotService,
         IWorkspaceDiscovery? discovery = null,
         Func<string, WorkspaceSnapshot, CancellationToken, Task<OnboardingPersonalization>>? personalize = null)
+        : this(dataStore, copilotService.CreateFeatureRunner(dataStore.Data.Settings), discovery, personalize)
+    {
+    }
+
+    internal OnboardingViewModel(
+        DataStore dataStore,
+        AiFeatureRunner features,
+        IWorkspaceDiscovery? discovery = null,
+        Func<string, WorkspaceSnapshot, CancellationToken, Task<OnboardingPersonalization>>? personalize = null)
     {
         _dataStore = dataStore;
-        _copilotService = copilotService;
-        _memoryAgentService = new MemoryAgentService(dataStore, copilotService);
+        _features = features;
+        _memoryAgentService = new MemoryAgentService(dataStore, features);
         _discovery = discovery ?? new WorkspaceDiscovery();
-        _personalize = personalize ?? PersonalizeWithCopilotAsync;
+        _personalize = personalize ?? ((name, workspace, ct) => OnboardingPersonalizer.GenerateAsync(features, name, workspace, ct));
 
         var settings = dataStore.Data.Settings;
         _isDarkTheme = settings.IsDarkTheme;
@@ -430,18 +439,22 @@ public partial class OnboardingViewModel : ObservableObject
 
     public bool IsAuthenticated => LoginVM?.IsAuthenticated == true;
 
-    /// <summary>Whether Lumi has an AI to think with: GitHub Copilot or another connected account.</summary>
-    public bool CanLearn => (IsAuthenticated && !_dataStore.Data.Settings.UseBYOKOnly)
-                            || EasyConnect?.HasUsableConnections == true;
+    private bool HasModelAccount => (IsAuthenticated && !_dataStore.Data.Settings.UseBYOKOnly)
+                                    || EasyConnect?.HasUsableConnections == true;
 
-    public string ConnectStatus => CanLearn ? Loc.Onboarding_ConnectReady : Loc.Onboarding_ConnectMissing;
-    public string AiStatus => CanLearn ? Loc.Onboarding_ReadyAiReady : Loc.Onboarding_ReadyAiMissing;
+    public bool CanLearn => AgentRuntimeRegistry.IsAgentModel(_features.ModelFor(AiFeatureIds.Welcome))
+        ? _features.IsReady(AiFeatureIds.Welcome) : HasModelAccount;
+
+    public bool CanChat => HasModelAccount || EasyConnect?.HasAgents == true;
+
+    public string ConnectStatus => CanChat ? Loc.Onboarding_ConnectReady : Loc.Onboarding_ConnectMissing;
+    public string AiStatus => CanChat ? Loc.Onboarding_ReadyAiReady : Loc.Onboarding_ReadyAiMissing;
 
     private void OnAuthChanged(bool _) => OnAiChanged();
 
     private void OnEasyConnectPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(EasyConnectViewModel.HasUsableConnections))
+        if (e.PropertyName is nameof(EasyConnectViewModel.HasUsableConnections) or nameof(EasyConnectViewModel.HasAgents))
             OnAiChanged();
     }
 
@@ -449,6 +462,7 @@ public partial class OnboardingViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsAuthenticated));
         OnPropertyChanged(nameof(CanLearn));
+        OnPropertyChanged(nameof(CanChat));
         OnPropertyChanged(nameof(ConnectStatus));
         OnPropertyChanged(nameof(AiStatus));
     }
@@ -746,13 +760,6 @@ public partial class OnboardingViewModel : ObservableObject
         }
     }
 
-    private async Task<OnboardingPersonalization> PersonalizeWithCopilotAsync(string name, WorkspaceSnapshot workspace, CancellationToken ct)
-    {
-        if (!_copilotService.IsConnected)
-            await _copilotService.ConnectAsync(ct);
-        return await OnboardingPersonalizer.GenerateAsync(_copilotService, name, workspace, ct);
-    }
-
     // ═══════════════════════════════════════════════════════════════
     // Getting to know you
     // ═══════════════════════════════════════════════════════════════
@@ -889,7 +896,7 @@ public partial class OnboardingViewModel : ObservableObject
             ReadyMemories.Add(new OnboardingMemoryItem(memory, ForgetMemory));
 
         Starters.Clear();
-        if (CanLearn)
+        if (CanChat)
         {
             var projects = new Dictionary<string, Project>(StringComparer.OrdinalIgnoreCase);
             foreach (var candidate in Candidates.Where(candidate => candidate.IsAdded))

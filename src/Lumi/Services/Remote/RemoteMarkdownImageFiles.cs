@@ -5,12 +5,6 @@ namespace Lumi.Services.Remote;
 
 internal static class RemoteMarkdownImageFiles
 {
-    private static readonly HashSet<string> SupportedExtensions =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"
-        };
-
     public static IReadOnlySet<string> BuildAuthorizedPaths(
         IReadOnlyList<ChatMessage> messages)
     {
@@ -165,23 +159,9 @@ internal static class RemoteMarkdownImageFiles
             : name;
     }
 
-    /// <summary>The media type of a showable local picture, by its extension.</summary>
-    public static string ImageContentType(string path) =>
-        Path.GetExtension(path).ToLowerInvariant() switch
-        {
-            ".png" => "image/png",
-            ".jpg" or ".jpeg" => "image/jpeg",
-            ".gif" => "image/gif",
-            ".webp" => "image/webp",
-            ".bmp" => "image/bmp",
-            _ => "application/octet-stream"
-        };
-
-    internal static bool HasImageExtension(string path) => SupportedExtensions.Contains(Path.GetExtension(path));
-
     internal static bool TryResolveLocalPath(string target, out string path)
     {
-        if (RemoteAttachmentFiles.TryResolveLocalPath(target, out path) && HasImageExtension(path))
+        if (RemoteAttachmentFiles.TryResolveLocalPath(target, out path) && RemoteMarkdownImages.HasImageExtension(path))
             return true;
 
         path = "";

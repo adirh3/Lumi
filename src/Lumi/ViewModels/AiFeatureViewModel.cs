@@ -102,14 +102,15 @@ public sealed partial class AiFeatureViewModel : ObservableObject
     }
 
     /// <summary>Opening a feature's model picker refreshes the catalog, as the default model's picker does.</summary>
-    public IAsyncRelayCommand RefreshModelsCommand => _owner.RefreshModelCatalogCommand;
+    public IAsyncRelayCommand RefreshModelsCommand => _owner.RefreshAiFeatureModelsCommand;
 
     /// <summary>What the model picker shows: "Default · GPT 5.6 Luna", or the model chosen for the feature.</summary>
     public string ModelLabel => Services.CopilotModelCatalog.IsAutoTierSelection(ModelChoice)
         ? Loc.Get("ModelPicker_Fusion") : _owner.DescribeAiFeatureModel(Id);
 
-    /// <summary>With "Use only your own accounts" on, a feature whose model isn't from those accounts can't run.</summary>
-    public bool IsBlocked => _owner.IsAiFeatureBlocked(Id);
+    public bool IsBlocked => _owner.FeatureRunner.IsBlocked(Id);
+    public string BlockedReason => Services.AgentRuntimeRegistry.IsAgentModel(_owner.FeatureRunner.ModelFor(Id))
+        ? Loc.Remote_ModelUnavailable : Loc.Get("AiFeatures_Blocked");
 
     public bool IsModified => (CanTurnOff && !IsOn) || ModelChoice != SettingsViewModel.DefaultAiFeatureModel;
 
@@ -128,6 +129,7 @@ public sealed partial class AiFeatureViewModel : ObservableObject
         OnPropertyChanged(nameof(QualityLevels));
         OnPropertyChanged(nameof(SelectedQuality));
         OnPropertyChanged(nameof(IsBlocked));
+        OnPropertyChanged(nameof(BlockedReason));
         OnPropertyChanged(nameof(IsModified));
     }
 }

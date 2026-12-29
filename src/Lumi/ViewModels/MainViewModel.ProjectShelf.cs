@@ -1,5 +1,6 @@
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -18,12 +19,11 @@ public sealed record ProjectChatPreviewRow(Chat Chat, string? Heading, ChatTag? 
 
 public partial class MainViewModel
 {
-    private readonly List<Guid> _shelfSlots = [];
+    private readonly ProjectSlots _shelfSlots = new();
     private readonly Dictionary<Guid, (Guid? ChatId, int Limit)> _shelfPlaces = [];
     private readonly Dictionary<Guid, DateTimeOffset> _shelfVisits = [];
 
-    // Gather activity once per opening, not once per project or on each keystroke. Keep the
-    // positions of projects that still fit at the top, even as their recency changes.
+    // Gather activity once per opening, not once per project or on each keystroke.
     internal IReadOnlyList<ProjectShelfEntry> GetProjectShelf(int visibleSlots)
     {
         var activity = _dataStore.Data.Chats.Where(c => c.ProjectId.HasValue && !c.IsCompanion)
@@ -36,17 +36,7 @@ public partial class MainViewModel
             .ThenByDescending(entry => LastUse(entry))
             .ToList();
 
-        var front = ordered.Take(visibleSlots).Select(entry => entry.Project.Id).ToList();
-        var additions = new Queue<Guid>(front.Except(_shelfSlots));
-        for (var i = 0; i < _shelfSlots.Count; i++)
-        {
-            if (!front.Contains(_shelfSlots[i]))
-                _shelfSlots[i] = additions.TryDequeue(out var id) ? id : Guid.Empty;
-        }
-        _shelfSlots.RemoveAll(id => id == Guid.Empty);
-        _shelfSlots.AddRange(additions);
-        ordered.Sort(0, front.Count, Comparer<ProjectShelfEntry>.Create((a, b) =>
-            _shelfSlots.IndexOf(a.Project.Id).CompareTo(_shelfSlots.IndexOf(b.Project.Id))));
+        _shelfSlots.Settle(ordered, visibleSlots, static entry => entry.Project.Id);
         return ordered;
 
         DateTimeOffset LastUse(ProjectShelfEntry entry)

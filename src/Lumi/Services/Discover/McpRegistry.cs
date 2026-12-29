@@ -525,22 +525,29 @@ public static class McpRegistryMapper
 /// <summary>Finds commands on the PATH a launched MCP server gets: on macOS and Linux, the user's shell PATH as well.</summary>
 public static class CommandLocator
 {
-    public static bool IsAvailable(string command)
+    public static bool IsAvailable(string command) => Find(command) is not null;
+
+    /// <summary>The file a command starts, or null when it isn't on this computer.</summary>
+    public static string? Find(string command)
     {
         if (string.IsNullOrWhiteSpace(command))
-            return false;
+            return null;
+        if (Path.IsPathFullyQualified(command))
+            return File.Exists(command) ? command : null;
 
         var extensions = OperatingSystem.IsWindows()
             ? (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries)
             : [""];
         foreach (var directory in UnixShellPath.Augment(Environment.GetEnvironmentVariable("PATH")).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            foreach (var extension in extensions.Prepend(""))
+            // npm puts a script for other systems beside each command it installs, under its bare name.
+            foreach (var extension in Path.HasExtension(command) ? extensions.Prepend("") : extensions)
             {
                 try
                 {
-                    if (File.Exists(Path.Combine(directory.Trim('"'), command + extension)))
-                        return true;
+                    var file = Path.Combine(directory.Trim('"'), command + extension);
+                    if (File.Exists(file))
+                        return file;
                 }
                 catch (ArgumentException)
                 {
@@ -549,6 +556,6 @@ public static class CommandLocator
             }
         }
 
-        return false;
+        return null;
     }
 }

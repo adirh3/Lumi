@@ -1,16 +1,17 @@
 <!-- Meeting My Lumi. A stage shows who you'll be texting (its face floating in a glow of its colour, its name and
      manner, and its hello typed the way it talks) beside the choices that make it yours: a name, a face and a manner.
-     The same sheet changes them later. Hosted, without a title bar, in a StrataDialog by the main window; its motion
-     lives in the code-behind and runs on the render thread. -->
+     The same sheet changes them later, on this computer or the one the window shows. Hosted, without a title bar, in a
+     StrataDialog by the main window; its stage comes alive in CompanionStage, on the render thread. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="using:Lumi.ViewModels"
+             xmlns:ui="using:Lumi.UI"
              xmlns:sc="using:StrataTheme.Controls"
              xmlns:sa="using:StrataTheme.Animation"
              xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:views="using:Lumi.Views"
              xmlns:loc="using:Lumi.Localization"
              x:Class="Lumi.Views.MyLumiSetupView"
-             x:DataType="vm:MyLumiViewModel"
+             x:DataType="ui:ICompanionSetup"
              x:CompileBindings="True">
   <UserControl.Resources>
     <!-- A round choice: a disc that lifts under the pointer, and a ring around it once chosen. No button
@@ -211,9 +212,13 @@
             </Grid>
           </StackPanel>
 
+          <ContentPresenter x:Name="MyLumiSetupExtras" DockPanel.Dock="Bottom"
+                            Content="{Binding $parent[views:MyLumiSetupView].Extras}"
+                            IsVisible="{Binding $parent[views:MyLumiSetupView].Extras.IsVisible, FallbackValue=False}" />
+
           <StackPanel x:Name="MyLumiHero">
             <!-- Its face floats in a glow that breathes, under a wash of its colour that lights the stage from above
-                 it (wherever the face stands). The code-behind paints both. -->
+                 it (wherever the face stands). CompanionStage lights both. -->
             <Panel Height="134" HorizontalAlignment="Center">
               <Ellipse x:Name="MyLumiStageGlow"
                        Width="560" Height="560"
@@ -290,12 +295,16 @@
       </Grid>
 
       <Grid x:Name="MyLumiSetupFooter" DockPanel.Dock="Bottom" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="MyLumiSetupError" Text="{Binding SetupError}" FontSize="12.5" TextWrapping="Wrap"
+                   VerticalAlignment="Center" Foreground="{DynamicResource Brush.DangerDefault}"
+                   IsVisible="{Binding SetupError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <Button x:Name="MyLumiSetupCancel" Grid.Column="1" Classes="subtle"
                 Content="{Binding SetupCancelLabel}"
                 Padding="16,9" MinHeight="0"
                 Command="{Binding CancelSetupCommand}" />
         <Button x:Name="MyLumiSetupConfirm" Grid.Column="2" Classes="accent"
                 Padding="20,9" MinHeight="0"
+                IsEnabled="{Binding CanConfirmSetup}"
                 Command="{Binding ConfirmSetupCommand}"
                 AutomationProperties.Name="{Binding SetupConfirmLabel}">
           <StackPanel Orientation="Horizontal" Spacing="8">
@@ -306,7 +315,7 @@
         </Button>
       </Grid>
 
-      <StackPanel Spacing="26" Margin="0,28,0,28">
+      <StackPanel Spacing="26" Margin="0,28,0,28" IsEnabled="{Binding CanChangeSetup}">
         <StackPanel x:Name="MyLumiNameSection">
           <TextBlock Classes="setup-label" Text="{loc:Str MyLumi_SetupName}" />
           <TextBox x:Name="MyLumiNameBox"
@@ -329,12 +338,12 @@
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:MyLumiChoice">
+                <DataTemplate x:DataType="ui:ICompanionChoice">
                   <Button Theme="{StaticResource MyLumiRoundChoice}"
                           Classes="swatch"
                           Classes.selected="{Binding IsSelected}"
                           Background="{Binding Brush}"
-                          Command="{Binding $parent[UserControl].((vm:MyLumiViewModel)DataContext).ChooseColorCommand}"
+                          Command="{Binding $parent[UserControl].((ui:ICompanionSetup)DataContext).ChooseColorCommand}"
                           CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Label}" />
                 </DataTemplate>
@@ -355,7 +364,7 @@
               <Button x:Name="MyLumiPhotoOption"
                       Theme="{StaticResource MyLumiRoundChoice}"
                       Classes.selected="{Binding Draft.HasImage}"
-                      Command="{Binding PickPhotoCommand}"
+                      Click="OnPhotoClick"
                       AutomationProperties.Name="{loc:Str MyLumi_SetupPhoto}">
                 <sc:StrataLineIcon Width="18" Height="18" Data="{x:Static sc:StrataIcons.Camera}"
                                    Foreground="{DynamicResource Brush.TextSecondary}" />
@@ -371,10 +380,10 @@
                 </ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:MyLumiChoice">
+                <DataTemplate x:DataType="ui:ICompanionChoice">
                   <Button Theme="{StaticResource MyLumiRoundChoice}"
                           Classes.selected="{Binding IsSelected}"
-                          Command="{Binding $parent[UserControl].((vm:MyLumiViewModel)DataContext).ChooseGlyphCommand}"
+                          Command="{Binding $parent[UserControl].((ui:ICompanionSetup)DataContext).ChooseGlyphCommand}"
                           CommandParameter="{Binding}"
                           AutomationProperties.Name="{Binding Label}">
                     <!-- Sized here: the theme sizes bare strings as body text, too small for a face. -->
@@ -395,10 +404,10 @@
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:MyLumiChoice">
+              <DataTemplate x:DataType="ui:ICompanionChoice">
                 <Button Theme="{StaticResource MyLumiMannerChoice}"
                         Classes.selected="{Binding IsSelected}"
-                        Command="{Binding $parent[UserControl].((vm:MyLumiViewModel)DataContext).ChoosePersonalityCommand}"
+                        Command="{Binding $parent[UserControl].((ui:ICompanionSetup)DataContext).ChoosePersonalityCommand}"
                         CommandParameter="{Binding}"
                         AutomationProperties.Name="{Binding Label}">
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">

@@ -19,6 +19,8 @@ public sealed class LightweightSessionOptions
     /// feature's model, or the background model when the feature follows it.</summary>
     public string? Feature { get; init; }
     public bool Streaming { get; init; }
+    internal Action<string>? OnChunk { get; init; }
+    internal Action<AssistantUsageEvent>? OnUsage { get; init; }
     public string? WorkingDirectory { get; init; }
     public string? ConfigDir { get; init; }
     public List<AIFunction>? Tools { get; init; }
@@ -289,6 +291,24 @@ public sealed class LightweightSessionOptions
             config.Tools.ExcludedTools = ExcludeAllToolSources();
         }
 
+        return config;
+    }
+
+    /// <summary>
+    /// A session that only holds a chat's connectors. Nothing is ever asked of a model, but the runtime wants one: this one
+    /// leads nowhere, so the session asks nothing of Copilot either.
+    /// </summary>
+    /// <param name="servers">Those of the chat's <paramref name="connectors"/> to open.</param>
+    internal static CreateSessionOptions BuildForConnectors(
+        SessionMcpOptions connectors, IDictionary<string, McpServerConfig>? servers, string? workingDirectory)
+    {
+        var config = BuildLightweight(new()
+        {
+            SystemPrompt = "", WorkingDirectory = workingDirectory, Model = "none", ProviderModelId = "none",
+            Provider = new() { Type = "openai", BaseUrl = "http://127.0.0.1:9" }
+        });
+        config.Tools = new SessionToolOptions();
+        (config.Mcp.Servers, config.Mcp.DisabledServers, config.Mcp.OauthTokenStorage) = (servers, connectors.DisabledServers, connectors.OauthTokenStorage);
         return config;
     }
 

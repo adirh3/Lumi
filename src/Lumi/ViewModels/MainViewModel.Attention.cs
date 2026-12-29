@@ -1,12 +1,15 @@
+using System.Collections;
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 using Lumi.Localization;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
 /// <param name="Badge">How many chats need the user or, when none does, how many have new replies.</param>
 internal readonly record struct TaskbarStatus(bool NeedsYou, string? Badge, string? Description);
 
-public partial class MainViewModel
+public partial class MainViewModel : IChatInbox
 {
     private readonly AttentionInboxViewModel _attentionInbox;
     internal AttentionInboxViewModel AttentionInbox => _attentionInbox;
@@ -19,6 +22,11 @@ public partial class MainViewModel
         : HasPendingNotifications ? NotificationButtonText + " · " + Loc.Get("NeedsYou_Unread", UnreadChatCount)
         : UnreadSummaryText;
     public string NotificationTooltipText => HasChatActivity ? $"{ChatActivitySummary}\n{InboxTooltip}" : InboxTooltip;
+    IEnumerable IChatInbox.NotificationChats => NotificationChats;
+    ICommand IChatInbox.OpenUnreadChatCommand => OpenUnreadChatCommand;
+    ICommand IChatInbox.MarkAllChatsReadCommand => MarkAllChatsReadCommand;
+    ICommand IChatInbox.PauseAllChatsCommand => PauseAllChatsCommand;
+    ICommand IChatInbox.ResumeAllChatsCommand => ResumeAllChatsCommand;
     private string InboxTooltip => HasPendingNotifications || !HasUnreadChats
         ? $"{Loc.Get("NeedsYou_Description")} ({Loc.AdaptKeyboardHint("Ctrl+Shift+I")})"
         : UnreadTooltipText;

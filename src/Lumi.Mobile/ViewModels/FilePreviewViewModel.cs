@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Mobile.Services;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using StrataTheme.Controls;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
@@ -44,6 +45,7 @@ public sealed partial class FilePreviewViewModel : ObservableObject
     internal static readonly PixelSize MaxImagePixels = new(2048, 3072);
 
     private readonly Func<CancellationToken, Task<ProducedFileDownload>> _download;
+    private readonly Func<CancellationToken, Task<RemoteFileDiff?>>? _readDiff;
     private readonly IPdfPreviewRenderer _pdfRenderer;
     private readonly CancellationTokenSource _lifetime = new();
     private Task<ProducedFileDownload>? _downloadTask;
@@ -56,16 +58,40 @@ public sealed partial class FilePreviewViewModel : ObservableObject
         Guid chatId,
         Func<CancellationToken, Task<ProducedFileDownload>> download,
         IPdfPreviewRenderer? pdfRenderer = null)
+        : this(file, chatId, download, false, pdfRenderer)
+    {
+    }
+
+    internal FilePreviewViewModel(
+        RemoteAttachment file,
+        Guid chatId,
+        Func<CancellationToken, Task<ProducedFileDownload>> download,
+        bool usesDesktopViewer,
+        IPdfPreviewRenderer? pdfRenderer = null)
     {
         File = file;
         ChatId = chatId;
+        UsesDesktopViewer = usesDesktopViewer;
         _download = download;
         _pdfRenderer = pdfRenderer ?? MobilePlatformServices.PdfPreviewRenderer;
         FileName = string.IsNullOrWhiteSpace(file.FileName) ? Strings.Get("FilePreviewFile") : file.FileName;
         _kind = InitialKind();
+        SizeText = file.SizeText;
+    }
+
+    /// <summary>What Lumi changed in a file. The file itself stays on the PC, so there is none to open or share.</summary>
+    internal FilePreviewViewModel(FileDiffSource source, Guid chatId, Func<CancellationToken, Task<RemoteFileDiff?>> readDiff)
+        : this(new RemoteAttachment { FileName = source.FileName }, chatId, static _ => Task.FromResult(default(ProducedFileDownload)))
+    {
+        DiffSource = source;
+        _readDiff = readDiff;
+        _kind = FilePreviewKind.Diff;
     }
 
     public RemoteAttachment File { get; }
+
+    /// <summary>What the diff shown is of. Null for a file.</summary>
+    internal FileDiffSource? DiffSource { get; }
 
     public Guid ChatId { get; }
 
@@ -76,6 +102,7 @@ public sealed partial class FilePreviewViewModel : ObservableObject
     internal IReadOnlyList<RemoteAttachment> ImageGallery { get; init; } = [];
     internal int ImageGalleryIndex { get; init; }
     internal bool HasImageGallery => ImageGallery.Count > 1;
+    private bool UsesDesktopViewer { get; }
     private string? ImagePosition =>
         HasImageGallery ? InteractiveLabels.Current.Format("imagePosition", ImageGalleryIndex + 1, ImageGallery.Count) : null;
 
@@ -84,10 +111,23 @@ public sealed partial class FilePreviewViewModel : ObservableObject
         ? extension.ToUpperInvariant()
         : Strings.Get("FilePreviewFile");
 
-    /// <summary>"PDF · 12 pages · 1.4 MB": the type, what it holds once read, and its size once downloaded.</summary>
+    /// <summary>
+    /// "PDF · 12 pages · 1.4 MB": the type, what it holds once read, and its size once downloaded. Of a diff, what became
+    /// of the file, and its folder.
+    /// </summary>
     public string Subtitle => string.Join(" · ",
-        new[] { ImagePosition, TypeLabel, Pdf?.PageCountText ?? Table?.RowCountText, SizeText }
-            .Where(part => !string.IsNullOrEmpty(part)));
+        (DiffSource is null
+            ? new[] { ImagePosition, TypeLabel, Pdf?.PageCountText ?? Table?.RowCountText, SizeText }
+            : [ActionText, Diff is { } diff ? FilePaths.CompactDirectory(FilePaths.DirectoryOf(diff.Path)) : null])
+        .Where(part => !string.IsNullOrEmpty(part)));
+
+    private string? ActionText => Diff?.Operation switch
+    {
+        null => null,
+        "Created" => Strings.Get("FileChange_Created"),
+        "Deleted" => Strings.Get("Git_FileKindDeleted"),
+        _ => Strings.Get("FileChange_Modified")
+    };
 
     /// <summary>The downloaded copy on this device, once there is one.</summary>
     public string? LocalPath { get; private set; }
@@ -115,6 +155,8 @@ public sealed partial class FilePreviewViewModel : ObservableObject
 
     [ObservableProperty] private CsvPreviewTable? _table;
 
+    [ObservableProperty] private RemoteFileDiff? _diff;
+
     [ObservableProperty] private PdfPreviewViewModel? _pdf;
 
     /// <summary>An action that needs the file (open, share, save) is fetching or handing it over.</summary>
@@ -135,7 +177,8 @@ public sealed partial class FilePreviewViewModel : ObservableObject
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
 
-    public bool ShowLoading => !HasError && (IsLoading || (IsSettling && Kind != FilePreviewKind.Unsupported));
+    public bool ShowLoading => !HasError && (IsLoading || (IsSettling && Kind != FilePreviewKind.Unsupported)
+        || ShowDocument && !DocumentReady);
 
     private bool CanShowContent => !HasError && !IsSettling;
 
@@ -145,7 +188,7 @@ public sealed partial class FilePreviewViewModel : ObservableObject
 
     public bool ShowMarkdown => CanShowContent && Kind == FilePreviewKind.Markdown && !string.IsNullOrEmpty(Text);
 
-    public bool ShowCode => CanShowContent && Kind == FilePreviewKind.Code && !string.IsNullOrEmpty(Text);
+    public bool ShowCode => CanShowContent && Kind == FilePreviewKind.Code && !ShowOutline && !string.IsNullOrEmpty(Text);
 
     public bool ShowText => CanShowContent && Kind == FilePreviewKind.Text && !string.IsNullOrEmpty(Text);
 
@@ -166,27 +209,41 @@ public sealed partial class FilePreviewViewModel : ObservableObject
 
     public bool ShowPdf => CanShowContent && Kind == FilePreviewKind.Pdf && Pdf is not null;
 
-    public bool ShowHtml => CanShowContent && !IsLoading && Kind == FilePreviewKind.Html && LocalPath is not null;
+    public bool ShowPresenter => CanShowContent && !IsLoading && LocalPath is not null
+        && Kind is FilePreviewKind.Desktop or FilePreviewKind.Html or FilePreviewKind.Media or FilePreviewKind.Document;
 
-    public bool ShowMedia => CanShowContent && !IsLoading && Kind == FilePreviewKind.Media && LocalPath is not null;
+    public bool ShowHtml => ShowPresenter && Kind == FilePreviewKind.Html;
+
+    public bool ShowMedia => ShowPresenter && Kind == FilePreviewKind.Media;
+
+    public bool ShowDesktop => ShowPresenter && Kind == FilePreviewKind.Desktop;
+
+    /// <summary>The diff, once it can be drawn: none is built while the pane still moves.</summary>
+    public RemoteFileDiff? ShownDiff => CanShowContent ? Diff : null;
+
+    /// <summary>There is a file here to hand to another app.</summary>
+    public bool HasFile => DiffSource is null;
 
     public bool ShowUnsupported => !HasError && !IsLoading && Kind == FilePreviewKind.Unsupported;
 
-    public bool ShowEmpty => CanShowContent && !IsLoading && IsTextual && Text is { Length: 0 };
+    public bool ShowEmpty => CanShowContent && !IsLoading
+        && (IsTextual && Text is { Length: 0 } || Kind == FilePreviewKind.Archive && Outline is { Count: 0 });
 
     /// <summary>The file is on screen, so its actions float over it rather than standing in a card.</summary>
     public bool ShowContentActions =>
-        ShowImage || ShowMarkdown || ShowCode || ShowText || ShowCsv || ShowPdf || ShowHtml || ShowMedia || ShowEmpty;
+        ShowImage || ShowMarkdown || ShowCode || ShowText || ShowCsv || ShowPdf || ShowPresenter || ShowOutline || ShowEmpty;
 
     private bool IsTextual => Kind is FilePreviewKind.Markdown or FilePreviewKind.Code or FilePreviewKind.Text;
 
     public bool ShowLimitNotice => CanShowContent && (IsTruncated || Table?.IsLimited == true || Pdf?.IsLimited == true);
 
-    public string LimitNoticeText => Pdf?.IsLimited == true
-        ? Strings.Get("FilePreviewPagesLimited", Pdf.Pages.Count)
-        : Table?.IsLimited == true
-            ? Strings.Get("FilePreviewRowsLimited", Table.Rows.Count)
-            : Strings.Get("FilePreviewTruncated");
+    public string LimitNoticeText => Diff is not null
+        ? Strings.Get("DiffTruncated")
+        : Pdf?.IsLimited == true
+            ? Strings.Get("FilePreviewPagesLimited", Pdf.Pages.Count)
+            : Table?.IsLimited == true
+                ? Strings.Get("FilePreviewRowsLimited", Table.Rows.Count)
+                : Strings.Get("FilePreviewTruncated");
 
     /// <summary>This device can hand the file to another app's share sheet.</summary>
     public bool CanShare => MobilePlatformServices.ProducedFileOpener.CanShareFile(FileName);
@@ -194,14 +251,16 @@ public sealed partial class FilePreviewViewModel : ObservableObject
     /// <summary>Opening already saves the file (a browser download), so Save would only repeat it.</summary>
     public bool CanSave => !MobilePlatformServices.ProducedFileOpener.OpensBySaving;
 
-    public string OpenLabel => Strings.Get(
+    public string OpenLabel => Strings.Get(UsesDesktopViewer ? "FileOpenCopy" :
         MobilePlatformServices.ProducedFileOpener.OpensBySaving ? "FilePreviewDownload" : "FilePreviewOpenWith");
 
     private static readonly string[] StateProperties =
     [
         nameof(HasError), nameof(ShowLoading), nameof(ShowImage), nameof(ShowImageViewport), nameof(ShowMarkdown), nameof(ShowCode),
-        nameof(ShowText), nameof(ShowCsv), nameof(ShowPdf), nameof(ShowHtml), nameof(ShowMedia), nameof(ShowUnsupported),
-        nameof(ShowEmpty),
+        nameof(ShowText), nameof(ShowCsv), nameof(ShowPdf), nameof(ShowHtml), nameof(ShowMedia), nameof(ShowDesktop), nameof(ShowUnsupported),
+        nameof(ShowPresenter), nameof(ShowEmpty), nameof(ShownDiff),
+        nameof(ShowDocument), nameof(ShowOutline), nameof(AlternateLabel), nameof(ShowZoom), nameof(CanConvert),
+        nameof(HasDocumentSelection), nameof(ShowDocumentTools),
         nameof(ShowContentActions), nameof(ShowLimitNotice), nameof(LimitNoticeText), nameof(Subtitle),
         nameof(MarkdownSections), nameof(CodeSections), nameof(TextSections)
     ];
@@ -225,6 +284,8 @@ public sealed partial class FilePreviewViewModel : ObservableObject
     partial void OnTableChanged(CsvPreviewTable? value) => NotifyState();
 
     partial void OnPdfChanged(PdfPreviewViewModel? value) => NotifyState();
+
+    partial void OnDiffChanged(RemoteFileDiff? value) => NotifyState();
 
     partial void OnIsSettlingChanged(bool value) => NotifyState();
 
@@ -252,6 +313,18 @@ public sealed partial class FilePreviewViewModel : ObservableObject
         IsLoading = true;
         try
         {
+            if (_readDiff is not null)
+            {
+                var diff = await _readDiff(_lifetime.Token).ConfigureAwait(true);
+                if (!IsCurrent(version))
+                    return;
+                Diff = diff;
+                IsTruncated = diff?.IsTruncated == true;
+                if (diff is null)
+                    ErrorText = Strings.Get("ActivityDetailsFailed");
+                return;
+            }
+
             var download = await EnsureDownloadedAsync().ConfigureAwait(true);
             if (!IsCurrent(version))
                 return;
@@ -323,12 +396,22 @@ public sealed partial class FilePreviewViewModel : ObservableObject
         var token = _lifetime.Token;
         switch (Kind)
         {
-            case FilePreviewKind.Html:
-                // The host renders the complete file, not the bounded source-code preview.
+            case FilePreviewKind.Archive:
+                var outline = await Task.Run(() => FilePreviewOutline.ReadArchive(path, token), token);
+                if (IsCurrent(version))
+                    ApplyOutline(outline);
                 return;
 
+            case FilePreviewKind.Document:
+                // Keep the parser's input well below the transport cap on a phone.
+                if (new FileInfo(path).Length > MaxDocumentBytes)
+                    DocumentFailed("ooxml-resource-limit");
+                return;
+
+            case FilePreviewKind.Desktop:
+            case FilePreviewKind.Html:
             case FilePreviewKind.Media:
-                // The host's player reads the downloaded file itself.
+                // These presenters read the file themselves. Never decode it twice.
                 return;
 
             case FilePreviewKind.Image:
@@ -381,27 +464,38 @@ public sealed partial class FilePreviewViewModel : ObservableObject
                 }
                 if (Kind == FilePreviewKind.Unknown)
                     Kind = FilePreviewKind.Text;
-                var kind = Kind;
-                var language = kind == FilePreviewKind.Code && text.Text.Length <= FilePreviewContent.MaxHighlightedCharacters
-                    ? FilePreviewContent.CodeLanguage(FileName)
-                    : null;
-                var sections = await Task.Run(() => FilePreviewSections.Split(kind, text.Text)
-                        .Select(section => new FilePreviewSection(section.Text, language, section.JoinsNext))
-                        .ToArray(), token)
-                    .ConfigureAwait(true);
-                if (!IsCurrent(version))
-                    return;
-                CodeLanguage = language;
-                IsTruncated = text.IsTruncated;
-                Sections = sections;
-                Text = text.Text;
+                await DisplayTextAsync(text, Kind, version);
                 return;
         }
     }
 
+    private async Task DisplayTextAsync(FilePreviewText content, FilePreviewKind kind, long version)
+    {
+        var language = kind == FilePreviewKind.Code && content.Text.Length <= FilePreviewContent.MaxHighlightedCharacters
+            ? FilePreviewContent.CodeLanguage(FileName)
+            : null;
+        var sections = await Task.Run(() => FilePreviewSections.Split(kind, content.Text)
+            .Select(section => new FilePreviewSection(section.Text, language, section.JoinsNext))
+            .ToArray(), _lifetime.Token);
+        if (!IsCurrent(version))
+            return;
+        CodeLanguage = language;
+        IsTruncated = content.IsTruncated;
+        Sections = sections;
+        Text = content.Text;
+        Kind = kind;
+    }
+
     private FilePreviewKind InitialKind()
     {
+        if (_readDiff is not null)
+            return FilePreviewKind.Diff;
+        if (UsesDesktopViewer)
+            return FilePreviewKind.Desktop;
+
         var kind = FilePreviewContent.Classify(FileName);
+        if (kind == FilePreviewKind.Document && MobilePlatformServices.DocumentPreviewFactory is null)
+            return DocumentFormat == "svg" ? FilePreviewKind.Code : FilePreviewKind.Unsupported;
         if (kind == FilePreviewKind.Html && MobilePlatformServices.HtmlPreviewFactory is null)
             return FilePreviewKind.Code;
         if (kind == FilePreviewKind.Media && MobilePlatformServices.MediaPreviewPlayer?.CanPlay(FileName) != true)
@@ -473,7 +567,7 @@ public sealed partial class FilePreviewViewModel : ObservableObject
             DeleteQuietly(path);
     }
 
-    private static void DeleteQuietly(string path)
+    internal static void DeleteQuietly(string path)
     {
         try
         {

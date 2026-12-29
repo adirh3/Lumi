@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Copilot.Rpc;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
@@ -21,8 +23,10 @@ public enum SessionActivityKind
 /// newest output; an agent also links to its run, so its row opens the run on the Agents page.
 /// Updated in place on every poll, so an expanded row stays open while its output streams in.
 /// </summary>
-public sealed partial class SessionActivityItem : ObservableObject
+public sealed partial class SessionActivityItem : ObservableObject, IRunningTask
 {
+    ICommand IRunningTask.ActivateCommand => ActivateCommand;
+
     /// <summary>How many of the newest lines an expanded row shows.</summary>
     internal const int OutputTailLines = 12;
 

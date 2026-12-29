@@ -90,6 +90,10 @@ public static class RemoteProtocol
     public const int MobileTerminalTextLimit = 24 * 1024;
     public const int MobileToolInputLimit = 8 * 1024;
     public const int MobileToolOutputLimit = 24 * 1024;
+    /// <summary>What an approval's card shows of a command. A longer one is read whole with its details.</summary>
+    public const int MobileApprovalSubjectLimit = 1024;
+    /// <summary>What a denial can tell Lumi to do instead.</summary>
+    public const int MobileApprovalNoteLimit = 8 * 1024;
     public const int MobileQuestionTextLimit = 8 * 1024;
     public const int MobileQuestionOptionLimit = 4 * 1024;
     public const int MobileQuestionAnswerLimit = 8 * 1024;
@@ -107,7 +111,7 @@ public static class RemoteProtocol
     public const int MobileStatusValueLimit = 512;
 
     public const int MobileQuestionOptionCountLimit = 32;
-    public const int MobileSourceCountLimit = 24;
+    public const int MobileSourceCountLimit = 100;
     public const int MobileAttachmentCountLimit = 24;
     public const int MobileInlineImageCountLimit = 8;
     public const int MobileToolCallCountLimit = 32;
@@ -115,6 +119,16 @@ public static class RemoteProtocol
     public const int MobileFileChangeCountLimit = 64;
     public const int MobileActivityToolInputLimit = 4 * 1024;
     public const int MobileActivityToolOutputLimit = 12 * 1024;
+    /// <summary>
+    /// A card's words in a transcript (more than a line of the widest card), the steps an opened card lists, and
+    /// what a step was given or reported: in that list, then read alone. A console shows its last characters, as
+    /// many as the desktop's does.
+    /// </summary>
+    public const int WorkCardTextLimit = 120;
+    public const int WorkStepCountLimit = 120;
+    public const int WorkStepListedTextLimit = 1024;
+    public const int WorkStepTextLimit = 8 * 1024;
+    public const int WorkConsoleTextLimit = 8 * 1024;
     public const int MobileStatusCollectionCountLimit = 32;
     /// <summary>Most comments one message carries.</summary>
     public const int MobileCommentCountLimit = 32;
@@ -244,6 +258,7 @@ public static class RemoteProtocol
         /// <summary>Authenticated bounded file autocomplete for an explicit chat or project.</summary>
         public const string FileSuggestions = "/lumi/file-suggestions";
         public const string PromptCompletion = "/lumi/prompt-completion";
+        public const string SideQuestion = "/lumi/side-question";
         public const string GitChanges = "/lumi/git-changes";
         public const string GitDiff = "/lumi/git-diff";
         public const string BrowserTicket = "/lumi/browser/ticket";
@@ -252,6 +267,13 @@ public static class RemoteProtocol
 
         /// <summary>Authenticated transcript read: <c>/lumi/transcript?chatId=...</c></summary>
         public const string Transcript = "/lumi/transcript";
+
+        /// <summary>
+        /// Authenticated read of what a chat's header opens: <c>?chatId=...&amp;part=facts|context|running|checkout</c>.
+        /// <c>refresh=true</c> asks the chat's session for the context again; <c>open=</c> names the running tasks whose
+        /// output the phone shows. An answer that is still busy is asked for again.
+        /// </summary>
+        public const string ChatDetails = "/lumi/chat-details";
 
         /// <summary>Authenticated technical details for one compact activity summary.</summary>
         public const string Activity = "/lumi/activity";
@@ -377,6 +399,8 @@ public static class RemoteProtocol
         public const string ChatFiltersV1 = "chat-filters-v1";
         /// <summary>The inbox counts active and paused chats and offers the desktop's two bulk actions.</summary>
         public const string BulkChatPauseV1 = "bulk-chat-pause-v1";
+        /// <summary>Every chat can be marked as read at once (<see cref="Actions.MarkAllChatsRead"/>), as from the desktop's inbox.</summary>
+        public const string MarkAllReadV1 = "mark-all-read-v1";
 
         /// <summary>
         /// The PC turns the phone's voice into text: the phone streams what it records to <see cref="Routes.Voice"/>,
@@ -393,6 +417,7 @@ public static class RemoteProtocol
         /// (<see cref="RemoteTranscriptItem.QuoteText"/>, <see cref="RemoteTranscriptItem.Comments"/>).
         /// </summary>
         public const string RepliesCommentsV1 = "replies-comments-v1";
+        public const string SideQuestionsV1 = "side-questions-v1";
 
         /// <summary>
         /// The desktop can be one of the user's devices: it keeps one <see cref="RemoteHello.HostId"/>, can be listed on
@@ -401,6 +426,25 @@ public static class RemoteProtocol
         /// (<see cref="RemoteEventSubscription.WindowId"/>).
         /// </summary>
         public const string DevicesV1 = "devices-v1";
+        /// <summary>Desktop file previews can request the document's explicitly shared resources.</summary>
+        public const string FilePreviewV1 = "file-preview-v1";
+
+        /// <summary>
+        /// Lumi's work reaches the phone as the desktop's own cards: a compact transcript asked for with
+        /// <c>work=cards</c> gives each run of work its <see cref="RemoteTranscriptItem.Cards"/> and each fold as one card,
+        /// and <see cref="Routes.Activity"/> asked the same way reads what one card holds, or one of its steps with all of it
+        /// (<c>step=</c>), or what one of the files it lists became (<c>diff=</c> with its place in that list). What grows
+        /// while a card is open is streamed (<see cref="RemoteEventSubscription.OpenWork"/>). A refresh can also leave out
+        /// whole turns and the first rows of a long one (<see cref="RemoteTranscriptBaseline"/>).
+        /// </summary>
+        public const string WorkCardsV1 = "work-cards-v1";
+
+        /// <summary>
+        /// A chat's header is the desktop's: its status sums up what runs (<see cref="RemoteChatStatus.Running"/>), what its
+        /// pills open is read at <see cref="Routes.ChatDetails"/>, and the phone can compact it
+        /// (<see cref="Actions.CompactContext"/>) and pause or resume it (<see cref="Actions.SetChatPaused"/>).
+        /// </summary>
+        public const string ChatHeaderV1 = "chat-header-v1";
 
         public static IReadOnlyList<string> Required { get; } = [ScopedEventsV1];
         public static IReadOnlyList<string> Server { get; } =
@@ -427,10 +471,15 @@ public static class RemoteProtocol
             SubChatsV1,
             ChatFiltersV1,
             BulkChatPauseV1,
+            MarkAllReadV1,
             VoiceInputV1,
             ChatDefaultsV1,
             RepliesCommentsV1,
-            DevicesV1
+            SideQuestionsV1,
+            DevicesV1,
+            FilePreviewV1,
+            WorkCardsV1,
+            ChatHeaderV1
         ];
     }
 
@@ -573,6 +622,17 @@ public static class RemoteProtocol
 
     /// <summary>Largest produced file the phone will download into its app cache.</summary>
     public const long MaxDownloadBytes = 64L * 1024 * 1024;
+    public const long MaxDesktopPreviewBytes = 256L * 1024 * 1024;
+
+    /// <summary>The answers an approval card can offer.</summary>
+    public static class ApprovalAnswers
+    {
+        public const string Allow = "allow";
+        public const string AllowForChat = "allow_chat";
+        public const string AllowForProject = "allow_project";
+        public const string TurnOffSandbox = "sandbox_off";
+        public const string Deny = "deny";
+    }
 
     /// <summary>Command verbs accepted by <see cref="Routes.Command"/>.</summary>
     public static class Actions
@@ -595,6 +655,16 @@ public static class RemoteProtocol
         public const string RenameChat = "rename_chat";
         public const string PinChat = "pin_chat";
         public const string SetAllChatsPaused = "set_all_chats_paused";
+        public const string MarkAllChatsRead = "mark_all_chats_read";
+        /// <summary>Pauses the chat (<c>paused=true</c>), or resumes a paused or interrupted one.</summary>
+        public const string SetChatPaused = "set_chat_paused";
+        /// <summary>Discards only the pause identified by the chat status's pauseId.</summary>
+        public const string CancelPausedTask = "cancel_paused_task";
+        /// <summary>
+        /// Starts summarizing the chat's older history to make room in its context window, as Compact now does. The answer
+        /// doesn't wait for it: the context part of <see cref="Routes.ChatDetails"/> stays busy until it is done.
+        /// </summary>
+        public const string CompactContext = "compact_context";
         /// <summary>
         /// Starts a sub-chat under <c>chatId</c>'s family (a sub-chat's parent when <c>chatId</c> is one) without opening it
         /// on the PC. It takes the parent's project, agent, model and checkout; its result's <c>ChatId</c> is the sub-chat.
@@ -620,9 +690,19 @@ public static class RemoteProtocol
         /// </summary>
         public const string GetQueuedMessage = "get_queued_message";
         public const string EditMessage = "edit_message";
+        /// <summary>Retries the terminal failure identified by errorId, never an edit of a user message.</summary>
+        public const string RetryError = "retry_error";
         public const string StopGeneration = "stop_generation";
         public const string RevokeDevice = "revoke_device";
         public const string AnswerQuestion = "answer_question";
+        /// <summary>
+        /// Answers what waits for approval (<c>approvalId</c>) with one of the <see cref="ApprovalAnswers"/> its card offers
+        /// (<c>answer</c>). A denial can carry a <c>note</c> that tells Lumi what to do instead. How the request stands then
+        /// comes back in <see cref="RemoteCommandResult.Approval"/>; one that already has an answer fails.
+        /// </summary>
+        public const string AnswerApproval = "answer_approval";
+        /// <summary>Returns an approval's details (<c>approvalId</c>) in <see cref="RemoteCommandResult.Text"/>.</summary>
+        public const string GetApprovalDetails = "get_approval_details";
         public const string UpdateInteraction = "update_interaction";
 
         /// <summary>
@@ -771,6 +851,7 @@ public static class RemoteProtocol
 
         /// <summary>A chat transcript changed and should be refetched.</summary>
         public const string TranscriptInvalidated = "transcript-invalidated";
+        public const string FilePreview = "file-preview";
 
         /// <summary>Hot streaming text for the active assistant message.</summary>
         public const string StreamDelta = "stream-delta";
@@ -808,6 +889,28 @@ public static class RemoteProtocol
         public const string Mcps = "mcps";
         public const string Memories = "memories";
         public const string Jobs = "jobs";
+    }
+
+    /// <summary>What a <see cref="RemoteWorkCard"/> is.</summary>
+    public static class WorkCardKinds
+    {
+        public const string Reasoning = "reasoning";
+        /// <summary>One finished step, as a chip that opens onto its details.</summary>
+        public const string Step = "step";
+        /// <summary>One step while it is at work, as its own row (<see cref="RemoteWorkCard.Steps"/>).</summary>
+        public const string StepAtWork = "step-at-work";
+        /// <summary>Steps taken together.</summary>
+        public const string Group = "group";
+        /// <summary>An agent at part of the work, as a line of its own (<see cref="RemoteWorkCard.Agents"/>).</summary>
+        public const string Agent = "agent";
+        /// <summary>Agents at work together, as one card.</summary>
+        public const string Agents = "agents";
+        /// <summary>A skill Lumi loaded there, by its name; <see cref="RemoteWorkCard.Meta"/> says what it does.</summary>
+        public const string Skill = "skill";
+        /// <summary>A chat Lumi started or wrote to there (<see cref="RemoteWorkCard.ChatId"/>).</summary>
+        public const string Chat = "chat";
+        /// <summary>The desktop's history row over earlier work, "Worked for 2m 14s · 1 failed", which opens onto its rows.</summary>
+        public const string Fold = "fold";
     }
 
     /// <summary>Discriminators for <see cref="RemoteTranscriptItem.Kind"/>.</summary>

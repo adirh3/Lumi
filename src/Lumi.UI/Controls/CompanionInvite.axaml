@@ -1,0 +1,71 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lc="using:Lumi.Views.Controls"
+             xmlns:ui="using:Lumi.UI"
+             xmlns:sa="using:StrataTheme.Animation"
+             x:Class="Lumi.Views.Controls.CompanionInvite">
+  <UserControl.Styles>
+    <Style Selector="Button#MyLumiInviteButton">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+            <Border.Transitions>
+              <Transitions>
+                <sa:PremultipliedBrushTransition Property="Background" Duration="0:0:0.12" Easing="CubicEaseOut" />
+              </Transitions>
+            </Border.Transitions>
+            <ContentPresenter Content="{TemplateBinding Content}" Padding="{TemplateBinding Padding}"
+                              HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Setter Property="Background" Value="{DynamicResource Brush.GlassAccentTint}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource Radius.CompanionRow}" />
+      <Setter Property="Padding" Value="{DynamicResource Padding.CompanionInvite}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="Button#MyLumiInviteButton:pointerover">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtleHover}" />
+    </Style>
+    <Style Selector="Button#MyLumiInviteButton:pressed">
+      <Setter Property="Background" Value="{DynamicResource Brush.SubtlePressed}" />
+    </Style>
+    <Style Selector="Button#MyLumiInviteDismiss.subtle">
+      <Setter Property="Width" Value="{DynamicResource Size.CompanionInviteClose}" />
+      <Setter Property="Height" Value="{DynamicResource Size.CompanionInviteClose}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Margin" Value="{DynamicResource Margin.CompanionInviteClose}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource Brush.TextTertiary}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="*,Auto">
+    <Button x:Name="MyLumiInviteButton" Command="{Binding $parent[lc:CompanionInvite].MeetCommand}"
+            AutomationProperties.Name="{ui:Str MyLumi_InviteTitle}">
+      <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+        <ContentPresenter VerticalAlignment="Center" Content="{Binding $parent[lc:CompanionInvite].Face}" />
+        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+          <TextBlock Text="{ui:Str MyLumi_InviteTitle}" FontSize="{DynamicResource Font.SizeCompanionInviteTitle}"
+                     FontWeight="SemiBold" Foreground="{DynamicResource Brush.TextPrimary}" />
+          <TextBlock Text="{ui:Str MyLumi_InviteBody}" FontSize="{DynamicResource Font.SizeCompanionInviteText}"
+                     Foreground="{DynamicResource Brush.TextSecondary}"
+                     TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </Grid>
+    </Button>
+    <Button x:Name="MyLumiInviteDismiss" Grid.Column="1" Classes="subtle" VerticalAlignment="Top"
+            Command="{Binding $parent[lc:CompanionInvite].DismissCommand}"
+            ToolTip.Tip="{ui:Str MyLumi_InviteDismiss}" ToolTip.Placement="Right" ToolTip.HorizontalOffset="6"
+            AutomationProperties.Name="{ui:Str MyLumi_InviteDismiss}">
+      <PathIcon Data="{DynamicResource Icon.Close}" Width="{DynamicResource Size.CompanionInviteCloseGlyph}"
+                Height="{DynamicResource Size.CompanionInviteCloseGlyph}" />
+    </Button>
+  </Grid>
+</UserControl>

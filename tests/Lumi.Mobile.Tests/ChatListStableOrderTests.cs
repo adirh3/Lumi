@@ -144,6 +144,36 @@ public sealed class ChatListStableOrderTests
         Assert.True(list.ShowEmptyState);
     }
 
+    /// <summary>
+    /// The PC sends its whole first page when a chat was archived. The same page greets a phone that just read its list,
+    /// which then has nothing to ask for.
+    /// </summary>
+    [Fact]
+    public async Task AProjectsListLoadsAgainWhenAChatIsArchived()
+    {
+        var projectId = Guid.NewGuid();
+        var (kept, archived) = (Row("Kept", -1, projectId), Row("Archived", -2, projectId));
+        var sink = new PageSink { Next = Whole("before", kept, archived) };
+        using var list = new ChatListViewModel(sink);
+        list.ProjectFilterId = projectId;
+        await WaitUntilAsync(() => Rows(list).Count == 2);
+
+        list.ApplyLive(Whole("before", kept, archived));
+        Assert.False(list.IsRefreshing);
+
+        sink.Next = Whole("after", kept);
+        list.ApplyLive(Whole("after", kept));
+        await WaitUntilAsync(() => sink.Requests == 2 && !list.IsRefreshing);
+        Assert.Equal(["Kept"], Rows(list).Select(row => row.Title));
+
+        static RemoteChatPage Whole(string version, params RemoteChat[] rows)
+        {
+            var page = Page(Group("Today", rows));
+            (page.ReplaceFirstPage, page.FilterVersion) = (true, version);
+            return page;
+        }
+    }
+
     [Fact]
     public async Task FailedFilterChangeCannotAppendFromThePreviousPageCursor()
     {
@@ -276,6 +306,17 @@ public sealed class ChatListStableOrderTests
         Assert.Same(shortcut, list.CompanionChat);
         Assert.True(shortcut.HasUnreadMessages);
         Assert.Equal("A new message", shortcut.CompanionPreview);
+
+        // Its last words stay while it works. Before it has said any, it is typing them, or waits for a hello.
+        companion.IsRunning = true;
+        list.ApplyLive(Patch(Group("Pinned", companion)));
+        Assert.Equal("A new message", shortcut.CompanionPreview);
+        companion.Preview = null;
+        list.ApplyLive(Patch(Group("Pinned", companion)));
+        Assert.Equal("typing…", shortcut.CompanionPreview);
+        companion.IsRunning = false;
+        list.ApplyLive(Patch(Group("Pinned", companion)));
+        Assert.Equal("Say hi 👋", shortcut.CompanionPreview);
 
         var requests = sink.Requests;
         list.ApplyLive(Page(Group("Today", projectChat)));

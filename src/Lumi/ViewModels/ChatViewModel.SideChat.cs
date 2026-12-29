@@ -1,9 +1,4 @@
-using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Text;
-using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
-using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Remote.Protocol;
 using Lumi.Services;
@@ -14,106 +9,44 @@ namespace Lumi.ViewModels;
 public partial class ChatViewModel
 {
     internal SideChatViewModel CreateSideChat(Chat chat) =>
-        new(chat, _dataStore, GetStreamingAssistantMessage, _copilotService.AnswerSideQuestionAsync);
+        new(chat, _dataStore, GetStreamingAssistantMessage, _aiFeatures.AnswerSideQuestionAsync);
+
+    internal Task<string> AnswerSideQuestionAsync(Chat chat, SideQuestion question, Action<string> chunk, CancellationToken token) =>
+        SideChatViewModel.AnswerAsync(chat, _dataStore, GetStreamingAssistantMessage,
+            _aiFeatures.AnswerSideQuestionAsync, question, chunk, token);
 }
 
-/// <summary>A window's temporary conversation. Only the open card owns its draft and exchanges.</summary>
-internal sealed partial class SideChatViewModel(
+internal sealed class SideChatViewModel(
     Chat chat, DataStore store, Func<Guid, ChatMessage?> getStreamingReply,
-    Func<string, Action<string>, CancellationToken, Task<string>> ask) : ObservableObject
+    Func<string, Action<string>, CancellationToken, Task<string>> ask)
+    : SideChatSession(chat.Id, store.Data.Settings.SendWithEnter, store.Data.Settings.ShowAnimations,
+        (question, chunk, token) => AnswerAsync(chat, store, getStreamingReply, ask, question, chunk, token))
 {
-    private bool _closing;
-
-    public ObservableCollection<SideChatTurn> Turns { get; } = [];
-    public bool SendWithEnter => store.Data.Settings.SendWithEnter;
-    public bool AreAnimationsEnabled => store.Data.Settings.ShowAnimations;
-
-    [ObservableProperty] private bool _isMinimized;
-    [ObservableProperty] private string _draft = "";
-    [ObservableProperty] private string? _error;
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Placeholder))]
-    private string? _selection;
-
-    public string Placeholder => Selection is not null ? Loc.Chat_ReplyPlaceholder
-        : Turns.Count == 0 ? Loc.Chat_AskPlaceholder : Loc.Chat_AskFollowUp;
-
-    internal void Quote(string? text)
+    internal static async Task<string> AnswerAsync(Chat chat, DataStore store, Func<Guid, ChatMessage?> getStreamingReply,
+        Func<string, Action<string>, CancellationToken, Task<string>> ask,
+        SideQuestion question, Action<string> chunk, CancellationToken token)
     {
-        var quote = MessageReplyFormatter.NormalizeQuote(text, MessageReplyFormatter.MaxSelectionQuoteLength);
-        Selection = quote.Length == 0 ? null : quote;
-    }
-
-    [RelayCommand]
-    private void ClearSelection() => Selection = null;
-
-    // Stop immediately, but unlike Stop don't move the question back into the input as the card fades.
-    internal void BeginClose()
-    {
-        _closing = true;
-        SendCommand.Cancel();
-    }
-
-    [RelayCommand(IncludeCancelCommand = true)]
-    private async Task SendAsync(CancellationToken cancellationToken)
-    {
-        if (_closing || SendCommand.IsRunning || string.IsNullOrWhiteSpace(Draft))
-            return;
-
-        var turn = new SideChatTurn(Draft.Trim(), Selection);
-        Turns.Add(turn);
-        Draft = "";
-        Selection = null;
-        Error = null;
-        OnPropertyChanged(nameof(Placeholder));
-
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        request.CancelAfter(TimeSpan.FromMinutes(2));
+        // Capture before the storage read: the reply can finish while we await it, or a queued
+        // send may already have put that same unfinished message in the transcript.
+        var streaming = getStreamingReply(chat.Id);
+        if (streaming is not null && ChatRunVisibility.IsHidden(chat.Messages.FindLast(static m => m.Role == "user")?.Run, streaming))
+            streaming = null;
+        var recent = await store.ReadRecentChatMessagesAsync(chat, 40, conversationOnly: !chat.IsCompanion,
+            cancellationToken: token, visibleOnly: true);
+        token.ThrowIfCancellationRequested();
+        if (streaming is not null && recent.All(message => message.Id != streaming.Id))
+            recent = [.. recent, streaming];
         try
         {
-            // Capture before the storage read: the reply can finish while we await it, or a queued
-            // send may already have put that same unfinished message in the transcript.
-            var streaming = getStreamingReply(chat.Id);
-            var recent = await store.ReadRecentChatMessagesAsync(chat, 40, conversationOnly: !chat.IsCompanion,
-                cancellationToken: request.Token);
-            request.Token.ThrowIfCancellationRequested();
-            if (streaming is not null && recent.All(message => message.Id != streaming.Id))
-                recent = [.. recent, streaming];
-            var prompt = BuildQuestion(recent);
-            StreamingTextAccumulator? stream = null;
-            using (stream = new(1024, TimeSpan.FromMilliseconds(50), () => turn.Answer = stream?.SnapshotOrNull()))
-            {
-                var answer = await ask(prompt, stream.Append, request.Token).WaitAsync(request.Token);
-                request.Token.ThrowIfCancellationRequested();
-                if (string.IsNullOrWhiteSpace(answer))
-                    throw new InvalidOperationException("The side question returned no answer.");
-                turn.Answer = answer.Trim();
-                turn.IsStreaming = false;
-            }
+            return await ask(BuildQuestion(chat, recent, question), chunk, token);
         }
-        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        catch (ByokOnlyRequestBlockedException)
         {
-            if (!cancellationToken.IsCancellationRequested)
-                Error = Loc.EasyConnect_Timeout;
-        }
-        catch (Exception ex)
-        {
-            Trace.TraceWarning("[SideChat] Could not answer a question: {0}", ex.Message);
-            Error = ex is ByokOnlyRequestBlockedException ? Loc.AiFeatures_Blocked : Loc.Chat_AskError;
-        }
-        finally
-        {
-            if (turn.IsStreaming && !_closing)
-            {
-                Turns.Remove(turn);
-                Draft = turn.Question;
-                Selection ??= turn.Quote;
-                OnPropertyChanged(nameof(Placeholder));
-            }
+            throw new SideQuestionBlockedException();
         }
     }
 
-    private string BuildQuestion(IReadOnlyList<ChatMessage> recent)
+    private static string BuildQuestion(Chat chat, IReadOnlyList<ChatMessage> recent, SideQuestion question)
     {
         var prompt = new StringBuilder("Recent chat:\n");
         // Keep the most recent visible words, not tool arguments, reasoning or the main composer's queued work.
@@ -140,26 +73,16 @@ internal sealed partial class SideChatViewModel(
             prompt.AppendLine(line);
 
         prompt.AppendLine("\nSide conversation:");
-        foreach (var turn in Turns.TakeLast(5))
+        foreach (var turn in question.History)
         {
             if (turn.Quote is not null)
                 prompt.Append("Selected text: ").AppendLine(turn.Quote);
-            if (turn.Answer is not { } answer)
-                prompt.Append("Latest question: ").AppendLine(turn.Question);
-            else
-            {
-                prompt.Append("Question: ").AppendLine(QuotePreview.Truncate(turn.Question, 2_000));
-                prompt.Append("Answer: ").AppendLine(QuotePreview.Truncate(answer, 4_000));
-            }
+            prompt.Append("Question: ").AppendLine(turn.Question);
+            prompt.Append("Answer: ").AppendLine(turn.Answer);
         }
+        if (question.Quote is not null)
+            prompt.Append("Selected text: ").AppendLine(question.Quote);
+        prompt.Append("Latest question: ").AppendLine(question.Question);
         return prompt.ToString();
     }
-}
-
-internal sealed partial class SideChatTurn(string question, string? quote) : ObservableObject
-{
-    public string Question { get; } = question;
-    public string? Quote { get; } = quote;
-    [ObservableProperty] private string? _answer;
-    [ObservableProperty] private bool _isStreaming = true;
 }

@@ -35,7 +35,7 @@ function eventTarget(properties = {}) {
 function host({
     hidden = false, secure = true, dark = false, registrationError,
     origin = 'https://lumi.test', storage = new Map(), storageError, registration,
-    controller = null, updateError, updateTask, notifications, displayMode = 'browser', referrer = '', runtimeStopped = false
+    controller = null, updateError, updateTask, notifications, displayMode = 'browser', referrer = '', runtimeStopped = false, reducedMotion = false
 } = {}) {
     const meta = {};
     const media = eventTarget({ matches: dark });
@@ -75,6 +75,8 @@ function host({
         matchMedia: query => {
             if (query === '(pointer: coarse)')
                 return eventTarget({ matches: notifications?.coarsePointer === true });
+            if (query === '(prefers-reduced-motion: reduce)')
+                return eventTarget({ matches: reducedMotion });
             if (!query.includes('display-mode'))
                 return media;
             if (!displayMedia.has(query)) {
@@ -702,7 +704,7 @@ function startup(failedModule, {
                 throw new Error(`HTTP 503 loading ${name}`);
             if (name.endsWith('/browserHost.js'))
                 return { configureBrowserRecovery(retryRuntime) { reload.addEventListener('click', retryRuntime); },
-                    configureNativeTextInputs() {}, configureViewportInsets() {}, configureMediaPreviews() {},
+                    configureNativeTextInputs() {}, configureViewportInsets() {}, configureMediaPreviews() {}, configureDocumentPreviews() {},
                     configureMicrophone() {},
                     recoverFromGraphicsLoss: options => recoveriesShown.push(options),
                     isRuntimeStopped: () => runtimeStopped, showRuntimeRecovery: () => runtimeStopped = true,
@@ -2140,6 +2142,19 @@ test('install integrity-checks credentialed static assets and never forcibly act
     assert.equal(app.claims, 0);
 });
 
+test('document modules cost nothing at install or repair and the chosen parser is verified on first use', async () => {
+    const assets = ['index.html', 'documents/office/docx_parser_bg.wasm', 'documents/pdf/pdf.worker.min.mjs']
+        .map(url => ({ url, hash: `sha256-${url}` }));
+    const app = worker({ assets, missingCache: true });
+    await app.lifecycle('install');
+    const origin = 'https://lumi.test/app/';
+    assert.equal(await app.message('lumi-cache-app', origin, 'ordinary'), true);
+    assert.deepEqual(app.requests.map(r => r.url), [origin + 'index.html']);
+    await app.fetch(origin + assets[1].url);
+    await app.fetch(origin + assets[1].url);
+    assert.deepEqual(app.network.map(r => r.integrity), [assets[1].hash]);
+});
+
 test('Android Chromium precaches the shell but downloads only the renderer actually opened', async () => {
     const runtime = workerEntry.replace('index.html', '_framework/runtime.wasm');
     const bootstrap = workerEntry.replace('index.html', 'renderWorkerRuntime.js');
@@ -2813,6 +2828,11 @@ test('an app opened from the Home Screen counts as installed; a browser tab does
     assert.equal(safari.context.isInstalledApp(), true);
 });
 
+test('the app keeps still for a phone that asks for less motion', () => {
+    assert.equal(host({ reducedMotion: true, dark: true }).context.isMotionReduced(), true);
+    assert.equal(host({ dark: true }).context.isMotionReduced(), false);
+});
+
 test('installation help works across mobile browsers without depending on an install event', () => {
     for (const browser of ['Chrome/143.0', 'EdgA/143.0', 'SamsungBrowser/28.0', 'Firefox/143.0']) {
         const app = host({ notifications: { userAgent: `Mozilla/5.0 (Android 15; Mobile) ${browser}` } });
@@ -3105,8 +3125,12 @@ test('published inventory covers final app/WASM bytes with stable content hashes
     const assets = self.lumiAssets;
     assert.ok(assets.length > 5);
     const avaloniaModules = ['_content/Avalonia.Browser/avalonia.js', '_content/Avalonia.Browser/storage.js'];
+    const officeModules = ['docx', 'xlsx', 'pptx'].flatMap(format =>
+        [`documents/office/${format}.mjs`, `documents/office/${format}_parser_bg.wasm`]);
     for (const name of ['index.html', 'startup.js', 'main.js', 'browserHost.js', 'pwaHost.js',
         'manifest.webmanifest', 'service-worker.js', '_framework/dotnet.js',
+        'documents/viewer.mjs', 'documents/office/tiff.mjs', ...officeModules,
+        'pdfPreview.js', 'documents/pdf/pdf.min.mjs', 'documents/pdf/pdf.worker.min.mjs',
         'workerFrames.js', 'workerFramePresenter.js', ...avaloniaModules]) {
         assert.ok(assets.some(asset => asset.url === name), `Missing ${name}`);
     }
@@ -3128,6 +3152,7 @@ test('published inventory covers final app/WASM bytes with stable content hashes
         assert.ok(assets.some(asset => asset.url === workerRoot + name), `Missing worker asset ${name}`);
     assert.ok(assets.some(asset => asset.url === 'fonts/scripts/NotoSansSC-Regular.otf'));
     assert.ok(!assets.some(asset => asset.url.startsWith(workerRoot + 'fonts/scripts/')));
+    assert.ok(!assets.some(asset => asset.url.startsWith(workerRoot + 'documents/')));
     assert.ok(assets.some(asset => asset.url.startsWith(workerRoot + '_framework/') && asset.url.endsWith('.wasm')));
     assert.ok(!assets.some(asset => asset.url.startsWith(workerRoot + 'service-worker')));
     assert.equal(new Set(assets.map(asset => asset.url)).size, assets.length);

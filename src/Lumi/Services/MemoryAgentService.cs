@@ -8,7 +8,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Copilot;
 using Lumi.Models;
 using Microsoft.Extensions.AI;
 
@@ -17,7 +16,7 @@ namespace Lumi.Services;
 public sealed class MemoryAgentService
 {
     private readonly DataStore _dataStore;
-    private readonly CopilotService _copilotService;
+    private readonly AiFeatureRunner _features;
     private readonly object _checkpointSync = new();
     private readonly Dictionary<Guid, string> _lastCheckpointByChat = new();
     private readonly Dictionary<Guid, SemaphoreSlim> _checkpointLocks = new();
@@ -91,9 +90,14 @@ public sealed class MemoryAgentService
     private static void Log(string message) => Debug.WriteLine($"[MemoryAgent] {message}");
 
     public MemoryAgentService(DataStore dataStore, CopilotService copilotService)
+        : this(dataStore, copilotService.CreateFeatureRunner(dataStore.Data.Settings))
+    {
+    }
+
+    internal MemoryAgentService(DataStore dataStore, AiFeatureRunner features)
     {
         _dataStore = dataStore;
-        _copilotService = copilotService;
+        _features = features;
     }
 
     public List<AIFunction> BuildRecallMemoryTools()
@@ -217,23 +221,8 @@ public sealed class MemoryAgentService
                 checkpoint.ChatId,
                 source: "auto",
                 checkpoint.ProjectId);
-            await _copilotService.UseLightweightSessionAsync(
-                new LightweightSessionOptions
-                {
-                    SystemPrompt = BuildSystemPrompt(),
-                    Feature = AiFeatureIds.Memories,
-                    Streaming = true,
-                    Tools = memoryTools
-                },
-                async (session, innerCt) =>
-                {
-                var prompt = BuildCheckpointPrompt(checkpoint);
-                await session.SendAndWaitAsync(
-                    new MessageOptions { Prompt = prompt },
-                    TimeSpan.FromSeconds(90),
-                    innerCt).ConfigureAwait(false);
-                },
-                cancellationToken).ConfigureAwait(false);
+            await _features.RunAsync(AiFeatureIds.Memories, BuildSystemPrompt(), BuildCheckpointPrompt(checkpoint),
+                TimeSpan.FromSeconds(90), cancellationToken, memoryTools).ConfigureAwait(false);
         }
         finally
         {

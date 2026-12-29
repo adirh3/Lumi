@@ -30,6 +30,8 @@ public enum WorkspacePage
     Browser,
     Desktop,
     App,
+    /// <summary>A default page contributed by the chat's active strategy.</summary>
+    Strategy,
 }
 
 /// <summary>
@@ -99,7 +101,8 @@ public partial class ChatViewModel
     public bool HasWorkspaceContent => HasPlan || ChatContentSections.Any(static section => section.TotalCount > 0);
 
     /// <summary>Nothing to show from this chat, the repository, the browser or the desktop.</summary>
-    public bool ShowWorkspaceEmptyState => !HasWorkspaceContent && !HasWorkspaceGit && !ShowBrowserToggle && !ShowDesktopToggle;
+    public bool ShowWorkspaceEmptyState => !HasWorkspaceContent && !HasWorkspaceGit && !ShowBrowserToggle && !ShowDesktopToggle
+        && StrategyPage is null;
 
     /// <summary>True when an error was recorded this chat (the presence layer answers new errors).</summary>
     [ObservableProperty] private bool _hasErrorActivities;
@@ -495,7 +498,7 @@ public partial class ChatViewModel
             var message = messageVm.Message;
             // A job run that found nothing new is not shown, so nothing it did is listed either.
             if (string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase))
-                inQuietJobRun = JobRunVisibility.IsQuiet(message.JobRun);
+                inQuietJobRun = ChatRunVisibility.IsQuiet(message.Run);
             if (inQuietJobRun)
                 continue;
 
@@ -556,6 +559,7 @@ public partial class ChatViewModel
 
     private static bool IsWorkspaceUserMessage(ChatMessageViewModel message)
         => string.Equals(message.Role, "user", StringComparison.OrdinalIgnoreCase)
+           && message.Message.Run is null
            && !JobWakeItem.IsJobWakeMessage(message);
 
     private void TryAppendUserMessage(List<WorkspaceUserMessageItem> userMessages, ChatMessageViewModel message)
@@ -570,7 +574,8 @@ public partial class ChatViewModel
             message.Message.Attachments.Count,
             message.Message.ActiveSkills.Count,
             ResolveMessageTurn(message.Message.Id),
-            RaiseWorkspaceJump));
+            RaiseWorkspaceJump,
+            TranscriptRailMarks.SenderLabel(message.Author)));
     }
 
     private string? ResolveMessageTurn(Guid messageId)
@@ -967,12 +972,13 @@ public partial class WorkspaceUserMessageItem : ObservableObject
         int attachmentCount,
         int skillCount,
         string? targetTurnStableId,
-        Action<string?>? jumpAction)
+        Action<string?>? jumpAction,
+        string? senderLabel = null)
     {
         Number = number;
         NumberLabel = $"#{number}";
         Preview = BuildPreview(content, attachmentCount);
-        MetaText = BuildMetaText(timestampText, attachmentCount, skillCount);
+        MetaText = BuildMetaText(timestampText, attachmentCount, skillCount, senderLabel);
         TargetTurnStableId = targetTurnStableId;
         _jumpAction = jumpAction;
     }
@@ -990,11 +996,13 @@ public partial class WorkspaceUserMessageItem : ObservableObject
             : Loc.Workspace_EmptyMessage;
     }
 
-    private static string BuildMetaText(string timestampText, int attachmentCount, int skillCount)
+    private static string BuildMetaText(string timestampText, int attachmentCount, int skillCount, string? senderLabel)
     {
         var parts = new List<string>();
         if (!string.IsNullOrWhiteSpace(timestampText))
             parts.Add(timestampText);
+        if (senderLabel is not null)
+            parts.Add(senderLabel);
         if (attachmentCount > 0)
             parts.Add(attachmentCount == 1 ? Loc.Workspace_OneFile : Loc.Get(nameof(Loc.Workspace_FileCount), attachmentCount));
         if (skillCount > 0)
@@ -1048,7 +1056,7 @@ public partial class WorkspaceActivityItem : ObservableObject
     /// classes (see WorkspaceOverview.axaml) so they track live theme switches; semantic color
     /// (accent / warning / danger) is reserved for the kinds that carry real meaning, so the
     /// timeline stays calm and professional rather than a rainbow of tiles.</summary>
-    public Geometry KindGeometry => _kindGeometry ??= WorkspaceIcons.For(Kind);
+    public Geometry KindGeometry => _kindGeometry ??= WorkspaceIconMap.For(Kind);
 
     private Geometry? _kindGeometry;
 

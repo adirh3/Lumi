@@ -163,6 +163,13 @@ public sealed record CapabilityDescriptor
     /// <summary>For a discovered MCP server: stdio, http or sse.</summary>
     public string? McpTransport { get; init; }
 
+    /// <summary>
+    /// For a discovered MCP server: how Copilot's runtime starts it, in the runtime's own words (JSON). An agent that runs
+    /// elsewhere has no discovery, so its session is given this. It can hold the user's keys, so it is never written anywhere.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? McpConfiguration { get; init; }
+
     /// <summary>Label shown as the source hint in the composer.</summary>
     public string SourceLabel => Origin.Label;
 

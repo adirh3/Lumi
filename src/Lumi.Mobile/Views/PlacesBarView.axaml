@@ -22,10 +22,10 @@
     <Style Selector="Border.places-surface">
       <Setter Property="CornerRadius" Value="31" />
       <Setter Property="Padding" Value="4" />
-      <Setter Property="Background" Value="{DynamicResource Brush.FloatingGlass}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource Brush.FloatingGlassRim}" />
+      <Setter Property="Background" Value="{DynamicResource Brush.PlacesGlass}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Brush.PlacesRim}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.FloatingGlass}" />
+      <Setter Property="BoxShadow" Value="{DynamicResource Shadow.Places}" />
     </Style>
     <!-- The floating glass's frost, clipped to the pill. It takes in what lies just around the pill too, as
          glass does, so rows crossing its rim blur into it smoothly instead of lighting the rim up. -->
@@ -45,9 +45,9 @@
       <Setter Property="IsHitTestVisible" Value="False" />
     </Style>
     <Style Selector="Button.place">
-      <Setter Property="Height" Value="{DynamicResource Size.ControlHeightM}" />
-      <Setter Property="MinHeight" Value="{DynamicResource Size.ControlHeightM}" />
-      <Setter Property="MinWidth" Value="{DynamicResource Touch.MinTarget}" />
+      <Setter Property="Height" Value="{DynamicResource Mobile.Place.Height}" />
+      <Setter Property="MinHeight" Value="{DynamicResource Mobile.Place.Height}" />
+      <Setter Property="MinWidth" Value="{DynamicResource Mobile.Place.Width}" />
       <Setter Property="Padding" Value="{DynamicResource Mobile.Place.Padding}" />
       <Setter Property="CornerRadius" Value="26" />
       <Setter Property="Background" Value="Transparent" />
@@ -134,7 +134,7 @@
     <!-- The open place's name, in the desktop's ink: PlacesBarView opens and closes the room for it and
          fades it as it moves. -->
     <Style Selector="Button.place TextBlock.place-label">
-      <Setter Property="FontSize" Value="{DynamicResource Font.SizeMeta}" />
+      <Setter Property="FontSize" Value="{DynamicResource Mobile.Place.NameSize}" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="Foreground" Value="{DynamicResource Brush.TextPrimary}" />
       <Setter Property="VerticalAlignment" Value="Center" />
@@ -158,7 +158,7 @@
     <Border x:Name="PlacesSurface" Classes="places-surface">
       <Panel x:Name="PlacesTrack">
         <Border x:Name="PlacesSelection" Classes="places-selection" />
-        <StackPanel x:Name="PlacesRow" Orientation="Horizontal" Spacing="2" UseLayoutRounding="True">
+        <StackPanel x:Name="PlacesRow" Orientation="Horizontal" Spacing="{DynamicResource Mobile.Place.Spacing}" UseLayoutRounding="True">
           <Button x:Name="PlacesChatsButton" Classes="place"
                   Classes.active="{Binding IsChatsPlace}"
                   AutomationProperties.Name="{loc:Str Chats}"

@@ -36,7 +36,7 @@ public partial class ChatViewModel
         return changed;
     }
 
-    private async Task ReconcileOpenedSubagentsAsync(Chat chat, int generation, CopilotSession? session,
+    private async Task ReconcileOpenedSubagentsAsync(Chat chat, int generation, IAgentSession? session,
         string? sessionId, IReadOnlyList<ChatMessage> tail, IReadOnlyList<ChatMessage> history, CancellationToken ct)
     {
         var candidates = tail.Concat(history)
@@ -117,7 +117,7 @@ public partial class ChatViewModel
             changed = true;
 
             bool CanApply() => hasTerminalLog || !IsExternalSendReserved(chat.Id) && StillOnSession()
-                && (task is not null || !(OwnsLiveChat(chat.Id) && (owner is null || owner == chat.CopilotSessionId)));
+                && (task is not null || !(OwnsLiveChat(chat.Id) && (owner is null || owner == chat.RuntimeSessionId)));
         }
 
         if (changed)
@@ -125,8 +125,8 @@ public partial class ChatViewModel
 
         bool StillOnChat() => !ct.IsCancellationRequested && generation == _workspaceHistoryGeneration
             && ReferenceEquals(CurrentChat, chat);
-        bool StillOnSession() => chat.CopilotSessionId == sessionId
-            && ReferenceEquals(_sessionCache.GetValueOrDefault(chat.Id), session);
+        bool StillOnSession() => chat.RuntimeSessionId == sessionId
+            && ReferenceEquals(CachedSession(chat.Id), session);
     }
 
     private static void CopyRecoverySummary(ChatMessage card, ChatMessage summary)
@@ -140,13 +140,13 @@ public partial class ChatViewModel
             summary.Content = run.InPayload(summary.Content);
     }
 
-    private static async Task<IList<TaskInfo>?> TryReadSubagentTasksAsync(CopilotSession session, CancellationToken ct = default)
+    private static async Task<IList<TaskInfo>?> TryReadSubagentTasksAsync(IAgentSession session, CancellationToken ct = default)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
         {
-            return await CopilotSessionTasks.ListAsync(session, timeout.Token);
+            return await session.ListTasksAsync(timeout.Token);
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException
             or System.Text.Json.JsonException or RemoteRpcException)

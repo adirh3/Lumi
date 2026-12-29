@@ -1,0 +1,54 @@
+<Project>
+  <!-- Only the phone heads ship the viewer. Each restores into its own obj directory so that
+       Android, the PWA and its threaded variant can build independently. -->
+  <Target Name="DocumentViewerPaths">
+    <PropertyGroup>
+      <_ViewerSource>$(MSBuildThisFileDirectory)..\tools\DocumentPreview</_ViewerSource>
+      <_ViewerRoot>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'document-preview'))</_ViewerRoot>
+      <_Office>$(_ViewerRoot)\node_modules\@silurus\ooxml</_Office>
+      <_Pdf>$(_ViewerRoot)\node_modules\pdfjs-dist</_Pdf>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="RestoreDocumentViewer" DependsOnTargets="DocumentViewerPaths"
+          Inputs="$(_ViewerSource)\package.json;$(_ViewerSource)\package-lock.json"
+          Outputs="$(_ViewerRoot)\node_modules\.lumi-installed">
+    <Copy SourceFiles="$(_ViewerSource)\package.json;$(_ViewerSource)\package-lock.json"
+          DestinationFolder="$(_ViewerRoot)" />
+    <Exec Command="npm ci --ignore-scripts --omit=optional --no-audit --no-fund --prefer-offline"
+          WorkingDirectory="$(_ViewerRoot)" />
+    <Touch Files="$(_ViewerRoot)\node_modules\.lumi-installed" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="IncludeDocumentViewer" DependsOnTargets="RestoreDocumentViewer" BeforeTargets="PrepareForBuild"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_ViewerFile Include="$(_ViewerSource)\viewer.mjs" />
+      <_ViewerFile Include="$(_Office)\dist\*.js;$(_Office)\dist\*.mjs;$(_Office)\dist\*.wasm"
+                   Exclude="$(_Office)\dist\node.mjs;$(_Office)\dist\mathjax-stix2.js;$(_Office)\dist\math.mjs">
+        <Folder>office\</Folder>
+      </_ViewerFile>
+      <_ViewerFile Include="$(_Office)\LICENSE;$(_Office)\THIRD_PARTY_NOTICES.md">
+        <Folder>office\</Folder>
+      </_ViewerFile>
+      <AndroidAsset Include="@(_ViewerFile)" Condition="'$(TargetPlatformIdentifier)' == 'android'">
+        <LogicalName>documents\%(_ViewerFile.Folder)%(_ViewerFile.Filename)%(_ViewerFile.Extension)</LogicalName>
+      </AndroidAsset>
+    </ItemGroup>
+    <ItemGroup Condition="'$(TargetPlatformIdentifier)' == 'browser'">
+      <_ViewerFile Include="$(_Pdf)\LICENSE;$(_Pdf)\legacy\build\pdf.min.mjs;$(_Pdf)\legacy\build\pdf.worker.min.mjs">
+        <Folder>pdf\</Folder>
+      </_ViewerFile>
+      <_ViewerFile Include="$(_Pdf)\cmaps\*" Folder="pdf\cmaps\" />
+      <_ViewerFile Include="$(_Pdf)\standard_fonts\*" Folder="pdf\standard_fonts\" />
+      <_ViewerFile Include="$(_Pdf)\wasm\*" Exclude="$(_Pdf)\wasm\quickjs*" Folder="pdf\wasm\" />
+      <_ViewerFile Include="$(_Pdf)\iccs\*" Folder="pdf\iccs\" />
+      <Content Include="@(_ViewerFile)">
+        <Link>wwwroot\documents\%(_ViewerFile.Folder)%(_ViewerFile.Filename)%(_ViewerFile.Extension)</Link>
+        <TargetPath>wwwroot\documents\%(_ViewerFile.Folder)%(_ViewerFile.Filename)%(_ViewerFile.Extension)</TargetPath>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </Content>
+    </ItemGroup>
+  </Target>
+</Project>

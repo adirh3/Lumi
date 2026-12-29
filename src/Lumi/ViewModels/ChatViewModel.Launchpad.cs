@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Lumi.Models;
+using Lumi.Services;
 
 namespace Lumi.ViewModels;
 
@@ -121,6 +122,9 @@ public partial class ChatViewModel
 
         if (!isActive)
         {
+            // Undo must not turn the agent's default effort into a choice the user made.
+            if (AgentRuntimeRegistry.IsAgentModel(draft.ModelId) && DraftAgentPick is null)
+                draft = draft with { Effort = null };
             _launchpadBaseline ??= new LaunchpadBaseline(draft, SelectedSdkAgentName, IsWorktreeMode ? WorktreePath : null);
             await ApplyLaunchpadSetupAsync(setup, sdkAgentName: null);
         }

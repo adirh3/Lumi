@@ -76,6 +76,8 @@ internal static class AppDataSnapshotFactory
                 McpRegistryUrls = settings.McpRegistryUrls is null ? [] : [.. settings.McpRegistryUrls],
                 ContextWindowTier = settings.ContextWindowTier,
                 ChatGptHostId = settings.ChatGptHostId,
+                Agents = [.. settings.Agents],
+                DefaultAgentModel = settings.DefaultAgentModel,
                 ByokEndpoints = settings.ByokEndpoints
                     .Select(e => new ByokEndpoint
                     {
@@ -488,6 +490,8 @@ internal static class AppDataSnapshotFactory
         {
             Id = source.Id,
             IsCompanion = source.IsCompanion,
+            NeedsCompanionHandover = source.NeedsCompanionHandover,
+            Instructions = source.Instructions,
             LocalApiKeyId = source.LocalApiKeyId,
             LocalApiWorkingDirectory = source.LocalApiWorkingDirectory,
             Title = source.Title,
@@ -495,6 +499,8 @@ internal static class AppDataSnapshotFactory
             AgentId = source.AgentId,
             TagId = source.TagId,
             CopilotSessionId = source.CopilotSessionId,
+            AgentRuntimeId = source.AgentRuntimeId,
+            AgentSessionId = source.AgentSessionId,
             ApprovalMode = source.ApprovalMode,
             ApprovalRules = CloneApprovalRules(source.ApprovalRules),
             SandboxDisabled = source.SandboxDisabled,
@@ -510,6 +516,7 @@ internal static class AppDataSnapshotFactory
             WorktreePath = source.WorktreePath,
             LastRemoteDeviceId = source.LastRemoteDeviceId,
             LastRemoteRequestId = source.LastRemoteRequestId,
+            LastRetriedErrorId = source.LastRetriedErrorId,
             MessageCount = source.MessageCount,
             Preview = source.Preview,
             LastModelUsed = source.LastModelUsed,
@@ -532,6 +539,7 @@ internal static class AppDataSnapshotFactory
             IsArchived = source.IsArchived,
             IsPaused = source.IsPaused,
             UnfinishedTurn = source.UnfinishedTurn,
+            PendingInputId = includeWaitingSends ? source.PendingInputId : null,
             WaitingSends = includeWaitingSends ? source.WaitingSends.Select(static message => message.Clone()).ToList() : [],
             PauseNeedsContinuation = source.PauseNeedsContinuation,
             PauseContinuesAutopilot = source.PauseContinuesAutopilot,

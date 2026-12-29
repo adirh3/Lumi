@@ -341,10 +341,14 @@ public sealed partial class LumiRemoteServer
                     lock (_deviceAuthorizationGate)
                     {
                         DisposeDeviceStreamsLocked(request.DeviceId);
+                        var previous = _dataStore.SnapshotRemotePairedDevices()
+                            .FirstOrDefault(device => device.DeviceId == request.DeviceId);
                         _dataStore.UpsertRemotePairedDevice(new RemotePairedDevice
                         {
                             DeviceId = request.DeviceId,
                             IsComputer = request.IsComputer,
+                            AllowLiveBrowser = !request.IsComputer &&
+                                (previous?.AllowLiveBrowser ?? RemoteProjector.OffersLiveBrowser(_dataStore)),
                             DeviceName = string.IsNullOrWhiteSpace(request.DeviceName) ? Loc.Remote_UnknownDevice : request.DeviceName,
                             Token = token,
                             PairedAt = DateTimeOffset.Now,

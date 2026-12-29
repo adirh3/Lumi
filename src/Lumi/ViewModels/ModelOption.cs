@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Copilot;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 using StrataTheme.Controls;
 
 namespace Lumi.ViewModels;
@@ -33,13 +34,13 @@ public sealed record ModelOptionMetadata(
 /// and whether the user pinned it. <see cref="ChatViewModel.SelectedModel"/> stays a plain id string —
 /// the picker resolves this option back to <see cref="Id"/> through <see cref="IStrataModelOption"/>.
 /// </summary>
-public sealed partial class ModelOption : ObservableObject, IStrataModelOption
+public sealed partial class ModelOption : ObservableObject, IStrataModelOption, IModelRow
 {
     public ModelOption(string id)
     {
         Id = id;
         _displayName = ChatViewModel.FormatModelDisplay(id) ?? id;
-        _providerName = ByokConfigHelper.IsByokModel(id) ? null : "GitHub Copilot";
+        _providerName = ByokConfigHelper.IsByokModel(id) || AgentRuntimeRegistry.IsAgentModel(id) ? null : "GitHub Copilot";
     }
 
     /// <summary>Catalog selection token, including an explicit native Auto tier when selected.</summary>
@@ -78,8 +79,11 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
     [ObservableProperty] private bool _supportsReasoning;
 
     /// <summary>True when the model's policy still has to be accepted before it can be used.</summary>
-    [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip))]
+    [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip), nameof(HasStatus))]
     [ObservableProperty] private bool _requiresOptIn;
+
+    public string Status => Localization.Loc.ModelPicker_NeedsEnabling;
+    public bool HasStatus => RequiresOptIn;
 
     [NotifyPropertyChangedFor(nameof(DetailsText), nameof(HasDetails), nameof(DetailsToolTip), nameof(PinnedProviderSuffix))]
     [ObservableProperty] private bool _isPinned;
@@ -105,7 +109,7 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
     /// </summary>
     public string? PinnedProviderSuffix => IsPinned
         && !string.IsNullOrWhiteSpace(ProviderName)
-        && (ByokConfigHelper.IsByokModel(Id)
+        && (AgentRuntimeRegistry.IsAgentModel(Id) || ByokConfigHelper.IsByokModel(Id)
             || (CopilotAccountSelection.IsQualified(Id)
                 && !string.Equals(ProviderName, Localization.Loc.Get("EasyConnect_GitHubName"), StringComparison.Ordinal)))
         ? "  " + ProviderName
@@ -184,6 +188,22 @@ public sealed partial class ModelOption : ObservableObject, IStrataModelOption
 public static class ModelOptionCatalog
 {
     private static readonly ModelOptionMetadata UnknownMetadata = new(0, null, false, false, false);
+
+    /// <summary>Gives an agent's row the names the agent has for itself and its model.</summary>
+    /// <param name="session">What an open session calls its models. It can have ones the agent's list doesn't.</param>
+    internal static void NameAgentModel(ModelOption option, AgentRuntimeRegistry agents, IReadOnlyDictionary<string, string>? session = null)
+    {
+        option.ProviderName = agents.ForModel(option.Id).Name;
+        var id = AgentRuntimeRegistry.ModelId(option.Id);
+        var name = id is null ? null : session?.GetValueOrDefault(id) ?? agents.ModelInfoFor(option.Id)?.Name;
+        option.DisplayName = id switch
+        {
+            null => option.ProviderName,
+            // Its own name for this one doesn't say whose default it is.
+            "default" => name is null ? option.ProviderName : $"{option.ProviderName} · {name}",
+            _ => name ?? option.DisplayName
+        };
+    }
 
     public static ModelOptionMetadata Describe(ModelInfo model)
     {

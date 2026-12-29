@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using Lumi.Models;
+using Lumi.Services;
 using Lumi.ViewModels;
 using Xunit;
 

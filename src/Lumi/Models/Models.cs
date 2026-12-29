@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Lumi.Localization;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 
 namespace Lumi.Models;
 
@@ -60,7 +61,9 @@ public enum RewindFilesStatus
     /// <summary>Putting the files back failed and was undone: every file is as it was.</summary>
     Failed,
     /// <summary>Putting the files back failed part way and could not be fully undone.</summary>
-    Incomplete
+    Incomplete,
+    /// <summary>Copilot's answer was lost while it put the files back, so which ones it put back isn't known.</summary>
+    Unconfirmed
 }
 
 /// <summary>
@@ -137,6 +140,13 @@ public class ChatMessage
     public string Content { get => _content; set => SetPersisted(ref _content, value); }
     private string? _author;
     public string? Author { get => _author; set => SetPersisted(ref _author, value); }
+    private Guid? _senderChatId;
+    /// <summary>
+    /// The chat that sent this user message with <c>manage_chats</c>; <see cref="Author"/> keeps the title it had
+    /// then. Null for every other message, and for those sent before Lumi kept this.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? SenderChatId { get => _senderChatId; set => SetPersisted(ref _senderChatId, value); }
     private string? _remoteRequestId;
     /// <summary>Authenticated mobile request that created this user message, when applicable.</summary>
     public string? RemoteRequestId { get => _remoteRequestId; set => SetPersisted(ref _remoteRequestId, value); }
@@ -225,10 +235,23 @@ public class ChatMessage
     private JobRunRecord? _jobRun;
     /// <summary>
     /// On the wake message of a job run with quiet delivery: the job, its delivery when it ran, and the
-    /// run's outcome and status. Everything that shows the run reads it from here (see JobRunVisibility).
+    /// run's outcome and status.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JobRunRecord? JobRun { get => _jobRun; set => SetPersisted(ref _jobRun, value); }
+
+    private ChatActivity? _activity;
+    /// <summary>An internal input, distinct from a scheduled job or a message typed by the user.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChatActivity? Activity { get => _activity; set => SetPersisted(ref _activity, value); }
+
+    [JsonIgnore]
+    internal ChatRunRecord? Run => (ChatRunRecord?)Activity ?? JobRun;
+
+    private bool _replyToSender;
+    /// <summary>The reply is only for the sending chat. A consumed steer keeps the turn's audience for resume.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReplyToSender { get => _replyToSender; set => SetPersisted(ref _replyToSender, value); }
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public InteractionReceipt? InteractionReceipt
@@ -354,7 +377,15 @@ public class ChatMessage
     [JsonIgnore]
     internal long StorageSeq { get; set; }
 
-    /// <summary>Increases whenever a persisted field changes, so saves can write only changed messages.</summary>
+    private static long _lastRevision;
+
+    /// <summary>The newest <see cref="Revision"/> of any message.</summary>
+    internal static long LastRevision => Interlocked.Read(ref _lastRevision);
+
+    /// <summary>
+    /// Increases whenever a persisted field changes, so saves can write only changed messages. It counts across all messages,
+    /// so of two changes the later one has the higher number.
+    /// </summary>
     [JsonIgnore]
     internal long Revision { get; private set; }
 
@@ -370,14 +401,14 @@ public class ChatMessage
     /// Records a change made inside one of the message's collections or nested objects, which the
     /// property setters cannot see (for example adding a source to <see cref="Sources"/>).
     /// </summary>
-    public void MarkChanged() => Revision++;
+    public void MarkChanged() => Revision = Interlocked.Increment(ref _lastRevision);
 
     private void SetPersisted<T>(ref T field, T value)
     {
         if (EqualityComparer<T>.Default.Equals(field, value))
             return;
         field = value;
-        Revision++;
+        MarkChanged();
     }
 
     private MessageSteerState _steerDelivery;
@@ -415,7 +446,7 @@ public class ChatMessage
     [JsonIgnore]
     public RewindFilesOutcome? FileRewind { get; set; }
 
-    /// <summary>An explicit external send selection belongs to its queued message, not later composer edits.</summary>
+    /// <summary>An external send's accepted selection belongs to its queued message, not later composer edits.</summary>
     [JsonIgnore]
     internal bool HasExternalModelSelection { get; set; }
 
@@ -434,6 +465,7 @@ public class ChatMessage
         Role = Role,
         Content = Content,
         Author = Author,
+        SenderChatId = SenderChatId,
         RemoteRequestId = RemoteRequestId,
         Timestamp = Timestamp,
         ToolName = ToolName,
@@ -459,6 +491,10 @@ public class ChatMessage
         InputAnswer = InputAnswer,
         InputCanceled = InputCanceled,
         JobRun = JobRun,
+        Activity = Activity is { AdditionalInputs: { } inputs } activity
+            ? activity with { AdditionalInputs = Array.ConvertAll(inputs, static input => input.Clone()) }
+            : Activity,
+        ReplyToSender = ReplyToSender,
         InteractionReceipt = InteractionReceipt?.Clone(),
         IsStreaming = IsStreaming,
         IsInterrupted = IsInterrupted,
@@ -497,6 +533,15 @@ public class ChatMessage
             Url = s.Url
         })]
     };
+
+    // An edit must not change a message that is still visible and may be saved before the resend
+    // is accepted. Keep its position so the cut also works for a message outside the live tail.
+    internal ChatMessage CloneForEdit()
+    {
+        var copy = Clone();
+        copy.StorageSeq = StorageSeq;
+        return copy;
+    }
 
     /// <summary>Stamps the tool call's start instant. Idempotent: a replayed or duplicated start
     /// event keeps the original stamp so the measured duration stays honest.</summary>
@@ -701,6 +746,13 @@ public sealed class ByokAccount
 }
 
 public sealed record FoundryIdentity(string TenantId, string UserId, string? ClientId = null, string? BrowserAccount = null);
+
+/// <summary>An agent the user connected that speaks the Agent Client Protocol, such as Claude Code or Antigravity.</summary>
+/// <param name="Id">Names it in the chats that run on it, so it never changes.</param>
+/// <param name="Command">What starts it: a file, or the name of a program on the PATH.</param>
+/// <param name="Version">The version Lumi downloaded; null for one the user has installed.</param>
+public sealed record AgentConnection(
+    string Id, string Name, string Command, IReadOnlyList<string> Arguments, string? Version = null, IReadOnlyDictionary<string, string>? Environment = null);
 
 /// <summary>
 /// BYOK endpoint: a reusable connection configuration (URL, provider type, auth) shared by one
@@ -989,7 +1041,7 @@ public class SearchSource
 
 public class ChatTag : INotifyPropertyChanged
 {
-    public const string DefaultColor = "#6E8BFF";
+    public const string DefaultColor = Lumi.Converters.ChatTagBrushConverter.DefaultColor;
 
     internal static IReadOnlyList<string> Palette { get; } =
         [DefaultColor, "#60A5FA", "#35C2A8", "#84CC16", "#F59E0B", "#FB923C", "#FB7185", "#A78BFA"];
@@ -1136,34 +1188,7 @@ public enum UnfinishedChatTurn
     Autopilot
 }
 
-/// <summary>
-/// How a chat stands in the sidebar, from most to least urgent: each row shows exactly one of these.
-/// </summary>
-public enum ChatListState
-{
-    /// <summary>Read, and nothing is running.</summary>
-    Idle,
-
-    /// <summary>Read; the reply is done but the session still runs background work (hollow dot).</summary>
-    Background,
-
-    /// <summary>A reply the user has not seen yet (blue dot).</summary>
-    Unread,
-
-    /// <summary>The assistant is working on a reply (blinking blue dot).</summary>
-    Working,
-
-    /// <summary>The user paused the chat (pause glyph).</summary>
-    Paused,
-
-    /// <summary>An unseen reply that ends with a form or a pick for the user (orange dot).</summary>
-    ReplyNeedsInput,
-
-    /// <summary>The running session is blocked on a question, form or approval (blinking orange dot).</summary>
-    NeedsYouNow
-}
-
-public class Chat : INotifyPropertyChanged
+public class Chat : INotifyPropertyChanged, IChatRow
 {
     private string _title = Loc.Sidebar_NewChat;
     private Guid? _tagId;
@@ -1202,6 +1227,14 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsCompanion { get; set; }
 
+    /// <summary>My Lumi changed runtimes, but the new one hasn't taken its first message yet.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool NeedsCompanionHandover { get; set; }
+
+    /// <summary>Standing instructions for this chat, distinct from its first message and its project's instructions.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Instructions { get; set; }
+
     /// <summary>Only the local integration that created this chat can address it through the API.</summary>
     public Guid? LocalApiKeyId { get; set; }
 
@@ -1217,8 +1250,10 @@ public class Chat : INotifyPropertyChanged
             if (_title == title) return;
             _title = title;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IChatRow.AccessibilityName)));
         }
     }
+    string IChatRow.AccessibilityName => Title;
     public Guid? ProjectId { get; set; }
     public Guid? AgentId { get; set; }
     public Guid? TagId
@@ -1256,6 +1291,25 @@ public class Chat : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagName)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TagColor)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SidebarDetails)));
+    }
+
+    // Older chats (and BYOK) belong to Copilot. Never resume an external ID on that runtime.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentRuntimeId { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AgentSessionId { get; set; }
+
+    internal string? RuntimeSessionId
+    {
+        get => AgentRuntimeId is null ? CopilotSessionId : AgentSessionId;
+        set
+        {
+            if (AgentRuntimeId is null)
+                CopilotSessionId = value;
+            else
+                AgentSessionId = value;
+        }
     }
 
     public string? CopilotSessionId
@@ -1319,6 +1373,12 @@ public class Chat : INotifyPropertyChanged
     /// <summary>Unsent follow-ups, oldest first, kept outside the transcript until dispatch.</summary>
     public List<ChatMessage> WaitingSends { get; set; } = [];
 
+    /// <summary>The internal input in the transcript awaiting submission. A team can see it before opening the chat.</summary>
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal Guid? PendingInputId { get; set; }
+
+    internal void NotifyQueueChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WaitingSends)));
+
     public List<Guid> ActiveSkillIds { get; set; } = [];
     public List<string> ActiveExternalSkillNames
     {
@@ -1339,6 +1399,9 @@ public class Chat : INotifyPropertyChanged
     /// <summary>Last accepted mobile send receipt, persisted for idempotency across desktop restarts.</summary>
     public string? LastRemoteDeviceId { get; set; }
     public string? LastRemoteRequestId { get; set; }
+
+    /// <summary>A silent retry leaves its error at the tail until a reply arrives, even if stopped first.</summary>
+    public Guid? LastRetriedErrorId { get; set; }
 
     /// <summary>Last model used in this chat. Restored as the selected model when the chat is reopened.</summary>
     public string? LastModelUsed { get; set; }
@@ -1448,19 +1511,20 @@ public class Chat : INotifyPropertyChanged
     public bool IsRunning
     {
         get => _isRunning;
-        set
-        {
-            if (_isRunning == value) return;
-            _isRunning = value;
-            // A new turn answers (or moves past) whatever the last reply asked for.
-            if (value)
-                _replyAwaitsInput = false;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRunning)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
-            RaiseListStateChanged();
-        }
+        set => SetRunning(value, keepLastReply: false);
+    }
+
+    internal void SetRunning(bool value, bool keepLastReply)
+    {
+        if (_isRunning == value) return;
+        _isRunning = value;
+        if (value && !keepLastReply)
+            _replyAwaitsInput = false;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRunning)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+        RaiseListStateChanged();
     }
 
     /// <summary>Runtime-only session activity, including work that outlives the assistant's reply.</summary>
@@ -1482,6 +1546,10 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore]
     public bool HasBackgroundActivity => IsSessionActive && !IsRunning && !IsPaused;
 
+    // Restoring a pause also gives it a fresh identity: a request from before the restart is stale.
+    [JsonIgnore]
+    internal Guid? PauseId { get; private set; }
+
     /// <summary>User intent to hold the next safe session step, retained across app restarts.</summary>
     public bool IsPaused
     {
@@ -1490,6 +1558,7 @@ public class Chat : INotifyPropertyChanged
         {
             if (_isPaused == value) return;
             _isPaused = value;
+            PauseId = value ? Guid.NewGuid() : null;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPaused)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasBackgroundActivity)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRunningIndicator)));
@@ -1513,8 +1582,19 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore]
     public bool ShowRunningIndicator => IsRunning && !IsPaused;
 
+    internal bool? RuntimeCanPause
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanPause)));
+        }
+    }
+
     [JsonIgnore]
-    public bool CanPause => (IsRunning || IsSessionActive) && !IsPaused;
+    public bool CanPause => (RuntimeCanPause ?? AgentRuntimeId is null) && (IsRunning || IsSessionActive) && !IsPaused;
 
     /// <summary>Runtime-only: the assistant is blocked on a question it asked the user.</summary>
     [JsonIgnore]
@@ -1546,7 +1626,7 @@ public class Chat : INotifyPropertyChanged
 
     /// <summary>
     /// Runtime-only: the latest finished reply ends with a form or a pick (a <c>form</c> or
-    /// <c>results</c> block) the user has not answered. Cleared when the next turn starts.
+    /// <c>results</c> block) the user has not answered. A quiet update doesn't replace that reply.
     /// </summary>
     [JsonIgnore]
     public bool ReplyAwaitsInput
@@ -1563,38 +1643,10 @@ public class Chat : INotifyPropertyChanged
 
     /// <summary>The one state the sidebar shows for this chat; see <see cref="ChatListState"/>.</summary>
     [JsonIgnore]
-    public ChatListState ListState => this switch
-    {
-        { IsAwaitingInput: true } or { IsAwaitingApproval: true } => ChatListState.NeedsYouNow,
-        { IsPaused: true } => ChatListState.Paused,
-        { IsRunning: true } => ChatListState.Working,
-        { HasUnreadMessages: true, ReplyAwaitsInput: true } => ChatListState.ReplyNeedsInput,
-        { HasUnreadMessages: true } => ChatListState.Unread,
-        { IsSessionActive: true } => ChatListState.Background,
-        _ => ChatListState.Idle
-    };
+    public ChatListState ListState => ChatStates.Of(
+        needsYouNow: IsAwaitingInput || IsAwaitingApproval, IsPaused, IsRunning, HasUnreadMessages, ReplyAwaitsInput, IsSessionActive);
 
-    [JsonIgnore] public bool ListShowsNeedsYouNow => ListState == ChatListState.NeedsYouNow;
-    [JsonIgnore] public bool ListShowsReplyNeedsInput => ListState == ChatListState.ReplyNeedsInput;
-    [JsonIgnore] public bool ListShowsPaused => ListState == ChatListState.Paused;
-    [JsonIgnore] public bool ListShowsWorking => ListState == ChatListState.Working;
-    [JsonIgnore] public bool ListShowsUnread => ListState == ChatListState.Unread;
-    [JsonIgnore] public bool ListShowsBackground => ListState == ChatListState.Background;
-    [JsonIgnore] public bool ListShowsState => ListState != ChatListState.Idle;
-
-    private void RaiseListStateChanged()
-    {
-        if (PropertyChanged is not { } handler)
-            return;
-        handler(this, new PropertyChangedEventArgs(nameof(ListState)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsState)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsNeedsYouNow)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsReplyNeedsInput)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsPaused)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsWorking)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsUnread)));
-        handler(this, new PropertyChangedEventArgs(nameof(ListShowsBackground)));
-    }
+    private void RaiseListStateChanged() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ListState)));
 
     /// <summary>Runtime-only flag for an unseen reply or a chat manually marked as unread.</summary>
     [JsonIgnore]
@@ -1720,12 +1772,11 @@ public class Chat : INotifyPropertyChanged
     [JsonIgnore]
     public ChatListState CollapsedSubChatState
     {
-        get => _collapsedSubChatState;
+        get => HasSubChats && !IsSubChatsExpanded ? _collapsedSubChatState : ChatListState.Idle;
         set
         {
             if (_collapsedSubChatState == value) return;
             _collapsedSubChatState = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
             RaiseCollapsedSubChatStateChanged();
         }
     }
@@ -1738,31 +1789,8 @@ public class Chat : INotifyPropertyChanged
         set { if (_holdsActiveSubChat == value) return; _holdsActiveSubChat = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoldsActiveSubChat))); }
     }
 
-    /// <summary>
-    /// Runtime-only: folded away, this parent's sub-chats have a state its pill shows as one dot, in the
-    /// sidebar's colours: orange when one waits on the user, blue when one works or is unread.
-    /// </summary>
-    [JsonIgnore]
-    public bool CollapsedSubChatShowsState => HasSubChats && !IsSubChatsExpanded
-        && CollapsedSubChatState != ChatListState.Idle;
-
-    [JsonIgnore]
-    public bool CollapsedSubChatShowsNeedsYou => CollapsedSubChatShowsState
-        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;
-
-    /// <summary>Runtime-only: the folded state is live (blocked on the user, or working), so its dot blinks.</summary>
-    [JsonIgnore]
-    public bool CollapsedSubChatPulses => CollapsedSubChatShowsState
-        && CollapsedSubChatState is ChatListState.NeedsYouNow or ChatListState.Working;
-
-    private void RaiseCollapsedSubChatStateChanged()
-    {
-        if (PropertyChanged is not { } handler)
-            return;
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsState)));
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatShowsNeedsYou)));
-        handler(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatPulses)));
-    }
+    private void RaiseCollapsedSubChatStateChanged() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CollapsedSubChatState)));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -2050,25 +2078,40 @@ public static class JobRunOutcomes
     public const string Notified = "notified";
 }
 
-/// <summary>
-/// A quiet-delivery job run, kept on the message that woke the chat for it, so how the run shows never
-/// depends on the job's current state: the job may since have changed or been deleted.
-/// </summary>
-public sealed record JobRunRecord
+/// <summary>What a background turn showed, kept on its first message even after its source is gone.</summary>
+public abstract record ChatRunRecord
+{
+    /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
+    public string Outcome { get; init; } = JobRunOutcomes.Pending;
+    public DateTimeOffset? CheckedAt { get; init; }
+}
+
+/// <summary>A turn with a folded activity row. Only its user-facing results appear outside the row.</summary>
+public sealed record ChatActivity : ChatRunRecord
+{
+    public required string Kind { get; init; }
+
+    /// <summary>Only waiting inputs with the same kind and non-null group can share a turn.</summary>
+    public Guid? GroupKey { get; init; }
+
+    /// <summary>The wake is the first input. The others keep their identities for attribution and recovery.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChatMessage[]? AdditionalInputs { get; init; }
+
+    /// <summary>Transcript outlines read only the size of the batch.</summary>
+    [JsonIgnore]
+    internal int AdditionalInputCount { get => AdditionalInputs?.Length ?? field; init; }
+}
+
+/// <summary>The job and its delivery policy at the time it woke the chat.</summary>
+public sealed record JobRunRecord : ChatRunRecord
 {
     public Guid JobId { get; init; }
 
-    /// <summary><see cref="BackgroundJobNoChangeBehaviors.StatusLine"/> or <see cref="BackgroundJobNoChangeBehaviors.Silent"/>, as when the run started.</summary>
     public string Delivery { get; init; } = BackgroundJobNoChangeBehaviors.StatusLine;
-
-    /// <summary>One of <see cref="JobRunOutcomes"/>.</summary>
-    public string Outcome { get; init; } = JobRunOutcomes.Pending;
 
     /// <summary>The user-facing status line the run reported, such as "Still pending: 1 of 2 approvals".</summary>
     public string? Status { get; init; }
-
-    /// <summary>When the run was decided.</summary>
-    public DateTimeOffset? CheckedAt { get; init; }
 
     [JsonIgnore]
     public bool IsStatusLine => Delivery == BackgroundJobNoChangeBehaviors.StatusLine;
@@ -2630,6 +2673,23 @@ public class UserSettings
     public ResponseDetailLevel ResponseDetail { get; set; } = ResponseDetailLevel.Balanced;
     public string ContextWindowTier { get; set; } = ModelContextWindowTiers.Default;
     public string GlobalCustomInstructions { get; set; } = "";
+
+    // ── Agents that chats run on with an account of their own ──
+    public List<AgentConnection> Agents { get; set; } = [];
+
+    /// <summary>
+    /// The agent's model new chats start on, or null for the account model <see cref="PreferredModel"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultAgentModel { get; set; }
+
+    /// <summary>The model a new chat starts on.</summary>
+    [JsonIgnore]
+    public string NewChatModel => DefaultAgentModel ?? PreferredModel;
+
+    /// <summary>The model My Lumi talks on: the default one until another is chosen for it.</summary>
+    [JsonIgnore]
+    public string MyLumiModel => string.IsNullOrWhiteSpace(MyLumi.Model) ? NewChatModel : MyLumi.Model;
 
     // ── BYOK (Bring Your Own Key) ──
     public List<ByokEndpoint> ByokEndpoints { get; set; } = [];

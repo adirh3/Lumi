@@ -1,10 +1,12 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -12,52 +14,12 @@ using CommunityToolkit.Mvvm.Input;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
+using Lumi.UI;
 
 namespace Lumi.ViewModels;
 
-/// <summary>A project's identity on the launchpad: its initial on a tint of its own hue.</summary>
-public sealed record LaunchpadProjectBadge(Guid ProjectId, string Initial, IBrush Foreground, IBrush Background)
-{
-    // Mid-tone hues read on both the dark and the light island, like chat tag colors do. Amber is
-    // left out: on the launchpad it means "waiting on you".
-    private static readonly Color[] Hues =
-    [
-        Color.Parse("#818CF8"),
-        Color.Parse("#34D399"),
-        Color.Parse("#F472B6"),
-        Color.Parse("#38BDF8"),
-        Color.Parse("#A78BFA"),
-        Color.Parse("#2DD4BF"),
-    ];
-
-    private static int HueIndex(Guid projectId) => (int)((uint)projectId.GetHashCode() % (uint)Hues.Length);
-
-    /// <summary>The project's own hue, shared by every surface that shows its identity.</summary>
-    internal static Color HueFor(Guid projectId) => Hues[HueIndex(projectId)];
-
-    internal static LaunchpadProjectBadge For(Project project)
-    {
-        var hue = HueFor(project.Id);
-        return new LaunchpadProjectBadge(
-            project.Id,
-            InitialOf(project.Name),
-            new SolidColorBrush(hue).ToImmutable(),
-            new SolidColorBrush(Color.FromArgb(0x2E, hue.R, hue.G, hue.B)).ToImmutable());
-    }
-
-    internal static string InitialOf(string name)
-    {
-        var trimmed = name.Trim();
-        if (trimmed.Length == 0)
-            return "•";
-
-        var first = System.Globalization.StringInfo.GetNextTextElement(trimmed);
-        return first.ToUpper(Loc.Culture);
-    }
-}
-
 /// <summary>A chat waiting on the user, in the launchpad's "needs you" list; updated in place while shown.</summary>
-public sealed partial class LaunchpadChatItem : ObservableObject
+public sealed partial class LaunchpadChatItem : ObservableObject, ILaunchpadChat
 {
     private readonly Action<LaunchpadChatItem> _open;
 
@@ -93,59 +55,15 @@ public sealed partial class LaunchpadChatItem : ObservableObject
 
     [RelayCommand]
     private void Open() => _open(this);
-}
 
-/// <summary>
-/// How a starter shows where it starts: the line icon the user gave it, else its project's initial on the project's hue,
-/// its agent's emoji, or a glyph (an agent without an emoji, or Just chat's sparkle).
-/// </summary>
-public sealed class LaunchpadBadge
-{
-    private readonly LaunchpadProjectBadge? _project;
-
-    private LaunchpadBadge(LaunchpadProjectBadge? project, string? glyphText, Geometry? icon, Geometry? lineIcon)
-    {
-        _project = project;
-        GlyphText = glyphText;
-        Icon = icon;
-        LineIcon = lineIcon;
-    }
-
-    public bool HasInitial => _project is not null;
-    public string Initial => _project?.Initial ?? "";
-    public IBrush? InitialForeground => _project?.Foreground;
-    public IBrush? InitialBackground => _project?.Background;
-    public string? GlyphText { get; }
-    public bool HasGlyphText => !string.IsNullOrEmpty(GlyphText);
-
-    /// <summary>A filled glyph: an agent's, or Just chat's sparkle.</summary>
-    public Geometry? Icon { get; }
-    public bool HasIcon => Icon is not null;
-
-    /// <summary>The line icon the user chose for the starter, drawn as Strata's line icons are.</summary>
-    public Geometry? LineIcon { get; }
-    public bool HasLineIcon => LineIcon is not null;
-
-    /// <summary>What it shows, for telling whether a refreshed starter looks the same.</summary>
-    internal (Guid?, string, string?, Geometry?, Geometry?) Look => (_project?.ProjectId, Initial, GlyphText, Icon, LineIcon);
-
-    internal static LaunchpadBadge For(Project? project, LumiAgent? agent, string? iconKey = null)
-    {
-        if (iconKey is not null)
-            return new LaunchpadBadge(null, null, null, LaunchpadStarterCatalog.IconOfKey(iconKey));
-        if (project is not null)
-            return new LaunchpadBadge(LaunchpadProjectBadge.For(project), null, null, null);
-        if (!string.IsNullOrWhiteSpace(agent?.IconGlyph))
-            return new LaunchpadBadge(null, agent!.IconGlyph, null, null);
-        return new LaunchpadBadge(null, null, agent is not null ? WorkspaceIcons.Agents : WorkspaceIcons.Sparkle, null);
-    }
+    ICommand ILaunchpadChat.OpenCommand => OpenCommand;
 }
 
 /// <summary>
 /// A starter on the new chat: one click starts the draft there, and its card (a right-click, or its ⋯) keeps, renames,
 /// retunes or dismisses it. The row shows its name and, when another starter shares it, what tells the two apart.
 /// </summary>
-public sealed partial class LaunchpadSetupItem : ObservableObject
+public sealed partial class LaunchpadSetupItem : ObservableObject, ILaunchpadSetup
 {
     private readonly Action<LaunchpadSetupItem> _select;
     private readonly Action<LaunchpadSetupItem> _edit;
@@ -220,7 +138,7 @@ public sealed partial class LaunchpadSetupItem : ObservableObject
     public bool CanHide => !IsKept && !IsJustChat;
 
     /// <summary>What the row shows of it, for telling whether a refreshed starter looks the same.</summary>
-    internal object Look => (Choice, Badge.Look, TellsWorktree, TellText, CanUseWorktree);
+    internal object Look => (Choice, Badge, TellsWorktree, TellText, CanUseWorktree);
 
     /// <summary>Takes what a refreshed starter of the same identity shows, keeping this capsule on the row.</summary>
     internal void Update(LaunchpadSetupItem refreshed)
@@ -267,20 +185,13 @@ public sealed partial class LaunchpadSetupItem : ObservableObject
     /// <summary>Opens its card.</summary>
     [RelayCommand]
     private void Edit() => _edit(this);
-}
 
-/// <summary>The new starter card's "+", which a full row's stack folds into its shelf after the starters it holds.</summary>
-public sealed class LaunchpadNewStarterTile
-{
-    public static LaunchpadNewStarterTile Instance { get; } = new();
-
-    private LaunchpadNewStarterTile()
-    {
-    }
+    ICommand ILaunchpadSetup.SelectCommand => SelectCommand;
+    ICommand ILaunchpadSetup.EditCommand => EditCommand;
 }
 
 /// <summary>A model a kept starter can start with, in its card: the default model, or a chosen one.</summary>
-public sealed class LaunchpadModelChoice
+public sealed class LaunchpadModelChoice : ILaunchpadChoice
 {
     internal LaunchpadModelChoice(string? modelId, string title, string hint, bool isCurrent, Action select)
     {
@@ -299,7 +210,7 @@ public sealed class LaunchpadModelChoice
     public string Hint { get; }
     public bool HasHint => Hint.Length > 0;
     public bool IsCurrent { get; }
-    public IRelayCommand SelectCommand { get; }
+    public ICommand SelectCommand { get; }
 
     /// <summary>What the card shows of it, so a rebuilt card can keep the rows it already shows.</summary>
     internal object Look => (ModelId, Title, Hint, IsCurrent);
@@ -309,7 +220,7 @@ public sealed class LaunchpadModelChoice
 /// An effort a kept starter's own model can work at, in its card, as the composer's picker offers them: a reasoning
 /// effort, or a Copilot Fusion tier.
 /// </summary>
-public sealed class LaunchpadQualityChoice
+public sealed class LaunchpadQualityChoice : ILaunchpadChoice
 {
     internal LaunchpadQualityChoice(string title, bool isCurrent, Action select)
     {
@@ -320,13 +231,16 @@ public sealed class LaunchpadQualityChoice
 
     public string Title { get; }
     public bool IsCurrent { get; }
-    public IRelayCommand SelectCommand { get; }
+    public ICommand SelectCommand { get; }
+
+    string ILaunchpadChoice.Hint => "";
+    bool ILaunchpadChoice.HasHint => false;
 
     internal object Look => (Title, IsCurrent);
 }
 
 /// <summary>An icon a kept starter can wear, in its card: its place's badge, or a line icon.</summary>
-public sealed class LaunchpadIconChoice
+public sealed class LaunchpadIconChoice : ILaunchpadIconChoice
 {
     internal LaunchpadIconChoice(string? key, LaunchpadBadge badge, bool isCurrent, Action select)
     {
@@ -340,9 +254,9 @@ public sealed class LaunchpadIconChoice
     public string? Key { get; }
     public LaunchpadBadge Badge { get; }
     public bool IsCurrent { get; }
-    public IRelayCommand SelectCommand { get; }
+    public ICommand SelectCommand { get; }
 
-    internal object Look => (Key, Badge.Look, IsCurrent);
+    internal object Look => (Key, Badge, IsCurrent);
 }
 
 /// <summary>
@@ -352,7 +266,7 @@ public sealed class LaunchpadIconChoice
 /// filled from the draft: its place is chosen from a list too, and nothing is kept until Add. The card follows its starter
 /// through the row's refreshes, and a learned starter it keeps or renames becomes the kept one.
 /// </summary>
-public sealed partial class LaunchpadStarterEditor : ObservableObject
+public sealed partial class LaunchpadStarterEditor : ObservableObject, ILaunchpadEditor
 {
     private readonly LaunchpadViewModel _owner;
     private List<LaunchpadPlaceItem> _projectPlaces = [];
@@ -630,10 +544,29 @@ public sealed partial class LaunchpadStarterEditor : ObservableObject
         if (Target is { IsKept: true } target && !string.Equals(Name.Trim(), target.Title, StringComparison.Ordinal))
             _owner.EditStarter(target, target.Recipe, name: Name);
     }
+
+    IEnumerable ILaunchpadEditor.Icons => Icons;
+    IEnumerable ILaunchpadEditor.Models => Models;
+    IEnumerable ILaunchpadEditor.Qualities => Qualities;
+    ILaunchpadPlace? ILaunchpadEditor.JustChatPlace => JustChatPlace;
+    IEnumerable ILaunchpadEditor.PlaceProjects => PlaceProjects;
+    IEnumerable ILaunchpadEditor.PlaceAgents => PlaceAgents;
+    ICommand ILaunchpadEditor.HideCommand => HideCommand;
+    ICommand ILaunchpadEditor.RenameCommand => RenameCommand;
+    ICommand ILaunchpadEditor.KeepCommand => KeepCommand;
+    ICommand ILaunchpadEditor.CommitNameCommand => CommitNameCommand;
+    ICommand ILaunchpadEditor.ToggleIconsCommand => ToggleIconsCommand;
+    ICommand ILaunchpadEditor.ToggleWorktreeCommand => ToggleWorktreeCommand;
+    ICommand ILaunchpadEditor.RemoveCommand => RemoveCommand;
+    ICommand ILaunchpadEditor.AddCommand => AddCommand;
+    ICommand ILaunchpadEditor.ChoosePlaceCommand => ChoosePlaceCommand;
+    ICommand ILaunchpadEditor.BackToFormCommand => BackToFormCommand;
+    void ILaunchpadEditor.SelectFirstPlace() => SelectFirstPlace();
+    void ILaunchpadEditor.Close() => Close();
 }
 
 /// <summary>One of the launchpad's tabs: For you, or a kind of thing to start.</summary>
-public sealed class LaunchpadCategoryItem(string id, string title)
+public sealed class LaunchpadCategoryItem(string id, string title) : ILaunchpadCategory
 {
     public string Id { get; } = id;
     public string Title { get; } = title;
@@ -643,7 +576,7 @@ public sealed class LaunchpadCategoryItem(string id, string title)
 /// A conversation starter. Picking it puts its prompt in the composer, where the user fills in its blanks and sends
 /// it; nothing is sent on a click.
 /// </summary>
-public sealed partial class LaunchpadStarterItem : ObservableObject
+public sealed partial class LaunchpadStarterItem : ObservableObject, ILaunchpadStarter
 {
     private readonly Action<LaunchpadStarterItem> _use;
 
@@ -687,13 +620,15 @@ public sealed partial class LaunchpadStarterItem : ObservableObject
 
     [RelayCommand]
     private void Use() => _use(this);
+
+    ICommand ILaunchpadStarter.UseCommand => UseCommand;
 }
 
 /// <summary>
 /// A place a new starter can start in, in its card's list: Just chat, a project or an agent. A project brings the
 /// checkout the user last worked there in; the new starter's own place is marked.
 /// </summary>
-public sealed partial class LaunchpadPlaceItem : ObservableObject
+public sealed partial class LaunchpadPlaceItem : ObservableObject, ILaunchpadPlace
 {
     private readonly Action<LaunchpadPlaceItem> _select;
 
@@ -722,6 +657,8 @@ public sealed partial class LaunchpadPlaceItem : ObservableObject
 
     [RelayCommand]
     private void Select() => _select(this);
+
+    ICommand ILaunchpadPlace.SelectCommand => SelectCommand;
 }
 
 /// <summary>
@@ -734,7 +671,7 @@ public sealed partial class LaunchpadPlaceItem : ObservableObject
 /// <para>It only observes the store while a chat view is in the new-chat state (<see cref="Activate"/> /
 /// <see cref="Deactivate"/>), so cached drafts and open chats hold no subscriptions.</para>
 /// </summary>
-public sealed partial class LaunchpadViewModel : ObservableObject
+public sealed partial class LaunchpadViewModel : ObservableObject, ILaunchpad, ILaunchpadSetups
 {
     private static readonly TimeSpan ClockInterval = TimeSpan.FromSeconds(60);
 
@@ -828,11 +765,8 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         ? Loc.Launchpad_StarterStackOne
         : string.Format(Loc.Culture, Loc.Launchpad_StarterStack, OverflowCount);
 
-    /// <summary>Raised before the launchpad opens a chat, so the view can close what it has open.</summary>
-    public event Action? ChatOpening;
-
     /// <summary>Raised when a starter's card should open beside it.</summary>
-    public event Action<LaunchpadSetupItem>? EditorRequested;
+    public event Action<ILaunchpadSetup>? EditorRequested;
 
     /// <summary>Raised when the starters changed (added, removed, renamed), so the view fits the row again.</summary>
     public event Action? RowChanged;
@@ -846,7 +780,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
             return;
 
         _setupsStale = true;
-        _defaultModelAtOpen = _dataStore.Data.Settings.PreferredModel;
+        _defaultModelAtOpen = _dataStore.Data.Settings.NewChatModel;
         // A new chat starts on For you.
         SelectedCategory = null;
         _chatEvents.EventPublished += OnChatEventPublished;
@@ -906,6 +840,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         _newStarter = _owner.GetLaunchpadDraftSetup() is { } draft ? RecipeOf(draft) : LaunchpadSetupSpec.JustChat;
         _newStarterIcon = null;
         ShowNewStarter(fresh: true);
+        _ = _owner.RefreshAgentModelsAsync();
     }
 
     /// <summary>Shows the new starter in its card as it is so far; <paramref name="fresh"/> starts the card on it.</summary>
@@ -925,9 +860,9 @@ public sealed partial class LaunchpadViewModel : ObservableObject
             AgentId = agent?.Id,
             UseWorktree = _newStarter.UseWorktree && canUseWorktree,
         };
-        var placeBadge = LaunchpadBadge.For(project, agent);
+        var placeBadge = BadgeOf(project, agent);
         var item = new LaunchpadSetupItem(DescribeSetup(_newStarter, projects, agents),
-            LaunchpadBadge.For(project, agent, _newStarterIcon), false, "", canUseWorktree, static _ => { }, static _ => { });
+            BadgeOf(project, agent, _newStarterIcon), false, "", canUseWorktree, static _ => { }, static _ => { });
         Editor.Show(item, placeBadge,
             ModelChoices(() => _newStarter, ChangeNewStarter),
             IconChoices(placeBadge, _newStarterIcon, icon =>
@@ -960,12 +895,12 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         var projects = data.Projects.ToArray().ToDictionary(static project => project.Id);
         var agents = data.Agents.ToArray().ToDictionary(static agent => agent.Id);
         var places = BuildPlaces(_dataStore, int.MaxValue, int.MaxValue);
-        var justChat = Place(LaunchpadSetupSpec.JustChat, Loc.Launchpad_JustChat, "", LaunchpadBadge.For(null, null));
+        var justChat = Place(LaunchpadSetupSpec.JustChat, Loc.Launchpad_JustChat, "", BadgeOf(null, null));
         var projectPlaces = places.Where(static place => place.IsProject)
-            .Select(place => Place(place.StarterSetup, place.Title, place.Hint, LaunchpadBadge.For(projects.GetValueOrDefault(place.Id), null)))
+            .Select(place => Place(place.StarterSetup, place.Title, place.Hint, BadgeOf(projects.GetValueOrDefault(place.Id), null)))
             .ToList();
         var agentPlaces = places.Where(static place => !place.IsProject)
-            .Select(place => Place(place.StarterSetup, place.Title, place.Hint, LaunchpadBadge.For(null, agents.GetValueOrDefault(place.Id))))
+            .Select(place => Place(place.StarterSetup, place.Title, place.Hint, BadgeOf(null, agents.GetValueOrDefault(place.Id))))
             .ToList();
         Editor.ShowPlaces(justChat, projectPlaces, agentPlaces);
 
@@ -1087,6 +1022,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
     {
         ShowEditor(item);
         EditorRequested?.Invoke(item);
+        _ = _owner.RefreshAgentModelsAsync();
     }
 
     private void ShowEditor(LaunchpadSetupItem item)
@@ -1094,7 +1030,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         var data = _dataStore.Data;
         var project = item.Spec.ProjectId is { } projectId ? data.Projects.ToArray().FirstOrDefault(p => p.Id == projectId) : null;
         var agent = item.Spec.AgentId is { } agentId ? data.Agents.ToArray().FirstOrDefault(a => a.Id == agentId) : null;
-        var placeBadge = LaunchpadBadge.For(project, agent);
+        var placeBadge = BadgeOf(project, agent);
         if (item.IsKept)
         {
             // Every choice reads the starter as it is when clicked, so the card can keep its rows across a refresh.
@@ -1108,7 +1044,8 @@ public sealed partial class LaunchpadViewModel : ObservableObject
             Editor.Show(item, placeBadge, [], [], []);
         }
 
-        _editorLook = item.Look;
+        // The card also lists the models.
+        _editorLook = (item.Look, _owner.ModelCatalogVersion);
     }
 
     /// <summary>
@@ -1128,9 +1065,10 @@ public sealed partial class LaunchpadViewModel : ObservableObject
                         change(spec.Place);
                 }),
         ];
-        foreach (var option in _owner.CreateModelOptions(_owner.AvailableModels))
+        foreach (var option in _owner.CreateModelOptions(_owner.NewChatModels))
         {
-            models.Add(new LaunchpadModelChoice(option.Id, option.DisplayName, "", IsModelOf(option, model), () =>
+            var agent = AgentRuntimeRegistry.IsAgentModel(option.Id) ? option.ProviderName : null;
+            models.Add(new LaunchpadModelChoice(option.Id, option.DisplayName, agent ?? "", IsModelOf(option, model), () =>
             {
                 var spec = current();
                 if (!IsModelOf(option, spec.ModelId))
@@ -1167,7 +1105,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
     {
         List<LaunchpadIconChoice> icons = [new(null, placeBadge, icon is null, () => change(null))];
         icons.AddRange(LaunchpadPlanner.StarterIcons.Select(key => new LaunchpadIconChoice(
-            key, LaunchpadBadge.For(null, null, key), key == icon, () => change(key))));
+            key, BadgeOf(null, null, key), key == icon, () => change(key))));
         return icons;
     }
 
@@ -1525,7 +1463,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
             return;
         }
 
-        if (!ReferenceEquals(next, target) || !Equals(next.Look, _editorLook))
+        if (!ReferenceEquals(next, target) || !Equals((next.Look, _owner.ModelCatalogVersion), _editorLook))
             ShowEditor(next);
         if (focusName)
             Editor.RequestNameFocus();
@@ -1536,7 +1474,8 @@ public sealed partial class LaunchpadViewModel : ObservableObject
     {
         var models = owner.AvailableModels.ToHashSet(StringComparer.Ordinal);
         var catalogKnown = owner.IsModelCatalogKnown;
-        return (model, effort) => string.IsNullOrWhiteSpace(model) || (catalogKnown && !models.Contains(model))
+        return (model, effort) => string.IsNullOrWhiteSpace(model) || (AgentRuntimeRegistry.IsAgentModel(model)
+                ? !owner.OffersAgentModel(model) : catalogKnown && !models.Contains(model))
             ? (null, null)
             : (model, owner.ResolveReasoningEffortForModel(effort, model));
     }
@@ -1545,7 +1484,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
     private static LaunchpadSetupSpec PlainSetup(DataStore dataStore, Func<string?, string?, (string? Model, string? Effort)> resolve)
     {
         var settings = dataStore.Data.Settings;
-        var (model, effort) = resolve(settings.PreferredModel, settings.ReasoningEffort);
+        var (model, effort) = resolve(settings.NewChatModel, settings.DefaultAgentModel is null ? settings.ReasoningEffort : null);
         return new LaunchpadSetupSpec(null, null, false, model, effort);
     }
 
@@ -1562,7 +1501,8 @@ public sealed partial class LaunchpadViewModel : ObservableObject
     private LaunchpadSetupSpec Resolve(LaunchpadSetupSpec spec) => spec.ModelId is null ? Resolve(spec, PlainSetup()) : spec;
 
     private static HashSet<Guid> AutomationChatIds(DataStore dataStore) => dataStore.SnapshotBackgroundJobs()
-        .Where(static job => job.IsEnabled).Select(static job => job.ChatId).ToHashSet();
+        .Where(static job => job.IsEnabled).Select(static job => job.ChatId)
+        .Concat(dataStore.Data.Chats.ToArray().Where(chat => !ChatStrategies.IsPersonal(dataStore, chat)).Select(static chat => chat.Id)).ToHashSet();
 
     /// <summary>
     /// The starters the new chat offers, the phone's included: every one the user kept, in their order, then the places
@@ -1615,6 +1555,13 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         }
     }
 
+    /// <summary>How a starter shows where it starts, or the icon its user gave it.</summary>
+    private static LaunchpadBadge BadgeOf(Project? project, LumiAgent? agent, string? iconKey = null)
+        => iconKey is not null ? LaunchpadBadge.OfIcon(iconKey)
+            : project is not null ? LaunchpadBadge.OfProject(project.Id, ChatMark.InitialOf(project.Name))
+            : agent is not null ? LaunchpadBadge.OfAgent(agent.IconGlyph)
+            : LaunchpadBadge.JustChat;
+
     /// <summary>A place's name: its project's, else its agent's, else Just chat.</summary>
     internal static string PlaceTitle(Project? project, LumiAgent? agent) => project?.Name ?? agent?.Name ?? Loc.Launchpad_JustChat;
 
@@ -1648,7 +1595,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         var project = choice.Spec.ProjectId is { } projectId ? projects.GetValueOrDefault(projectId) : null;
         var agent = choice.Spec.AgentId is { } agentId ? agents.GetValueOrDefault(agentId) : null;
         var (tellsWorktree, tellText) = DescribeTell(choice, row, agents);
-        return new LaunchpadSetupItem(choice, LaunchpadBadge.For(project, agent, choice.Icon), tellsWorktree, tellText,
+        return new LaunchpadSetupItem(choice, BadgeOf(project, agent, choice.Icon), tellsWorktree, tellText,
             CanUseWorktree(project), SelectSetup, OpenEditor);
     }
 
@@ -1720,7 +1667,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         {
             var project = draft.ProjectId is { } projectId ? projects.GetValueOrDefault(projectId) : null;
             var agent = draft.AgentId is { } agentId ? agents.GetValueOrDefault(agentId) : null;
-            DraftPlace = new LaunchpadSetupItem(place, LaunchpadBadge.For(project, agent), false, "", false,
+            DraftPlace = new LaunchpadSetupItem(place, BadgeOf(project, agent), false, "", false,
                 _ => _owner.RequestComposerFocus(), _ => { });
         }
 
@@ -1728,7 +1675,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Shows on the row the starters the view found room for (<see cref="LaunchpadPlanner.FitRow"/>) and gathers the rest
+    /// Shows on the row the starters the view found room for (<see cref="LaunchpadRow.Fit"/>) and gathers the rest
     /// into its stack; a divider sets the learned starters the row shows apart from the kept ones before them.
     /// </summary>
     internal void ApplyRowFit(IReadOnlyList<bool> shown)
@@ -1757,7 +1704,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         }
 
         OverflowCount = overflow;
-        if (!preview.Select(static badge => badge.Look).SequenceEqual(OverflowPreview.Select(static badge => badge.Look)))
+        if (!preview.SequenceEqual(OverflowPreview))
             OverflowPreview = preview;
         IsOverflowActive = Setups.Any(static setup => setup.IsActive && !setup.IsInRow);
     }
@@ -1788,11 +1735,7 @@ public sealed partial class LaunchpadViewModel : ObservableObject
         }
     }
 
-    private void OpenChat(LaunchpadChatItem item)
-    {
-        ChatOpening?.Invoke();
-        _owner.RequestRevealChat(item.Chat.Id);
-    }
+    private void OpenChat(LaunchpadChatItem item) => _owner.RequestRevealChat(item.Chat.Id);
 
     private void OnChatEventPublished(ChatLifecycleEvent chatEvent) => QueueRefreshFromAnyThread();
 
@@ -1876,4 +1819,23 @@ public sealed partial class LaunchpadViewModel : ObservableObject
                 chat.PropertyChanged += OnWatchedChatPropertyChanged;
         }
     }
+
+    IEnumerable ILaunchpad.Categories => Categories;
+    object? ILaunchpad.SelectedCategory
+    {
+        get => SelectedCategory;
+        set => SelectedCategory = value as LaunchpadCategoryItem;
+    }
+    IEnumerable ILaunchpad.Suggestions => Suggestions;
+    IEnumerable ILaunchpad.NeedsYouItems => NeedsYouItems;
+    IReadOnlyList<ILaunchpadSetup> ILaunchpadSetups.Setups => Setups;
+    ILaunchpadSetup? ILaunchpadSetups.ActiveSetup => ActiveSetup;
+    ILaunchpadSetup? ILaunchpadSetups.DraftPlace => DraftPlace;
+    ICommand ILaunchpadSetups.KeepDraftCommand => KeepDraftCommand;
+    IEnumerable ILaunchpadSetups.OverflowPreview => OverflowPreview;
+    IEnumerable ILaunchpadSetups.ShelfItems => ShelfItems;
+    ICommand ILaunchpadSetups.OpenNewStarterCommand => OpenNewStarterCommand;
+    ILaunchpadEditor ILaunchpadSetups.Editor => Editor;
+    void ILaunchpadSetups.OpenShelf() => OpenShelf();
+    void ILaunchpadSetups.ApplyRowFit(IReadOnlyList<bool> shown) => ApplyRowFit(shown);
 }

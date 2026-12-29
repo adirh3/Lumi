@@ -52,7 +52,7 @@ public partial class DataStore : IChatContentSearch
         !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LUMI_APPDATA_DIR"));
 
     /// <summary>Raised when a chat's persisted content changes (saved or deleted) so views of it can refresh.</summary>
-    public event Action<Guid>? ChatContentChanged;
+    public event Action<Storage.ChatContentChange>? ChatContentChanged;
 
     /// <summary>Raised when all chats are cleared so views of them can refresh.</summary>
     public event Action? ChatsContentReset;
@@ -127,6 +127,7 @@ public partial class DataStore : IChatContentSearch
             DatabaseFile, legacyIndexChats, ChatsDir, BackupLegacyIndexOnce);
         _chatStore.ChatContentCommitted += OnChatContentCommitted;
         _data.Chats = storedChats;
+        LoadChatState();
         if (legacyIndexChats.Count > 0)
             Save();
         // One-time migration: previous Lumi versions auto-injected an "api-key" header for Azure
@@ -908,7 +909,7 @@ public partial class DataStore : IChatContentSearch
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    private static void WriteAllTextAtomic(string path, string contents)
+    internal static void WriteAllTextAtomic(string path, string contents)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tempPath = Path.Combine(

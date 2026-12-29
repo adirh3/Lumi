@@ -1795,6 +1795,46 @@ public sealed class ChatViewScrollBehaviorTests
     }
 
     [Fact]
+    public async Task Search_OpensALongMessageOnlyForAHitInItsHiddenPart()
+    {
+        using var session = HeadlessTestSession.Start();
+        await WithStoredHistoryAsync(session, async (_, view, vm, viewer) =>
+        {
+            var message = Assert.Single(viewer.GetVisualDescendants().OfType<StrataReadMore>(), static fold => fold.IsFoldable);
+            var folded = message.Bounds.Height;
+            view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F,
+                KeyModifiers = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control });
+            var input = view.FindControl<TextBox>("SearchInput")!;
+
+            await FindAsync("orchard");
+            Assert.False(message.IsExpanded);
+            Assert.Equal(folded, message.Bounds.Height);
+
+            var hit = await FindAsync("vineyard");
+            Assert.True(message.IsExpanded);
+            Assert.True(((UserMessageItem)message.DataContext!).IsExpanded);
+            Assert.InRange(hit.TranslatePoint(default, viewer)!.Value.Y, -hit.Bounds.Height, viewer.Viewport.Height);
+
+            async Task<SelectableTextBlock> FindAsync(string word)
+            {
+                input.Text = word;
+                await PumpAsync();
+                input.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                SelectableTextBlock? found = null;
+                await WaitForAsync(() => (found = message.GetVisualDescendants().OfType<SelectableTextBlock>()
+                    .FirstOrDefault(block => block.SelectedText == word)) is not null);
+                await SettleAsync(vm, view);
+                return found!;
+            }
+        }, arrange: chat => chat.Messages.Add(new ChatMessage
+        {
+            Role = "user", Author = Lumi.Remote.Protocol.RemoteChatSender.AuthorFor("Farm manager"),
+            Content = "Check the orchard first.\n\n" + string.Join("\n\n", Enumerable.Range(1, 30).Select(i => $"- Step {i}"))
+                + "\n\nThen the vineyard."
+        }));
+    }
+
+    [Fact]
     public async Task Search_RollingTheMatchedTurnKeepsItsHighlightAndPosition()
     {
         using var session = HeadlessTestSession.Start();

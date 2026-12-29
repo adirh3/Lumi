@@ -13,6 +13,7 @@ using Lumi.Remote.Protocol;
 using Lumi.Services;
 using Lumi.Services.Permissions;
 using Lumi.Services.Remote;
+using Lumi.UI;
 using Lumi.ViewModels;
 using Xunit;
 using Chat = Lumi.Models.Chat;
@@ -74,10 +75,10 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
     [Fact]
     public void StatusIsOneTrimmedLineOfBoundedLength()
     {
-        Assert.Equal("Still pending approval", JobRunVisibility.NormalizeStatus("  Still\n pending\tapproval "));
-        Assert.Equal("", JobRunVisibility.NormalizeStatus("   "));
-        var longStatus = JobRunVisibility.NormalizeStatus(new string('x', 500));
-        Assert.Equal(JobRunVisibility.MaxStatusLength, longStatus.Length);
+        Assert.Equal("Still pending approval", ChatRunVisibility.NormalizeStatus("  Still\n pending\tapproval "));
+        Assert.Equal("", ChatRunVisibility.NormalizeStatus("   "));
+        var longStatus = ChatRunVisibility.NormalizeStatus(new string('x', 500));
+        Assert.Equal(ChatRunVisibility.MaxStatusLength, longStatus.Length);
         Assert.EndsWith("…", longStatus);
     }
 
@@ -99,10 +100,10 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
             new() { Role = "user", Content = "Thanks" },
         };
 
-        Assert.Equal([false, false, true, true, true, false, false, true, true, false], JobRunVisibility.QuietMask(messages));
-        Assert.True(JobRunVisibility.IsQuietWake(messages[2]));
-        Assert.False(JobRunVisibility.IsQuietWake(messages[5]));
-        Assert.True(JobRunVisibility.IsQuietWake(messages[7]));
+        Assert.Equal([false, false, true, true, true, false, false, true, true, false], ChatRunVisibility.QuietMask(messages));
+        Assert.True(ChatRunVisibility.IsQuietWake(messages[2]));
+        Assert.False(ChatRunVisibility.IsQuietWake(messages[5]));
+        Assert.True(ChatRunVisibility.IsQuietWake(messages[7]));
     }
 
     [Fact]
@@ -118,7 +119,7 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
         var checking = Wake(bami, JobRunOutcomes.Pending);
         checking.Timestamp = At.AddHours(4);
 
-        var rows = JobRunVisibility.Rows(JobRunVisibility.Entries([first, other, silent, second, checking]));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries([first, other, silent, second, checking]));
 
         Assert.Equal(2, rows.Count);
         Assert.Contains(other.Id, rows.Keys);
@@ -138,7 +139,7 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
         var user = new ChatMessage { Role = "user", Content = "Any news?" };
         var after = Wake(job, JobRunOutcomes.Quiet, "1 of 2", At.AddHours(2));
 
-        var rows = JobRunVisibility.Rows(JobRunVisibility.Entries([before, user, after]));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries([before, user, after]));
 
         Assert.Equal(2, rows.Count);
         Assert.Equal(1, rows[before.Id].RunCount);
@@ -152,10 +153,10 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
         var pending = Wake(job, JobRunOutcomes.Pending);
         var quiet = Wake(job, JobRunOutcomes.Quiet, "Pending");
 
-        Assert.True(JobRunVisibility.SettleInterrupted([pending, quiet]));
+        Assert.True(ChatRunVisibility.SettleInterrupted([pending, quiet]));
         Assert.Equal(JobRunOutcomes.Notified, pending.JobRun!.Outcome);
         Assert.Equal(JobRunOutcomes.Quiet, quiet.JobRun!.Outcome);
-        Assert.False(JobRunVisibility.SettleInterrupted([pending, quiet]));
+        Assert.False(ChatRunVisibility.SettleInterrupted([pending, quiet]));
     }
 
     [Fact]
@@ -414,7 +415,7 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
     {
         var source = new ChatMessageViewModel(Wake(new BackgroundJob { Name = "BAMI", Prompt = "Check BAMI." }, JobRunOutcomes.Quiet));
         var line = new JobWakeItem(source, showTimestamps: true,
-            statusRow: new JobRunRow(Guid.NewGuid(), "Pending, 1 of 2 approvals.", DateTimeOffset.Now, IsPending: false, RunCount: 3));
+            statusRow: new ChatRunRow(Guid.NewGuid(), "Pending, 1 of 2 approvals.", DateTimeOffset.Now, IsPending: false, RunCount: 3));
 
         Assert.True(line.IsStatusLine);
         Assert.False(line.IsChecking);
@@ -429,9 +430,9 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
     {
         var source = new ChatMessageViewModel(Wake(new BackgroundJob { Name = "BAMI", Prompt = "Check BAMI." }, JobRunOutcomes.Pending));
         var checking = new JobWakeItem(source, showTimestamps: true,
-            statusRow: new JobRunRow(Guid.NewGuid(), null, DateTimeOffset.Now, IsPending: true, RunCount: 1));
+            statusRow: new ChatRunRow(Guid.NewGuid(), null, DateTimeOffset.Now, IsPending: true, RunCount: 1));
         var quiet = new JobWakeItem(source, showTimestamps: true,
-            statusRow: new JobRunRow(Guid.NewGuid(), null, DateTimeOffset.Now, IsPending: false, RunCount: 1));
+            statusRow: new ChatRunRow(Guid.NewGuid(), null, DateTimeOffset.Now, IsPending: false, RunCount: 1));
 
         Assert.True(checking.IsChecking);
         Assert.Equal(Loc.JobWake_StatusLineChecking, checking.ReasonText);
@@ -459,15 +460,22 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
             showReasoning: true,
             showToolCalls: true,
             revision: 1,
-            jobRunRows: JobRunVisibility.Rows(JobRunVisibility.Entries(messages)));
+            jobRunRows: ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages)));
 
         var items = transcript.Turns.SelectMany(turn => turn.Items).ToList();
         Assert.DoesNotContain(items, item => item.Text?.Contains("Pending, 0 of 2.") == true);
         var row = Assert.Single(items, item => item.JobRunStatus is not null);
         Assert.Equal("Pending, 1 of 2.", row.JobRunStatus);
         Assert.Null(row.JobRunChecking);
+        Assert.Equal(2, row.JobRunCount);
         Assert.Equal(At.AddHours(4), row.Timestamp);
         Assert.Equal(2, transcript.Turns.Count);
+        // It says there what it says on the PC.
+        var phone = (IJobWake)Lumi.Mobile.ViewModels.TranscriptItemFactory.Create(row);
+        var desktop = (IJobWake)Assert.Single(Rebuild(messages).SelectMany(turn => turn.Items).OfType<JobWakeItem>());
+        Assert.Equal(
+            (desktop.JobName, desktop.ReasonText, desktop.BodyText, desktop.DurationText, desktop.IsStatusLine, desktop.HasTimestamp),
+            (phone.JobName, phone.ReasonText, phone.BodyText, phone.DurationText, phone.IsStatusLine, phone.HasTimestamp));
     }
 
     [Fact]
@@ -556,7 +564,7 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
         };
         for (var check = 0; check < 30; check++)
             messages.AddRange(QuietRun(job, $"Pending, check {check}.", At.AddHours(check), delivery));
-        var rows = JobRunVisibility.Rows(JobRunVisibility.Entries(messages));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages));
 
         var compact = RemoteProjector.SelectCompactTranscriptWindow(messages, null, maxVisibleItems: 4, jobRunRows: rows);
         Assert.Equal(0, compact.StartMessageIndex);
@@ -578,7 +586,7 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
         };
         for (var check = 0; check < 350; check++)
             messages.AddRange(QuietRun(job, $"Pending, check {check}.", At.AddHours(check), delivery));
-        var rows = JobRunVisibility.Rows(JobRunVisibility.Entries(messages));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages));
         // A status line shows the latest check as its job's row; silent checks show nothing.
         var shownChecks = delivery == BackgroundJobNoChangeBehaviors.StatusLine ? 1 : 0;
 
@@ -596,6 +604,24 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
     }
 
     [Fact]
+    public void AHiddenJobAfterAnErrorRetiresItsRetry()
+    {
+        var job = new BackgroundJob { Name = "Watch", Prompt = "Check progress." };
+        var messages = new List<ChatMessage>
+        {
+            new() { Role = "user", Content = "First question" },
+            new() { Role = "error", Content = "Interrupted", FailureDisposition = SessionFailureDisposition.RetrySameSession }
+        };
+        messages.AddRange(QuietRun(job, "Pending", At, BackgroundJobNoChangeBehaviors.Silent));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages));
+        var window = RemoteProjector.SelectCompactTranscriptWindow(messages, null, 4, jobRunRows: rows);
+        Assert.Equal("error", window.Messages[^1].Role);
+        var transcript = RemoteProjector.BuildTranscript(new Chat(), window, new RemoteChatStatus(), true, true, 1,
+            compact: true, jobRunRows: rows);
+        Assert.False(Assert.Single(transcript.Turns.SelectMany(t => t.Items), i => i.Kind == RemoteProtocol.ItemKinds.Error).CanRetry);
+    }
+
+    [Fact]
     public void PhonePageStillShowsAnOversizedAnswerBeforeSilentRuns()
     {
         var job = new BackgroundJob { Name = "BAMI", Prompt = "Check BAMI." };
@@ -606,7 +632,7 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
         };
         for (var check = 0; check < 3; check++)
             messages.AddRange(QuietRun(job, $"Pending, check {check}.", At.AddHours(check), BackgroundJobNoChangeBehaviors.Silent));
-        var rows = JobRunVisibility.Rows(JobRunVisibility.Entries(messages));
+        var rows = ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages));
 
         // The answer alone is over the page's budget, but it is the newest thing that shows.
         var compact = RemoteProjector.SelectCompactTranscriptWindow(messages, null, maxVisibleItems: 4, textBudgetCharacters: 100, jobRunRows: rows);
@@ -656,7 +682,7 @@ public sealed class JobNoChangeBehaviorTests : IDisposable
     private static TranscriptBuilder CreateBuilder(List<ChatMessage> messages)
         => new(new DataStore(new AppData()), _ => { }, (_, _) => { }, _ => { }, (_, _) => Task.CompletedTask, () => null)
         {
-            JobRunRows = () => JobRunVisibility.Rows(JobRunVisibility.Entries(messages)),
+            JobRunRows = () => ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages)),
         };
 
     private static object? Invoke(ChatViewModel vm, string method, params object?[] args)

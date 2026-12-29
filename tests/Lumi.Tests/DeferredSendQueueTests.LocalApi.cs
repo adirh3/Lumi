@@ -703,7 +703,7 @@ public sealed partial class DeferredSendQueueTests
 
     private sealed partial class DeferredSendHost
     {
-        public void ResetAfterReconnect() => Invoke("ResetAfterCopilotReconnect");
+        public void ResetAfterReconnect() => ViewModel.ResetAfterReconnect(TestCopilot.Shared);
     }
 
     private sealed partial class AbortRpc

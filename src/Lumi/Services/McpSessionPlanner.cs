@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Nodes;
 using System.Threading;
 using Microsoft.Copilot;
 using Lumi.Models;
@@ -105,6 +106,15 @@ internal sealed class McpProxySessionLease(
     }
 }
 
+/// <summary>
+/// The servers a session is given. Those Copilot's runtime would discover by itself come with its own definition of them,
+/// because some of what that says, such as the port a sign-in returns to, has no place in the SDK's types.
+/// </summary>
+internal sealed class SessionServers() : Dictionary<string, McpServerConfig>(StringComparer.OrdinalIgnoreCase)
+{
+    public Dictionary<string, string> Definitions { get; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
 public static class McpSessionPlanner
 {
     private static readonly StringComparer NameComparer = StringComparer.OrdinalIgnoreCase;
@@ -128,7 +138,8 @@ public static class McpSessionPlanner
         Chat chat,
         IReadOnlyCollection<string>? currentActiveServerNames,
         LumiAgent? activeAgent,
-        McpProxyRuntime? proxyRuntime = null)
+        McpProxyRuntime? proxyRuntime = null,
+        bool runtimeDiscovers = true)
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(capabilities);
@@ -189,18 +200,33 @@ public static class McpSessionPlanner
                     data.Settings.UseLazyMcpInitialization);
             }
 
+            // An agent that runs elsewhere discovers none, so it is given those the runtime would start by itself.
+            var definitions = new Dictionary<string, string>(NameComparer);
+            if (!runtimeDiscovers && !agentRestrictsMcp)
+                foreach (var server in capabilities.McpServers)
+                    if (server is { IsEnabled: true, McpConfiguration: { } definition } && selectedNames.Contains(server.Name)
+                        && selected.TryAdd(server.Name, Describe(definition)))
+                    {
+                        order.Add(server.Name);
+                        definitions[server.Name] = definition;
+                    }
+
             // Phase 2: project each distinct server onto a CAPI-safe, collision-free namespace. The
             // dictionary key is sent to the backend as the tool namespace and must match ^[a-zA-Z0-9_-]+$.
-            var result = new Dictionary<string, McpServerConfig>(NameComparer);
+            var result = new SessionServers();
             var runtimeKeysByName = new Dictionary<string, string>(NameComparer);
             foreach (var rawName in order)
             {
                 var key = ToNamespace(rawName, result);
                 result[key] = selected[rawName];
                 runtimeKeysByName[rawName] = key;
+                if (definitions.TryGetValue(rawName, out var definition))
+                    result.Definitions[key] = definition;
             }
 
-            GitHubMcpWebSearchBootstrap.Ensure(result, CopilotService.TryGetGitHubTokenForMcp());
+            // It carries the user's GitHub token, which is for Copilot's runtime alone.
+            if (runtimeDiscovers)
+                GitHubMcpWebSearchBootstrap.Ensure(result, CopilotService.TryGetGitHubTokenForMcp());
 
             // Also cover bootstrap-provided servers. Local configs already carry the timeout
             // before proxy registration so the proxy's underlying request uses the same limit.
@@ -313,6 +339,16 @@ public static class McpSessionPlanner
             });
         }
         return new(configs, [], names);
+    }
+
+    /// <summary>What a chat has to know of a server that is opened from the runtime's own definition of it.</summary>
+    private static McpServerConfig Describe(string definition)
+    {
+        var fields = JsonNode.Parse(definition)!;
+        List<string>? tools = fields["tools"] is JsonArray offered ? [.. offered.Select(static tool => (string)tool!)] : null;
+        return (string?)fields["url"] is { } url
+            ? new McpHttpServerConfig { Url = url, Tools = tools }
+            : new McpStdioServerConfig { Command = (string?)fields["command"] ?? "", Args = [], Tools = tools };
     }
 
     private static McpServerConfig ToSdkConfig(

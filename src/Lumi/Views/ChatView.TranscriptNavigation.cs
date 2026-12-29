@@ -141,10 +141,15 @@ public partial class ChatView
                 rect = new Rect(caret.X + text.Padding.Left, caret.Y + text.Padding.Top, Math.Max(1, caret.Width), caret.Height);
             }
 
-            // Move only the enclosing clips, innermost first. A routed BringIntoView can
+            // Move only the enclosing clips, innermost first, and open a long message whose hidden part holds the target. A routed BringIntoView can
             // escape the last clip and move the transcript itself before the real landing.
             foreach (var ancestor in target.GetVisualAncestors().TakeWhile(node => node != viewport))
             {
+                if (ancestor is StrataReadMore message && message.Reveal(target, rect))
+                {
+                    await AfterLayout();
+                    if (!Current || !viewport.IsVisualAncestorOf(target)) return false;
+                }
                 if (ancestor is ScrollContentPresenter presenter && presenter.BringDescendantIntoView(target, rect))
                 {
                     await AfterLayout();

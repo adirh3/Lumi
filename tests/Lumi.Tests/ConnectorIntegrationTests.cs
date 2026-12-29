@@ -291,9 +291,9 @@ public sealed class ConnectorIntegrationTests
     private static string EvictIdleSession(ChatViewModel vm, Chat chat)
     {
         var sessionId = Assert.IsType<string>(chat.CopilotSessionId);
-        Assert.True(vm.HasLiveCopilotRuntimeForCurrentChat());
+        Assert.True(vm.HasLiveRuntimeForCurrentChat());
         vm.ReleaseIdleSessionRuntimes(DateTimeOffset.UtcNow.AddHours(1), TimeSpan.FromMinutes(1));
-        Assert.False(vm.HasLiveCopilotRuntimeForCurrentChat());
+        Assert.False(vm.HasLiveRuntimeForCurrentChat());
         Assert.Equal(sessionId, chat.CopilotSessionId);
         return sessionId;
     }

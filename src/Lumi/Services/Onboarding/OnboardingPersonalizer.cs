@@ -7,7 +7,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Copilot;
 using Lumi.Localization;
 
 namespace Lumi.Services.Onboarding;
@@ -48,29 +47,19 @@ public static class OnboardingPersonalizer
     private const int OptionsPerQuestion = 6;
     private const int StarterCount = 3;
 
-    public static async Task<OnboardingPersonalization> GenerateAsync(
+    public static Task<OnboardingPersonalization> GenerateAsync(
         CopilotService copilot,
         string userName,
         WorkspaceSnapshot workspace,
         CancellationToken ct)
+        => GenerateAsync(copilot.CreateFeatureRunner(), userName, workspace, ct);
+
+    internal static async Task<OnboardingPersonalization> GenerateAsync(
+        AiFeatureRunner features, string userName, WorkspaceSnapshot workspace, CancellationToken ct)
     {
         var fallback = Fallback(userName, workspace);
-        var raw = await copilot.UseLightweightSessionAsync(
-            new LightweightSessionOptions
-            {
-                SystemPrompt = BuildSystemPrompt(Loc.Culture),
-                Feature = Lumi.Models.AiFeatureIds.Welcome,
-                Streaming = false,
-            },
-            async (session, innerCt) =>
-            {
-                var result = await session.SendAndWaitAsync(
-                    new MessageOptions { Prompt = BuildPrompt(userName, workspace) },
-                    TimeSpan.FromSeconds(45),
-                    innerCt).ConfigureAwait(false);
-                return result?.Data?.Content;
-            },
-            ct).ConfigureAwait(false);
+        var raw = await features.RunAsync(Lumi.Models.AiFeatureIds.Welcome, BuildSystemPrompt(Loc.Culture),
+            BuildPrompt(userName, workspace), TimeSpan.FromSeconds(45), ct).ConfigureAwait(false);
 
         return Parse(raw, workspace, fallback) ?? fallback;
     }

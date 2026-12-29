@@ -203,8 +203,10 @@ public sealed class RemoteWebAppTests
     {
         using var fixture = new WebFixture();
         var worker = $"render-worker/{new string('a', 64)}";
-        foreach (var file in new[] { "index.html", "service-worker.js", "render-worker-entry.json", "workerFramePresenter.js",
-                     $"{worker}/index.html", $"{worker}/_framework/dotnet.worker.js" })
+        string[] sharedWorkers = ["workerFramePresenter.js", "documents/pdf/pdf.worker.min.mjs",
+            "documents/office/docx-source-worker.mjs"];
+        foreach (var file in new[] { "index.html", "service-worker.js", "render-worker-entry.json",
+                     $"{worker}/index.html", $"{worker}/_framework/dotnet.worker.js" }.Concat(sharedWorkers))
             fixture.Write(file, file);
 
         foreach (var file in new[] { "", "service-worker.js",
@@ -226,9 +228,13 @@ public sealed class RemoteWebAppTests
             }
         }
 
-        var frameClock = await fixture.RequestAsync("GET", "/app/workerFramePresenter.js");
-        Assert.Equal("require-corp", frameClock.Header("Cross-Origin-Embedder-Policy"));
-        Assert.Equal("no-cache", frameClock.Header("Cache-Control"));
+        foreach (var name in sharedWorkers)
+        {
+            var script = await fixture.RequestAsync("GET", "/app/" + name);
+            Assert.StartsWith("text/javascript", script.Header("Content-Type"));
+            Assert.Equal("require-corp", script.Header("Cross-Origin-Embedder-Policy"));
+            Assert.Equal("no-cache", script.Header("Cache-Control"));
+        }
 
         foreach (var path in new[] { "/app/", "/app/index.html", "/app/?lumi-signin=1" })
         {

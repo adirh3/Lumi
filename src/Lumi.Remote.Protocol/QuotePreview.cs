@@ -16,6 +16,20 @@ public static partial class QuotePreview
 
     private const int WordBoundaryLookback = 40;
 
+    public static bool IsRenderingArtifact(char ch) => ch is '\u2005' or '\uFFFC' or '\r';
+
+    public static string Normalize(string? text, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return "";
+
+        var builder = new System.Text.StringBuilder(text.Length);
+        foreach (var ch in text)
+            if (!IsRenderingArtifact(ch))
+                builder.Append(ch);
+        return Truncate(builder.ToString().Trim(), maxLength);
+    }
+
     /// <summary>
     /// <paramref name="quote"/> on one line, at most <paramref name="maxLength"/> characters. A selection is already
     /// rendered text; a whole answer's quote is raw markdown.

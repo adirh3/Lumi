@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Microsoft.Copilot;
-using Lumi.ViewModels;
+using Lumi.Services;
 using Xunit;
 
 namespace Lumi.Tests;

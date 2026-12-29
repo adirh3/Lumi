@@ -37,25 +37,22 @@ public partial class ChatViewModel
             InvalidateAgentSession();
     }
 
-    private async Task SelectAgentOnSessionAsync(string agentName)
+    private async Task SelectAgentOnSessionAsync(string? agentName)
     {
         if (_activeSession is null) return;
         try
         {
-            await _activeSession.Rpc.Agent.SelectAsync(agentName);
+            await _activeSession.SelectAgentAsync(agentName);
+        }
+        catch (NotSupportedException)
+        {
+            // This runtime takes its agent when a session opens: the next message reopens it.
+            InvalidateSessionConfiguration();
         }
         catch { /* best effort */ }
     }
 
-    private async Task DeselectAgentOnSessionAsync()
-    {
-        if (_activeSession is null) return;
-        try
-        {
-            await _activeSession.Rpc.Agent.DeselectAsync();
-        }
-        catch { /* best effort */ }
-    }
+    private Task DeselectAgentOnSessionAsync() => SelectAgentOnSessionAsync(null);
 
     /// <summary>
     /// Applies an MCP selection change to the live session. Without this the picker only edits what
@@ -81,11 +78,16 @@ public partial class ChatViewModel
                 if (CurrentChat is { } current && _mcpProxyLeasesBySession.TryGetValue(_activeSession, out var lease)
                     && ResolveMcpConfig(current.Id, runtimeKey) is McpHttpServerConfig config)
                     lease.SetStartupSkipped(config, false);
-                await _activeSession.Rpc.Mcp.EnableAsync(runtimeKey);
+                await _activeSession.SetMcpServerEnabledAsync(runtimeKey, true);
             }
             // Skip already disabled it. A second disable can race the user's retry.
             else if (CurrentChat is not { } owner || !IsMcpSkipped(owner.Id, runtimeKey))
-                await _activeSession.Rpc.Mcp.DisableAsync(runtimeKey);
+                await _activeSession.SetMcpServerEnabledAsync(runtimeKey, false);
+        }
+        catch (NotSupportedException)
+        {
+            // The session was opened without this one: the next message opens it again.
+            InvalidateSessionConfiguration();
         }
         catch { /* best effort — the next session is still built from the persisted selection */ }
     }
@@ -254,7 +256,7 @@ public partial class ChatViewModel
         ActiveSkillIds.Add(skill.Id);
         ActiveSkillChips.Add(new StrataTheme.Controls.StrataComposerChip(skill.Name, skill.IconGlyph));
         // If added to an existing chat with a session, inject via next message instead of system prompt
-        if (!IsEditingMessage && CurrentChat?.CopilotSessionId is not null)
+        if (!IsEditingMessage && CurrentChat?.RuntimeSessionId is not null)
             _pendingSkillInjections.Add(skill.Id);
         SyncActiveSkillsToChat();
     }
@@ -276,7 +278,7 @@ public partial class ChatViewModel
     /// </summary>
     private readonly Dictionary<Guid, McpSessionPlan> _sessionMcpPlans = new();
     /// <summary>Proxy registrations owned by each locally attached Copilot session handle.</summary>
-    private readonly Dictionary<CopilotSession, McpProxySessionLease> _mcpProxyLeasesBySession =
+    private readonly Dictionary<IAgentSession, McpProxySessionLease> _mcpProxyLeasesBySession =
         new(ReferenceEqualityComparer.Instance);
 
     /// <summary>Registers a skill selection without adding a chip (composer already added it).</summary>
@@ -288,7 +290,7 @@ public partial class ChatViewModel
             if (ActiveSkillIds.Contains(skill.Id)) return;
             ActiveSkillIds.Add(skill.Id);
             // If added to an existing chat with a session, inject via next message
-            if (!IsEditingMessage && CurrentChat?.CopilotSessionId is not null)
+            if (!IsEditingMessage && CurrentChat?.RuntimeSessionId is not null)
                 _pendingSkillInjections.Add(skill.Id);
             SyncActiveSkillsToChat();
             return;

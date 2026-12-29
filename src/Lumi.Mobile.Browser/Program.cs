@@ -42,8 +42,11 @@ internal static class Program
         MobilePlatformServices.ProducedFileOpener = new BrowserProducedFileOpener();
         MobilePlatformServices.HtmlPreviewFactory = (path, name) => new BrowserHtmlPreview(path, name);
         MobilePlatformServices.MediaPreviewPlayer = new BrowserMediaPlayer();
+        MobilePlatformServices.PdfPreviewRenderer = new BrowserPdfPreviewRenderer();
+        MobilePlatformServices.DocumentPreviewFactory = file => new BrowserDocumentPreview(file);
         // A long press that selects words ticks where the browser can (Android's, not iOS's).
         MobilePlatformServices.LongPressFeedback = () => BrowserInterop.Vibrate(12);
+        MobilePlatformServices.IsMotionReduced = BrowserInterop.IsMotionReduced;
         MobilePlatformServices.TextInputOverlayPresenter = nativeTextInputOverlayPresenter;
         MobilePlatformServices.Notifications = new BrowserPhoneNotificationPlatform();
         MobilePlatformServices.PhotoCapture = new BrowserPhotoCapture();
