@@ -51,8 +51,9 @@ internal sealed class ChatRuntimeState
             LastSessionActivityUtc = DateTimeOffset.UtcNow;
             if (value)
                 IsSessionActive = true;
-            if (Chat is not null)
-                Chat.IsRunning = value;
+            // An inbox turn only replaces the previous reply if it actually has something to say.
+            Chat?.SetRunning(value, keepLastReply: BackgroundTurn is { Wake.Activity: not null } run
+                && run.TurnSequence == LifecycleTurnSequence);
         }
     }
 
@@ -133,8 +134,9 @@ internal sealed class ChatRuntimeState
     /// <summary>True while "Switch now" interrupts the running step to continue it on the picked model.</summary>
     public bool IsSwitchingModel { get; set; }
 
-    /// <summary>True while reconnecting or restoring a paused or interrupted chat before the resumed turn starts.</summary>
-    public bool IsResuming { get; set; }
+    /// <summary>Cancels a reconnect or restore before the resumed turn has its own cancellation source.</summary>
+    public CancellationTokenSource? ResumeSetup { get; set; }
+    public bool IsResuming => ResumeSetup is not null;
 
     public int ActiveToolCount { get; set; }
 
@@ -170,10 +172,21 @@ internal sealed class ChatRuntimeState
 
     public long LifecycleTurnSequence { get; set; }
 
+    // Once the user participates, a later steer from another chat can't take their answer away.
+    public bool ReplyToSenderOnly { get; private set; }
+
+    public void BeginReply(ChatMessage? input) => ReplyToSenderOnly = input?.ReplyToSender == true;
+    public void IncludeSteer(ChatMessage input)
+    {
+        ReplyToSenderOnly &= input.ReplyToSender;
+        // A cold continuation may have only this input in its live tail. Keep the audience, not just the sender.
+        input.ReplyToSender = ReplyToSenderOnly;
+    }
+
     public Services.LocalApi.LocalChatTurn? LocalTurn { get; set; }
 
-    /// <summary>The quiet-delivery job run the chat's current turn belongs to, if any.</summary>
-    public JobRunState? JobRun { get; set; }
+    /// <summary>The quiet job or internal activity behind this turn, if any.</summary>
+    public BackgroundTurnState? BackgroundTurn { get; set; }
 
     /// <summary>
     /// A completed assistant reply waiting for <c>session.idle</c> (no attached background work or
@@ -260,16 +273,12 @@ internal sealed class ChatRuntimeState
 }
 
 /// <summary>
-/// A quiet-delivery job run in flight. Its outcome is decided once: pending until then, it becomes
+/// A background turn in flight. Its outcome starts pending and becomes
 /// notified as soon as anything is news, or quiet when the session goes idle after the agent reported
 /// nothing new. Until it is decided it holds back what a reply would announce.
 /// </summary>
-internal sealed class JobRunState
+internal sealed class BackgroundTurnState
 {
-    public required Guid JobId { get; init; }
-
-    public required string Delivery { get; init; }
-
     /// <summary>The message that woke the chat for the run.</summary>
     public required ChatMessage Wake { get; init; }
 

@@ -29,7 +29,7 @@ public partial class ChatView
         if (_headerRunningButton is not null && FlyoutBase.GetAttachedFlyout(_headerRunningButton) is { } runningCard)
             runningCard.Opened += OnRunningCardOpened;
 
-        foreach (var name in new[] { "HeaderLiveStatusButton", "HeaderRunningButton", "HeaderGitPill", "BackToMessageButton" })
+        foreach (var name in new[] { "HeaderLiveStatusButton", "HeaderStrategyAction", "HeaderRunningButton", "HeaderGitPill", "BackToMessageButton" })
         {
             if (this.FindControl<Control>(name) is { } pill)
                 ChatHeaderLayout.DropIn(pill, () => _subscribedVm?.AreAnimationsEnabled != false);

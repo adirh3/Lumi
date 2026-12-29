@@ -103,6 +103,7 @@ public partial class DataStore
         _chatStore = chatStore;
         _legacyImporter = legacyImporter;
         _chatStore.ChatContentCommitted += OnChatContentCommitted;
+        LoadChatState();
         var known = _data.Chats.Select(static chat => chat.Id).ToHashSet();
         foreach (var stored in chatStore.LoadChats())
         {
@@ -253,6 +254,7 @@ public partial class DataStore
             }
 
             var result = await Task.Run(() => store.Salvage(copy)).ConfigureAwait(true);
+            LoadChatState();
             var known = _data.Chats.Select(static chat => chat.Id).ToHashSet();
             foreach (var stored in store.LoadChats())
             {
@@ -341,7 +343,9 @@ public partial class DataStore
             .ToHashSet();
         var removed = _data.Chats.RemoveAll(chat =>
         {
-            if (!IsEmpty(chat) || heldParents.Contains(chat.Id))
+            // Registered chats may not have received their first message yet.
+            if (!IsEmpty(chat) || heldParents.Contains(chat.Id) || _chatDocuments.ContainsKey(chat.Id)
+                || ChatStrategies.Usage(this, chat) is not null)
                 return false;
 
             ObserveFailure(store.DeleteChatAsync(chat.Id), "Removing an empty chat");
@@ -361,7 +365,7 @@ public partial class DataStore
     }
 
     // For writes nothing waits on: a failure is logged instead of going unobserved.
-    private static void ObserveFailure(Task task, string what)
+    internal static void ObserveFailure(Task task, string what)
         => task.ContinueWith(
             static (failed, state) => Trace.TraceWarning("[ChatStore] {0} failed: {1}", state, failed.Exception?.GetBaseException().Message),
             what,
@@ -782,6 +786,9 @@ public partial class DataStore
         try
         {
             await _chatStore.WriteAsync(write.Batch).WaitAsync(cancellationToken).ConfigureAwait(false);
+            if (write.Batch.State is { } state)
+                foreach (var document in state)
+                    document.Changed = false;
         }
         catch
         {
@@ -879,6 +886,7 @@ public partial class DataStore
             {
                 ChatId = chat.Id,
                 MetadataJson = ChatStorageJson.SerializeChat(chat, _data.Settings.AutoSaveChats),
+                State = ChangedState(chat.Id),
                 UpdatedAtMs = chat.UpdatedAt.ToUnixTimeMilliseconds(),
                 NextSeq = state.NextSeq,
             };
@@ -1114,37 +1122,40 @@ public partial class DataStore
 
     /// <summary>
     /// The newest <paramref name="count"/> messages of a chat (optionally only the conversation:
-    /// user, assistant, system and error messages), oldest first.
+    /// user, assistant, system and error messages), oldest first. For a visible window, skip quiet
+    /// exchanges and folded activity contents before counting the messages.
     /// </summary>
     internal async Task<IReadOnlyList<ChatMessage>> ReadRecentChatMessagesAsync(
         Chat chat,
         int count,
         bool conversationOnly = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool visibleOnly = false)
     {
         var (window, tail) = SnapshotTail(chat);
-        var fromTail = tail
-            .Where(message => !conversationOnly || IsConversationRole(message.Role))
-            .TakeLast(count)
-            .ToList();
+        var fromTail = Recent(tail);
         if (_chatStore is null || fromTail.Count >= count)
             return fromTail;
 
         if (!window.IsLoaded)
         {
-            var stored = await _chatStore.ReadRecentAsync(chat.Id, count, conversationOnly)
+            var stored = await _chatStore.ReadRecentAsync(chat.Id, count, conversationOnly, visibleOnly: visibleOnly)
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
-            return MergeUnloadedTail(stored, tail)
-                .Where(message => !conversationOnly || IsConversationRole(message.Role))
-                .TakeLast(count)
-                .ToList();
+            return Recent(MergeUnloadedTail(stored, tail));
         }
 
-        var older = await _chatStore.ReadRecentAsync(chat.Id, count - fromTail.Count, conversationOnly, window.TailStartSeq)
+        var older = await _chatStore.ReadRecentAsync(chat.Id, count - fromTail.Count, conversationOnly, window.TailStartSeq, visibleOnly)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
         MapAttached(chat, older);
         older.AddRange(fromTail);
         return older;
+
+        List<ChatMessage> Recent(List<ChatMessage> messages)
+        {
+            var hidden = visibleOnly ? ChatRunVisibility.QuietMask(messages) : null;
+            return messages.Where((message, i) => hidden?[i] != true && (!conversationOnly || IsConversationRole(message.Role)))
+                .TakeLast(count).ToList();
+        }
     }
 
     /// <summary>
@@ -1166,6 +1177,26 @@ public partial class DataStore
             .WaitAsync(cancellationToken).ConfigureAwait(false);
         MapAttached(chat, read.Messages);
         return read;
+    }
+
+    /// <summary>
+    /// The opening messages and selected tool steps of an activity, and the live part of those exchanges.
+    /// </summary>
+    internal async Task<IReadOnlyList<ChatMessage>> ReadActivityAsync(Chat chat, Guid firstId, Guid lastId, string[] tools)
+    {
+        var (window, tail) = SnapshotTail(chat);
+        var first = tail.FindIndex(message => message.Id == firstId);
+        List<ChatMessage> messages = first >= 0 || _chatStore is null
+            ? []
+            : await _chatStore.ReadActivityAsync(chat.Id, firstId, lastId, window.IsLoaded ? window.TailStartSeq : long.MaxValue, tools)
+                .ConfigureAwait(false);
+        var last = tail.FindIndex(message => message.Id == lastId);
+        if (last < 0)
+            return messages;
+
+        var end = tail.FindIndex(last + 1, static message => message.Role == "user");
+        messages.AddRange(tail.Take(end < 0 ? tail.Count : end).Skip(Math.Max(first, 0)));
+        return messages;
     }
 
     /// <summary>The conversation outline of a chat's stored history (before its tail).</summary>
@@ -1375,13 +1406,19 @@ public partial class DataStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         var (window, tail) = SnapshotTail(chat, trackUnopened: false);
-        var reply = tail.FindLast(static message => message is
-            { Role: "assistant", ParentToolCallId: null, IsStreaming: false, IsInterrupted: false, IsProgress: not true }
-            && !string.IsNullOrWhiteSpace(message.Content));
-        if (reply is not null || _chatStore is null || (window.IsLoaded && !window.HasHistory))
-            return reply;
+        var hidden = ChatRunVisibility.QuietMask(tail);
+        for (var index = tail.Count - 1; index >= 0; index--)
+        {
+            var message = tail[index];
+            if (!hidden[index] && message is
+                { Role: "assistant", ParentToolCallId: null, IsStreaming: false, IsInterrupted: false, IsProgress: not true }
+                && (chat.IsCompanion ? !CompanionText.IsSilence(message.Content) : !string.IsNullOrWhiteSpace(message.Content)))
+                return message;
+        }
+        if (_chatStore is null || (window.IsLoaded && !window.HasHistory))
+            return null;
 
-        return await _chatStore.ReadLatestChatReplyAsync(chat.Id, window.IsLoaded ? window.TailStartSeq : long.MaxValue)
+        return await _chatStore.ReadLatestChatReplyAsync(chat.Id, window.IsLoaded ? window.TailStartSeq : long.MaxValue, chat.IsCompanion)
             .WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -1478,12 +1515,12 @@ public partial class DataStore
             .WaitAsync(cancellationToken).ConfigureAwait(false);
         var outline = outlineTask is null ? [] : await outlineTask.WaitAsync(cancellationToken).ConfigureAwait(false);
 
-        // Quiet job runs show nothing but their status rows (see JobRunVisibility), so search finds
+        // Quiet job runs show nothing but their status rows (see ChatRunVisibility), so search finds
         // nothing else of them, and finds a row's status, which the text index does not hold.
         var starts = outline.Where(static entry => entry.Role == "user").ToList();
-        var rows = starts.Any(static entry => entry.JobRun is not null)
-            ? JobRunVisibility.Rows(JobRunVisibility.Entries(starts).Concat(JobRunVisibility.Entries(SnapshotTail(chat).Tail)))
-            : new Dictionary<Guid, JobRunRow>();
+        var rows = starts.Any(static entry => entry.Run is not null)
+            ? ChatRunVisibility.Rows(ChatRunVisibility.Entries(starts).Concat(ChatRunVisibility.Entries(SnapshotTail(chat).Tail)))
+            : new Dictionary<Guid, ChatRunRow>();
         // Older messages shown on screen are the ones searched: they may hold edits not stored yet.
         var matches = new Dictionary<long, int>();
         foreach (var message in MapAttached(chat, candidates))
@@ -1499,12 +1536,11 @@ public partial class DataStore
                 continue;
             }
 
-            if (QuietJobRunAt(starts, message.StorageSeq) is { } wake)
-            {
-                if (wake.Seq == message.StorageSeq && rows.ContainsKey(wake.Id))
-                    Add(message.StorageSeq, TranscriptSearchText.Of(message, includeReasoning));
+            if (JobRunAt(starts, message.StorageSeq) is { Run: { } run } wake
+                && (run is ChatActivity
+                    ? ChatRunVisibility.IsHidden(run, message)
+                    : ChatRunVisibility.IsQuiet(run) && (wake.Seq != message.StorageSeq || !rows.ContainsKey(wake.Id))))
                 continue;
-            }
 
             Add(message.StorageSeq, TranscriptSearchText.Of(message, includeReasoning));
         }
@@ -1524,8 +1560,8 @@ public partial class DataStore
         }
     }
 
-    // The wake of the quiet job run seq belongs to, or null when it belongs to an exchange that shows.
-    private static ChatOutlineEntry? QuietJobRunAt(List<ChatOutlineEntry> starts, long seq)
+    // The wake of the job run seq belongs to, or null when it belongs to an exchange of the user's.
+    private static ChatOutlineEntry? JobRunAt(List<ChatOutlineEntry> starts, long seq)
     {
         var low = 0;
         var high = starts.Count - 1;
@@ -1544,15 +1580,15 @@ public partial class DataStore
             }
         }
 
-        return found >= 0 && JobRunVisibility.IsQuiet(starts[found].JobRun) ? starts[found] : null;
+        return found >= 0 && starts[found].Run is not null ? starts[found] : null;
     }
 
     /// <summary>
-    /// A chat's job status rows (see <see cref="JobRunVisibility.Rows"/>) over its stored user messages
+    /// A chat's job status rows (see <see cref="ChatRunVisibility.Rows"/>) over its stored user messages
     /// before <paramref name="beforeSeq"/> and then <paramref name="newer"/>, the messages after them
     /// (stored copies of which are replaced).
     /// </summary>
-    internal async Task<Dictionary<Guid, JobRunRow>> ReadJobRunRowsAsync(
+    internal async Task<Dictionary<Guid, ChatRunRow>> ReadJobRunRowsAsync(
         Guid chatId,
         long beforeSeq,
         IReadOnlyList<ChatMessage> newer,
@@ -1562,8 +1598,8 @@ public partial class DataStore
             ? []
             : await _chatStore.ReadJobRunEntriesAsync(chatId, beforeSeq).WaitAsync(cancellationToken).ConfigureAwait(false);
         var newerIds = newer.Select(static message => message.Id).ToHashSet();
-        return JobRunVisibility.Rows(stored.Where(entry => !newerIds.Contains(entry.Id))
-            .Concat(JobRunVisibility.Entries(newer)));
+        return ChatRunVisibility.Rows(stored.Where(entry => !newerIds.Contains(entry.Id))
+            .Concat(ChatRunVisibility.Entries(newer)));
     }
 
     // ── Reads by chat id (remote clients, off the UI thread) ───────────────
@@ -1844,8 +1880,8 @@ public partial class DataStore
             if (chat.Messages.Count == 0)
                 continue;
             var all = chat.Messages.ToArray();
-            // What a quiet job run says shows nowhere, so search does not find it (JobRunVisibility).
-            var quiet = JobRunVisibility.QuietMask(all);
+            // Keep unsaved search results consistent with stored results and the transcript.
+            var quiet = ChatRunVisibility.QuietMask(all);
             for (var index = 0; index < all.Length; index++)
             {
                 var message = all[index];
@@ -1879,6 +1915,7 @@ public partial class DataStore
     /// </summary>
     public async Task DeleteChatFileAsync(Guid chatId, CancellationToken cancellationToken = default)
     {
+        _chatDocuments.TryRemove(chatId, out _);
         MarkTranscriptDeleted(GetTranscriptState(chatId));
         if (_chatStore is null)
         {
@@ -1998,6 +2035,7 @@ public partial class DataStore
     /// </summary>
     public async Task DeleteAllChatFilesAsync()
     {
+        _chatDocuments.Clear();
         ResetSuggestionHistory();
         lock (_transcriptStatesSync)
         {

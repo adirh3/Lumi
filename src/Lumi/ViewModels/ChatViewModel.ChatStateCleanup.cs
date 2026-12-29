@@ -171,6 +171,7 @@ public partial class ChatViewModel
 
         // The launchpad watches shared chats and the event hub while shown; release them for the same reason.
         _launchpad?.Shutdown();
+        RefreshChatConfiguration();
 
         lock (_chatLoadSync)
         {
@@ -242,7 +243,7 @@ public partial class ChatViewModel
         }
     }
 
-    private bool IsChatRuntimeActive(Guid chatId)
+    internal bool IsChatRuntimeActive(Guid chatId)
         => (_runtimeStates.TryGetValue(chatId, out var runtime)
             && runtime.HasActiveWork)
            || HasPendingQuestion(chatId)
@@ -316,7 +317,10 @@ public partial class ChatViewModel
         if (_queuedBusySendPrompts.ContainsKey(chat.Id))
             return;
 
-        var pending = chat.Messages.Where(message => message.Role == "user" && message.IsPendingPausedSend).ToList();
+        // An opening input held by the live pause gate only needs replay on a cold start.
+        var held = IsChatRuntimeActive(chat.Id) ? _sentTurns.GetValueOrDefault(chat.Id) : null;
+        var pending = chat.Messages.Where(message => message.Role == "user" && message.IsPendingPausedSend
+            && message.Id != held?.MessageId).ToList();
         if (pending.Count == 0)
             return;
 
@@ -405,6 +409,7 @@ public partial class ChatViewModel
         {
             message.RemoteRequestId = remoteRequestId;
             message.SenderChatId = senderChatId;
+            ApplyDelivery(chat, message);
             AddQueuedSendToTranscript(chat, message);
         }
         return message;
@@ -488,9 +493,10 @@ public partial class ChatViewModel
         if (CurrentChat?.Id == chatId)
             Messages.Add(new ChatMessageViewModel(message));
 
-        QueueSaveChat(chat, saveIndex: true, touchIndex: true);
+        QueueSaveChat(chat, saveIndex: true, touchIndex: message.Activity is null);
         ChatUpdated?.Invoke();
-        UserMessageSent?.Invoke();
+        if (message.Run is null)
+            UserMessageSent?.Invoke();
     }
 
     private bool TryDequeueBusySend(Guid chatId, out ChatMessage message)
@@ -530,7 +536,7 @@ public partial class ChatViewModel
         if (_pendingWorktreeCreations.Contains(chatId) || IsExternalSendReserved(chatId))
             return false;
 
-        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault() ?? current.WaitingSends.FirstOrDefault();
+        var next = _queuedBusySendPrompts.GetValueOrDefault(chatId)?.FirstOrDefault() ?? ChatQueue.Next(current);
         if (HasWorkSendsWaitFor(chatId) && !CanStartTurnOnReadySession(current, AcceptedTurnModel(current, next)))
             return false;
 
@@ -541,7 +547,8 @@ public partial class ChatViewModel
             return false;
 
         await SendMessageCore(message.Content, consumeComposerPrompt: false, message);
-        return true;
+        // An input that could not be submitted may be back in the queue awaiting explicit Resume.
+        return !current.WaitingSends.Contains(message);
     }
 
     /// <summary>
@@ -644,6 +651,8 @@ public partial class ChatViewModel
             viewModel.SteerState = MessageSteerState.Failed;
         else
             message.SteerDelivery = MessageSteerState.Failed;
+        if (message.Activity is { } activity)
+            message.Activity = activity with { Outcome = JobRunOutcomes.Quiet };
 
         if (wasPendingPausedSend
             && _dataStore.Data.Chats.Find(chat => chat.Messages.Contains(message)) is { } chat)

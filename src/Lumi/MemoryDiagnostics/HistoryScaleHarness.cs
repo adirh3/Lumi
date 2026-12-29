@@ -670,7 +670,7 @@ internal sealed class HistoryScaleHarness
             var document = new TranscriptDocument();
             document.SpliceTail(0, 0, tail.Select(TranscriptEstimates.Turn).ToArray());
             var outline = await _dataStore.ReadChatOutlineAsync(chat);
-            var rows = chat.IsCompanion ? new HashSet<Guid>() : history.JobRunRowsWith(chat.Messages).Keys.ToHashSet();
+            var rows = history.JobRunRowsWith(chat.Messages).Keys.ToHashSet();
             var summaries = TranscriptEstimates.History(outline, _dataStore.GetTranscriptWindow(chat).TailStartSeq, chat.IsCompanion, rows)
                 .Select(static entry => entry.Summary).ToArray();
             document.ReplaceHistory(long.MinValue, long.MaxValue, summaries);
@@ -938,6 +938,9 @@ internal sealed class HistoryScaleHarness
                 break;
             case CompanionEventItem companionEvent:
                 lines.Add($"{indent}event {companionEvent.TimeHeader} {Digest(companionEvent.Text)}");
+                break;
+            case ChatActivityItem updates:
+                lines.Add($"{indent}updates {updates.FirstWakeId} {updates.LastWakeId} {updates.IsReading} {Digest(updates.Label)}");
                 break;
             case ErrorMessageItem error:
                 lines.Add($"{indent}error {Stable(item.StableId)} {error.TimestampText} {Digest(error.Content)}");

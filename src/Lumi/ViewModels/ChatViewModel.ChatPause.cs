@@ -76,6 +76,7 @@ public partial class ChatViewModel : IContinuation
             // From here the session may record the message. A parallel run's message can't carry its ID.
             NoteHandOff(chat, agent, (runOptions & ChatRunOptions.Parallel) == 0 ? options.ClientTurnId : null);
             await SubmitComposerRunAsync(runtime, agent, options, runOptions, cancellationToken);
+            ClearPendingInput(chat, startingMessage);
             // An agent that saves nothing before the first message can reject it (e.g. an unsupported
             // attachment). Only a submitted prompt establishes that session and consumes its replay.
             if (ReferenceEquals(CachedSession(chat.Id), agent)
@@ -161,9 +162,11 @@ public partial class ChatViewModel : IContinuation
     public bool ShowContinuationStatus =>
         CurrentChat is { } chat && DescribeContinuation(chat).State != RemoteContinuation.None;
     public bool IsTranscriptStreaming => IsStreaming && !IsPaused;
-    public string PauseStatusTitle => ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
+    public string PauseStatusTitle => _pauseTarget is { NeedsResume: true } target && !IsResumePending
+        ? target.InterruptedTitle : ComposerWords.PauseTitle(IsPaused, IsPausePending, IsResumePending);
     public string PauseStatusDescription => PauseStatusDetail
-        ?? ComposerWords.PauseDescription(IsPaused, IsPausePending, IsResumePending);
+        ?? (_pauseTarget is { NeedsResume: true } target && !IsResumePending ? target.InterruptedDescription
+            : ComposerWords.PauseDescription(IsPaused, IsPausePending, IsResumePending));
 
     /// <summary>What is particular about this pause: the step a resume is at, or why the last change failed.</summary>
     private string? PauseStatusDetail => CurrentChat is { } chat ? DescribeContinuation(chat).Detail : null;
@@ -178,7 +181,8 @@ public partial class ChatViewModel : IContinuation
             return (RemoteContinuation.Resuming, string.IsNullOrWhiteSpace(runtime.StatusText) ? null : runtime.StatusText);
         var state = chat.IsPausePending ? RemoteContinuation.Pausing
             : chat.IsPaused ? RemoteContinuation.Paused
-            : CanResumeInterruptedTurn(chat) ? RemoteContinuation.Interrupted
+            : CanResumeInterruptedTurn(chat) || ConfigurationFor(chat)?.PauseTarget?.NeedsResume == true
+                || CanResumeInbox(chat) ? RemoteContinuation.Interrupted
             : RemoteContinuation.None;
         return (state, state != RemoteContinuation.None && ReferenceEquals(CurrentChat, chat) ? PauseError : null);
     }
@@ -192,10 +196,14 @@ public partial class ChatViewModel : IContinuation
     private string? _pauseError;
 
     [RelayCommand]
-    private async Task TogglePause()
+    private Task TogglePause() => SetCurrentChatPausedAsync(!IsPaused);
+
+    private async Task SetCurrentChatPausedAsync(bool paused)
     {
-        if (CurrentChat is { } chat)
-            await TrySetChatPausedAsync(chat, !chat.IsPaused);
+        if (_pauseTarget is { } target)
+            PauseError = await target.SetPausedAsync(paused);
+        else if (CurrentChat is { } chat)
+            await TrySetChatPausedAsync(chat, paused);
     }
 
     [RelayCommand]
@@ -203,19 +211,29 @@ public partial class ChatViewModel : IContinuation
     {
         if (CurrentChat is not { } chat)
             return;
-        if (chat.IsPaused)
+        if (chat.IsPaused || _pauseTarget?.NeedsResume == true)
         {
-            await TrySetChatPausedAsync(chat, paused: false);
+            await SetCurrentChatPausedAsync(false);
             return;
         }
 
+        await ResumeInterruptedTurnAsync(chat);
+    }
+
+    /// <summary>Goes on with a reply that was cut off, or with the messages that wait for one.</summary>
+    internal async Task<string?> ResumeInterruptedTurnAsync(Chat chat)
+    {
         if (CanResumeInterruptedTurn(chat))
         {
             // Keep another send from taking the chat while its original session reconnects.
             using var reservation = TryReserveExternalSend(chat.Id);
             if (reservation is not null)
-                await TrySetChatPausedAsync(chat, paused: false, reservation: reservation);
+                return await TrySetChatPausedAsync(chat, paused: false, reservation: reservation);
         }
+        else if (ChatQueue.Next(chat) is not null)
+            ScheduleQueuedBusySendDrain(chat.Id);
+
+        return null;
     }
 
     private bool CanResumeInterruptedTurn(Chat chat)
@@ -226,6 +244,11 @@ public partial class ChatViewModel : IContinuation
                || (_runtimeStates.TryGetValue(chat.Id, out var runtime) && runtime.KeepsOnlyDetachedCommands
                    && !HasPendingQuestion(chat.Id) && !HasPendingPermissionRequest(chat.Id)))
            && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
+
+    private bool CanResumeInbox(Chat chat) => !chat.IsRunning && !chat.IsSessionActive
+        && chat.WaitingSends.Exists(static message => message.ReplyToSender || ChatQueue.IsAvailableActivity(message))
+        && !IsChatRuntimeActive(chat.Id)
+        && !IsExternalSendReserved(chat.Id) && !_dataStore.Data.Settings.MyLumi.IsAsleep(chat);
 
     private static bool HasUnfinishedSession(Chat chat)
         => chat is { UnfinishedTurn: not UnfinishedChatTurn.None, RuntimeSessionId.Length: > 0 } && !AgentRuntimeRegistry.Moves(chat);
@@ -250,7 +273,14 @@ public partial class ChatViewModel : IContinuation
         if (runtime.StopOperation is { IsCompleted: false } stopping)
             return SetPauseAfterTransitionAsync(chat, paused, reservation, stopping);
         if (runtime.PauseResumeOperation is { IsCompleted: false } pending)
+        {
+            // A second Pause can arrive during reconnect or model preparation, before the continuation is submitted.
+            if (paused && runtime.ResumeSetup is { } setup)
+                setup.Cancel();
+            else if (paused && runtime.IsContinuationTurn)
+                ReleaseChatCancellation(chat.Id, cancel: true);
             return SetPauseAfterTransitionAsync(chat, paused, reservation, pending);
+        }
 
         Task<string?>? operation = null;
         operation = runtime.PauseResumeOperation = RunAsync();
@@ -270,7 +300,7 @@ public partial class ChatViewModel : IContinuation
             {
                 if (ReferenceEquals(runtime.PauseResumeOperation, operation))
                     runtime.PauseResumeOperation = null;
-                runtime.IsResuming = false;
+                runtime.ResumeSetup = null;
                 if (!_isDisposed)
                 {
                     void FinishOnUi()
@@ -342,9 +372,13 @@ public partial class ChatViewModel : IContinuation
             if (string.IsNullOrWhiteSpace(chat.RuntimeSessionId) || _pendingSessionInvalidations.Contains(chat.Id))
                 throw new InvalidOperationException(Loc.Status_OriginalSessionUnavailable);
             var service = _agentRuntimes.ForChat(chat).RequireService();
-            if (!service.IsConnected || NeedsSessionSetup(chat))
+            // Reconfiguring releases the old session's cancellation source, not this pending resume.
+            using var setup = !service.IsConnected || NeedsSessionSetup(chat)
+                ? CancellationTokenSource.CreateLinkedTokenSource(resumeToken) : null;
+            if (setup is not null)
             {
-                runtime.IsResuming = true;
+                runtime.ResumeSetup = setup;
+                resumeToken = setup.Token;
                 SetSessionSetupStatus(chat, !service.IsConnected ? Loc.Status_Connecting : Loc.Status_Resuming);
                 if (CurrentChat?.Id == chat.Id)
                     NotifyChatPausePropertiesChanged();
@@ -369,7 +403,7 @@ public partial class ChatViewModel : IContinuation
             runtime.IsContinuationTurn = true;
             runtime.IsComposerAutopilot = resumeInterrupted
                 ? chat.UnfinishedTurn == UnfinishedChatTurn.Autopilot : chat.PauseContinuesAutopilot;
-            runtime.IsResuming = false;
+            runtime.ResumeSetup = null;
             MarkRuntimeActive(runtime, Loc.Status_Thinking);
             reservation?.Dispose();
             if (!resumeInterrupted)
@@ -486,6 +520,15 @@ public partial class ChatViewModel : IContinuation
         }
         else
             chat.IsPausePending = false;
+
+        // A turn paused before hand-off waits on the live gate. After a restart only the paused queue remains.
+        if (_sentTurns.TryGetValue(chat.Id, out var turn) && !turn.IsHandedOff
+            && chat.Messages.FindLast(message => message.Id == turn.MessageId) is { ReplyToSender: true } opening
+            && opening.IsPendingPausedSend != paused)
+        {
+            opening.IsPendingPausedSend = paused;
+            QueueSaveChat(chat, saveIndex: false);
+        }
 
         // "Switch now" resumes at once, so the messages queued for after the reply stay queued.
         if (paused && runtime?.IsSwitchingModel != true)

@@ -13,6 +13,8 @@ namespace Lumi.ViewModels;
 
 public partial class ChatViewModel
 {
+    private ChatActivityReader? _activities;
+
     /// <summary>
     /// A transcript builder wired to this surface. The chat's own builder follows the live tail and
     /// reports sub-agent runs; history builds each older exchange on its own.
@@ -45,6 +47,7 @@ public partial class ChatViewModel
                 CopyCompanionText))
         {
             JobRunRows = () => _jobRunRows,
+            Activities = _activities ??= new(_dataStore, this),
             OpenBrowserComment = RequestBrowserCommentJump,
         };
 
@@ -226,6 +229,7 @@ public partial class ChatViewModel
         {
             edited.Author = "Lumi Mobile";
             edited.SenderChatId = null;
+            edited.ReplyToSender = false;
         }
         edited.ReferencedChats?.RemoveAll(reference => !reference.IsInPrompt(text));
         // A phone shows a message sent with comments alone as the comments' text, so what it sends back replaces them.
@@ -491,10 +495,10 @@ public partial class ChatViewModel
     {
         // A user message starts a turn of its own (see TranscriptBuilder.ProcessChatMessage). One that
         // shows nothing stays in the exchange before it, as a reopened chat builds it: a quiet job run's
-        // wake without a status row (JobRunVisibility), or in My Lumi a cue the user never typed.
+        // wake without a status row (ChatRunVisibility), or in My Lumi a cue the user never typed.
         var turns = TranscriptTurns.Where(static turn => turn.HistorySegment is null).ToList();
         var companion = CurrentChat?.IsCompanion == true;
-        bool MayShowNothing(ChatMessage message) => companion || JobRunVisibility.IsQuietWake(message);
+        bool MayShowNothing(ChatMessage message) => companion || ChatRunVisibility.IsQuietWake(message);
         bool StartsExchange(ChatMessage message)
             => message.Role == "user" && (!MayShowNothing(message) || IndexOfExchangeTurn(turns, message) >= 0);
 
@@ -507,7 +511,7 @@ public partial class ChatViewModel
             if (message.Role != "user")
                 continue;
             var turn = IndexOfExchangeTurn(turns, message);
-            if (turn >= 0 || !JobRunVisibility.IsQuietWake(message))
+            if (turn >= 0 || !ChatRunVisibility.IsQuietWake(message))
             {
                 keptStart = turn;
                 break;

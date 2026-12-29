@@ -133,7 +133,7 @@
                     AutomationProperties.Name="{loc:Str Workspace_Back}">
               <PathIcon Data="{x:Static vm:WorkspaceIcons.Back}" />
             </Button>
-            <Border Grid.Column="1" Classes="ws-header-tile">
+            <Border Grid.Column="1" Classes="ws-header-tile" IsVisible="{Binding !HasStrategyPage}">
               <PathIcon Data="{Binding Icon}" />
             </Border>
             <StackPanel Grid.Column="2" Margin="10,0,8,0" VerticalAlignment="Center">
@@ -146,7 +146,11 @@
               <TextBlock x:Name="WorkspaceSubtitleText" Classes="ws-header-subtitle"
                          Text="{Binding Subtitle}"
                          IsVisible="{Binding HasSubtitle}" />
+              <TextBlock Classes="ws-header-subtitle" Text="{Binding StrategyPage?.Status}"
+                         IsVisible="{Binding StrategyPage?.Status, Converter={x:Static ObjectConverters.IsNotNull}}" />
             </StackPanel>
+            <ContentControl Grid.Column="3" IsVisible="{Binding HasStrategyPage}"
+                            Content="{Binding StrategyPage}" ContentTemplate="{Binding StrategyPage?.HeaderActionsTemplate}" />
             <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2"
                         IsVisible="{Binding IsFilePreview}">
               <Button x:Name="WorkspaceRefreshPreviewButton" Classes="subtle ws-header-button"

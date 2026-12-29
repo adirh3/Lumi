@@ -1,3 +1,4 @@
+using Lumi.Models;
 using Lumi.Services;
 using Lumi.Services.Storage;
 
@@ -17,7 +18,7 @@ internal static class TranscriptEstimates
         IReadOnlyList<ChatOutlineEntry> outline, long tailStartSeq, bool companion, IReadOnlySet<Guid> jobRows)
     {
         // Quiet runs join the preceding exchange unless they own their job's status row.
-        var quiet = JobRunVisibility.QuietMask(outline, static entry => entry.Role, static entry => entry.JobRun);
+        var quiet = ChatRunVisibility.QuietMask(outline, static entry => entry.Role, static entry => entry.Run);
         var starts = new List<int>();
         for (var i = 0; i < outline.Count; i++)
         {
@@ -35,8 +36,9 @@ internal static class TranscriptEstimates
             var start = s == 0 && outline[first].Role != "user" ? TranscriptHistory.ChatStartSeq : outline[first].Seq;
             var end = last < outline.Count ? outline[last].Seq : tailStartSeq;
             entries.Clear();
+            // An activity is represented by the same height as a folded row of work.
             for (var i = first; i < last; i++)
-                if (!quiet[i]) entries.Add(outline[i]);
+                if (!quiet[i] && outline[i].Run is not ChatActivity) entries.Add(outline[i]);
 
             var height = quiet[first] ? new TranscriptHeight(TranscriptLayoutMetrics.MinimumEstimatedTurnHeight)
                 : companion ? CompanionLayoutEstimate.ExchangeHeight(entries, s > 0 ? outline[starts[s - 1]].Timestamp : null)
@@ -108,7 +110,7 @@ internal static class TranscriptEstimates
                 ToolGroupItem group when group.HasExpandedContent => new(Work + Math.Min(420, group.ToolCalls.Count * Work)),
                 SingleToolItem { IsExpanded: true } => new(Work + 120),
                 TurnSummaryItem or ReasoningItem or SingleToolItem or ToolGroupItem or SubagentToolCallItem => new(Work),
-                TurnModelItem or TypingIndicatorItem => new(30),
+                TurnModelItem or TypingIndicatorItem or ChatActivityItem { IsExpanded: false } => new(30),
                 QuestionItem or ApprovalItem or InputRequestItem or PlanCardItem => new(168),
                 _ => new(TranscriptLayoutMetrics.MinimumEstimatedTurnHeight),
             };

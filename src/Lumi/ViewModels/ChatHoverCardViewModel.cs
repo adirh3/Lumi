@@ -244,7 +244,9 @@ public sealed partial class ChatHoverCardViewModel : ObservableObject
 
     private void ShowWorkingOn(ChatMessage? prompt)
     {
-        var text = ManagementText.PlainPreview(prompt?.Content, 200);
+        var text = prompt?.Activity is { } activity
+            ? ChatStrategies.Activity(activity.Kind)?.Describe(prompt, null) ?? Loc.Status_Thinking
+            : ManagementText.PlainPreview(prompt?.Content, 200);
         if (text.Length == 0)
             return;
         SectionLabel = Loc.Get("ChatHover_WorkingOn");

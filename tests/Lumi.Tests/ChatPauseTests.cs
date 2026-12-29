@@ -196,6 +196,7 @@ public sealed class ChatPauseTests
     }
 
     [Theory]
+    [InlineData(400)]
     [InlineData(600)]
     [InlineData(1000)]
     public async Task PauseControls_RenderAndResumeWithoutChangingTheDraft(double width)
@@ -232,6 +233,7 @@ public sealed class ChatPauseTests
                 Assert.False(toggle.IsVisible);
                 Assert.InRange(panel.Bounds.Width, 100, width);
                 Assert.InRange(panel.Bounds.Height, 40, 160);
+                Assert.InRange(InBar<TextBlock>(view, "ChatPauseStatusTitle").Bounds.Width, 60, width);
                 Assert.False(composer.IsBusy);
                 Assert.False(vm.IsTranscriptStreaming);
                 Assert.True(vm.IsBusy);

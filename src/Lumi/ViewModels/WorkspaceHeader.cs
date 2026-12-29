@@ -13,6 +13,10 @@ public sealed partial class WorkspaceHeader : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsFilePreview), nameof(IsApp), nameof(Icon))]
     private WorkspacePage _page = WorkspacePage.Overview;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStrategyPage))]
+    private ChatWorkspacePage? _strategyPage;
+
     [ObservableProperty] private string _title = "";
 
     [ObservableProperty]
@@ -41,6 +45,7 @@ public sealed partial class WorkspaceHeader : ObservableObject
     public bool IsOverview => Page == WorkspacePage.Overview;
     public bool IsFilePreview => Page == WorkspacePage.FilePreview;
     public bool IsApp => Page == WorkspacePage.App;
+    public bool HasStrategyPage => StrategyPage is not null;
     public bool HasSubtitle => !string.IsNullOrWhiteSpace(Subtitle);
     public Geometry Icon => WorkspaceIconMap.For(Page);
 }

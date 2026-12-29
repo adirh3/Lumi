@@ -145,7 +145,7 @@ internal sealed class RemoteMessageSource : IReadOnlyList<ChatMessage>
             var message = _tail[index - _storedCount];
             if (message.Role == "user")
             {
-                start = new ExchangeStart(index, message.Id, message.JobRun);
+                start = new ExchangeStart(index, message.Id, message.Run);
                 return true;
             }
         }

@@ -29,8 +29,10 @@ internal sealed class SideChatViewModel(
         // Capture before the storage read: the reply can finish while we await it, or a queued
         // send may already have put that same unfinished message in the transcript.
         var streaming = getStreamingReply(chat.Id);
+        if (streaming is not null && ChatRunVisibility.IsHidden(chat.Messages.FindLast(static m => m.Role == "user")?.Run, streaming))
+            streaming = null;
         var recent = await store.ReadRecentChatMessagesAsync(chat, 40, conversationOnly: !chat.IsCompanion,
-            cancellationToken: token);
+            cancellationToken: token, visibleOnly: true);
         token.ThrowIfCancellationRequested();
         if (streaming is not null && recent.All(message => message.Id != streaming.Id))
             recent = [.. recent, streaming];

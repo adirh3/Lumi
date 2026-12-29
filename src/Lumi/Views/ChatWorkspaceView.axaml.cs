@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using Lumi.Presence;
 using Lumi.Services;
 using Lumi.ViewModels;
@@ -54,6 +55,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     private ChatViewModel? _attachedChatViewModel;
     // Local dismissal survives rebinds without keeping evicted chat surfaces alive.
     private readonly ConditionalWeakTable<ChatViewModel, DesktopPreviewHostState> _desktopStates = new();
+    private readonly HashSet<Guid> _closedStrategyPages = [];
 
     // The decoupled ambient-glow layer: a single self-contained controller owns the visual and
     // observes already-public view-model state. No production view pushes to it.
@@ -61,6 +63,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
 
     public ChatWorkspaceView()
     {
+        OpenStrategyCommand = new RelayCommand(() => _workspace?.ShowStrategyPage());
         InitializeComponent();
         // Native pages (the browser, file previews) draw above the overlay layer, so they make way
         // while a full-screen image, chart or diagram viewer covers the window.
@@ -122,6 +125,8 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
     public Func<Guid, bool>? CanShowDesktopPanel { get; set; }
 
     public ChatView? ChatView => _chatView;
+
+    public IRelayCommand OpenStrategyCommand { get; }
 
     public WorkspacePage WorkspacePage => _workspace?.Page ?? WorkspacePage.Overview;
 
@@ -325,6 +330,7 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
             return;
         }
 
+        var previous = _workspace;
         DisposeWorkspace();
 
         if (_dataStore is null || chatViewModel is null)
@@ -351,7 +357,9 @@ public partial class ChatWorkspaceView : UserControl, IDisposable
             ensureChatVisible: () => EnsureChatVisible?.Invoke(),
             canShowBrowserPanel: chatId => CanShowBrowserPanel?.Invoke(chatId) != false,
             canShowDesktopPanel: chatId => CanShowDesktopPanel?.Invoke(chatId) != false,
-            desktopState: _desktopStates.GetValue(chatViewModel, static vm => new DesktopPreviewHostState(vm)));
+            desktopState: _desktopStates.GetValue(chatViewModel, static vm => new DesktopPreviewHostState(vm)),
+            closedStrategyPages: _closedStrategyPages,
+            previous: previous);
 
         if (_workspaceHeaderBar is not null)
             _workspaceHeaderBar.DataContext = _workspace.Header;

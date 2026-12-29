@@ -129,11 +129,12 @@ public partial class ChatViewModel
     /// A sub-chat's first message brings its parent chat in, so the model reads what the sub-chat continues,
     /// whoever sends it: a phone, a job or another chat's agent. (The composer offers it as a chip instead.)
     /// The parent comes first, also when the message names it itself, so other chats can't use up the room
-    /// referenced transcripts get before the parent's is read.
+    /// referenced transcripts get before the parent's is read. A strategy can supply its own initial context instead.
     /// </summary>
     private List<ChatReference>? WithParentOnFirstMessage(Chat chat, List<ChatReference>? references)
     {
-        if (_dataStore.FindChat(chat.ParentChatId) is not { } parent
+        if (ChatStrategies.Usage(_dataStore, chat)?.ReferenceParent == false
+            || _dataStore.FindChat(chat.ParentChatId) is not { } parent
             || chat.Messages.Count > 0
             || _dataStore.HasStoredMessages(chat.Id))
             return references;

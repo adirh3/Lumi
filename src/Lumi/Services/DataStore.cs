@@ -127,6 +127,7 @@ public partial class DataStore : IChatContentSearch
             DatabaseFile, legacyIndexChats, ChatsDir, BackupLegacyIndexOnce);
         _chatStore.ChatContentCommitted += OnChatContentCommitted;
         _data.Chats = storedChats;
+        LoadChatState();
         if (legacyIndexChats.Count > 0)
             Save();
         // One-time migration: previous Lumi versions auto-injected an "api-key" header for Azure

@@ -89,7 +89,7 @@ public static partial class ToolDisplayHelper
         "update_todo" or "manage_todo_list" => "✅",
         "sql" => "🗃",
         _ when IsSubagentTool(toolName) => "🤖",
-        _ => "⚙"
+        _ => ChatStrategies.Tool(toolName)?.Glyph ?? "⚙"
     };
 
     /// <summary>
@@ -126,7 +126,7 @@ public static partial class ToolDisplayHelper
         "sql" => TranscriptIcons.Data,
         "ask_question" or "ask_input" => TranscriptIcons.Question,
         _ when IsSubagentTool(toolName) => TranscriptIcons.Agent,
-        _ => TranscriptIcons.Tool
+        _ => ChatStrategies.Tool(toolName)?.Icon ?? TranscriptIcons.Tool
     };
 
     public static bool IsFileEditTool(string toolName)
@@ -290,6 +290,8 @@ public static partial class ToolDisplayHelper
                     : Loc.Tool_UpdatingCurrentChat;
                 return (label, string.IsNullOrWhiteSpace(info) ? null : info);
             }
+            case var _ when ChatStrategies.Tool(toolName) is { } info:
+                return (info.Label(), info.Detail?.Invoke(argsJson));
             case "manage_chats":
             {
                 var action = ExtractJsonField(argsJson, "action");

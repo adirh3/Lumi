@@ -382,7 +382,7 @@ public sealed class TranscriptDocumentTests(ITestOutputHelper output)
             new(4, Guid.NewGuid(), "assistant", time, 10),
             new(5, Guid.NewGuid(), "user", time, 6, TextStart: "Hello!"),
             new(9, Guid.NewGuid(), "assistant", time, 8),
-            new(10, Guid.NewGuid(), "user", time, 2000, JobRun: new JobRunRecord { Outcome = JobRunOutcomes.Quiet }),
+            new(10, Guid.NewGuid(), "user", time, 2000, Run: new JobRunRecord { Outcome = JobRunOutcomes.Quiet }),
             new(11, Guid.NewGuid(), "assistant", time, 4000),
             new(12, Guid.NewGuid(), "user", time, 900, TextStart: "Hi"),
         ];
