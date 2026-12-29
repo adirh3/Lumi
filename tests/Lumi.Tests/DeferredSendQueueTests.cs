@@ -6684,6 +6684,8 @@ public sealed partial class DeferredSendQueueTests
             host.MarkRuntimeBusy();
             rpc.Emit(new AssistantTurnStartEvent { Data = new AssistantTurnStartData { TurnId = "running" } });
             Dispatcher.UIThread.RunJobs();
+            // The running reply answers another chat, until the user's own words take part in it.
+            host.Runtime.BeginReply(new ChatMessage { Role = "user", ReplyToSender = true });
             await host.SendCoreAsync("actually, use tea");
             var steer = Assert.Single(host.ViewModel.Messages);
             // The steer already started a turn, so Copilot can only take it back by interrupting that turn, and
@@ -6712,6 +6714,8 @@ public sealed partial class DeferredSendQueueTests
             Assert.Equal(!removed, host.Chat.Messages.Contains(steer.Message));
             if (!removed)
                 Assert.Equal(MessageSteerState.Steered, steer.SteerState);
+            // A steer the reply read takes the user into its audience, as any read steer does; one taken back unread doesn't.
+            Assert.Equal(removed, host.Runtime.ReplyToSenderOnly);
             // The user's stop, not a broken session: the session stays and the status says Stopped.
             Assert.Equal(Loc.Status_Stopped, host.Runtime.StatusText);
             Assert.Same(rpc.Agent, host.CachedSession);
