@@ -2708,6 +2708,26 @@
             <TextBlock Text="{loc:Str Settings_Byok_IsEnabled}" VerticalAlignment="Center" />
           </StackPanel>
 
+          <StackPanel Spacing="4">
+            <TextBlock Text="{loc:Str Settings_Byok_SupportsVision}" FontSize="{DynamicResource Font.SizeCaption}"
+                       Foreground="{DynamicResource Brush.TextSecondary}" />
+            <ComboBox x:Name="ByokSupportsVisionPicker"
+                      ItemsSource="{Binding ByokVisionModeOptions}"
+                      SelectedItem="{Binding SelectedByokVisionModeOption, Mode=TwoWay}"
+                      HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="{loc:Str Settings_Byok_SupportsVision}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ByokVisionModeOption">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="{loc:Str Settings_Byok_SupportsVisionHint}"
+                       FontSize="{DynamicResource Font.SizeCaption}"
+                       Foreground="{DynamicResource Brush.TextTertiary}"
+                       TextWrapping="Wrap" />
+          </StackPanel>
+
           <StackPanel Spacing="8">
             <TextBlock Text="{loc:Str Settings_Byok_ReasoningSection}" FontWeight="SemiBold"
                        Foreground="{DynamicResource Brush.TextSecondary}" />

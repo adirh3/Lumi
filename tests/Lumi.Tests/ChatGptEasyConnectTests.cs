@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -297,6 +298,82 @@ public sealed class ChatGptEasyConnectTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task Vision_FollowsTheCatalogUntilThePersonChooses_ThroughRefreshSaveAndReopen()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var endpoint = ChatGptConnectionTests.ChatGptEndpoint("vision-follows-catalog");
+            var data = new AppData { Settings = new UserSettings { ByokEndpoints = [endpoint] } };
+            var keys = new FakeSecureKeyStore();
+            await keys.SetAsync(SecureKeyStoreFactory.EndpointKey(endpoint.Id), "refresh-0");
+            using var fake = new FakeChatGpt();
+            using var authHttp = new HttpClient(fake);
+            using var auth = new ChatGptAuthService(authHttp);
+            await using var bridge = new ChatGptPlanBridge(auth, new NoUpstream(), null, null);
+            bridge.Register(endpoint, keys);
+            var savedCount = 0;
+            using var vm = new EasyConnectViewModel(new DataStore(data), TestCopilot.Shared, keys,
+                () => savedCount++, openUrl: _ => { }, chatGpt: auth, bridge: bridge);
+
+            async Task RefreshAsync(bool firstReadsImages, bool secondReadsImages)
+            {
+                static string Model(string id, bool readsImages) =>
+                    $$"""{"slug":"{{id}}","display_name":"{{id}}","visibility":"list","context_window":500000,"input_modalities":["text"{{(readsImages ? ",\"image\"" : "")}}]}""";
+                fake.ModelsJson = $$"""{"models":[{{Model("first", firstReadsImages)}},{{Model("second", secondReadsImages)}}]}""";
+                Assert.Single(vm.Connections).ManageCommand.Execute(null);
+                await vm.DiscoverCommand.ExecuteAsync(null);
+                Assert.False(vm.HasError, vm.Error);
+            }
+            async Task SaveAccountAsync()
+            {
+                vm.SkipModelCheck = true;
+                await vm.SaveConnectionCommand.ExecuteAsync(null);
+                Assert.False(vm.HasError, vm.Error);
+                vm.DoneCommand.Execute(null);
+            }
+            static (bool? First, bool? Second) Vision(AppData source)
+            {
+                var models = ByokConfigHelper.GetValidModels(source.Settings);
+                return (models.Single(model => model.ModelId == "first").SupportsVision,
+                    models.Single(model => model.ModelId == "second").SupportsVision);
+            }
+            static AppData Reopen(AppData source) => JsonSerializer.Deserialize(
+                JsonSerializer.Serialize(AppDataSnapshotFactory.CreateIndexSnapshot(source), AppDataJsonContext.Default.AppData),
+                AppDataJsonContext.Default.AppData)!;
+
+            // Newly added models start from the catalog, and keep following it on every later refresh and account save.
+            await RefreshAsync(firstReadsImages: true, secondReadsImages: false);
+            foreach (var choice in vm.Models)
+                choice.IsSelected = true;
+            await SaveAccountAsync();
+            Assert.Equal((true, false), Vision(data));
+
+            await RefreshAsync(firstReadsImages: false, secondReadsImages: true);
+            Assert.Equal((false, true), Vision(data));
+            var savedAfterChange = savedCount;
+            await RefreshAsync(firstReadsImages: false, secondReadsImages: true);
+            Assert.Equal(savedAfterChange, savedCount);
+            Assert.Equal((false, true), Vision(Reopen(data)));
+
+            // An explicit choice wins over whatever the catalog says next.
+            var first = data.Settings.ByokModels.Single(model => model.ModelId == "first");
+            var second = data.Settings.ByokModels.Single(model => model.ModelId == "second");
+            first.SupportsVisionOverride = false;
+            second.SupportsVisionOverride = true;
+            await RefreshAsync(firstReadsImages: true, secondReadsImages: false);
+            Assert.Equal((false, true), Vision(data));
+            await SaveAccountAsync();
+            Assert.Equal((false, true), Vision(Reopen(data)));
+
+            // Back on the default, both models use the catalog's latest answer.
+            first.SupportsVisionOverride = null;
+            second.SupportsVisionOverride = null;
+            Assert.Equal((true, false), Vision(Reopen(data)));
+        }, CancellationToken.None);
+    }
     private sealed class NoUpstream : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

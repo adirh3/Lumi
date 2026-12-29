@@ -930,6 +930,36 @@ public sealed class ByokConfigHelperTests
         Assert.Null(capabilities);
     }
 
+    [Theory]
+    [InlineData(false, null, null, null)] // Nothing is known, so the runtime decides.
+    [InlineData(false, null, true, true)]
+    [InlineData(false, null, false, false)]
+    [InlineData(true, null, null, true)]
+    [InlineData(true, null, false, false)]
+    [InlineData(true, false, null, false)]
+    [InlineData(true, false, true, true)]
+    [InlineData(true, true, false, false)]
+    public async Task BuildSessionCatalog_TellsTheRuntimeTheVisionAnswer(bool chatGpt, bool? reported, bool? choice, bool? sent)
+    {
+        var endpoint = chatGpt ? ChatGptConnectionTests.ChatGptEndpoint("e1") : MakeValidEndpoint("e1");
+        var settings = new UserSettings
+        {
+            ByokEndpoints = [endpoint],
+            ByokModels =
+            [
+                new()
+                {
+                    Id = "m1", EndpointId = endpoint.Id, ModelId = "gpt-4o", DisplayName = "GPT-4o",
+                    SupportsVision = reported, SupportsVisionOverride = choice
+                }
+            ],
+        };
+
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, new FakeSecureKeyStore());
+
+        Assert.Equal(sent, Assert.Single(catalog.Models).Capabilities?.Supports?.Vision);
+    }
+
     [Fact]
     public void BuildModelCapabilitiesOverride_UsesReasoningAndSelectedTotalContextLimit()
     {

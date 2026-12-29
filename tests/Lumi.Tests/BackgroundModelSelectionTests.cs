@@ -249,6 +249,8 @@ public class BackgroundModelSelectionTests
             Limits = new() { MaxContextWindowTokens = 128_000 }
         });
         Assert.NotEqual(withProvider, CopilotService.GetLightweightSessionModelSignature(config));
+        SessionConfigBuilder.ApplyProviderRouting(config, "gpt-6-luna", provider, null, new() { Supports = new() { Vision = false } });
+        Assert.NotEqual(withProvider, CopilotService.GetLightweightSessionModelSignature(config));
 
         var withCapabilities = CopilotService.GetLightweightSessionModelSignature(config);
         config.Tools.ProgrammaticToolCalling = new ProgrammaticToolCallingConfig { Enabled = true };

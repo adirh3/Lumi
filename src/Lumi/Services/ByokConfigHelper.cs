@@ -839,6 +839,7 @@ public static class ByokConfigHelper
             IsEnabled = model.IsEnabled,
             SupportsReasoningEffort = model.SupportsReasoningEffort,
             SupportsVision = model.SupportsVision,
+            SupportsVisionOverride = model.SupportsVisionOverride,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,
@@ -852,11 +853,14 @@ public static class ByokConfigHelper
     internal static ByokModel WithProviderModelDefaults(ByokModel model, ByokEndpoint? endpoint)
     {
         var effective = WithFoundryModelDefaults(model, endpoint);
-        // Saved ChatGPT plan models from before input_modalities discovery still accept images.
-        if (IsChatGptEndpoint(endpoint) && effective.SupportsVision is null)
+        // The user's choice wins over the catalog's answer. Saved ChatGPT plan models from before
+        // input_modalities discovery still accept images.
+        var supportsVision = effective.SupportsVisionOverride ?? effective.SupportsVision
+            ?? (IsChatGptEndpoint(endpoint) ? true : null);
+        if (effective.SupportsVision != supportsVision)
         {
             effective = CloneModel(effective);
-            effective.SupportsVision = true;
+            effective.SupportsVision = supportsVision;
         }
         return effective;
     }
@@ -912,11 +916,12 @@ public static class ByokConfigHelper
                 StringComparison.OrdinalIgnoreCase)
             ? normalized.LongContextWindowTokens
             : normalized.DefaultContextWindowTokens;
-        var supports = normalized.SupportsReasoningEffort || normalized.SupportsVision == true
+        // Vision's false is sent too: when it is left out, the runtime decides from its own list of models.
+        var supports = normalized.SupportsReasoningEffort || normalized.SupportsVision is not null
             ? new Microsoft.Copilot.Rpc.ModelCapabilitiesOverrideSupports
             {
                 ReasoningEffort = normalized.SupportsReasoningEffort ? true : null,
-                Vision = normalized.SupportsVision == true ? true : null
+                Vision = normalized.SupportsVision
             }
             : null;
         var limits = maxContextWindowTokens is > 0
@@ -1017,7 +1022,7 @@ public static class ByokConfigHelper
             $"context={model?.MaxContextWindowTokens?.ToString() ?? ""}",
             $"cap-context={model?.Capabilities?.Limits?.MaxContextWindowTokens?.ToString() ?? ""}",
             $"cap-output={model?.Capabilities?.Limits?.MaxOutputTokens?.ToString() ?? ""}",
-            $"vision={model?.Capabilities?.Supports?.Vision == true}",
+            $"vision={model?.Capabilities?.Supports?.Vision}",
             $"reasoning={model?.Capabilities?.Supports?.ReasoningEffort == true}");
         return signature;
     }

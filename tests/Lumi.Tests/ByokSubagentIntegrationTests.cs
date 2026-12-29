@@ -105,11 +105,98 @@ public sealed class ByokSubagentIntegrationTests
         }
     }
 
+    [SkippableTheory, Trait("Category", "Integration")]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task SubagentFollowsItsOwnModelsVisionChoice_InANewChatAndAReopenedOne(bool chatVision, bool subagentVision)
+    {
+        Skip.If(Environment.GetEnvironmentVariable("LUMI_INTEGRATION_TESTS") != "1",
+            "Set LUMI_INTEGRATION_TESTS=1 to run the isolated native runtime test.");
+        var root = Directory.CreateDirectory(
+            Path.Combine(TestProfile.Root, $"byok-subagent-vision-{subagentVision}")).FullName;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var ct = timeout.Token;
+        var picture = Path.Combine(root, "dot.png");
+        await File.WriteAllBytesAsync(picture, Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQMcAAAAASUVORK5CYII="), ct);
+        var inference = new DelegatingInference { PictureForChild = picture };
+        var runtime = RuntimeConnection.ForSpawnedStdio(TestCopilot.BundledRuntimePath);
+        runtime.BaseDirectory = Path.Combine(root, "copilot");
+        runtime.WorkingDirectory = root;
+        await using var client = new CopilotClient(new CopilotClientOptions
+        {
+            Mode = CopilotClientMode.Empty,
+            Runtime = runtime,
+            GitHub = new ClientGitHubOptions { UseLoggedInUser = false },
+            Models = new ClientModelOptions { RequestHandler = inference },
+            Observability = new ClientObservabilityOptions { LogLevel = CopilotLogLevel.Error }
+        });
+        await client.StartAsync(ct);
+
+        var endpoint = new ByokEndpoint
+        {
+            Id = "foundry", Name = "Synthetic Foundry endpoint", ProviderType = "openai", WireApi = "responses",
+            BaseUrl = "https://byok-subagents.test/v1", ApiKeyMode = ByokApiKeyMode.Stored,
+            ApiKey = "synthetic-byok-key"
+        };
+        var chatModel = new ByokModel
+        {
+            Id = "chat-entry", EndpointId = endpoint.Id, ModelId = "chat-deployment", DisplayName = "Chat",
+            SupportsVisionOverride = chatVision, DefaultContextWindowTokens = 200_000
+        };
+        var subagentModel = new ByokModel
+        {
+            Id = "sub-entry", EndpointId = endpoint.Id, ModelId = "sub-deployment", DisplayName = "Sub",
+            SupportsVisionOverride = subagentVision, DefaultContextWindowTokens = 200_000
+        };
+        var settings = new UserSettings { ByokEndpoints = [endpoint], ByokModels = [chatModel, subagentModel] };
+        var route = ByokConfigHelper.ResolveSessionModelRoute(settings, ByokConfigHelper.BuildModelToken(chatModel));
+        var catalog = await ByokConfigHelper.BuildSessionCatalogAsync(settings, activeModelToken: route.SelectionToken, ct: ct);
+        var hooks = ChatViewModel.BuildSessionHooks(catalog.RegisteredModels);
+
+        var create = SessionConfigBuilder.Build(
+            null, route.SessionModelId, root, null, [], [], [], null, null, null, hooks,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: true);
+        create.Tools.AvailableTools = ["task", "view"];
+        string id;
+        await using (var session = await client.CreateSessionAsync(create, ct))
+        {
+            id = session.SessionId;
+            await VerifySubagent(session);
+        }
+
+        var resume = SessionConfigBuilder.BuildForResume(
+            null, route.SessionModelId, root, null, [], [], [], null, null, null, hooks,
+            enableCapabilityDiscovery: false, byokCatalog: catalog, disableGitHubCapi: true);
+        resume.Tools.AvailableTools = ["task", "view"];
+        await using (var resumed = await client.ResumeSessionAsync(id, resume, ct))
+        {
+            // A chat sets its model again whenever it's reopened.
+            await resumed.SetModelAsync(route.SessionModelId!, SessionConfigBuilder.CreateSetModelOptions(
+                route.SelectionToken, null, null,
+                ByokConfigHelper.BuildModelCapabilitiesOverride(route.ByokModel, null), route.ByokModel), ct);
+            await VerifySubagent(resumed);
+        }
+
+        async Task VerifySubagent(CopilotSession session)
+        {
+            inference.Begin(subagentModel.DisplayName);
+            await session.SendAndWaitAsync(new MessageOptions { Prompt = "Delegate this fixture." },
+                TimeSpan.FromSeconds(30), ct);
+            var afterOpening = Assert.Single(inference.Requests, request => request.IsChild && request.ToolResults.Length > 0);
+            Assert.Equal("sub-deployment", afterOpening.Model);
+            Assert.Equal(subagentVision, afterOpening.HasPicture);
+        }
+    }
+
     private sealed class DelegatingInference : CopilotRequestHandler
     {
         private int _rootRequests;
         private string _requestedModel = "";
-        public ConcurrentQueue<(bool IsChild, string? Model, string[] ToolResults)> Requests { get; } = new();
+        public ConcurrentQueue<(bool IsChild, string? Model, string[] ToolResults, bool HasPicture)> Requests { get; } = new();
+
+        /// <summary>A picture the sub-agent opens before it answers.</summary>
+        public string? PictureForChild { get; init; }
 
         public void Begin(string requestedModel)
         {
@@ -125,22 +212,28 @@ public sealed class ByokSubagentIntegrationTests
             using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(context.CancellationToken));
             var model = body.RootElement.GetProperty("model").GetString();
             var isChild = !string.IsNullOrEmpty(context.ParentAgentId);
-            Requests.Enqueue((isChild, model, body.RootElement.GetProperty("input").EnumerateArray()
+            var input = body.RootElement.GetProperty("input");
+            var toolResults = input.EnumerateArray()
                 .Where(item => item.TryGetProperty("type", out var type) && type.GetString() == "function_call_output")
-                .Select(item => item.GetRawText()).ToArray()));
+                .Select(item => item.GetRawText()).ToArray();
+            Requests.Enqueue((isChild, model, toolResults, input.GetRawText().Contains("input_image")));
             var delegateTask = !isChild && Interlocked.Increment(ref _rootRequests) == 1;
+            var openPicture = isChild && PictureForChild is not null && toolResults.Length == 0;
+            var callsTool = delegateTask || openPicture;
             var id = Guid.NewGuid().ToString("N");
             var text = isChild ? "CHILD_COMPLETE" : "DELEGATION_COMPLETE";
-            var item = delegateTask
+            var item = callsTool
                 ? new JsonObject
                 {
                     ["type"] = "function_call", ["id"] = "fc_" + id, ["call_id"] = "call_" + id,
-                    ["name"] = "task", ["status"] = "completed",
-                    ["arguments"] = JsonSerializer.Serialize(new
-                    {
-                        agent_type = "general-purpose", name = "Routing probe", description = "Check model routing",
-                        prompt = "Return the synthetic child marker.", mode = "sync", model = _requestedModel
-                    })
+                    ["name"] = openPicture ? "view" : "task", ["status"] = "completed",
+                    ["arguments"] = openPicture
+                        ? JsonSerializer.Serialize(new { path = PictureForChild })
+                        : JsonSerializer.Serialize(new
+                        {
+                            agent_type = "general-purpose", name = "Routing probe", description = "Check model routing",
+                            prompt = "Return the synthetic child marker.", mode = "sync", model = _requestedModel
+                        })
                 }
                 : new JsonObject
                 {
@@ -162,7 +255,7 @@ public sealed class ByokSubagentIntegrationTests
             };
             Add("response.created", new JsonObject { ["response"] = Response("in_progress") });
             Add("response.output_item.added", new JsonObject { ["output_index"] = 0, ["item"] = item.DeepClone() });
-            if (!delegateTask)
+            if (!callsTool)
                 Add("response.output_text.delta", new JsonObject
                 {
                     ["output_index"] = 0, ["item_id"] = "msg_" + id, ["content_index"] = 0, ["delta"] = text
