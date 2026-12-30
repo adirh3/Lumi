@@ -1,0 +1,12 @@
+<Grid xmlns="https://github.com/avaloniaui"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:lc="using:Lumi.Views.Controls"
+      xmlns:models="using:Lumi.Models"
+      x:Class="Lumi.Views.Controls.ChatGroupHeading"
+      ColumnDefinitions="*,Auto"
+      Margin="{DynamicResource Margin.ChatGroup}">
+  <TextBlock Classes="chat-group" Text="{Binding $parent[lc:ChatGroupHeading].Text}" />
+  <lc:ChatStateMark Grid.Column="1"
+                    State="{Binding $parent[lc:ChatGroupHeading].State, TargetNullValue={x:Static models:ChatListState.Idle}}"
+                    ShowsIdle="{Binding $parent[lc:ChatGroupHeading].State, Converter={x:Static ObjectConverters.IsNotNull}}" />
+</Grid>

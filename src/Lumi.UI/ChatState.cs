@@ -55,6 +55,10 @@ public interface IChatGroup
 {
     string Label { get; }
     bool HasHeading { get; }
+
+    /// <summary>The state its chats are in, where the list is grouped by state: the heading ends with that mark. Null otherwise.</summary>
+    ChatListState? State { get; }
+
     IEnumerable Chats { get; }
 }
 
@@ -77,6 +81,19 @@ public static class ChatStates
     public static ChatListState OfFolded(IEnumerable<ChatListState> subChats) =>
         subChats.Where(static state => state is not (ChatListState.Paused or ChatListState.Background))
             .DefaultIfEmpty(ChatListState.Idle).Max();
+
+    /// <summary>
+    /// The one state that stands for the chats a status filter keeps. Those that need the user are more often waiting than
+    /// blocked, so their mark is steady. Null when the chats are not grouped by status.
+    /// </summary>
+    public static ChatListState? OfGroup(ChatFilterKind? status) => status switch
+    {
+        ChatFilterKind.NeedsYou => ChatListState.ReplyNeedsInput,
+        ChatFilterKind.Working => ChatListState.Working,
+        ChatFilterKind.Unread => ChatListState.Unread,
+        ChatFilterKind.Read => ChatListState.Idle,
+        _ => null,
+    };
 
     /// <summary>The chat waits on the user, so its mark is orange.</summary>
     public static bool WaitsOnUser(this ChatListState state) => state is ChatListState.NeedsYouNow or ChatListState.ReplyNeedsInput;

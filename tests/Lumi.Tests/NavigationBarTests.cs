@@ -460,6 +460,88 @@ public sealed class NavigationBarTests
     }
 
     [Fact]
+    public async Task GroupByStatus_ShowsSemanticStatusDotsInSidebarAndShelfPreview()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var work = new Project { Name = "Work" };
+            var pinned = new Chat { Title = "Pinned chat", ProjectId = work.Id, IsPinned = true };
+            var needsYou = new Chat { Title = "Waiting chat", ProjectId = work.Id, IsAwaitingApproval = true };
+            var working = new Chat { Title = "Working chat", ProjectId = work.Id, IsRunning = true };
+            var unread = new Chat { Title = "Unread chat", ProjectId = work.Id, HasUnreadMessages = true };
+            var read = new Chat { Title = "Read chat", ProjectId = work.Id };
+            var secondRead = new Chat { Title = "Second read chat", ProjectId = work.Id, UpdatedAt = read.UpdatedAt.AddMinutes(-5) };
+            var data = new AppData
+            {
+                Projects = [work],
+                Chats = [pinned, needsYou, working, unread, read, secondRead],
+                Settings = new UserSettings { ShowAnimations = false }
+            };
+            using var vm = CreateMainViewModel(data);
+            vm.IsAgentDebugMapDismissed = true;
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                async Task Settle()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                }
+
+                await Settle();
+                var host = window.FindControl<ItemsControl>("ChatGroupsHost")!;
+                ChatGroupHeading[] Headings() => host.GetVisualDescendants().OfType<ChatGroupHeading>().ToArray();
+                static ChatStateMark Mark(ChatGroupHeading heading) => heading.GetVisualDescendants().OfType<ChatStateMark>().Single();
+                double Left(Visual visual) => visual.TranslatePoint(default, host)!.Value.X;
+
+                // Date mode keeps every group heading free of a dot.
+                Assert.All(vm.ChatGroups, g => Assert.Null(g.Status));
+                Assert.NotEmpty(Headings());
+                Assert.All(Headings(), heading => Assert.False(Mark(heading).IsVisible));
+
+                vm.ChatListGroupByStatus = true;
+                await Settle();
+
+                Assert.Equal(
+                    new ChatFilterStatus?[] { null, ChatFilterStatus.NeedsYou, ChatFilterStatus.Working, ChatFilterStatus.Unread, ChatFilterStatus.Read },
+                    vm.ChatGroups.Select(g => g.Status));
+
+                // Pinned has no status dot; each status heading ends with that status's own.
+                var headings = Headings();
+                Assert.Equal(5, headings.Length);
+                Assert.False(Mark(headings[0]).IsVisible);
+                var dots = headings.Skip(1).Select(heading => Assert.Single(Mark(heading).Children)).ToArray();
+                Assert.Equal(["ReplyNeedsInputIndicator", "BusyIndicator", "UnreadIndicator", "IdleIndicator"],
+                    dots.Select(dot => dot.Name));
+                Assert.All(dots, dot => Assert.True(dot.IsEffectivelyVisible));
+                Assert.Equal([false, true, false, false], dots.Select(LifecycleOpacityPulse.GetIsActive));
+
+                // Headings start where titles do, and a status heading's dot closes it in the rows' state column.
+                var row = host.GetVisualDescendants().OfType<ListBoxItem>().Single(item => ReferenceEquals(item.DataContext, working));
+                var rowTitle = row.GetVisualDescendants().OfType<TextBlock>().Single(text => text.Name == "ChatTitleText");
+                var rowDot = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "BusyIndicator");
+                Assert.All(headings.Skip(1), heading => Assert.Equal(Left(rowTitle),
+                    Left(heading.GetVisualDescendants().OfType<TextBlock>().Single()), 1));
+                Assert.All(dots, dot => Assert.Equal(Left(rowDot), Left(dot), 1));
+
+                // The shelf's preview has a heading, and its dot, on the first row of each status group only.
+                Assert.Equal(
+                    new ChatListState?[] { null, ChatListState.ReplyNeedsInput, ChatListState.Working, ChatListState.Unread, ChatListState.Idle, null },
+                    vm.PreviewProjectChats(work.Id, default, 20).Select(preview => preview.HeadingState));
+            }
+            finally
+            {
+                window.Close();
+                Loc.Load("en");
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ProjectShelf_ZoomedSmallWindowKeepsProjectsAndStatusReachable()
     {
         using var session = HeadlessTestSession.Start();

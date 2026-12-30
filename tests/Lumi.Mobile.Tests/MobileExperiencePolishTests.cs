@@ -765,6 +765,47 @@ public sealed class MobileExperiencePolishTests(Xunit.Abstractions.ITestOutputHe
             Assert.Equal(reply.ChatId, shell.Chat.ChatId);
         });
 
+    /// <summary>The unread chats the inbox leaves out are a tap away in the list. A PC that can't filter it only counts them.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TheInboxesMoreUnreadLineNarrowsTheListToUnread(bool canFilter) =>
+        RunUiAsync(320, async (shell, view, window) =>
+        {
+            await using var desktop = new FakeLumiDesktop();
+            if (canFilter)
+                desktop.Capabilities.Add(RemoteProtocol.Capabilities.ChatFiltersV1);
+            desktop.Start();
+            await PairAsync(shell, desktop);
+            shell.IsNavigationOpen = true;
+            var open = shell.Chat.ChatId;
+            shell.ChatList.ApplyLive(new RemoteChatPage
+            {
+                IsPatch = true, Inbox = new(0, 3, [new RemoteLaunchpadChat { ChatId = Guid.NewGuid(), Title = "Travel", Meta = "Trip" }])
+            });
+            await Task.Delay(280);
+            PumpFrame(window);
+            TouchTap(window, HitPoint(window, Required<Button>(view, "DrawerInboxButton"), null));
+            PumpFrame(window);
+            await Task.Delay(StrataBottomSheet.OpenDuration + TimeSpan.FromMilliseconds(40));
+            PumpFrame(window);
+
+            var sheet = Required<StrataBottomSheet>(view, "LaunchpadNeedsYouSheet");
+            Assert.Single(sheet.GetVisualDescendants().OfType<TextBlock>(), text => text.IsEffectivelyVisible && text.Text == "2 more unread");
+            var more = Required<Button>(sheet, "UnreadOverflowButton");
+            Assert.Equal(canFilter, more.IsEffectivelyVisible);
+            if (!canFilter)
+                return;
+
+            Assert.True(more.Bounds.Width >= 48 && more.Bounds.Height >= 48);
+            TouchTap(window, HitPoint(window, more, null));
+            Assert.False(shell.IsNeedsYouSheetOpen);
+            Assert.True(shell.IsNavigationOpen);
+            Assert.Equal("Unread", shell.ChatScopeDescription);
+            Assert.True(shell.ChatList.HasChatFilters);
+            Assert.Equal(open, shell.Chat.ChatId);
+        });
+
     [Fact]
     public Task DrawerActivityActionsAreTouchReachableAndSendExplicitPauseIntent() =>
         RunUiAsync(320, async (shell, view, window) =>

@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Lumi.Remote.Protocol;
+using Lumi.UI;
 using Strings = Lumi.Mobile.Localization.ChatSessionStrings;
 
 namespace Lumi.Mobile.ViewModels;
@@ -211,6 +212,7 @@ public sealed partial class MobileShellViewModel
         _chatFilter = SupportsChatFilters ? _chatFilter with { GroupByStatus = _settings.ChatListGroupByStatus } : default;
         ChatList.SetScope(ActiveProjectId, _chatFilter, reload: false);
         OnPropertyChanged(nameof(SupportsChatFilters));
+        OnPropertyChanged(nameof(IChatInbox.ShowAllUnreadChatsCommand));
         OnPropertyChanged(nameof(FilterSheetTitle));
         NotifyProjectSwitcherChanged();
     }

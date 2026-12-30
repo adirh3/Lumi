@@ -158,6 +158,13 @@ public sealed class ChatListStateTests
                 mark.State = ChatListState.Idle;
                 Assert.Empty(mark.Children);
                 Assert.False(mark.IsVisible);
+
+                // The heading over the read chats names that state, so there it has a mark.
+                mark.ShowsIdle = true;
+                window.UpdateLayout();
+                var idle = Assert.IsType<Border>(Assert.Single(mark.Children));
+                Assert.Equal(("IdleIndicator", true, false),
+                    (idle.Name, idle.IsEffectivelyVisible, LifecycleOpacityPulse.GetIsActive(idle)));
             }
             finally { window.Close(); }
             return Task.CompletedTask;

@@ -149,7 +149,6 @@
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
   <Style Selector="TextBlock.chat-group">
-    <Setter Property="Margin" Value="{DynamicResource Margin.ChatGroup}" />
     <Setter Property="FontSize" Value="{DynamicResource Font.SizeChatGroup}" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Foreground" Value="{DynamicResource Brush.TextSecondary}" />

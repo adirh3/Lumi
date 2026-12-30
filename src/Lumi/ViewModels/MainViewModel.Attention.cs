@@ -24,6 +24,7 @@ public partial class MainViewModel : IChatInbox
     public string NotificationTooltipText => HasChatActivity ? $"{ChatActivitySummary}\n{InboxTooltip}" : InboxTooltip;
     IEnumerable IChatInbox.NotificationChats => NotificationChats;
     ICommand IChatInbox.OpenUnreadChatCommand => OpenUnreadChatCommand;
+    ICommand? IChatInbox.ShowAllUnreadChatsCommand => ShowAllUnreadChatsCommand;
     ICommand IChatInbox.MarkAllChatsReadCommand => MarkAllChatsReadCommand;
     ICommand IChatInbox.PauseAllChatsCommand => PauseAllChatsCommand;
     ICommand IChatInbox.ResumeAllChatsCommand => ResumeAllChatsCommand;

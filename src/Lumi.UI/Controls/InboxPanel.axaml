@@ -79,9 +79,19 @@
       </ItemsControl.ItemTemplate>
     </ItemsControl>
   </ScrollViewer>
-  <TextBlock Grid.Row="2" Text="{Binding UnreadOverflowText}" IsVisible="{Binding HasUnreadOverflow}"
-             FontSize="{DynamicResource Font.SizeCardDetail}" HorizontalAlignment="Center" Margin="0,5,0,1"
-             Foreground="{DynamicResource Brush.TextSecondary}" />
+  <Panel Grid.Row="2" IsVisible="{Binding HasUnreadOverflow}">
+    <TextBlock Text="{Binding UnreadOverflowText}"
+               IsVisible="{Binding ShowAllUnreadChatsCommand, Converter={x:Static ObjectConverters.IsNull}}"
+               FontSize="{DynamicResource Font.SizeCardDetail}" HorizontalAlignment="Center" Margin="0,5,0,1"
+               Foreground="{DynamicResource Brush.TextSecondary}" />
+    <Button x:Name="UnreadOverflowButton" Classes="subtle" Command="{Binding ShowAllUnreadChatsCommand}"
+            IsVisible="{Binding ShowAllUnreadChatsCommand, Converter={x:Static ObjectConverters.IsNotNull}}"
+            HorizontalAlignment="Center" Padding="10,4" MinHeight="{DynamicResource Size.InboxAction}" MinWidth="0"
+            BorderThickness="0" CornerRadius="8" Margin="0,4,0,0" AutomationProperties.Name="{Binding UnreadOverflowText}">
+      <TextBlock Text="{Binding UnreadOverflowText}" FontSize="{DynamicResource Font.SizeCardDetail}"
+                 Foreground="{DynamicResource Brush.TextSecondary}" />
+    </Button>
+  </Panel>
   <!-- Keep the bulk action after the conversations in keyboard order. -->
   <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="{DynamicResource Margin.InboxHeader}">
     <Grid Classes="header-card-heading" MinHeight="30">
