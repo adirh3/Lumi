@@ -1136,7 +1136,12 @@ public sealed class RemoteEndToEndTests
     public Task HubSwitchRestoresDraftOnEachComputerWithoutFollowingTheHostWindow() => RunAsync(async viewer =>
     {
         var sharedId = Guid.NewGuid();
-        await using var first = CreateRig(data => data.Chats.Add(new Chat { Id = sharedId, Title = "First" }), null);
+        var firstChat = new Chat
+        {
+            Id = sharedId, Title = "First", MessageCount = 1,
+            Messages = [new() { Role = "assistant", Content = "As you left it" }]
+        };
+        await using var first = CreateRig(data => data.Chats.Add(firstChat), null);
         await using var second = CreateRig(data => data.Chats.Add(new Chat { Id = sharedId, Title = "Second" }), null);
         var hub = viewer.Main.Hub;
         viewer.Main.ChatVM.PromptText = "Local draft";
@@ -1164,10 +1169,18 @@ public sealed class RemoteEndToEndTests
         Assert.False(firstShell.Client.IsEventStreamActive);
         secondShell.Chat.PromptText = "Only for the second PC";
 
+        firstChat.Messages[0].Content = "While you were away";
         hub.Open();
         var row = Assert.Single(hub.Rows, r => r.Computer.BaseUrl == first.BaseUrl);
+        hub.SessionChanged += CheckReturn;
         await hub.ChooseCommand.ExecuteAsync(row);
-        await WaitAsync(() => hub.Session?.Chat.ChatId == sharedId && hub.Session?.IsConnected == true, "return to first PC");
+        hub.SessionChanged -= CheckReturn;
+        await WaitAsync(() => hub.Session?.Chat.ChatId == sharedId && hub.Session.IsConnected && !hub.Session.Chat.AwaitsPc,
+            "the first PC to confirm the chat");
+        Assert.False(hub.IsConnecting);
+        Assert.Contains("While you were away", Answers(hub.Session!));
+        Assert.True(hub.Session!.Client.Stats.Snapshot().BootstrapSectionsReused > 0);
+        Assert.Equal(0, hub.Session.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Chats));
         Assert.Equal("Only for the first PC", hub.Session!.Chat.PromptText);
         Assert.Equal(upload, Assert.Single(hub.Session.Chat.Attachments));
         Assert.Equal("Do not replace this", first.Main.ChatVM.PromptText);
@@ -1182,12 +1195,64 @@ public sealed class RemoteEndToEndTests
         Assert.Equal("Local draft", viewer.Main.ChatVM.PromptText);
         Assert.Equal(0, first.Main.SelectedNavIndex);
 
+        static IEnumerable<string> Answers(MobileShellViewModel shell) => shell.Chat.Turns
+            .SelectMany(t => t.Items).OfType<AssistantItemViewModel>().Select(a => a.Text);
+
+        void CheckReturn(MobileShellViewModel? next)
+        {
+            var shell = Assert.IsType<MobileShellViewModel>(next);
+            Assert.NotSame(firstShell.Client, shell.Client);
+            Assert.True(hub.IsConnecting);
+            Assert.False(shell.Client.HasCompatibleBootstrap);
+            Assert.Equal("First", shell.ChatList.FindChat(sharedId)?.Title);
+            Assert.Equal(["As you left it"], Answers(shell));
+            Assert.True(shell.Chat.AwaitsPc);
+            Assert.False(shell.Chat.SendCommand.CanExecute(null));
+            Assert.Equal("Only for the first PC", shell.Chat.PromptText);
+        }
+
         async Task PairComputer(Rig host)
         {
             await OpenComputerAsync(hub, host);
             await WaitAsync(() => hub.Session?.Client.BaseUrl == host.BaseUrl &&
                 hub.Session.ChatList.FindChat(sharedId) is not null, "new host bootstrap");
         }
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task AComputerScreenBelongsOnlyToItsPairingAndGoesAwayOnRevocation(bool replaced) => RunAsync(async viewer =>
+    {
+        var chat = new Chat { Title = "Last visit" };
+        await using var host = CreateRig(data => data.Chats.Add(chat), null);
+        var store = new DesktopHubDeviceStore(viewer.DataStore, new FakeSecureKeyStore(), () => null);
+        await using var hub = new HubViewModel(store);
+        await OpenComputerAsync(hub, host);
+        await WaitAsync(() => hub.Session?.ChatList.FindChat(chat.Id) is not null, "the first visit");
+        hub.Session!.Chat.PromptText = "For that pairing";
+        await hub.LocalCommand.ExecuteAsync(null);
+
+        var settings = await store.LoadAsync(Assert.Single(store.Computers));
+        Assert.True(await host.Server.RevokeDeviceAsync(settings.DeviceId));
+        if (replaced)
+        {
+            // The address, host and device ids are unchanged, but the key store no longer holds that pairing.
+            settings.Token = Guid.NewGuid().ToString("N");
+            await store.RememberAsync(settings);
+        }
+        hub.SessionChanged += shell =>
+        {
+            Assert.Equal(!replaced, shell!.ChatList.FindChat(chat.Id) is not null);
+            Assert.Equal(replaced ? "" : "For that pairing", shell.Chat.PromptText);
+            Assert.False(shell.Chat.SendCommand.CanExecute(null));
+        };
+        hub.Open();
+        await hub.ChooseCommand.ExecuteAsync(Assert.Single(hub.Rows));
+        await WaitAsync(() => hub.IsOpen && hub.Session?.IsPaired == false && !store.Computers.Any(), "revocation");
+        Assert.Null(hub.Session!.ChatList.FindChat(chat.Id));
+        Assert.Empty(hub.Session.Chat.PromptText);
+        Assert.False(hub.IsConnecting);
     });
 
     [Fact]

@@ -1628,7 +1628,12 @@ If needed, choose **Use a code instead** and enter the six-digit code from
 single-use and expires after five minutes. Either method grants access to
 chats, jobs, customization, memories and chat defaults.
 
-The title bar shows the selected computer. **Jobs**, **Customize** and **Settings**
+The title bar shows the selected computer, with a pulsing dot while it connects.
+When you switch back to a recent computer in the same window, you can read the last
+chat and write a draft while Lumi checks for updates. Sending waits for that computer
+to confirm the chat. These previews stay in memory, not on disk.
+
+**Jobs**, **Customize** and **Settings**
 stay on that computer. So do the chat's projects, agents, models, workspaces and
 uploaded files. Select **This PC** to return to local settings such as appearance
 and device connectivity. Drafts stay with each computer, work keeps running,

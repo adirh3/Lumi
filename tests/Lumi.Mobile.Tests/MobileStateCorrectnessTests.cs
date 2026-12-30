@@ -37,6 +37,37 @@ public sealed class MobileStateCorrectnessTests
         Assert.Equal("Office", Assert.Single(hub.Rows, row => row.IsNew).Name);
     }
 
+    [Fact]
+    public async Task ReturningToAnIncompatibleComputerStopsTheConnectingIndicator()
+    {
+        await using var pc = new FakeLumiDesktop();
+        pc.Start();
+        var client = new LumiRemoteClient("viewer", "Viewer") { IsDesktop = true };
+        var pairing = await client.PairAsync(pc.BaseUrl, pc.PairingCode!, default);
+        Assert.True(pairing.Ok);
+        var store = new MobileSettingsStore(Path.Combine(TestProfile.Root, Guid.NewGuid().ToString("N")));
+        store.Save(new() { BaseUrl = pc.BaseUrl, HostName = pc.HostName, Token = pairing.Token! });
+        await using var hub = new HubViewModel(new WifiDevices(isDesktop: true));
+        var shell = hub.Session = new MobileShellViewModel(client, null, store, action => action(), null, null, hub);
+        client.RestoreCapabilities(RemoteProtocol.Capabilities.Server);
+        Assert.True(hub.IsConnecting);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        hub.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(hub.IsConnecting) && !hub.IsConnecting)
+                stopped.TrySetResult();
+        };
+
+        // This PC still speaks the phone protocol but no longer supports desktop windows.
+        await client.StartEventStreamAsync();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.False(hub.IsConnecting);
+        Assert.True(shell.IsPaired);
+        Assert.False(client.HasCompatibleBootstrap);
+        Assert.True(shell.ShowConnectionBanner);
+        Assert.Equal(Localization.ChatSessionStrings.Get("VersionMismatch"), shell.ConnectionBannerText);
+    }
+
     private sealed class WifiDevices(bool isDesktop) : HubDeviceStore
     {
         public const string Address = "http://192.168.1.50:47653";
@@ -2654,8 +2685,10 @@ public sealed class MobileStateCorrectnessTests
         Assert.Equal(leftCommandRunning, chat.IsSessionActive);
     }
 
-    [Fact]
-    public async Task StartedWorktreeChatCannotRemoveItsProject()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartedWorktreeChatCannotRemoveItsProject(bool fromCopy)
     {
         var sink = new RecordingSink();
         var chat = new MobileChatViewModel(sink);
@@ -2671,11 +2704,14 @@ public sealed class MobileStateCorrectnessTests
         ]);
         var chatId = Guid.NewGuid();
         chat.Reset(chatId, "Started");
-        chat.ApplyTranscript(new RemoteTranscript
+        var transcript = new RemoteTranscript
         {
             ChatId = chatId,
             Revision = 1,
+            IsLatestWindow = true,
+            TranscriptVersion = "v1",
             TotalRawMessageCount = 1,
+            Turns = [new() { Id = "turn", Items = [new() { Id = "message", Kind = RemoteProtocol.ItemKinds.User, Text = "Start" }] }],
             Status = new RemoteChatStatus
             {
                 ChatId = chatId,
@@ -2683,7 +2719,11 @@ public sealed class MobileStateCorrectnessTests
                 ProjectName = "Lumi",
                 UsesWorktree = true
             }
-        });
+        };
+        if (fromCopy)
+            chat.ShowFromCopy(transcript);
+        else
+            chat.ApplyTranscript(transcript);
 
         await chat.RemoveProjectCommand.ExecuteAsync(null);
 
@@ -2691,6 +2731,19 @@ public sealed class MobileStateCorrectnessTests
         Assert.Equal(projectId.ToString(), chat.ProjectValue);
         Assert.Equal("Lumi", chat.ProjectName);
         Assert.Null(sink.LastCommand);
+
+        if (fromCopy)
+        {
+            transcript.IsUnchanged = true;
+            Assert.True(chat.ApplyUnchangedTranscript(transcript, null));
+            chat.IsConfirmingTranscript = false;
+            chat.PromptText = "Continue";
+            await chat.SendCommand.ExecuteAsync(null);
+            var send = Assert.Single(sink.Commands);
+            Assert.Equal(RemoteProtocol.Actions.SendMessage, send.Action);
+            Assert.Null(send.Get("project"));
+            Assert.Null(send.Get("projectId"));
+        }
     }
 
     [Fact]

@@ -15,7 +15,7 @@ internal static class HubDiscovery
 {
     /// <param name="ownInstance">The server running here, which is never one of the others.</param>
     public static async Task<List<RemoteComputer>> FindAsync(UserSettings settings, string? ownInstance, CancellationToken ct,
-        bool forPhone = false)
+        bool forPhone = false, HubDevTunnel.RecentGrants? recent = null)
     {
         // An isolated profile (a test, a harness) stays off the user's network, unless it is a Devices preview
         // that was told where the other previews listen.
@@ -30,7 +30,7 @@ internal static class HubDiscovery
 
         return network switch
         {
-            RemoteNetwork.DevTunnel => await HubDevTunnel.DiscoverAsync(settings.RemoteDevTunnelId, forPhone, ct).ConfigureAwait(false),
+            RemoteNetwork.DevTunnel => await HubDevTunnel.DiscoverAsync(settings.RemoteDevTunnelId, forPhone, ct, recent).ConfigureAwait(false),
             RemoteNetwork.LocalNetwork => await LumiDiscoveryClient.FindComputersAsync(ownInstance, ct).ConfigureAwait(false),
             _ => await FindTailscaleComputersAsync(ownInstance, ct).ConfigureAwait(false)
         };

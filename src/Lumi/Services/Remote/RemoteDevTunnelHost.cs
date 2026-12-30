@@ -467,10 +467,11 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
         // not just when the host started: the CLI and its account also exist outside Lumi.
         if (!IsValidProfileTunnelId(tunnelId))
             throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
-        var ports = await runCli(["port", "list", tunnelId, "--json"], cancellationToken).ConfigureAwait(false);
-        if (SingleHttpPort(ports, tunnelId) is not { } port || expectedPort is not null && port != expectedPort)
-            throw new InvalidOperationException(Loc.Get("Remote_DevTunnelUnexpectedPorts"));
+        // A saved address already names the port, so its access checks needn't wait on the port listing.
+        var portCheck = CheckPortAsync();
+        var port = expectedPort ?? await portCheck.ConfigureAwait(false);
         await Task.WhenAll(
+            portCheck,
             RequireSameIdentityAsync(runCli, owner, cancellationToken),
             VerifyAccessAsync(tunnelId, port, runCli, cancellationToken)).ConfigureAwait(false);
 
@@ -491,6 +492,14 @@ internal sealed class RemoteDevTunnelHost : IAsyncDisposable
             || expiresAt <= DateTimeOffset.UtcNow)
             throw new InvalidOperationException(Loc.Get("Remote_DevTunnelInvalidResponse"));
         return (port, new RemoteTunnelAccess { Token = token, ExpiresAt = expiresAt });
+
+        async Task<int> CheckPortAsync()
+        {
+            var ports = await runCli(["port", "list", tunnelId, "--json"], cancellationToken).ConfigureAwait(false);
+            if (SingleHttpPort(ports, tunnelId) is not { } actual || expectedPort is not null && actual != expectedPort)
+                throw new InvalidOperationException(Loc.Get("Remote_DevTunnelUnexpectedPorts"));
+            return actual;
+        }
     }
 
     internal static Task RunWithRecoveryAsync(

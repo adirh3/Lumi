@@ -70,6 +70,9 @@ public partial class MainWindow
         UIMotion.SetIsOff(host, !MovesBetweenComputers);
         RemoteExperience.Children.Add(host);
         await host.WaitForChatsAsync(ComputerSwitchPatience);
+        // A saved screen can be ready synchronously, before the first layout has built its composer.
+        if (!host.IsArrangeValid)
+            await Dispatcher.UIThread.InvokeAsync(static () => { }, DispatcherPriority.Loaded);
         if (IsCurrent())
             ShowExperience(host);
         else

@@ -14,6 +14,7 @@ internal sealed class DesktopHubDeviceStore(DataStore store, ISecureKeyStore key
     // An isolated profile (a test, a preview) never leaves a credential in the user's own key store.
     private readonly ISecureKeyStore _keys = DataStore.UsesIsolatedProfile && ReferenceEquals(keys, SecureKeyStoreFactory.Instance)
         ? new MemoryKeyStore() : keys;
+    private readonly HubDevTunnel.RecentGrants _tunnels = new();
 
     private List<HubComputer> Saved => store.Data.Settings.HubComputers;
     public override bool IsDesktop => true;
@@ -68,6 +69,7 @@ internal sealed class DesktopHubDeviceStore(DataStore store, ISecureKeyStore key
 
     public override async Task ForgetAsync(RemoteComputer computer)
     {
+        _tunnels.Forget(computer.BaseUrl);
         if (Saved.Find(c => c.BaseUrl == computer.BaseUrl) is not { } entry)
             return;
         await _keys.DeleteAsync(KeyOf(entry));
@@ -78,12 +80,12 @@ internal sealed class DesktopHubDeviceStore(DataStore store, ISecureKeyStore key
     public override LumiRemoteClient CreateClient(MobileConnectionSettings settings)
     {
         HttpMessageHandler? transport = settings.BaseUrl.EndsWith(".devtunnels.ms", StringComparison.Ordinal)
-            ? HubDevTunnel.Create(settings.BaseUrl) : null;
+            ? HubDevTunnel.Create(settings.BaseUrl, _tunnels) : null;
         return new LumiRemoteClient(settings.DeviceId, settings.DeviceName, transport) { IsDesktop = true };
     }
 
     public override Task<List<RemoteComputer>> DiscoverAsync(LumiRemoteClient? connected, CancellationToken cancellationToken) =>
-        HubDiscovery.FindAsync(store.Data.Settings, ownInstance(), cancellationToken);
+        HubDiscovery.FindAsync(store.Data.Settings, ownInstance(), cancellationToken, recent: _tunnels);
 
     public override Task SignInAsync(CancellationToken cancellationToken) => HubDevTunnel.SignInAsync(cancellationToken);
 

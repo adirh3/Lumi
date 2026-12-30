@@ -9,11 +9,12 @@ namespace Lumi.Mobile.ViewModels;
 
 /// <summary>
 /// Switches the Android app, or one desktop window, between the user's computers. Each computer gets a session of
-/// its own (<see cref="MobileShellViewModel"/>), so a client and its commands never change computers; a session
-/// that is left keeps only its unsent work, for when the user returns to it.
+/// its own (<see cref="MobileShellViewModel"/>), so a client and its commands never change computers. The desktop
+/// keeps the last screen of a few recent computers in memory, independently of the drafts kept for every one.
 /// </summary>
 public sealed partial class HubViewModel : HubPickerViewModel
 {
+    private const int RecentDesktopScreens = 3;
     private readonly HubDeviceStore _store;
     private readonly Dictionary<string, MobileShellViewModel.HubState> _parked = new(StringComparer.OrdinalIgnoreCase);
     private SessionSettings? _sessionSettings;
@@ -64,9 +65,11 @@ public sealed partial class HubViewModel : HubPickerViewModel
 
     /// <summary>The computer in use; null while a desktop window shows its own.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsRemote), nameof(SelectedName))]
+    [NotifyPropertyChangedFor(nameof(IsRemote), nameof(SelectedName), nameof(IsConnecting))]
     private MobileShellViewModel? _session;
     public bool IsRemote => Session is not null;
+    public bool IsConnecting => Session is { IsPaired: true, IsConnected: false, IsConnectionOffline: false,
+        IsGatewaySignInRequired: false, Client.RequiresUpdate: false };
     public string SelectedName => Session is null ? Strings.Get("HubThisPc")
         : Session.HostName.Length > 0 ? Session.HostName : Strings.Get("HubDevices");
 
@@ -98,13 +101,15 @@ public sealed partial class HubViewModel : HubPickerViewModel
 
     private MobileShellViewModel CreateSession(MobileConnectionSettings settings, LumiRemoteClient? pairedClient = null)
     {
+        if (_parked.Remove(settings.BaseUrl, out var previous)
+            && (previous.HostId != settings.HostId || previous.PairingScope != PhoneCopy.ScopeOf(settings.Token)))
+            previous = null;
         _sessionSettings = new SessionSettings(this, settings);
         var shell = new MobileShellViewModel(pairedClient ?? _store.CreateClient(settings), discovery: null, _sessionSettings,
-            post: null, connection: null, copy: null, hub: this);
+            post: null, connection: null, copy: previous?.Preview, hub: this);
         if (Session is { } leaving)
             shell.ContinueRunOf(leaving);
-        _parked.Remove(settings.BaseUrl, out var previous);
-        shell.RestoreHubState(previous?.HostId == settings.HostId ? previous : null);
+        shell.RestoreHubState(previous);
         return shell;
     }
 
@@ -122,6 +127,8 @@ public sealed partial class HubViewModel : HubPickerViewModel
     {
         if (e.PropertyName == nameof(MobileShellViewModel.HostName))
             OnPropertyChanged(nameof(SelectedName));
+        if (e.PropertyName is nameof(MobileShellViewModel.ConnectionStateLabel) or nameof(MobileShellViewModel.IsPaired))
+            OnPropertyChanged(nameof(IsConnecting));
         base.OnSessionPropertyChanged(sender, e);
     }
 
@@ -145,15 +152,19 @@ public sealed partial class HubViewModel : HubPickerViewModel
         if (previous is { IsPaired: true, Client.BaseUrl: { Length: > 0 } address })
             _parked[address] = previous.ParkHubState();
         var next = settings is null ? null : CreateSession(settings, pairedClient);
+        if (IsDesktop && _parked.Count > RecentDesktopScreens)
+            foreach (var older in _parked.Values.OrderByDescending(state => state.ParkedAt).Skip(RecentDesktopScreens))
+                older.Preview = null;
         if (pairedClient is not null)
             _pairing = null;
         Session = next;
         IsOpen = false;
         SessionChanged?.Invoke(next);
-        if (previous is not null)
-            await previous.DisposeAsync();
+        // The old client can drain its cancelled reads while the new one connects.
+        var closing = previous?.DisposeAsync() ?? default;
         if (next is not null && !IsDisposed)
             _ = next.StartAsync();
+        await closing;
     }
 
     /// <summary>Returns a desktop window to its own computer.</summary>
@@ -382,6 +393,7 @@ public sealed partial class HubViewModel : HubPickerViewModel
     {
         await base.DisposeAsync();
         Back();
+        _parked.Clear();
         if (Session is not null)
             await Session.DisposeAsync();
     }

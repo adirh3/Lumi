@@ -175,6 +175,9 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
     public string? StateMessage { get; private set; }
 
+    /// <summary>A protocol mismatch ends the attempt, unlike a transient error the client retries.</summary>
+    internal bool RequiresUpdate { get; private set; }
+
     public int ConnectedProtocolVersion => _compatibleProtocolVersion;
     public bool SupportsScopedEvents =>
         _capabilities.Contains(RemoteProtocol.Capabilities.ScopedEventsV1);
@@ -224,6 +227,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
     /// <summary>True once this host has proven a compatible protocol; a resume can skip the handshake.</summary>
     public bool HasCompatibleBootstrap => _hasCompatibleBootstrap;
+
+    /// <summary>Only a confirmed connection can tell a subsequent visit how to request its first snapshot.</summary>
+    internal string[]? StreamCapabilities => HasCompatibleBootstrap && SupportsScopedEvents && (!IsDesktop || SupportsDevices)
+        ? [.. _capabilities] : null;
 
     /// <summary>True while a live event stream is wanted and its pump is running.</summary>
     public bool IsEventStreamActive => Volatile.Read(ref _streamDesired) && _streamTask is { IsCompleted: false };
@@ -333,9 +340,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                 cancellationToken,
                 firstAttempt)
             .ConfigureAwait(false);
-        if (hello is not null
-            && IsSupportedProtocol(hello.ProtocolVersion)
-            && RemoteProtocol.HasRequiredCapabilities(hello.Capabilities))
+        if (hello is not null && IsCompatible(hello.ProtocolVersion, hello.Capabilities))
         {
             _compatibleBaseUrl = normalizedBaseUrl;
             _compatibleProtocolVersion = hello.ProtocolVersion;
@@ -348,7 +353,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             InvalidateCompatibility(normalizedBaseUrl);
             SetState(
                 RemoteLinkState.Error,
-                Strings.Get("ProtocolRequired", RemoteProtocol.Version));
+                Strings.Get("ProtocolRequired", RemoteProtocol.Version), requiresUpdate: true);
         }
 
         return hello;
@@ -478,13 +483,12 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             .ConfigureAwait(false);
         if (snapshot is null)
             return null;
-        if (!IsSupportedProtocol(snapshot.ProtocolVersion)
-            || !RemoteProtocol.HasRequiredCapabilities(snapshot.Capabilities))
+        if (!IsCompatible(snapshot.ProtocolVersion, snapshot.Capabilities))
         {
             _hasCompatibleBootstrap = false;
             SetState(
                 RemoteLinkState.Error,
-                Strings.Get("ProtocolRequired", RemoteProtocol.Version));
+                Strings.Get("ProtocolRequired", RemoteProtocol.Version), requiresUpdate: true);
             return null;
         }
 
@@ -1020,6 +1024,10 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
 
     private static bool IsSupportedProtocol(int protocolVersion) =>
         RemoteProtocol.IsCompatibleVersion(protocolVersion);
+
+    private bool IsCompatible(int version, List<string> capabilities) =>
+        IsSupportedProtocol(version) && RemoteProtocol.HasRequiredCapabilities(capabilities)
+        && (!IsDesktop || capabilities.Contains(RemoteProtocol.Capabilities.DevicesV1));
 
 #if DEBUG
     /// <summary>The design preview has no PC to say what it supports, so it names the features it shows.</summary>
@@ -2255,7 +2263,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
             catch (RemoteProtocolMismatchException ex)
             {
                 // Retrying cannot change the desktop's version; wait for a resume or Retry instead.
-                SetState(RemoteLinkState.Error, ex.Message);
+                SetState(RemoteLinkState.Error, ex.Message, requiresUpdate: true);
                 return;
             }
             catch (Exception ex)
@@ -2333,8 +2341,7 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
                     throw new InvalidDataException(Strings.Get("InvalidBootstrap"));
                 }
 
-                if (!IsSupportedProtocol(snapshot.ProtocolVersion)
-                    || !RemoteProtocol.HasRequiredCapabilities(snapshot.Capabilities))
+                if (!IsCompatible(snapshot.ProtocolVersion, snapshot.Capabilities))
                 {
                     InvalidateCompatibility(BaseUrl ?? "");
                     throw new RemoteProtocolMismatchException(
@@ -2766,13 +2773,14 @@ public sealed partial class LumiRemoteClient : IAsyncDisposable
         CancellationTokenSource deadline) =>
         !callerToken.IsCancellationRequested && deadline.IsCancellationRequested;
 
-    private void SetState(RemoteLinkState state, string? message)
+    private void SetState(RemoteLinkState state, string? message, bool requiresUpdate = false)
     {
-        if (State == state && StateMessage == message)
+        if (State == state && StateMessage == message && RequiresUpdate == requiresUpdate)
             return;
 
         State = state;
         StateMessage = message;
+        RequiresUpdate = requiresUpdate;
         StateChanged?.Invoke(state, message);
     }
 

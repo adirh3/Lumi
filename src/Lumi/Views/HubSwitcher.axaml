@@ -3,6 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:st="using:StrataTheme"
              xmlns:sc="using:StrataTheme.Controls"
+             xmlns:sa="using:StrataTheme.Animation"
+             xmlns:lc="using:Lumi.Views.Controls"
              xmlns:vm="using:Lumi.ViewModels"
              xmlns:mvm="using:Lumi.Mobile.ViewModels"
              xmlns:mobile="using:Lumi.Mobile.Views"
@@ -18,8 +20,13 @@
             ToolTip.Tip="{loc:Str Settings_Mobile}" ToolTip.Placement="Bottom" ToolTip.VerticalOffset="5"
             AutomationProperties.Name="{loc:Str Settings_Mobile}" AutomationProperties.HelpText="{Binding Hub.SelectedName}">
       <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-        <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" Width="14" Height="14"
-                           Foreground="{DynamicResource Brush.TextSecondary}" />
+        <Panel Width="14" Height="14" VerticalAlignment="Center">
+          <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Monitor}" Width="14" Height="14"
+                             IsVisible="{Binding !Hub.IsConnecting}" Foreground="{DynamicResource Brush.TextSecondary}" />
+          <lc:LiveDot x:Name="HubConnecting" IsVisible="{Binding Hub.IsConnecting}"
+                      sa:LifecycleOpacityPulse.IsActive="{Binding SettingsVM.ShowAnimations}"
+                      AutomationProperties.Name="{loc:Str Startup_UpdatingChats}" />
+        </Panel>
         <TextBlock x:Name="HubSelectedName" Grid.Column="1" Text="{Binding Hub.SelectedName}"
                    FontSize="12.5" FontWeight="Medium" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
         <sc:StrataLineIcon Grid.Column="2" Data="{x:Static sc:StrataIcons.ChevronDown}" Width="11" Height="11"

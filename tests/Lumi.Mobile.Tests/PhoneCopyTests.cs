@@ -11,6 +11,26 @@ public sealed class PhoneCopyTests
     private const string Scope = "v1-pairing";
 
     [Fact]
+    public async Task SwitchingRetainsOnlyTheOpenConversationAndIgnoresLateChangesToTheOldCopy()
+    {
+        var row = new RemoteChat { Id = Guid.NewGuid(), Title = "Notes", IsRunning = true };
+        var other = Guid.NewGuid();
+        var before = new PhoneCopy();
+        before.Take(Snapshot(row));
+        before.Store(Window(row.Id, "shown", 20, 40), "a");
+        before.Store(Window(other, "other", 0, 10), "b");
+
+        var preview = before.ForComputerSwitch(row.Id);
+        before.Remove(row.Id);
+        before.StoreChats(new RemoteChatPage());
+
+        Assert.False(preview.IsKept);
+        Assert.False(Assert.Single(preview.ReadSnapshot()!.Chats.Groups[0].Chats).IsRunning);
+        Assert.Equal("shown", (await preview.ReadLatestAsync(row.Id))!.TranscriptVersion);
+        Assert.Null(await preview.ReadLatestAsync(other));
+    }
+
+    [Fact]
     public async Task TheNextStartHasEverythingTheLastOneRead()
     {
         using var temp = new TempFolder();

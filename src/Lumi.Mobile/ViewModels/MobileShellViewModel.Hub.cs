@@ -65,12 +65,25 @@ public sealed partial class MobileShellViewModel
 
     // ── Leaving one computer and returning to it, in the desktop and Android apps ───────────
 
-    internal sealed record HubState(Guid? HostId, MobileResumeState Resume, Guid? ProjectId, RemoteChatFilter Filter,
-        MobileChatViewModel.ParkedDrafts Drafts);
+    private bool _resumeHubStream;
+
+    internal sealed record HubState(Guid? HostId, string PairingScope, MobileResumeState Resume, Guid? ProjectId,
+        RemoteChatFilter Filter, MobileChatViewModel.ParkedDrafts Drafts, string[]? StreamCapabilities)
+    {
+        internal long ParkedAt { get; } = Environment.TickCount64;
+        internal PhoneCopy? Preview { get; set; }
+    }
 
     // The parked drafts have the open chat's, whole. The screen's copy of it would come back once more in the next new chat.
-    internal HubState ParkHubState() => new(Client.PairedHostId, CaptureResume() with { Draft = "" },
-        ActiveProjectId, _chatFilter, new(Chat));
+    internal HubState ParkHubState()
+    {
+        StoreChatList();
+        return new(Client.PairedHostId, PhoneCopy.ScopeOf(_settings.Token), CaptureResume() with { Draft = "" },
+            ActiveProjectId, _chatFilter, new(Chat), Client.StreamCapabilities)
+        {
+            Preview = IsDesktopHub ? _copy.ForComputerSwitch(Chat.ChatId) : null
+        };
+    }
 
     /// <summary>The app is still running, on another computer: what it suggested in this run isn't suggested again.</summary>
     internal void ContinueRunOf(MobileShellViewModel previous) =>
@@ -93,6 +106,12 @@ public sealed partial class MobileShellViewModel
 #pragma warning restore MVVMTK0034
         ChatList.SetScope(previous.ProjectId, _chatFilter, reload: false);
         ShowStartupSurface(previous.Resume);
+        if (previous.StreamCapabilities is { } capabilities)
+        {
+            // This only shapes the request. The new client still blocks commands until the PC answers.
+            Client.RestoreCapabilities(capabilities);
+            _resumeHubStream = true;
+        }
         // The list the computer was chosen from must not cover a new chat's draft: New chat there starts an empty one.
         if (previous.Drafts.Restore(Chat) && Chat.ChatId == Guid.Empty)
             IsDrawerOpen = false;
@@ -115,7 +134,7 @@ public sealed partial class MobileShellViewModel
         void OnChanged(object? sender, PropertyChangedEventArgs e) => Check();
         void Check()
         {
-            if (ChatList.HasFirstPage || IsConnectionOffline || IsGatewaySignInRequired || !IsPaired)
+            if (ChatList.HasFirstPage || IsConnectionOffline || IsGatewaySignInRequired || Client.RequiresUpdate || !IsPaired)
                 settled.TrySetResult();
         }
     }

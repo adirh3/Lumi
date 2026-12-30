@@ -260,7 +260,7 @@ public sealed partial class MobileShellViewModel :
     private string _hostName = "";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ConnectionBannerText))]
+    [NotifyPropertyChangedFor(nameof(ConnectionBannerText), nameof(ConnectionStateLabel), nameof(ShowConnectionBanner))]
     private string? _connectionMessage;
 
     [ObservableProperty]
@@ -1557,7 +1557,7 @@ public sealed partial class MobileShellViewModel :
     }
 
     public string ConnectionStateLabel => Strings.Get(IsGatewaySignInRequired ? "SignInRequired"
-        : IsConnectionOffline && !IsConnected ? "Offline"
+        : Client.RequiresUpdate || IsConnectionOffline && !IsConnected ? "Offline"
         : !IsConnected ? "Reconnecting"
         : IsHostReady ? "Connected" : "GettingReady");
 
@@ -1566,7 +1566,7 @@ public sealed partial class MobileShellViewModel :
     /// compact banner makes it clear why sending or fresh data is unavailable.
     /// </summary>
     public bool ShowConnectionBanner => IsPaired && (IsLive ? IsChatBehind
-        : IsConnectionSlow || IsConnectionOffline || IsGatewaySignInRequired || ChatList.TotalChats == 0);
+        : IsConnectionSlow || IsConnectionOffline || IsGatewaySignInRequired || Client.RequiresUpdate || ChatList.TotalChats == 0);
 
     public string ConnectionBannerText
     {
@@ -1574,6 +1574,8 @@ public sealed partial class MobileShellViewModel :
         {
             if (IsGatewaySignInRequired)
                 return ConnectionMessage ?? Strings.Get("MicrosoftSignInAttention");
+            if (Client.RequiresUpdate)
+                return Strings.Get("VersionMismatch");
 
             if (!IsConnected)
             {
@@ -1708,8 +1710,8 @@ public sealed partial class MobileShellViewModel :
     /// <summary>Docked or slid open — either way the drawer's contents are on screen.</summary>
     public bool IsDrawerVisible => IsNavigationOpen;
 
-    /// <summary>What the list says is on screen: its rows, or how many of them are unread.</summary>
-    private bool FollowsChatList => IsDrawerVisible || ShowSidebarRail;
+    /// <summary>The desktop needs the list even before layout chooses between its sidebar and the unread count on its rail.</summary>
+    private bool FollowsChatList => IsDesktopHub || IsDrawerVisible;
 
     /// <summary>
     /// Phones use the full screen. Larger layouts keep a readable pane width or honour the hinge.
@@ -2592,7 +2594,8 @@ public sealed partial class MobileShellViewModel :
             // stream's own snapshot, and a revoked token answers that request with 401. Skipping the
             // handshake saves a round trip on every resume.
             var startStream = true;
-            var skipHandshake = Client.HasCompatibleBootstrap;
+            var skipHandshake = Client.HasCompatibleBootstrap || _resumeHubStream;
+            _resumeHubStream = false;
             if (!skipHandshake)
             {
                 RemoteHello? hello = null;
@@ -3909,6 +3912,12 @@ public sealed partial class MobileShellViewModel :
             Chat.MarkNewerActivityAvailable();
             return Task.CompletedTask;
         }
+
+        // A copy restored the viewport already. Confirm the page the user was reading, not a newer one
+        // that would push it out of view and mark unseen replies read.
+        if (Chat.IsConfirmingTranscript && _resumePosition is { WasLatestWindow: true } reading)
+            return RequestTranscriptRefreshAsync(reading.EndMessageIndex, TranscriptRefreshKind.Restore,
+                showLoading: false, cancelActive: false);
 
         return RequestTranscriptRefreshAsync(
             beforeMessageIndex: null,

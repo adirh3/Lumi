@@ -130,8 +130,10 @@ public sealed class TranscriptRefreshStateMachineTests
         Assert.Equal(1, handler.TranscriptRequestCount);
     }
 
-    [Fact]
-    public async Task BrowserStartupRestoresItsOwnChatDraftAndBoundedReadingWindow()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BrowserStartupRestoresItsOwnChatDraftAndBoundedReadingWindow(bool hasPreview)
     {
         var chatId = Guid.NewGuid();
         var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
@@ -144,12 +146,19 @@ public sealed class TranscriptRefreshStateMachineTests
         var client = new LumiRemoteClient("stored-device", "Browser", handler,
             requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
         await using var shell = new MobileShellViewModel(client, store: store, post: action => action());
+        if (hasPreview)
+            client.Pictures!.Store(Transcript(chatId, "As left", 1, 80, 120, 120, ["saved-window"]), null);
 
         shell.ShowStartupSurface();
         Assert.False(shell.IsDrawerOpen);
         Assert.Equal(chatId, shell.Chat.ChatId);
         Assert.Equal("Unsent on this phone", shell.Chat.PromptText);
         Assert.Equal(0, handler.EventRequestCount);
+        if (hasPreview)
+        {
+            AssertTurnIds(shell, "saved-window");
+            Assert.Equal(280, shell.TakeRestoredTranscriptPosition()?.Offset);
+        }
 
         await shell.StartAsync();
         await handler.NextEventRequestAsync();
@@ -159,11 +168,14 @@ public sealed class TranscriptRefreshStateMachineTests
         var request = await handler.NextTranscriptRequestAsync();
         Assert.Equal(chatId, request.ChatId);
         Assert.Equal(120, request.BeforeMessageIndex);
+        await WaitForPropertyAsync(shell.Chat, nameof(MobileChatViewModel.AwaitsPc), () => !shell.Chat.AwaitsPc);
         await WaitForPropertyAsync(shell.Chat, nameof(MobileChatViewModel.IsLoading), () => !shell.Chat.IsLoading);
 
         Assert.Equal("Restored chat", shell.Chat.Title);
         Assert.Equal("Unsent on this phone", shell.Chat.PromptText);
-        Assert.Equal(280, shell.TakeRestoredTranscriptPosition()?.Offset);
+        Assert.True(shell.Chat.HasLaterMessages);
+        if (!hasPreview)
+            Assert.Equal(280, shell.TakeRestoredTranscriptPosition()?.Offset);
         Assert.Null(shell.TakeRestoredTranscriptPosition());
         Assert.Equal(1, handler.TranscriptRequestCount);
     }

@@ -1763,10 +1763,12 @@ and there is no second implementation of a chat.
 network, the search and the address field. Choosing one depends on the client:
 
 - `HubViewModel` (desktop and Android) switches in place. Each computer gets a session of its own, a
-  `MobileShellViewModel` with its part in Devices in `MobileShellViewModel.Hub.cs`. Switching replaces the
-  session and keeps only its unsent work for the way back, so no command can reach the wrong computer. A
-  phone also stores each computer's chats, last screen and drafts (`HubDeviceStore.PhoneStorage`), which
-  its session opens from and which leave with its pairing; a desktop window stores none of them.
+  `MobileShellViewModel` with its part in Devices in `MobileShellViewModel.Hub.cs`. Switching starts a fresh
+  client while the old one closes. Unsent work stays with its pairing. On a return in the same run, the
+  last known capabilities shape the stream request instead of a separate hello. The stream's first snapshot
+  must still confirm the protocol and capabilities (including `devices-v1` on desktop) before commands work.
+  A phone can store each computer's chats, last screen and drafts (`HubDeviceStore.PhoneStorage`); a desktop
+  window keeps none of them on disk.
 - `WebHubViewModel` (web app) saves the page's text drafts and opens the other computer's `/app/`, without
   a query, fragment or credential: a page only talks to the origin that served it
   (`BrowserSameOriginHandler`), and every origin keeps its own pairing.
@@ -1809,7 +1811,14 @@ prefix still streams into the sandboxed document. The ephemeral `file-preview`
 event carries a file identity on completion of a live `announce_file` with `preview: true`, only to
 desktop windows showing that chat's latest exchange. It never rides along on replay or reconnect.
 
-Switching never shows a computer half there. The picker closes and the title names the computer at once; its
+The last three computers left in a window keep their snapshot sections and the open chat's latest window in
+memory (`PhoneCopy.ForComputerSwitch`), not their sessions or views. Returning to the same address, host and
+pairing shows that copy while the PC confirms or updates it by version. If the reader had scrolled up,
+confirmation asks for the page they were reading, not a newer one. As on a phone, writing a draft
+doesn't need the connection, but sending or answering waits for confirmation. A started worktree chat
+keeps its project even in the preview.
+
+The picker closes and the title names the computer at once, with a dot while it connects; its
 view is built behind what the window shows, which stays until that computer's chats have come in, for 700 ms
 at most (`MainWindow.ShowComputer`, `MobileShellView.WaitForChatsAsync`), and then the two cross-fade. The chat
 and its composer rest where the window's own do, so only what they say changes
@@ -1838,8 +1847,11 @@ owner shares the computer (`HasLegacyPhoneAccess`).
 first. Microsoft's host count can lag behind a working relay, so a single published port is also a
 candidate. Only a compatible, discoverable Lumi answering on the chosen network is listed. The CLI's
 Microsoft sign-in and owner-only access checks are separate from the pairing token. Each refresh reads
-the current list. A phone has its own shorter scan deadline so a slow desktop scan can't block it, and
-uses the advertised `WebAppOrigin` from the QR rather than the desktop's management-ID alias. The
+the current list. A desktop window can reuse a recent connect grant from discovery or another visit to the
+exact same origin (`HubDevTunnel.RecentGrants`, up to eight for ten minutes, never in the last minute of
+validity). A new client checks the Microsoft owner again before using it, even for a page read. A gateway
+refusal drops the grant, not the Lumi pairing. A phone has its own shorter scan deadline so a slow desktop
+scan can't block it, and uses the advertised `WebAppOrigin` from the QR rather than the desktop's management-ID alias. The
 desktop needs no web assets for this; only phones do.
 
 On Android, `PhoneDevTunnel` adds the connect grant to `LumiRemoteClient` requests

@@ -16,6 +16,44 @@ namespace Lumi.Services.Remote;
 internal sealed class HubDevTunnel : DelegatingHandler
 {
     internal sealed record Grant(RemoteTunnelAccess Access, Func<CancellationToken, Task> VerifyOwner);
+
+    /// <summary>One window's recent, connect-only grants. Neither a Lumi pairing nor a client is shared.</summary>
+    internal sealed class RecentGrants(TimeProvider? time = null)
+    {
+        private const int Limit = 8;
+        private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+        private readonly TimeProvider _time = time ?? TimeProvider.System;
+        private readonly Dictionary<string, (Grant Grant, long Issued)> _grants = new(StringComparer.Ordinal);
+
+        internal void Remember(string origin, Grant grant)
+        {
+            lock (_grants)
+            {
+                _grants[origin] = (grant, _time.GetTimestamp());
+                if (_grants.Count > Limit)
+                    _grants.Remove(_grants.MinBy(pair => pair.Value.Issued).Key);
+            }
+        }
+
+        internal Grant? Find(string origin)
+        {
+            lock (_grants)
+            {
+                if (_grants.TryGetValue(origin, out var saved) && _time.GetElapsedTime(saved.Issued) < Lifetime)
+                    return saved.Grant;
+                _grants.Remove(origin);
+                return null;
+            }
+        }
+
+        internal void Forget(string origin)
+        {
+            lock (_grants)
+                _grants.Remove(origin);
+        }
+    }
+
+    internal RecentGrants? Recent { get; init; }
     private readonly string _origin;
     private readonly Func<CancellationToken, Task<Grant>> _issue;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -50,7 +88,8 @@ internal sealed class HubDevTunnel : DelegatingHandler
             await RemoteDevTunnelHost.EnsureMicrosoftIdentityAsync(Run, () => { }, ct, signIn: true);
     }
 
-    internal static async Task<List<RemoteComputer>> DiscoverAsync(string? localId, bool forPhone, CancellationToken ct)
+    internal static async Task<List<RemoteComputer>> DiscoverAsync(string? localId, bool forPhone, CancellationToken ct,
+        RecentGrants? recent)
     {
         // A phone's /computers request has 20 seconds including the relay. Never queue it behind a desktop scan.
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -69,7 +108,10 @@ internal sealed class HubDevTunnel : DelegatingHandler
                 var origin = FormattableString.Invariant($"https://{parts[0]}-{port}.{parts[1]}.devtunnels.ms");
                 var grant = new Grant(access, verify => RemoteDevTunnelHost.RequireSameIdentityAsync(run, owner, verify));
                 var transport = new HubDevTunnel(origin, _ => Task.FromResult(grant), CreateTransport());
-                return await HubDiscovery.FindComputerAsync(origin, transport, token, RemoteNetwork.DevTunnel).ConfigureAwait(false);
+                var computer = await HubDiscovery.FindComputerAsync(origin, transport, token, RemoteNetwork.DevTunnel).ConfigureAwait(false);
+                if (computer is not null && !token.IsCancellationRequested)
+                    recent?.Remember(origin, grant);
+                return computer;
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -141,7 +183,7 @@ internal sealed class HubDevTunnel : DelegatingHandler
             yield return id;
     }
 
-    internal static HubDevTunnel Create(string origin)
+    internal static HubDevTunnel Create(string origin, RecentGrants recent)
     {
         var match = Regex.Match(origin, @"\Ahttps://(lumi-[0-9a-f]{32})-([0-9]{1,5})\.([a-z0-9]+)\.devtunnels\.ms\z");
         if (!match.Success || !int.TryParse(match.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
@@ -153,7 +195,7 @@ internal sealed class HubDevTunnel : DelegatingHandler
             var (run, owner) = await OpenCliAsync(ct).ConfigureAwait(false);
             var access = await RemoteDevTunnelHost.IssueConnectAccessAsync(id, port, owner, run, ct).ConfigureAwait(false);
             return new Grant(access, token => RemoteDevTunnelHost.RequireSameIdentityAsync(run, owner, token));
-        }, CreateTransport());
+        }, CreateTransport()) { Recent = recent };
     }
 
     private static HttpClientHandler CreateTransport() => new()
@@ -169,16 +211,27 @@ internal sealed class HubDevTunnel : DelegatingHandler
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var grant = _grant;
+            var current = _grant;
+            var grant = current ?? Recent?.Find(_origin);
             if (grant is null || grant.Access.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(1))
+            {
                 _grant = grant = await _issue(ct).ConfigureAwait(false);
-            else if (request.RequestUri.AbsolutePath is RemoteProtocol.Routes.Events or RemoteProtocol.Routes.Hello or RemoteProtocol.Routes.Pair)
+                Recent?.Remember(_origin, grant);
+            }
+            else if (current is null || request.RequestUri.AbsolutePath is RemoteProtocol.Routes.Events
+                         or RemoteProtocol.Routes.Hello or RemoteProtocol.Routes.Pair)
+            {
+                // The first request may be a page read. Check the owner before any reuse by a new client.
                 await grant.VerifyOwner(ct).ConfigureAwait(false);
+                if (current is null)
+                    _grant = grant;
+            }
             request.Headers.Add(RemoteTunnelSignIn.AuthorizationHeader, $"tunnel {grant.Access.Token}");
         }
         catch (RemoteDevTunnelCliException error) when (error.RequiresSignIn)
         {
             _grant = null;
+            Recent?.Forget(_origin);
             throw new RemoteGatewaySignInException(error.Message);
         }
         finally { _gate.Release(); }
@@ -189,6 +242,7 @@ internal sealed class HubDevTunnel : DelegatingHandler
         {
             response.Dispose();
             _grant = null;
+            Recent?.Forget(_origin);
             throw new RemoteGatewaySignInException(Loc.Get("Remote_DevTunnelSignInRequired"));
         }
         return response;

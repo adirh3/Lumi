@@ -352,6 +352,9 @@ public sealed class MobileShellViewTests
         Assert.Equal("Keep on desktop", hub.Session!.Chat.PromptText);
         Assert.False(hub.Session.IsNavigationOpen);
         Assert.Equal(desktop.IssuedToken, store.Load().Token);
+        await WaitUntilAsync(() => hub.Session.IsConnected);
+        Assert.Equal(0, hub.Session.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Hello));
+        Assert.Equal(1, hub.Session.Client.Stats.Snapshot().RequestsTo(RemoteProtocol.Routes.Events));
         // It came back once: the next new chat is empty, as it would be without a switch.
         hub.Session.NewListedChatCommand.Execute(null);
         Assert.Empty(hub.Session.Chat.PromptText);

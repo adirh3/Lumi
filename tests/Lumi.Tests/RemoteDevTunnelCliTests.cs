@@ -127,6 +127,61 @@ public sealed class RemoteDevTunnelCliTests
         Assert.Equal(2, requests);
     }
 
+    [Fact]
+    public async Task ReturningToATunnelReusesOnlyItsOwnRecentGrantAndAlwaysChecksTheOwner()
+    {
+        const string studio = "https://lumi-11111111111111111111111111111111-47653.uks1.devtunnels.ms";
+        const string laptop = "https://lumi-22222222222222222222222222222222-47653.uks1.devtunnels.ms";
+        var time = new ManualTimeProvider();
+        var recent = new HubDevTunnel.RecentGrants(time);
+        var issued = 0;
+        var checkedOwners = 0;
+        var requests = 0;
+        var sameOwner = true;
+
+        async Task Visit(string origin, string route, string expected, HttpStatusCode status = HttpStatusCode.OK)
+        {
+            using var client = new HttpClient(new HubDevTunnel(origin, _ =>
+            {
+                var access = new RemoteTunnelAccess { Token = $"grant-{++issued}", ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) };
+                return Task.FromResult(new HubDevTunnel.Grant(access, _ =>
+                {
+                    checkedOwners++;
+                    if (!sameOwner)
+                        throw new RemoteDevTunnelCliException("Account changed", requiresSignIn: true);
+                    return Task.CompletedTask;
+                }));
+            }, new Handler(request =>
+            {
+                requests++;
+                Assert.Equal($"tunnel {expected}", Assert.Single(request.Headers.GetValues(RemoteTunnelSignIn.AuthorizationHeader)));
+                return new HttpResponseMessage(status);
+            })) { Recent = recent });
+            using var response = await client.GetAsync(origin + route);
+            response.EnsureSuccessStatusCode();
+        }
+
+        await Visit(studio, RemoteProtocol.Routes.Hello, "grant-1");
+        await Visit(laptop, RemoteProtocol.Routes.Hello, "grant-2");
+        await Visit(studio, RemoteProtocol.Routes.Events, "grant-1");
+        Assert.Equal((2, 1), (issued, checkedOwners));
+
+        sameOwner = false;
+        await Assert.ThrowsAsync<RemoteGatewaySignInException>(() => Visit(studio, RemoteProtocol.Routes.Chats, "grant-1"));
+        Assert.Equal((2, 3), (checkedOwners, requests));
+        sameOwner = true;
+        await Visit(studio, RemoteProtocol.Routes.Events, "grant-3");
+        await Assert.ThrowsAsync<RemoteGatewaySignInException>(() =>
+            Visit(laptop, RemoteProtocol.Routes.Events, "grant-2", HttpStatusCode.Forbidden));
+        await Visit(laptop, RemoteProtocol.Routes.Events, "grant-4");
+
+        time.Advance(TimeSpan.FromHours(1));
+        await Visit(studio, RemoteProtocol.Routes.Events, "grant-5");
+        recent.Remember(laptop, new(new RemoteTunnelAccess { Token = "expiring", ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(20) },
+            _ => Task.CompletedTask));
+        await Visit(laptop, RemoteProtocol.Routes.Events, "grant-6");
+    }
+
     private const string MicrosoftIdentity =
         """{"status":"Logged in","provider":"microsoft","username":"owner@example.com","objectId":"owner-id","tenantId":"tenant-id"}""";
     private static readonly Uri OfficialSource = RemoteDevTunnelCli.GetDownloadUri("windows", Architecture.X64);

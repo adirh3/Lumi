@@ -14,6 +14,31 @@ namespace Lumi.Tests;
 
 public sealed class RemoteDevTunnelTests
 {
+    [Fact]
+    public async Task SavedTunnelChecksAccessWhileReadingPortsButCannotIssueBeforeThePortMatches()
+    {
+        var ports = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checks = new List<string>();
+        Task<string> Run(string[] args, CancellationToken ct)
+        {
+            checks.Add(args[0]);
+            return args[0] switch
+            {
+                "port" => ports.Task,
+                "access" => Task.FromResult("""{"accessControlEntries":[]}"""),
+                "user" => Task.FromResult("""{"status":"Logged in","provider":"microsoft","username":"owner","objectId":"id","tenantId":"tenant"}"""),
+                _ => throw new Xunit.Sdk.XunitException("No token should be requested for the wrong port.")
+            };
+        }
+
+        var issue = RemoteDevTunnelHost.IssueConnectAccessAsync("lumi-0123456789abcdef0123456789abcdef.uks1",
+            49001, ("owner", "id", "tenant"), Run, default);
+        Assert.Equal(["access", "access", "port", "user"], checks.Order());
+        Assert.False(issue.IsCompleted);
+        ports.SetResult("""{"ports":[{"portNumber":49002,"protocol":"http"}]}""");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => issue);
+    }
+
     [Theory]
     [InlineData("valid")]
     [InlineData("other-account")]

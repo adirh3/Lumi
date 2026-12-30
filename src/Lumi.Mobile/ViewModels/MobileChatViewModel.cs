@@ -164,10 +164,8 @@ public sealed partial class MobileChatViewModel : ObservableObject
         !HasPendingReplay &&
         !IsCurrentBlankSendInFlight &&
         (HasChat || !IsWorking) &&
-        !(ChatId != Guid.Empty &&
-          UseWorktree &&
-          _hasAuthoritativeTranscript &&
-          TotalRawMessageCount > 0);
+        // A cached turn is enough to know that this worktree's project is fixed.
+        !(HasChat && UseWorktree && TotalRawMessageCount > 0);
 
     public bool IsLocalWorkspaceSelected => !UseWorktree;
 
@@ -2084,7 +2082,7 @@ public sealed partial class MobileChatViewModel : ObservableObject
                 && (!draft.Key.IsBlank || draft.Key.BlankGeneration == _blankSurfaceGeneration))
             .Select(static draft => (draft.Key.ChatId, draft.Value.PromptText, draft.Value.ChatReferences));
 
-    /// <summary>Only unsent work crosses a Hub switch, never a transcript or its live client.</summary>
+    /// <summary>Unsent work stays with its computer, independent of any transcript preview.</summary>
     internal sealed class ParkedDrafts
     {
         private readonly Dictionary<ChatSurfaceIdentity, DraftState> _saved;

@@ -260,6 +260,24 @@ internal sealed class PhoneCopy(IPhoneCopyStore? store = null, TimeProvider? tim
 
     // ── The PC's lists and catalogs ──────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// A desktop window can show the last screen while it reconnects. Keep only the snapshot sections and
+    /// the open chat's latest window, never the old session, its callbacks, other chats or a storage handle.
+    /// </summary>
+    internal PhoneCopy ForComputerSwitch(Guid chatId)
+    {
+        var copy = new PhoneCopy();
+        lock (_gate)
+        {
+            // Sections and windows as received are immutable; the new session owns its own indexes.
+            foreach (var (name, section) in _sections)
+                copy._sections.Add(name, section);
+            if (_conversations.TryGetValue(chatId, out var held) && held.Window is { } window)
+                copy._conversations[chatId] = new Conversation { Window = window, Stamp = held.Stamp, UsedAt = held.UsedAt };
+        }
+        return copy;
+    }
+
     /// <summary>The parts held at a version of the PC's, which a connection names so unchanged ones don't travel.</summary>
     public IReadOnlyDictionary<string, string> KnownSections
     {

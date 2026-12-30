@@ -429,16 +429,20 @@ public sealed class LumiRemoteClientDeadlineTests
         Assert.Contains("too long", client.StateMessage, StringComparison.OrdinalIgnoreCase);
     }
 
-    [Fact]
-    public async Task StoredPairingRejectsMismatchedBootstrapProtocol()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoredPairingRejectsMismatchedBootstrapProtocol(bool desktop)
     {
         await using var client = new LumiRemoteClient(
             "device",
             "Phone",
-            new MismatchedSnapshotHandler(),
+            new MismatchedSnapshotHandler(desktop),
             requestDeadline: TimeSpan.FromSeconds(1),
-            uploadDeadline: TimeSpan.FromSeconds(1));
+            uploadDeadline: TimeSpan.FromSeconds(1)) { IsDesktop = desktop };
         client.Configure("http://lumi.test", "token");
+        if (desktop)
+            client.RestoreCapabilities(RemoteProtocol.Capabilities.Server);
         var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.StateChanged += (state, _) =>
         {
@@ -450,6 +454,7 @@ public sealed class LumiRemoteClientDeadlineTests
         await failed.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
         Assert.NotEqual(RemoteLinkState.Connected, client.State);
+        Assert.False(client.HasCompatibleBootstrap);
         await client.StopEventStreamAsync();
     }
 
@@ -861,13 +866,17 @@ public sealed class LumiRemoteClientDeadlineTests
             });
     }
 
-    private sealed class MismatchedSnapshotHandler : HttpMessageHandler
+    private sealed class MismatchedSnapshotHandler(bool missingDevices) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            var snapshot = new RemoteSnapshot { ProtocolVersion = RemoteProtocol.Version + 1 };
+            var snapshot = new RemoteSnapshot
+            {
+                ProtocolVersion = missingDevices ? RemoteProtocol.Version : RemoteProtocol.Version + 1,
+                Capabilities = [.. RemoteProtocol.Capabilities.Required]
+            };
             var frame = new RemoteEventFrame(
                RemoteProtocol.Events.Snapshot,
                JsonSerializer.Serialize(snapshot, RemoteJsonContext.Default.RemoteSnapshot));
