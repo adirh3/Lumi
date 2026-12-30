@@ -33,7 +33,7 @@ public partial class ChatViewModel
 
         try
         {
-            await SendExternalMessageAsync(chat, prompt, "API", turn.Token,
+            await SendExternalMessageAsync(chat, prompt, LocalChatTurn.Author, turn.Token,
                 reservationToken: reservation.Token, reservedProjectId: chat.ProjectId,
                 reservedProjectDirectory: project?.WorkingDirectory, validateBeforeSend: CheckAdmission,
                 onTurnStarted: () =>

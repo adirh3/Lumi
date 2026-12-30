@@ -66,6 +66,9 @@ internal sealed class LocalApiException(int status, string code, string message)
 /// <summary>One external request, not the lifetime of the desktop chat or its provider session.</summary>
 internal sealed class LocalChatTurn(Chat chat, LocalChatRequest request, bool stream, CancellationToken lifetime) : IDisposable
 {
+    /// <summary>Author of the prompts an app sent through the local API.</summary>
+    public const string Author = "API";
+
     private readonly CancellationTokenSource _stop = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
     private readonly TaskCompletionSource<LocalChatReply?> _completion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);

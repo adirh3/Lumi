@@ -950,22 +950,23 @@ internal sealed partial class ChatStore
             "SELECT COUNT(*) FROM messages WHERE chat_key = $chat AND seq < $before;",
             chatKey, ("$before", beforeSeq)) ?? 0), 0);
 
-    /// <summary>The newest prompts the user typed across every chat, newest first. Messages a background job or a
-    /// managing chat sent (<see cref="Context.ChatDigest.IsAutomatedAuthor"/>, kept in step with the SQL below), and
-    /// the receipts of interactive answers, are not the user's own words.</summary>
+    /// <summary>The newest prompts the user typed across every chat, newest first: only the user's own words
+    /// (<see cref="PromptRecall.IsUsersOwn"/>, kept in step with the SQL below).</summary>
     public Task<List<StoredUserPrompt>> ReadUserPromptsAsync(int limit)
         => Task.Run(async () =>
         {
             await _writer.WhenAllSettled().ConfigureAwait(false);
             return Read(connection =>
             {
-                using var command = CreateCommand(connection, null, """
+                using var command = CreateCommand(connection, null, $"""
                     SELECT c.id, m.id, json_extract(m.body, '$.content'), m.timestamp
                     FROM messages m INDEXED BY messages_prompts JOIN chats c ON c.chat_key = m.chat_key
                     WHERE m.role = 'user'
                       AND json_extract(m.body, '$.interactionReceipt') IS NULL
                       AND coalesce(json_extract(m.body, '$.author'), '') NOT LIKE 'Lumi Job%'
                       AND coalesce(json_extract(m.body, '$.author'), '') NOT LIKE 'Lumi Manager%'
+                      AND coalesce(json_extract(m.body, '$.author'), '')
+                          NOT IN ('{MyLumi.CompanionText.EventAuthor}', '{LocalApi.LocalChatTurn.Author}')
                     ORDER BY m.timestamp DESC LIMIT $limit;
                     """);
                 command.Parameters.AddWithValue("$limit", Math.Max(0, limit));
