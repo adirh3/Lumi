@@ -69,6 +69,7 @@ internal static class AppDataSnapshotFactory
                 FavoriteModelIds = settings.FavoriteModelIds is null ? [] : [.. settings.FavoriteModelIds],
                 ReasoningEffort = settings.ReasoningEffort,
                 ResponseDetail = settings.ResponseDetail,
+                PromptDetail = settings.PromptDetail,
                 GlobalCustomInstructions = settings.GlobalCustomInstructions,
                 UseMcpProxy = settings.UseMcpProxy,
                 UseLazyMcpInitialization = settings.UseLazyMcpInitialization,
@@ -111,6 +112,7 @@ internal static class AppDataSnapshotFactory
                         SupportsReasoningEffort = m.SupportsReasoningEffort,
                         SupportsVision = m.SupportsVision,
                         SupportsVisionOverride = m.SupportsVisionOverride,
+                        PromptDetail = m.PromptDetail,
                         ReasoningEffortDisabled = m.ReasoningEffortDisabled,
                         SupportedReasoningEfforts = m.SupportedReasoningEfforts?.ToList() ?? [],
                         DefaultReasoningEffort = m.DefaultReasoningEffort,
@@ -220,6 +222,7 @@ internal static class AppDataSnapshotFactory
                     SkillIds = [..a.SkillIds],
                     ToolNames = [..a.ToolNames],
                     HasExplicitToolSelection = a.HasExplicitToolSelection,
+                    PromptDetail = a.PromptDetail,
                     McpServerIds = [..a.McpServerIds],
                     CreatedAt = a.CreatedAt
                 })

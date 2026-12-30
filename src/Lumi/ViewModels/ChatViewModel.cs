@@ -21,7 +21,6 @@ using Microsoft.Copilot;
 using Lumi.Localization;
 using Lumi.Models;
 using Lumi.Services;
-using Lumi.Services.Sources;
 using Lumi.Services.Capabilities;
 using Lumi.Services.EmbeddedApps;
 using Lumi.Services.ImageGeneration;
@@ -2423,6 +2422,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             capabilities = _capabilityCatalog.GetSnapshot(capabilityQuery);
         }
         var activeAgent = AgentFor(chat);
+        // The pick can change while the catalog loads; the session opens on the latest one.
+        var promptDetail = ResolveEffectivePromptDetail(chat, AcceptedTurnModel(chat, startingMessage));
         var (brief, activeChats) = localApi ? default : ResolveChatStartContext(chat, project);
         var systemPrompt = localApi ? SystemPromptBuilder.BuildForLocalApi(project, activeAgent, allSkills) : SystemPromptBuilder.Build(
             _dataStore.Data.Settings,
@@ -2435,9 +2436,10 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             brief,
             activeChats,
             isCompanion: chat.IsCompanion,
-            offersSources: Sources is not null && ToolDisplayHelper.IsAllowed(activeAgent, SourceTools.ReadName),
+            offersSources: Sources is not null,
             chatInstructions: chat.Instructions,
-            chatOrchestration: ConfigurationFor(chat)?.Orchestration);
+            chatOrchestration: ConfigurationFor(chat)?.Orchestration,
+            promptDetail: promptDetail);
 
         var sdkAgentName = GetSessionSdkAgentName(chat, CurrentChat, SelectedSdkAgentName);
         using var mcpPlan = localApi
@@ -2661,7 +2663,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
-                disableGitHubCapi: disableGitHubCapi || !features.AcceptsAccountModels);
+                disableGitHubCapi: disableGitHubCapi || !features.AcceptsAccountModels,
+                promptDetail: promptDetail);
             Configure(config, askLayer);
             return config;
         }
@@ -2674,7 +2677,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                 enableCapabilityDiscovery: capabilitiesResolved, skillProvider: skillProvider,
                 pluginDirectories: capabilities.SessionPluginRoots,
                 byokCatalog: sessionProviderCatalog,
-                disableGitHubCapi: disableGitHubCapi || !features.AcceptsAccountModels);
+                disableGitHubCapi: disableGitHubCapi || !features.AcceptsAccountModels,
+                promptDetail: promptDetail);
             Configure(config, askLayer);
             config.Canvases.Open = EmbeddedAppData.SavedOpenCanvases(chat, _dataStore.GetAppMessages(chat));
             return config;
@@ -2745,6 +2749,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             // My Lumi can keep this runtime state while moving away from Copilot.
             runtime.ProviderSettingsVersion = features.AcceptsAccountModels ? providerSettingsVersion : null;
             runtime.SessionDisableGitHubCapi = features.AcceptsAccountModels && disableGitHubCapi;
+            runtime.SessionPromptDetail = promptDetail;
             runtime.RegisteredByokModelIds = features.AcceptsAccountModels
                 ? sessionProviderCatalog.RegisteredModels
                     .Select(static model => model.Id)
@@ -3335,6 +3340,30 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     // Apply the new level on a clean resume after any current work finishes.
     public void InvalidateResponseDetailSession() => InvalidateSessionConfiguration();
 
+    // Apply the new prompt & tool detail level on a clean resume after any current work finishes.
+    public void InvalidatePromptDetailSession() => InvalidateSessionConfiguration();
+
+    internal PromptDetailLevel ResolveEffectivePromptDetail(Chat chat, string? selectedModel = null)
+    {
+        // The local API builds its own prompt and offers no Lumi tools, so no level applies to it.
+        if (chat.LocalApiKeyId is not null)
+            return PromptDetailLevel.Full;
+
+        var modelRoute = ResolveModelRouteForChat(selectedModel ?? ResolveSelectedModelForChat(chat));
+        return PromptDetailPolicy.Resolve(
+            _dataStore.Data.Settings,
+            AgentFor(chat),
+            modelRoute.ByokModel,
+            chat.IsCompanion);
+    }
+
+    /// <summary>True when the chat's session opened with another level than its agent and model now call for.</summary>
+    private bool HasPromptDetailMismatch(Chat chat, string? requestedModel = null)
+        => CachedSession(chat.Id) is not null
+           && _runtimeStates.TryGetValue(chat.Id, out var runtime)
+           && runtime.SessionPromptDetail is { } sessionLevel
+           && sessionLevel != ResolveEffectivePromptDetail(chat, requestedModel);
+
     internal void OnByokConfigurationChanged()
     {
         _providerSettingsVersion++;
@@ -3528,7 +3557,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
             return true;
         }
 
-        if (!_pendingSessionReconfigurations.Remove(chat.Id))
+        if (!_pendingSessionReconfigurations.Remove(chat.Id) && !HasPromptDetailMismatch(chat, requestedModel))
             return false;
 
         ReconfigureSession(chat);
@@ -3542,7 +3571,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
     private bool HasActiveSessionConfigurationConflict(Chat chat, string? requestedModel = null)
         => HasWorkSendsWaitFor(chat.Id)
            && (_pendingSessionInvalidations.Contains(chat.Id) || AgentRuntimeRegistry.Moves(chat, requestedModel)
-               || (_pendingSessionReconfigurations.Contains(chat.Id) && (IsAssistantBusy(chat.Id) || !CapabilitiesFor(chat).KeepsWorkOnReopen))
+               || ((_pendingSessionReconfigurations.Contains(chat.Id) || HasPromptDetailMismatch(chat, requestedModel))
+                   && (IsAssistantBusy(chat.Id) || !CapabilitiesFor(chat).KeepsWorkOnReopen))
                || (_runtimeStates.TryGetValue(chat.Id, out var runtime)
                    && HasRunningTurnProviderMismatch(chat, runtime, requestedModel))
                || CachedSession(chat.Id)?.WouldChangeAccount(requestedModel ?? ResolveSelectedModelForChat(chat)) == true);
@@ -8002,7 +8032,8 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
                     }
                     else
                     {
-                        needsSessionSetup = false;
+                        // A session released above to apply its new configuration reopens with this history.
+                        needsSessionSetup = CachedSession(chatId) is null;
                     }
                 }
                 else

@@ -840,6 +840,7 @@ public static class ByokConfigHelper
             SupportsReasoningEffort = model.SupportsReasoningEffort,
             SupportsVision = model.SupportsVision,
             SupportsVisionOverride = model.SupportsVisionOverride,
+            PromptDetail = model.PromptDetail,
             ReasoningEffortDisabled = model.ReasoningEffortDisabled,
             SupportedReasoningEfforts = model.SupportedReasoningEfforts?.ToList() ?? [],
             DefaultReasoningEffort = model.DefaultReasoningEffort,

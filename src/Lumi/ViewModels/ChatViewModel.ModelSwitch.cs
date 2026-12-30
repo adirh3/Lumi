@@ -180,7 +180,7 @@ public partial class ChatViewModel : IModelSwitchNotice
 
             try
             {
-                if (!IsCachedSessionReadyForUse(chat.Id, selection.Model))
+                if (!CanSubmitToCachedSession(chat.Id, selection.Model))
                     throw new InvalidOperationException("The session must be refreshed before using this model.");
 
                 if (!route.IsByok)

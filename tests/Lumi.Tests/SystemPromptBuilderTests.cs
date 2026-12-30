@@ -923,27 +923,31 @@ public sealed class SystemPromptBuilderTests
         => new() { Name = "Helper", HasExplicitToolSelection = true, ToolNames = [.. tools] };
 
     private static string PromptFor(LumiAgent agent, SystemPromptBuilder.PromptPlatform platform = SystemPromptBuilder.PromptPlatform.Windows,
-        Skill? chatOrchestration = null)
+        Skill? chatOrchestration = null, PromptDetailLevel promptDetail = PromptDetailLevel.Full)
         => SystemPromptBuilder.Build(new UserSettings { Language = "en", UserName = "Adir" }, agent, project: null, allSkills: [], activeSkills: [],
             memories: [new Memory { Key = "Preference", Content = "Likes concise answers.", Category = "Preferences" }], platform,
             backgroundJobs: [new BackgroundJob { Name = "Daily digest", IsEnabled = true }],
-            offersSources: ToolDisplayHelper.IsAllowed(agent, "read_source"), chatOrchestration: chatOrchestration);
+            offersSources: true, chatOrchestration: chatOrchestration, promptDetail: promptDetail);
 
     [Theory]
-    [InlineData("Windows")]
-    [InlineData("MacOS")]
-    [InlineData("Linux")]
-    public void Build_DescribesOnlyTheToolsTheAgentAllows(string platformName)
+    [InlineData("Windows", PromptDetailLevel.Full)]
+    [InlineData("MacOS", PromptDetailLevel.Full)]
+    [InlineData("Linux", PromptDetailLevel.Full)]
+    [InlineData("Windows", PromptDetailLevel.Minimal)]
+    [InlineData("MacOS", PromptDetailLevel.Minimal)]
+    [InlineData("Linux", PromptDetailLevel.Minimal)]
+    public void Build_DescribesOnlyTheToolsTheAgentAllows(string platformName, PromptDetailLevel promptDetail)
     {
         var platform = Enum.Parse<SystemPromptBuilder.PromptPlatform>(platformName);
         string[] tools = [.. AgentsViewModel.KnownTools.Select(tool => tool.Name)];
         // Copilot's own skills load whatever the agent allows, so how to reuse them always applies.
         var named = new Regex($@"\b({string.Join('|', tools.Where(tool => tool != "skill"))})\b");
 
-        Assert.DoesNotMatch(named, PromptFor(AgentWith(), platform));
+        Assert.DoesNotMatch(named, PromptFor(AgentWith(), platform, promptDetail: promptDetail));
         foreach (var tool in tools)
-            Assert.All(named.Matches(PromptFor(AgentWith(tool), platform)), match => Assert.Equal(tool, match.Value));
-        Assert.Equal(PromptFor(new LumiAgent { Name = "Helper" }, platform), PromptFor(AgentWith(tools), platform));
+            Assert.All(named.Matches(PromptFor(AgentWith(tool), platform, promptDetail: promptDetail)), match => Assert.Equal(tool, match.Value));
+        Assert.Equal(PromptFor(new LumiAgent { Name = "Helper" }, platform, promptDetail: promptDetail),
+            PromptFor(AgentWith(tools), platform, promptDetail: promptDetail));
     }
 
     [Fact]

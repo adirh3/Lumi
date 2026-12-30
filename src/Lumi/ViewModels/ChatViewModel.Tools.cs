@@ -761,11 +761,13 @@ public partial class ChatViewModel
         // If a session refresh is already pending (for example UseBYOKOnly or BYOK accounts
         // changed in Settings while a turn is running) or the selected BYOK model wasn't registered
         // when this session opened, let the next turn's same-ID resume apply the updated catalog.
+        // A model that calls for another prompt & tool detail level waits for that resume too.
         var missingFromCatalog = modelRoute.IsByok
             && _runtimeStates.TryGetValue(chat.Id, out var currentRuntime)
             && currentRuntime.RegisteredByokModelIds is { } registered
             && !registered.Contains(modelRoute.ByokModel!.Id);
-        if (HasPendingSessionRefresh(chat.Id) || missingFromCatalog)
+        if (HasPendingSessionRefresh(chat.Id) || missingFromCatalog
+            || HasPromptDetailMismatch(chat, modelRoute.SelectionToken))
         {
             try
             {
