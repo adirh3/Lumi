@@ -2,8 +2,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
+using Lumi.UI;
 
 namespace Lumi.Views.Controls;
 
@@ -35,6 +38,23 @@ public sealed partial class ChatGroups : ItemsControl
 
     private void OnListAttached(object? sender, VisualTreeAttachmentEventArgs e) => ListAttached?.Invoke();
 
+    // A parent and its children live in separate lists. Follow the row even when scrolling moves it under the pointer.
+    private void OnParentHover(object? sender, PointerEventArgs e)
+    {
+        if (sender is not ListBoxItem { DataContext: IChatRow { HasSubChats: true, IsSubChatsExpanded: true } parent } row)
+            return;
+
+        var children = this.GetVisualDescendants().OfType<ListBox>()
+            .FirstOrDefault(list => list.DataContext is ChatListSection section && section.ParentId == parent.Id);
+        children?.Classes.Set("parent-hover", row.IsPointerOver);
+    }
+
+    private void OnRowClearing(object? sender, ContainerClearingEventArgs e)
+    {
+        e.Container.PointerEntered -= OnParentHover;
+        e.Container.PointerExited -= OnParentHover;
+    }
+
     /// <summary>
     /// A layout pass can measure a row just after the list recycled it. Avalonia then marks the detached row
     /// as styled, so it returns without the sidebar's styles: indented, taller, and with no hover or selection.
@@ -44,6 +64,11 @@ public sealed partial class ChatGroups : ItemsControl
     {
         if (sender is ListBox list && !e.Container.IsSet(ChatListRow.IsSubChatProperty))
             ((IStyleHost)e.Container).StylesAdded(list.Styles);
+        if (sender is ListBox { DataContext: ChatListSection { IsSubChats: false } } && !Classes.Contains("touch"))
+        {
+            e.Container.PointerEntered += OnParentHover;
+            e.Container.PointerExited += OnParentHover;
+        }
         if (RowHint is { } hint)
             AutomationProperties.SetHelpText(e.Container, hint);
     }

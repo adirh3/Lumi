@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using Avalonia.Data.Converters;
 using Lumi.Models;
@@ -56,6 +57,73 @@ public interface IChatGroup
     string Label { get; }
     bool HasHeading { get; }
     IEnumerable Chats { get; }
+    ObservableCollection<ChatListSection> Sections { get; }
+}
+
+/// <summary>One stretch of top-level rows, or the independently scrolling children of one parent.</summary>
+public sealed class ChatListSection
+{
+    internal Guid? ParentId { get; }
+    private ChatListSection(Guid? parentId) => ParentId = parentId;
+
+    public bool IsSubChats => ParentId.HasValue;
+    public ObservableCollection<IChatRow> Rows { get; } = [];
+
+    // Remove folded families first. Moving the following lists instead would recreate their scroll viewers.
+    public static void Update(ObservableCollection<ChatListSection> sections, IReadOnlyList<IChatRow> chats)
+    {
+        if (sections.Count > 1)
+        {
+            var expanded = chats.Where(static row => row.HasSubChats && row.IsSubChatsExpanded)
+                .Select(static row => row.Id).ToHashSet();
+            for (var i = sections.Count - 1; i >= 0; i--)
+            {
+                if (sections[i].ParentId is not { } parent || expanded.Contains(parent))
+                    continue;
+                if (i + 1 < sections.Count && !sections[i + 1].IsSubChats)
+                    sections.RemoveAt(i + 1);
+                sections.RemoveAt(i);
+            }
+        }
+
+        var index = 0;
+        for (var start = 0; start < chats.Count;)
+        {
+            var parentId = ParentOf(chats[start]);
+            var end = start + 1;
+            while (end < chats.Count && ParentOf(chats[end]) == parentId)
+                end++;
+
+            if (index == sections.Count || sections[index].ParentId != parentId)
+            {
+                var existing = parentId is null ? null : sections.Skip(index).FirstOrDefault(section => section.ParentId == parentId);
+                if (existing is null)
+                    sections.Insert(index, new ChatListSection(parentId));
+                else
+                    sections.Move(sections.IndexOf(existing), index);
+            }
+
+            var rows = sections[index++].Rows;
+            for (var i = start; i < end; i++)
+            {
+                var position = i - start;
+                if (position < rows.Count && ReferenceEquals(rows[position], chats[i]))
+                    continue;
+                var previous = position < rows.Count ? rows.IndexOf(chats[i]) : -1;
+                if (previous < 0)
+                    rows.Insert(position, chats[i]);
+                else
+                    rows.Move(previous, position);
+            }
+            while (rows.Count > end - start)
+                rows.RemoveAt(rows.Count - 1);
+            start = end;
+        }
+        while (sections.Count > index)
+            sections.RemoveAt(sections.Count - 1);
+
+        static Guid? ParentOf(IChatRow row) => row.IsSubChat ? row.ParentChatId : null;
+    }
 }
 
 /// <summary>Which state a chat shows when several things are true of it, how that state looks, and what it is called.</summary>

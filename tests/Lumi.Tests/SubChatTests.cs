@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -404,6 +405,186 @@ public sealed class SubChatTests
             {
                 window.Close();
             }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SubChatScrollbars_ShowOnlyForTheParentOrFamilyUnderThePointer()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var now = new DateTimeOffset(DateTime.Today.AddHours(12));
+            var first = new Chat { Title = "First", UpdatedAt = now };
+            var second = new Chat { Title = "Second", UpdatedAt = now.AddMinutes(-1) };
+            var other = new Chat { Title = "Other", UpdatedAt = now.AddMinutes(-2) };
+            IEnumerable<Chat> Children(Chat parent) => Enumerable.Range(1, 12).Select(i => new Chat
+            {
+                Title = $"Child {i}", ParentChatId = parent.Id, UpdatedAt = now.AddMinutes(-i - 2)
+            });
+            var data = CreateData([first, .. Children(first), second, .. Children(second), other,
+                .. Enumerable.Range(1, 16).Select(i => new Chat { Title = $"Other {i}", UpdatedAt = now.AddMinutes(-i - 3) })]);
+            data.Settings.IsOnboarded = true;
+            data.Settings.ShowAnimations = false;
+            using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 860 };
+            window.Show();
+            try
+            {
+                async Task Render()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                }
+
+                await Render();
+                var sidebar = window.FindControl<ScrollViewer>("ChatListScroller")!;
+                ListBox Family(Chat parent) => sidebar.GetVisualDescendants().OfType<ListBox>()
+                    .Single(box => box.ItemCount > 0 && box.Items[0] is Chat child && child.ParentChatId == parent.Id);
+                double BarOpacity(Chat parent) => Family(parent).GetVisualDescendants().OfType<ScrollBar>()
+                    .Single(bar => bar.Name == "PART_VerticalScrollBar" && bar.IsVisible).GetBaseValue(Visual.OpacityProperty).Value;
+                ListBoxItem Row(Chat chat) => sidebar.GetVisualDescendants().OfType<ListBoxItem>().Single(row => row.DataContext == chat);
+                void Hover(Control target) => window.MouseMove(target.TranslatePoint(new Point(40, 12), window)!.Value);
+                void CheckBars(double firstOpacity, double secondOpacity)
+                {
+                    Assert.Equal(firstOpacity, BarOpacity(first));
+                    Assert.Equal(secondOpacity, BarOpacity(second));
+                }
+
+                Hover(Family(first));
+                CheckBars(1, 0);
+                Hover(Row(second));
+                CheckBars(0, 1);
+                Hover(Family(second));
+                CheckBars(0, 1);
+                Hover(Row(other));
+                CheckBars(0, 0);
+
+                // Folding the first family replaces the second parent's row, but keeps its child list.
+                Assert.True(Row(first).Focus(NavigationMethod.Tab));
+                Hover(Row(second));
+                CheckBars(0, 1);
+                window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.None, null);
+                await Render();
+                Assert.False(first.IsSubChatsExpanded);
+                Hover(Row(other));
+                Assert.Equal(0, BarOpacity(second));
+
+                // Unfolding under the pointer creates the list without another pointer entry on the parent.
+                Hover(Row(first));
+                window.KeyPress(Key.Right, RawInputModifiers.None, PhysicalKey.None, null);
+                await Render();
+                Assert.True(Row(first).IsPointerOver);
+                CheckBars(1, 0);
+
+                // The list can move under a stationary pointer.
+                var secondFamily = Family(second);
+                sidebar.Offset = new Vector(0, secondFamily.TranslatePoint(default, Row(first))!.Value.Y);
+                for (var i = 0; i < 30 && !secondFamily.IsPointerOver; i++)
+                {
+                    await Render();
+                    await Task.Delay(16);
+                }
+                Assert.True(secondFamily.IsPointerOver);
+                CheckBars(0, 1);
+            }
+            finally { window.Close(); }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task LongSubChatLists_ScrollIndependently_AndKeysReachEverySibling()
+    {
+        using var session = HeadlessTestSession.Start();
+        await session.Dispatch(async () =>
+        {
+            Loc.Load("en");
+            var now = new DateTimeOffset(DateTime.Today.AddHours(12));
+            var previous = new Chat { Title = "Previous", UpdatedAt = now.AddMinutes(1) };
+            var previousChild = new Chat { Title = "Earlier family", ParentChatId = previous.Id, UpdatedAt = now };
+            var parent = new Chat { Title = "Parent", UpdatedAt = now };
+            var children = Enumerable.Range(1, 24).Select(i => new Chat
+            {
+                Title = $"Child {i}", ParentChatId = parent.Id, UpdatedAt = now.AddMinutes(-i)
+            }).ToArray();
+            var next = new Chat { Title = "Next", UpdatedAt = now.AddMinutes(-30) };
+            var only = new Chat { Title = "Only child", ParentChatId = next.Id, UpdatedAt = now.AddMinutes(-31) };
+            var others = Enumerable.Range(1, 24).Select(i => new Chat { Title = $"Other {i}", UpdatedAt = now.AddHours(-i) });
+            var data = CreateData([previous, previousChild, parent, .. children, next, only, .. others]);
+            data.Settings.IsOnboarded = true;
+            data.Settings.ShowAnimations = false;
+            using var vm = new MainViewModel(new DataStore(data), TestCopilot.Shared, new UpdateService(),
+                startBackgroundJobs: false, initializeCopilotOnStartup: false);
+            var window = new MainWindow { DataContext = vm, Width = 1100, Height = 820 };
+            window.Show();
+            try
+            {
+                async Task Settle()
+                {
+                    await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                    window.UpdateLayout();
+                }
+
+                await Settle();
+                var sidebar = window.FindControl<ScrollViewer>("ChatListScroller")!;
+                ListBox ListFor(Chat chat) => sidebar.GetVisualDescendants().OfType<ListBox>().Single(box => box.Items.Contains(chat));
+                var family = ListFor(children[0]);
+                var inner = family.GetVisualDescendants().OfType<ScrollViewer>().Single();
+                var shortList = ListFor(only).GetVisualDescendants().OfType<ScrollViewer>().Single();
+                Assert.True(inner.ScrollBarMaximum.Y > 0);
+                Assert.Equal(0, shortList.ScrollBarMaximum.Y);
+                var nextTop = shortList.TranslatePoint(default, sidebar)!.Value.Y;
+                async Task WheelDown()
+                {
+                    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                    var point = inner.TranslatePoint(new Point(80, 60), window)!.Value;
+                    var hit = Assert.IsAssignableFrom<Visual>(window.InputHitTest(point));
+                    Assert.Same(family, hit.FindAncestorOfType<ListBox>());
+                    window.MouseMove(point);
+                    window.MouseWheel(point, new Vector(0, -1), RawInputModifiers.None);
+                    await Settle();
+                }
+
+                await WheelDown();
+                Assert.True(inner.Offset.Y > 0);
+                Assert.Equal(0, sidebar.Offset.Y);
+                Assert.Equal(nextTop, shortList.TranslatePoint(default, sidebar)!.Value.Y);
+
+                var offset = inner.Offset;
+                vm.SetSubChatsExpanded(previous, expanded: false);
+                await Settle();
+                Assert.Same(family, ListFor(children[0]));
+                Assert.Equal(offset, inner.Offset);
+
+                inner.ScrollToEnd();
+                await Settle();
+                await WheelDown();
+                Assert.True(sidebar.Offset.Y > 0);
+
+                Assert.True(ListFor(next).ContainerFromItem(next)!.Focus(NavigationMethod.Tab));
+                window.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.None, null);
+                await Settle();
+                Assert.Same(children[^1], Assert.IsType<ListBoxItem>(window.FocusManager!.GetFocusedElement()).DataContext);
+                window.KeyPress(Key.Left, RawInputModifiers.None, PhysicalKey.None, null);
+                await Settle();
+                Assert.Same(parent, Assert.IsType<ListBoxItem>(window.FocusManager.GetFocusedElement()).DataContext);
+                window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.None, null);
+                await Settle();
+                var first = Assert.IsType<ListBoxItem>(window.FocusManager.GetFocusedElement());
+                Assert.Same(children[0], first.DataContext);
+                Assert.InRange(first.TranslatePoint(default, inner)!.Value.Y, 0, inner.Viewport.Height - first.Bounds.Height);
+
+                await vm.OpenChatCommand.ExecuteAsync(children[^1]);
+                await Settle();
+                Assert.Same(children[^1], family.SelectedItem);
+                var last = Assert.IsType<ListBoxItem>(family.ContainerFromItem(children[^1]));
+                Assert.InRange(last.TranslatePoint(default, inner)!.Value.Y, 0, inner.Viewport.Height - last.Bounds.Height);
+            }
+            finally { window.Close(); }
         }, CancellationToken.None);
     }
 

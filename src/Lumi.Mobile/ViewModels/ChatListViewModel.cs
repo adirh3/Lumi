@@ -235,6 +235,7 @@ public sealed partial class ChatGroupViewModel : ObservableObject, IChatGroup
     public bool HasHeading => !IsPinnedGroup;
     public ObservableCollection<ChatListItemViewModel> Chats { get; } = [];
     IEnumerable IChatGroup.Chats => Chats;
+    public ObservableCollection<ChatListSection> Sections { get; } = [];
 
     public ChatGroupViewModel(string label) => Label = label;
 }
@@ -1130,6 +1131,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable
 
             while (target.Count > chats.Count)
                 target.RemoveAt(target.Count - 1);
+            ChatListSection.Update(Groups[i].Sections, target);
         }
 
         while (Groups.Count > projected.Count)

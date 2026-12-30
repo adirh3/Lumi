@@ -87,10 +87,15 @@
        hover) reach past, 10 px on each side. A chat's state sits in the 12 px column at its row's end, under New
        chat and in line with the pins. -->
   <Style Selector="ListBox.chat-list">
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="Margin" Value="0" />
+  </Style>
+  <Style Selector="ListBox.chat-list.sub-chats">
+    <Setter Property="MaxHeight" Value="{DynamicResource Size.SubChatListMaxHeight}" />
+    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
   </Style>
   <!-- The row that has the focus says so, not everything under its heading. -->
   <Style Selector="ListBox.chat-list /template/ Border">

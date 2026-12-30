@@ -32,6 +32,7 @@ public class ChatGroup : IChatGroup
     public bool HasHeading { get; init; }
     public ObservableCollection<Chat> Chats { get; set; } = [];
     IEnumerable IChatGroup.Chats => Chats;
+    public ObservableCollection<ChatListSection> Sections { get; } = [];
 }
 
 public sealed record DetachedChatWindowRequest(
@@ -2138,6 +2139,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             var group = target.FirstOrDefault(candidate => candidate.Label == label)
                 ?? new ChatGroup { Label = label, HasHeading = !items[0].IsPinned };
             rowsChanged |= SynchronizeCollection(group.Chats, items);
+            ChatListSection.Update(group.Sections, group.Chats);
             groups.Add(group);
         }
         return SynchronizeCollection(target, groups) || rowsChanged;

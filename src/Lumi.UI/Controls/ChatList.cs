@@ -41,8 +41,8 @@ public interface IChatListHost
 }
 
 /// <summary>
-/// The chats of a sidebar as one list, though each heading has a list box of its own: which row is marked, what a press, a
-/// double-click and the keys do, and how rows come in. The mark slides within a heading, as Strata's list boxes move it.
+/// The chats of a sidebar as one list, across headings and independently scrolling families: which row is marked,
+/// what a press, a double-click and the keys do, and how rows come in.
 /// </summary>
 public sealed class ChatList
 {
@@ -132,11 +132,19 @@ public sealed class ChatList
     public void Sync()
     {
         var open = _host.OpenChatId;
+        // Folding can replace a parent row or its child list without a pointer exit or entry.
+        var hovered = _scroller.IsPointerOver
+            ? _scroller.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(static row => row.IsPointerOver)?.DataContext as IChatRow
+            : null;
         _isSyncing = true;
         try
         {
             foreach (var box in Boxes)
+            {
+                if (box.DataContext is ChatListSection { ParentId: { } parentId })
+                    box.Classes.Set("parent-hover", parentId == hovered?.Id);
                 box.SelectedItem = open is null ? null : box.Items.OfType<IChatRow>().FirstOrDefault(chat => chat.Id == open);
+            }
         }
         finally
         {
@@ -253,18 +261,34 @@ public sealed class ChatList
 
     // ── Keys ────────────────────────────────────────────────────────────────
 
+    // Walk the items, not the visible containers: a long family only realizes the rows around its own viewport.
+    private IEnumerable<(ListBox Box, int Index)> Positions()
+    {
+        foreach (var box in Boxes.Where(static box => box.IsEffectivelyVisible)
+                     .OrderBy(box => box.TranslatePoint(default, _scroller)?.Y))
+            for (var i = 0; i < box.ItemCount; i++)
+                yield return (box, i);
+    }
+
     /// <summary>Focuses the open chat's row, or the first. False while the list has none.</summary>
     public bool TryFocus()
     {
-        var rows = Rows;
         var open = _host.OpenChatId;
-        return (rows.Find(row => row.DataContext is IChatRow chat && chat.Id == open) ?? rows.FirstOrDefault()) is { } row && FocusRow(row);
+        var rows = Positions().ToList();
+        return rows.Count > 0 && FocusRow(rows.FirstOrDefault(
+            row => row.Box.Items[row.Index] is IChatRow chat && chat.Id == open, rows[0]));
     }
 
-    private static bool FocusRow(ListBoxItem row)
+    private static bool FocusRow((ListBox Box, int Index) position)
     {
+        var (box, index) = position;
+        if (box.ContainerFromIndex(index) is null)
+        {
+            box.ScrollIntoView(index);
+            box.UpdateLayout();
+        }
         // Directional focus would make Avalonia select (and open) the row.
-        if (!row.Focus(NavigationMethod.Tab))
+        if (box.ContainerFromIndex(index) is not ListBoxItem row || !row.Focus(NavigationMethod.Tab))
             return false;
         row.BringIntoView();
         return true;
@@ -300,20 +324,23 @@ public sealed class ChatList
             return;
         }
 
-        var rows = Rows;
+        var rows = Positions().ToList();
         if (e.Key is Key.Left or Key.Right)
         {
             // As in a tree: → unfolds a parent's sub-chats and ← folds them, or from a sub-chat goes to its parent.
             var unfold = (e.Key == Key.Right) != (row.FlowDirection == FlowDirection.RightToLeft);
             if (chat.HasSubChats)
                 _host.SetSubChatsExpanded(chat, unfold);
-            else if (!unfold && chat.ParentChatId is { } parentId
-                     && rows.Find(candidate => candidate.DataContext is IChatRow parent && parent.Id == parentId) is { } parentRow)
-                FocusRow(parentRow);
+            else if (!unfold && chat.ParentChatId is { } parentId)
+            {
+                var parentIndex = rows.FindIndex(candidate => candidate.Box.Items[candidate.Index] is IChatRow parent && parent.Id == parentId);
+                if (parentIndex >= 0)
+                    FocusRow(rows[parentIndex]);
+            }
             return;
         }
 
-        var index = rows.IndexOf(row);
+        var index = rows.FindIndex(candidate => ReferenceEquals(candidate.Box.Items[candidate.Index], chat));
         if (index < 0)
         {
             e.Handled = false;
