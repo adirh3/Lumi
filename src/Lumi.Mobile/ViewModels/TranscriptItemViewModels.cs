@@ -83,6 +83,8 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
         nameof(IsSteerDelivered), nameof(IsSteerFailed), nameof(ShowSteerDot))]
     private string? _steerState;
     [ObservableProperty] private bool _canSendNow;
+    [ObservableProperty] private bool _canWithdraw;
+    [ObservableProperty] private bool _canEditSteer;
 
     /// <summary>The composer holds it, to be changed and sent again.</summary>
     [ObservableProperty] private bool _isBeingEdited;
@@ -113,6 +115,9 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
         BeginEditCommand = MessageSource.CommandFor(_source.Edit, this);
         ResendCommand = MessageSource.CommandFor(_source.Resend, this);
         SendNowCommand = MessageSource.CommandFor(_source.SendNow, this);
+        EditSteerCommand = MessageSource.CommandFor(_source.EditSteer, this);
+        QueueSteerCommand = MessageSource.CommandFor(_source.QueueSteer, this);
+        CancelSteerCommand = MessageSource.CommandFor(_source.CancelSteer, this);
         Update(item);
     }
 
@@ -152,6 +157,9 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
     public ICommand? BeginEditCommand { get; }
     public ICommand? ResendCommand { get; }
     public ICommand? SendNowCommand { get; }
+    public ICommand? EditSteerCommand { get; }
+    public ICommand? QueueSteerCommand { get; }
+    public ICommand? CancelSteerCommand { get; }
     public bool CanFork => false;
 
     /// <summary>What the chat allows with its messages changed.</summary>
@@ -187,6 +195,8 @@ public sealed partial class UserTurnItemViewModel : TranscriptItemViewModel, IUs
         Timestamp = item.Timestamp;
         SteerState = item.SteerState;
         CanSendNow = item.CanSendNow;
+        CanWithdraw = item.CanWithdraw;
+        CanEditSteer = item.CanEditSteer;
 
         if (item.QuoteText is not { Length: > 0 } quote)
             Reply = null;

@@ -65,8 +65,8 @@ public partial class ChatViewModel
 
     /// <summary>
     /// The chat's job run, if it is still the chat's current turn. A run the chat has moved past — the
-    /// user sent a message into it, or another turn began — notifies if it was undecided, and is dropped.
-    /// If the user joins a quiet activity, what follows answers them instead.
+    /// user sent a message into it (a steer once Lumi has read it), or another turn began — notifies if it
+    /// was undecided, and is dropped. If the user joins a quiet activity, what follows answers them instead.
     /// </summary>
     private BackgroundTurnState? CurrentJobRun(Chat chat)
     {
@@ -107,9 +107,11 @@ public partial class ChatViewModel
                 return false;
         }
 
-        // A deferred follow-up can already be in the transcript without having joined the turn.
+        // A deferred follow-up can already be in the transcript without having joined the turn, and so can a steer
+        // Lumi hasn't read yet while the user can still take it back.
         var lastUserMessage = chat.Messages.FindLast(static message => message.Role == "user" && !message.IsPendingPausedSend
-            && message.SteerDelivery is not (MessageSteerState.Queued or MessageSteerState.Failed));
+            && message.SteerDelivery is not (MessageSteerState.Queued or MessageSteerState.Failed)
+            && !(message.SteerDelivery is MessageSteerState.Steering && !message.IsSteerKeptByAgent));
         return lastUserMessage is null || ReferenceEquals(lastUserMessage, run.Wake) || lastUserMessage.Id == run.Wake.Id;
     }
 

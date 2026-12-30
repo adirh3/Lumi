@@ -206,11 +206,55 @@ public sealed partial class DeferredSendQueueTests
         lead.Host.ViewModel.PromptText = "How many are left?";
         await lead.Host.ViewModel.SendMessageCommand.ExecuteAsync(null);
         await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        // Once Lumi reads it, it is answering the user.
+        lead.StartAnswering("reply");
+        await WaitUntilAsync(() => lead.Items<TypingIndicatorItem>().Any());
         lead.Answer("Three are left.");
 
         Assert.Equal("1 worker update", Assert.Single(lead.Items<ChatActivityItem>()).Label);
         Assert.Equal(["How many are left?"], lead.Items<UserMessageItem>().Select(item => item.Content));
         Assert.Equal(["On it.", "Three are left."], lead.Items<AssistantMessageItem>().Select(item => item.Content));
+    });
+
+    [Theory]
+    [InlineData(PendingSteerAction.Cancel, "NO_REPLY")]
+    [InlineData(PendingSteerAction.Cancel, "Matching found 12 copies.")]
+    [InlineData(PendingSteerAction.Queue, "Matching found 12 copies.")]
+    public Task FactoryUpdate_WhatTheUserTakesBackUnread_LeavesItAnUpdate(PendingSteerAction action, string answer)
+        => WithFactoryAsync(["Matching"], async team =>
+    {
+        var lead = team.Lead;
+        lead.BeginTurn();
+        await team.TellManagerAsync("Matching", "Found 12 copies");
+        lead.Answer("On it.");
+        await lead.Rpc.SendReceived.Task.WaitAsync(FactoryTimeout);
+        lead.StartAnswering("update");
+        Dispatcher.UIThread.RunJobs();
+
+        lead.Host.ViewModel.PromptText = "How many are left?";
+        await lead.Host.ViewModel.SendMessageCommand.ExecuteAsync(null);
+        await lead.Rpc.SecondSendReceived.Task.WaitAsync(FactoryTimeout);
+        var steer = Assert.Single(lead.Chat.Messages, message => message.Content == "How many are left?");
+        Assert.Equal(SteerWithdrawal.Taken, await lead.Host.ViewModel.WithdrawPendingSteerAsync(steer, action));
+        lead.Answer(answer);
+
+        // As if the user hadn't written: the update shows only as its row unless it has news.
+        string[] shown = answer == "NO_REPLY" ? ["On it."] : ["On it.", answer];
+        Assert.Equal("1 worker update", Assert.Single(lead.Items<ChatActivityItem>()).Label);
+        Assert.Equal(shown, lead.Items<AssistantMessageItem>().Select(item => item.Content));
+        if (action is PendingSteerAction.Cancel)
+        {
+            // And only news is heard.
+            Assert.Equal(shown, lead.Replies);
+            Assert.Empty(lead.Items<UserMessageItem>());
+            return;
+        }
+
+        // What the user moved to the queue is then an exchange of their own.
+        await WaitUntilAsync(() => lead.Rpc.SendCount == 3);
+        lead.Answer("Three are left.");
+        Assert.Equal(["How many are left?"], lead.Items<UserMessageItem>().Select(item => item.Content));
+        Assert.Equal([.. shown, "Three are left."], lead.Items<AssistantMessageItem>().Select(item => item.Content));
     });
 
     [Fact]

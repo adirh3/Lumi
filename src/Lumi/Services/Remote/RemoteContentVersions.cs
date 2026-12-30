@@ -84,7 +84,8 @@ internal static class RemoteContentVersions
         string? workingDirectory,
         IReadOnlySet<string>? runningBackgroundToolCallIds,
         RemoteChatStatus status,
-        bool workCards = false)
+        bool workCards = false,
+        bool canTakeBackSteers = false)
     {
         var hash = new RemoteContentHash();
         hash.Add(chat.Title);
@@ -113,6 +114,8 @@ internal static class RemoteContentVersions
         hash.Add(status.IsSessionActive);
         hash.Add(status.IsAwaitingInput);
         hash.Add(unacknowledgedTailCount);
+        // Whether the phone may take back a steer depends on the PC still showing the chat.
+        hash.Add(canTakeBackSteers);
 
         if (runningBackgroundToolCallIds is { Count: > 0 })
         {

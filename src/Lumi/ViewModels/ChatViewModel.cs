@@ -2985,6 +2985,7 @@ public partial class ChatViewModel : ObservableObject, IDisposable, IFollowUps
 
                 // Restore unsent composer draft for this chat
                 PromptText = _chatDrafts.TryGetValue(chat.Id, out var draft) ? draft : "";
+                RestoreReturnedSteers(chat);
                 RestoreSuggestionsForChat(chat);
 
                 if (previousChat is not null)
@@ -8538,12 +8539,16 @@ public partial class ChatMessageViewModel : ObservableObject, ISentState
     [NotifyPropertyChangedFor(nameof(IsSteerFailed))]
     [NotifyPropertyChangedFor(nameof(ShowSteerDot))]
     [NotifyPropertyChangedFor(nameof(SteerBadgeText))]
-    [NotifyPropertyChangedFor(nameof(CanSendNow))]
+    [NotifyPropertyChangedFor(nameof(CanSendNow), nameof(CanWithdraw), nameof(CanEditSteer))]
     private MessageSteerState _steerState;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanSendNow))]
+    [NotifyPropertyChangedFor(nameof(CanSendNow), nameof(CanWithdraw), nameof(CanEditSteer))]
     private bool _canSendNowWhenQueued;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanWithdraw), nameof(CanEditSteer))]
+    private bool _isSteerKeptByAgent;
 
     /// <summary>What going back did to the files the agent changed, under the message an edit sent in place of the edited one.</summary>
     [ObservableProperty]
@@ -8577,6 +8582,13 @@ public partial class ChatMessageViewModel : ObservableObject, ISentState
     public bool CanSendNow => SteerState is MessageSteerState.Steering
                               || (SteerState is MessageSteerState.Queued && CanSendNowWhenQueued);
 
+    /// <summary>
+    /// What can still be sent now can be taken back instead, also into the composer, unless the agent it was steered
+    /// into keeps it.
+    /// </summary>
+    public bool CanWithdraw => CanSendNow && !(SteerState is MessageSteerState.Steering && IsSteerKeptByAgent);
+    public bool CanEditSteer => CanWithdraw;
+
     /// <summary>True once the agent has actually consumed the steered message into the running turn.</summary>
     public bool IsSteerDelivered => SteerState is MessageSteerState.Steered;
 
@@ -8599,6 +8611,7 @@ public partial class ChatMessageViewModel : ObservableObject, ISentState
     // (reconciliation, stall recovery, remount) within the session — VMs are recreated from the model.
     partial void OnSteerStateChanged(MessageSteerState value) => Message.SteerDelivery = value;
     partial void OnCanSendNowWhenQueuedChanged(bool value) => Message.CanSendNowWhenQueued = value;
+    partial void OnIsSteerKeptByAgentChanged(bool value) => Message.IsSteerKeptByAgent = value;
     partial void OnContentChanged(string value) => PresentationRevision++;
     partial void OnToolStatusChanged(string? value) => PresentationRevision++;
 
@@ -8621,6 +8634,7 @@ public partial class ChatMessageViewModel : ObservableObject, ISentState
         _linkedChatTitle = message.LinkedChatTitle;
         _steerState = message.SteerDelivery;
         _canSendNowWhenQueued = message.CanSendNowWhenQueued;
+        _isSteerKeptByAgent = message.IsSteerKeptByAgent;
         _fileRewind = FileRewindReceipt.From(message.FileRewind);
     }
 

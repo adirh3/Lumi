@@ -139,6 +139,12 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
     /// steering badge — forces the still-pending message through as a fresh turn.</summary>
     public IAsyncRelayCommand SendNowCommand { get; }
 
+    /// <summary>Edit, Move to queue and Cancel beside the same badge: each takes the message back before the
+    /// running turn reads it.</summary>
+    public IAsyncRelayCommand EditSteerCommand { get; }
+    public IAsyncRelayCommand QueueSteerCommand { get; }
+    public IAsyncRelayCommand CancelSteerCommand { get; }
+
     /// <summary>What this message replies to, when it was sent as a reply.</summary>
     public MessageReply? Reply => _source.Message.ReplyTo;
     public bool HasReply => Reply is { Quote.Length: > 0 };
@@ -175,6 +181,9 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
     ICommand? IUserMessage.BeginEditCommand => BeginEditCommand;
     ICommand? IUserMessage.ResendCommand => ResendCommand;
     ICommand? IUserMessage.SendNowCommand => SendNowCommand;
+    ICommand? IUserMessage.EditSteerCommand => EditSteerCommand;
+    ICommand? IUserMessage.QueueSteerCommand => QueueSteerCommand;
+    ICommand? IUserMessage.CancelSteerCommand => CancelSteerCommand;
     ISentState IUserMessage.Source => Source;
     bool IUserMessage.CanFork => true;
 
@@ -188,7 +197,8 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
         Func<ChatMessageViewModel, Task>? sendSteeredNowAsync = null,
         Action<MessageReply>? openReplySourceAction = null,
         Action<Guid>? openChatAction = null,
-        MessageSenderItem? sender = null)
+        MessageSenderItem? sender = null,
+        Func<ChatMessageViewModel, PendingSteerAction, Task>? withdrawPendingSteerAsync = null)
         : base($"message:user:{source.Message.Id}")
     {
         _source = source;
@@ -217,6 +227,9 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
         ResendCommand = new RelayCommand(ResendFromMessage);
         SendNowCommand = new AsyncRelayCommand(
             () => sendSteeredNowAsync?.Invoke(_source) ?? Task.CompletedTask);
+        EditSteerCommand = WithdrawSteer(PendingSteerAction.Edit);
+        QueueSteerCommand = WithdrawSteer(PendingSteerAction.Queue);
+        CancelSteerCommand = WithdrawSteer(PendingSteerAction.Cancel);
         if (HasReply)
             DisplayReply = new ReplyQuoteItem(Reply!, () => openReplySourceAction?.Invoke(Reply!));
         Comments = source.Message.Comments?
@@ -235,6 +248,9 @@ public partial class UserMessageItem : TranscriptItem, IUserMessage
                     });
             }))
             .ToList() ?? [];
+
+        IAsyncRelayCommand WithdrawSteer(PendingSteerAction action) =>
+            new AsyncRelayCommand(() => withdrawPendingSteerAsync?.Invoke(_source, action) ?? Task.CompletedTask);
     }
 
     public void ResendFromMessage() => _resendAction?.Invoke(_source.Message, false);

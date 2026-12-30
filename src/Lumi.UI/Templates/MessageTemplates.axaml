@@ -183,9 +183,13 @@
 
         <!-- Steering delivery status pill + inline "Send now" action. The pill stays crisp while the
              bubble ghosts, so it's clear when a steered message reaches (and is applied by) the session;
-             "Send now" appears only while still steering, to force delivery without waiting for the tool. -->
+             "Send now" appears only while still steering, to force delivery without waiting for the tool.
+             Beside it, Edit, Move to queue and Cancel take the message back unread, drawn as the queue
+             rows' own actions; like those rows they carry no tooltips, because the message leaves the
+             transcript from under the pointer. Where they don't fit beside Send now, as on a phone, they go
+             under it, at the end. -->
         <lc:OptionalPart IsWanted="{Binding Source.HasSteerBadge}" HorizontalAlignment="Right">
-          <StackPanel Orientation="Horizontal" Spacing="6">
+          <WrapPanel ItemSpacing="6" LineSpacing="4" ItemsAlignment="End">
             <Border x:Name="SteerBadge" Classes="steer-pill" VerticalAlignment="Center"
                     Classes.steering="{Binding Source.IsSteerInProgress}"
                     Classes.delivered="{Binding Source.IsSteerDelivered}"
@@ -201,7 +205,22 @@
             <Button x:Name="SteerSendNow" Classes="steer-send-now" VerticalAlignment="Center"
                     Command="{Binding SendNowCommand}" IsVisible="{Binding Source.CanSendNow}"
                     Content="{ui:Str Steer_SendNow}" ToolTip.Tip="{ui:Str Steer_SendNowTooltip}" />
-          </StackPanel>
+            <StackPanel x:Name="SteerActions" Orientation="Horizontal" VerticalAlignment="Center"
+                        IsVisible="{Binding Source.CanWithdraw}">
+              <Button x:Name="SteerEdit" Classes="steer-icon" Command="{Binding EditSteerCommand}"
+                      IsVisible="{Binding Source.CanEditSteer}" AutomationProperties.Name="{ui:Str Chat_QueuedEdit}">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Pencil}" />
+              </Button>
+              <Button x:Name="SteerMoveToQueue" Classes="steer-icon" Command="{Binding QueueSteerCommand}"
+                      AutomationProperties.Name="{ui:Str Steer_MoveToQueue}">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Queue}" />
+              </Button>
+              <Button x:Name="SteerCancel" Classes="steer-icon" Command="{Binding CancelSteerCommand}"
+                      AutomationProperties.Name="{ui:Str Common_Cancel}">
+                <sc:StrataLineIcon Data="{x:Static sc:StrataIcons.Cross}" />
+              </Button>
+            </StackPanel>
+          </WrapPanel>
         </lc:OptionalPart>
 
         <!-- What going back did to the files Lumi had changed, under the message sent in place of the edited one. -->

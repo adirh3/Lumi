@@ -19,6 +19,8 @@ internal sealed record AgentCapabilities
     public bool CanRewind { get; init; }
     public bool CanPause { get; init; }
     public bool CanSteer { get; init; }
+    /// <summary>Hands back a message sent into the running reply that the agent hasn't read yet.</summary>
+    public bool CanWithdrawSteer { get; init; }
     public bool CanResume { get; init; }
     public bool CanFork { get; init; }
     /// <summary>Autopilot, Parallel and Research.</summary>
@@ -43,7 +45,8 @@ internal sealed record AgentCapabilities
     public static readonly AgentCapabilities Unavailable = new();
     public static readonly AgentCapabilities Copilot = new()
     {
-        DiscoversConfiguration = true, HasNativeSubagents = true, CanRewind = true, CanPause = true, CanSteer = true, CanResume = true, CanFork = true,
+        DiscoversConfiguration = true, HasNativeSubagents = true, CanRewind = true, CanPause = true, CanSteer = true, CanWithdrawSteer = true,
+        CanResume = true, CanFork = true,
         HasRunOptions = true, HasSandbox = true, AsksBeforeReading = true, PersistsOnCreate = true, AcceptsAccountModels = true, HasModelQueue = true,
         HasBackgroundTasks = true, KeepsWorkOnReopen = true, HasContextManagement = true, ReviewerFollowsRules = true, SupportsImages = true,
         HasIsolatedHelpers = true
@@ -133,6 +136,8 @@ internal interface IAgentSession : IAsyncDisposable
         throw new NotSupportedException();
     Task<bool> HasQueuedSwitchAsync(IReadOnlyList<string> ids, CancellationToken ct) => throw new NotSupportedException();
     Task RemoveQueuedSwitchAsync(IEnumerable<string> ids) => throw new NotSupportedException();
+    /// <summary>Asks for a message sent into the running reply back, unread (<see cref="AgentCapabilities.CanWithdrawSteer"/>).</summary>
+    Task<QueueWithdrawMessageResult> WithdrawSteerAsync(string messageId, string prompt) => throw new NotSupportedException();
     Task<bool> SetResponseDetailAsync(ResponseDetailLevel detail, CancellationToken ct) => Task.FromResult(true);
 
     Task<(bool Exists, string? Content)> ReadSessionPlanAsync(CancellationToken ct = default) =>
@@ -426,6 +431,8 @@ internal class CopilotAgentSession(CopilotService owner, CopilotSession session)
     public async Task<bool> HasQueuedSwitchAsync(IReadOnlyList<string> ids, CancellationToken ct) =>
         (await session.Rpc.Queue.PendingItemsAsync(ct)).Items.Any(item => ids.Contains(item.Id));
     public Task RemoveQueuedSwitchAsync(IEnumerable<string> ids) => SessionModelSwitch.RemoveQueuedAsync(session, ids);
+    public Task<QueueWithdrawMessageResult> WithdrawSteerAsync(string messageId, string prompt) =>
+        session.Rpc.Queue.WithdrawMessageAsync(messageId, prompt);
     public Task<SessionRewindResult> RewindAsync(string turn, RewindFilesPreview? files, CancellationToken ct) =>
         SessionRewind.RewindAsync(session, turn, files, ct);
     public Task<RewindFilesPreview> PreviewRewindAsync(string turn, CancellationToken ct) =>

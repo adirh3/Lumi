@@ -493,6 +493,13 @@ internal static class RemoteProjector
     internal static bool OffersLiveBrowser(DataStore store) =>
         OperatingSystem.IsWindows() && !store.Data.Settings.RemoteAllowInsecureLan;
 
+    /// <summary>
+    /// The window that can take back the messages still on their way into a chat's reply: its owner, while it
+    /// shows the chat. The phone offers taking one back only while there is one.
+    /// </summary>
+    internal static ChatViewModel? ResolveSteerOwner(MainViewModel main, Guid chatId) =>
+        ResolveChatOwner(main, chatId) is { } owner && owner.CurrentChat?.Id == chatId ? owner : null;
+
     private static string? GetChatPreview(Chat chat, ChatViewModel? owner)
     {
         if (owner?.CurrentChat?.Id == chat.Id && owner.Messages.Count > 0)
@@ -1163,7 +1170,8 @@ internal static class RemoteProjector
         string? workingDirectory = null,
         IReadOnlyList<ChatMessage>? activitySourceMessages = null,
         IReadOnlySet<string>? runningBackgroundToolCallIds = null,
-        RemoteWorkCards? workCards = null)
+        RemoteWorkCards? workCards = null,
+        bool canTakeBackSteers = false)
         => BuildTranscript(
             chat,
             new TranscriptMessageWindow(messages, 0, messages.Count, messages.Count),
@@ -1177,8 +1185,11 @@ internal static class RemoteProjector
             activitySourceMessages ?? messages,
             runningBackgroundToolCallIds,
             jobRunRows: ChatRunVisibility.Rows(ChatRunVisibility.Entries(messages), chat.IsCompanion),
-            workCards: workCards);
+            workCards: workCards,
+            canTakeBackSteers: canTakeBackSteers);
 
+    // canTakeBackSteers: a window on the PC can take back the messages still on their way into the reply
+    // (ResolveSteerOwner), so the phone offers Edit, Move to queue and Cancel beside them.
     public static RemoteTranscript BuildTranscript(
         Chat chat,
         TranscriptMessageWindow window,
@@ -1196,7 +1207,8 @@ internal static class RemoteProjector
         ChatRunRecord? startingRun = null,
         RemoteWorkCards? workCards = null,
         RemoteFinishedTurns.Reading? finished = null,
-        AgentRuntime? runtime = null)
+        AgentRuntime? runtime = null,
+        bool canTakeBackSteers = false)
     {
         var transcript = new RemoteTranscript
         {
@@ -1296,7 +1308,7 @@ internal static class RemoteProjector
                     transcript.Turns.Add(turn);
                     toolGroup = null;
                     compactActivity = null;
-                    var said = BuildUserItem(message);
+                    var said = BuildUserItem(message, canTakeBackSteers);
                     said.Skills = skills;
                     turn.Items.Add(said);
                     break;
@@ -3127,7 +3139,7 @@ internal static class RemoteProjector
     private static int CountLines(string? value) =>
         string.IsNullOrEmpty(value) ? 0 : value.Count(static character => character == '\n') + 1;
 
-    private static RemoteTranscriptItem BuildUserItem(ChatMessage message)
+    private static RemoteTranscriptItem BuildUserItem(ChatMessage message, bool canTakeBack = false)
     {
         var content = RemoteUserMessageContent.Parse(message.Content, message.Author);
         var attachments = BuildAttachments(message, content.Attachments);
@@ -3147,6 +3159,12 @@ internal static class RemoteProjector
         var text = hasOnlyComments
             ? MessageCommentFormatter.DescribeForDisplay(message.Comments)
             : content.Text;
+        var canSendNow = message.SteerDelivery == MessageSteerState.Steering
+                         || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued;
+        // What can be sent now can also be taken back, as beside it on the PC, by the window showing it there, unless
+        // the agent it was steered into keeps it.
+        var canWithdraw = canSendNow && canTakeBack
+                          && !(message.SteerDelivery == MessageSteerState.Steering && message.IsSteerKeptByAgent);
         return new RemoteTranscriptItem
         {
             Id = message.Id.ToString("N"),
@@ -3171,8 +3189,9 @@ internal static class RemoteProjector
             SteerState = message.SteerDelivery == MessageSteerState.None
                 ? null
                 : message.SteerDelivery.ToString(),
-            CanSendNow = message.SteerDelivery == MessageSteerState.Steering
-                         || message.SteerDelivery == MessageSteerState.Queued && message.CanSendNowWhenQueued,
+            CanSendNow = canSendNow,
+            CanWithdraw = canWithdraw,
+            CanEditSteer = canWithdraw && CanEditQueuedMessage(message),
             Attachments = attachments,
             ReferencedChats = message.ReferencedChats is { Count: > 0 } chats
                 ? chats.Where(chat => chat.ChatId != message.SenderChatId).Select(static chat => new RemoteChatLink(

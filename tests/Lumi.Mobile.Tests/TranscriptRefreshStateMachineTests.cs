@@ -259,6 +259,119 @@ public sealed class TranscriptRefreshStateMachineTests
         Assert.Null(store.LoadResume("test-token")!.RecoveryDrafts);
     }
 
+    [Fact]
+    public async Task DeletingAChatAlsoForgetsTheSteerEditTextSavedForIt()
+    {
+        var deleted = Guid.NewGuid();
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, true, Guid.Empty, "", null,
+            SteerEdits: [new MobileResumeSteerEdit(deleted, "steer", "request", DateTimeOffset.UtcNow, "use tea")]));
+        var handler = new ControlledRemoteHandler();
+        var client = new LumiRemoteClient("stored-device", "Browser", handler,
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        await using var shell = new MobileShellViewModel(client, store: store, post: action => action());
+        shell.ShowStartupSurface();
+        await shell.StartAsync();
+        await handler.NextEventRequestAsync();
+        var listed = WaitForPropertyAsync(shell.ChatList, nameof(ChatListViewModel.IsEmpty), () => !shell.ChatList.IsEmpty);
+        handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Snapshot, Snapshot(deleted, "Edited steer")));
+        await listed;
+        Assert.NotNull(shell.Chat.CaptureSteerEdits());
+
+        var removed = WaitForPropertyAsync(shell.ChatList, nameof(ChatListViewModel.IsEmpty), () => shell.ChatList.IsEmpty);
+        handler.LiveEvents.Push(Frame(RemoteProtocol.Events.Chats, new RemoteChatPage { RemovedChatIds = [deleted] }));
+        await removed;
+        await shell.NotifyApplicationDeactivatedAsync();
+
+        // The text has no chat to go back to, so nothing keeps it waiting after a reload.
+        Assert.Null(shell.Chat.CaptureSteerEdits());
+        Assert.Null(store.LoadResume("test-token")!.SteerEdits);
+    }
+
+    [Fact]
+    public async Task CrashRecoveryKeepsSteerEditTextHandedBackBeforeTheRecoveredChatOpens()
+    {
+        var failed = Guid.NewGuid();
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, false, failed, "typed meanwhile", null,
+            // An Edit whose answer was lost as the web app failed.
+            SteerEdits: [new MobileResumeSteerEdit(failed, "steer", "request", DateTimeOffset.UtcNow - TimeSpan.FromMinutes(10), "use tea")]));
+        var client = new LumiRemoteClient("stored-device", "Browser", new ControlledRemoteHandler(),
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        await using var recovering = new MobileShellViewModel(client, store: store, post: action => action())
+            { RecoverToChatList = true };
+        recovering.ShowStartupSurface();
+
+        // Heard from once it can no longer answer, the PC leaves the phone's copy, for a chat that isn't open yet.
+        recovering.Chat.ApplyStatus(new RemoteChatStatus());
+        recovering.ChatList.OpenChatCommand.Execute(new ChatListItemViewModel(new RemoteChat { Id = failed, Title = "Failed" }));
+
+        // The draft the failure left goes behind the copy rather than replacing it.
+        Assert.Equal("use tea\n\ntyped meanwhile", recovering.Chat.PromptText);
+        Assert.Null(recovering.Chat.CaptureSteerEdits());
+    }
+
+    [Fact]
+    public async Task SteerEditTextHandedToAChatThatIsntOpenJoinsItsSavedDraftAcrossAReload()
+    {
+        var open = Guid.NewGuid();
+        var edited = Guid.NewGuid();
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, false, open, "", null,
+            // A draft left in another chat, and an Edit there whose answer was lost, now too old for the PC to give again.
+            RecoveryDrafts: new() { [edited] = "typed meanwhile" },
+            SteerEdits: [new MobileResumeSteerEdit(edited, "steer", "request", DateTimeOffset.UtcNow - TimeSpan.FromMinutes(10), "use tea")]));
+        static LumiRemoteClient Client() => new("stored-device", "Browser", new ControlledRemoteHandler(),
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        await using (var shell = new MobileShellViewModel(Client(), store: store, post: action => action()))
+        {
+            shell.ShowStartupSurface();
+            // Heard from, the PC leaves the phone's copy in that chat's draft.
+            shell.Chat.ApplyStatus(new RemoteChatStatus { ChatId = open });
+            await shell.NotifyApplicationDeactivatedAsync();
+        }
+
+        // It joins the draft saved for that chat, which the app keeps as before, and isn't kept a second time as the Edit.
+        var saved = store.LoadResume("test-token")!;
+        Assert.Null(saved.SteerEdits);
+        Assert.Equal("use tea\n\ntyped meanwhile", saved.RecoveryDrafts![edited]);
+
+        await using var reloaded = new MobileShellViewModel(Client(), store: store, post: action => action());
+        reloaded.ShowStartupSurface();
+        reloaded.ChatList.OpenChatCommand.Execute(new ChatListItemViewModel(new RemoteChat { Id = edited, Title = "Edited" }));
+        Assert.Equal("use tea\n\ntyped meanwhile", reloaded.Chat.PromptText);
+    }
+
+    [Fact]
+    public async Task SteerEditTextHandedBackAfterSwitchingComputersIsntDoubledWhenItsChatOpens()
+    {
+        var edited = Guid.NewGuid();
+        var store = new ResumeStore(new MobileResumeState(MobilePage.Chat, LibraryScope.Customize,
+            SettingsSection.None, false, edited, "typed meanwhile", null,
+            // An Edit whose answer was lost, now too old for the PC to give again.
+            SteerEdits: [new MobileResumeSteerEdit(edited, "steer", "request", DateTimeOffset.UtcNow - TimeSpan.FromMinutes(10), "use tea")]));
+        static LumiRemoteClient Client() => new("stored-device", "Browser", new ControlledRemoteHandler(),
+            requestDeadline: TestTimeout, uploadDeadline: TestTimeout);
+        var open = Guid.NewGuid();
+        MobileShellViewModel.HubState left;
+        await using (var shell = new MobileShellViewModel(Client(), store: store, post: action => action()))
+        {
+            shell.ShowStartupSurface();
+            // Another chat opens, so this one's draft waits in it, and the app switches to another computer.
+            shell.Chat.Reset(open, "Open");
+            left = shell.ParkHubState();
+        }
+
+        // Back on this computer, the chat's draft returns whole, and the PC, heard from, puts the phone's copy in front.
+        await using var back = new MobileShellViewModel(Client(), store: store, post: action => action());
+        back.RestoreHubState(left);
+        back.Chat.ApplyStatus(new RemoteChatStatus { ChatId = open });
+        back.ChatList.OpenChatCommand.Execute(new ChatListItemViewModel(new RemoteChat { Id = edited, Title = "Edited" }));
+
+        // The draft saved for the switch is that same draft, so it isn't added again.
+        Assert.Equal("use tea\n\ntyped meanwhile", back.Chat.PromptText);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

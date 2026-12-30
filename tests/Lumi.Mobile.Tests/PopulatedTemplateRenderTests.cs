@@ -535,6 +535,71 @@ public sealed class PopulatedTemplateRenderTests
     /// sit inside the answer that closes it ahead of its sources and the footer that names the model
     /// and time, finished work folds behind one line, and live work is a glass chip with the Strata line.
     /// </summary>
+    [Fact]
+    public Task APendingSteerOffersItsActionsBesideSendNowAtTouchSize() =>
+        Run(
+            shell =>
+            {
+                shell.IsPaired = true;
+                shell.Chat.Reset(Guid.NewGuid(), "Steer");
+                shell.Chat.ApplyTranscript(new RemoteTranscript
+                {
+                    ChatId = shell.Chat.ChatId, Title = "Steer", Revision = 1,
+                    Status = new RemoteChatStatus { ChatId = shell.Chat.ChatId, IsBusy = true },
+                    Turns =
+                    [
+                        new RemoteTranscriptTurn
+                        {
+                            Id = "t1",
+                            Items =
+                            [
+                                new RemoteTranscriptItem
+                                {
+                                    Id = Guid.NewGuid().ToString("N"), Kind = RemoteProtocol.ItemKinds.User, Text = "actually, use tea",
+                                    SteerState = "Steering", CanSendNow = true, CanWithdraw = true, CanEditSteer = true
+                                }
+                            ]
+                        }
+                    ]
+                });
+            },
+            shell => new ChatDetailView { DataContext = shell },
+            (window, shell) =>
+            {
+                Thread.Sleep(100);
+                Dispatcher.UIThread.RunJobs();
+                var steer = shell.Chat.Turns.SelectMany(turn => turn.Items).OfType<UserTurnItemViewModel>().Single();
+                Button Named(string name) => window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == name);
+                var (send, edit, queue, cancel) = (Named("SteerSendNow"), Named("SteerEdit"), Named("SteerMoveToQueue"), Named("SteerCancel"));
+
+                // Beside Send now, each is the message's own action, sized for a finger as the queue's rows are. Where
+                // they don't fit beside it, they go under it, inside the conversation.
+                Assert.Same(steer.EditSteerCommand, edit.Command);
+                Assert.Same(steer.QueueSteerCommand, queue.Command);
+                Assert.Same(steer.CancelSteerCommand, cancel.Command);
+                Assert.True(window.TryFindResource("Size.BarIconAction", window.ActualThemeVariant, out var touch));
+                var transcript = window.GetVisualDescendants().OfType<ItemsControl>().Single(control => control.Name == "Transcript");
+                var left = transcript.TranslatePoint(default, window)!.Value.X;
+                foreach (var button in new[] { send, edit, queue, cancel })
+                {
+                    Assert.True(button.IsEffectivelyVisible, button.Name);
+                    var at = button.TranslatePoint(default, window)!.Value.X;
+                    Assert.InRange(at, left - 0.5, left + transcript.Bounds.Width - button.Bounds.Width + 0.5);
+                }
+                Assert.All(new[] { edit, queue, cancel }, button => Assert.Equal((double)touch!, button.Bounds.Width));
+
+                // What the phone's composer can't take back whole keeps Edit on the PC; what the PC can't take back keeps none.
+                steer.CanEditSteer = false;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(edit.IsEffectivelyVisible);
+                Assert.True(queue.IsEffectivelyVisible);
+                steer.CanWithdraw = false;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(queue.IsEffectivelyVisible);
+                Assert.False(cancel.IsEffectivelyVisible);
+                Assert.True(send.IsEffectivelyVisible);
+            });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
